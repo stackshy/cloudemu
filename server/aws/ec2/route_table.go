@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -30,7 +29,6 @@ const (
 
 	// filterAssocMain is the DescribeRouteTables filter selecting the VPC's main
 	// route table (association.main = true/false).
-	filterAssocMain = "association.main"
 )
 
 type routeXML struct {
@@ -157,15 +155,15 @@ func (h *Handler) describeRouteTables(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateRouteTableFilters(filters); err != nil {
+	keep, err := h.networkFilter(r, &netdriver.RouteTable{})
+	if err != nil {
 		writeRouteTableErr(w, err)
 		return
 	}
 
 	out := make([]routeTableXML, 0, len(rts))
 	for i := range rts {
-		if !routeTableMatchesFilters(&rts[i], filters) {
+		if !keep(&rts[i]) {
 			continue
 		}
 
@@ -210,10 +208,7 @@ func (h *Handler) createRoute(w http.ResponseWriter, r *http.Request) {
 }
 
 // replaceRoute swaps the target of an existing route, keyed by its destination
-// CIDR. Real EC2 requires the route to already exist (a miss is
-// InvalidRoute.NotFound), so it is modeled as DeleteRoute-then-CreateRoute: the
-// delete step's NotFound is exactly the "route must exist" precondition, and the
-// create step re-adds it with the new target.
+// CIDR.
 func (h *Handler) replaceRoute(w http.ResponseWriter, r *http.Request) {
 	target, targetType := resolveRouteTarget(r)
 	if target == "" {
@@ -223,25 +218,14 @@ func (h *Handler) replaceRoute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	routeTableID := r.Form.Get("RouteTableId")
-	destinationCIDR := r.Form.Get("DestinationCidrBlock")
-
-	// A missing route TABLE is InvalidRouteTableID.NotFound; a missing ROUTE on an
-	// existing table is InvalidRoute.NotFound. DeleteRoute conflates the two, so
-	// resolve the table first.
-	if rts, _ := h.vpc.DescribeRouteTables(r.Context(), []string{routeTableID}); len(rts) == 0 {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, "InvalidRouteTableID.NotFound",
-			"The route table ID '"+routeTableID+"' does not exist"))
-
+	replacer, ok := h.vpc.(netdriver.RouteReplacer)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not replace routes"))
 		return
 	}
 
-	if err := h.vpc.DeleteRoute(r.Context(), routeTableID, destinationCIDR); err != nil {
-		writeReplaceRouteErr(w, err)
-		return
-	}
-
-	if err := h.vpc.CreateRoute(r.Context(), routeTableID, destinationCIDR, target, targetType); err != nil {
+	if err := replacer.ReplaceRoute(r.Context(),
+		r.Form.Get("RouteTableId"), r.Form.Get("DestinationCidrBlock"), target, targetType); err != nil {
 		writeReplaceRouteErr(w, err)
 		return
 	}
@@ -327,94 +311,6 @@ func resolveRouteTarget(r *http.Request) (target, targetType string) {
 	}
 
 	return "", ""
-}
-
-// validateRouteTableFilters rejects filter names this emulator does not model.
-// Like validateENIFilters, an explicit InvalidParameterValue is safer than
-// silently matching nothing: an unrecognized filter that returned an empty set
-// could tell a caller a route table is already gone and let it proceed to a VPC
-// delete that then fails with DependencyViolation.
-func validateRouteTableFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if !routeTableFilterKnown(f.Name) {
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-// routeTableFilterKnown lists the filters routeTableMatchesFilter implements:
-// keep the two in sync, or a "known" filter would validate and then silently
-// match nothing.
-func routeTableFilterKnown(name string) bool {
-	switch name {
-	case "route-table-id", "vpc-id",
-		"association.route-table-association-id", "association.route-table-id",
-		filterAssocSubnetID, filterAssocMain:
-		return true
-	default:
-		return false
-	}
-}
-
-// routeTableMatchesFilters reports whether a route table satisfies every
-// DescribeRouteTables filter. Terraform's route-table-association waiter filters
-// by association.route-table-association-id and expects exactly one table back;
-// without honoring the filter the handler returns every table and the provider's
-// single-result assertion fails, hanging the association until it times out.
-// Filter names are validated up front, so an unknown name never reaches here.
-func routeTableMatchesFilters(rt *netdriver.RouteTable, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !routeTableMatchesFilter(rt, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func routeTableMatchesFilter(rt *netdriver.RouteTable, f awsquery.Filter) bool {
-	switch f.Name {
-	case "route-table-id":
-		return ec2filter.Match(f.Values, rt.ID)
-	case "vpc-id":
-		return ec2filter.Match(f.Values, rt.VPCID)
-	case "association.route-table-association-id":
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.ID) })
-	case "association.route-table-id":
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return ec2filter.Match(f.Values, nonEmpty(a.RouteTableID, rt.ID))
-		})
-	case filterAssocSubnetID:
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool { return ec2filter.Match(f.Values, a.SubnetID) })
-	case filterAssocMain:
-		return anyAssoc(rt, func(a netdriver.RouteTableAssociation) bool {
-			return ec2filter.Match(f.Values, boolFilterValue(a.Main))
-		})
-	default:
-		// Unknown filter: match nothing rather than hand back tables the caller
-		// did not ask for.
-		return false
-	}
-}
-
-func boolFilterValue(b bool) string {
-	if b {
-		return "true"
-	}
-
-	return "false"
-}
-
-func anyAssoc(rt *netdriver.RouteTable, pred func(netdriver.RouteTableAssociation) bool) bool {
-	for _, a := range rt.Associations {
-		if pred(a) {
-			return true
-		}
-	}
-
-	return false
 }
 
 func (h *Handler) toRouteTableXML(rt *netdriver.RouteTable) routeTableXML {

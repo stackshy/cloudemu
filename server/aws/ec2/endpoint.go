@@ -6,14 +6,9 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
-
-// defaultVPCEndpointType is what real EC2 assumes when CreateVpcEndpoint omits
-// VpcEndpointType.
-const defaultVPCEndpointType = "Gateway"
 
 type vpcEndpointXML struct {
 	VpcEndpointID       string      `xml:"vpcEndpointId"`
@@ -47,15 +42,10 @@ func (h *Handler) routeVPCEndpoints(w http.ResponseWriter, r *http.Request, acti
 }
 
 func (h *Handler) createVPCEndpoint(w http.ResponseWriter, r *http.Request) {
-	endpointType := r.Form.Get("VpcEndpointType")
-	if endpointType == "" {
-		endpointType = defaultVPCEndpointType
-	}
-
 	ep, err := h.vpc.CreateVPCEndpoint(r.Context(), netdriver.VPCEndpointConfig{
 		VPCID:            r.Form.Get("VpcId"),
 		ServiceName:      r.Form.Get("ServiceName"),
-		EndpointType:     endpointType,
+		EndpointType:     r.Form.Get("VpcEndpointType"),
 		SubnetIDs:        awsquery.ListStrings(r.Form, "SubnetId"),
 		SecurityGroupIDs: awsquery.ListStrings(r.Form, "SecurityGroupId"),
 		RouteTableIDs:    awsquery.ListStrings(r.Form, "RouteTableId"),
@@ -104,12 +94,17 @@ func (h *Handler) describeVPCEndpoints(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
+	// A filter that endpoints do not have matches none, so it isn't checked.
+	filters, f, err := h.networkFilters(r)
+	if err != nil {
+		writeVPCEndpointErr(w, err)
+		return
+	}
 
 	out := make([]vpcEndpointXML, 0, len(items))
 
 	for i := range items {
-		if vpcEndpointMatchesFilters(&items[i], filters) {
+		if len(filters) == 0 || f.MatchDescribeFilters(r.Context(), &items[i], filters) {
 			out = append(out, h.toVPCEndpointXML(r.Context(), &items[i]))
 		}
 	}
@@ -205,37 +200,6 @@ func applySetMutation(cur []string, r *http.Request, addParam, removeParam strin
 	return out
 }
 
-func vpcEndpointMatchesFilters(ep *netdriver.VPCEndpoint, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !vpcEndpointMatchesFilter(ep, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func vpcEndpointMatchesFilter(ep *netdriver.VPCEndpoint, f awsquery.Filter) bool {
-	if matched, isTag := matchStorageTagFilter(ep.Tags, f); isTag {
-		return matched
-	}
-
-	switch f.Name {
-	case filterVPCID:
-		return ec2filter.Match(f.Values, ep.VPCID)
-	case "service-name":
-		return ec2filter.Match(f.Values, ep.ServiceName)
-	case "vpc-endpoint-id":
-		return ec2filter.Match(f.Values, ep.ID)
-	case "vpc-endpoint-type":
-		return ec2filter.Match(f.Values, ep.EndpointType)
-	case "vpc-endpoint-state":
-		return ec2filter.Match(f.Values, ep.State)
-	default:
-		return false
-	}
-}
-
 // toVPCEndpointXML renders ep. Real EC2 types VpcEndpoint.Groups as
 // SecurityGroupIdentifier, so each <groupSet><item> carries <groupId> and,
 // when the group exists, its resolved <groupName>.
@@ -249,7 +213,7 @@ func (h *Handler) toVPCEndpointXML(ctx context.Context, ep *netdriver.VPCEndpoin
 
 	return vpcEndpointXML{
 		VpcEndpointID:       ep.ID,
-		VpcEndpointType:     nonEmpty(ep.EndpointType, defaultVPCEndpointType),
+		VpcEndpointType:     ep.EndpointType,
 		VpcID:               ep.VPCID,
 		ServiceName:         ep.ServiceName,
 		State:               nonEmpty(ep.State, stateAvailable),

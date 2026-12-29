@@ -112,32 +112,6 @@ func (*Handler) describeRegions(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// instanceTypeSpec is the profile reported for an instance type: vCPU/memory
-// plus the processor and network facts real DescribeInstanceTypes returns.
-type instanceTypeSpec struct {
-	vcpus       int
-	memoryMiB   int
-	clockGHz    float64
-	networkPerf string
-	maxENIs     int
-	ipsPerENI   int
-}
-
-// knownInstanceTypes maps the common instance types to their specs. Unlike
-// before, an unrecognized *explicitly requested* type is rejected with
-// InvalidInstanceType (matching real EC2) rather than fabricated.
-var knownInstanceTypes = map[string]instanceTypeSpec{ //nolint:gochecknoglobals // static lookup table
-	"t2.micro":  {vcpus: 1, memoryMiB: 1024, clockGHz: 3.3, networkPerf: "Low to Moderate", maxENIs: 2, ipsPerENI: 2},
-	"t2.small":  {vcpus: 1, memoryMiB: 2048, clockGHz: 3.3, networkPerf: "Low to Moderate", maxENIs: 3, ipsPerENI: 4},
-	"t3.micro":  {vcpus: 2, memoryMiB: 1024, clockGHz: 3.1, networkPerf: "Up to 5 Gigabit", maxENIs: 2, ipsPerENI: 2},
-	"t3.small":  {vcpus: 2, memoryMiB: 2048, clockGHz: 3.1, networkPerf: "Up to 5 Gigabit", maxENIs: 3, ipsPerENI: 4},
-	"t3.medium": {vcpus: 2, memoryMiB: 4096, clockGHz: 3.1, networkPerf: "Up to 5 Gigabit", maxENIs: 3, ipsPerENI: 6},
-	"m5.large":  {vcpus: 2, memoryMiB: 8192, clockGHz: 3.1, networkPerf: "Up to 10 Gigabit", maxENIs: 3, ipsPerENI: 10},
-	"m5.xlarge": {vcpus: 4, memoryMiB: 16384, clockGHz: 3.1, networkPerf: "Up to 10 Gigabit", maxENIs: 4, ipsPerENI: 15},
-	"c5.large":  {vcpus: 2, memoryMiB: 4096, clockGHz: 3.4, networkPerf: "Up to 10 Gigabit", maxENIs: 3, ipsPerENI: 10},
-	"r5.large":  {vcpus: 2, memoryMiB: 16384, clockGHz: 3.1, networkPerf: "Up to 10 Gigabit", maxENIs: 3, ipsPerENI: 10},
-}
-
 type vCPUInfoXML struct {
 	DefaultVCpus int `xml:"defaultVCpus"`
 }
@@ -173,43 +147,38 @@ type describeInstanceTypesResponseXML struct {
 	InstanceTypes []instanceTypeInfoXML `xml:"instanceTypeSet>item"`
 }
 
-// describeInstanceTypes answers ec2:DescribeInstanceTypes. Explicit
-// InstanceType.N values are echoed with their spec; an unrecognized explicit
-// type is rejected with InvalidInstanceType (real EC2). With none supplied, the
-// whole known set is reported.
-func (*Handler) describeInstanceTypes(w http.ResponseWriter, r *http.Request) {
-	requested := awsquery.ListStrings(r.Form, "InstanceType")
-
-	names := requested
-	if len(names) == 0 {
-		for name := range knownInstanceTypes {
-			names = append(names, name)
-		}
+// describeInstanceTypes answers ec2:DescribeInstanceTypes for the InstanceType.N
+// values, or for every type the provider knows.
+func (h *Handler) describeInstanceTypes(w http.ResponseWriter, r *http.Request) {
+	d, ok := h.compute.(computedriver.InstanceTypeDescriber)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "this driver does not model instance types"))
+		return
 	}
 
-	out := make([]instanceTypeInfoXML, 0, len(names))
+	specs, err := d.DescribeInstanceTypes(r.Context(), awsquery.ListStrings(r.Form, "InstanceType"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	for _, name := range names {
-		spec, ok := knownInstanceTypes[name]
-		if !ok {
-			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidInstanceType", "The instance type '"+name+"' is not supported"))
+	out := make([]instanceTypeInfoXML, 0, len(specs))
 
-			return
-		}
-
+	for i := range specs {
+		spec := &specs[i]
 		out = append(out, instanceTypeInfoXML{
-			InstanceType:      name,
+			InstanceType:      spec.Name,
 			CurrentGeneration: true,
-			VCPUInfo:          vCPUInfoXML{DefaultVCpus: spec.vcpus},
-			MemoryInfo:        memoryInfoXML{SizeInMiB: spec.memoryMiB},
+			VCPUInfo:          vCPUInfoXML{DefaultVCpus: spec.VCPUs},
+			MemoryInfo:        memoryInfoXML{SizeInMiB: spec.MemoryMiB},
 			ProcessorInfo: processorInfoXML{
 				SupportedArchitectures:   []string{archX86},
-				SustainedClockSpeedInGhz: spec.clockGHz,
+				SustainedClockSpeedInGhz: spec.ClockGHz,
 			},
 			NetworkInfo: networkInfoXML{
-				NetworkPerformance:        spec.networkPerf,
-				MaximumNetworkInterfaces:  spec.maxENIs,
-				Ipv4AddressesPerInterface: spec.ipsPerENI,
+				NetworkPerformance:        spec.NetworkPerf,
+				MaximumNetworkInterfaces:  spec.MaxENIs,
+				Ipv4AddressesPerInterface: spec.IPsPerENI,
 			},
 		})
 	}

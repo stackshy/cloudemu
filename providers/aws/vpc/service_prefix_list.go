@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -148,6 +149,30 @@ func (m *Mock) DescribeAWSManagedPrefixLists(
 			ID: pl.ID, Name: pl.Name, AddressFamily: "IPv4",
 			State: "create-complete", Entries: entries, OwnerID: servicePrefixListOwner,
 		})
+	}
+
+	return out, nil
+}
+
+// DescribeVisiblePrefixLists returns the lists of the account, then the
+// AWS-managed ones.
+func (m *Mock) DescribeVisiblePrefixLists(ctx context.Context, region string, ids []string) ([]driver.PrefixList, error) {
+	out, err := m.DescribeManagedPrefixLists(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	managed, err := m.DescribeAWSManagedPrefixLists(ctx, region, ids)
+	if err != nil {
+		return nil, err
+	}
+
+	out = append(out, managed...)
+
+	for _, id := range ids {
+		if !slices.ContainsFunc(out, func(pl driver.PrefixList) bool { return pl.ID == id }) {
+			return nil, errors.Newf(errors.NotFound, "The prefix list ID '%s' does not exist", id)
+		}
 	}
 
 	return out, nil

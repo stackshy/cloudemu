@@ -490,8 +490,8 @@ func toInstance(d *instanceData, hidden bool, now time.Time) driver.Instance {
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.settle.Observe(now, d.State),
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 		SecurityGroups: sg, Tags: tags, LaunchTime: d.LaunchTime,
-		ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: d.monitoring,
-		Operator: operator, MetadataOptions: d.metadataOptions,
+		ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: nonEmpty(d.monitoring, monitoringDisabled),
+		Operator: operator, MetadataOptions: mergeMetadataOptions(&d.metadataOptions, &driver.MetadataOptions{}),
 		IamInstanceProfile: iamProfile,
 	}
 }
@@ -609,7 +609,7 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 	if ids, ok := m.clientTokens[token]; ok {
 		m.mu.Unlock()
 
-		return m.renderInstancesByID(ids), nil
+		return m.relaunched(ids)
 	}
 
 	if inflight, ok := m.clientTokenInflight[token]; ok {
@@ -620,7 +620,7 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 			return nil, inflight.err
 		}
 
-		return m.renderInstancesByID(inflight.ids), nil
+		return m.relaunched(inflight.ids)
 	}
 
 	launch := &clientTokenLaunch{done: make(chan struct{})}
@@ -858,6 +858,16 @@ func (m *Mock) renderInstancesByID(ids []string) []driver.Instance {
 	}
 
 	return out
+}
+
+// relaunched answers a retry of a tokened launch. The instances may be gone.
+func (m *Mock) relaunched(ids []string) ([]driver.Instance, error) {
+	out := m.renderInstancesByID(ids)
+	if len(out) == 0 {
+		return nil, cerrors.New(cerrors.FailedPrecondition, "driver returned zero instances")
+	}
+
+	return out, nil
 }
 
 // resolveSubnet returns the subnet a launch actually lands in, the VPC that
@@ -1344,7 +1354,7 @@ func validateInstanceFilters(filters []driver.DescribeFilter) error {
 
 	for _, f := range filters {
 		if _, known := instanceFilterMatch(&probe, f, time.Time{}); !known {
-			return cerrors.Newf(cerrors.InvalidArgument, "The filter '%s' is invalid", f.Name)
+			return errInvalidFilter(f.Name)
 		}
 	}
 
@@ -1360,7 +1370,7 @@ func instanceFilterMatch(inst *instanceData, f driver.DescribeFilter, now time.T
 		return ec2filter.Match(f.Values, field), true
 	}
 
-	return matchesTagFilter(inst, f)
+	return matchTagFilter(inst.Tags, f)
 }
 
 // instanceFilterField maps a scalar DescribeInstances filter name to the
@@ -1413,26 +1423,25 @@ func privateDNSNameFor(ip string) string {
 	return "ip-" + strings.ReplaceAll(ip, ".", "-") + ".ec2.internal"
 }
 
-// matchesTagFilter evaluates "tag:<key>" and "tag-key" filters, returning
-// whether inst matches and whether f was a tag filter at all (so a non-tag name
-// is reported unknown to validateInstanceFilters).
-func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, known bool) {
-	switch {
-	case len(f.Name) > 4 && f.Name[:4] == "tag:":
-		tagVal, ok := inst.Tags[f.Name[4:]]
+// matchTagFilter matches the tag:<key> and tag-key filters.
+func matchTagFilter(tags map[string]string, f driver.DescribeFilter) (matched, known bool) {
+	if key, ok := strings.CutPrefix(f.Name, "tag:"); ok {
+		v, has := tags[key]
 
-		return ok && ec2filter.MatchTag(f.Values, tagVal), true
-	case f.Name == "tag-key":
-		for k := range inst.Tags {
-			if ec2filter.MatchTag(f.Values, k) {
-				return true, true
-			}
-		}
+		return has && ec2filter.MatchTag(f.Values, v), true
+	}
 
-		return false, true
-	default:
+	if f.Name != "tag-key" {
 		return false, false
 	}
+
+	for k := range tags {
+		if ec2filter.MatchTag(f.Values, k) {
+			return true, true
+		}
+	}
+
+	return false, true
 }
 
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {

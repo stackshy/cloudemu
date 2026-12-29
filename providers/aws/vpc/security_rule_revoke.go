@@ -15,6 +15,12 @@ var _ driver.SecurityGroupRuleRevoker = (*Mock)(nil)
 func (m *Mock) RevokeSecurityGroupRules(
 	_ context.Context, groupID string, egress bool, rules []driver.SecurityRule,
 ) ([]driver.SecurityRule, error) {
+	for i := range rules {
+		if err := driver.ValidateAWSSecurityRule(&rules[i]); err != nil {
+			return nil, err
+		}
+	}
+
 	inDefaultVPC := false
 
 	if sg, ok := m.securityGroups.Get(groupID); ok {

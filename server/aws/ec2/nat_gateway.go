@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -95,13 +94,13 @@ func (h *Handler) describeNatGateways(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, natFilterMatch); err != nil {
+	keep, err := h.networkFilter(r, &netdriver.NATGateway{})
+	if err != nil {
 		writeNatErr(w, err)
 		return
 	}
 
-	out := filterXML(nats, filters, natMatchesFilters, toNatGatewayXML)
+	out := filterXML(nats, keep, toNatGatewayXML)
 	page, next := pageNetworkingXML(out, r, func(n natGatewayXML) string { return n.NatGatewayID })
 
 	awsquery.WriteXMLResponse(w, describeNatGatewaysResponseXML{
@@ -112,40 +111,12 @@ func (h *Handler) describeNatGateways(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func natMatchesFilters(n *netdriver.NATGateway, filters []awsquery.Filter) bool {
-	return matchNetworkingFilters(n, filters, natFilterMatch)
-}
-
-// natFilterMatch reports whether n satisfies filter f and whether f is a filter
-// DescribeNatGateways recognizes. State falls back to "available", matching how
-// toNatGatewayXML renders an unset state, so a state=available filter finds a
-// freshly created gateway.
-func natFilterMatch(n *netdriver.NATGateway, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "nat-gateway-id":
-		return ec2filter.Match(f.Values, n.ID), true
-	case filterVPCID:
-		return ec2filter.Match(f.Values, n.VPCID), true
-	case filterSubnetID:
-		return ec2filter.Match(f.Values, n.SubnetID), true
-	case filterState:
-		return ec2filter.Match(f.Values, nonEmpty(n.State, stateAvailable)), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, n.Tags)
-	}
-}
-
 func toNatGatewayXML(n *netdriver.NATGateway) natGatewayXML {
-	state := n.State
-	if state == "" {
-		state = stateAvailable
-	}
-
 	return natGatewayXML{
 		NatGatewayID:     n.ID,
 		VpcID:            n.VPCID,
 		SubnetID:         n.SubnetID,
-		State:            state,
+		State:            n.State,
 		ConnectivityType: n.ConnectivityType,
 		CreateTime:       n.CreatedAt,
 		Addresses: []natGatewayAddressXML{{

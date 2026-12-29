@@ -4,14 +4,8 @@ import (
 	"encoding/xml"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-)
-
-const (
-	filterPrefixListID   = "prefix-list-id"
-	filterPrefixListName = "prefix-list-name"
 )
 
 type servicePrefixListXML struct {
@@ -44,9 +38,9 @@ func (h *Handler) routeServicePrefixLists(w http.ResponseWriter, r *http.Request
 // describeServicePrefixLists answers DescribePrefixLists: the AWS service
 // prefix lists for the caller's region. Terraform's aws_vpc_endpoint read
 // looks one up by prefix-list-name to fill prefix_list_id and cidr_blocks.
-func (*Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Request, p netdriver.ServicePrefixLists) {
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, matchServicePrefixListFilter); err != nil {
+func (h *Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Request, p netdriver.ServicePrefixLists) {
+	keep, err := h.networkFilter(r, &netdriver.ServicePrefixList{})
+	if err != nil {
 		writePrefixListErr(w, err)
 		return
 	}
@@ -60,7 +54,7 @@ func (*Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Reques
 	out := make([]servicePrefixListXML, 0, len(lists))
 
 	for i := range lists {
-		if matchNetworkingFilters(&lists[i], filters, matchServicePrefixListFilter) {
+		if keep(&lists[i]) {
 			out = append(out, servicePrefixListXML{
 				PrefixListID: lists[i].ID, PrefixListName: lists[i].Name, Cidrs: lists[i].CIDRs,
 			})
@@ -76,34 +70,6 @@ func (*Handler) describeServicePrefixLists(w http.ResponseWriter, r *http.Reques
 		Set     []servicePrefixListXML `xml:"prefixListSet>item"`
 		Next    string                 `xml:"nextToken,omitempty"`
 	}{Xmlns: awsquery.Namespace, Req: awsquery.RequestID, Set: page, Next: next})
-}
-
-func matchServicePrefixListFilter(pl *netdriver.ServicePrefixList, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case filterPrefixListID:
-		return ec2filter.Match(f.Values, pl.ID), true
-	case filterPrefixListName:
-		return ec2filter.Match(f.Values, pl.Name), true
-	default:
-		return false, false
-	}
-}
-
-func (h *Handler) matchManagedPrefixListFilter(pl *netdriver.PrefixList, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case filterPrefixListID:
-		return ec2filter.Match(f.Values, pl.ID), true
-	case filterPrefixListName:
-		return ec2filter.Match(f.Values, pl.Name), true
-	case filterOwnerID:
-		return ec2filter.Match(f.Values, nonEmpty(pl.OwnerID, h.accountID)), true
-	default:
-		if matched, isTag := matchStorageTagFilter(pl.Tags, f); isTag {
-			return matched, true
-		}
-
-		return false, false
-	}
 }
 
 // awsManagedPrefixLists returns the AWS-owned lists matching ids for the

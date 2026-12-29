@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -132,8 +131,8 @@ func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, addressFilterMatch); err != nil {
+	keep, err := h.networkFilter(r, &netdriver.ElasticIP{})
+	if err != nil {
 		writeVPCErr(w, err)
 
 		return
@@ -142,7 +141,7 @@ func (h *Handler) describeAddresses(w http.ResponseWriter, r *http.Request) {
 	out := make([]addressXML, 0, len(eips))
 
 	for i := range eips {
-		if !matchNetworkingFilters(&eips[i], filters, addressFilterMatch) {
+		if !keep(&eips[i]) {
 			continue
 		}
 
@@ -203,26 +202,6 @@ func (h *Handler) describeAddressesAttribute(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// addressFilterMatch reports whether e satisfies filter f and whether f is a
-// filter DescribeAddresses recognizes. Every allocation is a VPC domain address
-// (EC2-Classic is retired), so a domain filter only matches "vpc".
-func addressFilterMatch(e *netdriver.ElasticIP, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "allocation-id":
-		return ec2filter.Match(f.Values, e.AllocationID), true
-	case "public-ip":
-		return ec2filter.Match(f.Values, e.PublicIP), true
-	case "association-id":
-		return ec2filter.Match(f.Values, e.AssociationID), true
-	case "instance-id":
-		return ec2filter.Match(f.Values, e.InstanceID), true
-	case "domain":
-		return ec2filter.Match(f.Values, domainVPC), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, e.Tags)
-	}
-}
-
 // allocationIDForPublicIP resolves a public address back to its allocation id.
 // Returns the input unchanged when it cannot be resolved, so the caller still
 // gets a not-found naming what it asked for.
@@ -278,20 +257,12 @@ func (h *Handler) associateAddress(w http.ResponseWriter, r *http.Request) {
 	instanceID := r.Form.Get("InstanceId")
 	networkInterfaceID := r.Form.Get("NetworkInterfaceId")
 
-	if instanceID != "" && networkInterfaceID != "" {
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidParameterCombination",
-			"You may specify an instance ID or a network interface ID, but not both"))
-
-		return
-	}
-
-	// The networking driver does not model instances, so an unknown instance is
-	// caught here against the compute driver, matching AttachNetworkInterface.
-	if instanceID != "" && h.compute != nil {
-		insts, err := h.compute.DescribeInstances(r.Context(), []string{instanceID}, nil)
-		if err != nil || len(insts) == 0 {
-			writeErr(w, cerrors.NewReason(cerrors.NotFound, codeInvalidInstanceID, "instance "+instanceID+" not found"))
-
+	// The networking provider refuses the two together, which comes before an
+	// unknown instance. It does not model instances, so the compute one checks
+	// that.
+	if instanceID != "" && networkInterfaceID == "" {
+		if err := h.checkInstanceExists(r.Context(), instanceID); err != nil {
+			writeErr(w, err)
 			return
 		}
 	}

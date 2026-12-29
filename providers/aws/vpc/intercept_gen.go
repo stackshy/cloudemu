@@ -2018,6 +2018,21 @@ func (a *API) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.R
 		func(ctx context.Context) ([]driver.RouteTable, error) { return a.Mock.DescribeRouteTables(ctx, ids) })
 }
 
+func (a *API) DescribeSecurityGroupRules(ctx context.Context, ruleIDs []string, filters []driver.DescribeFilter) ([]driver.SecurityGroupRuleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeSecurityGroupRules", CanFail: true},
+		func() map[string]any { return map[string]any{"ruleIDs": ruleIDs, "filters": filters} },
+		func(ctx context.Context) ([]driver.SecurityGroupRuleInfo, error) {
+			return a.Mock.DescribeSecurityGroupRules(ctx, ruleIDs, filters)
+		})
+}
+
 func (a *API) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -2263,6 +2278,21 @@ func (a *API) DescribeVPNGateways(ctx context.Context, ids []string) ([]driver.V
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVPNGateways", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) ([]driver.VPNGateway, error) { return a.Mock.DescribeVPNGateways(ctx, ids) })
+}
+
+func (a *API) DescribeVisiblePrefixLists(ctx context.Context, region string, ids []string) ([]driver.PrefixList, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "DescribeVisiblePrefixLists", CanFail: true},
+		func() map[string]any { return map[string]any{"region": region, "ids": ids} },
+		func(ctx context.Context) ([]driver.PrefixList, error) {
+			return a.Mock.DescribeVisiblePrefixLists(ctx, region, ids)
+		})
 }
 
 func (a *API) DetachInternetGateway(ctx context.Context, igwID string, vpcID string) error {
@@ -3325,6 +3355,23 @@ func (a *API) ReplaceNetworkACLAssociation(ctx context.Context, associationID st
 		func() map[string]any { return map[string]any{"associationID": associationID, "newACLID": newACLID} },
 		func(ctx context.Context) (*driver.NetworkACLAssociation, error) {
 			return a.Mock.ReplaceNetworkACLAssociation(ctx, associationID, newACLID)
+		})
+}
+
+func (a *API) ReplaceRoute(ctx context.Context, routeTableID string, destinationCIDR string, targetID string, targetType string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceRoute(ctx, routeTableID, destinationCIDR, targetID, targetType)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ReplaceRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"routeTableID": routeTableID, "destinationCIDR": destinationCIDR, "targetID": targetID, "targetType": targetType}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.ReplaceRoute(ctx, routeTableID, destinationCIDR, targetID, targetType)
 		})
 }
 

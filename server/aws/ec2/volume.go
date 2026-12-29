@@ -7,37 +7,15 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// Default volume type AWS uses when the caller omits VolumeType.
-const defaultVolumeType = "gp3"
-
-// Storage describe filter names shared across volume/snapshot/image handlers.
-// filterTagKey and filterState are defined in networking_common.go (shared).
+// Filter names of the describe calls that match here.
 const (
-	filterAvailabilityZone   = "availability-zone"
-	filterSize               = "size"
-	filterEncrypted          = "encrypted"
-	filterArchitecture       = "architecture"
-	filterHypervisor         = "hypervisor"
-	filterVolumeID           = "volume-id"
-	filterStatus             = "status"
-	filterVolumeType         = "volume-type"
-	filterSnapshotID         = "snapshot-id"
-	filterOwnerID            = "owner-id"
-	filterDescription        = "description"
-	filterImageID            = "image-id"
-	filterImageType          = "image-type"
-	filterName               = "name"
-	filterRootDeviceType     = "root-device-type"
-	filterVirtualizationType = "virtualization-type"
-	filterAttachmentDevice   = "attachment.device"
-	filterAttachmentInstance = "attachment.instance-id"
-	filterAttachmentStatus   = "attachment.status"
-	filterAttachmentDOT      = "attachment.delete-on-termination"
+	filterAvailabilityZone = "availability-zone"
+	filterDescription      = "description"
+	filterName             = "name"
 )
 
 type volumeAttachmentXML struct {
@@ -112,18 +90,12 @@ type detachVolumeResponseXML struct {
 
 func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
 	size, _ := strconv.Atoi(r.Form.Get("Size"))
-	vt := r.Form.Get("VolumeType")
-
-	if vt == "" {
-		vt = defaultVolumeType
-	}
-
 	iops, _ := strconv.Atoi(r.Form.Get("Iops"))
 	throughput, _ := strconv.Atoi(r.Form.Get("Throughput"))
 
 	cfg := computedriver.VolumeConfig{
 		Size:             size,
-		VolumeType:       vt,
+		VolumeType:       r.Form.Get("VolumeType"),
 		AvailabilityZone: r.Form.Get("AvailabilityZone"),
 		Tags:             mergeTagSpecs(awsquery.TagSpecs(r.Form), resourceVolume),
 		IOPS:             iops,
@@ -170,9 +142,9 @@ func (h *Handler) deleteVolume(w http.ResponseWriter, r *http.Request) {
 //nolint:dupl // per-resource describe+filter pattern; siblings in snapshot/image
 func (h *Handler) describeVolumes(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "VolumeId")
-	filters := awsquery.Filters(r.Form)
 
-	if err := validateVolumeFilters(filters); err != nil {
+	keep, err := h.computeFilter(r, &computedriver.VolumeInfo{})
+	if err != nil {
 		writeVolumeErr(w, err)
 		return
 	}
@@ -186,7 +158,7 @@ func (h *Handler) describeVolumes(w http.ResponseWriter, r *http.Request) {
 	out := make([]volumeXML, 0, len(vols))
 
 	for i := range vols {
-		if volumeMatchesFilters(&vols[i], filters) {
+		if keep(&vols[i]) {
 			out = append(out, toVolumeXML(&vols[i]))
 		}
 	}
@@ -199,83 +171,6 @@ func (h *Handler) describeVolumes(w http.ResponseWriter, r *http.Request) {
 		VolumeSet: page,
 		NextToken: next,
 	})
-}
-
-func validateVolumeFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if isStorageTagFilter(f.Name) {
-			continue
-		}
-
-		switch f.Name {
-		case filterVolumeID, filterStatus, filterAvailabilityZone, filterVolumeType,
-			filterEncrypted, filterSnapshotID, filterSize,
-			filterAttachmentDevice, filterAttachmentInstance, filterAttachmentStatus, filterAttachmentDOT:
-		default:
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func volumeMatchesFilters(v *computedriver.VolumeInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !volumeMatchesFilter(v, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func volumeMatchesFilter(v *computedriver.VolumeInfo, f awsquery.Filter) bool {
-	if matched, isTag := matchStorageTagFilter(v.Tags, f); isTag {
-		return matched
-	}
-
-	switch f.Name {
-	case filterVolumeID:
-		return ec2filter.Match(f.Values, v.ID)
-	case filterStatus:
-		return ec2filter.Match(f.Values, nonEmpty(v.State, stateAvailable))
-	case filterAvailabilityZone:
-		return ec2filter.Match(f.Values, v.AvailabilityZone)
-	case filterVolumeType:
-		return ec2filter.Match(f.Values, v.VolumeType)
-	case filterEncrypted:
-		return ec2filter.Match(f.Values, boolFilterValue(v.Encrypted))
-	case filterSnapshotID:
-		return ec2filter.Match(f.Values, v.SnapshotID)
-	case filterSize:
-		return ec2filter.Match(f.Values, strconv.Itoa(v.Size))
-	case filterAttachmentDevice, filterAttachmentInstance, filterAttachmentStatus, filterAttachmentDOT:
-		return volumeMatchesAttachmentFilter(v, f)
-	default:
-		return false
-	}
-}
-
-// volumeMatchesAttachmentFilter matches the attachment.* filters, which all
-// share the precondition that the volume must be attached, so an
-// unattached volume matches none of them.
-func volumeMatchesAttachmentFilter(v *computedriver.VolumeInfo, f awsquery.Filter) bool {
-	if v.AttachedTo == "" {
-		return false
-	}
-
-	switch f.Name {
-	case filterAttachmentDevice:
-		return ec2filter.Match(f.Values, v.Device)
-	case filterAttachmentInstance:
-		return ec2filter.Match(f.Values, v.AttachedTo)
-	case filterAttachmentStatus:
-		return ec2filter.Match(f.Values, "attached")
-	case filterAttachmentDOT:
-		return ec2filter.Match(f.Values, boolFilterValue(v.DeleteOnTermination))
-	default:
-		return false
-	}
 }
 
 func (h *Handler) attachVolume(w http.ResponseWriter, r *http.Request) {
@@ -444,16 +339,11 @@ func (h *Handler) modifyVolume(w http.ResponseWriter, r *http.Request) {
 }
 
 func toVolumeXML(v *computedriver.VolumeInfo) volumeXML {
-	state := v.State
-	if state == "" {
-		state = stateAvailable
-	}
-
 	x := volumeXML{
 		VolumeID:         v.ID,
 		Size:             v.Size,
 		SnapshotID:       v.SnapshotID,
-		Status:           state,
+		Status:           v.State,
 		VolumeType:       v.VolumeType,
 		AvailabilityZone: v.AvailabilityZone,
 		CreateTime:       v.CreatedAt,
@@ -480,35 +370,6 @@ func toVolumeXML(v *computedriver.VolumeInfo) volumeXML {
 
 func writeVolumeErr(w http.ResponseWriter, err error) {
 	writeErrWithNotFound(w, err, "InvalidVolume.NotFound", "IncorrectState")
-}
-
-// isStorageTagFilter reports whether name is a tag-based filter (tag:<key> or
-// tag-key) shared by volume/snapshot/image describes.
-func isStorageTagFilter(name string) bool {
-	return name == filterTagKey || strings.HasPrefix(name, "tag:")
-}
-
-// matchStorageTagFilter evaluates a tag:<key> or tag-key filter against a
-// resource's tags. The second return reports whether the filter was a tag
-// filter at all, so callers can fall through to resource-specific fields.
-func matchStorageTagFilter(tags map[string]string, f awsquery.Filter) (matched, isTag bool) {
-	switch {
-	case strings.HasPrefix(f.Name, "tag:"):
-		key := strings.TrimPrefix(f.Name, "tag:")
-		v, ok := tags[key]
-
-		return ok && ec2filter.MatchTag(f.Values, v), true
-	case f.Name == filterTagKey:
-		for k := range tags {
-			if ec2filter.MatchTag(f.Values, k) {
-				return true, true
-			}
-		}
-
-		return false, true
-	default:
-		return false, false
-	}
 }
 
 type volumeStatusItemXML struct {

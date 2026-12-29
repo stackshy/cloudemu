@@ -6,7 +6,6 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -89,13 +88,13 @@ func (h *Handler) describeDHCPOptions(w http.ResponseWriter, r *http.Request, d 
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, dhcpFilterMatch); err != nil {
+	keep, err := h.networkFilter(r, &netdriver.DHCPOptions{})
+	if err != nil {
 		writeDHCPErr(w, err)
 		return
 	}
 
-	out := filterXML(items, filters, dhcpMatchesFilters, h.toDHCPOptionsXML)
+	out := filterXML(items, keep, h.toDHCPOptionsXML)
 
 	page, next := pageNetworkingXML(out, r, func(d dhcpOptionsXML) string { return d.DhcpOptionsID })
 
@@ -157,48 +156,6 @@ func (h *Handler) toDHCPOptionsXML(d *netdriver.DHCPOptions) dhcpOptionsXML {
 	}
 
 	return dhcpOptionsXML{DhcpOptionsID: d.ID, OwnerID: h.accountID, DhcpConfigurations: cfgs, Tags: toTagItems(d.Tags)}
-}
-
-func dhcpMatchesFilters(d *netdriver.DHCPOptions, filters []awsquery.Filter) bool {
-	return matchNetworkingFilters(d, filters, dhcpFilterMatch)
-}
-
-// dhcpFilterMatch reports whether d satisfies filter f and whether f is a filter
-// DescribeDhcpOptions recognizes. The key/value filters match against the option
-// set's configuration entries (e.g. key=domain-name-servers).
-func dhcpFilterMatch(d *netdriver.DHCPOptions, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case filterDHCPOptionsID:
-		return ec2filter.Match(f.Values, d.ID), true
-	case "key":
-		return dhcpConfigHasKey(d.Configuration, f.Values), true
-	case "value":
-		return dhcpConfigHasValue(d.Configuration, f.Values), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, d.Tags)
-	}
-}
-
-func dhcpConfigHasKey(cfg map[string][]string, values []string) bool {
-	for k := range cfg {
-		if ec2filter.Match(values, k) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func dhcpConfigHasValue(cfg map[string][]string, values []string) bool {
-	for _, vals := range cfg {
-		for _, v := range vals {
-			if ec2filter.Match(values, v) {
-				return true
-			}
-		}
-	}
-
-	return false
 }
 
 func writeDHCPErr(w http.ResponseWriter, err error) {

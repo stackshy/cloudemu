@@ -388,6 +388,21 @@ func (a *API) DescribeImages(ctx context.Context, ids []string) ([]driver.ImageI
 		func(ctx context.Context) ([]driver.ImageInfo, error) { return a.Mock.DescribeImages(ctx, ids) })
 }
 
+func (a *API) DescribeInstanceTypes(ctx context.Context, names []string) ([]driver.InstanceTypeSpec, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeInstanceTypes(ctx, names)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeInstanceTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"names": names} },
+		func(ctx context.Context) ([]driver.InstanceTypeSpec, error) {
+			return a.Mock.DescribeInstanceTypes(ctx, names)
+		})
+}
+
 func (a *API) DescribeInstances(ctx context.Context, instanceIDs []string, filters []driver.DescribeFilter, opts ...driver.DescribeInstancesOptions) ([]driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -685,6 +700,21 @@ func (a *API) LaunchTemplateByID(ctx context.Context, id string) (*driver.Launch
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchTemplateByID", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.LaunchTemplate, error) { return a.Mock.LaunchTemplateByID(ctx, id) })
+}
+
+func (a *API) LaunchTemplateInstanceConfig(ctx context.Context, name string, id string, version string) (driver.InstanceConfig, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.LaunchTemplateInstanceConfig(ctx, name, id, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "LaunchTemplateInstanceConfig", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "id": id, "version": version} },
+		func(ctx context.Context) (driver.InstanceConfig, error) {
+			return a.Mock.LaunchTemplateInstanceConfig(ctx, name, id, version)
+		})
 }
 
 func (a *API) ListActive(ctx context.Context, at time.Time) ([]cost.Commitment, error) {

@@ -6,7 +6,6 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -128,13 +127,13 @@ func (h *Handler) describeNetworkACLs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, naclFilterMatch); err != nil {
+	keep, err := h.networkFilter(r, &netdriver.NetworkACL{})
+	if err != nil {
 		writeNetworkACLErr(w, err)
 		return
 	}
 
-	out := filterXML(acls, filters, naclMatchesFilters, h.toNetworkACLXML)
+	out := filterXML(acls, keep, h.toNetworkACLXML)
 	page, next := pageNetworkingXML(out, r, func(a networkACLXML) string { return a.NetworkACLID })
 
 	awsquery.WriteXMLResponse(w, describeNetworkACLsResponseXML{
@@ -293,33 +292,4 @@ func (h *Handler) toNetworkACLXML(a *netdriver.NetworkACL) networkACLXML {
 	}
 
 	return x
-}
-
-func naclMatchesFilters(a *netdriver.NetworkACL, filters []awsquery.Filter) bool {
-	return matchNetworkingFilters(a, filters, naclFilterMatch)
-}
-
-// naclFilterMatch reports whether a satisfies filter f and whether f is a filter
-// DescribeNetworkAcls recognizes. Terraform's aws_network_acl data source looks a
-// network ACL up by vpc-id / association.subnet-id and expects only the matching
-// ACL back; without honoring the filter every ACL in the account is returned.
-func naclFilterMatch(a *netdriver.NetworkACL, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "network-acl-id":
-		return ec2filter.Match(f.Values, a.ID), true
-	case filterVPCID:
-		return ec2filter.Match(f.Values, a.VPCID), true
-	case "default":
-		return ec2filter.Match(f.Values, boolFilterValue(a.IsDefault)), true
-	case filterAssocSubnetID:
-		for i := range a.Associations {
-			if ec2filter.Match(f.Values, a.Associations[i].SubnetID) {
-				return true, true
-			}
-		}
-
-		return false, true
-	default:
-		return tagFilterMatch(f.Name, f.Values, a.Tags)
-	}
 }
