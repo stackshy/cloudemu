@@ -3,6 +3,8 @@ package vnet
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -208,10 +210,23 @@ func cloneConnections(in []driver.AzurePrivateLinkServiceConnection) []driver.Az
 	return out
 }
 
+// privateLinkServiceAlias synthesizes Azure's {name}.{GUID}.{region}.azure.privatelinkservice
+// alias deterministically from the service's (resourceGroup, name) pair so every read
+// returns the same alias, including for services loaded from older state files.
+func privateLinkServiceAlias(resourceGroup, name, location string) string {
+	h := sha256.Sum256([]byte(privateLinkKey(resourceGroup, name)))
+	guid := fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+
+	return name + "." + guid + "." + location + ".azure.privatelinkservice"
+}
+
 //nolint:gocritic // hugeParam: pls mirrors the AzurePrivateLink driver signature.
 func clonePrivateLinkService(pls driver.AzurePrivateLinkService) driver.AzurePrivateLinkService {
 	out := pls
 	out.Location = cmp.Or(out.Location, defaultLocation)
+	if out.Alias == "" && out.Name != "" {
+		out.Alias = privateLinkServiceAlias(out.ResourceGroup, out.Name, out.Location)
+	}
 	out.Tags = maybeCopyTags(pls.Tags)
 
 	if len(pls.LoadBalancerFrontendIDs) > 0 {
