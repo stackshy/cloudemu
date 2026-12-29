@@ -1,5 +1,7 @@
 package driver
 
+import "context"
+
 // This file defines the shared types for ATOMIC conditional writes and
 // transactions. A DynamoDB ConditionExpression must be evaluated and the write
 // applied under a single hold of the provider's table lock; evaluating it in the
@@ -103,4 +105,19 @@ type ReturnedItem struct {
 // a canceled transaction whose condition failed.
 type CancellationReasons struct {
 	FailedConditions []int
+}
+
+// ConditionalWriter is an OPTIONAL capability, discovered by type assertion:
+// the atomic conditional writes and transactions of AWS DynamoDB. Each method
+// checks its conditions and writes under one hold of the table lock. A failed
+// condition is a ReasonConditionalCheckFailed (single write) or a
+// ReasonTransactionCanceled (transaction).
+type ConditionalWriter interface {
+	PutItemConditional(ctx context.Context, table string, item map[string]any, cond Condition) (map[string]any, error)
+	DeleteItemConditional(ctx context.Context, table string, key map[string]any, cond Condition) (map[string]any, error)
+	UpdateItemConditional(
+		ctx context.Context, input UpdateItemInput, cond Condition,
+	) (updated, old map[string]any, err error)
+	TransactWrite(ctx context.Context, ops []TransactOp, clientRequestToken string) error
+	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
 }

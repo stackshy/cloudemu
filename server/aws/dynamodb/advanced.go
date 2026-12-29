@@ -1,7 +1,6 @@
 package dynamodb
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -10,14 +9,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
-)
-
-// DynamoDB request-size limits enforced by the wire layer, matching real AWS.
-const (
-	maxBatchWriteItems = 25  // BatchWriteItem: total put/delete requests per call
-	maxBatchGetItems   = 100 // BatchGetItem: total keys per call
-	maxTransactItems   = 100 // TransactGetItems: operations per call
 )
 
 // updateItem handles UpdateItem. Supports the common cases:
@@ -158,114 +149,23 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	total := 0
-	for _, requests := range req.RequestItems {
-		total += len(requests)
+	tables := make(map[string][]dbdriver.BatchWrite, len(req.RequestItems))
+
+	for table, requests := range req.RequestItems {
+		writes := make([]dbdriver.BatchWrite, 0, len(requests))
+		for i := range requests {
+			writes = append(writes, requests[i].toDriver())
+		}
+
+		tables[table] = writes
 	}
 
-	if total > maxBatchWriteItems {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'requestItems' failed to satisfy constraint: "+
-			"Member must have length less than or equal to 25"))
-
+	if err := h.batcher().BatchWriteTables(r.Context(), tables); err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	for table, requests := range req.RequestItems {
-		if err := h.validateBatch(r.Context(), table, requests); err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		if err := h.checkBatchDuplicates(r.Context(), table, requests); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
-	// The per-item writes belong to this one BatchWriteItem request: the scope
-	// makes the provider meter it once per table under Operation=BatchWriteItem.
-	ctx, finish := dbdriver.WithRequestScope(r.Context(), "BatchWriteItem")
-
-	for table, requests := range req.RequestItems {
-		for i := range requests {
-			if err := h.applyBatchWrite(ctx, table, &requests[i]); err != nil {
-				writeErr(w, err)
-				return
-			}
-		}
-	}
-
-	finish()
 	wire.WriteJSON(w, map[string]any{"UnprocessedItems": map[string]any{}})
-}
-
-// validateBatch has the provider check one table's entries before any write.
-func (h *Handler) validateBatch(ctx context.Context, table string, requests []batchWriteRequest) error {
-	var puts, deletes []map[string]any
-
-	for i := range requests {
-		switch {
-		case requests[i].PutRequest != nil:
-			puts = append(puts, fromWireItem(requests[i].PutRequest.Item))
-		case requests[i].DeleteRequest != nil:
-			deletes = append(deletes, fromWireItem(requests[i].DeleteRequest.Key))
-		}
-	}
-
-	return h.writer().ValidateBatchWrite(ctx, table, puts, deletes)
-}
-
-// checkBatchDuplicates rejects a BatchWriteItem table whose request list targets
-// the same item key more than once, matching DynamoDB's
-// "Provided list of item keys contains duplicates" ValidationException.
-func (h *Handler) checkBatchDuplicates(ctx context.Context, table string, requests []batchWriteRequest) error {
-	cfg, err := h.db.DescribeTable(ctx, table)
-	if err != nil {
-		return err
-	}
-
-	seen := make(map[string]struct{}, len(requests))
-
-	for i := range requests {
-		src := batchRequestKeySource(&requests[i])
-		if src == nil {
-			continue
-		}
-
-		id := keyIdentity(cfg, src)
-		if _, dup := seen[id]; dup {
-			return cerrors.New(cerrors.InvalidArgument,
-				"Provided list of item keys contains duplicates")
-		}
-
-		seen[id] = struct{}{}
-	}
-
-	return nil
-}
-
-// batchRequestKeySource returns the decoded key-bearing map for a batch write
-// request: the item for a put, the key for a delete.
-func batchRequestKeySource(req *batchWriteRequest) map[string]any {
-	switch {
-	case req.PutRequest != nil:
-		return fromWireItem(req.PutRequest.Item)
-	case req.DeleteRequest != nil:
-		return fromWireItem(req.DeleteRequest.Key)
-	default:
-		return nil
-	}
-}
-
-// keyIdentity builds a stable identity string from an item's primary-key
-// attributes, used to detect two operations targeting the same item.
-func keyIdentity(cfg *dbdriver.TableConfig, item map[string]any) string {
-	id := expr.CanonicalKey(item[cfg.PartitionKey])
-	if cfg.SortKey != "" {
-		id += "\x00" + expr.CanonicalKey(item[cfg.SortKey])
-	}
-
-	return id
 }
 
 type batchWriteRequest struct {
@@ -281,14 +181,24 @@ type batchDeleteReq struct {
 	Key map[string]any `json:"Key"`
 }
 
-func (h *Handler) applyBatchWrite(ctx context.Context, table string, req *batchWriteRequest) error {
+// presentItem decodes the item of a request that is there. One without
+// attributes is empty and not nil, which would mean no request.
+func presentItem(attrs map[string]any) map[string]any {
+	if item := fromWireItem(attrs); item != nil {
+		return item
+	}
+
+	return map[string]any{}
+}
+
+func (req *batchWriteRequest) toDriver() dbdriver.BatchWrite {
 	switch {
 	case req.PutRequest != nil:
-		return h.db.PutItem(ctx, table, fromWireItem(req.PutRequest.Item))
+		return dbdriver.BatchWrite{Put: presentItem(req.PutRequest.Item)}
 	case req.DeleteRequest != nil:
-		return h.db.DeleteItem(ctx, table, fromWireItem(req.DeleteRequest.Key))
+		return dbdriver.BatchWrite{Delete: presentItem(req.DeleteRequest.Key)}
 	default:
-		return nil
+		return dbdriver.BatchWrite{}
 	}
 }
 
@@ -309,40 +219,31 @@ func (h *Handler) batchGetItem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	total := 0
-	for _, spec := range req.RequestItems {
-		total += len(spec.Keys)
-	}
-
-	if total > maxBatchGetItems {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Too many items requested for the BatchGetItem call"))
-
-		return
-	}
-
-	responses := make(map[string][]map[string]any, len(req.RequestItems))
+	tables := make(map[string]dbdriver.BatchGet, len(req.RequestItems))
 
 	for table, spec := range req.RequestItems {
-		paths, perr := expr.ParseProjection(spec.ProjectionExpression, spec.ExpressionAttributeNames)
-		if perr != nil {
-			writeErr(w, perr)
-			return
-		}
-
 		keys := make([]map[string]any, 0, len(spec.Keys))
 		for _, k := range spec.Keys {
 			keys = append(keys, fromWireItem(k))
 		}
 
-		items, err := h.db.BatchGetItems(r.Context(), table, keys)
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
+		tables[table] = dbdriver.BatchGet{Keys: keys, Projection: dbdriver.ItemProjection{
+			Expression: spec.ProjectionExpression, Names: spec.ExpressionAttributeNames,
+		}}
+	}
 
+	found, err := h.batcher().BatchGetTables(r.Context(), tables)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	responses := make(map[string][]map[string]any, len(found))
+
+	for table, items := range found {
 		out := make([]map[string]any, 0, len(items))
 		for _, item := range items {
-			out = append(out, toWireItem(expr.Project(item, paths)))
+			out = append(out, toWireItem(item))
 		}
 
 		responses[table] = out
@@ -374,64 +275,34 @@ func (h *Handler) transactGetItems(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.TransactItems) > maxTransactItems {
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, "1 validation error detected: Value at 'transactItems' "+
-			"failed to satisfy constraint: Member must have length less than or equal to 100"))
+	reads := make([]*dbdriver.TransactGet, len(req.TransactItems))
 
+	for i, t := range req.TransactItems {
+		if t.Get != nil {
+			reads[i] = &dbdriver.TransactGet{Table: t.Get.TableName, Key: fromWireItem(t.Get.Key), Projection: dbdriver.ItemProjection{
+				Expression: t.Get.ProjectionExpression, Names: t.Get.ExpressionAttributeNames,
+			}}
+		}
+	}
+
+	items, err := h.batcher().TransactGet(r.Context(), reads)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	responses := make([]map[string]any, 0, len(req.TransactItems))
+	responses := make([]map[string]any, 0, len(items))
 
-	// The per-item gets belong to this one TransactGetItems request (metered
-	// once per table under Operation=TransactGetItems).
-	ctx, finish := dbdriver.WithRequestScope(r.Context(), "TransactGetItems")
-
-	for _, t := range req.TransactItems {
-		if t.Get == nil {
-			responses = append(responses, map[string]any{})
-			continue
-		}
-
-		entry, err := h.transactGetOne(ctx, t.Get.TableName, t.Get.Key,
-			t.Get.ProjectionExpression, t.Get.ExpressionAttributeNames)
-		if err != nil {
-			writeErr(w, err)
-			return
+	for _, item := range items {
+		entry := map[string]any{}
+		if item != nil {
+			entry["Item"] = toWireItem(item)
 		}
 
 		responses = append(responses, entry)
 	}
 
-	finish()
 	wire.WriteJSON(w, map[string]any{"Responses": responses})
-}
-
-// transactGetOne resolves a single TransactGetItems Get into its response
-// entry: {"Item": ...} when present, {} when the item is missing. A missing
-// table is a real error and is propagated.
-func (h *Handler) transactGetOne(
-	ctx context.Context, table string, wireKey map[string]any, projection string, names map[string]string,
-) (map[string]any, error) {
-	paths, perr := expr.ParseProjection(projection, names)
-	if perr != nil {
-		return nil, perr
-	}
-
-	if _, terr := h.db.DescribeTable(ctx, table); terr != nil {
-		return nil, terr
-	}
-
-	item, err := h.db.GetItem(ctx, table, fromWireItem(wireKey))
-	if err != nil {
-		if cerrors.IsNotFound(err) {
-			return map[string]any{}, nil
-		}
-
-		return nil, err
-	}
-
-	return map[string]any{"Item": toWireItem(expr.Project(item, paths))}, nil
 }
 
 // transactOpJSON is the shared wire shape of a single TransactWriteItems
