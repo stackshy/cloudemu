@@ -8,6 +8,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPublicIPRegionAndAddress guards AZNET-10: a public IP created in
@@ -18,7 +20,7 @@ func TestSDKPublicIPRegionAndAddress(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +113,7 @@ func TestSDKNATGatewayRegionSKUIdleTimeout(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	nats, err := armnetwork.NewNatGatewaysClient("sub-1", fakeCred{}, clientOpts(ts))
+	nats, err := armnetwork.NewNatGatewaysClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +198,7 @@ func TestSDKDynamicPublicIPHasNoAddressUntilAttached(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +225,7 @@ func TestSDKDynamicPublicIPHasNoAddressUntilAttached(t *testing.T) {
 		t.Errorf("unattached Dynamic ipAddress=%q want none", *got.Properties.IPAddress)
 	}
 
-	nics, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

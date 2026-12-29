@@ -168,7 +168,7 @@ func resourceTypeOf(a parsedARN) string {
 func (m *Mock) managed(resourceType string) bool {
 	switch resourceType {
 	case TypeDynamoDB:
-		return m.region.ManagementPreference[TypeDynamoDB]
+		return m.region.Load().ManagementPreference[TypeDynamoDB]
 	case TypeEFS:
 		return true
 	default:

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,7 +21,7 @@ const testParent = "projects/demo/locations/us-central1"
 func newSchedulerService(t *testing.T) *sched.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{Scheduler: cloud.Scheduler})
 
 	ts := httptest.NewServer(srv)

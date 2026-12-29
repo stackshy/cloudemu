@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // clusterUpdateTarget is where a ClusterUpdate field lands on the Cluster.
@@ -113,8 +113,8 @@ var mergedClusterFields = map[string]bool{"desiredPrivateClusterConfig": true} /
 
 // clusterPatches turns the stored-as-sent members of a ClusterUpdate into
 // patches of the Cluster.
-func clusterPatches(raw map[string]json.RawMessage) []gke.FieldPatch {
-	var out []gke.FieldPatch
+func clusterPatches(raw map[string]json.RawMessage) []gkedriver.FieldPatch {
+	var out []gkedriver.FieldPatch
 
 	for field, value := range raw {
 		target, ok := clusterUpdateFields[field]
@@ -130,13 +130,13 @@ func clusterPatches(raw map[string]json.RawMessage) []gke.FieldPatch {
 
 		if mergedClusterFields[field] {
 			for k, v := range objectOf(value) {
-				out = append(out, gke.FieldPatch{Path: append(append([]string(nil), path...), k), Value: v})
+				out = append(out, gkedriver.FieldPatch{Path: append(append([]string(nil), path...), k), Value: v})
 			}
 
 			continue
 		}
 
-		out = append(out, gke.FieldPatch{Path: path, Value: value})
+		out = append(out, gkedriver.FieldPatch{Path: path, Value: value})
 	}
 
 	return out

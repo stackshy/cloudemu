@@ -3,8 +3,10 @@ package driver
 
 import (
 	"context"
+	"math"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -26,6 +28,11 @@ type CacheInfo struct {
 	CreatedAt string
 	Tags      map[string]string
 	Scope     scope.Scope
+
+	// AuthorizedNetwork and ConnectMode are the VPC network and the connect mode
+	// of a GCP Memorystore instance, with their defaults; empty on other clouds.
+	AuthorizedNetwork string
+	ConnectMode       string
 
 	// Location is the geo-region the cache was created in (Azure Redis
 	// `location`, e.g. "westus2"). Empty for providers with no per-resource
@@ -62,6 +69,11 @@ type CacheInfo struct {
 	// it. Both are empty/zero for non-AWS providers.
 	NumCacheNodes   int
 	SubnetGroupName string
+
+	// CacheNodeIDs are a Memcached cluster's node ids once a resize has made
+	// them other than "0001".."NNNN"; nil means that default numbering.
+	// AWS-only.
+	CacheNodeIDs []string
 
 	// ReplicationGroupID is set on a cache cluster that is a member node of an
 	// AWS ElastiCache replication group ("<groupId>-001", "<groupId>-002", …);
@@ -112,6 +124,11 @@ type CacheInfo struct {
 	// providers that do not model it.
 	RedisVersion string
 
+	// Zones and Identity are the availability zones and managed identity of an
+	// Azure Redis cache. Empty for providers that do not model them.
+	Zones    []string                `json:",omitempty"`
+	Identity *azureidentity.Identity `json:",omitempty"`
+
 	// SecurityGroupIDs, SnapshotRetentionLimit, SnapshotWindow and
 	// PreferredMaintenanceWindow are the AWS ElastiCache cluster settings echoed
 	// on Describe so IaC converges after apply. A replication group member
@@ -120,14 +137,30 @@ type CacheInfo struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// FailedOver is set on a GCP Memorystore STANDARD_HA instance whose primary
+	// currently runs in the alternative zone after a failover. GCP-only.
+	FailedOver bool
+
+	// MaintenancePolicy is the GCP Memorystore maintenance window, nil when
+	// none is set. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis is the GCP Memorystore sizing and replica settings, nil for other
+	// clouds. GCP-only.
+	Redis *RedisSpec
 }
 
 // CacheConfig describes a cache instance to create.
 type CacheConfig struct {
-	Name          string
-	NodeType      string
+	Name     string
+	NodeType string
+	// SKUName is the Azure pricing tier (Basic, Standard, Premium). With
+	// SKUFamily and SKUCapacity it gives the NodeType when that is empty.
+	SKUName       string
 	Engine        string // "redis", "memcached"
 	EngineVersion string
+	AuthToken     string // AWS ElastiCache AUTH token, empty for none
 	Tags          map[string]string
 
 	// Location is the geo-region the cache is created in (Azure Redis
@@ -190,6 +223,12 @@ type CacheConfig struct {
 	// empty defaults to the backend's default. Empty for non-Azure callers.
 	RedisVersion string
 
+	// Zones and Identity are the availability zones and managed identity of an
+	// Azure Redis cache. On UpdateCache, nil leaves the stored value unchanged
+	// and an identity of type None removes it. Nil for non-Azure callers.
+	Zones    []string
+	Identity *azureidentity.Identity
+
 	// SnapshotName restores the new cache cluster from an existing ElastiCache
 	// snapshot: the cluster's engine, engine version, node type, node count, and
 	// port are seeded from the snapshot for any field the request leaves unset.
@@ -208,6 +247,19 @@ type CacheConfig struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// AuthEnabled turns GCP Memorystore AUTH on or off; nil leaves it unchanged.
+	// GCP-only.
+	AuthEnabled *bool
+
+	// MaintenancePolicy sets the GCP Memorystore maintenance policy; nil leaves
+	// it unchanged and an empty value removes it. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis sets the GCP Memorystore sizing and replica settings. On update it
+	// is the whole desired value; nil leaves the stored value unchanged.
+	// GCP-only.
+	Redis *RedisSpec
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache
@@ -223,6 +275,10 @@ type ModifyCacheConfig struct {
 	// unchanged. The backend re-validates it against the cluster's engine.
 	NumCacheNodes int
 
+	// CacheNodeIDsToRemove names the nodes a Memcached scale-down removes
+	// (CacheNodeIdsToRemove); empty removes the highest-numbered ones.
+	CacheNodeIDsToRemove []string
+
 	// AutoMinorVersionUpgrade updates the automatic-minor-upgrade flag; nil
 	// leaves the stored value unchanged.
 	AutoMinorVersionUpgrade *bool
@@ -236,6 +292,8 @@ type ModifyCacheConfig struct {
 }
 
 // Cache is the interface that cache provider implementations must satisfy.
+//
+//cloudemu:primary
 type Cache interface {
 	CreateCache(ctx context.Context, config CacheConfig) (*CacheInfo, error)
 
@@ -330,6 +388,7 @@ type ReplicationGroup struct {
 	AtRestEncryptionEnabled   bool
 	TransitEncryptionEnabled  bool
 	AuthTokenEnabled          bool
+	AuthToken                 string // what a real engine asks clients for; no response carries it
 	KmsKeyID                  string
 	SnapshotRetentionLimit    int
 	SnapshotWindow            string
@@ -380,6 +439,11 @@ type ReplicationGroupSettings struct {
 
 	// SecurityGroupIDs, when non-empty, replaces the group's security groups.
 	SecurityGroupIDs []string
+
+	// AuthToken changes the AUTH token as AuthTokenUpdateStrategy says: ROTATE
+	// (the default) and SET replace it, DELETE removes it. Nil leaves it.
+	AuthToken               *string
+	AuthTokenUpdateStrategy string
 }
 
 // ReplicationGroupConfig describes a replication group to create.
@@ -401,11 +465,12 @@ type ReplicationGroupConfig struct {
 	// reflected as AutomaticFailover ("enabled"/"disabled") on Describe.
 	AutomaticFailoverEnabled bool
 
-	// Encryption, backup and log delivery settings. AuthTokenEnabled records
-	// that an AUTH token was given; the token itself is not kept. AWS-only.
+	// Encryption, backup and log delivery settings. A given AuthToken implies
+	// AuthTokenEnabled. AWS-only.
 	AtRestEncryptionEnabled  bool
 	TransitEncryptionEnabled bool
 	AuthTokenEnabled         bool
+	AuthToken                string
 	KmsKeyID                 string
 	SnapshotRetentionLimit   int
 	SnapshotWindow           string
@@ -429,6 +494,10 @@ type ReplicationGroupConfig struct {
 	ClusterMode          string
 	MultiAZEnabled       bool
 	UserGroupIDs         []string
+
+	// Tags are the group's create-time tags, read back through ListTags.
+	// AWS-only.
+	Tags map[string]string
 }
 
 // DeleteReplicationGroupOptions carries the optional delete-time behaviors of
@@ -547,6 +616,23 @@ type FirewallRule struct {
 	StartIP string
 	EndIP   string
 }
+
+// RedisInstances is the optional ARM view of Azure Cache for Redis: a cache is
+// addressed by its resource group and name.
+type RedisInstances interface {
+	// GetCacheInScope returns the cache when it lives in the resource group.
+	GetCacheInScope(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
+	// ParentCache is GetCacheInScope for a request about a child of the cache.
+	ParentCache(ctx context.Context, name string, in scope.Scope) (*CacheInfo, error)
+	// UpdateCacheInScope updates the cache when it lives in cfg.Scope.
+	UpdateCacheInScope(ctx context.Context, cfg CacheConfig) (*CacheInfo, error)
+	// CheckKeyRequest refuses a key rotation of an unknown key, or of a cache
+	// outside the resource group.
+	CheckKeyRequest(ctx context.Context, name string, in scope.Scope, keyType string) error
+}
+
+// NoStartHour is the StartHourUTC of an entry whose request named no hour.
+const NoStartHour = math.MinInt
 
 // RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure
 // Cache for Redis keeps a patch schedule and firewall rules per cache; no other

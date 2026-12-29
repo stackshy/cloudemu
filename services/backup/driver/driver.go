@@ -223,6 +223,8 @@ type CreateSelectionInput struct {
 }
 
 // Backup is the AWS Backup control-plane surface.
+//
+//cloudemu:primary
 type Backup interface {
 	Jobs
 	RecoveryPoints

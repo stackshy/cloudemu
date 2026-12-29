@@ -1,0 +1,21 @@
+server/azure/aad/aad.go:baseURL	allow	-	writes the host into a URL of the response
+server/azure/authenticate.go:bearerAuthenticator.Authenticate	allow	-	checks the audience of the bearer token against the host
+server/azure/blobstorage/findblobs.go:serviceEndpoint	allow	-	writes the host into a URL of the response
+server/azure/cosmosaccount/handler.go:requestBaseURL	allow	-	writes the host into a URL of the response
+server/azure/cosmosdb/handler.go:Handler.accountProperties	allow	-	writes the host into a URL of the response
+server/azure/databricks/hostmeta/hostmeta.go:Handler.ServeHTTP	allow	-	writes the host into a URL of the response
+server/azure/eventhub/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/keyvault/types.go:vaultBaseURL	allow	-	writes the host into a URL of the response
+server/azure/kusto/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/logic/handler.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/monitor/test_notifications.go:Handler.createNotifications	allow	-	writes the host into a URL of the response	2
+server/azure/queue/list_queues.go:serviceEndpoint	allow	-	writes the host into a URL of the response
+server/azure/servicebus/dataplane.go:requestBaseURL	allow	-	writes the host into a URL of the response
+server/azure/servicebus/namespace.go:nextPageLink	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.createTable	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.getEntity	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.getTable	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.insertEntity	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.listTables	allow	-	writes the host into a URL of the response
+server/azure/tablestorage/handler.go:Handler.queryEntities	allow	-	writes the host into a URL of the response
+server/azure/virtualmachines/instances.go:serialConsoleLogURI	allow	-	writes the host into a URL of the response

@@ -8,6 +8,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
+// trafficEgress is the TrafficDirection of a mirror rule for outbound traffic.
+const trafficEgress = "egress"
+
 // defaultVirtualNetworkID is the VNI EC2 auto-assigns to a mirror session when
 // the caller omits one.
 const defaultVirtualNetworkID = 1
@@ -41,7 +44,7 @@ func (m *Mock) CreateTrafficMirrorTarget(
 	}
 	m.trafficMirrorTargets.Set(t.ID, t)
 
-	out := cloneTrafficMirrorTarget(t)
+	out := *t.Clone()
 
 	return &out, nil
 }
@@ -122,7 +125,7 @@ func (m *Mock) CreateTrafficMirrorFilter(
 	}
 	m.trafficMirrorFilters.Set(f.ID, f)
 
-	out := cloneTrafficMirrorFilter(f)
+	out := *f.Clone()
 
 	return &out, nil
 }
@@ -160,14 +163,16 @@ func (m *Mock) ModifyTrafficMirrorFilterNetworkServices(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	f, ok := m.trafficMirrorFilters.Get(filterID)
-	if !ok {
+	var out driver.TrafficMirrorFilter
+
+	if found, _ := m.trafficMirrorFilters.Mutate(filterID, func(p **driver.TrafficMirrorFilter) error {
+		(*p).NetworkServices = applyStringSetChanges((*p).NetworkServices, add, remove)
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "traffic mirror filter %q not found", filterID)
 	}
-
-	f.NetworkServices = applyStringSetChanges(f.NetworkServices, add, remove)
-
-	out := cloneTrafficMirrorFilter(f)
 
 	return &out, nil
 }
@@ -183,11 +188,6 @@ func (m *Mock) CreateTrafficMirrorFilterRule(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	f, ok := m.trafficMirrorFilters.Get(cfg.FilterID)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "traffic mirror filter %q not found", cfg.FilterID)
-	}
-
 	rule := driver.TrafficMirrorFilterRule{
 		ID:                   idgen.GenerateID("tmfr-"),
 		FilterID:             cfg.FilterID,
@@ -202,10 +202,17 @@ func (m *Mock) CreateTrafficMirrorFilterRule(
 		Description:          cfg.Description,
 	}
 
-	if cfg.TrafficDirection == "egress" {
-		f.EgressRules = append(f.EgressRules, rule)
-	} else {
-		f.IngressRules = append(f.IngressRules, rule)
+	if found, _ := m.trafficMirrorFilters.Mutate(cfg.FilterID, func(p **driver.TrafficMirrorFilter) error {
+		f := *p
+		if cfg.TrafficDirection == trafficEgress {
+			f.EgressRules = append(f.EgressRules, rule)
+		} else {
+			f.IngressRules = append(f.IngressRules, rule)
+		}
+
+		return nil
+	}); !found {
+		return nil, errors.Newf(errors.NotFound, "traffic mirror filter %q not found", cfg.FilterID)
 	}
 
 	out := cloneFilterRule(&rule)
@@ -223,39 +230,52 @@ func (m *Mock) ModifyTrafficMirrorFilterRule(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	f, rule := m.findFilterRule(id)
-	if rule == nil {
+	filterID, ok := m.findFilterRule(id)
+	if !ok {
 		return nil, errors.Newf(errors.NotFound, "traffic mirror filter rule %q not found", id)
 	}
 
-	applyFilterRuleUpdate(rule, &cfg)
-	applyFilterRuleRemovals(rule, removeFields)
+	var out driver.TrafficMirrorFilterRule
 
-	m.trafficMirrorFilters.Set(f.ID, f)
+	_, _ = m.trafficMirrorFilters.Mutate(filterID, func(p **driver.TrafficMirrorFilter) error {
+		rule := filterRule(*p, id)
+		applyFilterRuleUpdate(rule, &cfg)
+		applyFilterRuleRemovals(rule, removeFields)
+		out = cloneFilterRule(rule)
 
-	out := cloneFilterRule(rule)
+		return nil
+	})
 
 	return &out, nil
 }
 
-// findFilterRule returns the owning filter and a pointer to the rule with id,
-// or (nil, nil) if not found. Caller holds mu.
-func (m *Mock) findFilterRule(id string) (*driver.TrafficMirrorFilter, *driver.TrafficMirrorFilterRule) {
-	for _, f := range m.trafficMirrorFilters.All() {
-		for i := range f.IngressRules {
-			if f.IngressRules[i].ID == id {
-				return f, &f.IngressRules[i]
-			}
-		}
-
-		for i := range f.EgressRules {
-			if f.EgressRules[i].ID == id {
-				return f, &f.EgressRules[i]
-			}
+// findFilterRule returns the ID of the filter that holds the rule with id.
+// Caller holds mu.
+func (m *Mock) findFilterRule(id string) (string, bool) {
+	for filterID, f := range m.trafficMirrorFilters.All() {
+		if filterRule(f, id) != nil {
+			return filterID, true
 		}
 	}
 
-	return nil, nil
+	return "", false
+}
+
+// filterRule returns a pointer to the rule with id inside f, or nil.
+func filterRule(f *driver.TrafficMirrorFilter, id string) *driver.TrafficMirrorFilterRule {
+	for i := range f.IngressRules {
+		if f.IngressRules[i].ID == id {
+			return &f.IngressRules[i]
+		}
+	}
+
+	for i := range f.EgressRules {
+		if f.EgressRules[i].ID == id {
+			return &f.EgressRules[i]
+		}
+	}
+
+	return nil
 }
 
 func applyFilterRuleUpdate(rule *driver.TrafficMirrorFilterRule, cfg *driver.TrafficMirrorFilterRuleConfig) {
@@ -316,14 +336,21 @@ func (m *Mock) DeleteTrafficMirrorFilterRule(_ context.Context, id string) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, f := range m.trafficMirrorFilters.All() {
-		if removeRuleByID(&f.IngressRules, id) || removeRuleByID(&f.EgressRules, id) {
-			m.trafficMirrorFilters.Set(f.ID, f)
-			return nil
-		}
+	filterID, ok := m.findFilterRule(id)
+	if !ok {
+		return errors.Newf(errors.NotFound, "traffic mirror filter rule %q not found", id)
 	}
 
-	return errors.Newf(errors.NotFound, "traffic mirror filter rule %q not found", id)
+	_, _ = m.trafficMirrorFilters.Mutate(filterID, func(p **driver.TrafficMirrorFilter) error {
+		f := *p
+		if !removeRuleByID(&f.IngressRules, id) {
+			removeRuleByID(&f.EgressRules, id)
+		}
+
+		return nil
+	})
+
+	return nil
 }
 
 func removeRuleByID(rules *[]driver.TrafficMirrorFilterRule, id string) bool {
@@ -422,7 +449,7 @@ func (m *Mock) CreateTrafficMirrorSession(
 	}
 	m.trafficMirrorSessions.Set(s.ID, s)
 
-	out := cloneTrafficMirrorSession(s)
+	out := *s.Clone()
 
 	return &out, nil
 }
@@ -437,8 +464,7 @@ func (m *Mock) ModifyTrafficMirrorSession(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, ok := m.trafficMirrorSessions.Get(id)
-	if !ok {
+	if !m.trafficMirrorSessions.Has(id) {
 		return nil, errors.Newf(errors.NotFound, "traffic mirror session %q not found", id)
 	}
 
@@ -454,10 +480,15 @@ func (m *Mock) ModifyTrafficMirrorSession(
 			"traffic mirror filter %q not found", cfg.TrafficMirrorFilterID)
 	}
 
-	applySessionUpdate(s, &cfg)
-	applySessionRemovals(s, removeFields)
+	var out driver.TrafficMirrorSession
 
-	out := cloneTrafficMirrorSession(s)
+	_, _ = m.trafficMirrorSessions.Mutate(id, func(p **driver.TrafficMirrorSession) error {
+		applySessionUpdate(*p, &cfg)
+		applySessionRemovals(*p, removeFields)
+		out = *(*p).Clone()
+
+		return nil
+	})
 
 	return &out, nil
 }
@@ -520,36 +551,6 @@ func (m *Mock) DescribeTrafficMirrorSessions(_ context.Context, ids []string) ([
 
 // ---- clone helpers ----
 
-func cloneTrafficMirrorTarget(t *driver.TrafficMirrorTarget) driver.TrafficMirrorTarget {
-	out := *t
-	out.Tags = copyTags(t.Tags)
-
-	return out
-}
-
-func cloneTrafficMirrorFilter(f *driver.TrafficMirrorFilter) driver.TrafficMirrorFilter {
-	out := *f
-	out.Tags = copyTags(f.Tags)
-	out.NetworkServices = append([]string(nil), f.NetworkServices...)
-	out.IngressRules = cloneFilterRules(f.IngressRules)
-	out.EgressRules = cloneFilterRules(f.EgressRules)
-
-	return out
-}
-
-func cloneFilterRules(rules []driver.TrafficMirrorFilterRule) []driver.TrafficMirrorFilterRule {
-	if len(rules) == 0 {
-		return nil
-	}
-
-	out := make([]driver.TrafficMirrorFilterRule, 0, len(rules))
-	for i := range rules {
-		out = append(out, cloneFilterRule(&rules[i]))
-	}
-
-	return out
-}
-
 func cloneFilterRule(r *driver.TrafficMirrorFilterRule) driver.TrafficMirrorFilterRule {
 	out := *r
 	out.DestinationPortRange = clonePortRange(r.DestinationPortRange)
@@ -566,13 +567,6 @@ func clonePortRange(p *driver.TrafficMirrorPortRange) *driver.TrafficMirrorPortR
 	cp := *p
 
 	return &cp
-}
-
-func cloneTrafficMirrorSession(s *driver.TrafficMirrorSession) driver.TrafficMirrorSession {
-	out := *s
-	out.Tags = copyTags(s.Tags)
-
-	return out
 }
 
 // applyStringSetChanges returns base with add appended (deduped) and remove
@@ -605,4 +599,16 @@ func applyStringSetChanges(base, add, remove []string) []string {
 	}
 
 	return out
+}
+
+func cloneTrafficMirrorFilter(x *driver.TrafficMirrorFilter) driver.TrafficMirrorFilter {
+	return *x.Clone()
+}
+
+func cloneTrafficMirrorSession(x *driver.TrafficMirrorSession) driver.TrafficMirrorSession {
+	return *x.Clone()
+}
+
+func cloneTrafficMirrorTarget(x *driver.TrafficMirrorTarget) driver.TrafficMirrorTarget {
+	return *x.Clone()
 }

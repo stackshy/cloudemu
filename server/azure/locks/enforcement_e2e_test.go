@@ -14,6 +14,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -23,7 +25,7 @@ import (
 func newEnforceServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
 	srv := azureserver.New(azureserver.DriversFrom(cloudP))
 
 	ts := httptest.NewTLSServer(srv)
@@ -35,7 +37,7 @@ func newEnforceServer(t *testing.T) *httptest.Server {
 func newLocksClient(t *testing.T, ts *httptest.Server) *armlocks.ManagementLocksClient {
 	t.Helper()
 
-	c, err := armlocks.NewManagementLocksClient(testSub, fakeCred{}, armClientOptions(ts))
+	c, err := armlocks.NewManagementLocksClient(testSub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatalf("new locks client: %v", err)
 	}
@@ -46,7 +48,7 @@ func newLocksClient(t *testing.T, ts *httptest.Server) *armlocks.ManagementLocks
 func newRGClient(t *testing.T, ts *httptest.Server) *armresources.ResourceGroupsClient {
 	t.Helper()
 
-	c, err := armresources.NewResourceGroupsClient(testSub, fakeCred{}, armClientOptions(ts))
+	c, err := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatalf("new rg client: %v", err)
 	}

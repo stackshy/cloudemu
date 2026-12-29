@@ -9,6 +9,7 @@ import (
 	_ "github.com/lib/pq"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
 	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 )
 
@@ -18,7 +19,7 @@ import (
 // provisioned password must actually authenticate: the earlier "create IF NOT
 // EXISTS" only ever honoured the first instance's password.
 func TestPostgresRolePasswordUpsert(t *testing.T) {
-	eng := postgres.New(55441)
+	eng := postgres.New(rtest.FreePort(t))
 	t.Cleanup(func() { _ = eng.Close() })
 
 	ctx := context.Background()

@@ -18,6 +18,8 @@ const (
 
 // ImportSnapshot stores a copy of a snapshot that may come from another Region,
 // under a new id. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) ImportSnapshot(
 	_ context.Context, src *driver.SnapshotInfo, description string, tags map[string]string,
 ) *driver.SnapshotInfo {
@@ -43,6 +45,8 @@ func (m *Mock) ImportSnapshot(
 
 // ImportImageFrom copies an AMI and the snapshots behind it from src, which may
 // serve another Region. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) ImportImageFrom(
 	ctx context.Context, src *Mock, imageID, name string, tags map[string]string,
 ) (*driver.ImageInfo, error) {

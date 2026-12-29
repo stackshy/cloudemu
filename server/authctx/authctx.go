@@ -23,6 +23,13 @@ type Principal struct {
 	// known. Empty for a temporary STS credential, whose identity the STS
 	// handler tracks separately.
 	UserID string
+	// Session is the kind of STS session of a temporary credential, empty for a
+	// long-term key.
+	Session string
+	// SessionPolicy and SessionPolicyARNs are the policies that limit the
+	// session (see iamdriver.SessionOwner).
+	SessionPolicy     string
+	SessionPolicyARNs string
 }
 
 type principalKey struct{}

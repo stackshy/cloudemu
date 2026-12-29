@@ -20,15 +20,22 @@ const (
 	fieldNetworkConfiguration      = "NetworkConfiguration"
 )
 
+// Members CreateEnvironment requires, besides Name and NetworkConfiguration.
+const (
+	fieldExecutionRoleArn = "ExecutionRoleArn"
+	fieldSourceBucketArn  = "SourceBucketArn"
+	fieldDagS3Path        = "DagS3Path"
+)
+
 // CreateEnvironment provisions a new environment directly in the AVAILABLE
 // state with stable computed fields (arn, webserverUrl, serviceRoleArn,
 // createdAt). The configuration blocks are carried verbatim so a GetEnvironment
 // reflects exactly what the caller sent, with the per-module
-// CloudWatchLogGroupArn injected into LoggingConfiguration. A name already in
-// use yields a ValidationException.
+// CloudWatchLogGroupArn injected into LoggingConfiguration. An invalid name, a
+// missing required member or a name already in use yields a ValidationException.
 func (m *Mock) CreateEnvironment(_ context.Context, in *driver.CreateEnvironmentInput) (*driver.Environment, error) {
-	if in.Name == "" {
-		return nil, validation("Name is required")
+	if err := validateCreate(in); err != nil {
+		return nil, err
 	}
 
 	if m.envs.Has(in.Name) {

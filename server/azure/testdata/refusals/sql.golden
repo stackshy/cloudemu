@@ -1,0 +1,36 @@
+== create a server without a version
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv","name":"srv","type":"Microsoft.Sql/servers","location":"eastus","properties":{"administratorLogin":"adm","version":"12.0","state":"Ready","fullyQualifiedDomainName":"srv.database.windows.net","minimalTlsVersion":"1.2","publicNetworkAccess":"Enabled","restrictOutboundNetworkAccess":"Disabled"}}
+== get the server
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv","name":"srv","type":"Microsoft.Sql/servers","location":"eastus","properties":{"administratorLogin":"adm","version":"12.0","state":"Ready","fullyQualifiedDomainName":"srv.database.windows.net","minimalTlsVersion":"1.2","publicNetworkAccess":"Enabled","restrictOutboundNetworkAccess":"Disabled"}}
+== get a missing server
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"Azure SQL server \"ghost\" not found"}}
+== create a database
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/databases/db","name":"db","type":"Microsoft.Sql/servers/databases","location":"eastus","sku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"properties":{"status":"Online","maxSizeBytes":34359738368,"collation":"SQL_Latin1_General_CP1_CI_AS","databaseId":"63edf3e8-1f78-f661-c368-19b871ab4c52","currentServiceObjectiveName":"GP_Gen5_2","currentSku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"readScale":"Disabled","requestedBackupStorageRedundancy":"Geo","currentBackupStorageRedundancy":"Geo","zoneRedundant":false}}
+== update a database
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/databases/db","name":"db","type":"Microsoft.Sql/servers/databases","location":"eastus","tags":{"a":"b"},"sku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"properties":{"status":"Online","maxSizeBytes":34359738368,"collation":"SQL_Latin1_General_CP1_CI_AS","databaseId":"63edf3e8-1f78-f661-c368-19b871ab4c52","currentServiceObjectiveName":"GP_Gen5_2","currentSku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"readScale":"Disabled","requestedBackupStorageRedundancy":"Geo","currentBackupStorageRedundancy":"Geo","zoneRedundant":false}}
+== get a database
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/databases/db","name":"db","type":"Microsoft.Sql/servers/databases","location":"eastus","tags":{"a":"b"},"sku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"properties":{"status":"Online","maxSizeBytes":34359738368,"collation":"SQL_Latin1_General_CP1_CI_AS","databaseId":"63edf3e8-1f78-f661-c368-19b871ab4c52","currentServiceObjectiveName":"GP_Gen5_2","currentSku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"readScale":"Disabled","requestedBackupStorageRedundancy":"Geo","currentBackupStorageRedundancy":"Geo","zoneRedundant":false}}
+== list databases
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/databases/db","name":"db","type":"Microsoft.Sql/servers/databases","location":"eastus","tags":{"a":"b"},"sku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"properties":{"status":"Online","maxSizeBytes":34359738368,"collation":"SQL_Latin1_General_CP1_CI_AS","databaseId":"63edf3e8-1f78-f661-c368-19b871ab4c52","currentServiceObjectiveName":"GP_Gen5_2","currentSku":{"name":"GP_Gen5_2","tier":"GeneralPurpose","family":"Gen5","capacity":2},"readScale":"Disabled","requestedBackupStorageRedundancy":"Geo","currentBackupStorageRedundancy":"Geo","zoneRedundant":false}}]}
+== vulnerability assessment
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/sqlVulnerabilityAssessments/default","name":"default","properties":{"state":"Disabled"},"type":"Microsoft.Sql/servers/sqlVulnerabilityAssessments"}
+== restate the disabled vulnerability assessment
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Sql/servers/srv/sqlVulnerabilityAssessments/default","name":"default","properties":{"state":"Disabled"},"type":"Microsoft.Sql/servers/sqlVulnerabilityAssessments"}
+== enable the vulnerability assessment
+501 application/json
+{"error":{"code":"NotImplemented","message":"cloudemu does not implement Microsoft.Sql/servers/sqlVulnerabilityAssessments"}}
+== vulnerability assessment of a missing server
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server ghost not found"}}
+== unknown database child
+404 application/json
+{"error":{"code":"InvalidResourceType","message":"The resource type 'servers/databases/nothings' could not be found in the namespace 'Microsoft.Sql' for api version '2023-08-01'."}}

@@ -11,7 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // backupSnapshot is the full serialized state of the AWS Backup mock, each store
 // under its own keys. Global is the account-wide settings, saved with every
@@ -33,9 +33,12 @@ type backupSnapshot struct {
 	Global      *driver.GlobalSettings                    `json:"globalSettings,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the data behind a recovery point belongs to the service it came from.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	snap := backupSnapshot{
 		Vaults:      m.vaults.All(),
@@ -52,14 +55,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		TestSels:    m.testSels.All(),
 	}
 
-	if region := m.region; !reflect.DeepEqual(region, defaultRegionSettings()) {
+	if region := m.region.Load(); !reflect.DeepEqual(region, defaultRegionSettings()) {
 		snap.Region = &region
 	}
 	m.mu.RUnlock()
 
-	snap.Global = m.account.storedGlobalSettings()
+	if global := m.global.Load(); global.Settings != nil {
+		snap.Global = &global
+	}
 
-	b, err := json.Marshal(snap)
+	b, err := snapshot.Encoded(snap)
 	if err != nil {
 		return nil, fmt.Errorf("backup: snapshot: %w", err)
 	}
@@ -83,9 +88,9 @@ func restoreStore[T any](s *memstore.Store[T], saved map[string]T) {
 
 // Restore rebuilds the mock's state under the original identities, so a restore
 // is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap backupSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("backup: parse snapshot: %w", err)
 	}
 
@@ -103,12 +108,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.restoreJobRecords(&snap)
 
 	if snap.Region != nil {
-		m.region = *snap.Region
+		m.setRegionSettings(snap.Region)
 	}
 
 	m.mu.Unlock()
 
-	m.account.restoreGlobalSettings(snap.Global)
+	if snap.Global != nil {
+		m.account.setGlobalSettings(snap.Global)
+	}
 
 	return nil
 }

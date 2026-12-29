@@ -11,6 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/backup"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -434,7 +436,7 @@ func TestRecoveryPointLifecycle(t *testing.T) {
 	requireException(t, err, driver.ExInvalidRequest)
 
 	e.clock.Advance(120 * 24 * time.Hour)
-	e.Tick(e.clock.Now())
+	e.Tick(context.Background(), e.clock.Now())
 
 	_, err = e.DescribeRecoveryPoint(ctx, "vault", j.RecoveryPointArn)
 	requireException(t, err, driver.ExResourceNotFound)
@@ -873,7 +875,7 @@ func TestEventsAndNotifications(t *testing.T) {
 	j := e.start(t)
 	e.clock.Advance(time.Minute)
 
-	if !e.Tick(e.clock.Now()) || e.Tick(e.clock.Now()) {
+	if !e.Tick(context.Background(), e.clock.Now()) || e.Tick(context.Background(), e.clock.Now()) {
 		t.Fatal("Tick must report a change exactly once")
 	}
 
@@ -906,7 +908,7 @@ func TestJobsSurviveSnapshot(t *testing.T) {
 	requireNoError(t, e.UpdateGlobalSettings(ctx, map[string]string{"isMpaEnabled": "true"}))
 	requireNoError(t, e.UpdateRegionSettings(ctx, &driver.RegionSettings{OptInPreference: map[string]bool{"RDS": false}}))
 
-	data, err := e.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, e.Mock, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	fresh := backup.New(config.NewOptions(config.WithClock(e.clock)))
@@ -914,11 +916,11 @@ func TestJobsSurviveSnapshot(t *testing.T) {
 	fresh.SetEventPublisher(rec)
 	requireNoError(t, fresh.Restore(ctx, data))
 
-	again, err := fresh.Snapshot(ctx, true)
+	again, err := snapshottest.Take(ctx, fresh, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	if string(again) != string(data) {
-		t.Fatalf("state changed across a restore:\n%s\n%s", data, again)
+	if string(again.State) != string(data.State) {
+		t.Fatalf("state changed across a restore:\n%s\n%s", data.State, again.State)
 	}
 
 	got, err := fresh.DescribeBackupJob(ctx, j.BackupJobID)
@@ -933,15 +935,22 @@ func TestJobsSurviveSnapshot(t *testing.T) {
 	}
 }
 
-func TestOldSnapshotStillLoads(t *testing.T) {
-	m := newMock()
-	requireNoError(t, m.Restore(context.Background(), json.RawMessage(`{"vaults":{"v":{"name":"v","arn":"arn:aws:backup:us-east-1:123456789012:backup-vault:v"}}}`)))
+// TestDefaultSettingsSurviveSnapshot checks a snapshot that leaves the settings
+// out because nobody changed them.
+func TestDefaultSettingsSurviveSnapshot(t *testing.T) {
+	ctx := context.Background()
 
-	s, err := m.DescribeRegionSettings(context.Background())
+	data, err := snapshottest.Take(ctx, newMock(), snapshot.Options{})
+	requireNoError(t, err)
+
+	fresh := newMock()
+	requireNoError(t, fresh.Restore(ctx, data))
+
+	s, err := fresh.DescribeRegionSettings(ctx)
 	requireNoError(t, err)
 
 	if !s.OptInPreference["EBS"] {
-		t.Fatal("an old snapshot cleared the default Region settings")
+		t.Fatal("a restore cleared the default Region settings")
 	}
 }
 
@@ -967,7 +976,7 @@ func TestConcurrentJobs(t *testing.T) {
 
 			_ = e.TagResource(ctx, j.RecoveryPointArn, map[string]string{"a": "b"})
 			_, _, _ = e.ListBackupVaults(ctx, driver.Page{})
-			e.Tick(e.clock.Now())
+			e.Tick(context.Background(), e.clock.Now())
 		}()
 	}
 
@@ -984,11 +993,11 @@ func TestInterruptedJobFailsAfterRestore(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
 
-	var data json.RawMessage
+	var data snapshot.Segment
 
 	e.backend.onCapture = func() {
 		var err error
-		data, err = e.Snapshot(ctx, true)
+		data, err = snapshottest.Take(ctx, e.Mock, snapshot.Options{IncludeBodies: true})
 		requireNoError(t, err)
 	}
 
@@ -1001,5 +1010,43 @@ func TestInterruptedJobFailsAfterRestore(t *testing.T) {
 
 	if got.State != driver.StateFailed || got.StatusMessage == "" {
 		t.Fatalf("job = %+v, want FAILED with a message", got)
+	}
+}
+
+// TestGenerationCountsSettings checks that a save notices changed settings: the
+// global ones are in the saved state of every Region of the account.
+func TestGenerationCountsSettings(t *testing.T) {
+	ctx := context.Background()
+	account := backup.NewAccount()
+	east := backup.New(config.NewOptions(config.WithRegion("us-east-1")))
+	west := backup.New(config.NewOptions(config.WithRegion("eu-west-1")))
+	east.JoinAccount(account)
+	west.JoinAccount(account)
+
+	global := func(m *backup.Mock) func() error {
+		return func() error { return m.UpdateGlobalSettings(ctx, map[string]string{"isMpaEnabled": "true"}) }
+	}
+
+	requireNoError(t, snapshottest.MovesOnWrites(east,
+		snapshottest.Call{Name: "region settings", Do: func() error {
+			return east.UpdateRegionSettings(ctx, &driver.RegionSettings{OptInPreference: map[string]bool{"RDS": false}})
+		}},
+		snapshottest.Call{Name: "global settings", Do: global(east)},
+		snapshottest.Call{Name: "global settings of another Region", Do: global(west)},
+		snapshottest.Call{Name: "read", Do: func() error {
+			_, err := east.DescribeGlobalSettings(ctx)
+
+			return err
+		}, Read: true},
+	))
+
+	late := backup.New(config.NewOptions(config.WithRegion("ap-south-1")))
+	late.JoinAccount(account)
+
+	got, err := late.DescribeGlobalSettings(ctx)
+	requireNoError(t, err)
+
+	if got.Settings["isMpaEnabled"] != "true" {
+		t.Fatalf("settings of a Region that joined later = %v", got.Settings)
 	}
 }

@@ -31,15 +31,16 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
 // pathPrefix is the URL prefix that identifies a BigQuery v2 REST request. It
-// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/, so
-// registration order relative to every other GCP handler is unconstrained.
+// is disjoint from the /v1/projects/ family, /compute/v1/, and /dns/v1/.
 const pathPrefix = "/bigquery/v2/projects/"
 
 const (
@@ -63,7 +64,7 @@ type Handler struct {
 
 // New returns a BigQuery handler backed by bq.
 func New(bq driver.BigQuery) *Handler {
-	return &Handler{bq: bq, iam: resourceiam.New()}
+	return &Handler{bq: bq}
 }
 
 // SetIAMStore makes the handler keep dataset and table policies in s, the
@@ -123,17 +124,24 @@ func parseTablesTail(parts []string, rt route) (route, bool) {
 	}
 }
 
-// Matches claims /bigquery/v2/projects/{p}/datasets[...] paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /bigquery/v2/projects/{p}/datasets[...] paths.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""
+}
+
+// Routes declares the datasets and everything below them.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("bigquery", h.claims,
+		pathPrefix+"{project}/"+segDatasets+"/**",
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized BigQuery path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized BigQuery path"))
 		return
 	}
 
@@ -230,7 +238,7 @@ func (h *Handler) serveTable(w http.ResponseWriter, r *http.Request, rt route) {
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "unsupported BigQuery operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "unsupported BigQuery operation"))
 }
 
 // reqHost derives the scheme+host base for selfLink construction from the

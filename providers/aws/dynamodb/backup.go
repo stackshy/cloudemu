@@ -9,8 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -35,12 +34,16 @@ func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver
 }
 
 // CreateAWSBackup takes a backup on behalf of the AWS Backup service.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) CreateAWSBackup(_ context.Context, table, backupName string) (driver.BackupInfo, error) {
 	return m.createBackup(table, backupName, driver.BackupTypeAWSBackup)
 }
 
 // ImportBackupFrom copies a backup from src, which may serve another Region,
 // under a new BackupArn. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) ImportBackupFrom(_ context.Context, src *Mock, backupArn, backupName string) (driver.BackupInfo, error) {
 	info, items, err := src.exportBackup(backupArn)
 	if err != nil {
@@ -58,7 +61,7 @@ func (m *Mock) ImportBackupFrom(_ context.Context, src *Mock, backupArn, backupN
 
 	m.backups[info.BackupArn] = &backupData{info: info, items: items}
 
-	return info, nil
+	return describedBackup(&info), nil
 }
 
 // exportBackup returns copies of a backup's description and items.
@@ -113,7 +116,15 @@ func (m *Mock) createBackup(table, backupName, backupType string) (driver.Backup
 
 	m.backups[info.BackupArn] = &backupData{info: info, items: items}
 
-	return info, nil
+	return describedBackup(&info), nil
+}
+
+// describedBackup is a copy of a backup with its source table as described.
+func describedBackup(stored *driver.BackupInfo) driver.BackupInfo {
+	info := *stored
+	info.SourceTable = *describedTable(&stored.SourceTable)
+
+	return info
 }
 
 // DescribeBackup returns the backup identified by backupArn.
@@ -126,7 +137,7 @@ func (m *Mock) DescribeBackup(_ context.Context, backupArn string) (driver.Backu
 		return driver.BackupInfo{}, cerrors.Newf(cerrors.NotFound, "Backup not found: %s", backupArn)
 	}
 
-	return b.info, nil
+	return describedBackup(&b.info), nil
 }
 
 // ListBackups returns every backup (ordered by BackupArn), or only those of
@@ -142,7 +153,7 @@ func (m *Mock) ListBackups(_ context.Context, tableName string) ([]driver.Backup
 			continue
 		}
 
-		out = append(out, b.info)
+		out = append(out, describedBackup(&b.info))
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].BackupArn < out[j].BackupArn })
@@ -163,12 +174,12 @@ func (m *Mock) DeleteBackup(_ context.Context, backupArn string) (driver.BackupI
 
 	delete(m.backups, backupArn)
 
-	return b.info, nil
+	return describedBackup(&b.info), nil
 }
 
 // RestoreTableFromBackup creates targetTable from the backup's schema and item
 // snapshot.
-func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTable string) error {
+func (m *Mock) RestoreTableFromBackup(_ context.Context, backupArn, targetTable string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -181,7 +192,7 @@ func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTabl
 		return cerrors.Newf(cerrors.AlreadyExists, "Table already exists: %s", targetTable)
 	}
 
-	m.restoreInto(ctx, targetTable, &b.info.SourceTable, b.items)
+	m.restoreInto(targetTable, &b.info.SourceTable, b.items)
 
 	return nil
 }
@@ -191,7 +202,7 @@ func (m *Mock) RestoreTableFromBackup(ctx context.Context, backupArn, targetTabl
 // restorable point; useLatest is accepted for wire fidelity but does not change
 // the restored data. It requires PITR (continuous backups) enabled on the
 // source, matching real DynamoDB.
-func (m *Mock) RestoreTableToPointInTime(ctx context.Context, sourceTable, targetTable string, _ bool) error {
+func (m *Mock) RestoreTableToPointInTime(_ context.Context, sourceTable, targetTable string, _ bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -214,7 +225,7 @@ func (m *Mock) RestoreTableToPointInTime(ctx context.Context, sourceTable, targe
 		items = append(items, it)
 	}
 
-	m.restoreInto(ctx, targetTable, &src.config, items)
+	m.restoreInto(targetTable, &src.config, items)
 
 	return nil
 }
@@ -248,10 +259,10 @@ func (m *Mock) PITRWindow(_ context.Context, table string) (earliest, latest flo
 // its own ARN, id and creation time, and starts with streams disabled (a
 // restore does not carry continuous backups or streams forward). Caller holds
 // m.mu.
-func (m *Mock) restoreInto(ctx context.Context, targetTable string, srcCfg *driver.TableConfig, items []map[string]any) {
+func (m *Mock) restoreInto(targetTable string, srcCfg *driver.TableConfig, items []map[string]any) {
 	cfg := deepCopyTableConfig(srcCfg)
 	cfg.Name = targetTable
-	cfg.TableArn = idgen.AWSARN("dynamodb", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "table/"+targetTable)
+	cfg.TableArn = idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+targetTable)
 	cfg.CreatedAtUnix = float64(m.opts.Clock.Now().Unix())
 	cfg.TableID = uuidV4()
 	cfg.StreamEnabled = false
@@ -259,7 +270,7 @@ func (m *Mock) restoreInto(ctx context.Context, targetTable string, srcCfg *driv
 	cfg.StreamArn = ""
 	cfg.StreamLabel = ""
 
-	td := &tableData{items: memstore.New[map[string]any](), config: cfg}
+	td := &tableData{items: itemindex.NewItems[item](itemindex.Views(&cfg)), config: cfg}
 
 	for _, it := range items {
 		copied := deepCopyItem(it)
@@ -365,6 +376,8 @@ func deepCopyValue(v any) any {
 
 // TableSizeBytes returns the size of a table's items, computed the way a
 // backup's size is.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) TableSizeBytes(_ context.Context, table string) (int64, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

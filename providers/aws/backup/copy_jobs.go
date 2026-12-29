@@ -45,7 +45,7 @@ func (m *Mock) destination(arn string) (*Mock, driver.Vault, error) {
 		return nil, driver.Vault{}, invalidParam("Invalid destination backup vault ARN: %s", arn)
 	}
 
-	if a.account != m.opts.AccountID && m.account.globalSettings().Settings[settingCrossAccount] != valueTrue {
+	if a.account != m.opts.AccountID && m.globalSettings().Settings[settingCrossAccount] != valueTrue {
 		return nil, driver.Vault{}, invalidRequest("Cross-account backup is not enabled")
 	}
 

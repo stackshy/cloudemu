@@ -1,7 +1,6 @@
 package eventbridge
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,17 +8,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// endpointManager is the AWS-specific EventBridge global endpoint surface,
-// asserted against the provider (not part of the portable EventBus driver).
-type endpointManager interface {
-	CreateEndpoint(ctx context.Context, cfg *ebdriver.EndpointConfig) (*ebdriver.Endpoint, error)
-	DescribeEndpoint(ctx context.Context, name, homeRegion string) (*ebdriver.Endpoint, error)
-	UpdateEndpoint(ctx context.Context, upd *ebdriver.EndpointUpdate) (*ebdriver.Endpoint, error)
-	DeleteEndpoint(ctx context.Context, name string) error
-	ListEndpoints(ctx context.Context, filter ebdriver.EndpointFilter) ([]ebdriver.Endpoint, string, error)
-}
-
-type endpointOp func(mgr endpointManager, w http.ResponseWriter, r *http.Request)
+type endpointOp func(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request)
 
 func endpointOps() map[string]endpointOp {
 	return map[string]endpointOp{
@@ -39,7 +28,7 @@ func (h *Handler) serveEndpointOp(w http.ResponseWriter, r *http.Request, op str
 		return false
 	}
 
-	mgr, ok := h.bus.(endpointManager)
+	mgr, ok := h.bus.(ebdriver.GlobalEndpoints)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "global endpoints not supported"))
 		return true
@@ -191,7 +180,7 @@ func toEndpointJSON(e *ebdriver.Endpoint) endpointJSON {
 	}
 }
 
-func createEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request) {
+func createEndpoint(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request) {
 	var req endpointRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -220,7 +209,7 @@ func createEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, out)
 }
 
-func describeEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request) {
+func describeEndpoint(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request) {
 	var req endpointRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -235,7 +224,7 @@ func describeEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Reques
 	wire.WriteJSON(w, toEndpointJSON(e))
 }
 
-func updateEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request) {
+func updateEndpoint(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request) {
 	var req endpointRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -257,7 +246,7 @@ func updateEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, out)
 }
 
-func deleteEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request) {
+func deleteEndpoint(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request) {
 	var req endpointRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -271,7 +260,7 @@ func deleteEndpoint(mgr endpointManager, w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, struct{}{})
 }
 
-func listEndpoints(mgr endpointManager, w http.ResponseWriter, r *http.Request) {
+func listEndpoints(mgr ebdriver.GlobalEndpoints, w http.ResponseWriter, r *http.Request) {
 	var req listEndpointsRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return

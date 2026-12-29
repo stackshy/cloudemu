@@ -3,8 +3,9 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // servePush serves the loggingingestion plane: PutLogs, the only operation it
@@ -12,8 +13,8 @@ import (
 // request.
 func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.ID == "" || rt.Sub != subActions || rt.SubID != actionPush {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound,
-			"the ingestion API publishes only POST /"+versionIngestion+"/logs/{logId}/actions/push")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound,
+			"the ingestion API publishes only POST /"+versionIngestion+"/logs/{logId}/actions/push"))
 
 		return
 	}
@@ -30,16 +31,16 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	if req.SpecVersion == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "specversion is required")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "specversion is required"))
 		return
 	}
 
-	batches := make([]logprovider.LogEntryBatch, 0, len(req.LogEntryBatches))
+	batches := make([]logdriver.OCILogEntryBatch, 0, len(req.LogEntryBatches))
 
 	for i := range req.LogEntryBatches {
 		batch, err := toProviderBatch(&req.LogEntryBatches[i])
 		if err != nil {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, err.Error())
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, err.Error()))
 			return
 		}
 
@@ -55,9 +56,9 @@ func (h *Handler) servePush(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 // toProviderBatch converts one wire batch, rejecting a timestamp it cannot read.
-func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
-	out := logprovider.LogEntryBatch{
-		Entries: make([]logprovider.LogEntryItem, 0, len(b.Entries)),
+func toProviderBatch(b *putLogsBatch) (logdriver.OCILogEntryBatch, error) {
+	out := logdriver.OCILogEntryBatch{
+		Entries: make([]logdriver.OCILogEntryItem, 0, len(b.Entries)),
 		Source:  b.Source,
 		Type:    b.Type,
 		Subject: b.Subject,
@@ -65,7 +66,7 @@ func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
 
 	defaultTime, err := parseTime(b.DefaultLogEntryTime, "defaultlogentrytime")
 	if err != nil {
-		return logprovider.LogEntryBatch{}, err
+		return logdriver.OCILogEntryBatch{}, err
 	}
 
 	out.DefaultLogEntryTime = defaultTime
@@ -73,10 +74,10 @@ func toProviderBatch(b *putLogsBatch) (logprovider.LogEntryBatch, error) {
 	for i := range b.Entries {
 		when, entryErr := parseTime(b.Entries[i].Time, "entry time")
 		if entryErr != nil {
-			return logprovider.LogEntryBatch{}, entryErr
+			return logdriver.OCILogEntryBatch{}, entryErr
 		}
 
-		out.Entries = append(out.Entries, logprovider.LogEntryItem{
+		out.Entries = append(out.Entries, logdriver.OCILogEntryItem{
 			ID:   b.Entries[i].ID,
 			Data: b.Entries[i].Data,
 			Time: when,

@@ -1,0 +1,62 @@
+# deploy without properties
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{}
+
+# deploy without a mode
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"template":{}}}
+
+# deploy in an unknown mode
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"mode":"Half","template":{}}}
+
+# deploy without a template
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"mode":"Incremental"}}
+
+# deploy with a malformed parameter
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"mode":"Incremental","template":{},"parameters":{"p":1}}}
+
+# deploy with a parameter without a value
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"mode":"Incremental","template":{},"parameters":{"p":{}}}}
+
+# setup deploy an address in another casing of the mode
+PUT rg:Microsoft.Resources/deployments/d?api-version=2021-04-01
+{"properties":{"mode":"incremental","template":{"$schema":"https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[{"type":"Microsoft.Network/publicIPAddresses","apiVersion":"2023-09-01","name":"ip","location":"eastus"}]}}}
+
+# cancel a finished deployment
+POST rg:Microsoft.Resources/deployments/d/cancel?api-version=2021-04-01
+
+# cancel a missing deployment
+POST rg:Microsoft.Resources/deployments/ghost/cancel?api-version=2021-04-01
+
+# get a missing deployment
+GET rg:Microsoft.Resources/deployments/ghost?api-version=2021-04-01
+
+# get a missing operation
+GET rg:Microsoft.Resources/deployments/d/operations/ghost?api-version=2021-04-01
+
+# get an operation of a missing deployment
+GET rg:Microsoft.Resources/deployments/ghost/operations/x?api-version=2021-04-01
+
+# deploy to the subscription in Complete mode
+PUT sub:providers/Microsoft.Resources/deployments/s?api-version=2021-04-01
+{"location":"eastus","properties":{"mode":"Complete","template":{}}}
+
+# deploy to the subscription without a location
+PUT sub:providers/Microsoft.Resources/deployments/s?api-version=2021-04-01
+{"properties":{"mode":"Incremental","template":{"$schema":"https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[]}}}
+
+# deploy to the subscription in an unknown location
+PUT sub:providers/Microsoft.Resources/deployments/s?api-version=2021-04-01
+{"location":"moon","properties":{"mode":"Incremental","template":{"$schema":"https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[]}}}
+
+# setup deploy to the subscription
+PUT sub:providers/Microsoft.Resources/deployments/s?api-version=2021-04-01
+{"location":"East US","properties":{"mode":"Incremental","template":{"$schema":"https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[]}}}
+
+# deploy to the subscription again from another location
+PUT sub:providers/Microsoft.Resources/deployments/s?api-version=2021-04-01
+{"location":"westus","properties":{"mode":"Incremental","template":{"$schema":"https://schema.management.azure.com/schemas/2018-05-01/subscriptionDeploymentTemplate.json#","contentVersion":"1.0.0.0","resources":[]}}}

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -53,7 +54,7 @@ func wireList[T any](key string, items []T, wire func(T) map[string]any) map[str
 // timeParams parses timestamps of a query string.
 type timeParams struct {
 	query url.Values
-	bad   string
+	err   error
 }
 
 func (t *timeParams) get(key string) time.Time {
@@ -64,7 +65,7 @@ func (t *timeParams) get(key string) time.Time {
 
 	at, err := time.Parse(time.RFC3339, raw)
 	if err != nil {
-		t.bad = key
+		t.err = cerrors.New(cerrors.InvalidArgument, "Invalid timestamp: "+key)
 	}
 
 	return at
@@ -100,13 +101,13 @@ func jobFilter(w http.ResponseWriter, r *http.Request, stateKey string) (*driver
 }
 
 func checkTimes(w http.ResponseWriter, times *timeParams) bool {
-	if times.bad == "" {
-		return true
+	if times.err != nil {
+		writeErr(w, times.err)
+
+		return false
 	}
 
-	writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, "Invalid timestamp: "+times.bad)
-
-	return false
+	return true
 }
 
 // optionalInt64 reads an integer parameter that may be absent.
@@ -118,7 +119,7 @@ func optionalInt64(w http.ResponseWriter, r *http.Request, key string) (*int64, 
 
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, "Invalid "+key+": "+raw)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid "+key+": "+raw))
 
 		return nil, false
 	}

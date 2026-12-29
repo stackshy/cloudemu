@@ -9,6 +9,8 @@ import (
 
 // ImportSnapshotFrom copies an instance snapshot from src, which may serve
 // another Region, under the identifier target. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) ImportSnapshotFrom(
 	ctx context.Context, src *Mock, source, target string, tags map[string]string,
 ) (*rdsdriver.Snapshot, error) {
@@ -41,6 +43,8 @@ func (m *Mock) ImportSnapshotFrom(
 
 // ImportClusterSnapshotFrom copies a cluster snapshot from src, which may serve
 // another Region, under the identifier target. AWS Backup copy jobs use it.
+//
+//cloudemu:nointercept AWS Backup calls it on the Mock, no caller does
 func (m *Mock) ImportClusterSnapshotFrom(
 	ctx context.Context, src *Mock, source, target string, tags map[string]string,
 ) (*rdsdriver.ClusterSnapshot, error) {

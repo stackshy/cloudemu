@@ -125,7 +125,7 @@ func (m *Mock) DeleteSubnetGroup(_ context.Context, name string) (*mdbdriver.Sub
 	}
 
 	if m.clusterUsesSubnetGroup(name) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "subnet group %q is in use by a cluster", name)
+		return nil, inUse(mdbdriver.FaultSubnetGroupInUse, "subnet group %q is in use by a cluster", name)
 	}
 
 	m.subnetGroups.Delete(name)

@@ -10,8 +10,6 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	backupapi "github.com/aws/aws-sdk-go-v2/service/backup"
 	backuptypes "github.com/aws/aws-sdk-go-v2/service/backup/types"
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatch"
@@ -27,6 +25,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -50,14 +49,7 @@ func serve(t *testing.T, p *awsprovider.Provider) *stack {
 	ts := httptest.NewServer(awsserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(p.Region),
-		awsconfig.WithBaseEndpoint(ts.URL),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := sdkconfig.AWS(ts.URL, p.Region, "test", "test", "")
 
 	return &stack{
 		url: ts.URL, cfg: cfg, backup: backupapi.NewFromConfig(cfg), ddb: dynamodb.NewFromConfig(cfg),

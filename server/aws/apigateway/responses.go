@@ -3,6 +3,7 @@ package apigateway
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -19,7 +20,7 @@ const (
 // DELETE=DeleteMethodResponse.
 func (h *Handler) serveMethodResponse(w http.ResponseWriter, r *http.Request, segs []string) {
 	if segs[3] != segMethods || segs[5] != segResponses {
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		return
 	}
 
@@ -63,7 +64,7 @@ func (h *Handler) serveMethodResponse(w http.ResponseWriter, r *http.Request, se
 // PATCH=UpdateIntegrationResponse, DELETE=DeleteIntegrationResponse.
 func (h *Handler) serveIntegrationResponse(w http.ResponseWriter, r *http.Request, segs []string) {
 	if segs[3] != segMethods || segs[5] != segIntegration || segs[6] != segResponses {
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		return
 	}
 

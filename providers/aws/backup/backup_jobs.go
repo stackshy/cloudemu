@@ -102,7 +102,7 @@ func (m *Mock) reserveBackupJob(
 		return r, false, false, nil
 	}
 
-	if !m.region.OptInPreference[resourceType] {
+	if !m.region.Load().OptInPreference[resourceType] {
 		return rec, false, false, invalidRequest("The service opt-in for %s is disabled in this Region", resourceType)
 	}
 

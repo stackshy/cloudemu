@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -172,7 +173,7 @@ func newMLClientFactory(t *testing.T) *armmachinelearning.ClientFactory {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, sub, rg)
 
-	cf, err := armmachinelearning.NewClientFactory(sub, fakeCred{}, armClientOptions(ts))
+	cf, err := armmachinelearning.NewClientFactory(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return cf

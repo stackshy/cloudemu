@@ -13,6 +13,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
@@ -36,6 +38,10 @@ var (
 // Mock is the in-memory AWS MemoryDB implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds a cluster while its real cache server is created or
+	// removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	clusters        *memstore.Store[mdbdriver.Cluster]
 	acls            *memstore.Store[mdbdriver.ACL]
@@ -114,7 +120,7 @@ func (m *Mock) arn(resourceType, name string) string {
 
 // emitClusterMetrics pushes representative AWS/MemoryDB datapoints on cluster
 // create (mirrors the sibling ElastiCache/Cloud SQL behavior).
-func (m *Mock) emitClusterMetrics(clusterName string) {
+func (m *Mock) emitClusterMetrics(ctx context.Context, clusterName string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -122,20 +128,27 @@ func (m *Mock) emitClusterMetrics(clusterName string) {
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"ClusterName": clusterName}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: metricsNamespace, MetricName: "CPUUtilization", Value: 5, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: metricsNamespace, MetricName: "CurrConnections", Value: 1, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: metricsNamespace, MetricName: "BytesUsedForMemoryDB", Value: 1048576, Unit: "Bytes", Dimensions: dims, Timestamp: now},
 		{Namespace: metricsNamespace, MetricName: "DatabaseMemoryUsagePercentage", Value: 2, Unit: "Percent", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // recordClusterEvent appends a cluster lifecycle event. The caller holds the
 // write lock.
 func (m *Mock) recordClusterEvent(clusterName, message string) {
 	m.events = append(m.events, mdbdriver.Event{
-		SourceName: clusterName, SourceType: "cluster", Message: message, Date: m.opts.Clock.Now().UTC(),
+		SourceName: clusterName, SourceType: mdbdriver.SourceTypeCluster, Message: message, Date: m.opts.Clock.Now().UTC(),
 	})
+}
+
+// inUse is the error for deleting a resource that others still use.
+func inUse(fault, format string, args ...any) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, fault, format, args...)
 }
 
 // describeByName returns all values (when names is empty) or the named ones,
@@ -295,12 +308,4 @@ func (*Mock) DescribeEngineVersions(_ context.Context, engine, version string) (
 	}
 
 	return out, nil
-}
-
-// DescribeEvents returns the lifecycle event log.
-func (m *Mock) DescribeEvents(_ context.Context) ([]mdbdriver.Event, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return append([]mdbdriver.Event(nil), m.events...), nil
 }

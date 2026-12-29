@@ -12,7 +12,7 @@
 //
 // AWS Backup routes by HTTP verb + path (e.g. PUT /backup-vaults/{name},
 // POST /backup/plans, PUT /backup-jobs); there is no X-Amz-Target header and no
-// version prefix. Matches claims the /backup-vaults and /backup/plans trees
+// version prefix. The routes claim the /backup-vaults and /backup/plans trees
 // (distinctive to AWS Backup). The other roots, such as /resources, could be S3
 // buckets, so they are claimed only for requests signed for AWS Backup, and the
 // shared /tags and /untag paths for those or for a Backup (:backup:) ARN.
@@ -24,7 +24,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -63,11 +65,25 @@ func New(d driver.Backup) *Handler {
 	return &Handler{backup: d}
 }
 
-// Matches claims the AWS Backup path shapes. The /backup-vaults and
-// /backup/plans trees are distinctive to Backup. Every other root is shared with
-// S3 bucket names or other restJson1 services, so it takes a request signed for
-// Backup; /tags and /untag are also claimed for Backup ARNs.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "backup"
+
+// Routes declares the AWS Backup REST API. /tags and /untag are shared with
+// other services and the roots of signedRoot with S3 bucket names, so those
+// calls are a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{Template: "/" + rootVaults + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: "/" + rootBackup + "/" + segPlans + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves. The
+// /backup-vaults and /backup/plans trees are distinctive to Backup. Every other
+// root is shared with S3 bucket names or other restJson1 services, so it takes a
+// request signed for Backup; /tags and /untag are also claimed for Backup ARNs.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
@@ -89,7 +105,7 @@ func (*Handler) Matches(r *http.Request) bool {
 }
 
 func signedForBackup(r *http.Request) bool {
-	return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == rootBackup
+	return sigv4.Service(r) == signingName
 }
 
 // tagsBackup reports whether a /tags or /untag request is for AWS Backup.
@@ -183,4 +199,4 @@ func atoiDefault(s string) int32 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "backup" }
+func (*Handler) IAMService() string { return rootBackup }

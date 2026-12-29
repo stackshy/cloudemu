@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
 )
@@ -311,8 +312,8 @@ func TestDeleteIdempotent(t *testing.T) {
 	srv := newServer(t)
 	createCluster(t, srv)
 
-	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusOK {
-		t.Errorf("first delete = %d, want 200", code)
+	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusNoContent {
+		t.Errorf("first delete = %d, want 204", code)
 	}
 
 	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusNoContent {
@@ -337,14 +338,14 @@ func TestMatchesDistinctFromCosmosDB(t *testing.T) {
 
 	mongo, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		clusterBase+"mongo1"+apiVer, nil)
-	if !h.Matches(mongo) {
+	if !servetest.Claims(h, mongo) {
 		t.Error("handler should match a mongoClusters path")
 	}
 
 	// The Cosmos DB core resource type must NOT be captured by this handler.
 	accounts, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/acct1"+apiVer, nil)
-	if h.Matches(accounts) {
+	if servetest.Claims(h, accounts) {
 		t.Error("handler must NOT match Microsoft.DocumentDB/databaseAccounts")
 	}
 }

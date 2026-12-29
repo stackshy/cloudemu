@@ -44,18 +44,28 @@ type vnetSnapshot struct {
 
 	AzurePrivateEndpoints    json.RawMessage `json:"azurePrivateEndpoints,omitempty"`
 	AzurePrivateLinkServices json.RawMessage `json:"azurePrivateLinkServices,omitempty"`
+	AzureNetResources        json.RawMessage `json:"azureNetworkResources,omitempty"`
+
+	// NextPrefixBlock is the block the next public IP prefix gets.
+	NextPrefixBlock uint32 `json:"nextPrefixBlock,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // VNet holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vnetSnapshot
+
+	// prefixMu keeps the block index in step with the prefixes that used it.
+	m.prefixMu.Lock()
+	defer m.prefixMu.Unlock()
+
+	snap.NextPrefixBlock = m.nextPrefixBlock
 
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
@@ -87,6 +97,7 @@ func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
 		{&snap.AzureGWConnections, m.azureGWConnections.Snapshot},
 		{&snap.AzurePrivateEndpoints, m.azurePrivateEndpoints.Snapshot},
 		{&snap.AzurePrivateLinkServices, m.azurePrivateLinkServices.Snapshot},
+		{&snap.AzureNetResources, m.azureNetResources.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -104,11 +115,16 @@ func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
 // Restore rebuilds the mock's state under the original identities: every
 // resource id (and the id-string cross-references a VM holds, NIC ids, subnet
 // ids) is preserved, so a restored VM's networking refs still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vnetSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vnet: parse snapshot: %w", err)
 	}
+
+	m.prefixMu.Lock()
+	defer m.prefixMu.Unlock()
+
+	m.nextPrefixBlock = max(m.nextPrefixBlock, snap.NextPrefixBlock)
 
 	return m.restoreStores(&snap)
 }
@@ -142,6 +158,7 @@ func (m *Mock) restoreStores(snap *vnetSnapshot) error {
 		{snap.AzureGWConnections, m.azureGWConnections.LoadSnapshot},
 		{snap.AzurePrivateEndpoints, m.azurePrivateEndpoints.LoadSnapshot},
 		{snap.AzurePrivateLinkServices, m.azurePrivateLinkServices.LoadSnapshot},
+		{snap.AzureNetResources, m.azureNetResources.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -154,5 +171,27 @@ func (m *Mock) restoreStores(snap *vnetSnapshot) error {
 		}
 	}
 
+	m.adoptSubnetNSGTags()
+
 	return nil
+}
+
+// adoptSubnetNSGTags moves the security group of a subnet out of the tag an
+// older build kept it in.
+func (m *Mock) adoptSubnetNSGTags() {
+	for _, id := range m.subnets.Keys() {
+		m.subnets.Update(id, func(s *subnetData) *subnetData {
+			nsgID, ok := s.Tags[subnetNSGTag]
+			if !ok {
+				return s
+			}
+
+			c := *s
+			c.Tags = copyTags(s.Tags)
+			delete(c.Tags, subnetNSGTag)
+			c.NetworkSecurityGroupID = nsgID
+
+			return &c
+		})
+	}
 }

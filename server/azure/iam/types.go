@@ -7,23 +7,6 @@ import (
 
 // armErrorEnvelope is the ARM error JSON shape every SDK expects on a non-2xx
 // response: {"error": {"code": "...", "message": "..."}}.
-type armErrorEnvelope struct {
-	Error armErrorBody `json:"error"`
-}
-
-type armErrorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}
-
-func writeARMError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(armErrorEnvelope{
-		Error: armErrorBody{Code: code, Message: msg},
-	})
-}
-
 func writeARMJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -77,8 +60,12 @@ type roleAssignmentProperties struct {
 	PrincipalType    string `json:"principalType,omitempty"`
 	Scope            string `json:"scope,omitempty"`
 	Description      string `json:"description,omitempty"`
+	Condition        string `json:"condition,omitempty"`
+	ConditionVersion string `json:"conditionVersion,omitempty"`
 	CreatedOn        string `json:"createdOn,omitempty"`
 	UpdatedOn        string `json:"updatedOn,omitempty"`
+
+	DelegatedManagedIdentityResourceID string `json:"delegatedManagedIdentityResourceId,omitempty"`
 }
 
 type roleAssignmentEnvelope struct {

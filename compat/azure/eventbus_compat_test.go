@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -52,7 +53,7 @@ func TestCompatAzureEventBusEventGrid(t *testing.T) {
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, compat.FakeAzureCred(), opts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}

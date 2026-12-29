@@ -7,58 +7,13 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // maxPolicyVersions caps the revisions kept for one policy.
 const maxPolicyVersions = 5
-
-// PolicySpec describes a statement policy to create.
-type PolicySpec struct {
-	CompartmentID string
-	Name          string
-	Description   string
-	Statements    []string
-	FreeformTags  map[string]string
-}
-
-// PolicyUpdate carries the mutable fields of a statement policy. Nil Statements
-// leaves the stored statements alone.
-type PolicyUpdate struct {
-	Description  string
-	Statements   []string
-	FreeformTags map[string]string
-}
-
-// StatementPolicyInfo describes a statement policy.
-type StatementPolicyInfo struct {
-	ID             string
-	CompartmentID  string
-	Name           string
-	Description    string
-	Statements     []string
-	TimeCreated    string
-	VersionDate    string
-	LifecycleState string
-	FreeformTags   map[string]string
-}
-
-// AccessRequest is an access check evaluated against policy statements.
-type AccessRequest struct {
-	// Groups and DynamicGroups are the names or OCIDs the principal belongs to.
-	Groups        []string
-	DynamicGroups []string
-	// AnyUser reports whether the principal is an authenticated user, which is
-	// what an "any-user" subject grants to.
-	AnyUser bool
-	// Verb is one of inspect, read, use, manage.
-	Verb string
-	// ResourceType is an OCI resource type or family, e.g. buckets,
-	// object-family, all-resources.
-	ResourceType string
-	// CompartmentID is the compartment the target resource lives in.
-	CompartmentID string
-}
 
 // policy is an OCI policy: a named list of English-like statements attached to
 // a compartment.
@@ -71,7 +26,7 @@ type policy struct {
 	VersionDate    string
 	Scope          scope.Scope
 	FreeformTags   map[string]string
-	parsed         []statement
+	parsed         []statement //clonegen:share
 	versions       []*policyRevision
 	versionCounter int
 }
@@ -86,7 +41,11 @@ type policyRevision struct {
 }
 
 // CreateStatementPolicy creates a policy from its statements.
-func (m *Mock) CreateStatementPolicy(_ context.Context, spec *PolicySpec) (*StatementPolicyInfo, error) {
+func (m *Mock) CreateStatementPolicy(_ context.Context, spec *driver.OCIPolicySpec) (*driver.OCIStatementPolicyInfo, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -94,13 +53,17 @@ func (m *Mock) CreateStatementPolicy(_ context.Context, spec *PolicySpec) (*Stat
 }
 
 // createPolicy creates a policy from its statements. Callers hold m.mu.
-func (m *Mock) createPolicy(spec *PolicySpec) (*StatementPolicyInfo, error) {
+func (m *Mock) createPolicy(spec *driver.OCIPolicySpec) (*driver.OCIStatementPolicyInfo, error) {
 	if err := validateName(kindPolicy, spec.Name); err != nil {
 		return nil, err
 	}
 
 	parsed, err := parseStatements(spec.Statements)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := validateVersionDate(spec.VersionDate); err != nil {
 		return nil, err
 	}
 
@@ -117,7 +80,7 @@ func (m *Mock) createPolicy(spec *PolicySpec) (*StatementPolicyInfo, error) {
 		Description:  spec.Description,
 		Statements:   copyStrings(spec.Statements),
 		TimeCreated:  now,
-		VersionDate:  now,
+		VersionDate:  spec.VersionDate,
 		Scope:        scope.Scope{Compartment: compartmentID},
 		FreeformTags: copyTags(spec.FreeformTags),
 		parsed:       parsed,
@@ -129,7 +92,7 @@ func (m *Mock) createPolicy(spec *PolicySpec) (*StatementPolicyInfo, error) {
 }
 
 // GetStatementPolicy returns the policy with the given OCID.
-func (m *Mock) GetStatementPolicy(_ context.Context, id string) (*StatementPolicyInfo, error) {
+func (m *Mock) GetStatementPolicy(_ context.Context, id string) (*driver.OCIStatementPolicyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -137,7 +100,7 @@ func (m *Mock) GetStatementPolicy(_ context.Context, id string) (*StatementPolic
 }
 
 // statementPolicy returns the policy with the given OCID. Callers hold m.mu.
-func (m *Mock) statementPolicy(id string) (*StatementPolicyInfo, error) {
+func (m *Mock) statementPolicy(id string) (*driver.OCIStatementPolicyInfo, error) {
 	p, ok := m.policies.Get(id)
 	if !ok {
 		return nil, policyNotFound(id)
@@ -147,13 +110,13 @@ func (m *Mock) statementPolicy(id string) (*StatementPolicyInfo, error) {
 }
 
 // ListStatementPolicies returns the policies attached to one compartment.
-func (m *Mock) ListStatementPolicies(_ context.Context, compartmentID string) ([]StatementPolicyInfo, error) {
+func (m *Mock) ListStatementPolicies(_ context.Context, compartmentID string) ([]driver.OCIStatementPolicyInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
 	all := m.policies.SortedValues()
-	out := make([]StatementPolicyInfo, 0, len(all))
+	out := make([]driver.OCIStatementPolicyInfo, 0, len(all))
 
 	for _, p := range all {
 		if p.Scope.Matches(filter) {
@@ -167,26 +130,43 @@ func (m *Mock) ListStatementPolicies(_ context.Context, compartmentID string) ([
 // UpdateStatementPolicy applies the mutable fields of a policy, re-parsing the
 // statements when they are replaced.
 func (m *Mock) UpdateStatementPolicy(
-	_ context.Context, id string, upd PolicyUpdate,
-) (*StatementPolicyInfo, error) {
+	_ context.Context, id string, upd driver.OCIPolicyUpdate,
+) (*driver.OCIStatementPolicyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.policies.Get(id)
-	if !ok {
+	var out *driver.OCIStatementPolicyInfo
+
+	found, err := m.policies.Mutate(id, func(pp **policy) error {
+		if err := (*pp).apply(&upd, m.now()); err != nil {
+			return err
+		}
+
+		out = toStatementPolicyInfo(*pp)
+
+		return nil
+	})
+	if !found {
 		return nil, policyNotFound(id)
 	}
 
-	if upd.Statements != nil {
-		parsed, err := parseStatements(upd.Statements)
-		if err != nil {
-			return nil, err
+	return out, err
+}
+
+// apply edits a policy as of now. When it fails, p is not fit to store.
+func (p *policy) apply(upd *driver.OCIPolicyUpdate, now string) error {
+	if upd.VersionDate != nil {
+		if err := validateVersionDate(*upd.VersionDate); err != nil {
+			return err
 		}
 
-		now := m.now()
-		p.parsed = parsed
-		p.VersionDate = now
-		p.Statements = copyStrings(upd.Statements)
+		p.VersionDate = *upd.VersionDate
+	}
+
+	if upd.Statements != nil {
+		if err := p.setStatements(upd.Statements); err != nil {
+			return err
+		}
 
 		p.addRevision(upd.Statements, now, true)
 	}
@@ -199,9 +179,20 @@ func (m *Mock) UpdateStatementPolicy(
 		p.FreeformTags = copyTags(upd.FreeformTags)
 	}
 
-	m.policies.Set(id, p)
+	return nil
+}
 
-	return toStatementPolicyInfo(p), nil
+// setStatements parses statements and makes them the policy's current ones.
+func (p *policy) setStatements(statements []string) error {
+	parsed, err := parseStatements(statements)
+	if err != nil {
+		return err
+	}
+
+	p.parsed = parsed
+	p.Statements = copyStrings(statements)
+
+	return nil
 }
 
 // DeleteStatementPolicy deletes the policy with the given OCID.
@@ -224,7 +215,7 @@ func (m *Mock) deletePolicy(id string) error {
 // Evaluate reports whether any statement grants the request. OCI policies only
 // ever allow, so the first match settles it. A statement this emulator cannot
 // resolve is reported as Unimplemented rather than granted.
-func (m *Mock) Evaluate(_ context.Context, req *AccessRequest) (bool, error) {
+func (m *Mock) Evaluate(_ context.Context, req *driver.OCIAccessRequest) (bool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -232,7 +223,7 @@ func (m *Mock) Evaluate(_ context.Context, req *AccessRequest) (bool, error) {
 }
 
 // evaluate resolves an access request against every policy. Callers hold m.mu.
-func (m *Mock) evaluate(req *AccessRequest) (bool, error) {
+func (m *Mock) evaluate(req *driver.OCIAccessRequest) (bool, error) {
 	if verbRank(strings.ToLower(req.Verb)) == rankUnknown {
 		return false, cerrors.Newf(cerrors.InvalidArgument,
 			"unknown verb %q, want inspect, read, use or manage", req.Verb)
@@ -260,7 +251,7 @@ func (m *Mock) evaluate(req *AccessRequest) (bool, error) {
 
 // applies reports whether one statement grants the request in target, or the
 // error disclosing why it reaches the request but cannot be resolved.
-func (m *Mock) applies(p *policy, st *statement, req *AccessRequest, target string) (bool, error) {
+func (m *Mock) applies(p *policy, st *statement, req *driver.OCIAccessRequest, target string) (bool, error) {
 	cover := st.grantsAccess(req)
 	if cover == coverDenied {
 		return false, nil
@@ -371,8 +362,8 @@ func policyNotFound(id string) error {
 	return cerrors.Newf(cerrors.NotFound, "policy %q not found", id)
 }
 
-func toStatementPolicyInfo(p *policy) *StatementPolicyInfo {
-	return &StatementPolicyInfo{
+func toStatementPolicyInfo(p *policy) *driver.OCIStatementPolicyInfo {
+	return &driver.OCIStatementPolicyInfo{
 		ID:             p.ID,
 		CompartmentID:  p.Scope.Compartment,
 		Name:           p.Name,

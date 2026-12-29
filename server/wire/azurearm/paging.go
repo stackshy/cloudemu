@@ -57,10 +57,7 @@ func nextPageLink(r *http.Request, skip int) string {
 	next := *r.URL
 	next.Host = r.Host
 
-	next.Scheme = "http"
-	if r.TLS != nil {
-		next.Scheme = "https"
-	}
+	next.Scheme = requestScheme(r)
 
 	q := next.Query()
 	q.Set(skipParam, strconv.Itoa(skip))

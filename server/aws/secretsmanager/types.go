@@ -212,17 +212,6 @@ type getSecretValueRequest struct {
 	VersionStage string `json:"VersionStage"`
 }
 
-type getRandomPasswordRequest struct {
-	PasswordLength          int64  `json:"PasswordLength"`
-	ExcludeCharacters       string `json:"ExcludeCharacters"`
-	ExcludeNumbers          bool   `json:"ExcludeNumbers"`
-	ExcludePunctuation      bool   `json:"ExcludePunctuation"`
-	ExcludeUppercase        bool   `json:"ExcludeUppercase"`
-	ExcludeLowercase        bool   `json:"ExcludeLowercase"`
-	IncludeSpace            bool   `json:"IncludeSpace"`
-	RequireEachIncludedType bool   `json:"RequireEachIncludedType"`
-}
-
 type secretFilter struct {
 	Key    string   `json:"Key"`
 	Values []string `json:"Values"`
@@ -322,10 +311,6 @@ type rotateSecretResponse struct {
 	ARN       string `json:"ARN"`
 	Name      string `json:"Name"`
 	VersionID string `json:"VersionId"`
-}
-
-type getRandomPasswordResponse struct {
-	RandomPassword string `json:"RandomPassword"`
 }
 
 type listSecretsResponse struct {

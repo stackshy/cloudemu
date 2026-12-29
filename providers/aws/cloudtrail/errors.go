@@ -5,10 +5,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
-// apiErr builds a driver.APIError tagging a canonical error with a CloudTrail
+// apiErr builds an error with an exception name tagging a canonical error with a CloudTrail
 // exception name so the wire layer can emit the right X-Amzn-Errortype.
 func apiErr(exception string, code errors.Code, format string, args ...any) error {
-	return &driver.APIError{Exception: exception, Err: errors.Newf(code, format, args...)}
+	return errors.NewReasonf(code, exception, format, args...)
 }
 
 func errTrailNotFound(nameOrARN string) error {

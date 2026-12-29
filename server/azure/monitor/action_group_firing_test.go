@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azmonitor "github.com/stackshy/cloudemu/v2/providers/azure/monitor"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -38,6 +39,14 @@ func (webhookPoster) Deliver(ctx context.Context, uri, _ string) error {
 	return resp.Body.Close()
 }
 
+// waitHit waits up to 5 s for the first delivery, which runs after the write
+// that fired the alert returned.
+func waitHit(hits *int32) {
+	for deadline := time.Now().Add(5 * time.Second); atomic.LoadInt32(hits) == 0 && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 const (
 	vm1URI = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm1"
 	vm2URI = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm2"
@@ -56,7 +65,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	cloudP.Monitor.SetWebhookDeliverer(webhookPoster{})
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -72,7 +81,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 
 	ctx := context.Background()
 
-	agClient, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	agClient, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +104,7 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 
 	const agID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/actionGroups/ops-ag"
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +135,8 @@ func TestSDKAlarmBreachFiresActionGroup(t *testing.T) {
 		t.Fatalf("delivered receiver types = %v, want email+webhook", types)
 	}
 
+	waitHit(&webhookHits)
+
 	if got := atomic.LoadInt32(&webhookHits); got != 1 {
 		t.Fatalf("webhook receiver hits = %d, want 1 (webhook not delivered)", got)
 	}
@@ -138,7 +149,7 @@ func TestSDKDimensionScopedAlertIgnoresOtherResource(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -146,7 +157,7 @@ func TestSDKDimensionScopedAlertIgnoresOtherResource(t *testing.T) {
 
 	ctx := context.Background()
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +211,7 @@ func cpuAlert(scopeURI, agID string, threshold float64) armmonitor.MetricAlertRe
 
 // pushCPU publishes one Percentage CPU datapoint for resourceURI at the clock's
 // now, so it lands inside the alarm's evaluation window.
-func pushCPU(t *testing.T, mon *azmonitor.Mock, clock *config.FakeClock, resourceURI string, value float64) {
+func pushCPU(t *testing.T, mon *azmonitor.API, clock *config.FakeClock, resourceURI string, value float64) {
 	t.Helper()
 
 	if err := mon.PutMetricData(context.Background(), []mondriver.MetricDatum{{
@@ -222,7 +233,7 @@ func createWebhookAlert(t *testing.T, ts *httptest.Server, webhookURL string) st
 
 	ctx := context.Background()
 
-	agClient, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	agClient, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +253,7 @@ func createWebhookAlert(t *testing.T, ts *httptest.Server, webhookURL string) st
 
 	const agID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/actionGroups/ops-ag"
 
-	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(ts))
+	alertClient, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +277,7 @@ func TestSDKAlarmBreachDefaultDelivererPOSTsWebhook(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 	// Deliberately no SetWebhookDeliverer: the production default must deliver.
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -287,9 +298,8 @@ func TestSDKAlarmBreachDefaultDelivererPOSTsWebhook(t *testing.T) {
 
 	createWebhookAlert(t, ts, webhookSrv.URL)
 
-	// Delivery is synchronous inside PutMetricData -> fireActionGroups, so the
-	// receiver is hit before PutMetricData returns.
 	pushCPU(t, cloudP.Monitor, clock, vm1URI, 95)
+	waitHit(&hits)
 
 	if got := atomic.LoadInt32(&hits); got != 1 {
 		t.Fatalf("webhook receiver hits = %d, want 1 (default deliverer did not POST)", got)
@@ -309,7 +319,7 @@ func TestSDKAlarmBreachUnreachableWebhookBestEffort(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC))
 	cloudP := cloudemu.NewAzure(config.WithClock(clock))
 
-	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor})
+	srv := azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -338,7 +348,7 @@ func TestSDKAlarmBreachUnreachableWebhookBestEffort(t *testing.T) {
 }
 
 // alarmState returns the current state of the named alarm.
-func alarmState(t *testing.T, mon *azmonitor.Mock, name string) string {
+func alarmState(t *testing.T, mon *azmonitor.API, name string) string {
 	t.Helper()
 
 	alarms, err := mon.DescribeAlarms(context.Background(), []string{name})

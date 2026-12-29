@@ -12,8 +12,8 @@ import (
 func assertInvalidParameter(t *testing.T, err error, wantMsg string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidParameter {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidParameter {
 		t.Fatalf("expected InvalidParameterException, got %v", err)
 	}
 

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -30,7 +31,7 @@ func fromPointSelection(w http.ResponseWriter, in *pointSelectionJSON) (*driver.
 	}
 
 	if in.DateRange.FromDate == nil || in.DateRange.ToDate == nil {
-		writeError(w, http.StatusBadRequest, driver.ExMissingParameter, "DateRange requires FromDate and ToDate")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, driver.ExMissingParameter, "DateRange requires FromDate and ToDate"))
 
 		return nil, false
 	}

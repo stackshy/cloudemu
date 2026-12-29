@@ -8,9 +8,7 @@
 // Application Gateway shares the Microsoft.Network ARM provider with the VNet
 // handler (server/azure/vnet), the DNS handler and the Load Balancer handler,
 // but on a disjoint resource type: this handler claims applicationGateways
-// while those claim virtualNetworks / dnsZones / loadBalancers, so registration
-// order between them is unconstrained. All must register before the permissive
-// BlobStorage fallback.
+// while those claim virtualNetworks / dnsZones / loadBalancers.
 //
 // Coverage:
 //
@@ -40,11 +38,11 @@
 package applicationgateway
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
@@ -66,11 +64,10 @@ func isAppGwsType(resourceType string) bool {
 	return strings.EqualFold(resourceType, typeAppGws)
 }
 
-// Matches claims ARM URLs targeting Microsoft.Network/applicationGateways.
-// Disjoint from the network / dns / load-balancer handlers on the same provider,
-// so registration order between them is unconstrained. Registered before the
-// BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.Network/applicationGateways.
+// Disjoint from the network / dns / load-balancer handlers on the same
+// provider.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -79,11 +76,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.Provider == providerName && isAppGwsType(rp.ResourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeAppGws)
+}
+
 // ServeHTTP routes on the parsed path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -104,7 +106,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// whole-gateway handler sees it, so a child GET is never misparsed as a
 	// whole-gateway request scoped to the gateway's own name.
 	if rp.SubResource != "" {
+		if r.Method == http.MethodPost && rp.SubResourceName == "" {
+			h.serveAction(w, r, &rp)
+			return
+		}
+
 		h.serveSubResource(w, r, &rp)
+
 		return
 	}
 
@@ -122,34 +130,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgePhase orders this purger in the resource-group cascade: application
-// gateways reference public IPs and subnets, so they go before the virtual
-// network purge.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetworkConsumers }
-
-// PurgeResourceGroup deletes every application gateway stored under the given
-// resource group, backing the resource-group cascade delete. Gateways are stored
-// resource-group-natively (keyed by resourceGroup+name), so
-// ListAzureApplicationGateways already scopes to the group. Best-effort: a
-// single failure is returned but does not stop the remaining teardown. The
-// subscription is unused (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	gws, err := h.gw.ListAzureApplicationGateways(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range gws {
-		if derr := h.gw.DeleteAzureApplicationGateway(ctx, gws[i].ResourceGroup, gws[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awscfn "github.com/aws/aws-sdk-go-v2/service/cloudformation"
 	cfntypes "github.com/aws/aws-sdk-go-v2/service/cloudformation/types"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -34,14 +33,7 @@ func boot(t *testing.T) clients {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("load aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return clients{
 		cfn: awscfn.NewFromConfig(cfg, func(o *awscfn.Options) { o.BaseEndpoint = aws.String(ts.URL) }),
@@ -226,4 +218,19 @@ func outputMap(outs []cfntypes.Output) map[string]string {
 	}
 
 	return m
+}
+
+// TestStackTimeoutRealSDK checks DescribeStacks returns the create timeout.
+func TestStackTimeoutRealSDK(t *testing.T) {
+	c, _ := bootWithProvider(t)
+
+	if _, err := c.CreateStack(context.Background(), &awscfn.CreateStackInput{
+		StackName: aws.String("timed"), TemplateBody: aws.String(tableTemplate("timed")), TimeoutInMinutes: aws.Int32(15),
+	}); err != nil {
+		t.Fatalf("CreateStack: %v", err)
+	}
+
+	if got := aws.ToInt32(describeStack(t, c, "timed").TimeoutInMinutes); got != 15 {
+		t.Fatalf("TimeoutInMinutes = %d, want 15", got)
+	}
 }

@@ -114,7 +114,7 @@ func (m *Mock) CreateService(ctx context.Context, in *driver.CreateServiceInput)
 	m.services.Set(arn, svc)
 	m.beginOperation(arn)
 	m.createLogGroups(ctx, &svc)
-	m.publishServiceMetrics(&svc)
+	m.publishServiceMetrics(ctx, &svc)
 
 	return m.serviceResult(&svc), nil
 }
@@ -265,7 +265,7 @@ func (m *Mock) operationInProgress(serviceArn string) bool {
 // viewService copies a service with its status and latest operation overlaid by
 // the settle window.
 func (m *Mock) viewService(svc *driver.Service) driver.Service {
-	out := copyService(svc)
+	out := svc.Clone()
 
 	if m.operationInProgress(svc.ServiceArn) && svc.Status != driver.StatusDeleted {
 		out.Status = driver.StatusOperationInProgress

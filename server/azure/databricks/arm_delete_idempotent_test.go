@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // These tests prove that ARM DELETE is idempotent through the real armdatabricks
@@ -50,7 +52,7 @@ func idempotentDeleteWorkspace(t *testing.T, client *armdatabricks.WorkspacesCli
 func TestSDKWorkspaceDeleteIdempotent(t *testing.T) {
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewWorkspacesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewWorkspacesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new workspaces client: %v", err)
 	}
@@ -87,7 +89,7 @@ func TestSDKWorkspaceDeleteIdempotent(t *testing.T) {
 func TestSDKAccessConnectorDeleteIdempotent(t *testing.T) {
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewAccessConnectorsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewAccessConnectorsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new access connectors client: %v", err)
 	}
@@ -121,7 +123,7 @@ func TestSDKPrivateEndpointDeleteIdempotent(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new PEC client: %v", err)
 	}
@@ -143,7 +145,7 @@ func TestSDKVNetPeeringDeleteIdempotent(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewVNetPeeringClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewVNetPeeringClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new vnet peering client: %v", err)
 	}

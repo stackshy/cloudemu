@@ -22,8 +22,8 @@ import (
 	"k8s.io/client-go/tools/cache"
 
 	"github.com/stackshy/cloudemu/v2"
+	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	cloudkube "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestSDKEKSDataPlane_InformerObservesAddAndDelete drives a Phase-4

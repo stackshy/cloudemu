@@ -9,18 +9,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
 	ecrtypes "github.com/aws/aws-sdk-go-v2/service/ecr/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -49,13 +49,7 @@ func newRegistry(t *testing.T) *registry {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{ECR: cloud.ECR}))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	client := awsecr.NewFromConfig(cfg, func(o *awsecr.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
@@ -338,6 +332,60 @@ func assertDescribed(t *testing.T, r *registry, digest string, size int64) {
 	if got := aws.ToInt64(desc.ImageDetails[0].ImageSizeInBytes); got != size {
 		t.Fatalf("imageSizeInBytes = %d, want %d", got, size)
 	}
+}
+
+// TestRegistryV2ManifestAcceptNegotiation checks GET and HEAD honour Accept.
+func TestRegistryV2ManifestAcceptNegotiation(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "team/app", "")
+
+	layer := []byte("layer")
+	config := []byte(`{"architecture":"amd64","os":"linux"}`)
+	layerDigest := r.pushMonolithic(t, "team/app", layer)
+	configDigest := r.pushMonolithic(t, "team/app", config)
+	manifest := imageManifest(configDigest, len(config), map[string]int{layerDigest: len(layer)})
+
+	put := putManifest(t, r, "team/app", "v1", manifest, ociManifestType)
+	wantStatus(t, "PUT manifest", put, http.StatusCreated)
+
+	accepted := []string{
+		"",
+		ociManifestType,
+		ociManifestType + ";q=0.9",
+		"application/*",
+		"*/*",
+		"application/vnd.docker.distribution.manifest.v2+json, " + ociManifestType,
+	}
+
+	for _, accept := range accepted {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "GET Accept "+strconv.Quote(accept), get, http.StatusOK)
+
+		if get.header.Get("Content-Type") != ociManifestType || !bytes.Equal(get.body, manifest) {
+			t.Fatalf("GET Accept %q: Content-Type %q, body %s", accept, get.header.Get("Content-Type"), get.body)
+		}
+	}
+
+	rejected := []string{
+		"application/vnd.docker.distribution.manifest.v2+json",
+		"application/vnd.docker.distribution.manifest.v1+prettyjws",
+		"application/vnd.docker.distribution.manifest.v1+json, application/vnd.docker.distribution.manifest.v1+prettyjws",
+		ociManifestType + ";q=0",
+		"text/html",
+	}
+
+	digest := put.header.Get("Docker-Content-Digest")
+	for _, accept := range rejected {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/"+digest, nil, map[string]string{"Accept": accept})
+		wantOCIError(t, "digest GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")
+
+		tag := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "tag GET Accept "+strconv.Quote(accept), tag, http.StatusOK)
+	}
+
+	head := r.do(t, http.MethodHead, "/v2/team/app/manifests/"+digest, nil,
+		map[string]string{"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
+	wantStatus(t, "HEAD unacceptable Accept", head, http.StatusNotFound)
 }
 
 // TestRegistryV2DeleteManifest deletes an image by digest over v2.

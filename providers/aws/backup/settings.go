@@ -38,63 +38,62 @@ func defaultRegionSettings() driver.RegionSettings {
 }
 
 // globalSettings returns a copy of the account's global settings.
-func (a *Account) globalSettings() *driver.GlobalSettings {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
-
-	if a.global == nil {
+func (m *Mock) globalSettings() *driver.GlobalSettings {
+	stored := m.global.Load()
+	if stored.Settings == nil {
 		return defaultGlobalSettings()
 	}
 
-	return &driver.GlobalSettings{Settings: copyTags(a.global.Settings), LastUpdateTime: a.global.LastUpdateTime}
+	return copyGlobalSettings(&stored)
 }
 
-// updateGlobalSettings merges settings into the account's global settings.
-func (a *Account) updateGlobalSettings(settings map[string]string, at time.Time) {
+func copyGlobalSettings(g *driver.GlobalSettings) *driver.GlobalSettings {
+	return &driver.GlobalSettings{Settings: copyTags(g.Settings), LastUpdateTime: g.LastUpdateTime}
+}
+
+// storeGlobalSettings replaces this Region's copy of the global settings. The
+// caller holds the account's lock.
+func (m *Mock) storeGlobalSettings(g *driver.GlobalSettings) {
+	_ = m.global.Mutate(func(v *driver.GlobalSettings) error {
+		*v = *copyGlobalSettings(g)
+
+		return nil
+	})
+}
+
+// updateGlobalSettings merges settings into the account's global settings, as
+// the Region from sees them.
+func (a *accountRegions) updateGlobalSettings(from *Mock, settings map[string]string, at time.Time) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	next := defaultGlobalSettings()
-	if a.global != nil {
-		next.Settings = copyTags(a.global.Settings)
-	}
-
+	next := from.globalSettings()
 	for k, v := range settings {
 		next.Settings[k] = v
 	}
 
 	next.LastUpdateTime = at
-	a.global = next
+	a.storeInEveryRegion(next)
 }
 
-// storedGlobalSettings returns the settings to snapshot, or nil when they were
-// never updated.
-func (a *Account) storedGlobalSettings() *driver.GlobalSettings {
-	a.mu.RLock()
-	stored := a.global != nil
-	a.mu.RUnlock()
-
-	if !stored {
-		return nil
-	}
-
-	return a.globalSettings()
-}
-
-func (a *Account) restoreGlobalSettings(g *driver.GlobalSettings) {
-	if g == nil {
-		return
-	}
-
+// setGlobalSettings replaces the account's global settings.
+func (a *accountRegions) setGlobalSettings(g *driver.GlobalSettings) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	a.global = &driver.GlobalSettings{Settings: copyTags(g.Settings), LastUpdateTime: g.LastUpdateTime}
+	a.storeInEveryRegion(g)
+}
+
+// storeInEveryRegion gives every Region a copy of g. The caller holds a.mu.
+func (a *accountRegions) storeInEveryRegion(g *driver.GlobalSettings) {
+	for _, r := range a.regions {
+		r.storeGlobalSettings(g)
+	}
 }
 
 // DescribeGlobalSettings returns the account's global settings.
 func (m *Mock) DescribeGlobalSettings(_ context.Context) (*driver.GlobalSettings, error) {
-	return m.account.globalSettings(), nil
+	return m.globalSettings(), nil
 }
 
 // UpdateGlobalSettings merges settings into the account's global settings.
@@ -109,7 +108,7 @@ func (m *Mock) UpdateGlobalSettings(_ context.Context, settings map[string]strin
 		}
 	}
 
-	m.account.updateGlobalSettings(settings, m.now())
+	m.account.updateGlobalSettings(m, settings, m.now())
 
 	return nil
 }
@@ -125,13 +124,24 @@ func copyPreferences(in map[string]bool) map[string]bool {
 
 // DescribeRegionSettings returns the Region's opt-in and management preferences.
 func (m *Mock) DescribeRegionSettings(_ context.Context) (*driver.RegionSettings, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	stored := m.region.Load()
 
+	return copyRegionSettings(&stored), nil
+}
+
+func copyRegionSettings(s *driver.RegionSettings) *driver.RegionSettings {
 	return &driver.RegionSettings{
-		OptInPreference:      copyPreferences(m.region.OptInPreference),
-		ManagementPreference: copyPreferences(m.region.ManagementPreference),
-	}, nil
+		OptInPreference:      copyPreferences(s.OptInPreference),
+		ManagementPreference: copyPreferences(s.ManagementPreference),
+	}
+}
+
+func (m *Mock) setRegionSettings(s *driver.RegionSettings) {
+	_ = m.region.Mutate(func(v *driver.RegionSettings) error {
+		*v = *copyRegionSettings(s)
+
+		return nil
+	})
 }
 
 func validatePreferences(in map[string]bool) error {
@@ -154,23 +164,19 @@ func (m *Mock) UpdateRegionSettings(_ context.Context, update *driver.RegionSett
 		return err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.region.Mutate(func(v *driver.RegionSettings) error {
+		next := copyRegionSettings(v)
 
-	next := driver.RegionSettings{
-		OptInPreference:      copyPreferences(m.region.OptInPreference),
-		ManagementPreference: copyPreferences(m.region.ManagementPreference),
-	}
+		for k, on := range update.OptInPreference {
+			next.OptInPreference[k] = on
+		}
 
-	for k, v := range update.OptInPreference {
-		next.OptInPreference[k] = v
-	}
+		for k, on := range update.ManagementPreference {
+			next.ManagementPreference[k] = on
+		}
 
-	for k, v := range update.ManagementPreference {
-		next.ManagementPreference[k] = v
-	}
+		*v = *next
 
-	m.region = next
-
-	return nil
+		return nil
+	})
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -25,7 +26,7 @@ func TestPurgeResourceGroupDropsVaultsAndContents(t *testing.T) {
 		}
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "s1", "cas1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 

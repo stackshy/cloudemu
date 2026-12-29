@@ -22,13 +22,13 @@ import (
 
 // wireBackup connects AWS Backup to the services whose resources it backs up.
 func wireBackup(p *Provider) {
-	clusters := clusterBackup{p.RDS}
+	clusters := clusterBackup{p.RDS.Mock}
 
-	p.Backup.SetResourceBackend(backup.TypeDynamoDB, tableBackup{p.DynamoDB})
-	p.Backup.SetResourceBackend(backup.TypeEBS, volumeBackup{ec2: p.EC2, region: p.Region, account: p.AccountID})
-	p.Backup.SetResourceBackend(backup.TypeEC2, instanceBackup{ec2: p.EC2, region: p.Region, account: p.AccountID})
-	p.Backup.SetResourceBackend(backup.TypeEFS, fileSystemBackup{p.EFS})
-	p.Backup.SetResourceBackend(backup.TypeRDS, databaseBackup{p.RDS})
+	p.Backup.SetResourceBackend(backup.TypeDynamoDB, tableBackup{p.DynamoDB.Mock})
+	p.Backup.SetResourceBackend(backup.TypeEBS, volumeBackup{ec2: p.EC2.Mock, region: p.Region, account: p.AccountID})
+	p.Backup.SetResourceBackend(backup.TypeEC2, instanceBackup{ec2: p.EC2.Mock, region: p.Region, account: p.AccountID})
+	p.Backup.SetResourceBackend(backup.TypeEFS, fileSystemBackup{p.EFS.Mock})
+	p.Backup.SetResourceBackend(backup.TypeRDS, databaseBackup{p.RDS.Mock})
 	// Aurora, DocumentDB and Neptune clusters share the RDS cluster ARN format.
 	p.Backup.SetResourceBackend(backup.TypeAurora, clusters)
 	p.Backup.SetResourceBackend(backup.TypeDocumentDB, clusters)

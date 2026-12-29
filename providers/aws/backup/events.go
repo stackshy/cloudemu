@@ -2,11 +2,16 @@ package backup
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // EventBridge identity of the AWS Backup events. See "Monitoring AWS Backup
@@ -82,7 +87,12 @@ func (m *Mock) sync(ctx context.Context) bool {
 
 // Tick publishes state changes that nobody polled for. It has the
 // config.Tickable signature of the shared serve scheduler.
-func (m *Mock) Tick(_ time.Time) bool { return m.sync(context.Background()) }
+func (m *Mock) Tick(ctx context.Context, _ time.Time) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	return m.sync(ctx)
+}
 
 // collectJobs advances every job's published state. The caller holds m.mu.
 func (m *Mock) collectJobs(now time.Time) []notice {
@@ -279,4 +289,147 @@ func pointNotice(r *pointRecord, now time.Time, status string) notice {
 	return notice{
 		detailType: eventPoint, detail: detail, resources: []string{p.RecoveryPointArn}, metric: pointMetric(p, title(status)),
 	}
+}
+
+const (
+	snsSubject = "Notification from AWS Backup"
+
+	jobBackup  = "BACKUP_JOB"
+	jobCopy    = "COPY_JOB"
+	jobRestore = "RESTORE_JOB"
+)
+
+// SNSPublisher delivers a vault notification to an SNS topic.
+type SNSPublisher interface {
+	PublishBackupNotification(ctx context.Context, topicArn, subject, message string, attributes map[string]string) error
+}
+
+// SetSNS wires the SNS backend vault notifications are sent to. Nil-safe: with
+// none wired nothing is sent.
+func (m *Mock) SetSNS(p SNSPublisher) { m.sns = p }
+
+// snsNotice is one message for a vault's topic.
+type snsNotice struct {
+	topicArn, message string
+	attributes        map[string]string
+}
+
+func (m *Mock) publishSNS(ctx context.Context, n *snsNotice) {
+	if m.sns == nil || n == nil {
+		return
+	}
+
+	_ = m.sns.PublishBackupNotification(ctx, n.topicArn, snsSubject, n.message, n.attributes)
+}
+
+// vaultEvents returns the BackupVaultEvents a job entering a state triggers.
+// COMPLETED fires however the job ends.
+func vaultEvents(job, state string) []string {
+	switch state {
+	case driver.StateRunning:
+		return []string{job + "_STARTED"}
+	case driver.StateCompleted:
+		return []string{job + "_COMPLETED", job + "_SUCCESSFUL"}
+	case driver.StateFailed:
+		return []string{job + "_COMPLETED", job + "_FAILED"}
+	case driver.StateAborted:
+		return []string{job + "_COMPLETED"}
+	default:
+		return nil
+	}
+}
+
+// vaultMessage builds the message for a vault's topic, or nil when the vault
+// does not subscribe to the state.
+func (m *Mock) vaultMessage(vaultName, job, state, id, started, message string) *snsNotice {
+	v, ok := m.vaults.Get(vaultName)
+	if !ok || v.SNSTopicArn == "" {
+		return nil
+	}
+
+	if !slices.ContainsFunc(vaultEvents(job, state), func(e string) bool { return slices.Contains(v.BackupVaultEvents, e) }) {
+		return nil
+	}
+
+	return &snsNotice{topicArn: v.SNSTopicArn, message: message, attributes: map[string]string{
+		"EventType": job, "State": state, "AccountId": m.opts.AccountID, "Id": id, "StartTime": started,
+	}}
+}
+
+// outcome words a state the way the documented backup job messages do.
+func outcome(state string) string {
+	switch state {
+	case driver.StateCompleted:
+		return "was completed successfully"
+	case driver.StateFailed:
+		return "failed"
+	case driver.StateAborted:
+		return "was stopped"
+	default:
+		return "was started"
+	}
+}
+
+func (m *Mock) backupMessage(r *backupJobRecord, state string) *snsNotice {
+	j := &r.Job
+	point := ""
+
+	if state == driver.StateCompleted {
+		point = " Recovery point ARN: " + j.RecoveryPointArn + "."
+	}
+
+	return m.vaultMessage(j.BackupVaultName, jobBackup, state, j.BackupJobID, eventTime(j.CreationDate),
+		fmt.Sprintf("An AWS Backup job %s.%s Resource ARN : %s. BackupJob ID : %s", outcome(state), point, j.ResourceArn, j.BackupJobID))
+}
+
+func (m *Mock) copyMessage(r *copyJobRecord, state string) *snsNotice {
+	j := &r.Job
+
+	return m.vaultMessage(r.SourceVault, jobCopy, state, j.CopyJobID, eventTime(j.CreationDate),
+		fmt.Sprintf("An AWS Backup copy job %s. Recovery point ARN: %s. Resource ARN : %s. CopyJob ID : %s",
+			outcome(state), j.SourceRecoveryPointArn, j.ResourceArn, j.CopyJobID))
+}
+
+func (m *Mock) restoreMessage(r *restoreJobRecord, state string) *snsNotice {
+	j := &r.Job
+
+	return m.vaultMessage(j.BackupVaultName, jobRestore, state, j.RestoreJobID, eventTime(j.CreationDate),
+		fmt.Sprintf("An AWS Backup restore job %s. Recovery point ARN: %s. RestoreJob ID : %s",
+			outcome(state), j.RecoveryPointArn, j.RestoreJobID))
+}
+
+// AWS/Backup metrics count jobs and recovery points by the state they enter, on
+// the resource type and vault name dimensions.
+const (
+	metricsNamespace = "AWS/Backup"
+	unitCount        = "Count"
+	dimResourceType  = "ResourceType"
+	dimVaultName     = "BackupVaultName"
+)
+
+// metricPoint is one count of a metric.
+type metricPoint struct {
+	name, resourceType, vault string
+}
+
+// SetMonitoring wires the CloudWatch backend that receives the AWS/Backup
+// metrics. Nil-safe: with no backend wired nothing is published.
+func (m *Mock) SetMonitoring(mon mondriver.Monitoring) { m.monitoring = mon }
+
+// title turns a state such as COMPLETED into its metric name suffix, Completed.
+func title(state string) string { return state[:1] + strings.ToLower(state[1:]) }
+
+func pointMetric(p *driver.RecoveryPoint, suffix string) metricPoint {
+	return metricPoint{name: "NumberOfRecoveryPoints" + suffix, resourceType: p.ResourceType, vault: p.BackupVaultName}
+}
+
+func (m *Mock) publishMetric(ctx context.Context, p metricPoint) {
+	if m.monitoring == nil || p.name == "" {
+		return
+	}
+
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
+		Namespace: metricsNamespace, MetricName: p.name, Value: 1, Unit: unitCount, Timestamp: m.now(),
+		Dimensions: map[string]string{dimResourceType: p.resourceType, dimVaultName: p.vault},
+	}})
 }

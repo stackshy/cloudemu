@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -168,6 +171,54 @@ func waitDrained(t *testing.T, m *Mock) {
 	t.Fatal("deployments still draining")
 }
 
+// TestCloseEndsWaitingDrain: Close of the provider ends the removal that waits
+// for a running invocation, so no drain survives a reset, and the deployment
+// is not removed by the closed state.
+func TestCloseEndsWaitingDrain(t *testing.T) {
+	f := newDrainFixture(t)
+
+	updateCode(t, f.m, "v3")
+	f.advance()
+
+	promptly(t, "Close", f.m.Close)
+
+	f.finish(t)
+	time.Sleep(50 * time.Millisecond)
+
+	if keys := f.eng.keys(); !slices.Contains(keys, "real-fn") {
+		t.Fatalf("a closed provider removed the deployment: %v", keys)
+	}
+}
+
+// TestDrainQueueFullLeavesDeploymentRetired: a removal the full drain queue
+// refuses is not lost. The deployment stays listed as retired and the next code
+// update removes it.
+func TestDrainQueueFullLeavesDeploymentRetired(t *testing.T) {
+	f := newDrainFixture(t)
+
+	stop := make(chan struct{})
+	f.m.drains = lifecycle.NewPool(f.m.opts, "test", 1, 0)
+	f.m.drains.Submit(func(context.Context) { <-stop })
+
+	updateCode(t, f.m, "v3")
+	f.advance()
+	waitDrained(t, f.m)
+
+	if fd, _ := f.m.funcs.Get("real-fn"); !slices.Contains(fd.retired, "real-fn") {
+		t.Fatalf("retired keys = %v, want the deployment whose removal was refused", fd.retired)
+	}
+
+	close(stop)
+	f.finish(t)
+	updateCode(t, f.m, "v4")
+	f.advance()
+	waitDrained(t, f.m)
+
+	if keys := f.eng.keys(); slices.Contains(keys, "real-fn") {
+		t.Fatalf("deployments = %v, want the retired one removed", keys)
+	}
+}
+
 // TestCodeUpdateDoesNotWaitForRunningInvocation: the update that retires a
 // deployment returns while an invocation still runs on it and leaves the
 // function free for the next operation; the deployment goes once the invocation
@@ -285,7 +336,7 @@ func TestSnapshotListsDrainingDeployment(t *testing.T) {
 
 	updateCode(t, f.m, "v3")
 
-	data, err := f.m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, f.m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -303,8 +354,9 @@ func TestSnapshotListsDrainingDeployment(t *testing.T) {
 	waitDrained(t, f.m)
 }
 
-// TestRestoreDuringDrainKeepsServedDeployment: a Restore that brings back a
-// function serving the draining deployment keeps that deployment.
+// TestRestoreDuringDrainKeepsServedDeployment: an install that brings back a
+// function serving the draining deployment closes the replaced mock, which ends
+// the drain, so the deployment stays.
 func TestRestoreDuringDrainKeepsServedDeployment(t *testing.T) {
 	f := newDrainFixture(t)
 	ctx := context.Background()
@@ -318,21 +370,25 @@ func TestRestoreDuringDrainKeepsServedDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := other.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, other, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	updateCode(t, f.m, "v3")
 
-	if err := f.m.Restore(ctx, data); err != nil {
+	restored, _ := newEngineSettleMock(f.eng, true)
+	if err := restored.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.m.Close(); err != nil {
 		t.Fatal(err)
 	}
 
 	f.finish(t)
-	waitDrained(t, f.m)
 
-	if got := invokedCode(t, f.m, ""); got != "v1" {
+	if got := invokedCode(t, restored, ""); got != "v1" {
 		t.Errorf("restored function runs %q, want v1", got)
 	}
 }

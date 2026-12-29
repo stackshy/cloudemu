@@ -2,7 +2,6 @@ package bedrockagent
 
 import (
 	"bytes"
-	"cmp"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -218,43 +217,86 @@ func sortedKeys[V any](m map[string]V) []string {
 	return keys
 }
 
-// paginate slices one page of items (already in a stable order) per the
-// caller's maxResults and nextToken, enforcing the 1..1000 bound. An absent
-// maxResults returns up to the maximum page.
-func paginate[T any](items []T, page driver.Page) (pageItems []T, nextToken string, err error) {
-	size := maxPageResults
-
-	if page.MaxResults != nil {
-		n := *page.MaxResults
-
-		var v violations
-
-		switch {
-		case n < minPageResults:
-			v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: "+
-				"Member must have value greater than or equal to %d", n, minPageResults)
-		case n > maxPageResults:
-			v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: "+
-				"Member must have value less than or equal to %d", n, maxPageResults)
-		}
-
-		if verr := v.err(); verr != nil {
-			return nil, "", verr
-		}
-
-		size = int(n)
+// pageSize checks maxResults against the 1..1000 bound. An absent maxResults
+// is the maximum page.
+func pageSize(page driver.Page) (int, error) {
+	if page.MaxResults == nil {
+		return maxPageResults, nil
 	}
 
-	p, perr := pagination.Paginate(items, page.NextToken, size)
-	if perr != nil {
-		return nil, "", errors.New(errors.InvalidArgument, "invalid nextToken")
+	n := *page.MaxResults
+
+	var v violations
+
+	switch {
+	case n < minPageResults:
+		v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: "+
+			"Member must have value greater than or equal to %d", n, minPageResults)
+	case n > maxPageResults:
+		v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: "+
+			"Member must have value less than or equal to %d", n, maxPageResults)
 	}
 
-	if p.Items == nil {
-		p.Items = []T{}
+	if err := v.err(); err != nil {
+		return 0, err
 	}
 
-	return p.Items, p.NextPageToken, nil
+	return int(n), nil
+}
+
+// errBadNextToken answers a nextToken the service did not issue.
+func errBadNextToken() error { return errors.New(errors.InvalidArgument, "invalid nextToken") }
+
+// listStore pages a store in key order: the values under prefix (a parent id
+// and "/", or "" for the whole store) that keep accepts (nil keeps all), each
+// copied by clone. The token is the last key of the page, so a resource
+// created or deleted between pages does not shift the rest.
+func listStore[V, T any](s *memstore.Store[V], prefix string, page driver.Page, keep func(V) bool,
+	clone func(V) T,
+) (items []T, nextToken string, err error) {
+	size, err := pageSize(page)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var keepKey func(string, V) bool
+	if keep != nil {
+		keepKey = func(_ string, v V) bool { return keep(v) }
+	}
+
+	vals, nextToken, err := pagination.StorePage(s, prefix, page.NextToken, size, keepKey)
+	if err != nil {
+		return nil, "", errBadNextToken()
+	}
+
+	items = make([]T, 0, len(vals))
+	for _, v := range vals {
+		items = append(items, clone(v))
+	}
+
+	return items, nextToken, nil
+}
+
+// sortedPage pages items in the order cmp gives their positions, for a list
+// that is not in key order (versions by number, jobs by a sort attribute).
+func sortedPage[T any](items []T, pos func(T) []string, cmp func(a, b []string) int, page driver.Page) (
+	pageItems []T, nextToken string, err error,
+) {
+	size, err := pageSize(page)
+	if err != nil {
+		return nil, "", err
+	}
+
+	pageItems, nextToken, err = pagination.SortedPage(items, pos, cmp, page.NextToken, size)
+	if err != nil {
+		return nil, "", errBadNextToken()
+	}
+
+	if pageItems == nil {
+		pageItems = []T{}
+	}
+
+	return pageItems, nextToken, nil
 }
 
 // newID mints a 10-character bedrock-agent id not already used in store.
@@ -401,24 +443,16 @@ func versionKey(parts ...string) string {
 	return strings.Join(parts, "/")
 }
 
-// compareVersions orders DRAFT first, then numbered versions ascending.
-func compareVersions(a, b string) int {
-	if a == b {
-		return 0
+// versionPosition orders the DRAFT version first, then the numbered versions
+// by number.
+func versionPosition(version string) []string {
+	if version == driver.DraftVersion {
+		return []string{"", version}
 	}
 
-	if a == driver.DraftVersion {
-		return -1
-	}
+	n, _ := strconv.Atoi(version)
 
-	if b == driver.DraftVersion {
-		return 1
-	}
-
-	ai, _ := strconv.Atoi(a)
-	bi, _ := strconv.Atoi(b)
-
-	return cmp.Compare(ai, bi)
+	return []string{pagination.IntPosition(int64(n)), version}
 }
 
 // regexpAgentAliasID is the AgentAliasId pattern.

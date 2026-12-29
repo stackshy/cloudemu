@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cloudsqlprovider "github.com/stackshy/cloudemu/v2/providers/gcp/cloudsql"
 	spannerprovider "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -31,7 +32,7 @@ func newServer(t *testing.T) (*sp.Service, *sqladmin.Service) {
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-central1"), config.WithProjectID(project))
 
 	srv := gcpserver.New(gcpserver.Drivers{
-		Spanner:  spannerprovider.New(opts),
+		Spanner:  spannerprovider.New(opts, operations.New(opts.Clock, operations.Limits{})),
 		CloudSQL: cloudsqlprovider.New(opts),
 	})
 	ts := httptest.NewServer(srv)
@@ -180,7 +181,7 @@ func TestCloudSQLCoexistence(t *testing.T) {
 	// A Spanner instance with a distinct id.
 	if _, err := spSvc.Projects.Instances.Create("projects/"+project, &sp.CreateInstanceRequest{
 		InstanceId: "spanner-orders",
-		Instance:   &sp.Instance{Config: cfgURL, NodeCount: 1},
+		Instance:   &sp.Instance{Config: cfgURL, DisplayName: "Spanner orders", NodeCount: 1},
 	}).Do(); err != nil {
 		t.Fatalf("Spanner Create alongside Cloud SQL: %v", err)
 	}

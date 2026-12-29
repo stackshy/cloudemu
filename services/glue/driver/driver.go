@@ -19,6 +19,8 @@ import "context"
 // the account ID when a caller omits them. Names are validated before any
 // lookup so a bad name is an InvalidInputException, an absent resource is an
 // EntityNotFoundException, and a duplicate create is an AlreadyExistsException.
+//
+//cloudemu:primary
 type Glue interface {
 	catalogAPI
 	crawlerAPI

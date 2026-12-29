@@ -16,11 +16,11 @@ import (
 // changes.create's atomicity for the SAME name+type record set: two callers
 // racing to add it must not both succeed (Cloud DNS rejects the loser with
 // alreadyExists), and the zone must end up with exactly one record set,
-// never zero (lost) and never duplicated. Note this same-key case is actually
-// guaranteed by CreateRecord's atomic SetIfAbsent (providers/gcp/clouddns)
-// regardless of applyMu, since both additions land on the same store key; see
-// TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys below for the
-// cross-key case that only applyMu protects.
+// never zero (lost) and never duplicated. The provider's atomic SetIfAbsent
+// already guarantees this same-key case, because both additions land on the
+// same store key; see TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys
+// below for the cross-key case that only the record lock of
+// ApplyRecordChanges (providers/gcp/clouddns) protects.
 func TestSDKChangesCreateConcurrentSameAdditionExactlyOneWins(t *testing.T) {
 	svc := newDNSService(t)
 	ctx := context.Background()
@@ -91,10 +91,10 @@ func TestSDKChangesCreateConcurrentSameAdditionExactlyOneWins(t *testing.T) {
 // must be consistent (either the added record survives because delete saw it
 // and refused with containerNotEmpty, or delete won the race and the add then
 // targets a deleted zone), never a zone deleted while a record the check
-// should have seen silently disappears without a trace. This scenario is
-// covered by applyMu but does not reliably falsify on its own if applyMu is
-// removed: see TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys for
-// the test that does.
+// should have seen silently disappears without a trace. The provider's record
+// lock covers this case, but the test does not reliably fail without it: see
+// TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys for the test that
+// does.
 func TestSDKDeleteZoneConcurrentWithChangesCreateNeverLosesRecord(t *testing.T) {
 	svc := newDNSService(t)
 	ctx := context.Background()
@@ -163,20 +163,17 @@ func TestSDKDeleteZoneConcurrentWithChangesCreateNeverLosesRecord(t *testing.T) 
 	}
 }
 
-// TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys is the test that
-// actually falsifies on a reverted applyMu. A CNAME addition and an A
-// addition for the SAME name land on different dns driver store keys
-// (recordKey folds in the record type), so CreateRecord's per-key
-// SetIfAbsent, which is what protects the same-key case above, cannot see
-// or prevent this collision. Cloud DNS forbids a name from carrying both a
-// CNAME and any other record type; checkCNAME enforces that by reading the
-// zone's current records before a batch applies. Without applyMu serializing
-// changes.create's validate-then-apply span, two concurrent batches (one
-// adding the CNAME, one adding the A) can each read the pre-change state
-// (neither sees the other's not-yet-applied addition), conclude there's no
-// conflict, and both apply, leaving the zone with both. With applyMu in
-// place, the second batch to run always observes the first's already-applied
-// record and is rejected.
+// TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys fails when the
+// provider's ApplyRecordChanges does not hold the record lock from its checks
+// to its writes. A CNAME addition and an A addition for the same name land on
+// different store keys (recordKey folds in the record type), so the per-key
+// SetIfAbsent cannot see or prevent this collision. Cloud DNS forbids a name
+// from carrying both a CNAME and any other record type; checkCNAME enforces
+// that by reading the zone's current records before a change applies. Without
+// the lock, two concurrent changes (one adding the CNAME, one adding the A)
+// can each read the state before the other's write, find no conflict and both
+// apply, leaving the zone with both. With it, the second change always sees the
+// first one's record and is rejected.
 func TestSDKChangesCreateConcurrentCNAMEExclusivityAcrossKeys(t *testing.T) {
 	svc := newDNSService(t)
 	ctx := context.Background()

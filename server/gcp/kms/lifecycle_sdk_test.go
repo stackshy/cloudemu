@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -29,7 +31,8 @@ func newKMSService(t *testing.T) (*cloudkms.Service, time.Time) {
 	t.Helper()
 
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -205,7 +208,8 @@ func TestKMSListVersionsToleratesDoubledV1Prefix(t *testing.T) {
 	// request and assert the handler resolves it (200) rather than 501/404, so a
 	// real `terraform destroy` of a crypto key completes.
 	base := time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC)
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(base)})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(base)))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -533,5 +537,41 @@ func assertAPICode(t *testing.T, err error, want int) {
 
 	if gerr.Code != want {
 		t.Fatalf("code = %d, want %d (err %v)", gerr.Code, want, err)
+	}
+}
+
+func TestKMSKeyRingIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+
+	invalid := []string{"bad id", "bad.id", "bad/id", "bad$id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do()
+		assertAPICode(t, err, http.StatusBadRequest)
+	}
+
+	valid := []string{"a", "Ring_1-b", strings.Repeat("a", 63)}
+	for _, id := range valid {
+		if _, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do(); err != nil {
+			t.Fatalf("KeyRings.Create(%q): %v", id, err)
+		}
+	}
+}
+
+func TestKMSCryptoKeyIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	invalid := []string{"bad id", "bad.id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+			Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId(id).Do()
+		assertAPICode(t, err, http.StatusBadRequest)
+	}
+
+	if _, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("Key_1-a").Do(); err != nil {
+		t.Fatalf("CryptoKeys.Create valid id: %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -18,22 +19,20 @@ func (h *Handler) getPlanFromJSON(w http.ResponseWriter, r *http.Request, _ para
 		return
 	}
 
-	if req.BackupPlanTemplateJSON == "" {
-		writeError(w, http.StatusBadRequest, driver.ExMissingParameter, "BackupPlanTemplateJson is required")
+	var in *driver.PlanBody
 
-		return
+	if req.BackupPlanTemplateJSON != "" {
+		body, err := planTemplate(req.BackupPlanTemplateJSON)
+		if err != nil {
+			writeErr(w, err)
+
+			return
+		}
+
+		in = &body
 	}
 
-	var doc planBodyJSON
-	if err := json.Unmarshal([]byte(req.BackupPlanTemplateJSON), &doc); err != nil {
-		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, "Invalid backup plan template: "+err.Error())
-
-		return
-	}
-
-	in := fromPlanBody(&doc)
-
-	plan, err := h.backup.GetBackupPlanFromJSON(r.Context(), &in)
+	plan, err := h.backup.GetBackupPlanFromJSON(r.Context(), in)
 	if err != nil {
 		writeErr(w, err)
 
@@ -41,6 +40,16 @@ func (h *Handler) getPlanFromJSON(w http.ResponseWriter, r *http.Request, _ para
 	}
 
 	writeJSON(w, map[string]any{"BackupPlan": toPlanBody(plan)})
+}
+
+// planTemplate decodes a plan document.
+func planTemplate(raw string) (driver.PlanBody, error) {
+	var doc planBodyJSON
+	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
+		return driver.PlanBody{}, cerrors.New(cerrors.InvalidArgument, "Invalid backup plan template: "+err.Error())
+	}
+
+	return fromPlanBody(&doc), nil
 }
 
 // exportPlanTemplate serves ExportBackupPlanTemplate: the current version of a

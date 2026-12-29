@@ -66,17 +66,23 @@ type Mock struct {
 	groups         *memstore.Store[*groupRecord]
 	opts           *config.Options
 	events         awsevents.Emitter
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new CodeArtifact mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		domains:        memstore.New[driver.Domain](),
-		repos:          memstore.New[driver.Repository](),
-		domainPolicies: memstore.New[driver.ResourcePolicy](),
-		repoPolicies:   memstore.New[driver.ResourcePolicy](),
-		packages:       memstore.New[*packageRecord](),
-		groups:         memstore.New[*groupRecord](),
+		writes:         writes,
+		domains:        memstore.New[driver.Domain](counted),
+		repos:          memstore.New[driver.Repository](counted),
+		domainPolicies: memstore.New[driver.ResourcePolicy](counted),
+		repoPolicies:   memstore.New[driver.ResourcePolicy](counted),
+		packages:       memstore.New[*packageRecord](counted),
+		groups:         memstore.New[*groupRecord](counted),
 		opts:           opts,
 	}
 }

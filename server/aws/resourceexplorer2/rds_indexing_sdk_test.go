@@ -46,6 +46,7 @@ func TestSDKResourceExplorer2_RDSIndexing(t *testing.T) {
 	srv := awsserver.New(awsserver.Drivers{
 		S3:                cloud.S3,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})

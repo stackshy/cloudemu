@@ -13,13 +13,14 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newGAPIC(t *testing.T) *gapic.Client {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b"))
 	srv := gcpserver.New(gcpserver.Drivers{SecretManager: cloud.SecretManager})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

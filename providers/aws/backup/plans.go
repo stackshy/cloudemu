@@ -36,8 +36,13 @@ func validatePlanBody(body *driver.PlanBody) error {
 }
 
 // GetBackupPlanFromJSON validates a plan document and returns the plan it
-// describes, with a RuleId for every rule. Nothing is stored.
+// describes, with a RuleId for every rule. Nothing is stored. A nil body is a
+// request without a document.
 func (m *Mock) GetBackupPlanFromJSON(_ context.Context, body *driver.PlanBody) (*driver.PlanBody, error) {
+	if body == nil {
+		return nil, missingParam("BackupPlanTemplateJson is required")
+	}
+
 	if err := validatePlanBody(body); err != nil {
 		return nil, err
 	}

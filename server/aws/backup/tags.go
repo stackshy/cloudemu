@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -116,7 +117,7 @@ func strictPage(w http.ResponseWriter, r *http.Request, maxKey, tokenKey string)
 
 	n, err := strconv.ParseInt(raw[0], 10, 32)
 	if err != nil || n < 1 {
-		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, maxKey+" must be a positive integer")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, maxKey+" must be a positive integer"))
 
 		return driver.Page{}, false
 	}

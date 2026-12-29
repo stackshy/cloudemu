@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/eventmatch"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -23,6 +24,10 @@ const (
 // documented enum, and a malformed ScheduleExpression. Bundling them keeps
 // PutRule's own control flow within the complexity budget.
 func validateRuleInput(cfg *driver.RuleConfig) error {
+	if err := validateRuleTrigger(cfg); err != nil {
+		return err
+	}
+
 	if cfg.Name == "" {
 		return errors.New(errors.InvalidArgument, "rule name is required")
 	}
@@ -33,6 +38,25 @@ func validateRuleInput(cfg *driver.RuleConfig) error {
 
 	if cfg.ScheduleExpression != "" {
 		return validateScheduleExpression(cfg.ScheduleExpression)
+	}
+
+	return nil
+}
+
+// validateRuleTrigger checks that a rule says when it fires, and that its event
+// pattern can match. A broken pattern would match nothing in silence.
+func validateRuleTrigger(cfg *driver.RuleConfig) error {
+	if cfg.EventPattern == "" && cfg.ScheduleExpression == "" {
+		//nolint:revive // the EventBridge message the client sees
+		return errors.New(errors.InvalidArgument, "Parameter(s) EventPattern or ScheduleExpression must be specified.")
+	}
+
+	if cfg.EventPattern == "" {
+		return nil
+	}
+
+	if err := eventmatch.ValidatePattern(cfg.EventPattern); err != nil {
+		return errors.NewReason(errors.InvalidArgument, "InvalidEventPatternException", err.Error())
 	}
 
 	return nil

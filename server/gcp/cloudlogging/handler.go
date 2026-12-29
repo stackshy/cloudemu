@@ -13,16 +13,15 @@
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
-//
-// The /v2/ URL space is disjoint from the /v1/projects/ family (Firestore, IAM,
-// ...), /compute/v1/, and /dns/v1/, so registration order relative to them is
-// unconstrained. Registered before the GCS fallback for consistency.
 package cloudlogging
 
 import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -134,8 +133,8 @@ func parseBucketRoute(parent string, parts []string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims the logging.googleapis.com v2 URL space.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts the logging.googleapis.com v2 URL space.
+func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {
 	case entriesWrite, entriesList, resourceDescriptors:
 		return true
@@ -146,12 +145,27 @@ func (*Handler) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Routes declares the Logging API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("logging", h.claims,
+		entriesWrite,
+		entriesList,
+		resourceDescriptors,
+
+		basePrefix+"{parentType}/{parent}/"+logsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+sinksCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+exclusionsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+metricsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+":"+verbCreateAsync,
+	))
+}
+
 // ServeHTTP routes on the path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	gcp, ok := h.logs.(logdriver.GCPLogging)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"this logging backend does not implement Cloud Logging")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "this logging backend does not implement Cloud Logging"))
 		return
 	}
 
@@ -178,7 +192,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 		return
 	}
 
@@ -210,5 +224,5 @@ func allow(w http.ResponseWriter, r *http.Request, method string) bool {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -21,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -28,12 +29,6 @@ const (
 	sdkSub = "00000000-0000-0000-0000-00000000a0a0"
 	sdkRG  = "rg-logic"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 type sdkEnv struct {
 	ts        *httptest.Server
@@ -62,12 +57,12 @@ func newSDKEnv(t *testing.T) *sdkEnv {
 		},
 	}
 
-	wfc, err := armlogic.NewWorkflowsClient(sdkSub, fakeCred{}, opts)
+	wfc, err := armlogic.NewWorkflowsClient(sdkSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rgc, err := armresources.NewResourceGroupsClient(sdkSub, fakeCred{}, opts)
+	rgc, err := armresources.NewResourceGroupsClient(sdkSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,7 +72,7 @@ func newSDKEnv(t *testing.T) *sdkEnv {
 		t.Fatalf("create resource group: %v", err)
 	}
 
-	trc, err := armlogic.NewWorkflowTriggersClient(sdkSub, fakeCred{}, opts)
+	trc, err := armlogic.NewWorkflowTriggersClient(sdkSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

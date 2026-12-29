@@ -31,6 +31,7 @@ type AWSLogGroup struct {
 	KmsKeyID             string
 	LogGroupClass        string
 	DataProtectionStatus string
+	MetricFilterCount    int
 }
 
 // LogGroupTagFilter matches log groups that carry Key with any of Values (or
@@ -46,6 +47,9 @@ type ListLogGroupsFilter struct {
 	NamePattern   string
 	LogGroupClass string
 	Tags          []LogGroupTagFilter
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // RejectedLogEventsInfo reports which events of a PutLogEvents batch were
@@ -81,6 +85,9 @@ type DescribeMetricFiltersInput struct {
 	FilterNamePrefix string
 	MetricName       string
 	MetricNamespace  string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // Logs Insights query statuses.
@@ -140,6 +147,9 @@ type QueryInfo struct {
 // DescribeQueriesInput narrows DescribeQueries; empty fields match all.
 type DescribeQueriesInput struct {
 	LogGroupName, Status, QueryLanguage string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // LogGroupField is a field GetLogGroupFields found and the share of events
@@ -149,14 +159,15 @@ type LogGroupField struct {
 	Percent int
 }
 
-// MalformedQueryError is a query string that does not compile. Start and End
-// are the character offsets of the offending text.
-type MalformedQueryError struct {
-	Message    string
+// ReasonMalformedQuery is an InvalidArgument for a query string that does not
+// compile.
+const ReasonMalformedQuery = "MalformedQuery"
+
+// QueryCompileError is the detail of a ReasonMalformedQuery error: the character
+// offsets of the offending text.
+type QueryCompileError struct {
 	Start, End int
 }
-
-func (e *MalformedQueryError) Error() string { return e.Message }
 
 // Export task status codes.
 const (
@@ -196,6 +207,9 @@ type ExportTask struct {
 // DescribeExportTasksInput narrows DescribeExportTasks; empty fields match all.
 type DescribeExportTasksInput struct {
 	TaskID, StatusCode string
+	// PageSize is the page size the caller asked for, 0 for the default. It is
+	// checked here; the caller cuts the pages.
+	PageSize int
 }
 
 // DataProtectionPolicy is a log group's data protection policy. Document is
@@ -305,7 +319,7 @@ type AWSLogging interface {
 	DescribeAWSMetricFilters(ctx context.Context, input DescribeMetricFiltersInput) ([]MetricFilterInfo, error)
 
 	// Logs Insights. A query is Running until its first GetQueryResults,
-	// which runs it. StartQuery returns a *MalformedQueryError for a query
+	// which runs it. StartQuery returns a ReasonMalformedQuery error for a query
 	// string that does not compile.
 	StartQuery(ctx context.Context, input *StartQueryInput) (string, error)
 	GetQueryResults(ctx context.Context, queryID string) (*QueryResults, error)
@@ -348,4 +362,12 @@ type AWSLogging interface {
 	// StartLiveTail opens a Live Tail session over events ingested from now
 	// on. The session runs until ctx ends, Close is called, or it times out.
 	StartLiveTail(ctx context.Context, input *StartLiveTailInput) (LiveTailSession, error)
+}
+
+// LogGroupTagger is an OPTIONAL capability, discovered by type assertion: AWS
+// CloudWatch Logs keeps the tags of a log group.
+type LogGroupTagger interface {
+	TagLogGroup(ctx context.Context, name string, tags map[string]string) error
+	UntagLogGroup(ctx context.Context, name string, keys []string) error
+	ListLogGroupTags(ctx context.Context, name string) (map[string]string, error)
 }

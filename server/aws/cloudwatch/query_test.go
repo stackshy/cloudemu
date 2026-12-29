@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	cwprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	cwserver "github.com/stackshy/cloudemu/v2/server/aws/cloudwatch"
 )
@@ -43,11 +44,11 @@ func TestQueryProtocol(t *testing.T) {
 	}
 
 	// The handler must claim monitoring-scoped form POSTs.
-	if !h.Matches(mustReq(monitoringAuth)) {
+	if !servetest.Claims(h, mustReq(monitoringAuth)) {
 		t.Fatal("Matches should be true for a monitoring-scoped form POST")
 	}
 	// ...and must NOT claim ec2-scoped ones (those belong to the EC2 handler).
-	if h.Matches(mustReq(strings.Replace(monitoringAuth, "monitoring", "ec2", 1))) {
+	if servetest.Claims(h, mustReq(strings.Replace(monitoringAuth, "monitoring", "ec2", 1))) {
 		t.Fatal("Matches must be false for an ec2-scoped request")
 	}
 

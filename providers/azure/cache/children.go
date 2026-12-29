@@ -19,6 +19,8 @@ const defaultMaintenanceWindow = "PT5H"
 
 const maxStartHour = 23
 
+const reasonInvalidBody = "InvalidRequestBody"
+
 // patchDays are the dayOfWeek values the Redis REST spec allows.
 func patchDays() []string {
 	return []string{
@@ -57,6 +59,14 @@ func (m *Mock) SetPatchSchedule(_ context.Context, cache string, entries []drive
 // defaults filled in. Day names are matched case-insensitively and stored in
 // their canonical form.
 func normalizePatchEntries(entries []driver.PatchScheduleEntry) ([]driver.PatchScheduleEntry, error) {
+	if entries == nil {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonInvalidBody, "properties.scheduleEntries is required")
+	}
+
+	if slices.ContainsFunc(entries, func(e driver.PatchScheduleEntry) bool { return e.StartHourUTC == driver.NoStartHour }) {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonInvalidBody, "startHourUtc is required")
+	}
+
 	if len(entries) == 0 {
 		return nil, errors.New(errors.InvalidArgument, "scheduleEntries must contain at least one entry")
 	}
@@ -109,7 +119,10 @@ func (m *Mock) GetPatchSchedule(_ context.Context, cache string) ([]driver.Patch
 }
 
 // DeletePatchSchedule removes the cache's patch schedule.
-func (m *Mock) DeletePatchSchedule(_ context.Context, cache string) (bool, error) {
+func (m *Mock) DeletePatchSchedule(ctx context.Context, cache string) (_ bool, err error) {
+	at := m.scopeOf(cache)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis/patchSchedules", cache, "default")
+
 	var existed bool
 
 	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {
@@ -215,7 +228,10 @@ func firewallRuleKey(fw map[string]driver.FirewallRule, name string) (string, bo
 }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, cache, name string) (bool, error) {
+func (m *Mock) DeleteFirewallRule(ctx context.Context, cache, name string) (_ bool, err error) {
+	at := m.scopeOf(cache)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Cache/redis/firewallRules", cache, name)
+
 	var existed bool
 
 	ok := m.caches.Update(cache, func(cd *cacheData) *cacheData {

@@ -72,7 +72,10 @@ func TestSDKUserImageFromFamily(t *testing.T) {
 
 	for _, name := range []string{"app-v1", "app-v2"} {
 		op, err := client.Insert(ctx, &computepb.InsertImageRequest{
-			Project: testProject, ImageResource: &computepb.Image{Name: ptrStr(name), Family: ptrStr("app")},
+			Project: testProject, ImageResource: &computepb.Image{
+				Name: ptrStr(name), Family: ptrStr("app"),
+				RawDisk: &computepb.RawDisk{Source: ptrStr("https://storage.googleapis.com/b/disk.tar.gz")},
+			},
 		})
 		if err != nil {
 			t.Fatalf("Insert %s: %v", name, err)
