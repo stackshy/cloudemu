@@ -407,6 +407,21 @@ func (a *API) ListNotificationChannels(ctx context.Context) ([]driver.Notificati
 		})
 }
 
+func (a *API) ListRecentMetrics(ctx context.Context, recentlyActive string) ([]driver.MetricIdentifier, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRecentMetrics(ctx, recentlyActive)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "ListMetricsActive", CanFail: true},
+		func() map[string]any { return map[string]any{"recentlyActive": recentlyActive} },
+		func(ctx context.Context) ([]driver.MetricIdentifier, error) {
+			return a.Mock.ListRecentMetrics(ctx, recentlyActive)
+		})
+}
+
 func (a *API) MetricStreamTags(ctx context.Context, name string) (map[string]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -431,6 +446,19 @@ func (a *API) MetricUnits(ctx context.Context, in *driver.GetMetricInput) []stri
 	return intercept.Call1N(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "MetricUnits"},
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) []string { return a.Mock.MetricUnits(ctx, in) })
+}
+
+func (a *API) MetricWidgetImage(ctx context.Context, req *driver.MetricWidgetRequest) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.MetricWidgetImage(ctx, req)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricData", CanFail: true},
+		func() map[string]any { return map[string]any{"req": req} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.MetricWidgetImage(ctx, req) })
 }
 
 func (a *API) PutAnomalyDetector(ctx context.Context, d driver.AnomalyDetector) error {
@@ -509,6 +537,19 @@ func (a *API) QueryAlarms(ctx context.Context, q *driver.AlarmQuery) (*driver.Al
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "QueryAlarms", CanFail: true},
 		func() map[string]any { return map[string]any{"q": q} },
 		func(ctx context.Context) (*driver.AlarmQueryResult, error) { return a.Mock.QueryAlarms(ctx, q) })
+}
+
+func (a *API) QueryMetricData(ctx context.Context, req *driver.MetricDataRequest) ([]driver.MetricDataSeries, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.QueryMetricData(ctx, req)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "monitoring", Native: a.native, Operation: "GetMetricData", CanFail: true},
+		func() map[string]any { return map[string]any{"req": req} },
+		func(ctx context.Context) ([]driver.MetricDataSeries, error) { return a.Mock.QueryMetricData(ctx, req) })
 }
 
 func (a *API) RemoveAlarmTags(ctx context.Context, alarmName string, keys []string) error {

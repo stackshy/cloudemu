@@ -62,7 +62,7 @@ SourceUploads holds function source between generateUploadUrl and create.
 
 - `GenerateUploadURL`: GenerateUploadURL opens an empty upload slot and returns its token.
 - `PutUpload`: PutUpload stores the uploaded source, replacing an earlier upload.
-- `TakeUpload`: TakeUpload returns the uploaded source and closes the slot.
+- `TakeUpload`: TakeUpload returns the uploaded source and closes the slot. A token
 
 ## Not in scope
 

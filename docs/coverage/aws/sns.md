@@ -15,6 +15,29 @@ This page lists what CloudEmu can do for SNS on AWS. In Go, it is the interface 
 - `Unsubscribe`
 - `UpdateTopic`: UpdateTopic replaces the mutable fields (display name, tags) of an
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### SNSTagger
+
+SNSTagger is an OPTIONAL capability, discovered by type assertion: it changes
+
+- `TagTopic`
+- `UntagTopic`
+
+### SNSTopics
+
+SNSTopics is an OPTIONAL capability, discovered by type assertion: what only
+
+- `AddTopicPermission`
+- `ConfirmSubscription`
+- `GetDataProtectionPolicy`
+- `GetSubscription`
+- `PutDataProtectionPolicy`
+- `RemoveTopicPermission`
+- `SetSubscriptionAttribute`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

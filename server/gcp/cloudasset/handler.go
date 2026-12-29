@@ -208,7 +208,7 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 		return
 	}
 
-	results, err := h.engine.List(r.Context(), resourcediscovery.Query{})
+	results, err := userLabels(h.engine.List(r.Context(), resourcediscovery.Query{}))
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -296,7 +296,7 @@ func (h *Handler) batchGetAssetsHistory(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	results, err := h.engine.List(r.Context(), parsed.Query)
+	results, err := userLabels(h.engine.List(r.Context(), parsed.Query))
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -371,7 +371,7 @@ func (h *Handler) listAssets(w http.ResponseWriter, r *http.Request, _ string) {
 // inventory in a single query.
 func (h *Handler) collectAssetsForTypes(ctx context.Context, assetTypes []string) ([]resourcediscovery.Resource, error) {
 	if len(assetTypes) == 0 {
-		return h.engine.ListAll(ctx)
+		return userLabels(h.engine.ListAll(ctx))
 	}
 
 	var all []resourcediscovery.Resource
@@ -382,10 +382,10 @@ func (h *Handler) collectAssetsForTypes(ctx context.Context, assetTypes []string
 			continue
 		}
 
-		batch, err := h.engine.List(ctx, resourcediscovery.Query{
+		batch, err := userLabels(h.engine.List(ctx, resourcediscovery.Query{
 			Services: []string{svc},
 			Type:     typ,
-		})
+		}))
 		if err != nil {
 			return nil, err
 		}
@@ -609,6 +609,15 @@ func portableServiceHost(service string) string {
 	default:
 		return service + ".googleapis.com"
 	}
+}
+
+// userLabels leaves only the labels a user set on the resources of an answer.
+func userLabels(all []resourcediscovery.Resource, err error) ([]resourcediscovery.Resource, error) {
+	for i := range all {
+		all[i].Tags = resourcediscovery.StripInternalTags(all[i].Tags)
+	}
+
+	return all, err
 }
 
 func labelsOrEmpty(t map[string]string) map[string]string {

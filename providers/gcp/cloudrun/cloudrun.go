@@ -11,6 +11,7 @@
 package cloudrun
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -118,10 +119,11 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	}
 
 	now := m.opts.Clock.Now()
+	region := cmp.Or(cfg.Location, regionOfName(cfg.Name))
 	job := &driver.Job{
 		Name:                 name,
-		Location:             regionOrDefault(cfg.Location),
-		LocationDefaulted:    cfg.Location == "",
+		Location:             regionOrDefault(region),
+		LocationDefaulted:    region == "",
 		Project:              cfg.Project,
 		UID:                  newID(uidBytes),
 		Generation:           1,
@@ -171,7 +173,7 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	defer m.mu.Unlock()
 
 	job, ok := m.jobs.Get(name)
-	if !ok {
+	if !ok || !inRegion(cfg.Name, job.Location) {
 		return nil, notFound("job", name)
 	}
 
@@ -245,7 +247,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 	defer m.mu.Unlock()
 
 	job, ok := m.jobs.Get(lastSegment(name))
-	if !ok {
+	if !ok || !inRegion(name, job.Location) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
@@ -286,7 +288,7 @@ func (m *Mock) DeleteJobWithOptions(
 	m.mu.Lock()
 
 	job, ok := m.jobs.Get(id)
-	if !ok {
+	if !ok || !inRegion(name, job.Location) {
 		m.mu.Unlock()
 
 		return nil, notFound("job", id)

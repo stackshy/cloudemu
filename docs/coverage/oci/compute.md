@@ -59,6 +59,27 @@ InstanceResolver is an optional capability: finding an instance by any id
 
 - `ResolveInstance`: ResolveInstance returns the driver id of the instance ref names, for use
 
+### OCIBlockVolumes
+
+OCIBlockVolumes are the block volume requests with a source or a performance
+
+- `CreateVolumeFrom`
+- `UpdateBlockVolume`
+
+### OCIBootVolumes
+
+OCIBootVolumes are boot volumes and their attachments.
+
+- `AttachBootVolume`
+- `CreateBootVolume`
+- `DeleteBootVolume`
+- `DetachBootVolume`
+- `GetBootVolume`
+- `GetBootVolumeAttachment`
+- `ListBootVolumeAttachments`
+- `ListBootVolumes`
+- `UpdateBootVolume`
+
 ### OCICompute
 
 OCICompute is the part of OCI Compute whose requests the portable driver
@@ -71,6 +92,95 @@ OCICompute is the part of OCI Compute whose requests the portable driver
 - `MoveOCIResource`: MoveOCIResource moves a resource to another compartment. resourceType is
 - `SaveInstanceConfiguration`
 - `UpdateOCIInstance`
+
+### OCIComputeDetails
+
+OCIComputeDetails are the attributes OCI shows on a resource that its portable
+
+- `Created`
+- `InstanceDetails`
+- `Scope`
+- `VolumeBackupDetails`
+- `VolumeSource`
+
+### OCIImages
+
+OCIImages are images as OCI has them: in a compartment, and named by their
+
+- `GetImage`
+- `ListImages`
+- `UpdateImage`
+
+### OCIInstanceActions
+
+OCIInstanceActions are the ways OCI ends or resets an instance that the portable
+
+- `SoftResetInstance`
+- `SoftStopInstance`
+- `TerminateInstance`
+
+### OCIInstanceConfigurations
+
+OCIInstanceConfigurations are saved launch requests.
+
+- `DeleteInstanceConfiguration`
+- `GetInstanceConfiguration`
+- `LaunchFromInstanceConfiguration`
+- `ListInstanceConfigurations`
+- `UpdateInstanceConfiguration`
+
+### OCIInstancePools
+
+OCIInstancePools are groups of instances made from one configuration.
+
+- `CreateInstancePool`
+- `GetInstancePool`
+- `InstancePoolAction`
+- `ListInstancePoolInstances`
+- `ListInstancePools`
+- `TerminateInstancePool`
+- `UpdateInstancePool`
+
+### OCIShapes
+
+OCIShapes lists the shapes an image runs on, or all of them without an image.
+
+- `ListShapes`
+
+### OCIVNICAttachments
+
+OCIVNICAttachments connect an instance to a subnet.
+
+- `AttachVNIC`
+- `DetachVNIC`
+- `GetVNICAttachment`
+- `ListVNICAttachments`
+
+### OCIVolumeAttachments
+
+OCIVolumeAttachments are volume attachments, which OCI gives an OCID.
+
+- `AttachVolumeToInstance`
+- `DetachVolumeAttachment`
+- `GetVolumeAttachment`
+- `ListVolumeAttachments`
+
+### OCIVolumeBackups
+
+OCIVolumeBackups are the backups of block and boot volumes.
+
+- `CreateVolumeBackup`
+- `UpdateVolumeBackup`
+
+### OCIVolumeGroups
+
+OCIVolumeGroups are sets of volumes that are managed as one.
+
+- `CreateVolumeGroup`
+- `DeleteVolumeGroup`
+- `GetVolumeGroup`
+- `ListVolumeGroups`
+- `UpdateVolumeGroup`
 
 ## Not in scope
 

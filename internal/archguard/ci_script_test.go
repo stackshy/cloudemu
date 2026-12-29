@@ -94,9 +94,9 @@ func (r stepRun) run(t *testing.T) result {
 	cmd.Dir = r.dir
 
 	cmd.Env = append(os.Environ(), "PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "FAKE_LOG="+logFile)
-	// The Race job runs these tests with its own CLOUDS and BASE_REF set, which
-	// would decide what the step under test runs.
-	cmd.Env = append(cmd.Env, "CLOUDS=", "BASE_REF=")
+	// The jobs run these tests with variables of their own set, which would
+	// decide what the step under test runs.
+	cmd.Env = append(cmd.Env, "CLOUDS=", "BASE_REF=", "SUBSET=", "SKIP=")
 
 	for k, v := range r.env {
 		cmd.Env = append(cmd.Env, k+"="+v)

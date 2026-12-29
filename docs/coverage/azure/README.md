@@ -5,10 +5,10 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 
 - [ACR](./acr.md): 15 operations
 - [AI](./ai.md): 92 operations
-- [AKS](./aks.md): 21 operations
-- [APIManagement](./apimanagement.md): 33 operations
+- [AKS](./aks.md): 18 operations
+- [APIManagement](./apimanagement.md): 23 operations
 - [ARMDeployments](./armdeployments.md): 7 operations
-- [ARO](./aro.md): 11 operations
+- [ARO](./aro.md): 8 operations
 - [Aad](./aad.md): 2 operations
 - [AppConfiguration](./appconfiguration.md): 6 operations
 - [AppGateway](./appgateway.md): 6 operations
@@ -17,9 +17,9 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Batch](./batch.md): 14 operations
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations
-- [ChaosStudio](./chaosstudio.md): 8 operations
-- [Communication](./communication.md): 8 operations
-- [ContainerApps](./containerapps.md): 43 operations
+- [ChaosStudio](./chaosstudio.md): 5 operations
+- [Communication](./communication.md): 5 operations
+- [ContainerApps](./containerapps.md): 38 operations
 - [ContainerInstances](./containerinstances.md): 10 operations
 - [CosmosDB](./cosmosdb.md): 24 operations
 - [CosmosPostgreSQL](./cosmospostgresql.md): 34 operations

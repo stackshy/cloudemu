@@ -15,6 +15,8 @@ const ocidPrefixParts = 2
 // SetTags replaces a resource's freeform tags, whatever kind of resource it
 // is. The portable driver only exposes tag mutation for VCNs, subnets and
 // NSGs, but OCI's Update calls carry tags on every resource.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
 func (m *Mock) SetTags(id string, tags map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -29,6 +31,8 @@ func (m *Mock) SetTags(id string, tags map[string]string) error {
 }
 
 // SetVCNDefinedTags replaces the defined tags of a VCN.
+//
+//cloudemu:nointercept one step of an Update call; no OCI operation
 func (m *Mock) SetVCNDefinedTags(id string, tags map[string]map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

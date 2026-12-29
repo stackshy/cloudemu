@@ -12,34 +12,12 @@
 package artifactregistry
 
 import (
-	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// tagCreator is the optional GCP-only driver extension for atomically
-// creating a new tag (packages.tags.create). Only the GCP Artifact Registry
-// mock implements it.
-type tagCreator interface {
-	CreateTag(ctx context.Context, repository, digest, tag string) error
-}
-
-// tagPatcher is the optional GCP-only driver extension for atomically
-// validating a tag patch (packages.tags.patch), including the immutableTags
-// gate. Only the GCP Artifact Registry mock implements it.
-type tagPatcher interface {
-	PatchTag(ctx context.Context, repository, digest, tag string) error
-}
-
-// tagUnsetter is the optional GCP-only driver extension for atomically
-// removing a single tag without deleting the underlying package/version
-// (packages.tags.delete), including the immutableTags gate. Only the GCP
-// Artifact Registry mock implements it.
-type tagUnsetter interface {
-	UntagImage(ctx context.Context, repository, digest, tag string) error
-}
 
 // serveTags dispatches the tags sub-collection: GET lists or gets a tag, POST
 // creates one (tags.create), PATCH re-points an existing one (tags.patch),
@@ -101,7 +79,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	creator, ok := h.registry.(tagCreator)
+	creator, ok := h.registry.(crdriver.GCPTagCreator)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.create unsupported"))
 		return
@@ -136,7 +114,7 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	patcher, ok := h.registry.(tagPatcher)
+	patcher, ok := h.registry.(crdriver.GCPTagPatcher)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.patch unsupported"))
 		return
@@ -159,7 +137,7 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	unsetter, ok := h.registry.(tagUnsetter)
+	unsetter, ok := h.registry.(crdriver.GCPTagRemover)
 	if !ok {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.delete unsupported"))
 		return

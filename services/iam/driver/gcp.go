@@ -71,6 +71,10 @@ type GCPExtras interface {
 	// a negative rev deletes it at any revision.
 	DeleteRoleAt(ctx context.Context, name string, rev int) error
 
+	// UndeleteRoleAt is UndeleteRole of a role deleted at revision rev. A role
+	// deleted at another one has the reason ReasonStaleRevision.
+	UndeleteRoleAt(ctx context.Context, name string, rev int) (*RoleInfo, error)
+
 	// EnsureSystemManagedKey returns the account's Google-managed key. When it
 	// has none, the given candidate becomes that key, so concurrent first uses
 	// agree on one key.

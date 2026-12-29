@@ -120,7 +120,18 @@ type GCPDiskType struct {
 const (
 	standardDiskRange = "10GB-65536GB"
 	diskTypeStandard  = "pd-standard"
+	diskTypeBalanced  = "pd-balanced"
+	diskTypeSSD       = "pd-ssd"
 )
+
+// GCPRegionalDiskTypes is the disk type catalog of a region.
+func GCPRegionalDiskTypes() []GCPDiskType {
+	return []GCPDiskType{
+		{diskTypeBalanced, "Balanced Regional Persistent Disk", standardDiskRange, 100},
+		{diskTypeSSD, "SSD Regional Persistent Disk", standardDiskRange, 100},
+		{diskTypeStandard, "Standard Regional Persistent Disk", "200GB-65536GB", 500},
+	}
+}
 
 // GCPZonalDiskTypes is the disk type catalog of a zone.
 func GCPZonalDiskTypes() []GCPDiskType {
@@ -129,9 +140,9 @@ func GCPZonalDiskTypes() []GCPDiskType {
 		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", 1000},
 		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", 2048},
 		{"local-ssd", "Local SSD", "375GB-375GB", 375},
-		{"pd-balanced", "Balanced Persistent Disk", standardDiskRange, 100},
+		{diskTypeBalanced, "Balanced Persistent Disk", standardDiskRange, 100},
 		{"pd-extreme", "Extreme Persistent Disk", "500GB-65536GB", 1000},
-		{"pd-ssd", "SSD Persistent Disk", standardDiskRange, 100},
+		{diskTypeSSD, "SSD Persistent Disk", standardDiskRange, 100},
 		{diskTypeStandard, "Standard Persistent Disk", standardDiskRange, 500},
 	}
 }

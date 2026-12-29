@@ -46,6 +46,18 @@ This page lists what CloudEmu can do for WAFv2 on AWS. In Go, it is the interfac
 - `UpdateRuleGroup`
 - `UpdateWebACL`
 
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### ManagedRuleSets
+
+ManagedRuleSets is an OPTIONAL capability, discovered by type assertion: the
+
+- `GetManagedRuleSet`
+- `PutManagedRuleSetVersions`
+- `UpdateManagedRuleSetVersionExpiryDate`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

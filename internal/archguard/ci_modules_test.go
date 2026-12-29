@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-const tidyJobName = "Tidy"
+const tidyJobName = checksJobName
 
 // runcheckModules are the contrib modules that run every test through runcheck
 // in a step named contrib-<module>, so a skipped test (no Docker, say) or a

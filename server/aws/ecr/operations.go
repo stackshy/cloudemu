@@ -433,7 +433,7 @@ func containsTag(tags []string, tag string) bool {
 }
 
 func (h *Handler) getDownloadURLForLayer(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[blobPresigner](h, w, "download URL for layer not supported")
+	mgr, ok := assertMgr[crdriver.LayerDownloadPresigner](h, w, "download URL for layer not supported")
 	if !ok {
 		return
 	}

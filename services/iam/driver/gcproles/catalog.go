@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"sync"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // Prefix is the resource-name prefix of every predefined role.
@@ -46,6 +48,16 @@ type Permission struct {
 func Lookup(name string) (Role, bool) {
 	r, ok := roleTable()[name]
 	return r, ok
+}
+
+// Find is Lookup with the error roles.get answers.
+func Find(name string) (Role, error) {
+	r, ok := Lookup(name)
+	if !ok {
+		return r, cerrors.New(cerrors.NotFound, "The role named "+name+" was not found.")
+	}
+
+	return r, nil
 }
 
 // Roles returns every predefined role sorted by name.

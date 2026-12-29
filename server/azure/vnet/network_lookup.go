@@ -21,8 +21,17 @@ func find[T any](
 	return get(l, ctx, rg, name)
 }
 
-func findVNetByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.VPCInfo, error) {
-	return findVNetInGroup(ctx, n, "", name)
+// findChild is find for a child, by the driver id of its parent and its name.
+func findChild[T any](
+	ctx context.Context, n netdriver.Networking, parentID, name string,
+	get func(l netdriver.AzureNetworkChildLookup, ctx context.Context, parentID, name string) (*T, error),
+) (*T, error) {
+	l, ok := n.(netdriver.AzureNetworkChildLookup)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "lookups by name are not supported by this networking driver")
+	}
+
+	return get(l, ctx, parentID, name)
 }
 
 func findVNetInGroup(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.VPCInfo, error) {

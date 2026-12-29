@@ -71,6 +71,8 @@ func (m *Mock) ListAppSecrets(_ context.Context, sub, rg, name string) ([]driver
 	return slices.Clone(app.Secrets), nil
 }
 
+var _ driver.ContainerApps = (*Mock)(nil)
+
 // Mock is the in-memory backend for Container Apps.
 type Mock struct {
 	containers.Reporter

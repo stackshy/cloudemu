@@ -62,3 +62,11 @@ type OCIInstanceConfigurationSpec struct {
 	Launch       *OCILaunchSpec
 	Tags         map[string]string
 }
+
+// OCIInstanceActions are the ways OCI ends or resets an instance that the portable
+// driver cannot tell apart.
+type OCIInstanceActions interface {
+	SoftStopInstance(ctx context.Context, id string) error
+	SoftResetInstance(ctx context.Context, id string) error
+	TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error
+}

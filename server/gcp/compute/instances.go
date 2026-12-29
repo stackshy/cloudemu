@@ -130,7 +130,7 @@ func (h *Handler) resolveAndAttachDisk(
 	rp gcprest.ResourcePath, host string, attacher computedriver.GCPDisks,
 ) error {
 	if d.DeviceName == "" {
-		d.DeviceName = deviceNameFor(d.Boot, instanceName, index)
+		d.DeviceName = computedriver.GCPDeviceName(d.Boot, instanceName, index)
 	}
 
 	diskName := insertDiskName(d, instanceName, index)

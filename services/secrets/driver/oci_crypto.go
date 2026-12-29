@@ -2,6 +2,11 @@ package driver
 
 import "context"
 
+// OCICryptoEndpoint is the crypto endpoint a request came in on: the
+// OCIVaultInfo.EndpointLabel of a vault, which serves that vault's keys only.
+// Without a label the endpoint serves every key.
+type OCICryptoEndpoint struct{ EndpointLabel string }
+
 // OCIEncryptInput is what Encrypt seals. With an AES key, an empty KeyVersionID
 // means the current version and an empty Algorithm AES_256_GCM. An RSA key needs
 // the Algorithm, and the KeyVersionID once it has been rotated.
@@ -11,6 +16,7 @@ type OCIEncryptInput struct {
 	Algorithm      string
 	Plaintext      []byte
 	AssociatedData map[string]string
+	OCICryptoEndpoint
 }
 
 // OCIDecryptInput is what Decrypt opens. CloudEmu's ciphertext names its version
@@ -23,6 +29,7 @@ type OCIDecryptInput struct {
 	Algorithm      string
 	Ciphertext     []byte
 	AssociatedData map[string]string
+	OCICryptoEndpoint
 }
 
 // OCIEncryptedData is a ciphertext and what sealed it.
@@ -48,6 +55,7 @@ type OCIDataKeyInput struct {
 	AssociatedData map[string]string
 	// IncludePlaintext asks for the key in the clear as well. It is required.
 	IncludePlaintext *bool
+	OCICryptoEndpoint
 }
 
 // OCIDataKey is a data encryption key, in the clear and sealed under its master
@@ -65,6 +73,7 @@ type OCISignInput struct {
 	Algorithm    string
 	MessageType  string
 	Message      []byte
+	OCICryptoEndpoint
 }
 
 // OCISignedData is a signature and what made it.

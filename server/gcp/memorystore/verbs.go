@@ -65,7 +65,7 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 	}
 
 	if rt.verb == authStringSeg {
-		auth, err := ops.AuthString(r.Context(), rt.name)
+		auth, err := ops.AuthString(r.Context(), rt.fullName())
 		if err != nil {
 			writeError(w, err)
 			return
@@ -81,7 +81,7 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 		return
 	}
 
-	updated, err := run(r.Context(), ops, rt.name)
+	updated, err := run(r.Context(), ops, rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return

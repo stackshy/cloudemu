@@ -27,6 +27,9 @@ type ScaleSets interface {
 	DeleteScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID string) error
 	// PowerScaleSetVM runs a power action on one instance.
 	PowerScaleSetVM(ctx context.Context, subscription, resourceGroup, vmssName, instanceID, action string) error
+	// LatestScaleSetUpgrade returns NotFound with AzureReasonNotFound: no rolling
+	// upgrade ever runs here. A missing scale set is a plain NotFound.
+	LatestScaleSetUpgrade(ctx context.Context, subscription, resourceGroup, name string) error
 }
 
 // ScaleSet is an Azure Virtual Machine Scale Set (VMSS). Only the fields a

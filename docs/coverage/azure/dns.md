@@ -33,6 +33,7 @@ AzureZones are the calls of Azure DNS that the portable driver does not have.
 - `CheckRecordSetDelete`: CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which
 - `DeleteRecordAtomic`: DeleteRecordAtomic deletes a record set whose ETag is ifMatch.
 - `FindZone`: FindZone returns the zone of that name, in any casing, in the resource
+- `UpsertRecordAtomic`: UpsertRecordAtomic creates or updates a record set in one step. An
 
 ## Not in scope
 

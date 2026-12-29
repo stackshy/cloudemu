@@ -164,6 +164,8 @@ func (m *Mock) DescribeSnapshots(_ context.Context, ids []string) ([]driver.Snap
 
 // VolumeBackupDetails returns the OCI-only attributes of a backup: its type
 // and whether it backs a boot volume.
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
 func (m *Mock) VolumeBackupDetails(id string) (backupType string, boot, ok bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
