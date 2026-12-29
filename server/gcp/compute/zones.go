@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -168,31 +167,21 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 		return
 	}
 
+	if err := computedriver.CheckGCPScope(rp.Project, rp.Scope, rp.ScopeName); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		spec, ok := computedriver.FindGCPRegion(rp.ScopeName)
-		if !ok {
-			scopeNotFound(w, rp)
-			return
-		}
-
+		spec, _ := computedriver.FindGCPRegion(rp.ScopeName)
 		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(spec, rp.Project, host))
 
 		return
 	}
 
-	if !computedriver.KnownGCPZone(rp.ScopeName) {
-		scopeNotFound(w, rp)
-		return
-	}
-
 	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func scopeNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found"))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {

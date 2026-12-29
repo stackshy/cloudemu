@@ -167,7 +167,7 @@ func instanceNICs(inst *computedriver.Instance, host, project, zone string) []ne
 	extras := computedriver.GCPNICSettingsOf(inst.Tags)
 
 	return []networkInterface{{
-		Name:          nicName,
+		Name:          computedriver.GCPInterfaceName,
 		Network:       network,
 		Subnetwork:    subnet,
 		NetworkIP:     inst.PrivateIP,

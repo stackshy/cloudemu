@@ -76,19 +76,17 @@ func servePublicImages(w http.ResponseWriter, r *http.Request, rp gcprest.Resour
 			SelfLink: gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", ""),
 		})
 	case rp.ResourceName == imageFamilySegment && rp.Action != "":
-		img, ok := computedriver.GCPPublicImageFromFamily(rp.Project, rp.Action)
-		if !ok {
-			writeImageFamilyNotFound(w, rp)
+		img, err := computedriver.FindGCPPublicImageFamily(rp.Project, rp.Action)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
 		gcprest.WriteJSON(w, http.StatusOK, toPublicImageResponse(&img, host))
 	default:
-		img, ok := computedriver.GetGCPPublicImage(rp.Project, rp.ResourceName)
-		if !ok {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
-				"The resource 'projects/"+rp.Project+"/global/images/"+rp.ResourceName+"' was not found"))
-
+		img, err := computedriver.FindGCPPublicImage(rp.Project, rp.ResourceName)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 

@@ -1,6 +1,10 @@
 package driver
 
-import "strings"
+import (
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // Zone letter sets shared by most regions.
 const (
@@ -73,6 +77,25 @@ func FindGCPRegion(name string) (GCPRegion, bool) {
 	}
 
 	return GCPRegion{}, false
+}
+
+// CheckGCPScope refuses a zone or region Google Cloud does not have. scope is
+// "zones" or "regions".
+func CheckGCPScope(project, scope, name string) error {
+	known := false
+
+	switch scope {
+	case "zones":
+		known = KnownGCPZone(name)
+	case "regions":
+		_, known = FindGCPRegion(name)
+	}
+
+	if known {
+		return nil
+	}
+
+	return cerrors.New(cerrors.NotFound, "The resource 'projects/"+project+"/"+scope+"/"+name+"' was not found")
 }
 
 // ZoneNames returns the names of the zones, such as "us-central1-a".

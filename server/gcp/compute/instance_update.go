@@ -5,7 +5,6 @@ import (
 	"errors"
 	"net/http"
 	"reflect"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -13,16 +12,9 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// actionRestart is the mostDisruptiveAllowedAction that lets instances.update
-// restart a running VM.
-const actionRestart = "RESTART"
-
 // gcpNameTag is the tag key we use to round-trip the GCP instance name
 // through the driver, since the driver indexes by its own ID.
 const gcpNameTag = computedriver.GCPNameTag
-
-// nicName is the one network interface the emulator models.
-const nicName = "nic0"
 
 // instanceTarget resolves the instance an update verb addresses together with
 // the updater capability, writing the error when either is missing.
@@ -221,10 +213,8 @@ func (h *Handler) nicTarget(
 		return nil, false
 	}
 
-	if nic := r.URL.Query().Get("networkInterface"); nic != nicName {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"Invalid value for field 'networkInterface': '"+nic+"'. No such network interface."))
-
+	if err := computedriver.CheckGCPInterface(r.URL.Query().Get("networkInterface")); err != nil {
+		gcprest.WriteCErr(w, err)
 		return nil, false
 	}
 
@@ -250,12 +240,13 @@ func (h *Handler) updateNetworkInterface(w http.ResponseWriter, r *http.Request,
 
 	current := instanceNICs(inst, hostFromRequest(r), rp.Project, rp.ScopeName)
 
-	switch {
-	case body.Fingerprint == "":
-		gcprest.WriteCErr(w, requiredField("fingerprint"))
-		return
-	case len(current) == 0 || !fingerprintMatches(body.Fingerprint, current[0].Fingerprint):
-		writeConditionNotMet(w, "network interface fingerprint")
+	now := ""
+	if len(current) > 0 {
+		now = current[0].Fingerprint
+	}
+
+	if err := computedriver.CheckGCPFingerprint("fingerprint", "network interface fingerprint", body.Fingerprint, now); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -336,7 +327,8 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	current := h.toInstanceResponse(r.Context(), inst, rp.Project, hostFromRequest(r))
 
-	if !checkUpdateIdentity(w, rp.ResourceName, &req, current.Fingerprint) {
+	if err := computedriver.CheckGCPUpdateIdentity(rp.ResourceName, req.Name, req.Fingerprint, current.Fingerprint); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -346,13 +338,11 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	allowed := strings.ToUpper(r.URL.Query().Get("mostDisruptiveAllowedAction"))
+	allowed := r.URL.Query().Get("mostDisruptiveAllowedAction")
 	running := gcpStatusFor(inst.State) != statusTerminated
 
-	if change.restart && running && allowed != actionRestart {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
-			"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance."))
-
+	if err := computedriver.CheckGCPRestartAllowed(change.restart, running, allowed); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -366,23 +356,6 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	h.finishInstanceOp(w, r, err)
-}
-
-// checkUpdateIdentity checks that an update body names the instance it is sent
-// to and was read from its current state.
-func checkUpdateIdentity(w http.ResponseWriter, name string, req *instanceUpdateRequest, current string) bool {
-	switch {
-	case req.Name != "" && req.Name != name:
-		gcprest.WriteCErr(w, invalidField("resource.name", req.Name, "Use setName to rename an instance."))
-	case req.Fingerprint == "":
-		gcprest.WriteCErr(w, requiredField("resource.fingerprint"))
-	case !fingerprintMatches(req.Fingerprint, current):
-		writeConditionNotMet(w, "fingerprint")
-	default:
-		return true
-	}
-
-	return false
 }
 
 // applyInstanceUpdate writes the change, stopping and starting a running VM

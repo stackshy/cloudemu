@@ -159,11 +159,11 @@ func (h *Handler) deleteDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	// on a read is the authoritative attachment view: reject while any instance
 	// still references this disk. Delete succeeds once the disk detaches.
 	host := hostFromRequest(r)
-	if users := h.diskUsersByName(r.Context(), host, rp.Project); len(users[rp.ResourceName]) > 0 {
-		diskLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "disks", rp.ResourceName)
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, gcprest.ReasonResourceInUse,
-			"The disk resource '"+diskLink+"' is already being used by '"+users[rp.ResourceName][0]+"'"))
+	users := h.diskUsersByName(r.Context(), host, rp.Project)[rp.ResourceName]
+	diskLink := gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "disks", rp.ResourceName)
 
+	if err := computedriver.CheckGCPDiskFree(diskLink, users); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

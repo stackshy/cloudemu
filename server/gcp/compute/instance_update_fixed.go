@@ -4,35 +4,23 @@ import (
 	"encoding/json"
 	"reflect"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-func requiredField(field string) error {
-	return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
-}
-
-func invalidField(field, value, why string) error {
-	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, why)
-}
 
 // checkFixedOnUpdate rejects a PUT that would change what instances.update does
 // not change here: the hostname, the attached disks and the network interface.
 // Each has its own method.
 func checkFixedOnUpdate(current *instanceResponse, req *instanceRequest) error {
-	if req.Hostname != "" && req.Hostname != current.Hostname {
-		return invalidField("resource.hostname", req.Hostname, "The hostname cannot be changed.")
+	change := computedriver.GCPFixedChange{
+		Disks:             !sameDisks(current.Disks, req.Disks),
+		NetworkInterfaces: !sameNICs(current.NetworkInterfaces, req.NetworkInterfaces),
 	}
 
-	if !sameDisks(current.Disks, req.Disks) {
-		return invalidField("resource.disks", "", "Disks cannot be changed with update; use attachDisk, detachDisk or setDiskAutoDelete.")
+	if req.Hostname != current.Hostname {
+		change.Hostname = req.Hostname
 	}
 
-	if !sameNICs(current.NetworkInterfaces, req.NetworkInterfaces) {
-		return invalidField("resource.networkInterfaces", "",
-			"Network interfaces cannot be changed with update; use updateNetworkInterface or add and delete access configs.")
-	}
-
-	return nil
+	return change.Check()
 }
 
 // kept reports whether a requested value leaves current as it is. An omitted

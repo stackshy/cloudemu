@@ -90,8 +90,8 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 		return
 	}
 
-	if !diskTypeScopeKnown(&rp) {
-		scopeNotFound(w, rp)
+	if err := computedriver.CheckGCPScope(rp.Project, rp.Scope, rp.ScopeName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -112,20 +112,6 @@ func serveDiskTypesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Reso
 
 	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound,
 		"The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"/diskTypes/"+rp.ResourceName+"' was not found"))
-}
-
-// diskTypeScopeKnown reports whether rp addresses a zone or region in the
-// catalog.
-func diskTypeScopeKnown(rp *gcprest.ResourcePath) bool {
-	switch rp.Scope {
-	case gcprest.ScopeZones:
-		return computedriver.KnownGCPZone(rp.ScopeName)
-	case gcprest.ScopeRegions:
-		_, ok := computedriver.FindGCPRegion(rp.ScopeName)
-		return ok
-	}
-
-	return false
 }
 
 func diskTypeCatalogFor(scope string) []diskTypeSpec {
