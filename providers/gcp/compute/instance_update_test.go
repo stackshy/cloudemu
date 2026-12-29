@@ -111,12 +111,16 @@ func TestReplaceInstanceRace(t *testing.T) {
 	machines := []string{"e2-small", "e2-medium", "e2-standard-2", "e2-standard-4"}
 	errs := make([]error, len(machines))
 
-	var wg sync.WaitGroup
+	changes := make([]*driver.GCPInstanceReplacement, len(machines))
 
 	for i, machine := range machines {
-		in := replacementOf(t, m, id)
-		in.MachineType, in.MostDisruptiveAction = machine, "RESTART"
+		changes[i] = replacementOf(t, m, id)
+		changes[i].MachineType, changes[i].MostDisruptiveAction = machine, "RESTART"
+	}
 
+	var wg sync.WaitGroup
+
+	for i, in := range changes {
 		wg.Go(func() { errs[i] = m.ReplaceInstanceGCP(t.Context(), id, in) })
 	}
 
