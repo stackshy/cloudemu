@@ -10,12 +10,6 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// Queue defaults Event Grid applies to a namespace subscription.
-const (
-	defaultLockSeconds      = 60
-	defaultMaxDeliveryCount = 10
-)
-
 // childJSON is the ARM shape of a namespace topic or topic event subscription.
 type childJSON struct {
 	ID         string          `json:"id"`

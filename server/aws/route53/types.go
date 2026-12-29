@@ -10,13 +10,6 @@ import (
 // xmlns is the Route 53 XML namespace stamped on every response root element.
 const xmlns = "https://route53.amazonaws.com/doc/2013-04-01/"
 
-// Change actions accepted in a ChangeResourceRecordSets batch.
-const (
-	actionCreate = "CREATE"
-	actionUpsert = "UPSERT"
-	actionDelete = "DELETE"
-)
-
 // changeStatusInsync is the terminal ChangeInfo status; our mock applies
 // changes synchronously so every change is immediately INSYNC.
 const changeStatusInsync = "INSYNC"
