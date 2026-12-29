@@ -24,6 +24,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 GCPMessages is the optional capability behind the rules of Firebase Cloud
 
 - `CheckMessageTarget`: CheckMessageTarget requires a message to name exactly one token, topic or
+- `SendMessage`: SendMessage checks the target and publishes the message. A topic exists as
 
 ## Not in scope
 
