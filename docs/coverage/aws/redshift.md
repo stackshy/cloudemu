@@ -64,6 +64,7 @@ RedshiftEventSubscriptions is an OPTIONAL capability, discovered by type
 RedshiftEvents is an OPTIONAL capability, discovered by type assertion: the
 
 - `DescribeEvents`
+- `ListEventCategories`: ListEventCategories is the DescribeEventCategories operation.
 
 ### RedshiftGroups
 

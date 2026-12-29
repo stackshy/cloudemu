@@ -637,6 +637,21 @@ func (a *API) GetClusterCredentials(ctx context.Context, in rdbdriver.ClusterCre
 		})
 }
 
+func (a *API) ListEventCategories(ctx context.Context, sourceType string) ([]rdbdriver.RedshiftEventCategories, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListEventCategories(ctx, sourceType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ListEventCategories", CanFail: true},
+		func() map[string]any { return map[string]any{"sourceType": sourceType} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftEventCategories, error) {
+			return a.Mock.ListEventCategories(ctx, sourceType)
+		})
+}
+
 func (a *API) ModifyCluster(ctx context.Context, id string, input rdbdriver.ModifyInstanceInput) (*rdbdriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

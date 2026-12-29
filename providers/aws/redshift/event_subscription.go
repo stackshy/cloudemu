@@ -38,20 +38,6 @@ func (m *Mock) SetTopicLookup(t TopicLookup) {
 	m.topics = t
 }
 
-//nolint:gochecknoglobals // static lookup table
-var eventSourceTypes = map[string]struct{}{
-	sourceCluster: {}, sourceParameterGroup: {}, sourceSecurityGroup: {},
-	sourceClusterSnapshot: {}, sourceScheduledAction: {},
-}
-
-//nolint:gochecknoglobals // static lookup table
-var eventCategories = map[string]struct{}{
-	categoryConfiguration: {}, categoryManagement: {}, categoryMonitoring: {}, categorySecurity: {}, "pending": {},
-}
-
-//nolint:gochecknoglobals // static lookup table
-var eventSeverities = map[string]struct{}{severityError: {}, severityInfo: {}}
-
 func eventSubscriptionARN(region, accountID, name string) string {
 	return idgen.AWSARN("redshift", region, accountID, "eventsubscription:"+name)
 }
@@ -263,12 +249,12 @@ func (m *Mock) validateTopic(ctx context.Context, arn string) error {
 // validateSubscription checks severity, categories and sources. The caller
 // holds m.mu.
 func (m *Mock) validateSubscription(sub *rdbdriver.RedshiftEventSubscription) error {
-	if _, ok := eventSeverities[sub.Severity]; !ok {
+	if !isEventSeverity(sub.Severity) {
 		return cerrors.Newf(cerrors.NotFound, "event severity %q not found", sub.Severity)
 	}
 
 	for _, c := range sub.EventCategories {
-		if _, ok := eventCategories[c]; !ok {
+		if !isEventCategory(c) {
 			return cerrors.Newf(cerrors.NotFound, "event category %q not found", c)
 		}
 	}
@@ -281,7 +267,7 @@ func (m *Mock) validateSubscription(sub *rdbdriver.RedshiftEventSubscription) er
 		return nil
 	}
 
-	if _, ok := eventSourceTypes[sub.SourceType]; !ok {
+	if !isEventSourceType(sub.SourceType) {
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid SourceType %q", sub.SourceType)
 	}
 

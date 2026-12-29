@@ -253,6 +253,20 @@ type RedshiftEvent struct {
 	Seq int
 }
 
+// RedshiftEventCategories is the events Redshift publishes for a source type.
+type RedshiftEventCategories struct {
+	SourceType string
+	Events     []RedshiftEventInfo
+}
+
+// RedshiftEventInfo describes a kind of event.
+type RedshiftEventInfo struct {
+	EventID         string
+	EventCategories []string
+	Description     string
+	Severity        string
+}
+
 // RedshiftEventsInput filters DescribeEvents. Zero values mean no filter.
 type RedshiftEventsInput struct {
 	SourceIdentifier string
@@ -375,6 +389,8 @@ type RedshiftLogging interface {
 // event timeline of AWS Redshift.
 type RedshiftEvents interface {
 	DescribeEvents(ctx context.Context, in *RedshiftEventsInput) ([]RedshiftEvent, error)
+	// ListEventCategories is the DescribeEventCategories operation.
+	ListEventCategories(ctx context.Context, sourceType string) ([]RedshiftEventCategories, error)
 }
 
 // RedshiftSecurityGroups is an OPTIONAL capability, discovered by type

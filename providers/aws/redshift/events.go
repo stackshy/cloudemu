@@ -34,6 +34,7 @@ const (
 	categoryManagement    = "management"
 	categoryMonitoring    = "monitoring"
 	categorySecurity      = "security"
+	categoryPending       = "pending"
 )
 
 // Redshift event IDs cloudemu records, from the event notification reference:
@@ -79,88 +80,51 @@ const (
 		"the associated clusters."
 )
 
-type eventDef struct {
-	sourceType, category, severity, format string
-}
-
-// eventDefs maps each event ID to its source type, category, severity and
-// message. {time} is replaced by the time of the event.
+// eventFormats maps each event ID cloudemu records to its message. {time} is
+// replaced by the time of the event. eventCatalog has the rest of the event.
 //
 //nolint:gochecknoglobals // static lookup table
-var eventDefs = map[string]eventDef{
-	evParameterUpdated: {sourceParameterGroup, categoryConfiguration, severityInfo,
-		"The parameter %s was updated from %s to %s at {time}."},
-	evParameterGroupCreated: {sourceParameterGroup, categoryConfiguration, severityInfo,
-		"Cluster parameter group '%s' was created at {time}."},
-	evParameterGroupDeleted: {sourceParameterGroup, categoryConfiguration, severityInfo,
-		"Cluster parameter group '%s' was deleted at {time}."},
-	evParameterGroupUpdated: {sourceParameterGroup, categoryConfiguration, severityInfo,
-		"Cluster parameter group '%s' was updated at {time}. " + restartToApplyStaticText},
-	evClusterParameterGroup: {sourceCluster, categoryConfiguration, severityInfo,
-		"Your Amazon Redshift cluster '%s' was modified to use parameter group '%s' at {time}."},
-	evClusterCreated: {sourceCluster, categoryManagement, severityInfo,
-		"Amazon Redshift cluster '%s' has been created at {time} and is ready for use."},
-	evClusterDeleted: {sourceCluster, categoryManagement, severityInfo,
-		"Amazon Redshift cluster '%s' has been deleted at {time}. A final snapshot %s saved."},
-	evClusterVPCGroups: {sourceCluster, categoryManagement, severityInfo,
-		"VPC security groups for cluster '%s' updated at {time}."},
-	evResizeStarted: {sourceCluster, categoryManagement, severityInfo,
-		"Cluster '%s' resize started at {time}. Cluster is in read-only mode."},
-	evRestoreStarted: {sourceCluster, categoryManagement, severityInfo,
-		"Your restore operation to create a new Amazon Redshift cluster '%s' snapshot '%s' was started at {time}. " +
-			"To monitor restore progress, please visit the AWS Management Console."},
-	evSnapshotStarted: {sourceClusterSnapshot, categoryManagement, severityInfo,
-		"A user snapshot '%s' for Amazon Redshift cluster '%s' started at {time}. " +
-			"To monitor snapshot progress, please visit the AWS Management Console."},
-	evSnapshotDeleted: {sourceClusterSnapshot, categoryManagement, severityInfo,
-		"The cluster snapshot '%s' for Amazon Redshift cluster '%s' was deleted at {time}."},
-	evFinalSnapshotStarted: {sourceClusterSnapshot, categoryManagement, severityInfo,
-		"The final snapshot '%s' for Amazon Redshift cluster '%s' was started at {time}."},
-	evClusterRenamed: {sourceCluster, categoryManagement, severityInfo,
-		"Your Amazon Redshift cluster '%s' was renamed at {time}."},
-	evClusterTrack: {sourceCluster, categoryManagement, severityInfo,
-		"Your Amazon Redshift cluster %s's track has been modified from '%s' to '%s'."},
-	evClusterRebooted: {sourceCluster, categoryMonitoring, severityInfo,
-		"Your Amazon Redshift cluster '%s' was rebooted at {time}."},
-	evResizeDone: {sourceCluster, categoryMonitoring, severityInfo,
-		"The resize for your Amazon Redshift cluster '%s' is complete and your cluster is available for reads and writes. " +
-			"The resize was initiated at %s and took %.2f hours to complete."},
-	evRestoreDone: {sourceCluster, categoryMonitoring, severityInfo,
-		"Amazon Redshift cluster '%s' was successfully created from snapshot '%s' and is available for use."},
-	evSnapshotDone: {sourceClusterSnapshot, categoryMonitoring, severityInfo,
-		"The user snapshot '%s' for your Amazon Redshift cluster '%s' completed successfully at {time}."},
-	evFinalSnapshotDone: {sourceClusterSnapshot, categoryMonitoring, severityInfo,
-		"The final snapshot '%s' for Amazon Redshift cluster '%s' completed successfully at {time}."},
-	evElasticResizeStarted: {sourceCluster, categoryManagement, severityInfo,
-		"Elastic resize for Amazon Redshift cluster '%s' started at {time}. We will hold the database connections during " +
-			"resize. Some queries and connections may be terminated or timed out during this operation."},
-	evElasticResizeDone: {sourceCluster, categoryMonitoring, severityInfo,
-		"The elastic resize for Amazon Redshift cluster '%s' completed at {time}. The cluster is now available for read and " +
-			"write operations while we transfer data. Some queries may take longer to finish until data transfer is complete."},
-	evScheduledCreated: {sourceScheduledAction, categoryManagement, severityInfo,
-		"The scheduled action '%s' was created at {time}.%s"},
-	evScheduledSucceeded: {sourceScheduledAction, categoryMonitoring, severityInfo,
-		"The scheduled action '%s' at {time} finished with 'SUCCEEDED' status."},
-	evPauseStarted: {sourceCluster, categoryMonitoring, severityInfo,
-		"The cluster '%s' pause operation started at {time}."},
-	evPauseDone: {sourceCluster, categoryMonitoring, severityInfo,
-		"Amazon Redshift cluster '%s' was successfully paused at {time}."},
-	evScheduledModified: {sourceScheduledAction, categoryManagement, severityInfo,
-		"The scheduled action '%s' was modified at {time}.%s"},
-	evScheduledDeleted: {sourceScheduledAction, categoryManagement, severityInfo,
-		"Scheduled action '%s' was deleted at {time}."},
-	evScheduledFailed: {sourceScheduledAction, categoryMonitoring, severityError,
-		"The scheduled action '%s' at {time} finished with 'FAILED' status."},
-	evClusterPort: {sourceCluster, categoryConfiguration, severityInfo,
-		"The port of Amazon Redshift cluster '%s' modified successfully."},
-	evCredentialsUpdated: {sourceCluster, categorySecurity, severityInfo,
-		"Your admin credentials for your Amazon Redshift cluster '%s' were updated at {time}."},
-	evSecurityGroupCreated: {sourceSecurityGroup, categorySecurity, severityInfo,
-		"Cluster security group '%s' was created."},
-	evSecurityGroupDeleted: {sourceSecurityGroup, categorySecurity, severityInfo,
-		"Cluster security group '%s' was deleted."},
-	evSecurityGroupModified: {sourceSecurityGroup, categorySecurity, severityInfo,
-		"Cluster security group '%s' was changed at {time}. Changes will be automatically applied to all associated clusters."},
+var eventFormats = map[string]string{
+	evParameterUpdated:      "The parameter %s was updated from %s to %s at {time}.",
+	evParameterGroupCreated: "Cluster parameter group '%s' was created at {time}.",
+	evParameterGroupDeleted: "Cluster parameter group '%s' was deleted at {time}.",
+	evParameterGroupUpdated: "Cluster parameter group '%s' was updated at {time}. " + restartToApplyStaticText,
+	evClusterParameterGroup: "Your Amazon Redshift cluster '%s' was modified to use parameter group '%s' at {time}.",
+	evClusterCreated:        "Amazon Redshift cluster '%s' has been created at {time} and is ready for use.",
+	evClusterDeleted:        "Amazon Redshift cluster '%s' has been deleted at {time}. A final snapshot %s saved.",
+	evClusterVPCGroups:      "VPC security groups for cluster '%s' updated at {time}.",
+	evResizeStarted:         "Cluster '%s' resize started at {time}. Cluster is in read-only mode.",
+	evRestoreStarted: "Your restore operation to create a new Amazon Redshift cluster '%s' snapshot '%s' was started at {time}. " +
+		"To monitor restore progress, please visit the AWS Management Console.",
+	evSnapshotStarted: "A user snapshot '%s' for Amazon Redshift cluster '%s' started at {time}. " +
+		"To monitor snapshot progress, please visit the AWS Management Console.",
+	evSnapshotDeleted:      "The cluster snapshot '%s' for Amazon Redshift cluster '%s' was deleted at {time}.",
+	evFinalSnapshotStarted: "The final snapshot '%s' for Amazon Redshift cluster '%s' was started at {time}.",
+	evClusterRenamed:       "Your Amazon Redshift cluster '%s' was renamed at {time}.",
+	evClusterTrack:         "Your Amazon Redshift cluster %s's track has been modified from '%s' to '%s'.",
+	evClusterRebooted:      "Your Amazon Redshift cluster '%s' was rebooted at {time}.",
+	evResizeDone: "The resize for your Amazon Redshift cluster '%s' is complete and your cluster is available for reads and writes. " +
+		"The resize was initiated at %s and took %.2f hours to complete.",
+	evRestoreDone:       "Amazon Redshift cluster '%s' was successfully created from snapshot '%s' and is available for use.",
+	evSnapshotDone:      "The user snapshot '%s' for your Amazon Redshift cluster '%s' completed successfully at {time}.",
+	evFinalSnapshotDone: "The final snapshot '%s' for Amazon Redshift cluster '%s' completed successfully at {time}.",
+	evElasticResizeStarted: "Elastic resize for Amazon Redshift cluster '%s' started at {time}. We will hold the database connections " +
+		"during resize. Some queries and connections may be terminated or timed out during this operation.",
+	evElasticResizeDone: "The elastic resize for Amazon Redshift cluster '%s' completed at {time}. The cluster is now available for read " +
+		"and write operations while we transfer data. Some queries may take longer to finish until data transfer is complete.",
+	evScheduledCreated:     "The scheduled action '%s' was created at {time}.%s",
+	evScheduledSucceeded:   "The scheduled action '%s' at {time} finished with 'SUCCEEDED' status.",
+	evPauseStarted:         "The cluster '%s' pause operation started at {time}.",
+	evPauseDone:            "Amazon Redshift cluster '%s' was successfully paused at {time}.",
+	evScheduledModified:    "The scheduled action '%s' was modified at {time}.%s",
+	evScheduledDeleted:     "Scheduled action '%s' was deleted at {time}.",
+	evScheduledFailed:      "The scheduled action '%s' at {time} finished with 'FAILED' status.",
+	evClusterPort:          "The port of Amazon Redshift cluster '%s' modified successfully.",
+	evCredentialsUpdated:   "Your admin credentials for your Amazon Redshift cluster '%s' were updated at {time}.",
+	evSecurityGroupCreated: "Cluster security group '%s' was created.",
+	evSecurityGroupDeleted: "Cluster security group '%s' was deleted.",
+	evSecurityGroupModified: "Cluster security group '%s' was changed at {time}. " +
+		"Changes will be automatically applied to all associated clusters.",
 }
 
 // SNSPublisher publishes a message to an SNS topic by ARN.
@@ -205,7 +169,7 @@ func (m *Mock) recordEvent(id, sourceID string, args ...any) {
 // subscribers see it only from then on. It never publishes, so it is safe to
 // call with m.mu held; callers publish with flushEvents after releasing it.
 func (m *Mock) recordEventAfter(delay time.Duration, id, sourceID string, args ...any) {
-	def, ok := eventDefs[id]
+	sourceType, info, ok := findEvent(func(e eventInfo) bool { return e.id == id })
 	if !ok {
 		return
 	}
@@ -214,10 +178,10 @@ func (m *Mock) recordEventAfter(delay time.Duration, id, sourceID string, args .
 	ev := rdbdriver.RedshiftEvent{
 		EventID:          id,
 		SourceIdentifier: sourceID,
-		SourceType:       def.sourceType,
-		Message:          fmt.Sprintf(strings.ReplaceAll(def.format, eventMessageTime, at.Format(eventTimeLayout)), args...),
-		EventCategories:  []string{def.category},
-		Severity:         def.severity,
+		SourceType:       sourceType,
+		Message:          fmt.Sprintf(strings.ReplaceAll(eventFormats[id], eventMessageTime, at.Format(eventTimeLayout)), args...),
+		EventCategories:  []string{info.category},
+		Severity:         info.severity,
 		Date:             at,
 	}
 	subs := m.eventSubs.SortedValues()
@@ -391,7 +355,7 @@ func eventWindow(in *rdbdriver.RedshiftEventsInput, now time.Time) (start, end t
 
 func validateEventQuery(in *rdbdriver.RedshiftEventsInput) error {
 	if in.SourceType != "" {
-		if _, ok := eventSourceTypes[in.SourceType]; !ok {
+		if !isEventSourceType(in.SourceType) {
 			return cerrors.Newf(cerrors.InvalidArgument, "invalid SourceType %q", in.SourceType)
 		}
 	} else if in.SourceIdentifier != "" {

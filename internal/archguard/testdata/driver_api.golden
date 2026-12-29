@@ -5033,6 +5033,7 @@ services/relationaldb/driver.RedshiftEventSubscriptions.DeleteEventSubscription(
 services/relationaldb/driver.RedshiftEventSubscriptions.DescribeEventSubscriptions(context.Context, string) ([]RedshiftEventSubscription, error)
 services/relationaldb/driver.RedshiftEventSubscriptions.ModifyEventSubscription(context.Context, string, ModifyRedshiftEventSubscriptionInput) (*RedshiftEventSubscription, error)
 services/relationaldb/driver.RedshiftEvents.DescribeEvents(context.Context, *RedshiftEventsInput) ([]RedshiftEvent, error)
+services/relationaldb/driver.RedshiftEvents.ListEventCategories(context.Context, string) ([]RedshiftEventCategories, error)
 services/relationaldb/driver.RedshiftGroups.CreateClusterParameterGroup(context.Context, string, string, string, map[string]string) (*RedshiftParameterGroup, error)
 services/relationaldb/driver.RedshiftGroups.CreateClusterSubnetGroup(context.Context, string, string, []string, map[string]string) (*RedshiftSubnetGroup, error)
 services/relationaldb/driver.RedshiftGroups.DeleteClusterParameterGroup(context.Context, string) error

@@ -24427,6 +24427,10 @@
         "operations": [
           {
             "name": "DescribeEvents"
+          },
+          {
+            "name": "ListEventCategories",
+            "doc": "ListEventCategories is the DescribeEventCategories operation."
           }
         ]
       },
