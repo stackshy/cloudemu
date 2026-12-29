@@ -72,8 +72,8 @@ func toNotebookSummaryWire(n *notebookExecution) notebookExecutionSummaryWire {
 
 // startNotebookExecution handles StartNotebookExecution.
 func (h *Handler) startNotebookExecution(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *driver.StartNotebookExecutionInput) (any, error) {
-		n, err := h.store.StartNotebookExecution(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *driver.StartNotebookExecutionInput) (any, error) {
+		n, err := h.store.StartNotebookExecution(ctx, in)
 		if err != nil {
 			return nil, err
 		}
@@ -84,8 +84,8 @@ func (h *Handler) startNotebookExecution(w http.ResponseWriter, r *http.Request)
 
 // describeNotebookExecution handles DescribeNotebookExecution.
 func (h *Handler) describeNotebookExecution(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *notebookExecutionIDInput) (any, error) {
-		n, err := h.store.DescribeNotebookExecution(deref(in.NotebookExecutionID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *notebookExecutionIDInput) (any, error) {
+		n, err := h.store.DescribeNotebookExecution(ctx, deref(in.NotebookExecutionID))
 		if err != nil {
 			return nil, err
 		}
@@ -105,21 +105,24 @@ func (h *Handler) describeNotebookExecution(w http.ResponseWriter, r *http.Reque
 
 // stopNotebookExecution handles StopNotebookExecution.
 func (h *Handler) stopNotebookExecution(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *notebookExecutionIDInput) (any, error) {
-		return struct{}{}, h.store.StopNotebookExecution(deref(in.NotebookExecutionID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *notebookExecutionIDInput) (any, error) {
+		return struct{}{}, h.store.StopNotebookExecution(ctx, deref(in.NotebookExecutionID))
 	})
 }
 
 // listNotebookExecutions handles ListNotebookExecutions.
 func (h *Handler) listNotebookExecutions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listNotebookExecutionsInput) (any, error) {
-		executions := h.store.ListNotebookExecutions(driver.NotebookExecutionFilter{
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listNotebookExecutionsInput) (any, error) {
+		executions, err := h.store.ListNotebookExecutions(ctx, driver.NotebookExecutionFilter{
 			EditorID:          deref(in.EditorID),
 			ExecutionEngineID: deref(in.ExecutionEngineID),
 			Status:            in.Status,
 			From:              epochToTime(in.From),
 			To:                epochToTime(in.To),
 		})
+		if err != nil {
+			return nil, err
+		}
 
 		items, marker, err := page(executions, in.Marker, newestFirst, func(n *notebookExecution) string { return n.ID })
 		if err != nil {

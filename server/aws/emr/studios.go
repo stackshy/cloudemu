@@ -106,8 +106,8 @@ func toSessionMappingWire(m *studioSessionMapping) sessionMappingWire {
 
 // createStudio handles CreateStudio.
 func (h *Handler) createStudio(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *driver.CreateStudioInput) (any, error) {
-		s, err := h.store.CreateStudio(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *driver.CreateStudioInput) (any, error) {
+		s, err := h.store.CreateStudio(ctx, in)
 		if err != nil {
 			return nil, err
 		}
@@ -118,8 +118,8 @@ func (h *Handler) createStudio(w http.ResponseWriter, r *http.Request) {
 
 // describeStudio handles DescribeStudio.
 func (h *Handler) describeStudio(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioIDInput) (any, error) {
-		s, err := h.store.DescribeStudio(deref(in.StudioID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioIDInput) (any, error) {
+		s, err := h.store.DescribeStudio(ctx, deref(in.StudioID))
 		if err != nil {
 			return nil, err
 		}
@@ -137,22 +137,27 @@ func (h *Handler) describeStudio(w http.ResponseWriter, r *http.Request) {
 
 // updateStudio handles UpdateStudio.
 func (h *Handler) updateStudio(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *driver.UpdateStudioInput) (any, error) {
-		return struct{}{}, h.store.UpdateStudio(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *driver.UpdateStudioInput) (any, error) {
+		return struct{}{}, h.store.UpdateStudio(ctx, in)
 	})
 }
 
 // deleteStudio handles DeleteStudio.
 func (h *Handler) deleteStudio(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioIDInput) (any, error) {
-		return struct{}{}, h.store.DeleteStudio(deref(in.StudioID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioIDInput) (any, error) {
+		return struct{}{}, h.store.DeleteStudio(ctx, deref(in.StudioID))
 	})
 }
 
 // listStudios handles ListStudios.
 func (h *Handler) listStudios(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *markerInput) (any, error) {
-		items, marker, err := page(h.store.ListStudios(), in.Marker, listOrder, func(s *studio) string { return s.ID })
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *markerInput) (any, error) {
+		studios, err := h.store.ListStudios(ctx)
+		if err != nil {
+			return nil, err
+		}
+
+		items, marker, err := page(studios, in.Marker, listOrder, func(s *studio) string { return s.ID })
 		if err != nil {
 			return nil, err
 		}
@@ -163,15 +168,15 @@ func (h *Handler) listStudios(w http.ResponseWriter, r *http.Request) {
 
 // createStudioSessionMapping handles CreateStudioSessionMapping.
 func (h *Handler) createStudioSessionMapping(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioSessionMappingInput) (any, error) {
-		return struct{}{}, h.store.CreateStudioSessionMapping(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioSessionMappingInput) (any, error) {
+		return struct{}{}, h.store.CreateStudioSessionMapping(ctx, in)
 	})
 }
 
 // getStudioSessionMapping handles GetStudioSessionMapping.
 func (h *Handler) getStudioSessionMapping(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioSessionMappingInput) (any, error) {
-		m, err := h.store.GetStudioSessionMapping(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioSessionMappingInput) (any, error) {
+		m, err := h.store.GetStudioSessionMapping(ctx, in)
 		if err != nil {
 			return nil, err
 		}
@@ -185,22 +190,22 @@ func (h *Handler) getStudioSessionMapping(w http.ResponseWriter, r *http.Request
 
 // updateStudioSessionMapping handles UpdateStudioSessionMapping.
 func (h *Handler) updateStudioSessionMapping(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioSessionMappingInput) (any, error) {
-		return struct{}{}, h.store.UpdateStudioSessionMapping(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioSessionMappingInput) (any, error) {
+		return struct{}{}, h.store.UpdateStudioSessionMapping(ctx, in)
 	})
 }
 
 // deleteStudioSessionMapping handles DeleteStudioSessionMapping.
 func (h *Handler) deleteStudioSessionMapping(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *studioSessionMappingInput) (any, error) {
-		return struct{}{}, h.store.DeleteStudioSessionMapping(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *studioSessionMappingInput) (any, error) {
+		return struct{}{}, h.store.DeleteStudioSessionMapping(ctx, in)
 	})
 }
 
 // listStudioSessionMappings handles ListStudioSessionMappings.
 func (h *Handler) listStudioSessionMappings(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listStudioSessionMappingsInput) (any, error) {
-		mappings, err := h.store.ListStudioSessionMappings(deref(in.StudioID), in.IdentityType)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listStudioSessionMappingsInput) (any, error) {
+		mappings, err := h.store.ListStudioSessionMappings(ctx, deref(in.StudioID), in.IdentityType)
 		if err != nil {
 			return nil, err
 		}

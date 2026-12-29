@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -24,12 +25,12 @@ const (
 )
 
 // PutManagedScalingPolicy creates or replaces a cluster's managed scaling policy.
-func (s *Mock) PutManagedScalingPolicy(clusterID string, p *driver.ManagedScalingPolicy) error {
+func (s *Mock) PutManagedScalingPolicy(ctx context.Context, clusterID string, p *driver.ManagedScalingPolicy) error {
 	if p == nil {
 		return nullMember("managedScalingPolicy")
 	}
 
-	_, done := s.begin()
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -49,8 +50,8 @@ func (s *Mock) PutManagedScalingPolicy(clusterID string, p *driver.ManagedScalin
 
 // GetManagedScalingPolicy returns a cluster's managed scaling policy, nil when
 // it has none.
-func (s *Mock) GetManagedScalingPolicy(clusterID string) (*driver.ManagedScalingPolicy, error) {
-	_, done := s.begin()
+func (s *Mock) GetManagedScalingPolicy(ctx context.Context, clusterID string) (*driver.ManagedScalingPolicy, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
@@ -62,8 +63,8 @@ func (s *Mock) GetManagedScalingPolicy(clusterID string) (*driver.ManagedScaling
 }
 
 // RemoveManagedScalingPolicy removes a cluster's managed scaling policy.
-func (s *Mock) RemoveManagedScalingPolicy(clusterID string) error {
-	_, done := s.begin()
+func (s *Mock) RemoveManagedScalingPolicy(ctx context.Context, clusterID string) error {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
@@ -146,13 +147,13 @@ func validateUnitCollection(unit, collection string) error {
 // PutAutoScalingPolicy creates or replaces the automatic scaling policy of a
 // CORE or TASK instance group. It returns the cluster and the updated group.
 func (s *Mock) PutAutoScalingPolicy(
-	clusterID, groupID string, p *driver.AutoScalingPolicy,
+	ctx context.Context, clusterID, groupID string, p *driver.AutoScalingPolicy,
 ) (result *driver.Cluster, group *driver.InstanceGroup, err error) {
 	if p == nil {
 		return nil, nil, nullMember("autoScalingPolicy")
 	}
 
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	c, g, err := s.scalableGroup(clusterID, groupID)
@@ -172,8 +173,8 @@ func (s *Mock) PutAutoScalingPolicy(
 
 // RemoveAutoScalingPolicy removes the automatic scaling policy of an instance
 // group.
-func (s *Mock) RemoveAutoScalingPolicy(clusterID, groupID string) error {
-	_, done := s.begin()
+func (s *Mock) RemoveAutoScalingPolicy(ctx context.Context, clusterID, groupID string) error {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, g, err := s.scalableGroup(clusterID, groupID)

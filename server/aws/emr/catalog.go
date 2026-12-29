@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -36,13 +37,13 @@ type listSupportedInstanceTypesOutput struct {
 
 // listReleaseLabels handles ListReleaseLabels.
 func (h *Handler) listReleaseLabels(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listReleaseLabelsInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listReleaseLabelsInput) (any, error) {
 		size := maxReleaseLabels
 
 		if in.MaxResults != nil {
 			size = int(*in.MaxResults)
 			if size < 1 || size > maxReleaseLabels {
-				return nil, &driver.ValidationError{Message: "MaxResults must be between 1 and 100."}
+				return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation, "MaxResults must be between 1 and 100.")
 			}
 		}
 
@@ -51,7 +52,12 @@ func (h *Handler) listReleaseLabels(w http.ResponseWriter, r *http.Request) {
 			f = driver.ReleaseLabelFilter{Prefix: deref(in.Filters.Prefix), Application: deref(in.Filters.Application)}
 		}
 
-		labels, next, err := pageOf(h.store.ListReleaseLabels(f), in.NextToken, size, listOrder,
+		all, err := h.store.ListReleaseLabels(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+
+		labels, next, err := pageOf(all, in.NextToken, size, listOrder,
 			func(l string) string { return l })
 		if err != nil {
 			return nil, err
@@ -63,8 +69,8 @@ func (h *Handler) listReleaseLabels(w http.ResponseWriter, r *http.Request) {
 
 // listSupportedInstanceTypes handles ListSupportedInstanceTypes.
 func (h *Handler) listSupportedInstanceTypes(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listSupportedInstanceTypesInput) (any, error) {
-		types, err := h.store.ListSupportedInstanceTypes(deref(in.ReleaseLabel))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listSupportedInstanceTypesInput) (any, error) {
+		types, err := h.store.ListSupportedInstanceTypes(ctx, deref(in.ReleaseLabel))
 		if err != nil {
 			return nil, err
 		}

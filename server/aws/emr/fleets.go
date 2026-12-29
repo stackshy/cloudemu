@@ -139,8 +139,8 @@ func toInstanceFleetWire(f *instanceFleet) instanceFleetWire {
 
 // addInstanceFleet handles AddInstanceFleet.
 func (h *Handler) addInstanceFleet(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addInstanceFleetInput) (any, error) {
-		c, id, err := h.store.AddInstanceFleet(deref(in.ClusterID), in.InstanceFleet)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addInstanceFleetInput) (any, error) {
+		c, id, err := h.store.AddInstanceFleet(ctx, deref(in.ClusterID), in.InstanceFleet)
 		if err != nil {
 			return nil, err
 		}
@@ -151,15 +151,15 @@ func (h *Handler) addInstanceFleet(w http.ResponseWriter, r *http.Request) {
 
 // modifyInstanceFleet handles ModifyInstanceFleet.
 func (h *Handler) modifyInstanceFleet(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *modifyInstanceFleetInput) (any, error) {
-		return struct{}{}, h.store.ModifyInstanceFleet(deref(in.ClusterID), in.InstanceFleet)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *modifyInstanceFleetInput) (any, error) {
+		return struct{}{}, h.store.ModifyInstanceFleet(ctx, deref(in.ClusterID), in.InstanceFleet)
 	})
 }
 
 // listInstanceFleets handles ListInstanceFleets.
 func (h *Handler) listInstanceFleets(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listInstanceFleetsInput) (any, error) {
-		fleets, err := h.store.ListInstanceFleets(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstanceFleetsInput) (any, error) {
+		fleets, err := h.store.ListInstanceFleets(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}

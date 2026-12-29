@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,18 +17,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sqlvirtualmachine/armsqlvirtualmachine"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const testSub = "00000000-0000-0000-0000-000000000001"
-
-// fakeCred is a static-token credential; the emulator ignores the header but the
-// SDK still requires a credential implementation.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -53,7 +46,7 @@ func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 func newServer(t *testing.T) (*httptest.Server, *arm.ClientOptions) {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub))
 	srv := azureserver.New(azureserver.DriversFrom(cloudP))
 
 	ts := httptest.NewTLSServer(srv)
@@ -96,7 +89,7 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 func newClient(t *testing.T, ts *httptest.Server, opts *arm.ClientOptions) *armsqlvirtualmachine.SQLVirtualMachinesClient {
 	t.Helper()
 
-	client, err := armsqlvirtualmachine.NewSQLVirtualMachinesClient(testSub, fakeCred{}, opts)
+	client, err := armsqlvirtualmachine.NewSQLVirtualMachinesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -348,7 +341,7 @@ func assertListBySub(
 func assertResourceGraphLists(t *testing.T, ts *httptest.Server, opts *arm.ClientOptions, name string) {
 	t.Helper()
 
-	rgClient, err := armresourcegraph.NewClient(fakeCred{}, opts)
+	rgClient, err := armresourcegraph.NewClient(sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new resourcegraph client: %v", err)
 	}

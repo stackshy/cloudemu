@@ -1,6 +1,10 @@
 package cloudtasks
 
-import "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
+import (
+	"slices"
+
+	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
+)
 
 // Queue defaults, applied on create/patch so a Get always returns the canonical
 // fully-populated form a real Cloud Tasks server fills in. Cloud Tasks always
@@ -114,10 +118,10 @@ func computeMaxBurstSize(dps float64) int64 {
 func queueFromConfig(cfg driver.QueueConfig) *driver.Queue {
 	return &driver.Queue{
 		Name:                     cfg.Name,
-		AppEngineRoutingOverride: cloneAppEngineRouting(cfg.AppEngineRoutingOverride),
-		RateLimits:               cloneRateLimits(cfg.RateLimits),
-		RetryConfig:              cloneRetryConfig(cfg.RetryConfig),
-		StackdriverLoggingConfig: cloneLoggingConfig(cfg.StackdriverLoggingConfig),
-		HTTPTarget:               cloneBytes(cfg.HTTPTarget),
+		AppEngineRoutingOverride: cfg.AppEngineRoutingOverride.Clone(),
+		RateLimits:               cfg.RateLimits.Clone(),
+		RetryConfig:              cfg.RetryConfig.Clone(),
+		StackdriverLoggingConfig: cfg.StackdriverLoggingConfig.Clone(),
+		HTTPTarget:               slices.Clone(cfg.HTTPTarget),
 	}
 }

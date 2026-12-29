@@ -154,7 +154,7 @@ func (m *Mock) associate(packageID, domainName string) (*driver.DomainPackageAss
 		PackageName:         pkg.PackageName,
 		PackageType:         pkg.PackageType,
 		DomainName:          domainName,
-		DomainPackageStatus: "ACTIVE",
+		DomainPackageStatus: statusActive,
 		PackageVersion:      pkg.AvailableVersion,
 		ReferencePath:       "packages/" + packageID,
 	}

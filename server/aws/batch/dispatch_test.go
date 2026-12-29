@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	"github.com/stackshy/cloudemu/v2/server/aws/batch"
 )
@@ -20,11 +21,11 @@ func TestMatchesTagsARNScoping(t *testing.T) {
 	batchARN := "arn:aws:batch:us-east-1:123456789012:compute-environment/env1"
 	kafkaARN := "arn:aws:kafka:us-east-1:123456789012:cluster/demo/abc-123"
 
-	if !h.Matches(httptest.NewRequest(http.MethodGet, "/v1/tags/"+batchARN, nil)) {
+	if !servetest.Claims(h, httptest.NewRequest(http.MethodGet, "/v1/tags/"+batchARN, nil)) {
 		t.Errorf("Batch must claim /v1/tags/<batch-arn>")
 	}
 
-	if h.Matches(httptest.NewRequest(http.MethodGet, "/v1/tags/"+kafkaARN, nil)) {
+	if servetest.Claims(h, httptest.NewRequest(http.MethodGet, "/v1/tags/"+kafkaARN, nil)) {
 		t.Errorf("Batch must NOT claim /v1/tags/<kafka-arn> (would steal MSK tagging)")
 	}
 }

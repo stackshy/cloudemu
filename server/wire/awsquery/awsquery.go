@@ -23,6 +23,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // Namespace is the XML namespace for AWS EC2 responses.
@@ -91,8 +93,12 @@ func Filters(form url.Values) []Filter {
 
 // TagSpecs parses TagSpecification.N.ResourceType plus
 // TagSpecification.N.Tag.M.Key / TagSpecification.N.Tag.M.Value groups.
-func TagSpecs(form url.Values) []TagSpec {
-	indexed := collectIndices(form, "TagSpecification")
+func TagSpecs(form url.Values) []TagSpec { return TagSpecsAt(form, "TagSpecification") }
+
+// TagSpecsAt is TagSpecs for a list under another prefix, such as
+// LaunchTemplateData.TagSpecification.
+func TagSpecsAt(form url.Values, prefix string) []TagSpec {
+	indexed := collectIndices(form, prefix)
 	if len(indexed) == 0 {
 		return nil
 	}
@@ -100,7 +106,7 @@ func TagSpecs(form url.Values) []TagSpec {
 	out := make([]TagSpec, 0, len(indexed))
 
 	for _, idx := range indexed {
-		base := "TagSpecification." + strconv.Itoa(idx)
+		base := prefix + "." + strconv.Itoa(idx)
 		spec := TagSpec{
 			ResourceType: form.Get(base + ".ResourceType"),
 			Tags:         parseTagMap(form, base+".Tag"),
@@ -196,45 +202,81 @@ func WriteXMLResponse(w http.ResponseWriter, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-// ErrorResponse is the AWS-style XML error body. It emits BOTH the EC2 query
-// shape (<Errors><Error>...</Error></Errors>) and the standard query shape
-// (<Error>...</Error> at the response root) so that:
-//
-//   - EC2 SDK (which parses xml:"Errors>Error>Code") finds the wrapped form.
-//   - RDS / Redshift / Neptune / DocumentDB SDKs (which parse xml:"Error>Code"
-//     against a wrappedErrorResponse) find the unwrapped form.
-//
-// The duplication is harmless: each SDK matches its own shape via XPath-style
-// xml tags and ignores the other.
-type ErrorResponse struct {
-	XMLName   xml.Name `xml:"Response"`
-	Errors    []Error  `xml:"Errors>Error"`
-	Error     Error    `xml:"Error"`
-	RequestID string   `xml:"RequestID"`
-	//nolint:revive,stylecheck,staticcheck // SDKs literally look for "RequestId", not "RequestID"; the second field is intentional.
-	RequestId string `xml:"RequestId"`
+// ec2ErrorResponse is the error body of the ec2Query protocol, which only EC2
+// speaks. Every other query service answers queryErrorResponse.
+type ec2ErrorResponse struct {
+	XMLName   xml.Name        `xml:"Response"`
+	Errors    []ec2ErrorEntry `xml:"Errors>Error"`
+	RequestID string          `xml:"RequestID"`
 }
 
-// Error is one error entry.
-type Error struct {
+type ec2ErrorEntry struct {
 	Code    string `xml:"Code"`
 	Message string `xml:"Message"`
 }
 
-// WriteXMLError writes an AWS-style XML error response. The response shape is
-// compatible with both the EC2 query SDK and the standard query SDKs (RDS,
-// Redshift, Neptune, DocumentDB).
-func WriteXMLError(w http.ResponseWriter, status int, code, message string) {
+func writeEC2Entry(w http.ResponseWriter, e Entry, message string) {
+	writeError(w, e, message, ec2ErrorResponse{
+		Errors:    []ec2ErrorEntry{{Code: e.Code, Message: message}},
+		RequestID: RequestID,
+	})
+}
+
+func writeError(w http.ResponseWriter, e Entry, message string, body any) {
+	wire.NoteError(w, e.Code, message)
 	w.Header().Set("Content-Type", "text/xml")
-	w.WriteHeader(status)
+	w.WriteHeader(e.Status)
 	fmt.Fprint(w, xml.Header)
 
-	_ = xml.NewEncoder(w).Encode(ErrorResponse{
-		Errors:    []Error{{Code: code, Message: message}},
-		Error:     Error{Code: code, Message: message},
+	_ = xml.NewEncoder(w).Encode(body)
+}
+
+// queryErrorResponse is the error body of the awsQuery protocol (SQS, SNS,
+// IAM, STS and the other services that speak it): ErrorResponse at the root,
+// one Error with its fault type, and the RequestId.
+type queryErrorResponse struct {
+	XMLName   xml.Name        `xml:"ErrorResponse"`
+	Namespace string          `xml:"xmlns,attr,omitempty"`
+	Error     queryErrorEntry `xml:"Error"`
+	RequestID string          `xml:"RequestId"`
+}
+
+type queryErrorEntry struct {
+	Type    string `xml:"Type"`
+	Code    string `xml:"Code"`
+	Message string `xml:"Message"`
+}
+
+// Fault types of an awsQuery error.
+const (
+	FaultSender   = "Sender"
+	FaultReceiver = "Receiver"
+)
+
+// WriteQueryEntry writes the answer e as an awsQuery error in the service's XML
+// namespace. A 5xx is the service's fault, everything else the caller's.
+func WriteQueryEntry(w http.ResponseWriter, namespace string, e Entry, message string) {
+	fault := FaultSender
+	if e.Status >= http.StatusInternalServerError {
+		fault = FaultReceiver
+	}
+
+	writeError(w, e, message, queryErrorResponse{
+		Namespace: namespace,
+		Error:     queryErrorEntry{Type: fault, Code: e.Code, Message: message},
 		RequestID: RequestID,
-		RequestId: RequestID,
 	})
+}
+
+// WriteRequestEntry writes the answer e of a request that no handler answers:
+// the EC2 envelope when the request is signed for EC2, else the awsQuery one.
+func WriteRequestEntry(w http.ResponseWriter, r *http.Request, e Entry, message string) {
+	if CredentialScopeService(r.Header.Get("Authorization")) == "ec2" {
+		writeEC2Entry(w, e, message)
+		return
+	}
+
+	WriteQueryEntry(w, "", e, message)
 }
 
 // CredentialScopeService extracts the service name from a SigV4 Authorization
@@ -282,4 +324,15 @@ func CredentialScopeRegion(auth string) string {
 	}
 
 	return parts[regionField]
+}
+
+// formContentType is the content type of a query-protocol request body.
+const formContentType = "application/x-www-form-urlencoded"
+
+// IsFormPost reports whether r is a query-protocol call carried in a form
+// body: a POST with a form content type and no X-Amz-Target, which names a
+// JSON-protocol call instead.
+func IsFormPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.Header.Get("X-Amz-Target") == "" &&
+		strings.HasPrefix(r.Header.Get("Content-Type"), formContentType)
 }

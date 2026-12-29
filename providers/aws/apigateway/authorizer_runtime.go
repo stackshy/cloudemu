@@ -37,12 +37,18 @@ const (
 	msgForbiddenImplicit = "User is not authorized to access this resource"
 	msgInternal          = "Internal server error"
 	msgUnauthorized      = "Unauthorized"
+	msgMissingToken      = "Missing Authentication Token"
 	statusUnauthorized   = 401
 )
 
 // authorize runs the method's authorizer: a Lambda authorizer for CUSTOM, a
-// Cognito token check for COGNITO_USER_POOLS. AWS_IAM and NONE pass.
+// Cognito token check for COGNITO_USER_POOLS. NONE passes, and so does AWS_IAM
+// unless the server refused the caller (AuthFailure).
 func (m *Mock) authorize(ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, reqID string) *driver.ProxyResponse {
+	if req.AuthFailure != nil {
+		return m.authFailureResponse(req, route, reqID)
+	}
+
 	switch route.method.AuthorizationType {
 	case authTypeCustom:
 		if route.authorizer == nil || route.authorizer.Type == driver.AuthorizerCognito {
@@ -176,12 +182,10 @@ func (m *Mock) cachedOrRunAuthorizer(
 	ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, idents []string,
 ) (authDecision, authKind) {
 	az := route.authorizer
-	key := az.ID + "|" + strings.Join(idents, "|")
+	key := route.ad.api.ID + "|" + az.ID + "|" + strings.Join(idents, "|")
 	now := m.opts.Clock.Now()
 
-	route.ad.mu.Lock()
-	cached, hit := route.ad.authCache[key]
-	route.ad.mu.Unlock()
+	cached, hit := m.authCache.Get(key)
 
 	if hit && now.Before(cached.expires) {
 		return cached, authOK
@@ -195,9 +199,7 @@ func (m *Mock) cachedOrRunAuthorizer(
 	if ttl := authorizerTTL(az); ttl > 0 {
 		dec.expires = now.Add(time.Duration(ttl) * time.Second)
 
-		route.ad.mu.Lock()
-		route.ad.authCache[key] = dec
-		route.ad.mu.Unlock()
+		m.authCache.Set(key, dec)
 	}
 
 	return dec, authOK
@@ -461,4 +463,13 @@ func claimsValid(claims map[string]any, route *resolvedRoute, now time.Time) boo
 	}
 
 	return false
+}
+
+// dropAuthCache forgets every cached authorizer decision of an API.
+func (m *Mock) dropAuthCache(apiID string) {
+	for _, key := range m.authCache.Keys() {
+		if strings.HasPrefix(key, apiID+"|") {
+			m.authCache.Delete(key)
+		}
+	}
 }

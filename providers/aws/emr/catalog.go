@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	_ "embed" // the catalogs are embedded.
 	"encoding/json"
 	"fmt"
@@ -80,7 +81,7 @@ func parseInstanceTypes() *instanceTypeCatalog {
 
 // ListReleaseLabels returns the EMR release labels newest-first, filtered by
 // label prefix and by application ("spark" or "spark@3.5.0").
-func (*Mock) ListReleaseLabels(f driver.ReleaseLabelFilter) []string {
+func (*Mock) ListReleaseLabels(_ context.Context, f driver.ReleaseLabelFilter) ([]string, error) {
 	app, version, _ := strings.Cut(f.Application, "@")
 
 	out := []string{}
@@ -91,7 +92,7 @@ func (*Mock) ListReleaseLabels(f driver.ReleaseLabelFilter) []string {
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 // hasApplication matches the name in any case. A version matches exactly or
@@ -110,7 +111,7 @@ func hasApplication(apps map[string]string, name, version string) bool {
 
 // ListSupportedInstanceTypes returns the instance types a release supports in
 // the mock's Region.
-func (s *Mock) ListSupportedInstanceTypes(releaseLabel string) ([]driver.SupportedInstanceType, error) {
+func (s *Mock) ListSupportedInstanceTypes(_ context.Context, releaseLabel string) ([]driver.SupportedInstanceType, error) {
 	if releaseLabel == "" {
 		return nil, nullMember("releaseLabel")
 	}

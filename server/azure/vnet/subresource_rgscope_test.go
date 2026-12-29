@@ -15,6 +15,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSecurityRuleSubResourceIsResourceGroupScoped proves a securityRule op on a
@@ -30,12 +32,12 @@ func TestSecurityRuleSubResourceIsResourceGroupScoped(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, opts)
+	nsgs, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rules, err := armnetwork.NewSecurityRulesClient("sub-1", fakeCred{}, opts)
+	rules, err := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,12 +136,12 @@ func TestVNetPeeringSubResourceIsResourceGroupScoped(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	peerings, err := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, opts)
+	peerings, err := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -49,7 +49,7 @@ func errInvalidCiphertext() error {
 
 // ensureMaterial generates the version's key on first use. Callers hold m.mu
 // and store v afterwards.
-func (v *Version) ensureMaterial() error {
+func (v *keyVersion) ensureMaterial() error {
 	if v.Secret != nil || v.PrivateKey != nil {
 		return nil
 	}
@@ -70,7 +70,7 @@ func (v *Version) ensureMaterial() error {
 	}
 }
 
-func (v *Version) randomSecret(n int) error {
+func (v *keyVersion) randomSecret(n int) error {
 	b := make([]byte, n)
 	if _, err := rand.Read(b); err != nil {
 		return cerrors.Newf(cerrors.Internal, "generate key: %v", err)
@@ -89,7 +89,7 @@ const (
 	rsaBits4096 = 4096
 )
 
-func (v *Version) generateRSA(alg string) error {
+func (v *keyVersion) generateRSA(alg string) error {
 	var (
 		k   *rsa.PrivateKey
 		err error
@@ -113,7 +113,7 @@ func (v *Version) generateRSA(alg string) error {
 	return v.setPrivate(k)
 }
 
-func (v *Version) generateEC(alg string) error {
+func (v *keyVersion) generateEC(alg string) error {
 	var (
 		k   crypto.Signer
 		err error
@@ -153,7 +153,7 @@ func hashFor(alg string) crypto.Hash {
 	}
 }
 
-func (v *Version) gcm() (cipher.AEAD, error) {
+func (v *keyVersion) gcm() (cipher.AEAD, error) {
 	block, err := aes.NewCipher(v.Secret)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "aes: %v", err)
@@ -169,7 +169,7 @@ func (v *Version) gcm() (cipher.AEAD, error) {
 
 // seal encrypts plaintext with AES-GCM, binding aad, and prefixes the version
 // id so decrypt can find this version later.
-func (v *Version) seal(plaintext, aad []byte) ([]byte, error) {
+func (v *keyVersion) seal(plaintext, aad []byte) ([]byte, error) {
 	aead, err := v.gcm()
 	if err != nil {
 		return nil, err
@@ -203,7 +203,7 @@ func ciphertextVersion(ct []byte) (string, bool) {
 	return strconv.FormatUint(uint64(binary.BigEndian.Uint32(ct[1:ciphertextHeader])), 10), true
 }
 
-func (v *Version) open(ct, aad []byte) ([]byte, error) {
+func (v *keyVersion) open(ct, aad []byte) ([]byte, error) {
 	aead, err := v.gcm()
 	if err != nil {
 		return nil, err
@@ -224,7 +224,7 @@ func (v *Version) open(ct, aad []byte) ([]byte, error) {
 
 // sign produces an asymmetricSign signature. digest is the pre-hashed input;
 // data is the raw input, required for Ed25519 and RSA_SIGN_RAW_PKCS1_*.
-func (v *Version) sign(digest, data []byte) ([]byte, error) {
+func (v *keyVersion) sign(digest, data []byte) ([]byte, error) {
 	priv, err := v.signer()
 	if err != nil {
 		return nil, err
@@ -253,7 +253,7 @@ func (v *Version) sign(digest, data []byte) ([]byte, error) {
 
 // decryptOAEP is asymmetricDecrypt: RSA-OAEP with the algorithm's hash and an
 // empty label, as Cloud KMS specifies.
-func (v *Version) decryptOAEP(ct []byte) ([]byte, error) {
+func (v *keyVersion) decryptOAEP(ct []byte) ([]byte, error) {
 	priv, err := v.signer()
 	if err != nil {
 		return nil, err
@@ -273,7 +273,7 @@ func (v *Version) decryptOAEP(ct []byte) ([]byte, error) {
 }
 
 // publicKeyPEM encodes the version's public key as a PKIX "PUBLIC KEY" PEM.
-func (v *Version) publicKeyPEM() (string, error) {
+func (v *keyVersion) publicKeyPEM() (string, error) {
 	priv, err := v.signer()
 	if err != nil {
 		return "", err
@@ -288,7 +288,7 @@ func (v *Version) publicKeyPEM() (string, error) {
 }
 
 // mac is macSign: HMAC of data under the version's secret.
-func (v *Version) mac(data []byte) []byte {
+func (v *keyVersion) mac(data []byte) []byte {
 	mac := hmac.New(hashFor(v.Algorithm).New, v.Secret)
 	mac.Write(data)
 
@@ -296,7 +296,7 @@ func (v *Version) mac(data []byte) []byte {
 }
 
 // setPrivate stores k as PKCS#8 DER, the form snapshots persist.
-func (v *Version) setPrivate(k crypto.Signer) error {
+func (v *keyVersion) setPrivate(k crypto.Signer) error {
 	der, err := x509.MarshalPKCS8PrivateKey(k)
 	if err != nil {
 		return cerrors.Newf(cerrors.Internal, "marshal private key: %v", err)
@@ -308,7 +308,7 @@ func (v *Version) setPrivate(k crypto.Signer) error {
 }
 
 // signer parses the version's PKCS#8 private key.
-func (v *Version) signer() (crypto.Signer, error) {
+func (v *keyVersion) signer() (crypto.Signer, error) {
 	if v.PrivateKey == nil {
 		return nil, errUnsupportedAlg(v.Algorithm)
 	}

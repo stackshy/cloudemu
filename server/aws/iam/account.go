@@ -1,27 +1,15 @@
 package iam
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"sort"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// accountSummarizer is the AWS-specific GetAccountSummary surface.
-type accountSummarizer interface {
-	AccountSummary(ctx context.Context) (map[string]int, error)
-}
-
-// passwordPolicyManager is the AWS-specific account-password-policy surface.
-type passwordPolicyManager interface {
-	UpdateAccountPasswordPolicy(ctx context.Context, p iamdriver.PasswordPolicy) error
-	GetAccountPasswordPolicy(ctx context.Context) (*iamdriver.PasswordPolicy, error)
-	DeleteAccountPasswordPolicy(ctx context.Context) error
-}
 
 type summaryEntryXML struct {
 	Key   string `xml:"key"`
@@ -80,9 +68,9 @@ type deleteAccountPasswordPolicyResponse struct {
 }
 
 func (h *Handler) getAccountSummary(w http.ResponseWriter, r *http.Request) {
-	summarizer, ok := h.iam.(accountSummarizer)
+	summarizer, ok := h.iam.(iamdriver.AccountSummarizer)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "GetAccountSummary not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "GetAccountSummary not supported"))
 		return
 	}
 
@@ -112,9 +100,9 @@ func (h *Handler) getAccountSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(passwordPolicyManager)
+	mgr, ok := h.iam.(iamdriver.AccountPasswordPolicies)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 
@@ -132,9 +120,9 @@ func (h *Handler) getAccountPasswordPolicy(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) updateAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(passwordPolicyManager)
+	mgr, ok := h.iam.(iamdriver.AccountPasswordPolicies)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 
@@ -150,9 +138,9 @@ func (h *Handler) updateAccountPasswordPolicy(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) deleteAccountPasswordPolicy(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.iam.(passwordPolicyManager)
+	mgr, ok := h.iam.(iamdriver.AccountPasswordPolicies)
 	if !ok {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "password policy not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "password policy not supported"))
 		return
 	}
 

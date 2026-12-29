@@ -1,10 +1,11 @@
 package emr_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
@@ -44,7 +45,7 @@ func TestStepValidation(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			m, _ := newMock(t, false)
 			run := func(st []driver.StepConfig) (*driver.Cluster, error) {
-				return m.RunJobFlow(&driver.RunJobFlowInput{
+				return m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 					Name: ptr("c"), StepConcurrencyLevel: &tc.concurrency, Steps: st,
 					Instances: &driver.JobFlowInstancesConfig{KeepJobFlowAliveWhenNoSteps: ptr(true)},
 				})
@@ -53,7 +54,7 @@ func TestStepValidation(t *testing.T) {
 			_, err := run(tc.steps)
 			wantValidation(t, "RunJobFlow", err, tc.want)
 
-			if n := len(m.ListClusters(driver.ClusterFilter{})); tc.want != "" && n != 0 {
+			if n := len(must(m.ListClusters(t.Context(), driver.ClusterFilter{}))); tc.want != "" && n != 0 {
 				t.Errorf("rejected RunJobFlow left %d clusters", n)
 			}
 
@@ -62,7 +63,7 @@ func TestStepValidation(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			_, err = m.AddJobFlowSteps(c.ID, tc.steps)
+			_, err = m.AddJobFlowSteps(t.Context(), c.ID, tc.steps)
 			wantValidation(t, "AddJobFlowSteps", err, tc.want)
 		})
 	}
@@ -79,9 +80,8 @@ func wantValidation(t *testing.T, what string, err error, want string) {
 		return
 	}
 
-	var invalid *driver.ValidationError
-	if !errors.As(err, &invalid) || !strings.Contains(err.Error(), want) {
-		t.Errorf("%s: err = %v, want a ValidationError with %q", what, err, want)
+	if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != driver.ExValidation || !strings.Contains(err.Error(), want) {
+		t.Errorf("%s: err = %v, want a ValidationException with %q", what, err, want)
 	}
 }
 
@@ -112,17 +112,17 @@ func TestManagedScalingUnitMatchesCollection(t *testing.T) {
 				UnitType: tc.unit, MinimumCapacityUnits: ptr(int32(1)), MaximumCapacityUnits: ptr(int32(2)),
 			}}
 
-			_, err := runWithPolicy(m, tc.nodes, policy)
+			_, err := runWithPolicy(t, m, tc.nodes, policy)
 			wantValidation(t, "RunJobFlow", err, tc.want)
 
-			c, err := runWithPolicy(m, tc.nodes, nil)
+			c, err := runWithPolicy(t, m, tc.nodes, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 
-			wantValidation(t, "PutManagedScalingPolicy", m.PutManagedScalingPolicy(c.ID, policy), tc.want)
+			wantValidation(t, "PutManagedScalingPolicy", m.PutManagedScalingPolicy(t.Context(), c.ID, policy), tc.want)
 
-			if got, _ := m.GetManagedScalingPolicy(c.ID); (got != nil) != (tc.want == "") {
+			if got, _ := m.GetManagedScalingPolicy(t.Context(), c.ID); (got != nil) != (tc.want == "") {
 				t.Errorf("stored policy = %+v", got)
 			}
 		})
@@ -130,9 +130,24 @@ func TestManagedScalingUnitMatchesCollection(t *testing.T) {
 }
 
 func runWithPolicy(
-	m *emr.Mock, nodes *driver.JobFlowInstancesConfig, p *driver.ManagedScalingPolicy,
+	t *testing.T, m *emr.Mock, nodes *driver.JobFlowInstancesConfig, p *driver.ManagedScalingPolicy,
 ) (*driver.Cluster, error) {
-	return m.RunJobFlow(&driver.RunJobFlowInput{
+	t.Helper()
+
+	return m.RunJobFlow(t.Context(), &driver.RunJobFlowInput{
 		Name: ptr("c"), ReleaseLabel: ptr("emr-7.1.0"), Instances: nodes, ManagedScalingPolicy: p,
 	})
+}
+
+// TestValidationReason: a refused request is an InvalidArgument whose reason is
+// EMR's ValidationException, with the message alone as its text.
+func TestValidationReason(t *testing.T) {
+	_, err := emr.New(&config.Options{}).RunJobFlow(t.Context(), &driver.RunJobFlowInput{})
+	if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != driver.ExValidation {
+		t.Fatalf("RunJobFlow without a name = %v (reason %q), want InvalidArgument with %s", err, cerrors.ReasonOf(err), driver.ExValidation)
+	}
+
+	if cerrors.Message(err) == "" {
+		t.Fatal("the error has no message")
+	}
 }

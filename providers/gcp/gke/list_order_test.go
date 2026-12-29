@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"testing"
+
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // TestListClustersDeterministicOrder proves ListClusters sorts by name rather
@@ -13,7 +15,7 @@ func TestListClustersDeterministicOrder(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{"gamma", "alpha", "beta"} {
-		if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: name, Location: "us-central1"}); err != nil {
+		if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: name, Location: "us-central1"}); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
@@ -36,12 +38,12 @@ func TestListNodePoolsDeterministicOrder(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "c", Location: "us-central1"}); err != nil {
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "c", Location: "us-central1"}); err != nil {
 		t.Fatalf("create cluster: %v", err)
 	}
 
 	for _, name := range []string{"zeta", "delta"} {
-		spec := NodePoolSpec{Name: name}
+		spec := gkedriver.NodePoolSpec{Name: name}
 		if _, _, err := m.CreateNodePool(ctx, "us-central1", "c", &spec); err != nil {
 			t.Fatalf("create pool %s: %v", name, err)
 		}
@@ -68,7 +70,7 @@ func TestOperationTargetLinkStoredProjectRelative(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if strings.Contains(op.TargetLink, "projects/") {

@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"slices"
 	"strings"
 
@@ -9,8 +10,8 @@ import (
 
 // AddTags upserts tags on a cluster or Studio by key (AddTags). terraform-provider-aws
 // calls this to reconcile driver.Tag changes on an existing driver.Cluster.
-func (s *Mock) AddTags(resourceID string, tags []driver.TagInput) error {
-	_, done := s.begin()
+func (s *Mock) AddTags(ctx context.Context, resourceID string, tags []driver.TagInput) error {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	return s.updateTags(resourceID, func(current []driver.Tag) []driver.Tag {
@@ -23,8 +24,8 @@ func (s *Mock) AddTags(resourceID string, tags []driver.TagInput) error {
 }
 
 // RemoveTags deletes tags from a cluster or Studio by key (RemoveTags).
-func (s *Mock) RemoveTags(resourceID string, keys []string) error {
-	_, done := s.begin()
+func (s *Mock) RemoveTags(ctx context.Context, resourceID string, keys []string) error {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	return s.updateTags(resourceID, func(current []driver.Tag) []driver.Tag {

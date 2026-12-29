@@ -1,21 +1,21 @@
 package iam
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"log"
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stretchr/testify/require"
 )
 
 func TestProjectScopedRoles(t *testing.T) {
 	m := newTestMock()
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
 
 	if _, err := m.CreateRole(bg, driver.RoleConfig{Name: "r", AssumeRolePolicyDoc: "a"}); err != nil {
 		t.Fatalf("create default: %v", err)
@@ -53,7 +53,7 @@ func TestProjectScopedRoles(t *testing.T) {
 		})
 	}
 
-	if list, _ := m.ListRoles(projectctx.AllProjects(bg)); len(list) != 2 {
+	if list, _ := m.ListRoles(scope.AllProjects(bg)); len(list) != 2 {
 		t.Fatalf("AllProjects ListRoles = %d roles, want 2", len(list))
 	}
 
@@ -66,51 +66,36 @@ func TestProjectScopedRoles(t *testing.T) {
 	}
 }
 
-// TestRestoreAdoptsLegacyRoles loads a snapshot taken before project scoping.
-// A wire-created role kept its project in Path and lands back there; a
-// typed-API role ("/" path) lands in the default project.
-func TestRestoreAdoptsLegacyRoles(t *testing.T) {
-	var buf bytes.Buffer
-
-	prev, prevFlags := log.Writer(), log.Flags()
-	log.SetOutput(&buf)
-	log.SetFlags(0)
-
-	t.Cleanup(func() {
-		log.SetOutput(prev)
-		log.SetFlags(prevFlags)
-	})
-
-	legacy := json.RawMessage(`{
-		"roles":{"wire":{"Name":"wire","Path":"p-b"},"typed":{"Name":"typed","Path":"/"}},
-		"rolePolicies":{"wire":{"pol-1":true}}}`)
-
-	m := newTestMock()
+func TestRestoreKeepsRoleProject(t *testing.T) {
 	bg := context.Background()
-	pb := projectctx.WithProject(bg, "p-b")
+	pb := scope.WithProject(bg, "p-b")
+	src := newTestMock()
 
-	if err := m.Restore(bg, legacy); err != nil {
-		t.Fatalf("Restore: %v", err)
+	pol, err := src.CreatePolicy(bg, driver.PolicyConfig{Name: "pol", PolicyDocument: `{"Statement":[]}`})
+	require.NoError(t, err)
+
+	for name, ctx := range map[string]context.Context{"typed": bg, "wire": pb} {
+		_, err = src.CreateRole(ctx, driver.RoleConfig{Name: name})
+		require.NoError(t, err)
 	}
 
-	if _, err := m.GetRole(pb, "wire"); err != nil {
-		t.Fatalf("wire role under p-b: %v", err)
+	require.NoError(t, src.AttachRolePolicy(pb, "wire", pol.ARN))
+
+	seg, err := snapshottest.Take(bg, src, snapshot.Options{})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(bg, seg))
+
+	for name, ctx := range map[string]context.Context{"typed": bg, "wire": pb} {
+		_, err = dst.GetRole(ctx, name)
+		require.NoError(t, err, name)
 	}
 
-	if _, err := m.GetRole(bg, "wire"); err == nil {
-		t.Fatal("wire role visible under the default project")
-	}
+	_, err = dst.GetRole(bg, "wire")
+	require.Error(t, err, "the role of p-b is visible in the default project")
 
-	if _, err := m.GetRole(bg, "typed"); err != nil {
-		t.Fatalf("typed role under the default project: %v", err)
-	}
-
-	if pols, err := m.ListAttachedRolePolicies(pb, "wire"); err != nil || len(pols) != 1 {
-		t.Fatalf("wire role attachments = %v, %v; want the restored one", pols, err)
-	}
-
-	out := buf.String()
-	if strings.Count(out, "gcp/iam: adopted 1 legacy") != 1 {
-		t.Fatalf("restore log = %q, want one adopted-1 warning", out)
-	}
+	attached, err := dst.ListAttachedRolePolicies(pb, "wire")
+	require.NoError(t, err)
+	require.Len(t, attached, 1)
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -200,12 +201,12 @@ func TestSamePackageGroupCreatedConcurrently(t *testing.T) {
 	raceN(40, func(int) {
 		_, err := m.CreatePackageGroup(context.Background(), &driver.CreatePackageGroupInput{Domain: driver.DomainRef{Domain: "dom"}, Pattern: "/npm/*"})
 
-		var api *driver.APIError
+		var api *cerrors.Error
 
 		switch {
 		case err == nil:
 			wins.Add(1)
-		case asAPIError(err, &api) && api.Exception == driver.ExConflict:
+		case asAPIError(err, &api) && api.Reason == driver.ExConflict:
 			conflicts.Add(1)
 		}
 	})
@@ -310,4 +311,4 @@ func TestNewDomainHasNoPackageGroup(t *testing.T) {
 	}
 }
 
-func asAPIError(err error, target **driver.APIError) bool { return errors.As(err, target) }
+func asAPIError(err error, target **cerrors.Error) bool { return errors.As(err, target) }

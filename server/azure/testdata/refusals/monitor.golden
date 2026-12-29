@@ -1,0 +1,20 @@
+== setup a storage account
+200
+== a diagnostic settings category
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettingsCategories/Transaction","name":"Transaction","type":"Microsoft.Insights/diagnosticSettingsCategories","properties":{"categoryType":"Metrics","categoryGroups":[]}}
+== a missing diagnostic settings category
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The diagnostic settings category 'Nope' doesn't exist."}}
+== an action group without a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/microsoft.insights/actionGroups/ag","location":"global","name":"ag","properties":{"enabled":true,"groupShortName":"ag"},"type":"Microsoft.Insights/actionGroups"}
+== get the action group
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/microsoft.insights/actionGroups/ag","location":"global","name":"ag","properties":{"enabled":true,"groupShortName":"ag"},"type":"Microsoft.Insights/actionGroups"}
+== an action group with a location
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/microsoft.insights/actionGroups/ag2","location":"eastus","name":"ag2","properties":{"enabled":true,"groupShortName":"ag"},"type":"Microsoft.Insights/actionGroups"}
+== a diagnostic setting of a missing resource
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/ghost' was not found."}}

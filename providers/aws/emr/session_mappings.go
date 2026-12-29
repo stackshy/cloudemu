@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -72,7 +73,7 @@ func (s *Mock) findMapping(in *driver.StudioSessionMappingInput) (*driver.Studio
 }
 
 // CreateStudioSessionMapping assigns a user or group to a Studio.
-func (s *Mock) CreateStudioSessionMapping(in *driver.StudioSessionMappingInput) error {
+func (s *Mock) CreateStudioSessionMapping(_ context.Context, in *driver.StudioSessionMappingInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -107,7 +108,7 @@ func (s *Mock) CreateStudioSessionMapping(in *driver.StudioSessionMappingInput) 
 }
 
 // GetStudioSessionMapping returns one session mapping.
-func (s *Mock) GetStudioSessionMapping(in *driver.StudioSessionMappingInput) (*driver.StudioSessionMapping, error) {
+func (s *Mock) GetStudioSessionMapping(_ context.Context, in *driver.StudioSessionMappingInput) (*driver.StudioSessionMapping, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -120,7 +121,7 @@ func (s *Mock) GetStudioSessionMapping(in *driver.StudioSessionMappingInput) (*d
 }
 
 // UpdateStudioSessionMapping changes the session policy of a mapping.
-func (s *Mock) UpdateStudioSessionMapping(in *driver.StudioSessionMappingInput) error {
+func (s *Mock) UpdateStudioSessionMapping(_ context.Context, in *driver.StudioSessionMappingInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -140,7 +141,7 @@ func (s *Mock) UpdateStudioSessionMapping(in *driver.StudioSessionMappingInput) 
 }
 
 // DeleteStudioSessionMapping removes a mapping.
-func (s *Mock) DeleteStudioSessionMapping(in *driver.StudioSessionMappingInput) error {
+func (s *Mock) DeleteStudioSessionMapping(_ context.Context, in *driver.StudioSessionMappingInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -157,7 +158,7 @@ func (s *Mock) DeleteStudioSessionMapping(in *driver.StudioSessionMappingInput) 
 
 // ListStudioSessionMappings returns the mappings of one Studio, or of all when
 // studioID is empty, optionally of one identity type.
-func (s *Mock) ListStudioSessionMappings(studioID, identityType string) ([]*driver.StudioSessionMapping, error) {
+func (s *Mock) ListStudioSessionMappings(_ context.Context, studioID, identityType string) ([]*driver.StudioSessionMapping, error) {
 	if err := validateEnum("identityType", identityType, identityUser, identityGroup); err != nil {
 		return nil, err
 	}

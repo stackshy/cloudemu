@@ -91,13 +91,13 @@ func TestAuthzResourceScopedSQS(t *testing.T) {
 	}
 
 	status, body = doSigned(t, ts, sender, send(q2.URL))
-	wantDenied(t, status, body, "sqs:SendMessage on resource: "+q2.ARN)
+	wantDeniedRPC(t, status, body, "sqs:SendMessage on resource: "+q2.ARN)
 
 	status, body = doSigned(t, ts, sender, batch(q2.URL))
-	wantDenied(t, status, body, "sqs:SendMessage on resource: "+q2.ARN)
+	wantDeniedRPC(t, status, body, "sqs:SendMessage on resource: "+q2.ARN)
 
 	status, body = doSigned(t, ts, sender, rpcReq("sqs", "AmazonSQS.PurgeQueue", `{"QueueUrl":"`+q1.URL+`"}`))
-	wantDenied(t, status, body, "sqs:PurgeQueue")
+	wantDeniedRPC(t, status, body, "sqs:PurgeQueue")
 
 	if n := queueMessages(t, cloud, q1.URL); n != 2 {
 		t.Errorf("q1 holds %d messages, want 2", n)
@@ -226,7 +226,7 @@ func TestAuthzResourceScopedDynamoDB(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, body := doSigned(t, ts, allButProd, rq)
-			wantDenied(t, status, body, "on resource: "+ddbNS+"prod with an explicit deny")
+			wantDeniedRPC(t, status, body, "on resource: "+ddbNS+"prod with an explicit deny")
 		})
 	}
 
@@ -251,7 +251,7 @@ func TestAuthzResourceScopedDynamoDB(t *testing.T) {
 	}
 
 	status, body = doSigned(t, ts, indexOnly, query(""))
-	wantDenied(t, status, body, "dynamodb:Query on resource: "+ddbNS+"dev ")
+	wantDeniedRPC(t, status, body, "dynamodb:Query on resource: "+ddbNS+"dev ")
 }
 
 // TestAuthzResourceScopedIAM: an Allow on a user path covers the users under
@@ -341,10 +341,10 @@ func TestAuthzMessageMoveTaskDestination(t *testing.T) {
 	}
 
 	status, body := doSigned(t, ts, sourceOnly, start(dest.ARN))
-	wantDenied(t, status, body, "sqs:SendMessage on resource: "+dest.ARN)
+	wantDeniedRPC(t, status, body, "sqs:SendMessage on resource: "+dest.ARN)
 
 	status, body = doSigned(t, ts, sourceOnly, start(""))
-	wantDenied(t, status, body, "sqs:SendMessage on resource: *")
+	wantDeniedRPC(t, status, body, "sqs:SendMessage on resource: *")
 
 	if n := queueMessages(t, cloud, dest.URL); n != 0 {
 		t.Fatalf("dest holds %d messages after denied redrives", n)
@@ -374,5 +374,5 @@ func TestAuthzUnservedJSONRPCOperationIsNamed(t *testing.T) {
 	reader := userWithPolicy(t, cloud, "ddbreader", policyDoc(scoped("Allow", "dynamodb:GetItem", "*")))
 
 	status, body := doSigned(t, ts, reader, rpcReq("dynamodb", "DynamoDB_20120810.ExecuteStatement", `{}`))
-	wantDenied(t, status, body, "dynamodb:ExecuteStatement")
+	wantDeniedRPC(t, status, body, "dynamodb:ExecuteStatement")
 }

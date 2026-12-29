@@ -12,13 +12,13 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsvpcl "github.com/aws/aws-sdk-go-v2/service/vpclattice"
 	vpcltypes "github.com/aws/aws-sdk-go-v2/service/vpclattice/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
@@ -50,9 +50,9 @@ func TestMatchesDoesNotShadowS3(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		got := h.Matches(httptest.NewRequest(c.method, c.path, nil))
+		got := servetest.Claims(h, httptest.NewRequest(c.method, c.path, nil))
 		if got != c.claim {
-			t.Errorf("Matches(%s %s) = %v, want %v", c.method, c.path, got, c.claim)
+			t.Errorf("claims(%s %s) = %v, want %v", c.method, c.path, got, c.claim)
 		}
 	}
 }
@@ -78,13 +78,7 @@ func newCloudClient(t *testing.T) (*awsvpcl.Client, *awsprovider.Provider, strin
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsvpcl.NewFromConfig(cfg, func(o *awsvpcl.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)

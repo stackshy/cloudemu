@@ -1,0 +1,10 @@
+== setup store
+201
+== setup regenerate a key
+200
+== regenerate a missing key
+404 application/json
+{"error":{"code":"KeyNotFound","message":"access key Tertiary not found"}}
+== regenerate a key of a missing store
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"configuration store \"ghost\" not found"}}

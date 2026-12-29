@@ -13,6 +13,7 @@ resource "aws_ecr_repository" "app" {
 
   tags = {
     team = "platform"
+    env  = var.tag_value
   }
 }
 

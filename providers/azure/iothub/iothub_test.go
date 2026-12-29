@@ -3,11 +3,16 @@ package iothub_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
+	"github.com/stackshy/cloudemu/v2/services/iothub/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *iothub.Mock { return iothub.New(config.NewOptions()) }
@@ -16,10 +21,10 @@ func sptr(v string) *string { return &v }
 func i64ptr(v int64) *int64 { return &v }
 func bptr(v bool) *bool     { return &v }
 
-func createHub(t *testing.T, m *iothub.Mock) iothub.Hub {
+func createHub(t *testing.T, m *iothub.Mock) driver.Hub {
 	t.Helper()
 
-	in := &iothub.HubInput{
+	in := &driver.HubInput{
 		Tags:    map[string]string{"env": "dev"},
 		SkuName: sptr("S1"),
 	}
@@ -138,7 +143,7 @@ func TestUpdatePreservesComputedAndReplacesTags(t *testing.T) {
 	m := newMock()
 	orig := createHub(t, m)
 
-	in := &iothub.HubInput{Tags: map[string]string{"team": "iot"}}
+	in := &driver.HubInput{Tags: map[string]string{"team": "iot"}}
 	updated, isNew, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hub1", "West US", in)
 	if err != nil || isNew {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
@@ -161,7 +166,7 @@ func TestPatchScalarPointersRoundTrip(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	in := &iothub.HubInput{
+	in := &driver.HubInput{
 		DisableLocalAuth:              bptr(false),
 		EnableFileUploadNotifications: bptr(false),
 		PartitionCount:                i64ptr(8),
@@ -184,7 +189,7 @@ func TestRoutingRoundTripsVerbatim(t *testing.T) {
 	m := newMock()
 	routing := json.RawMessage(`{"routes":[{"name":"r1","source":"DeviceMessages"}],"fallbackRoute":{"name":"$fallback"}}`)
 
-	in := &iothub.HubInput{Routing: routing}
+	in := &driver.HubInput{Routing: routing}
 	h, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hubr", "West US", in)
 	if err != nil {
 		t.Fatalf("create: %v", err)
@@ -199,7 +204,7 @@ func TestGlobalNameUniqueness(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	in := &iothub.HubInput{}
+	in := &driver.HubInput{}
 	_, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "otherRG", "hub1", "West US", in)
 	if !cerrors.IsAlreadyExists(err) {
 		t.Errorf("duplicate name in other RG: want AlreadyExists, got %v", err)
@@ -211,7 +216,7 @@ func TestListByGroupAndSubscription(t *testing.T) {
 	createHub(t, m)
 
 	mk := func(rg, name string) {
-		if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", rg, name, "West US", &iothub.HubInput{}); err != nil {
+		if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", rg, name, "West US", &driver.HubInput{}); err != nil {
 			t.Fatalf("create %s: %v", name, err)
 		}
 	}
@@ -300,8 +305,8 @@ func TestConsumerGroupParentMustExist(t *testing.T) {
 func TestCustomPolicyMergedWithMintedKeys(t *testing.T) {
 	m := newMock()
 
-	in := &iothub.HubInput{
-		Policies: []iothub.SharedAccessPolicy{{KeyName: "custompolicy", Rights: "RegistryRead"}},
+	in := &driver.HubInput{
+		Policies: []driver.SharedAccessPolicy{{KeyName: "custompolicy", Rights: "RegistryRead"}},
 	}
 	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg", "hubc", "West US", in); err != nil {
 		t.Fatalf("create: %v", err)
@@ -321,11 +326,11 @@ func TestPurgeResourceGroup(t *testing.T) {
 	m := newMock()
 	createHub(t, m)
 
-	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg2", "hubkeep", "West US", &iothub.HubInput{}); err != nil {
+	if _, _, err := m.CreateOrUpdateHub(context.Background(), "sub", "rg2", "hubkeep", "West US", &driver.HubInput{}); err != nil {
 		t.Fatalf("create sibling: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -348,7 +353,7 @@ func TestValidation(t *testing.T) {
 	}
 
 	for _, c := range cases {
-		if _, _, err := m.CreateOrUpdateHub(context.Background(), c.sub, c.rg, c.name, c.loc, &iothub.HubInput{}); !cerrors.IsInvalidArgument(err) {
+		if _, _, err := m.CreateOrUpdateHub(context.Background(), c.sub, c.rg, c.name, c.loc, &driver.HubInput{}); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("case %+v: want InvalidArgument, got %v", c, err)
 		}
 	}
@@ -362,7 +367,7 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("create cg: %v", err)
 	}
 
-	data, err := m.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -389,5 +394,43 @@ func TestSnapshotRestore(t *testing.T) {
 	groups, _ := restored.ListConsumerGroups(context.Background(), "sub", "rg", "hub1")
 	if len(groups) != 2 {
 		t.Errorf("restored consumer groups = %d, want 2", len(groups))
+	}
+}
+
+func TestCheckNameAvailability(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	check := func(want driver.NameAvailability) {
+		t.Helper()
+
+		got, err := m.CheckNameAvailability(ctx, "HUB1")
+		if err != nil || got.Available != want.Available || got.Reason != want.Reason {
+			t.Errorf("got %+v, %v; want %+v", got, err, want)
+		}
+	}
+
+	check(driver.NameAvailability{Available: true})
+	createHub(t, m)
+	check(driver.NameAvailability{Reason: "AlreadyExists"})
+
+	if _, err := m.DeleteHub(ctx, "sub", "rg", "hub1"); err != nil {
+		t.Fatal(err)
+	}
+
+	check(driver.NameAvailability{Available: true})
+
+	for name, valid := range map[string]bool{
+		"a": false, "ab": false, "bad_name!": false, "hub-": false, "hub.one": false, strings.Repeat("a", 51): false,
+		"abc": true, "Hub-2": true, strings.Repeat("a", 50): true,
+	} {
+		got, err := m.CheckNameAvailability(ctx, name)
+		if err != nil || got.Available != valid || (got.Reason == "Invalid") == valid || (got.Message != "") == valid {
+			t.Errorf("%q: got %+v, %v; want available %t", name, got, err, valid)
+		}
+	}
+
+	if _, err := m.CheckNameAvailability(ctx, ""); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("no name: err = %v, want InvalidArgument", err)
 	}
 }

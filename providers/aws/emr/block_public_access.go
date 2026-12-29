@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
@@ -34,20 +35,25 @@ func (s *Mock) callerARN() string {
 }
 
 // GetBlockPublicAccessConfiguration returns the Region's block-public-access
-// setting.
-func (s *Mock) GetBlockPublicAccessConfiguration() *driver.BlockPublicAccess {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+// setting. The first read of an account that never changed it records the
+// default, so its creation time stays the same from then on.
+func (s *Mock) GetBlockPublicAccessConfiguration(_ context.Context) (*driver.BlockPublicAccess, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.blockPublicAccess == nil {
+		s.blockPublicAccess = s.defaultBlockPublicAccess()
+	}
 
 	out := *s.blockPublicAccess
 	out.Configuration = *clonePtr(&s.blockPublicAccess.Configuration)
 
-	return &out
+	return &out, nil
 }
 
 // PutBlockPublicAccessConfiguration replaces the Region's block-public-access
 // setting. A port range without a MaxRange covers its single MinRange port.
-func (s *Mock) PutBlockPublicAccessConfiguration(cfg *driver.BlockPublicAccessConfiguration) error {
+func (s *Mock) PutBlockPublicAccessConfiguration(_ context.Context, cfg *driver.BlockPublicAccessConfiguration) error {
 	if cfg == nil {
 		return nullMember("blockPublicAccessConfiguration")
 	}

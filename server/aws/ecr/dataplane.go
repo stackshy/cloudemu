@@ -1,17 +1,16 @@
 package ecr
 
 import (
-	"context"
-	"encoding/json"
-	stderrors "errors"
 	"net"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -29,10 +28,9 @@ import (
 //	POST   /v2/<name>/blobs/uploads/             start, monolithic or mount upload
 //	PATCH  /v2/<name>/blobs/uploads/<id>         upload a chunk (GET, PUT, DELETE too)
 //
-// The emulator does not authenticate registry requests: without --enforce-auth
-// every request is served, with or without the Basic credential
-// GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
-// them with an OCI 401 (WriteAuthError), since docker sends Basic auth.
+// Without --enforce-auth every request is served. With it, a request needs the
+// Basic credential GetAuthorizationToken issues, and one without it gets an OCI
+// 401 with a Basic challenge.
 
 // Registry v2 header names and values.
 const (
@@ -45,6 +43,7 @@ const (
 	headerContentRange  = "Content-Range"
 	headerContentType   = "Content-Type"
 	headerContentLength = "Content-Length"
+	headerAccept        = "Accept"
 	headerAuthenticate  = "WWW-Authenticate"
 	headerLink          = "Link"
 	headerETag          = "ETag"
@@ -58,25 +57,6 @@ const (
 	tagsListSuffix      = "/tags/list"
 	referrersMarker     = "/referrers/"
 	ecrServiceName      = "ecr.amazonaws.com"
-)
-
-// OCI distribution error codes (distribution-spec "Error Codes").
-const (
-	codeBlobUnknown         = "BLOB_UNKNOWN"
-	codeBlobUploadInvalid   = "BLOB_UPLOAD_INVALID"
-	codeBlobUploadUnknown   = "BLOB_UPLOAD_UNKNOWN"
-	codeDigestInvalid       = "DIGEST_INVALID"
-	codeManifestBlobUnknown = "MANIFEST_BLOB_UNKNOWN"
-	codeManifestInvalid     = "MANIFEST_INVALID"
-	codeManifestUnknown     = "MANIFEST_UNKNOWN"
-	codeNameUnknown         = "NAME_UNKNOWN"
-	codePaginationInvalid   = "PAGINATION_NUMBER_INVALID"
-	codeSizeInvalid         = "SIZE_INVALID"
-	codeTagInvalid          = "TAG_INVALID"
-	codeUnauthorized        = "UNAUTHORIZED"
-	codeDenied              = "DENIED"
-	codeUnsupported         = "UNSUPPORTED"
-	codeUnknown             = "UNKNOWN"
 )
 
 // ECR exception names the provider tags its registry errors with.
@@ -115,28 +95,6 @@ var (
 	starportBucketPattern = regexp.MustCompile(`^prod-([a-z0-9-]+)-starport-layer-bucket$`)
 )
 
-// registryBackend is the AWS-specific registry v2 surface of the ECR provider:
-// blob storage, upload sessions, and a pull-free image lookup. It is not part
-// of the portable ContainerRegistry driver (Azure ACR and GCP Artifact Registry
-// model their data planes separately), so NewDataPlane type-asserts for it.
-type registryBackend interface {
-	crdriver.ContainerRegistry
-	LookupImage(ctx context.Context, repository, reference string) (*crdriver.ImageDetail, error)
-	StatBlob(ctx context.Context, repository, digest string) (int64, error)
-	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
-	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
-	GetSignedBlob(ctx context.Context, region, accountID, repository, digest string, query url.Values) ([]byte, error)
-	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
-	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
-	GetAccountSetting(ctx context.Context, name string) (settingName, settingValue string, err error)
-	PutBlob(ctx context.Context, repository, digest string, data []byte) (int64, error)
-	StartLayerUpload(ctx context.Context, repository string) (string, error)
-	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
-	LayerUploadStatus(ctx context.Context, repository, uploadID string) (int64, error)
-	CancelLayerUpload(ctx context.Context, repository, uploadID string) error
-	CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error)
-}
-
 // DataPlaneOption configures an ECR registry v2 DataPlane handler.
 type DataPlaneOption func(*DataPlane)
 
@@ -152,7 +110,7 @@ func WithBlobRedirect(enabled bool) DataPlaneOption {
 // DataPlane serves the ECR registry v2 (OCI distribution) API and the
 // presigned S3-style layer download URLs it redirects to.
 type DataPlane struct {
-	reg          registryBackend
+	reg          crdriver.RegistryDataPlane
 	blobRedirect bool
 }
 
@@ -160,7 +118,7 @@ type DataPlane struct {
 // does not implement the registry v2 surface (a driver other than the AWS
 // ECR provider), in which case no data plane should be registered.
 func NewDataPlane(reg crdriver.ContainerRegistry, opts ...DataPlaneOption) (*DataPlane, bool) {
-	backend, ok := reg.(registryBackend)
+	backend, ok := reg.(crdriver.RegistryDataPlane)
 	if !ok {
 		return nil, false
 	}
@@ -296,29 +254,49 @@ func StarportBucketRegion(path string) string {
 	return m[1]
 }
 
-// Matches claims registry v2 requests: a path of one of the shapes above that
-// is not another service's request. Real ECR has a host of its own; here every
-// AWS service shares one endpoint, and a name the caller chose (an SES
-// configuration set, an API Gateway stage, an S3 key) can make another
-// service's /v2 path take a registry shape. So a request to an ECR registry
-// Host is always claimed, and any other request is declined when
-//   - it names a JSON-RPC operation (X-Amz-Target);
-//   - it is SigV4-signed for a service other than ecr (docker, crane and oras
-//     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
-//   - its Host is an S3 virtual-hosted bucket, an execute-api endpoint or a
-//     Lambda function URL (<id>.lambda-url.<region>.on.aws), whose paths are
-//     the caller's own keys and routes;
-//   - its first path segment is the root of another /v2 service (/v2/apis of
-//     API Gateway v2, /v2/email of SES v2). A repository whose name starts
-//     with one of those segments is reachable through the registry Host
-//     <account>.dkr.ecr.<region>.amazonaws.com. (API Gateway v2 /v2/tags/
-//     paths carry an ARN, whose ":" no repository name contains, so they
-//     never take a registry shape and need no exclusion.)
-//
-// It also claims path-style requests to ECR's managed starport layer bucket
-// (/prod-<region>-starport-layer-bucket/...) when not addressed to a foreign
-// virtual host.
-func (*DataPlane) Matches(r *http.Request) bool {
+// Routes declares the registry v2 API, on the registry hosts and on any host
+// under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
+// template can spell, as a predicate the router tries in declared order.
+func (*DataPlane) Routes() []server.Route {
+	routes := []server.Route{
+		{
+			Service: iamServiceName,
+			Match: server.Match{Hosts: []string{
+				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
+			}},
+		},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}},
+		{Service: iamServiceName, Owns: claimsRegistry},
+	}
+
+	for i := range routes {
+		routes[i].Owns, routes[i].Auth = claimsRegistry, AuthBasic
+	}
+
+	// A layer URL is signed for S3, and the query parameter puts it before the
+	// route S3 has for such requests.
+	routes = append(routes, server.Route{
+		Service: iamServiceName,
+		Match:   server.Match{SigningName: s3ScopeName, Query: map[string]string{"X-Amz-Signature": ""}},
+		Owns:    claimsLayerDownload, Public: isPresignedLayer,
+	}, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+func claimsRegistry(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) == "" && claimsRequest(r)
+}
+
+// claimsLayerDownload reports whether r fetches a layer from the bucket a
+// registry redirects to. The URL carries its own signature, which the provider
+// checks with its expiry.
+func claimsLayerDownload(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) != "" && claimsRequest(r)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}
@@ -345,22 +323,11 @@ func (*DataPlane) Matches(r *http.Request) bool {
 	return !foreignRequest(r, rt)
 }
 
-// PublicRequest reports whether r is a presigned starport layer download
-// request carrying a query-string signature. Under --enforce-auth, clients
-// following a 307 redirect strip the registry Authorization header and
-// GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
-// SigV4 headers; the handler itself validates the cryptographic signature and
-// expiry on the URL. Registry /v2/ routes remain protected.
-func (d *DataPlane) PublicRequest(r *http.Request) bool {
-	if r.Method != http.MethodGet && r.Method != http.MethodHead {
-		return false
-	}
-
-	if !d.Matches(r) || StarportBucketRegion(r.URL.Path) == "" {
-		return false
-	}
-
-	return r.URL.Query().Get("X-Amz-Signature") != ""
+// isPresignedLayer reports whether r downloads a layer with a presigned URL. A
+// client that follows the redirect of the registry sends no other credential,
+// also under --enforce-auth. Registry /v2/ routes stay protected.
+func isPresignedLayer(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && claimsLayerDownload(r) && sigv4.IsPresigned(r)
 }
 
 // foreignRoots are the first path segments other AWS services serve under
@@ -406,7 +373,7 @@ func signingService(r *http.Request) string {
 }
 
 // foreignRequest reports whether a registry-shaped request on a non-registry
-// Host belongs to another service (see Matches).
+// Host belongs to another service (see the route).
 func foreignRequest(r *http.Request, rt route) bool {
 	if svc := signingService(r); svc != "" && svc != iamServiceName {
 		return true
@@ -433,7 +400,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		writeOCIError(w, http.StatusNotFound, codeNameUnknown, "unknown registry path", nil)
+		writeBackendErr(w, cerrors.New(cerrors.NotFound, "unknown registry path"))
 		return
 	}
 
@@ -453,7 +420,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// spec says a registry does not support it, and clients then fall back
 		// to the referrers tag schema; answering here keeps the path from
 		// reaching the S3 fallback.
-		writeOCIError(w, http.StatusNotFound, codeUnsupported, "the referrers API is not supported", nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.Unimplemented, distribution.CodeUnsupported, "the referrers API is not supported"))
 	}
 }
 
@@ -483,98 +450,26 @@ type tagList struct {
 	Tags []string `json:"tags"`
 }
 
-// ociError is one entry of the OCI distribution error envelope.
-type ociError struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-	Detail  any    `json:"detail,omitempty"`
-}
-
-// writeOCIError writes the {"errors":[...]} envelope every registry v2 error
-// uses.
-func writeOCIError(w http.ResponseWriter, status int, code, msg string, detail any) {
-	w.Header().Set(headerAPIVersion, apiVersionValue)
-	w.Header().Set(headerContentType, contentTypeJSON)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(map[string][]ociError{
-		"errors": {{Code: code, Message: msg, Detail: detail}},
-	})
-}
-
 func writeUnsupported(w http.ResponseWriter) {
-	writeOCIError(w, http.StatusMethodNotAllowed, codeUnsupported, "The operation is unsupported.", nil)
-}
-
-// writeBackendErr maps a provider error to its OCI status and code. The
-// provider tags registry errors with ECR exception names; anything else falls
-// back to the canonical error code.
-func writeBackendErr(w http.ResponseWriter, err error) {
-	status, code := ociStatus(err)
-	writeOCIError(w, status, code, cerrors.Message(err), nil)
-}
-
-// exceptionCodes maps ECR exception names to OCI statuses and codes.
-//
-//nolint:gochecknoglobals // read-only lookup table.
-var exceptionCodes = map[string]struct {
-	status int
-	code   string
-}{
-	excRepositoryNotFound: {http.StatusNotFound, codeNameUnknown},
-	excImageNotFound:      {http.StatusNotFound, codeManifestUnknown},
-	excLayersNotFound:     {http.StatusNotFound, codeBlobUnknown},
-	excUploadNotFound:     {http.StatusNotFound, codeBlobUploadUnknown},
-	excInvalidLayer:       {http.StatusBadRequest, codeDigestInvalid},
-	excDigestMismatch:     {http.StatusBadRequest, codeDigestInvalid},
-	excInvalidLayerPart:   {http.StatusRequestedRangeNotSatisfiable, codeBlobUploadInvalid},
-}
-
-func ociStatus(err error) (status int, code string) {
-	var ex interface{ ECRException() string }
-	if stderrors.As(err, &ex) {
-		if c, ok := exceptionCodes[ex.ECRException()]; ok {
-			return c.status, c.code
-		}
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, codeNameUnknown
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusBadRequest, codeTagInvalid
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, codeManifestInvalid
-	default:
-		return http.StatusInternalServerError, codeUnknown
-	}
+	writeBackendErr(w, cerrors.New(cerrors.Unimplemented, "The operation is unsupported."))
 }
 
 // isException reports whether err carries the ECR exception name exc.
 func isException(err error, exc string) bool {
-	var ex interface{ ECRException() string }
-
-	return stderrors.As(err, &ex) && ex.ECRException() == exc
+	return cerrors.ReasonOf(err) == exc
 }
 
-// WriteAuthError renders an authentication failure from the SigV4 gate as the
-// OCI 401 docker understands, with the Basic challenge real ECR sends. Under
-// --enforce-auth docker's Basic credential is not yet accepted (registry
-// requests carry no SigV4 signature), so pushes and pulls fail here with a
-// clear "unauthorized" instead of an AWS 403.
-func (*DataPlane) WriteAuthError(w http.ResponseWriter, r *http.Request, _ int, _, msg string) {
+// codecOf returns the codec of the protocol r speaks: S3's for a layer download,
+// which S3 serves, else the registry's. A registry 401 carries the Basic
+// challenge real ECR sends, so docker knows to log in.
+func codecOf(r *http.Request) server.Codec {
 	if StarportBucketRegion(r.URL.Path) != "" {
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", msg)
-		return
+		return awsrestxml.S3(awsrestxml.S3Errors())
 	}
 
-	w.Header().Set(headerAuthenticate, `Basic realm="https://`+r.Host+`/",service="`+ecrServiceName+`"`)
-	writeOCIError(w, http.StatusUnauthorized, codeUnauthorized, msg, nil)
-}
-
-// WriteAccessDenied renders an IAM denial in the OCI error shape.
-func (*DataPlane) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeOCIError(w, http.StatusForbidden, codeDenied, msg, nil)
+	return distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return `Basic realm="https://` + r.Host + `/",service="` + ecrServiceName + `"`
+	}}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
@@ -636,12 +531,7 @@ var operationNames = map[operationKey]string{
 	{routeUpload, methodStartUpload}:   opInitiateLayerUpload,
 	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
 	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
-}
-
-// templateRepoCreator is the provider surface that creates a repository from a
-// matching repository creation template.
-type templateRepoCreator interface {
-	CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*crdriver.Repository, error)
+	{routeReferrers, http.MethodGet}:   opBatchGetImage, // ListImageReferrers needs ecr:BatchGetImage
 }
 
 // createOnPush creates a repository that does not exist yet when a push reaches
@@ -652,7 +542,7 @@ type templateRepoCreator interface {
 // applies it does nothing and the push fails with NAME_UNKNOWN, as on real ECR,
 // which does not create a repository with default settings.
 func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo string) bool {
-	creator, ok := d.reg.(templateRepoCreator)
+	creator, ok := d.reg.(crdriver.TemplateRepositoryCreator)
 	if !ok || !repoNamePattern.MatchString(repo) {
 		return true
 	}
@@ -667,9 +557,9 @@ func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo st
 	case err == nil, isException(err, excRepositoryNotFound):
 		return true
 	case cerrors.GetCode(err) == cerrors.PermissionDenied:
-		writeOCIError(w, http.StatusForbidden, codeDenied, cerrors.Message(err), nil)
+		writeBackendErr(w, err)
 	default:
-		writeOCIError(w, http.StatusBadRequest, codeUnknown, cerrors.Message(err), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeUnknown, cerrors.Message(err)))
 	}
 
 	return false

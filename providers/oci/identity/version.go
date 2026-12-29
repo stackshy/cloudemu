@@ -9,8 +9,9 @@ import (
 )
 
 // The portable policy-version operations map onto revisions of a policy's
-// statements: OCI stamps a policy with a versionDate rather than keeping
-// addressable documents, so each statement change is recorded as a revision.
+// statements: OCI keeps no addressable policy documents, so each statement
+// change is recorded as a revision. A revision never touches the policy's
+// versionDate, which is a caller-set evaluation date, not a change stamp.
 
 // CreatePolicyVersion records a new revision of a policy's statements.
 func (m *Mock) CreatePolicyVersion(
@@ -19,30 +20,33 @@ func (m *Mock) CreatePolicyVersion(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.policies.Get(cfg.PolicyARN)
-	if !ok {
+	var out *driver.PolicyVersionInfo
+
+	found, err := m.policies.Mutate(cfg.PolicyARN, func(pp **policy) error {
+		statements := splitStatements(cfg.PolicyDocument)
+
+		parsed, err := parseStatements(statements)
+		if err != nil {
+			return err
+		}
+
+		p := *pp
+		rev := p.addRevision(statements, m.now(), cfg.SetAsDefault)
+
+		if cfg.SetAsDefault {
+			p.Statements = statements
+			p.parsed = parsed
+		}
+
+		out = toPolicyVersionInfo(rev)
+
+		return nil
+	})
+	if !found {
 		return nil, policyNotFound(cfg.PolicyARN)
 	}
 
-	statements := splitStatements(cfg.PolicyDocument)
-
-	parsed, err := parseStatements(statements)
-	if err != nil {
-		return nil, err
-	}
-
-	now := m.now()
-	rev := p.addRevision(statements, now, cfg.SetAsDefault)
-
-	if cfg.SetAsDefault {
-		p.Statements = statements
-		p.parsed = parsed
-		p.VersionDate = now
-	}
-
-	m.policies.Set(cfg.PolicyARN, p)
-
-	return toPolicyVersionInfo(rev), nil
+	return out, err
 }
 
 // GetPolicyVersion returns one revision of a policy's statements.
@@ -86,28 +90,31 @@ func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID strin
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policy) error {
+		p := *pp
+
+		for idx, rev := range p.versions {
+			if rev.VersionID != versionID {
+				continue
+			}
+
+			if rev.IsDefault {
+				return cerrors.Newf(cerrors.FailedPrecondition,
+					"revision %q is the current version of policy %q", versionID, policyARN)
+			}
+
+			p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
+
+			return nil
+		}
+
+		return versionNotFound(versionID, policyARN)
+	})
+	if !found {
 		return policyNotFound(policyARN)
 	}
 
-	for idx, rev := range p.versions {
-		if rev.VersionID != versionID {
-			continue
-		}
-
-		if rev.IsDefault {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"revision %q is the current version of policy %q", versionID, policyARN)
-		}
-
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
-
-		return nil
-	}
-
-	return versionNotFound(versionID, policyARN)
+	return err
 }
 
 // SetDefaultPolicyVersion makes a recorded revision the policy's current
@@ -116,30 +123,29 @@ func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID s
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policy) error {
+		p := *pp
+
+		rev, ok := findRevision(p.versions, versionID)
+		if !ok {
+			return versionNotFound(versionID, policyARN)
+		}
+
+		if err := p.setStatements(rev.Statements); err != nil {
+			return err
+		}
+
+		clearDefaults(p.versions)
+
+		rev.IsDefault = true
+
+		return nil
+	})
+	if !found {
 		return policyNotFound(policyARN)
 	}
 
-	rev, found := findRevision(p.versions, versionID)
-	if !found {
-		return versionNotFound(versionID, policyARN)
-	}
-
-	parsed, err := parseStatements(rev.Statements)
-	if err != nil {
-		return err
-	}
-
-	clearDefaults(p.versions)
-
-	rev.IsDefault = true
-	p.Statements = copyStrings(rev.Statements)
-	p.parsed = parsed
-	p.VersionDate = m.now()
-	m.policies.Set(policyARN, p)
-
-	return nil
+	return err
 }
 
 func findRevision(versions []*policyRevision, versionID string) (*policyRevision, bool) {

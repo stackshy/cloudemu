@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"math"
 	"time"
 
@@ -167,7 +168,7 @@ func findFleet(c *driver.Cluster, id string) *driver.InstanceFleet {
 // AddInstanceFleet adds a fleet to a live instance-fleet cluster and returns
 // the cluster and the new fleet's id.
 func (s *Mock) AddInstanceFleet(
-	clusterID string, cfg *driver.InstanceFleetConfig,
+	ctx context.Context, clusterID string, cfg *driver.InstanceFleetConfig,
 ) (result *driver.Cluster, fleetID string, err error) {
 	if cfg == nil {
 		return nil, "", nullMember("instanceFleet")
@@ -177,7 +178,7 @@ func (s *Mock) AddInstanceFleet(
 		return nil, "", verr
 	}
 
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -205,12 +206,12 @@ func (s *Mock) AddInstanceFleet(
 
 // ModifyInstanceFleet changes a fleet's target capacities, instance types or
 // resize settings. The new targets are provisioned at once.
-func (s *Mock) ModifyInstanceFleet(clusterID string, cfg *driver.InstanceFleetModifyConfig) error {
+func (s *Mock) ModifyInstanceFleet(ctx context.Context, clusterID string, cfg *driver.InstanceFleetModifyConfig) error {
 	if cfg == nil {
 		return nullMember("instanceFleet")
 	}
 
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -268,8 +269,8 @@ func modifyFleet(f *driver.InstanceFleet, cfg *driver.InstanceFleetModifyConfig)
 }
 
 // ListInstanceFleets returns a cluster's instance fleets.
-func (s *Mock) ListInstanceFleets(clusterID string) ([]*driver.InstanceFleet, error) {
-	_, done := s.begin()
+func (s *Mock) ListInstanceFleets(ctx context.Context, clusterID string) ([]*driver.InstanceFleet, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)

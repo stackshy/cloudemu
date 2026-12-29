@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -65,7 +66,10 @@ func (s *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // then publishes AWS/ElasticMapReduce metrics for every live cluster whose last
 // sample is at least 5 minutes old (or has not yet been sampled). It satisfies
 // config.Tickable for the serve scheduler; library mode drives it directly.
-func (s *Mock) Tick(now time.Time) bool {
+func (s *Mock) Tick(ctx context.Context, now time.Time) bool {
+	ctx, flush := lifecycle.Boundary(ctx)
+	defer flush()
+
 	if now.IsZero() {
 		now = s.clock.Now()
 	}
@@ -73,13 +77,13 @@ func (s *Mock) Tick(now time.Time) bool {
 	now = now.UTC()
 
 	s.mu.Lock()
-	changed := s.advanceAll(now)
-	s.finish()
+	changed := s.advanceAll(ctx, now)
+	s.mu.Unlock()
 
-	return s.publishMetrics(now) || changed
+	return s.publishMetrics(ctx, now) || changed
 }
 
-func (s *Mock) publishMetrics(now time.Time) bool {
+func (s *Mock) publishMetrics(ctx context.Context, now time.Time) bool {
 	s.sampleMu.Lock()
 	mon := s.monitoring
 	s.sampleMu.Unlock()
@@ -95,7 +99,7 @@ func (s *Mock) publishMetrics(now time.Time) bool {
 		return false
 	}
 
-	_ = mon.PutMetricData(context.Background(), data)
+	_ = mon.PutMetricData(ctx, data)
 
 	return true
 }

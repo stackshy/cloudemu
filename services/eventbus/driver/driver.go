@@ -27,6 +27,9 @@ type EventBusInfo struct {
 	// public network (Azure Event Grid: "Enabled", "Disabled"). Empty for AWS
 	// and GCP.
 	PublicNetworkAccess string
+	// DisableLocalAuth is true when publishers to the topic may use only
+	// Microsoft Entra tokens (Azure Event Grid). False for AWS and GCP.
+	DisableLocalAuth bool
 	// Policy is the resource-based (IAM) policy document attached to the event
 	// bus, as a JSON string. Managed by EventBridge PutPermission/RemovePermission
 	// and surfaced on DescribeEventBus. Empty when the bus has no policy, and for
@@ -79,6 +82,9 @@ type EventBusConfig struct {
 	// public network (Azure Event Grid: "Enabled", "Disabled"). Empty for AWS
 	// and GCP, and for an Azure caller accepting the default.
 	PublicNetworkAccess string
+	// DisableLocalAuth lets publishers to the topic use only Microsoft Entra
+	// tokens (Azure Event Grid). Nil keeps the current value on an update.
+	DisableLocalAuth *bool
 	// Description is the caller-supplied free-text description of the event
 	// bus (EventBridge CreateEventBus's Description). Empty for Azure and GCP.
 	Description string
@@ -110,6 +116,8 @@ type RuleConfig struct {
 	ScheduleExpression string
 	RoleARN            string
 	State              string
+	// Tags apply only when the rule is new; an update leaves its tags alone.
+	Tags map[string]string
 }
 
 // Target is a destination for matched events. The structured fields
@@ -155,6 +163,21 @@ type Event struct {
 	// Grid topic resource the subscription hangs off. Empty for AWS and GCP and
 	// for a custom-topic publish, where delivery falls back to the bus's own ARN.
 	Topic string
+	// CloudEvent holds the CloudEvents v1.0 attributes of an event published to
+	// an Azure Event Grid topic whose input schema is CloudEventSchemaV1_0 (the
+	// type, id, subject and time map to DetailType, ID, Subject and Time). Nil
+	// for every other event.
+	CloudEvent *CloudEventAttributes `json:",omitempty"`
+}
+
+// CloudEventAttributes are the CloudEvents v1.0 attributes that have no
+// counterpart on Event.
+type CloudEventAttributes struct {
+	Source          string
+	DataContentType string         `json:",omitempty"`
+	DataSchema      string         `json:",omitempty"`
+	DataBase64      string         `json:",omitempty"`
+	Extensions      map[string]any `json:",omitempty"`
 }
 
 // PublishResult is the result of publishing events.
@@ -174,6 +197,8 @@ type PutEventsEntryResult struct {
 }
 
 // EventBus is the interface that event bus provider implementations must satisfy.
+//
+//cloudemu:primary
 type EventBus interface {
 	// Bus management
 	CreateEventBus(ctx context.Context, config EventBusConfig) (*EventBusInfo, error)

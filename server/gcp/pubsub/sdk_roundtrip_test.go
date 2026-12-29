@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	pubsubv1 "google.golang.org/api/pubsub/v1"
@@ -16,7 +17,7 @@ import (
 func newSDKService(t *testing.T) *pubsubv1.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub})
 
 	ts := httptest.NewServer(srv)

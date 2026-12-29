@@ -63,8 +63,8 @@ func describeAutoScaling(p *autoScalingPolicy) *autoScalingPolicyDescription {
 
 // modifyCluster handles ModifyCluster.
 func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *modifyClusterInput) (any, error) {
-		c, err := h.store.ModifyCluster(deref(in.ClusterID), driver.ModifyClusterInput{
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *modifyClusterInput) (any, error) {
+		c, err := h.store.ModifyCluster(ctx, deref(in.ClusterID), driver.ModifyClusterInput{
 			StepConcurrencyLevel: in.StepConcurrencyLevel,
 			ExtendedSupport:      in.ExtendedSupport,
 		})
@@ -78,15 +78,15 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 
 // putManagedScalingPolicy handles PutManagedScalingPolicy.
 func (h *Handler) putManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *putManagedScalingPolicyInput) (any, error) {
-		return struct{}{}, h.store.PutManagedScalingPolicy(deref(in.ClusterID), in.ManagedScalingPolicy)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putManagedScalingPolicyInput) (any, error) {
+		return struct{}{}, h.store.PutManagedScalingPolicy(ctx, deref(in.ClusterID), in.ManagedScalingPolicy)
 	})
 }
 
 // getManagedScalingPolicy handles GetManagedScalingPolicy.
 func (h *Handler) getManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		p, err := h.store.GetManagedScalingPolicy(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		p, err := h.store.GetManagedScalingPolicy(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -97,15 +97,15 @@ func (h *Handler) getManagedScalingPolicy(w http.ResponseWriter, r *http.Request
 
 // removeManagedScalingPolicy handles RemoveManagedScalingPolicy.
 func (h *Handler) removeManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		return struct{}{}, h.store.RemoveManagedScalingPolicy(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		return struct{}{}, h.store.RemoveManagedScalingPolicy(ctx, deref(in.ClusterID))
 	})
 }
 
 // putAutoScalingPolicy handles PutAutoScalingPolicy.
 func (h *Handler) putAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *putAutoScalingPolicyInput) (any, error) {
-		c, g, err := h.store.PutAutoScalingPolicy(deref(in.ClusterID), deref(in.InstanceGroupID), in.AutoScalingPolicy)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putAutoScalingPolicyInput) (any, error) {
+		c, g, err := h.store.PutAutoScalingPolicy(ctx, deref(in.ClusterID), deref(in.InstanceGroupID), in.AutoScalingPolicy)
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +121,7 @@ func (h *Handler) putAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
 
 // removeAutoScalingPolicy handles RemoveAutoScalingPolicy.
 func (h *Handler) removeAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *removeAutoScalingPolicyInput) (any, error) {
-		return struct{}{}, h.store.RemoveAutoScalingPolicy(deref(in.ClusterID), deref(in.InstanceGroupID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *removeAutoScalingPolicyInput) (any, error) {
+		return struct{}{}, h.store.RemoveAutoScalingPolicy(ctx, deref(in.ClusterID), deref(in.InstanceGroupID))
 	})
 }

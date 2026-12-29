@@ -34,14 +34,21 @@ type Step struct {
 	ActionOnFailure string
 	State           string
 	Submitted       time.Time
-	// Started and Ended are nil until the step reaches that point. Steps restored
-	// from a snapshot written before they existed have neither.
+	// Started and Ended are nil until the step reaches that point.
 	Started *time.Time
 	Ended   *time.Time
 	// DueAt is when the step leaves its RUNNING or CANCEL_PENDING state.
 	DueAt *time.Time
 	// ExecutionRoleArn is the runtime role the step was submitted with.
 	ExecutionRoleArn string
+}
+
+// Configuration is an application configuration: a classification such as
+// spark-defaults, its properties, and nested configurations.
+type Configuration struct {
+	Classification string            `json:"Classification,omitempty"`
+	Properties     map[string]string `json:"Properties,omitempty"`
+	Configurations []Configuration   `json:"Configurations,omitempty"`
 }
 
 // Cluster is a JobFlow: the unit RunJobFlow creates and TerminateJobFlows tears
@@ -78,11 +85,11 @@ type Cluster struct {
 	BootstrapActions         []BootstrapAction
 	IdleTimeout              *int64
 	StepConcurrency          int32
+	Configurations           []Configuration
 
 	ClusterOptions
 
-	// InstanceCollectionType is INSTANCE_GROUP or INSTANCE_FLEET. It is empty on
-	// clusters restored from older snapshots, which only had instance groups.
+	// InstanceCollectionType is INSTANCE_GROUP or INSTANCE_FLEET.
 	InstanceCollectionType string
 	InstanceFleets         []*InstanceFleet
 	ManagedScaling         *ManagedScalingPolicy
@@ -123,7 +130,6 @@ type ClusterOptions struct {
 	EbsRootVolumeThroughput *int32
 	ExtendedSupport         *bool
 	SessionEnabled          *bool
-	Configurations          []Configuration
 	KerberosAttributes      *KerberosAttributes
 	PlacementGroups         []PlacementGroupConfig
 	MonitoringConfiguration *MonitoringConfiguration
@@ -156,7 +162,9 @@ type InstanceGroup struct {
 	End          *time.Time
 	Instances    []*Instance
 
-	CustomAmiID           string
+	CustomAmiID string
+	// Configurations are the group's own application configurations.
+	// ConfigurationsVersion counts its reconfigurations.
 	Configurations        []Configuration
 	ConfigurationsVersion int64
 	EbsConfiguration      *EbsConfiguration
@@ -330,13 +338,14 @@ type KeyValueWire struct {
 }
 
 // InstanceGroupModifyInput models
-// InstanceGroupModifyConfig.
+// InstanceGroupModifyConfig. Nil Configurations leave the group's
+// configurations alone; an empty list deletes them.
 type InstanceGroupModifyInput struct {
 	InstanceGroupID *string `json:"InstanceGroupId"`
 	InstanceCount   *int32  `json:"InstanceCount"`
 
 	Configurations      []Configuration `json:"Configurations"`
-	ReconfigurationType string          `json:"ReconfigurationType"`
+	ReconfigurationType string          `json:"ReconfigurationType"` // MERGE or OVERWRITE (the default)
 }
 
 // AutoTerminationPolicy models AutoTerminationPolicy.

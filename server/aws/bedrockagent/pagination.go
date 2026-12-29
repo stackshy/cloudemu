@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -36,9 +37,9 @@ func queryPage(w http.ResponseWriter, r *http.Request) (badriver.Page, bool) {
 	if raw := q.Get("maxResults"); raw != "" {
 		n, err := strconv.ParseInt(raw, 10, 32)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "ValidationException",
+			writeErr(w, cerrors.New(cerrors.InvalidArgument,
 				"1 validation error detected: Value '"+raw+"' at 'maxResults' failed to satisfy constraint: "+
-					"Member must be an integer")
+					"Member must be an integer"))
 
 			return badriver.Page{}, false
 		}

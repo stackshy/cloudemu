@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
@@ -23,7 +24,6 @@ func clusterOptions(in *driver.RunJobFlowInput) driver.ClusterOptions {
 		EbsRootVolumeThroughput: copyPointer(in.EbsRootVolumeThroughput),
 		ExtendedSupport:         copyPointer(in.ExtendedSupport),
 		SessionEnabled:          copyPointer(in.SessionEnabled),
-		Configurations:          cloneSlice(in.Configurations),
 		KerberosAttributes:      storedKerberos(in.KerberosAttributes),
 		PlacementGroups:         slices.Clone(in.PlacementGroupConfigs),
 		MonitoringConfiguration: clonePtr(in.MonitoringConfiguration),
@@ -69,12 +69,12 @@ func applyPlacement(c *driver.Cluster, in *driver.JobFlowInstancesConfig) {
 
 // ModifyCluster changes a live cluster's step concurrency or extended-support
 // setting. A higher concurrency starts waiting steps at once.
-func (s *Mock) ModifyCluster(clusterID string, in driver.ModifyClusterInput) (*driver.Cluster, error) {
+func (s *Mock) ModifyCluster(ctx context.Context, clusterID string, in driver.ModifyClusterInput) (*driver.Cluster, error) {
 	if err := validateStepConcurrency(in.StepConcurrencyLevel); err != nil {
 		return nil, err
 	}
 
-	now, done := s.begin()
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -90,8 +90,8 @@ func (s *Mock) ModifyCluster(clusterID string, in driver.ModifyClusterInput) (*d
 		c.ExtendedSupport = copyPointer(in.ExtendedSupport)
 	}
 
-	s.schedule(c, now)
-	s.advance(c, now)
+	s.schedule(ctx, c, now)
+	s.advance(ctx, c, now)
 	s.saveCluster(c)
 
 	return viewCluster(c, now), nil

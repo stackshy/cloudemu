@@ -1,0 +1,69 @@
+# unknown HA mode on a create
+PUT rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!","highAvailability":{"mode":"Bogus"}}}
+
+# create without an HA mode
+PUT rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!"}}
+
+# get the default HA mode
+GET rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+
+# create with a name of another resource group
+PUT rg2:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!"}}
+
+# unknown HA mode with a name of another resource group
+PUT rg2:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"location":"eastus","properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# unknown HA mode on an update
+PATCH rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# unknown HA mode on an update of a missing server
+PATCH rg:Microsoft.DBforMySQL/flexibleServers/ghost?api-version=2023-12-30
+{"properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# update a missing server
+PATCH rg:Microsoft.DBforMySQL/flexibleServers/ghost?api-version=2023-12-30
+{"tags":{"a":"b"}}
+
+# update from another resource group
+PATCH rg2:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"tags":{"a":"b"}}
+
+# put the server again
+PUT rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"location":"eastus","tags":{"a":"b"},"properties":{"highAvailability":{"mode":"SameZone"}}}
+
+# disable HA
+PATCH rg:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+{"properties":{"highAvailability":{"mode":"Disabled"}}}
+
+# get a missing server
+GET rg:Microsoft.DBforMySQL/flexibleServers/ghost?api-version=2023-12-30
+
+# get from another resource group
+GET rg2:Microsoft.DBforMySQL/flexibleServers/srv?api-version=2023-12-30
+
+# start from another resource group
+POST rg2:Microsoft.DBforMySQL/flexibleServers/srv/start?api-version=2023-12-30
+
+# stop a missing server
+POST rg:Microsoft.DBforMySQL/flexibleServers/ghost/stop?api-version=2023-12-30
+
+# restart from another resource group
+POST rg2:Microsoft.DBforMySQL/flexibleServers/srv/restart?api-version=2023-12-30
+
+# databases of another resource group
+GET rg2:Microsoft.DBforMySQL/flexibleServers/srv/databases?api-version=2023-12-30
+
+# firewall rules of another resource group
+GET rg2:Microsoft.DBforMySQL/flexibleServers/srv/firewallRules?api-version=2023-12-30
+
+# configurations of another resource group
+GET rg2:Microsoft.DBforMySQL/flexibleServers/srv/configurations?api-version=2023-12-30
+
+# list
+GET rg:Microsoft.DBforMySQL/flexibleServers?api-version=2023-12-30

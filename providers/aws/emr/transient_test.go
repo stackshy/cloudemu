@@ -1,12 +1,13 @@
 package emr_test
 
 import (
-	"context"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
@@ -15,7 +16,7 @@ import (
 func listedState(t *testing.T, m *emr.Mock, id string) string {
 	t.Helper()
 
-	for _, c := range m.ListClusters(driver.ClusterFilter{}) {
+	for _, c := range must(m.ListClusters(t.Context(), driver.ClusterFilter{})) {
 		if c.ID == id {
 			return c.State
 		}
@@ -52,7 +53,7 @@ func TestTransientClusterNobodyDescribes(t *testing.T) {
 
 	clock.Advance(time.Second)
 
-	if !m.Tick(clock.Now()) {
+	if !m.Tick(t.Context(), clock.Now()) {
 		t.Error("Tick reported no change")
 	}
 
@@ -89,7 +90,7 @@ func TestTransientClusterAcceptsWorkBeforeItEnds(t *testing.T) {
 	wantStates(t, m, c.ID, "RUNNING", "COMPLETED")
 	clock.Advance(8 * time.Second)
 
-	if _, err := m.AddJobFlowSteps(c.ID, steps("b")); err != nil {
+	if _, err := m.AddJobFlowSteps(t.Context(), c.ID, steps("b")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -103,7 +104,7 @@ func TestTransientClusterKeptAliveBeforeItEnds(t *testing.T) {
 	m, clock := newMock(t, false)
 	c := launch(t, m, false, steps("a")...)
 
-	if err := m.SetKeepJobFlowAliveWhenNoSteps([]string{c.ID}, true); err != nil {
+	if err := m.SetKeepJobFlowAliveWhenNoSteps(t.Context(), []string{c.ID}, true); err != nil {
 		t.Fatal(err)
 	}
 
@@ -116,7 +117,7 @@ func TestTransientClusterTerminatedByUserBeforeItEnds(t *testing.T) {
 	m, _ := newMock(t, false)
 	c := launch(t, m, false, steps("a")...)
 
-	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
+	if err := m.TerminateJobFlows(t.Context(), []string{c.ID}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -140,13 +141,13 @@ func TestTransientClusterSnapshotBeforeItEnds(t *testing.T) {
 				describe(t, src, c.ID)
 			}
 
-			raw, err := src.Snapshot(context.Background(), false)
+			raw, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
 			if err != nil {
 				t.Fatal(err)
 			}
 
 			dst := emr.New(&config.Options{Clock: clock})
-			if err := dst.Restore(context.Background(), raw); err != nil {
+			if err := dst.Restore(t.Context(), raw); err != nil {
 				t.Fatal(err)
 			}
 
@@ -171,10 +172,10 @@ func TestTransientClusterConcurrentReaders(t *testing.T) {
 			defer wg.Done()
 
 			for range 20 {
-				_, _ = m.DescribeCluster(c.ID)
-				m.ListClusters(driver.ClusterFilter{})
-				m.Tick(clock.Now())
-				_, _ = m.Snapshot(context.Background(), false)
+				_, _ = m.DescribeCluster(t.Context(), c.ID)
+				m.ListClusters(t.Context(), driver.ClusterFilter{})
+				m.Tick(t.Context(), clock.Now())
+				_, _ = snapshottest.Take(t.Context(), m, snapshot.Options{})
 			}
 		}()
 	}

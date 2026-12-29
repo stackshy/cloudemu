@@ -6,6 +6,9 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/timestreamwrite"
 	"github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
@@ -41,13 +44,13 @@ func assertEqual[T comparable](t *testing.T, got, want T) {
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if !errors.As(err, &apiErr) {
-		t.Fatalf("expected *driver.APIError, got %T: %v", err, err)
+		t.Fatalf("expected *cerrors.Error, got %T: %v", err, err)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }
 
@@ -274,7 +277,7 @@ func TestSnapshotRestorePreservesIdentity(t *testing.T) {
 	_, err := m.CreateTable(ctx, &driver.CreateTableInput{DatabaseName: "db", TableName: "t"})
 	requireNoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()

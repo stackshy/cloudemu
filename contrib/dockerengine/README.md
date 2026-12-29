@@ -1,101 +1,52 @@
-# cloudemu docker engines (opt-in, Docker-required)
+# Real engines in Docker
 
-Back CloudEmu's data-plane resources with **real engines that run in Docker**, so
-clients can run real workloads against the emulator. This is a **separate Go
-module** so its Docker-oriented dependencies stay out of the core `cloudemu`
-module; it is strictly opt-in.
+With these packages, CloudEmu in your Go program starts Docker containers for what you create. An RDS MySQL instance is a MySQL you can query, an ECS task runs its image, and an EC2 instance runs its boot script.
 
-Unlike `contrib/realengine` (no-Docker: embedded-postgres, miniredis), the engines
-here **require a running Docker daemon**. Tests skip cleanly when Docker is absent.
+You need a running Docker. What works without it, such as Postgres and Redis, is in [contrib/realengine](../realengine). If you don't write Go, use [the server](../server) that has all of them.
 
-## Layout
+## Use it
 
-Each engine lives in its own subpackage and exposes a `New` constructor; the
-shared low-level plumbing (a `Runner` over the docker CLI and an `Available`
-check) lives in `internal/dockerx`:
+```go
+import (
+    cloudemu "github.com/stackshy/cloudemu/v2"
+    "github.com/stackshy/cloudemu/v2/config"
+    "github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
+)
 
-| Subpackage        | Constructor                    | Engine interface          |
-|-------------------|--------------------------------|---------------------------|
-| `mysql`           | `mysql.New(port)`              | `config.DatabaseEngine`   |
-| `compute`         | `compute.New(...Option)`       | `config.ComputeEngine`    |
-| `container`       | `container.New()`              | `config.ContainerEngine`  |
-| `azurefunctions`  | `azurefunctions.New(...Option)`| `config.FunctionEngine`   |
+db := mysql.New(0)
+defer db.Close()
 
-## Engines
+cloud := cloudemu.NewAWS(config.WithDatabaseEngine(db))
+```
 
-- **`mysql.New(port)`** — a `config.DatabaseEngine` backed by a real `mysql:8.0`
-  container. Wire it with `config.WithDatabaseEngine(...)` (or compose it with a
-  Postgres engine via `dbengine.NewMultiEngine`). Creating a MySQL instance
-  (AWS RDS `mysql`, GCP Cloud SQL `MYSQL_8_0`, Azure MySQL Flexible) provisions a
-  real database + login user; connect any MySQL client to the endpoint the SDK
-  returns and run real SQL.
-- **`compute.New()`** — a `config.ComputeEngine` that boots a VM's UserData script
-  in a real container (default `alpine:3.20`) and captures its output. Wire it
-  with `config.WithComputeEngine(...)`; an AWS EC2 `RunInstances` runs the boot
-  script and `GetConsoleOutput` returns what it printed.
-- **`container.New()`** — a `config.ContainerEngine` that runs container workloads
-  in real Docker (run-to-completion or detached). Wire it with
-  `config.WithContainerEngine(...)`; it backs AWS ECS tasks, Azure Container
-  Instances container groups, and GCP Cloud Run jobs — the SDK surfaces real exit
-  codes, state, and logs.
-- **`azurefunctions.New()`** — a `config.FunctionEngine` backed by the official
-  `mcr.microsoft.com/azure-functions/python` host image, so a deployed Azure
-  Functions app actually executes. Wire it with `config.WithFunctionEngine(...)`;
-  a `zipdeploy`ed function runs in the real Functions host and Invoke returns its
-  real result.
+The others work the same way. Pass `container.New()` to `config.WithContainerEngine`, `compute.New()` to `config.WithComputeEngine` and `azurefunctions.New()` to `config.WithFunctionEngine`.
 
-## MySQL scope & caveats
+## MySQL
 
-- **One container, many databases.** A single `mysql.New` engine runs one `mysql:8.0`
-  container; each instance becomes its own database with its own login user.
-- **Port:** `mysql.New(0)` binds **3306** (Azure/GCP never surface a port; clients
-  always use 3306). AWS RDS surfaces the port, so any port works. Only one
-  container can bind a given host port.
-- **Shared master username = last writer wins.** MySQL accounts are server-global,
-  so two instances that pin the **same** master username share one account. Each
-  provision `DROP USER`s that account and `CREATE USER`s it fresh — scoped
-  (`GRANT ALL ON <db>.*`) to its own database, with its own password — rather than
-  accumulating grants. So the most-recently-created instance works fully, while an
-  earlier instance sharing the username is **fully revoked**: its old grants and
-  password are gone (last writer wins), and there is **no cross-tenant leak**
-  between their databases. Distinct usernames are fully independent (the common
-  case). Drive one live instance per shared username.
-- **`root` is reserved.** A master username of `root` is rejected at provision
-  (real RDS/Azure reserve it too), rather than reporting success with credentials
-  that could not authenticate.
-- **TLS:** the container speaks plaintext on the published port; connect with TLS
-  disabled.
+`mysql.New` runs one `mysql:8.0` container behind RDS, Cloud SQL and Azure MySQL Flexible Server. Each instance gets a database in it and a user of its own. To have Postgres as well, combine the two with `dbengine.NewMultiEngine`.
 
-## Compute / container / Azure Functions caveats
+`mysql.New(0)` listens on 3306. Azure and GCP never tell a client the port, so clients expect that one. On AWS any port works. The container speaks no TLS.
 
-- **Compute (`compute.New`)** maps the request's AMI/image id to one base image
-  (default `alpine:3.20`) — there is no real registry mapping — and runs the boot
-  script via `docker exec`, capturing combined stdout/stderr as the console log.
-- **Containers (`container.New`)** run each task/group container as a real
-  container; run-to-completion (ECS RunTask, Cloud Run jobs, ACI `restartPolicy:
-  Never`) blocks until exit so status/exit-code/logs are real, detached otherwise.
-- **Azure Functions (`azurefunctions.New`)** bind-mounts the extracted function-app
-  zip into the host image and waits for the host to index it. The host images are
-  amd64-only; on Apple Silicon the engine runs them under emulation with
-  `--platform linux/amd64` + `DOTNET_EnableWriteXorExecute=0` (a no-op on native
-  amd64), overridable via `WithFunctionsPlatform`.
-- **Azure Functions handler entrypoint (`_CLOUDEMU_HANDLER`).** Azure's ARM site
-  resource carries no static handler coordinate, so CloudEmu records a function's
-  entrypoint through a **reserved app setting**, `_CLOUDEMU_HANDLER` (e.g.
-  `function_app.main`): CloudEmu's Azure Functions wire handler reads it into the
-  function's handler and strips it from the running app's env so it isn't exposed
-  as a literal variable. It is **CloudEmu-specific** — stock
-  `func azure functionapp publish` does not set it, so add it as an app setting on
-  the Function App if you want CloudEmu to know the entrypoint. The host engine
-  itself runs the real app by indexing `function_app.py` and invokes the
-  function's HTTP route, which must match the Function App name (`POST /api/<name>`).
+Give each instance its own master user name. If two share a name, only the newer instance can be reached with it. The older one loses its access. The name `root` is refused, as in the cloud.
+
+## Containers
+
+`container.New` runs ECS tasks, Azure Container Instances and Cloud Run jobs. You get the real exit code, state and logs through the SDK.
+
+A task that should end, such as an ECS `RunTask`, a Cloud Run job or a container group with the restart policy `Never`, keeps the call waiting until it's done. Everything else runs in the background.
+
+## Virtual machines
+
+`compute.New` runs the user data of an EC2 instance in a container, and `GetConsoleOutput` returns what it printed. Every image ID gives you the same base image, `alpine:3.20` unless you choose another.
+
+## Azure Functions
+
+`azurefunctions.New` runs your app in Microsoft's own Python host image. Deploy it with `zipdeploy` and invoke it.
+
+The app needs a function with the same name as the Function App, because CloudEmu calls `POST /api/<name>`. CloudEmu also has to know where your code starts, and Azure has no field for that. Set it as an app setting, for example `_CLOUDEMU_HANDLER=function_app.main`. Your code doesn't get to see this setting.
+
+The image exists only for amd64. On Apple Silicon it runs in emulation. `WithFunctionsPlatform` changes the platform.
 
 ## Tests
 
-`go test ./...` here starts real containers and **skips** when the Docker daemon
-is unavailable. Full real-user flows: `TestRDSMySQLE2E`/`TestAzureMySQLFlexE2E`
-(MySQL), `TestComputeEC2ConsoleOutputE2E` (EC2 boot script → console output),
-`TestContainerECSRunTaskE2E`/`TestACIContainerGroupE2E`/`TestCloudRunJobE2E`
-(containers), and `TestAzureFunctionsE2E` (a real Python function doubles its
-input inside the azure-functions host). `TestMySQLNoCrossTenantGrant` /
-`TestMySQLRejectsRootUser` guard the MySQL isolation semantics above.
+Run `go test ./...` in this directory. The tests start real containers and are skipped if Docker isn't running.

@@ -178,6 +178,20 @@ func TestInvalidObjectNameRejected(t *testing.T) {
 	}
 }
 
+func TestSignWrongDigestLengthRejected(t *testing.T) {
+	ts, base := newDataPlane(t)
+	client := ts.Client()
+
+	status, _, raw := certRoundTrip(t, client, http.MethodPost, base+"/keys/sigk/create", `{"kty":"RSA","key_size":2048}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	// "AAAAAAA" base64url-decodes to 5 bytes, not the 32 bytes required by RS256.
+	status, _, raw = certRoundTrip(t, client, http.MethodPost, base+"/keys/sigk/sign?api-version=7.5", `{"alg":"RS256","value":"AAAAAAA"}`)
+	assert.Equal(t, http.StatusBadRequest, status, string(raw))
+	assert.Contains(t, string(raw), "BadParameter")
+	assert.Contains(t, string(raw), "digest length")
+}
+
 func TestSecretVersionIs32Hex(t *testing.T) {
 	ts, base := newDataPlane(t)
 
@@ -326,7 +340,7 @@ func TestCertificateIssuersWire(t *testing.T) {
 	assert.Contains(t, string(raw), "CertificateIssuerNotFound")
 
 	issuer := `{"provider":"Test","credentials":{"account_id":"acct","pwd":"secret"},` +
-		`"org_details":{"id":"org","admin_details":[{"first_name":"A","last_name":"B","email_address":"a@b.c","phone":"1"}]},` +
+		`"org_details":{"id":"org","admin_details":[{"first_name":"A","last_name":"B","email":"a@b.c","phone":"1"}]},` +
 		`"attributes":{"enabled":true}}`
 
 	status, _, raw = certRoundTrip(t, client, http.MethodPut, base+"/certificates/issuers/myiss", issuer)
@@ -340,7 +354,7 @@ func TestCertificateIssuersWire(t *testing.T) {
 
 	org := got["org_details"].(map[string]any)
 	assert.Equal(t, "org", org["id"])
-	assert.Equal(t, "a@b.c", org["admin_details"].([]any)[0].(map[string]any)["email_address"])
+	assert.Equal(t, "a@b.c", org["admin_details"].([]any)[0].(map[string]any)["email"])
 
 	status, _, raw = certRoundTrip(t, client, http.MethodPatch, base+"/certificates/issuers/myiss", `{"provider":"DigiCert"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))

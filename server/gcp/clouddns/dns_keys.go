@@ -68,16 +68,23 @@ func (h *Handler) serveDNSKeys(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	keys, err := x.ListDNSKeys(r.Context(), id, digestTypesOf(r))
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	created := zoneCreationTime(info)
+
+	if rt.changeID != "" {
+		key, keyErr := x.GetDNSKey(r.Context(), id, rt.changeID, digestTypesOf(r))
+		if keyErr != nil {
+			gcprest.WriteCErr(w, keyErr)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, dnsKeyToJSON(key, created))
+
 		return
 	}
 
-	created := info.Tags[creationTimeTag]
-
-	if rt.changeID != "" {
-		writeDNSKey(w, keys, rt.changeID, created)
+	keys, err := x.ListDNSKeys(r.Context(), id, digestTypesOf(r))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -95,15 +102,4 @@ func digestTypesOf(r *http.Request) []string {
 	}
 
 	return nil
-}
-
-func writeDNSKey(w http.ResponseWriter, keys []dnsdriver.DNSKey, id, created string) {
-	for i := range keys {
-		if keys[i].ID == id {
-			gcprest.WriteJSON(w, http.StatusOK, dnsKeyToJSON(&keys[i], created))
-			return
-		}
-	}
-
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The 'parameters.dnsKeyId' resource named '"+id+"' does not exist.")
 }

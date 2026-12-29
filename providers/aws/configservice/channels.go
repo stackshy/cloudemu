@@ -41,14 +41,16 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 	}
 
 	if existing, ok := m.channels.Get(ch.Name); ok {
-		existing.mu.Lock()
-		existing.ch.S3BucketName = ch.S3BucketName
-		existing.ch.S3KeyPrefix = ch.S3KeyPrefix
-		existing.ch.S3KmsKeyArn = ch.S3KmsKeyArn
-		existing.ch.SnsTopicARN = ch.SnsTopicARN
-		existing.ch.SnapshotDeliveryProps = ch.SnapshotDeliveryProps
-		existing.ch.LastStatusChangeTime = now
-		existing.mu.Unlock()
+		_ = m.editChannel(existing, func(cur *channelData) error {
+			cur.ch.S3BucketName = ch.S3BucketName
+			cur.ch.S3KeyPrefix = ch.S3KeyPrefix
+			cur.ch.S3KmsKeyArn = ch.S3KmsKeyArn
+			cur.ch.SnsTopicARN = ch.SnsTopicARN
+			cur.ch.SnapshotDeliveryProps = ch.SnapshotDeliveryProps
+			cur.ch.LastStatusChangeTime = now
+
+			return nil
+		})
 
 		return nil
 	}
@@ -83,9 +85,7 @@ func (m *Mock) allChannels() []driver.DeliveryChannel {
 			continue
 		}
 
-		cd.mu.RLock()
 		out = append(out, copyChannel(&cd.ch))
-		cd.mu.RUnlock()
 	}
 
 	return out
@@ -131,9 +131,7 @@ func (m *Mock) DeleteDeliveryChannel(_ context.Context, name string) error {
 			continue
 		}
 
-		rd.mu.RLock()
 		recording := rd.rec.Recording
-		rd.mu.RUnlock()
 
 		if recording {
 			return tagged(driver.ExLastDeliveryChannelDeleteFailed, failedPreconditionCode,

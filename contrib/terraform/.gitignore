@@ -1,6 +1,9 @@
 # Terraform/OpenTofu working files and the override cloudemu-tf generates.
+# Fixtures commit their dependency lock file, so CI and every run use the
+# same provider versions.
 .terraform/
 .terraform.lock.hcl
+!fixtures/*/.terraform.lock.hcl
 *.tfstate
 *.tfstate.*
 cloudemu_providers_override.tf

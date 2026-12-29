@@ -3,7 +3,6 @@ package sagemaker
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -30,7 +29,7 @@ func (m *Mock) InvokeEndpoint(ctx context.Context, in driver.InvokeEndpointInput
 
 	variant, err := pickVariant(ep, in.TargetVariant)
 	if err != nil {
-		m.emitInvocationFailure(ctx, in.EndpointName, in.TargetVariant, http.StatusBadRequest, false)
+		m.emitInvocationFailure(ctx, in.EndpointName, in.TargetVariant, statusBadRequest, false)
 
 		return nil, err
 	}
@@ -38,10 +37,8 @@ func (m *Mock) InvokeEndpoint(ctx context.Context, in driver.InvokeEndpointInput
 	if status, failing := m.invocationFailure(in.EndpointName); failing {
 		m.emitInvocationFailure(ctx, in.EndpointName, variant, status, true)
 
-		return nil, &driver.ModelError{
-			OriginalStatusCode: status,
-			Message:            fmt.Sprintf("Received server error (%d) from primary with message \"model container failure\".", status),
-		}
+		return nil, driver.ModelFailure(status,
+			fmt.Sprintf("Received server error (%d) from primary with message \"model container failure\".", status))
 	}
 
 	m.emitInvocation(ctx, in.EndpointName, variant, variantInstanceCount(ep, variant))

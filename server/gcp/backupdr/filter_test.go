@@ -50,11 +50,17 @@ func TestVaultLessTieBreak(t *testing.T) {
 	a := bdrdriver.BackupVault{Project: "p", Location: "l", ID: "a", CreateTime: now}
 	b := bdrdriver.BackupVault{Project: "p", Location: "l", ID: "b", CreateTime: now}
 
-	if !vaultLess(orderCreateTime, false)(a, b) || vaultLess(orderCreateTime, false)(b, a) {
+	less := func(desc bool, x, y bdrdriver.BackupVault) bool {
+		pos, order := vaultOrder(orderCreateTime, desc)
+
+		return order(pos(x), pos(y)) < 0
+	}
+
+	if !less(false, a, b) || less(false, b, a) {
 		t.Fatalf("equal createTime must break ties by name ascending")
 	}
 
-	if !vaultLess(orderCreateTime, true)(b, a) || vaultLess(orderCreateTime, true)(a, a) {
+	if !less(true, b, a) || less(true, a, a) {
 		t.Fatalf("desc must reverse the order and stay irreflexive")
 	}
 }

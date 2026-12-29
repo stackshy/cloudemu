@@ -34,7 +34,7 @@ type functionRecord struct {
 }
 
 func (m *Mock) functionARN(name string) string {
-	return idgen.AWSARN("cloudfront", "", m.accountID(), functionARNPrefix+name)
+	return idgen.AWSARN(arnService, "", m.accountID(), functionARNPrefix+name)
 }
 
 func validateFunctionInput(in *driver.FunctionInput) error {

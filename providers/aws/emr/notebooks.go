@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"maps"
 	"slices"
 	"time"
@@ -95,12 +96,12 @@ func copyNotebook(in *driver.NotebookExecution) *driver.NotebookExecution {
 
 // StartNotebookExecution runs a notebook on a live cluster. No notebook code is
 // executed: the execution only moves through its statuses to FINISHED.
-func (s *Mock) StartNotebookExecution(in *driver.StartNotebookExecutionInput) (*driver.NotebookExecution, error) {
+func (s *Mock) StartNotebookExecution(ctx context.Context, in *driver.StartNotebookExecutionInput) (*driver.NotebookExecution, error) {
 	if err := validateNotebook(in); err != nil {
 		return nil, err
 	}
 
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	if _, err := s.liveCluster(in.ExecutionEngine.ID); err != nil {
@@ -108,7 +109,8 @@ func (s *Mock) StartNotebookExecution(in *driver.StartNotebookExecutionInput) (*
 	}
 
 	id := s.newID("ex-")
-	due := now.Add(s.phaseDuration)
+	phase := s.phaseDuration()
+	due := now.Add(phase)
 
 	n := copyNotebook(&driver.NotebookExecution{
 		ID:                        id,
@@ -116,7 +118,7 @@ func (s *Mock) StartNotebookExecution(in *driver.StartNotebookExecutionInput) (*
 		Status:                    notebookStartPending,
 		Start:                     now,
 		NotebookExecutionSettings: in.NotebookExecutionSettings,
-		PhaseDuration:             s.phaseDuration,
+		PhaseDuration:             phase,
 		DueAt:                     &due,
 	})
 
@@ -148,8 +150,8 @@ func validateNotebook(in *driver.StartNotebookExecutionInput) error {
 }
 
 // DescribeNotebookExecution returns a notebook execution by id.
-func (s *Mock) DescribeNotebookExecution(id string) (*driver.NotebookExecution, error) {
-	_, done := s.begin()
+func (s *Mock) DescribeNotebookExecution(ctx context.Context, id string) (*driver.NotebookExecution, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	n, err := s.notebook(id)
@@ -161,8 +163,8 @@ func (s *Mock) DescribeNotebookExecution(id string) (*driver.NotebookExecution, 
 }
 
 // StopNotebookExecution stops an execution that has not finished.
-func (s *Mock) StopNotebookExecution(id string) error {
-	now, done := s.begin()
+func (s *Mock) StopNotebookExecution(ctx context.Context, id string) error {
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	n, err := s.notebook(id)
@@ -191,8 +193,8 @@ func (s *Mock) StopNotebookExecution(id string) error {
 }
 
 // ListNotebookExecutions returns the matching executions newest-first.
-func (s *Mock) ListNotebookExecutions(f driver.NotebookExecutionFilter) []*driver.NotebookExecution {
-	now, done := s.begin()
+func (s *Mock) ListNotebookExecutions(ctx context.Context, f driver.NotebookExecutionFilter) ([]*driver.NotebookExecution, error) {
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	from, to := now.Add(-notebookListWindow), now
@@ -215,7 +217,7 @@ func (s *Mock) ListNotebookExecutions(f driver.NotebookExecutionFilter) []*drive
 		out = append(out, copyNotebook(n))
 	}
 
-	return out
+	return out, nil
 }
 
 func matchesNotebook(f driver.NotebookExecutionFilter, n *driver.NotebookExecution) bool {

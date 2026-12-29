@@ -46,15 +46,3 @@ func (*Handler) describeEvents(w http.ResponseWriter, _ *http.Request) {
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
-
-// ownsSharedRequest reports whether a shared-verb request is meant for
-// Redshift. Unsigned requests with no Version still match.
-func ownsSharedRequest(r *http.Request) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != scopeRedshift {
-		return false
-	}
-
-	v := r.Form.Get("Version")
-
-	return v == "" || v == apiVersion
-}

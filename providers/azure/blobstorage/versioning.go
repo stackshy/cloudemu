@@ -3,25 +3,36 @@ package blobstorage
 import (
 	"context"
 	"fmt"
-	"maps"
 	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
 // Compile-time check that Mock satisfies the optional AzureVersionedBlob
 // capability the blob wire handler reaches by type assertion.
 var _ driver.AzureVersionedBlob = (*Mock)(nil)
 
-// versioningEnabled reports whether account-level blob versioning is on for the
-// single storage account this data plane models (Set Blob Service Properties,
-// isVersioningEnabled).
-func (m *Mock) versioningEnabled() bool {
-	props, _ := m.blobServiceProps.Get(AccountName)
+// versioningEnabled reports whether blob versioning is on for the storage
+// account that owns container (Set Blob Service Properties or the ARM
+// blobServices/default isVersioningEnabled).
+func (m *Mock) versioningEnabled(container string) bool {
+	return m.serviceProps(container).IsVersioningEnabled
+}
 
-	return props.IsVersioningEnabled
+// serviceProps returns the Blob service properties of the account that owns
+// the container key: the named ARM account, or the default account.
+func (m *Mock) serviceProps(container string) driver.BlobServiceProperties {
+	account, _ := driver.SplitAzureContainerKey(container)
+	if account == "" {
+		account = AccountName
+	}
+
+	props, _ := m.blobServiceProps.Get(account)
+
+	return props
 }
 
 // recordVersion mints a new immutable version of obj when account versioning is
@@ -29,23 +40,26 @@ func (m *Mock) versioningEnabled() bool {
 // storing a deep copy under the container's versions store so it survives a
 // later overwrite or base-blob delete. A no-op when versioning is disabled.
 //
-// The caller must have exclusive access to obj: either obj is a freshly built,
-// not-yet-published object (whole-blob write paths) or the caller holds obj.mu
-// (in-place metadata/properties/tier/append mutators).
+// obj must be private to the caller: a freshly built, not-yet-published object
+// (whole-blob write paths) or the copy mutateBlob hands its edit.
 func (m *Mock) recordVersion(ctr *containerMeta, obj *blobObject) {
-	if !m.versioningEnabled() {
+	if !m.versioningEnabled(ctr.Name) {
 		return
 	}
 
-	ctr.mu.Lock()
-	ctr.versionSeq++
-	seq := ctr.versionSeq
-	ctr.mu.Unlock()
+	var seq int
+
+	// A container deleted meanwhile keeps no versions, so a missing record is
+	// not an error here.
+	_ = m.mutateContainer(ctr.Name, func(c *containerMeta) {
+		c.versionSeq++
+		seq = c.versionSeq
+	})
 
 	versionID := m.opts.Clock.Now().UTC().Format(snapshotFormat) + fmt.Sprintf("%07dZ", seq)
 	obj.VersionID = versionID
 
-	ctr.versions.Set(versionKey(obj.Key, versionID), cloneBlobObject(obj))
+	ctr.versions.Set(versionKey(obj.Key, versionID), contentCopy(obj))
 }
 
 // versionKey namespaces a version by its blob so distinct blobs don't collide.
@@ -53,49 +67,22 @@ func versionKey(blob, versionID string) string {
 	return blob + "\x00" + versionID
 }
 
-// cloneBlobObject deep-copies a blob's content, metadata, and system properties
-// into a standalone immutable record for the versions store. The live lease
-// state and the object mutex are intentionally excluded: a version is a
-// point-in-time content snapshot, not a leasable live blob.
-func cloneBlobObject(obj *blobObject) *blobObject {
-	return &blobObject{
-		Key: obj.Key, Data: append([]byte(nil), obj.Data...), Size: obj.Size,
-		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
-		Metadata: maps.Clone(obj.Metadata), Tags: maps.Clone(obj.Tags),
-		BlobType: obj.BlobType, AccessTier: obj.AccessTier, VersionID: obj.VersionID,
-		ContentEncoding: obj.ContentEncoding, ContentLanguage: obj.ContentLanguage,
-		ContentDisposition: obj.ContentDisposition, CacheControl: obj.CacheControl,
-		CommittedBlocks: append([]driver.BlockInfo(nil), obj.CommittedBlocks...),
-		appendBlocks:    obj.appendBlocks,
-		pages:           maps.Clone(obj.pages),
-		// Immutable-storage state travels with the copy so a soft-deleted or
-		// restored blob keeps its WORM protection.
-		immutabilityMode:   obj.immutabilityMode,
-		immutabilityExpiry: obj.immutabilityExpiry,
-		legalHold:          obj.legalHold,
-	}
-}
+// contentCopy returns a standalone record of a blob for the versions and
+// soft-deleted stores. The live lease and the per-block bytes are left out: a
+// version is a point-in-time content snapshot, not a leasable live blob. The
+// immutable-storage state travels with it, so a restored blob keeps its WORM
+// protection.
+func contentCopy(obj *blobObject) *blobObject {
+	c := obj.Clone()
+	c.leaseRecord = leaseRecord{}
+	c.committedBlockData = nil
 
-// getContainerBlob fetches both a container and one of its live blobs, erroring
-// if either is absent. Used by the in-place mutators, which need the container
-// to record a new version.
-func (m *Mock) getContainerBlob(container, blob string) (*containerMeta, *blobObject, error) {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "container %q not found", container)
-	}
-
-	obj, ok := ctr.objects.Get(blob)
-	if !ok {
-		return nil, nil, cerrors.Newf(cerrors.NotFound, "blob %q not found in container %q", blob, container)
-	}
-
-	return ctr, obj, nil
+	return c
 }
 
 // VersioningEnabled implements driver.AzureVersionedBlob.
 func (m *Mock) VersioningEnabled(_ context.Context) (bool, error) {
-	return m.versioningEnabled(), nil
+	return m.versioningEnabled(AccountName), nil
 }
 
 // getVersion fetches a stored version, erroring if the container or version is
@@ -116,13 +103,18 @@ func (m *Mock) getVersion(container, blob, versionID string) (*blobObject, error
 }
 
 // GetBlobVersion reads a specific version of a blob (GET ?versionid=…).
-func (m *Mock) GetBlobVersion(_ context.Context, container, blob, versionID string) (*driver.Object, error) {
+func (m *Mock) GetBlobVersion(ctx context.Context, container, blob, versionID string) (*driver.Object, error) {
 	ver, err := m.getVersion(container, blob, versionID)
 	if err != nil {
 		return nil, err
 	}
 
-	return &driver.Object{Info: objectInfo(ver), Data: append([]byte(nil), ver.Data...)}, nil
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, ver.Data)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.Object{Info: objectInfo(ver), Data: data}, nil
 }
 
 // HeadBlobVersion returns a specific version's info (HEAD ?versionid=…).
@@ -140,7 +132,7 @@ func (m *Mock) HeadBlobVersion(_ context.Context, container, blob, versionID str
 // DeleteBlobVersion permanently removes a specific version (DELETE
 // ?versionid=…). Removing the version that is currently the base blob's version
 // also removes the base blob, so a later base read returns NotFound.
-func (m *Mock) DeleteBlobVersion(_ context.Context, container, blob, versionID string) error {
+func (m *Mock) DeleteBlobVersion(ctx context.Context, container, blob, versionID string) error {
 	ctr, ok := m.containers.Get(container)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
@@ -152,11 +144,13 @@ func (m *Mock) DeleteBlobVersion(_ context.Context, container, blob, versionID s
 			"blob %q version %q not found in container %q", blob, versionID, container)
 	}
 
-	ctr.versions.Delete(key)
+	m.editBlob(ctx, ctr, blob, func() {
+		ctr.versions.Delete(key)
 
-	if base, ok := ctr.objects.Get(blob); ok && base.VersionID == versionID {
-		ctr.objects.Delete(blob)
-	}
+		if base, ok := ctr.objects.Get(blob); ok && base.VersionID == versionID {
+			ctr.objects.Delete(blob)
+		}
+	})
 
 	return nil
 }
@@ -208,7 +202,7 @@ func collectRecordedVersions(
 }
 
 // appendUnrecordedBaseBlobs adds any live base blob whose current version was
-// never recorded (e.g. written before versioning was enabled) so the listing is
+// never recorded (one put while versioning was off) so the listing is
 // complete.
 func appendUnrecordedBaseBlobs(
 	ctr *containerMeta, prefix string, seen map[string]struct{}, versions []driver.ObjectVersion,

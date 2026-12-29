@@ -1,9 +1,11 @@
 package emr
 
 import (
+	"context"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -49,27 +51,26 @@ const (
 )
 
 // begin opens a provider operation: it takes the mutex, applies the lifecycle
-// transitions that have come due and returns the operation's time. The returned
-// function releases the mutex and then publishes the events the operation
-// produced, because an event target may call back into this service.
-func (s *Mock) begin() (now time.Time, done func()) {
+// transitions that have come due and returns the operation's time. The operation
+// passes the returned context on, which collects the events it produces. done
+// releases the mutex before they are published, because an event target may call
+// back into this service.
+func (s *Mock) begin(ctx context.Context) (scoped context.Context, now time.Time, done func()) {
+	scoped, flush := lifecycle.Boundary(ctx)
+
 	s.mu.Lock()
 
 	now = s.clock.Now().UTC()
-	s.advanceAll(now)
+	s.advanceAll(scoped, now)
 
-	return now, s.finish
-}
-
-func (s *Mock) finish() {
-	events := s.outbox
-	s.outbox = nil
-	s.mu.Unlock()
-	s.publish(events)
+	return scoped, now, func() {
+		s.mu.Unlock()
+		flush()
+	}
 }
 
 // advanceAll applies every due transition and reports whether any state changed.
-func (s *Mock) advanceAll(now time.Time) bool {
+func (s *Mock) advanceAll(ctx context.Context, now time.Time) bool {
 	changed := false
 
 	for _, id := range s.order {
@@ -83,7 +84,7 @@ func (s *Mock) advanceAll(now time.Time) bool {
 		}
 
 		c = copyCluster(c)
-		s.advance(c, now)
+		s.advance(ctx, c, now)
 		s.saveCluster(c)
 
 		changed = true
@@ -93,7 +94,7 @@ func (s *Mock) advanceAll(now time.Time) bool {
 }
 
 // advance applies the transitions of c that are due by now, oldest first.
-func (s *Mock) advance(c *driver.Cluster, now time.Time) {
+func (s *Mock) advance(ctx context.Context, c *driver.Cluster, now time.Time) {
 	for {
 		due := nextDue(c)
 		if due == nil || due.After(now) {
@@ -103,12 +104,12 @@ func (s *Mock) advance(c *driver.Cluster, now time.Time) {
 		at := *due
 
 		if c.DueAt != nil && !c.DueAt.After(at) {
-			s.nextPhase(c, at)
+			s.nextPhase(ctx, c, at)
 		} else {
-			s.finishSteps(c, at)
+			s.finishSteps(ctx, c, at)
 		}
 
-		s.schedule(c, at)
+		s.schedule(ctx, c, at)
 	}
 }
 
@@ -127,7 +128,7 @@ func nextDue(c *driver.Cluster) *time.Time {
 }
 
 // nextPhase moves a cluster out of the timed state it is in.
-func (s *Mock) nextPhase(c *driver.Cluster, at time.Time) {
+func (s *Mock) nextPhase(ctx context.Context, c *driver.Cluster, at time.Time) {
 	c.DueAt = nil
 
 	switch c.State {
@@ -139,14 +140,14 @@ func (s *Mock) nextPhase(c *driver.Cluster, at time.Time) {
 	case stateBootstrapping:
 		c.Ready = at
 		setNodeState(c, nodeRunning, at)
-		s.settleIdle(c, at)
+		s.settleIdle(ctx, c, at)
 	case stateRunning:
-		s.terminate(c, reasonStepsDone, messageStepsDone, at)
+		s.terminate(ctx, c, reasonStepsDone, messageStepsDone, at)
 	case stateTerminating:
 		c.State = stateTerminated
 		c.End = &at
 		setNodeState(c, nodeTerminated, at)
-		s.enqueueClusterEvent(c, at)
+		s.enqueueClusterEvent(ctx, c, at)
 	}
 }
 
@@ -156,30 +157,30 @@ func (s *Mock) nextPhase(c *driver.Cluster, at time.Time) {
 // The default zero-duration mode keeps a transient cluster without steps in
 // WAITING, where real EMR would end it. Callers that never set
 // KeepJobFlowAliveWhenNoSteps rely on using the cluster right after creation.
-func (s *Mock) settleIdle(c *driver.Cluster, at time.Time) {
+func (s *Mock) settleIdle(ctx context.Context, c *driver.Cluster, at time.Time) {
 	pending, active := countSteps(c)
 	if pending+active > 0 || (!c.KeepAlive && c.PhaseDuration > 0) {
-		s.toRunning(c, at)
+		s.toRunning(ctx, c, at)
 
 		return
 	}
 
 	c.State = stateWaiting
 	c.StateChangeCode, c.StateChangeMessage = "", messageReady
-	s.enqueueClusterEvent(c, at)
+	s.enqueueClusterEvent(ctx, c, at)
 }
 
-func (s *Mock) toRunning(c *driver.Cluster, at time.Time) {
+func (s *Mock) toRunning(ctx context.Context, c *driver.Cluster, at time.Time) {
 	c.State = stateRunning
 	c.StateChangeCode, c.StateChangeMessage = "", ""
 	c.RunningSeen = nil
-	s.enqueueClusterEvent(c, at)
+	s.enqueueClusterEvent(ctx, c, at)
 }
 
 // schedule starts pending steps while the cluster has free step slots, and
 // takes a RUNNING cluster whose steps have all ended to WAITING, or towards
 // termination when it is transient. Termination protection does not stop that.
-func (s *Mock) schedule(c *driver.Cluster, at time.Time) {
+func (s *Mock) schedule(ctx context.Context, c *driver.Cluster, at time.Time) {
 	if c.State != stateRunning && c.State != stateWaiting {
 		return
 	}
@@ -187,10 +188,10 @@ func (s *Mock) schedule(c *driver.Cluster, at time.Time) {
 	pending, active := countSteps(c)
 
 	if pending > 0 && c.State == stateWaiting {
-		s.toRunning(c, at)
+		s.toRunning(ctx, c, at)
 	}
 
-	active += s.startSteps(c, max(1, int(c.StepConcurrency))-active, at)
+	active += s.startSteps(ctx, c, max(1, int(c.StepConcurrency))-active, at)
 
 	if c.State != stateRunning {
 		return
@@ -211,7 +212,7 @@ func (s *Mock) schedule(c *driver.Cluster, at time.Time) {
 	c.DueAt = nil
 	c.State = stateWaiting
 	c.StateChangeCode, c.StateChangeMessage = "", messageStepDone
-	s.enqueueClusterEvent(c, at)
+	s.enqueueClusterEvent(ctx, c, at)
 }
 
 // holdRunning schedules the end of a transient cluster whose steps are done. A
@@ -254,7 +255,7 @@ func (s *Mock) observe(c *driver.Cluster, now time.Time) {
 
 // startSteps starts up to slots pending steps, oldest first, and returns how
 // many it started.
-func (s *Mock) startSteps(c *driver.Cluster, slots int, at time.Time) int {
+func (s *Mock) startSteps(ctx context.Context, c *driver.Cluster, slots int, at time.Time) int {
 	started := 0
 
 	for _, st := range c.Steps {
@@ -272,7 +273,7 @@ func (s *Mock) startSteps(c *driver.Cluster, slots int, at time.Time) int {
 		st.DueAt = &due
 		started++
 
-		s.enqueueStepEvent(c, st, at)
+		s.enqueueStepEvent(ctx, c, st, at)
 	}
 
 	return started
@@ -294,7 +295,7 @@ func countSteps(c *driver.Cluster) (pending, active int) {
 
 // finishSteps ends every step due at at: a running one completes and a
 // cancel-pending one is canceled.
-func (s *Mock) finishSteps(c *driver.Cluster, at time.Time) {
+func (s *Mock) finishSteps(ctx context.Context, c *driver.Cluster, at time.Time) {
 	for _, st := range c.Steps {
 		if st.DueAt == nil || st.DueAt.After(at) {
 			continue
@@ -305,24 +306,24 @@ func (s *Mock) finishSteps(c *driver.Cluster, at time.Time) {
 			final = stepCancelled
 		}
 
-		s.endStep(c, st, final, at)
+		s.endStep(ctx, c, st, final, at)
 	}
 }
 
-func (s *Mock) endStep(c *driver.Cluster, st *driver.Step, state string, at time.Time) {
+func (s *Mock) endStep(ctx context.Context, c *driver.Cluster, st *driver.Step, state string, at time.Time) {
 	st.State = state
 	st.Ended = &at
 	st.DueAt = nil
-	s.enqueueStepEvent(c, st, at)
+	s.enqueueStepEvent(ctx, c, st, at)
 }
 
 // terminate starts shutting a cluster down. Steps that have not finished are
 // canceled.
-func (s *Mock) terminate(c *driver.Cluster, code, message string, at time.Time) {
+func (s *Mock) terminate(ctx context.Context, c *driver.Cluster, code, message string, at time.Time) {
 	for _, st := range c.Steps {
 		switch st.State {
 		case stepPending, stepRunning, stepCancelPending:
-			s.endStep(c, st, stepCancelled, at)
+			s.endStep(ctx, c, st, stepCancelled, at)
 		}
 	}
 
@@ -336,8 +337,8 @@ func (s *Mock) terminate(c *driver.Cluster, code, message string, at time.Time) 
 
 // TerminateJobFlows shuts down each named live cluster. Unknown or
 // already-terminated ids are ignored, matching TerminateJobFlows' idempotency.
-func (s *Mock) TerminateJobFlows(ids []string) error {
-	now, done := s.begin()
+func (s *Mock) TerminateJobFlows(ctx context.Context, ids []string) error {
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	// Real EMR refuses the whole call when any live target is protected, so
@@ -354,8 +355,8 @@ func (s *Mock) TerminateJobFlows(ids []string) error {
 			continue
 		}
 
-		s.terminate(c, reasonUserRequest, messageUserRequest, now)
-		s.advance(c, now)
+		s.terminate(ctx, c, reasonUserRequest, messageUserRequest, now)
+		s.advance(ctx, c, now)
 		s.saveCluster(c)
 	}
 

@@ -1,8 +1,8 @@
 package emr
 
 import (
+	"context"
 	"fmt"
-	"maps"
 	"slices"
 	"time"
 
@@ -78,7 +78,7 @@ func (s *Mock) buildGroup(c *driver.Cluster, cfg *driver.InstanceGroupConfigInpu
 		State:            nodeStateOf(c.State),
 		Created:          now,
 		CustomAmiID:      deref(cfg.CustomAmiID),
-		Configurations:   cloneSlice(cfg.Configurations),
+		Configurations:   copyConfigurations(cfg.Configurations),
 		EbsConfiguration: clonePtr(cfg.EbsConfiguration),
 	}
 
@@ -183,9 +183,9 @@ func recordBootstrap(c *driver.Cluster, actions []driver.BootstrapActionConfigIn
 
 // AddInstanceGroups appends driver.Instance groups to a live driver.Cluster (AddInstanceGroups).
 func (s *Mock) AddInstanceGroups(
-	clusterID string, groups []driver.InstanceGroupConfigInput,
+	ctx context.Context, clusterID string, groups []driver.InstanceGroupConfigInput,
 ) (result *driver.Cluster, groupIDs []string, err error) {
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -220,8 +220,8 @@ func (s *Mock) AddInstanceGroups(
 
 // ModifyInstanceGroups resizes and reconfigures instance groups by id
 // (ModifyInstanceGroups).
-func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) error {
-	now, done := s.begin()
+func (s *Mock) ModifyInstanceGroups(ctx context.Context, configs []driver.InstanceGroupModifyInput) error {
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	if err := s.validateModifyInstanceGroups(configs); err != nil {
@@ -237,7 +237,7 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 		}
 
 		g := findGroup(c, deref(cfg.InstanceGroupID))
-		reconfigureGroup(g, cfg)
+		reconfigure(g, cfg)
 
 		if cfg.InstanceCount != nil {
 			g.Requested = *cfg.InstanceCount
@@ -248,53 +248,6 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 	}
 
 	return nil
-}
-
-const (
-	reconfigureOverwrite = "OVERWRITE"
-	reconfigureMerge     = "MERGE"
-)
-
-// reconfigureGroup applies the Configurations of a ModifyInstanceGroups entry.
-// OVERWRITE, the default, replaces the group's configurations; MERGE updates
-// the properties of the classifications named and keeps the rest.
-func reconfigureGroup(g *driver.InstanceGroup, cfg *driver.InstanceGroupModifyInput) {
-	if len(cfg.Configurations) == 0 {
-		return
-	}
-
-	next := cloneSlice(cfg.Configurations)
-	if cfg.ReconfigurationType == reconfigureMerge {
-		next = mergeConfigurations(cloneSlice(g.Configurations), next)
-	}
-
-	g.Configurations = next
-	g.ConfigurationsVersion++
-}
-
-func mergeConfigurations(current, changes []driver.Configuration) []driver.Configuration {
-	for i := range changes {
-		change := &changes[i]
-
-		at := slices.IndexFunc(current, func(c driver.Configuration) bool {
-			return deref(c.Classification) == deref(change.Classification)
-		})
-		if at < 0 {
-			current = append(current, *change)
-
-			continue
-		}
-
-		if current[at].Properties == nil {
-			current[at].Properties = change.Properties
-		} else {
-			maps.Copy(current[at].Properties, change.Properties)
-		}
-
-		current[at].Configurations = mergeConfigurations(current[at].Configurations, change.Configurations)
-	}
-
-	return current
 }
 
 func (s *Mock) validateModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) error {
@@ -311,8 +264,7 @@ func (s *Mock) validateModifyInstanceGroups(configs []driver.InstanceGroupModify
 				"Instance group '%s' cannot be modified because the cluster is terminated.", g.ID)
 		}
 
-		if err := validateEnum("reconfigurationType", cfg.ReconfigurationType,
-			reconfigureOverwrite, reconfigureMerge); err != nil {
+		if err := validateReconfigurationType(cfg.ReconfigurationType); err != nil {
 			return err
 		}
 
@@ -345,8 +297,8 @@ func (s *Mock) clusterOf(groupID string) *driver.Cluster {
 }
 
 // ListInstanceGroups returns a driver.Cluster's driver.Instance groups (ListInstanceGroups).
-func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, error) {
-	_, done := s.begin()
+func (s *Mock) ListInstanceGroups(ctx context.Context, clusterID string) ([]*driver.InstanceGroup, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
@@ -368,8 +320,8 @@ func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, er
 
 // ListInstances returns a driver.Cluster's instances, filtered by group id/type and
 // state (ListInstances).
-func (s *Mock) ListInstances(clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
-	_, done := s.begin()
+func (s *Mock) ListInstances(ctx context.Context, clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
@@ -413,8 +365,8 @@ func selectedInstances(c *driver.Cluster, f driver.InstanceFilter) []*driver.Ins
 }
 
 // ListBootstrapActions returns a driver.Cluster's bootstrap actions (ListBootstrapActions).
-func (s *Mock) ListBootstrapActions(clusterID string) ([]driver.BootstrapAction, error) {
-	_, done := s.begin()
+func (s *Mock) ListBootstrapActions(ctx context.Context, clusterID string) ([]driver.BootstrapAction, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)

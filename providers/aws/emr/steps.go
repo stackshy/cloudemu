@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"slices"
 	"time"
 
@@ -23,7 +24,7 @@ const (
 )
 
 // newStep builds a PENDING step and records its event.
-func (s *Mock) newStep(c *driver.Cluster, sc *driver.StepConfig, now time.Time) *driver.Step {
+func (s *Mock) newStep(ctx context.Context, c *driver.Cluster, sc *driver.StepConfig, now time.Time) *driver.Step {
 	st := &driver.Step{
 		ID:               s.newID("s-"),
 		Name:             deref(sc.Name),
@@ -43,14 +44,14 @@ func (s *Mock) newStep(c *driver.Cluster, sc *driver.StepConfig, now time.Time) 
 		}
 	}
 
-	s.enqueueStepEvent(c, st, now)
+	s.enqueueStepEvent(ctx, c, st, now)
 
 	return st
 }
 
 // AddJobFlowSteps appends steps to a live cluster and returns their ids.
-func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]string, error) {
-	now, done := s.begin()
+func (s *Mock) AddJobFlowSteps(ctx context.Context, clusterID string, steps []driver.StepConfig) ([]string, error) {
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	c, err := s.liveCluster(clusterID)
@@ -65,13 +66,13 @@ func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]s
 	ids := make([]string, 0, len(steps))
 
 	for i := range steps {
-		st := s.newStep(c, &steps[i], now)
+		st := s.newStep(ctx, c, &steps[i], now)
 		c.Steps = append(c.Steps, st)
 		ids = append(ids, st.ID)
 	}
 
-	s.schedule(c, now)
-	s.advance(c, now)
+	s.schedule(ctx, c, now)
+	s.advance(ctx, c, now)
 	s.saveCluster(c)
 
 	return ids, nil
@@ -119,7 +120,7 @@ func validateSteps(steps []driver.StepConfig, active int, concurrency int32) err
 // CancelSteps requests cancellation of the named steps on a cluster. A PENDING
 // step is canceled at once and a RUNNING one goes through CANCEL_PENDING; both
 // report SUBMITTED. A step already in a terminal state reports FAILED.
-func (s *Mock) CancelSteps(clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
+func (s *Mock) CancelSteps(ctx context.Context, clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
 	if len(stepIDs) == 0 {
 		return nil, nullMember("stepIds")
 	}
@@ -128,7 +129,7 @@ func (s *Mock) CancelSteps(clusterID string, stepIDs []string) ([]driver.CancelS
 		return nil, validationErrorf("CancelSteps accepts at most %d step ids, got %d.", maxCancelSteps, len(stepIDs))
 	}
 
-	now, done := s.begin()
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
@@ -143,17 +144,17 @@ func (s *Mock) CancelSteps(clusterID string, stepIDs []string) ([]driver.CancelS
 
 	out := make([]driver.CancelStepsInfo, 0, len(stepIDs))
 	for _, id := range stepIDs {
-		out = append(out, s.cancelStep(c, id, now))
+		out = append(out, s.cancelStep(ctx, c, id, now))
 	}
 
-	s.advance(c, now)
+	s.advance(ctx, c, now)
 	s.saveCluster(c)
 
 	return out, nil
 }
 
 // cancelStep applies a cancellation request to one step and returns its outcome.
-func (s *Mock) cancelStep(c *driver.Cluster, id string, now time.Time) driver.CancelStepsInfo {
+func (s *Mock) cancelStep(ctx context.Context, c *driver.Cluster, id string, now time.Time) driver.CancelStepsInfo {
 	fail := func(reason string) driver.CancelStepsInfo {
 		return driver.CancelStepsInfo{StepID: id, Status: cancelFailed, Reason: reason}
 	}
@@ -165,7 +166,7 @@ func (s *Mock) cancelStep(c *driver.Cluster, id string, now time.Time) driver.Ca
 
 	switch st.State {
 	case stepPending:
-		s.endStep(c, st, stepCancelled, now)
+		s.endStep(ctx, c, st, stepCancelled, now)
 	case stepRunning:
 		if !supportsCancelRunning(c.ReleaseLabel) {
 			return fail("Step is running. Running steps can be canceled on release emr-5.28.0 and later.")
@@ -174,7 +175,7 @@ func (s *Mock) cancelStep(c *driver.Cluster, id string, now time.Time) driver.Ca
 		due := now.Add(c.PhaseDuration)
 		st.State = stepCancelPending
 		st.DueAt = &due
-		s.enqueueStepEvent(c, st, now)
+		s.enqueueStepEvent(ctx, c, st, now)
 	default:
 		return fail("Step is in " + st.State + " state and cannot be canceled.")
 	}
@@ -184,8 +185,8 @@ func (s *Mock) cancelStep(c *driver.Cluster, id string, now time.Time) driver.Ca
 
 // ListSteps returns the steps of a cluster newest-first, filtered by state and
 // id.
-func (s *Mock) ListSteps(clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
-	_, done := s.begin()
+func (s *Mock) ListSteps(ctx context.Context, clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
@@ -206,8 +207,8 @@ func (s *Mock) ListSteps(clusterID string, f driver.StepFilter) ([]*driver.Step,
 }
 
 // DescribeStep returns a copy of a single step on a cluster.
-func (s *Mock) DescribeStep(clusterID, stepID string) (*driver.Step, error) {
-	_, done := s.begin()
+func (s *Mock) DescribeStep(ctx context.Context, clusterID, stepID string) (*driver.Step, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)

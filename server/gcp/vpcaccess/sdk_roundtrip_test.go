@@ -31,9 +31,6 @@ func newSDKClient(t *testing.T) (*vpcaccess.Service, string) {
 		t.Fatalf("vpcaccess.NewService: %v", err)
 	}
 
-	// A connector needs a real compute network to attach to.
-	post(t, ts.URL+"/compute/v1/projects/mock-project/global/networks", `{"name":"default","autoCreateSubnetworks":false}`)
-
 	endpoints[svc] = ts.URL
 
 	return svc, "mock-project"

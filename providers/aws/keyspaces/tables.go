@@ -373,10 +373,7 @@ func (m *Mock) RestoreTable(_ context.Context, cfg ksdriver.RestoreTableConfig) 
 		return nil, err
 	}
 
-	if cfg.RestoreTimestamp.IsZero() {
-		return nil, cerrors.New(cerrors.InvalidArgument, "restoreTimestamp is required")
-	}
-
+	// Without a restoreTimestamp the restore is to now; IsZero passes the check.
 	if cfg.RestoreTimestamp.After(m.opts.Clock.Now().UTC()) {
 		return nil, cerrors.New(cerrors.InvalidArgument, "restoreTimestamp must not be in the future")
 	}

@@ -13,6 +13,11 @@
 //	GET    /api/2.1/unity-catalog/metastores/{id}         get
 //	PATCH  /api/2.1/unity-catalog/metastores/{id}         update
 //	DELETE /api/2.1/unity-catalog/metastores/{id}         delete
+//	GET    /api/2.1/unity-catalog/current-metastore-assignment
+//	GET    /api/2.1/unity-catalog/metastore_summary
+//	PUT    /api/2.1/unity-catalog/workspaces/{id}/metastore   assign
+//	PATCH  /api/2.1/unity-catalog/workspaces/{id}/metastore   update assignment
+//	DELETE /api/2.1/unity-catalog/workspaces/{id}/metastore   unassign
 //	POST   /api/2.1/unity-catalog/external-locations          create
 //	GET    /api/2.1/unity-catalog/external-locations          list
 //	GET    /api/2.1/unity-catalog/external-locations/{name}   get
@@ -32,7 +37,14 @@ package ucstorage
 
 import (
 	"net/http"
-	"sync"
+	"slices"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 5 << 20
@@ -50,7 +62,22 @@ const (
 	resExternalLocations  = "external-locations"
 	resStorageCredentials = "storage-credentials"
 	resVolumes            = "volumes"
+	resCurrentAssignment  = "current-metastore-assignment"
+	resMetastoreSummary   = "metastore_summary"
+	resWorkspaces         = "workspaces"
 )
+
+// subMetastore ends the path of a workspace's metastore assignment,
+// workspaces/{workspace_id}/metastore.
+const subMetastore = "metastore"
+
+// resources returns the collection segments of the handler.
+func resources() []string {
+	return []string{
+		resMetastores, resExternalLocations, resStorageCredentials, resVolumes,
+		resCurrentAssignment, resMetastoreSummary, resWorkspaces,
+	}
+}
 
 // Segment counts after splitPath. collectionSegs is [api, ver, unity-catalog,
 // resource]; itemSegs adds the trailing {id|name|full_name} segment.
@@ -64,62 +91,59 @@ const (
 	idxRoot     = 2
 	idxResource = 3
 	idxItem     = 4
+	idxSub      = 5
 )
 
-// Databricks error codes.
-const (
-	codeNotFound      = "RESOURCE_DOES_NOT_EXIST"
-	codeAlreadyExists = "RESOURCE_ALREADY_EXISTS"
-	codeInvalidParam  = "INVALID_PARAMETER_VALUE"
-	codeMalformed     = "MALFORMED_REQUEST"
-	codeNotFoundPath  = "ENDPOINT_NOT_FOUND"
-)
+// Backend is what the handler needs of the Databricks driver.
+type Backend interface {
+	driver.Metastores
+	driver.UCStorage
+}
 
-// stubMetastoreID is the parent metastore id reported on created resources.
-const stubMetastoreID = "metastore-cloudemu"
-
-// Handler serves the Unity Catalog storage/governance REST API from in-memory
-// state. It is safe for concurrent use.
+// Handler serves the Unity Catalog storage and metastore REST API.
 type Handler struct {
-	mu          sync.RWMutex
-	metastores  map[string]*metastore
-	extLocs     map[string]*externalLocation
-	credentials map[string]*storageCredential
-	volumes     map[string]*volume
+	dp Backend
 }
 
-// New returns a ready-to-use handler with empty state.
-func New() *Handler {
-	return &Handler{
-		metastores:  make(map[string]*metastore),
-		extLocs:     make(map[string]*externalLocation),
-		credentials: make(map[string]*storageCredential),
-		volumes:     make(map[string]*volume),
-	}
+// New returns a handler backed by dp.
+func New(dp Backend) *Handler {
+	return &Handler{dp: dp}
 }
 
-// Matches claims only /api/{ver}/unity-catalog/{metastores,external-locations,
-// storage-credentials,volumes}[/...] paths. Catalog/schema/table paths owned by
+// claims accepts only /api/{ver}/unity-catalog/{resource}[/...] paths of its
+// resources. Catalog/schema/table paths owned by
 // the sibling unitycatalog handler are deliberately left unclaimed.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < collectionSegs || parts[0] != ucAPI || parts[idxRoot] != ucRoot {
 		return false
 	}
 
-	switch parts[idxResource] {
-	case resMetastores, resExternalLocations, resStorageCredentials, resVolumes:
-		return true
-	default:
-		return false
+	return slices.Contains(resources(), parts[idxResource])
+}
+
+// Routes declares the Unity Catalog storage collections.
+func (h *Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, len(resources()))
+
+	for _, res := range resources() {
+		routes = append(routes, server.Route{
+			Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+			Match: server.Match{Template: "/" + ucAPI + "/{version}/" + ucRoot + "/" + res + "/**"},
+			Owns:  h.claims,
+		})
 	}
+
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), routes)
 }
 
 // ServeHTTP routes by resource and by the presence of an item segment.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(databricks.CallerContext(r.Context()))
+
 	parts := splitPath(r.URL.Path)
 	if len(parts) < collectionSegs {
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unsupported path")
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unsupported path"))
 
 		return
 	}
@@ -138,7 +162,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveStorageCredentials(w, r, item)
 	case resVolumes:
 		h.serveVolumes(w, r, item)
+	case resCurrentAssignment, resMetastoreSummary:
+		h.serveCurrent(w, r, parts[idxResource])
+	case resWorkspaces:
+		h.serveAssignment(w, r, item, parts)
 	default:
-		writeError(w, http.StatusNotFound, codeNotFoundPath, "unknown resource: "+parts[idxResource])
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonDatabricksEndpointNotFound, "unknown resource: "+parts[idxResource]))
 	}
 }

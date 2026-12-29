@@ -32,7 +32,7 @@ func emrEvents(t *testing.T, opts ...config.Option) (string, []lifecycleEvent) {
 	p := aws.New(append(opts, config.WithClock(clock))...)
 	drain := captureEvents(t, p, `{"source":["aws.emr"]}`)
 
-	c, err := p.EMR.RunJobFlow(&emrdriver.RunJobFlowInput{
+	c, err := p.EMR.RunJobFlow(t.Context(), &emrdriver.RunJobFlowInput{
 		Name: emrPtr("etl"), Instances: &emrdriver.JobFlowInstancesConfig{},
 		Steps: []emrdriver.StepConfig{{Name: emrPtr("job"), ActionOnFailure: "CONTINUE"}},
 	})
@@ -41,7 +41,7 @@ func emrEvents(t *testing.T, opts ...config.Option) (string, []lifecycleEvent) {
 	}
 
 	clock.Advance(2 * time.Minute)
-	p.EMR.Tick(clock.Now())
+	p.EMR.Tick(t.Context(), clock.Now())
 
 	return c.ID, drain()
 }
@@ -95,7 +95,7 @@ func TestEMRCanceledStepEvents(t *testing.T) {
 	p := aws.New(config.WithClock(clock), config.WithAsyncSettle())
 	drain := captureEvents(t, p, `{"source":["aws.emr"],"detail":{"severity":["WARN"]}}`)
 
-	c, err := p.EMR.RunJobFlow(&emrdriver.RunJobFlowInput{
+	c, err := p.EMR.RunJobFlow(t.Context(), &emrdriver.RunJobFlowInput{
 		Name: emrPtr("etl"), Instances: &emrdriver.JobFlowInstancesConfig{KeepJobFlowAliveWhenNoSteps: emrPtr(true)},
 		Steps: []emrdriver.StepConfig{{Name: emrPtr("job")}},
 	})
@@ -105,17 +105,17 @@ func TestEMRCanceledStepEvents(t *testing.T) {
 
 	clock.Advance(2 * time.Second)
 
-	steps, err := p.EMR.ListSteps(c.ID, emrdriver.StepFilter{})
+	steps, err := p.EMR.ListSteps(t.Context(), c.ID, emrdriver.StepFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := p.EMR.CancelSteps(c.ID, []string{steps[0].ID}); err != nil {
+	if _, err := p.EMR.CancelSteps(t.Context(), c.ID, []string{steps[0].ID}); err != nil {
 		t.Fatal(err)
 	}
 
 	clock.Advance(time.Second)
-	p.EMR.Tick(clock.Now())
+	p.EMR.Tick(t.Context(), clock.Now())
 
 	var states []string
 

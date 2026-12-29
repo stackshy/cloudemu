@@ -23,8 +23,11 @@ type putBlockPublicAccessInput struct {
 
 // getBlockPublicAccess handles GetBlockPublicAccessConfiguration.
 func (h *Handler) getBlockPublicAccess(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, _ *struct{}) (any, error) {
-		b := h.store.GetBlockPublicAccessConfiguration()
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, _ *struct{}) (any, error) {
+		b, err := h.store.GetBlockPublicAccessConfiguration(ctx)
+		if err != nil {
+			return nil, err
+		}
 
 		return getBlockPublicAccessOutput{
 			Configuration: b.Configuration,
@@ -35,7 +38,7 @@ func (h *Handler) getBlockPublicAccess(w http.ResponseWriter, r *http.Request) {
 
 // putBlockPublicAccess handles PutBlockPublicAccessConfiguration.
 func (h *Handler) putBlockPublicAccess(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *putBlockPublicAccessInput) (any, error) {
-		return struct{}{}, h.store.PutBlockPublicAccessConfiguration(in.Configuration)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putBlockPublicAccessInput) (any, error) {
+		return struct{}{}, h.store.PutBlockPublicAccessConfiguration(ctx, in.Configuration)
 	})
 }

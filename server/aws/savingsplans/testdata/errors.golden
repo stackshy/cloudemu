@@ -1,0 +1,152 @@
+[codes]
+## writeErr NotFound
+status: 404
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## writeErr AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr PermissionDenied
+status: 403
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr Throttled
+status: 429
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+
+## writeErr Unimplemented
+status: 404
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr ResourceExhausted
+status: 402
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceQuotaExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceQuotaExceededException"
+}
+
+## writeErr Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailableException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailableException"
+}
+
+## writeErr Unauthenticated
+status: 403
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr Aborted
+status: 409
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConflictException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConflictException"
+}
+
+[pairs]
+## awsjson.WriteError 400 ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## awsjson.WriteError 404 ResourceNotFoundException
+status: 404
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ResourceNotFoundException"
+}
+
+## awsjson.WriteError 500 InternalServerException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerException"
+}
+

@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 
@@ -44,12 +45,12 @@ func studioNotFound() error {
 }
 
 // CreateStudio stores a new EMR Studio.
-func (s *Mock) CreateStudio(in *driver.CreateStudioInput) (*driver.Studio, error) {
+func (s *Mock) CreateStudio(ctx context.Context, in *driver.CreateStudioInput) (*driver.Studio, error) {
 	if err := validateStudio(in); err != nil {
 		return nil, err
 	}
 
-	now, done := s.begin()
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	id := s.newID(studioIDPrefix)
@@ -110,7 +111,7 @@ func validateStudioSubnets(subnets []string) error {
 }
 
 // DescribeStudio returns a Studio by id.
-func (s *Mock) DescribeStudio(id string) (*driver.Studio, error) {
+func (s *Mock) DescribeStudio(_ context.Context, id string) (*driver.Studio, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -124,7 +125,7 @@ func (s *Mock) DescribeStudio(id string) (*driver.Studio, error) {
 
 // UpdateStudio changes a Studio's name, description, storage or subnets. New
 // subnets must include every subnet the Studio already has.
-func (s *Mock) UpdateStudio(in *driver.UpdateStudioInput) error {
+func (s *Mock) UpdateStudio(_ context.Context, in *driver.UpdateStudioInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -162,7 +163,7 @@ func setIfGiven(dst, value *string) {
 }
 
 // DeleteStudio removes a Studio and its session mappings.
-func (s *Mock) DeleteStudio(id string) error {
+func (s *Mock) DeleteStudio(_ context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -178,7 +179,7 @@ func (s *Mock) DeleteStudio(id string) error {
 }
 
 // ListStudios returns every Studio in creation order.
-func (s *Mock) ListStudios() []*driver.Studio {
+func (s *Mock) ListStudios(_ context.Context) ([]*driver.Studio, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -187,5 +188,5 @@ func (s *Mock) ListStudios() []*driver.Studio {
 		out = append(out, copyStudio(st))
 	}
 
-	return out
+	return out, nil
 }

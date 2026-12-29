@@ -2,7 +2,6 @@ package apigatewayv2
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"time"
 
@@ -47,11 +46,11 @@ type target struct {
 func (m *Mock) InvokeAPI(ctx context.Context, in *driver.InvokeInput) (*driver.InvokeOutput, error) {
 	ad, err := m.getAPI(in.APIID)
 	if err != nil || ad.api.ProtocolType != driver.ProtocolHTTP {
-		return messageResponse(http.StatusNotFound, "Not Found"), nil
+		return messageResponse(driver.StatusNotFound, "Not Found"), nil
 	}
 
 	if ad.api.DisableExecuteAPIEndpoint {
-		return messageResponse(http.StatusForbidden, "Forbidden"), nil
+		return messageResponse(driver.StatusForbidden, "Forbidden"), nil
 	}
 
 	obs := &requestObs{
@@ -72,7 +71,7 @@ func (m *Mock) InvokeAPI(ctx context.Context, in *driver.InvokeInput) (*driver.I
 // integration, recording what it saw in obs.
 func (m *Mock) handle(ctx context.Context, ad *apiData, in *driver.InvokeInput, obs *requestObs) *driver.InvokeOutput {
 	if len(in.Body) > maxRequestBytes {
-		return messageResponse(http.StatusRequestEntityTooLarge, "Request Entity Too Large")
+		return messageResponse(driver.StatusPayloadTooLarge, "Request Entity Too Large")
 	}
 
 	cors := apiCors(ad)
@@ -104,23 +103,17 @@ func detailedMetrics(st *driver.Stage) bool {
 }
 
 func apiCors(ad *apiData) *driver.Cors {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	return copyCors(ad.api.CorsConfiguration)
 }
 
 func preflightResponse(c *driver.Cors, in *driver.InvokeInput) *driver.InvokeOutput {
-	return &driver.InvokeOutput{StatusCode: http.StatusNoContent, Headers: corsHeaders(c, in, true)}
+	return &driver.InvokeOutput{StatusCode: driver.StatusPreflight, Headers: corsHeaders(c, in, true)}
 }
 
 // resolveTarget selects the stage and route under the API's read lock. A nil
 // target with a response means the request ended before the integration.
 func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.InvokeOutput) {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
-	notFound := messageResponse(http.StatusNotFound, "Not Found")
+	notFound := messageResponse(driver.StatusNotFound, "Not Found")
 
 	st, stageName, path := pickStage(ad.stages, in)
 	if st == nil {
@@ -152,24 +145,18 @@ func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.Invoke
 		}
 	}
 
-	t.authorizer = frozenAuthorizer(ad, rec, match.route.AuthorizerID)
+	t.authorizer = frozenAuthorizer(rec, match.route.AuthorizerID)
 
 	return t, nil
 }
 
-// frozenAuthorizer returns the authorizer as the stage's deployment captured it;
-// a deployment that predates authorizer capture falls back to the live one.
-func frozenAuthorizer(ad *apiData, rec *deploymentRecord, id string) *driver.Authorizer {
+// frozenAuthorizer returns the authorizer as the stage's deployment captured it.
+func frozenAuthorizer(rec *deploymentRecord, id string) *driver.Authorizer {
 	if id == "" {
 		return nil
 	}
 
-	src := rec.Authorizers
-	if src == nil {
-		src = ad.authorizers
-	}
-
-	if az, ok := src[id]; ok {
+	if az, ok := rec.Authorizers[id]; ok {
 		cp := copyAuthorizer(az)
 
 		return &cp
@@ -207,14 +194,14 @@ func (m *Mock) serve(ctx context.Context, in *driver.InvokeInput, t *target) *dr
 	}
 
 	if t.integration != nil && t.integration.IntegrationSubtype != "" {
-		resp := messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		resp := messageResponse(driver.StatusInternalError, "Internal Server Error")
 		resp.Headers[headerUnsupported] = []string{"integration subtype " + t.integration.IntegrationSubtype}
 
 		return resp
 	}
 
 	if t.integration == nil || t.integration.IntegrationType != driver.IntegrationAWSProxy {
-		return messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		return messageResponse(driver.StatusInternalError, "Internal Server Error")
 	}
 
 	return m.serveLambda(ctx, in, t, claims)

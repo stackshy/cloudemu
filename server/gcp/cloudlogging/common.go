@@ -37,14 +37,8 @@ func (c crud) serve(w http.ResponseWriter, r *http.Request, id string) {
 	writeMethodNotAllowed(w)
 }
 
-// writeErr maps a backend error. Cloud Logging is a gRPC-transcoded API, so
-// FAILED_PRECONDITION is HTTP 400, not 409.
+// writeErr maps a backend error.
 func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }
 
@@ -74,7 +68,7 @@ func respondList[D, J any](
 
 	start, end, next, ok := page(r, len(items))
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "page_token or page_size is invalid")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "page_token or page_size is invalid"))
 		return
 	}
 

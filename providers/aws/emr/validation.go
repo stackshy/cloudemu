@@ -1,11 +1,11 @@
 package emr
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -26,7 +26,7 @@ const (
 var releaseLabelPattern = regexp.MustCompile(`^emr-\d+\.\d+\.\d+$`)
 
 func validationErrorf(format string, args ...any) error {
-	return &driver.ValidationError{Message: fmt.Sprintf(format, args...)}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation, format, args...)
 }
 
 // memberName is the Name member as EMR validation errors spell it.
@@ -140,6 +140,18 @@ func validateStepConcurrency(n *int32) error {
 	}
 
 	return nil
+}
+
+// validateReconfigurationType rejects a type EMR does not know. Empty is
+// OVERWRITE.
+func validateReconfigurationType(kind string) error {
+	switch kind {
+	case "", reconfigureMerge, reconfigureOverwrite:
+		return nil
+	default:
+		return validationErrorf("1 validation error detected: Value '%s' at 'instanceGroups.member.reconfigurationType' "+
+			"failed to satisfy constraint: Member must satisfy enum value set: [%s, %s]", kind, reconfigureOverwrite, reconfigureMerge)
+	}
 }
 
 // validateGroupCounts rejects an instance group whose InstanceCount is outside

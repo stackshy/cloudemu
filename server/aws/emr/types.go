@@ -3,6 +3,8 @@ package emr
 import (
 	"reflect"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 // describeClusterInput mirrors the SDK DescribeClusterInput.
@@ -185,12 +187,12 @@ type instanceGroupWire struct {
 	Status                 statusWire `json:"Status"`
 
 	CustomAmiID           string                        `json:"CustomAmiId,omitempty"`
-	Configurations        []configuration               `json:"Configurations,omitempty"`
+	Configurations        []configuration               `json:"Configurations"`
 	ConfigurationsVersion int64                         `json:"ConfigurationsVersion"`
 	AutoScalingPolicy     *autoScalingPolicyDescription `json:"AutoScalingPolicy,omitempty"`
 	ebsWire
 
-	LastSuccessfullyAppliedConfigurations        []configuration `json:"LastSuccessfullyAppliedConfigurations,omitempty"`
+	LastSuccessfullyAppliedConfigurations        []configuration `json:"LastSuccessfullyAppliedConfigurations"`
 	LastSuccessfullyAppliedConfigurationsVersion int64           `json:"LastSuccessfullyAppliedConfigurationsVersion"`
 }
 
@@ -357,8 +359,14 @@ type stepSummaryWire struct {
 	Status          stepStatusWire        `json:"Status"`
 }
 
-// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire view.
+// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
+// view. A reconfiguration applies at once, so the last applied one is the current one.
 func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
+	configurations := g.Configurations
+	if configurations == nil {
+		configurations = []driver.Configuration{} // EMR sends an empty list, not null
+	}
+
 	return instanceGroupWire{
 		ID:                     g.ID,
 		Name:                   g.Name,
@@ -370,12 +378,12 @@ func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 		RunningInstanceCount:   g.Running,
 		Status:                 nodeStatus(g.State, g.Created, g.Ready, g.End),
 		CustomAmiID:            g.CustomAmiID,
-		Configurations:         g.Configurations,
+		Configurations:         configurations,
 		ConfigurationsVersion:  g.ConfigurationsVersion,
 		AutoScalingPolicy:      describeAutoScaling(g.AutoScaling),
 		ebsWire:                toEbsWire(g.EbsConfiguration),
 
-		LastSuccessfullyAppliedConfigurations:        g.Configurations,
+		LastSuccessfullyAppliedConfigurations:        configurations,
 		LastSuccessfullyAppliedConfigurationsVersion: g.ConfigurationsVersion,
 	}
 }

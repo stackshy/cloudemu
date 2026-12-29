@@ -2,6 +2,7 @@
 package emr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -83,40 +84,31 @@ type Mock struct {
 	lastSample map[string]time.Time
 
 	events awsevents.Emitter
-	outbox []clusterEvent // events of the current operation, published after mu is released
+	opts   *config.Options
 
-	phaseDuration time.Duration
-	stepDuration  time.Duration
-
-	blockPublicAccess *driver.BlockPublicAccess
+	blockPublicAccess *driver.BlockPublicAccess // nil until the setting is first read or changed
 	studios           []*driver.Studio
 	sessionMappings   []*driver.StudioSessionMapping
 	notebooks         []*driver.NotebookExecution
 }
 
-// New returns an empty EMR backend. A nil clock falls back to the real clock.
+// New returns an empty EMR backend.
 func New(opts *config.Options) *Mock {
-	accountID, region, clock := opts.AccountID, opts.Region, opts.Clock
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
-	s := &Mock{
-		clock:      clock,
-		accountID:  accountID,
-		region:     region,
+	return &Mock{
+		clock:      opts.Clock,
+		accountID:  opts.AccountID,
+		region:     opts.Region,
 		clusters:   memstore.New[*driver.Cluster](),
 		groups:     memstore.New[*driver.InstanceGroup](),
 		secConfig:  memstore.New[*driver.SecurityConfig](),
 		lastSample: map[string]time.Time{},
-
-		phaseDuration: opts.SettleDuration(settle.DefaultEMRPhase),
-		stepDuration:  opts.SettleDuration(settle.DefaultEMRStepRun),
+		opts:       opts,
 	}
-	s.blockPublicAccess = s.defaultBlockPublicAccess()
-
-	return s
 }
+
+// phaseDuration is how long a new cluster or notebook execution dwells in each
+// transient state: zero without asynchronous settling.
+func (s *Mock) phaseDuration() time.Duration { return s.opts.SettleDuration(settle.DefaultEMRPhase) }
 
 // newID returns the next monotonic id with the given prefix (j- for clusters,
 // s- for steps). The shared counter keeps every id unique across both kinds.
@@ -135,7 +127,7 @@ func isTerminal(state string) bool {
 // and its steps have run by the time the call returns, though a transient one
 // is still RUNNING (see lifecycle.go); with asynchronous settling it starts in
 // STARTING. Bad input is rejected before an id is used.
-func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
+func (s *Mock) RunJobFlow(ctx context.Context, in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 	if in == nil {
 		return nil, nullMember(memberName)
 	}
@@ -144,7 +136,7 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 		return nil, err
 	}
 
-	now, done := s.begin()
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	c := s.newCluster(in, now)
@@ -164,14 +156,14 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 		c.Tags = append(c.Tags, driver.Tag{Key: deref(t.Key), Value: deref(t.Value)})
 	}
 
-	s.enqueueClusterEvent(c, now)
+	s.enqueueClusterEvent(ctx, c, now)
 
 	for _, sc := range in.Steps {
 		sc.ExecutionRoleArn = deref(in.StepExecutionRoleArn)
-		c.Steps = append(c.Steps, s.newStep(c, &sc, now))
+		c.Steps = append(c.Steps, s.newStep(ctx, c, &sc, now))
 	}
 
-	s.advance(c, now)
+	s.advance(ctx, c, now)
 	s.saveCluster(c)
 	s.order = append(s.order, c.ID)
 
@@ -181,7 +173,8 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 // newCluster builds the STARTING cluster record of a RunJobFlow request.
 func (s *Mock) newCluster(in *driver.RunJobFlowInput, now time.Time) *driver.Cluster {
 	id := s.newID("j-")
-	due := now.Add(s.phaseDuration)
+	phase := s.phaseDuration()
+	due := now.Add(phase)
 
 	c := &driver.Cluster{
 		ID:                       id,
@@ -200,9 +193,10 @@ func (s *Mock) newCluster(in *driver.RunJobFlowInput, now time.Time) *driver.Clu
 		IdleTimeout:              idleTimeout(in.AutoTerminationPolicy),
 		ClusterOptions:           clusterOptions(in),
 		InstanceCollectionType:   collectionGroup,
+		Configurations:           copyConfigurations(in.Configurations),
 		ManagedScaling:           clonePtr(in.ManagedScalingPolicy),
-		PhaseDuration:            s.phaseDuration,
-		StepDuration:             s.stepDuration,
+		PhaseDuration:            phase,
+		StepDuration:             s.opts.SettleDuration(settle.DefaultEMRStepRun),
 		DueAt:                    &due,
 	}
 
@@ -233,8 +227,8 @@ func applyInstances(c *driver.Cluster, in *driver.JobFlowInstancesConfig) {
 // cluster as RUNNING lets it end once its steps are done. ListClusters does not
 // count, so a dashboard that lists clusters cannot end one that another client is
 // about to wait for.
-func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
-	now, done := s.begin()
+func (s *Mock) DescribeCluster(ctx context.Context, id string) (*driver.Cluster, error) {
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(id)
@@ -249,8 +243,8 @@ func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
 
 // ListClusters returns driver.Cluster summaries newest-first, filtered by state and
 // creation window.
-func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
-	now, done := s.begin()
+func (s *Mock) ListClusters(ctx context.Context, f driver.ClusterFilter) ([]*driver.Cluster, error) {
+	_, now, done := s.begin(ctx)
 	defer done()
 
 	out := make([]*driver.Cluster, 0, len(s.order))
@@ -266,7 +260,7 @@ func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 // notFound builds the InvalidRequestException EMR returns for an unknown driver.Cluster.
@@ -274,8 +268,8 @@ func notFound(clusterID string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Cluster id '%s' is not valid.", clusterID)
 }
 
-func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
-	now, done := s.begin()
+func (s *Mock) setClusterFlag(ctx context.Context, ids []string, apply func(*driver.Cluster)) error {
+	ctx, now, done := s.begin(ctx)
 	defer done()
 
 	for _, id := range ids {
@@ -287,7 +281,7 @@ func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 	for _, id := range ids {
 		if c, _ := s.clusterCopy(id); !isTerminal(c.State) {
 			apply(c)
-			s.schedule(c, now) // KeepAlive decides where a RUNNING cluster goes next
+			s.schedule(ctx, c, now) // KeepAlive decides where a RUNNING cluster goes next
 			s.saveCluster(c)
 		}
 	}
@@ -296,30 +290,30 @@ func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 }
 
 // SetTerminationProtection sets TerminationProtected on every live cluster in ids.
-func (s *Mock) SetTerminationProtection(ids []string, protected bool) error {
-	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+func (s *Mock) SetTerminationProtection(ctx context.Context, ids []string, protected bool) error {
+	return s.setClusterFlag(ctx, ids, func(c *driver.Cluster) {
 		c.TerminationProtected = protected
 	})
 }
 
 // SetVisibleToAllUsers sets VisibleToAll on every live cluster in ids.
-func (s *Mock) SetVisibleToAllUsers(ids []string, visible bool) error {
-	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+func (s *Mock) SetVisibleToAllUsers(ctx context.Context, ids []string, visible bool) error {
+	return s.setClusterFlag(ctx, ids, func(c *driver.Cluster) {
 		c.VisibleToAll = visible
 	})
 }
 
 // SetKeepJobFlowAliveWhenNoSteps sets KeepAlive (and AutoTerminate) on every live cluster in ids.
-func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(ids []string, keepAlive bool) error {
-	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(ctx context.Context, ids []string, keepAlive bool) error {
+	return s.setClusterFlag(ctx, ids, func(c *driver.Cluster) {
 		c.KeepAlive = keepAlive
 		c.AutoTerminate = !keepAlive
 	})
 }
 
 // SetUnhealthyNodeReplacement sets UnhealthyNodeReplacement on every live cluster in ids.
-func (s *Mock) SetUnhealthyNodeReplacement(ids []string, replace bool) error {
-	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+func (s *Mock) SetUnhealthyNodeReplacement(ctx context.Context, ids []string, replace bool) error {
+	return s.setClusterFlag(ctx, ids, func(c *driver.Cluster) {
 		c.UnhealthyNodeReplacement = replace
 	})
 }

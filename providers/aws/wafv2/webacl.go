@@ -23,9 +23,7 @@ func copyWebACL(a *driver.WebACL) driver.WebACL {
 
 func (m *Mock) webACLByName(scope, name string) (*webACLData, bool) {
 	for _, wd := range m.webACLs.All() {
-		wd.mu.RLock()
 		match := wd.acl.Scope == scope && wd.acl.Name == name
-		wd.mu.RUnlock()
 
 		if match {
 			return wd, true
@@ -106,9 +104,6 @@ func (m *Mock) GetWebACL(_ context.Context, ref driver.Ref) (*driver.WebACL, err
 		return nil, err
 	}
 
-	wd.mu.RLock()
-	defer wd.mu.RUnlock()
-
 	out := copyWebACL(&wd.acl)
 
 	return &out, nil
@@ -128,44 +123,47 @@ func (m *Mock) UpdateWebACL(_ context.Context, in driver.UpdateWebACLInput) (str
 		return "", err
 	}
 
-	// Capacity reads rule groups, so it is computed before taking wd.mu (see the
+	// Capacity reads rule groups, so it is computed before the edit (see the
 	// lock-order rule on Mock).
 	capacity, err := m.webACLCapacity(in.Scope, in.Rules)
 	if err != nil {
 		return "", err
 	}
 
-	wd.mu.Lock()
-	defer wd.mu.Unlock()
+	var out string
 
-	if wd.acl.LockToken != in.LockToken {
-		return "", staleLock("stale lock token for web ACL %q", in.ID)
-	}
+	err = m.editWebACL(wd, func(wd *webACLData) error {
+		if wd.acl.LockToken != in.LockToken {
+			return staleLock("stale lock token for web ACL %q", in.ID)
+		}
 
-	wd.acl.Capacity = capacity
-	wd.acl.Description = in.Description
-	wd.acl.DefaultAction = in.DefaultAction
-	wd.acl.VisibilityConfig = in.VisibilityConfig
-	wd.acl.Rules = in.Rules
-	wd.acl.TokenDomains = in.TokenDomains
-	wd.acl.CustomResponses = in.CustomResponses
-	wd.acl.CaptchaConfig = in.CaptchaConfig
-	wd.acl.ChallengeConfig = in.ChallengeConfig
-	wd.acl.LockToken = newLockToken()
+		wd.acl.Capacity = capacity
+		wd.acl.Description = in.Description
+		wd.acl.DefaultAction = in.DefaultAction
+		wd.acl.VisibilityConfig = in.VisibilityConfig
+		wd.acl.Rules = in.Rules
+		wd.acl.TokenDomains = in.TokenDomains
+		wd.acl.CustomResponses = in.CustomResponses
+		wd.acl.CaptchaConfig = in.CaptchaConfig
+		wd.acl.ChallengeConfig = in.ChallengeConfig
+		wd.acl.LockToken = newLockToken()
 
-	return wd.acl.LockToken, nil
+		out = wd.acl.LockToken
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteWebACL removes a web ACL, enforcing the lock token.
 func (m *Mock) DeleteWebACL(_ context.Context, ref driver.Ref, lockToken string) error {
-	wd, err := m.getWebACLData(ref)
-	if err != nil {
+	if _, err := m.getWebACLData(ref); err != nil {
 		return err
 	}
 
-	return deleteGuarded(&wd.mu, ref.ID, "web ACL", lockToken,
-		&wd.acl.LockToken, wd.acl.ARN, m.webACLAssociated,
-		func() { m.webACLs.Delete(key(ref.Scope, ref.ID)) })
+	return deleteGuarded(m.webACLs, key(ref.Scope, ref.ID), ref.ID, "web ACL", lockToken,
+		func(cur *webACLData) (token, arn string) { return cur.acl.LockToken, cur.acl.ARN }, m.webACLAssociated)
 }
 
 // ListWebACLs returns all web ACLs in a scope.
@@ -174,11 +172,9 @@ func (m *Mock) ListWebACLs(_ context.Context, scope string) ([]driver.WebACL, er
 	out := make([]driver.WebACL, 0, len(all))
 
 	for _, wd := range all {
-		wd.mu.RLock()
 		if wd.acl.Scope == scope {
 			out = append(out, copyWebACL(&wd.acl))
 		}
-		wd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -187,9 +183,6 @@ func (m *Mock) ListWebACLs(_ context.Context, scope string) ([]driver.WebACL, er
 // checkWebACLToken fails with a stale-lock error when token is not the web ACL's
 // current one. The caller re-checks under the write lock before mutating.
 func checkWebACLToken(wd *webACLData, id, token string) error {
-	wd.mu.RLock()
-	defer wd.mu.RUnlock()
-
 	if wd.acl.LockToken != token {
 		return staleLock("stale lock token for web ACL %q", id)
 	}

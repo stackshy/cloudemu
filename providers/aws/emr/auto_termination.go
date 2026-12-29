@@ -1,6 +1,10 @@
 package emr
 
-import "github.com/stackshy/cloudemu/v2/services/emr/driver"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
+)
 
 // IdleTimeout limits in seconds, from the AutoTerminationPolicy API reference.
 const (
@@ -33,7 +37,7 @@ func idleTimeout(p *driver.AutoTerminationPolicy) *int64 {
 }
 
 // PutAutoTerminationPolicy stores a cluster's auto-termination policy.
-func (s *Mock) PutAutoTerminationPolicy(clusterID string, p *driver.AutoTerminationPolicy) error {
+func (s *Mock) PutAutoTerminationPolicy(ctx context.Context, clusterID string, p *driver.AutoTerminationPolicy) error {
 	if p == nil {
 		return nullMember("autoTerminationPolicy")
 	}
@@ -42,7 +46,7 @@ func (s *Mock) PutAutoTerminationPolicy(clusterID string, p *driver.AutoTerminat
 		return err
 	}
 
-	_, done := s.begin()
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
@@ -57,8 +61,8 @@ func (s *Mock) PutAutoTerminationPolicy(clusterID string, p *driver.AutoTerminat
 }
 
 // RemoveAutoTerminationPolicy removes a cluster's auto-termination policy.
-func (s *Mock) RemoveAutoTerminationPolicy(clusterID string) error {
-	_, done := s.begin()
+func (s *Mock) RemoveAutoTerminationPolicy(ctx context.Context, clusterID string) error {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
@@ -74,8 +78,8 @@ func (s *Mock) RemoveAutoTerminationPolicy(clusterID string) error {
 
 // GetAutoTerminationPolicy returns a cluster's policy. IdleTimeout is nil when
 // the cluster has none.
-func (s *Mock) GetAutoTerminationPolicy(clusterID string) (driver.AutoTerminationPolicy, error) {
-	_, done := s.begin()
+func (s *Mock) GetAutoTerminationPolicy(ctx context.Context, clusterID string) (driver.AutoTerminationPolicy, error) {
+	_, _, done := s.begin(ctx)
 	defer done()
 
 	c, ok := s.clusters.Get(clusterID)

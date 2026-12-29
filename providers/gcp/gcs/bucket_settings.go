@@ -6,52 +6,38 @@ import (
 	"maps"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // SetBucketDefaultHoldGCS sets defaultEventBasedHold: new objects get an
 // event-based hold.
 func (m *Mock) SetBucketDefaultHoldGCS(_ context.Context, bucket string, on bool) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.defaultEventBasedHold = on
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	bkt.defaultEventBasedHold = on
-
-	return nil
+		return nil
+	})
 }
 
 // SetBucketExtrasGCS merges bucket settings stored verbatim (website, logging,
 // billing, ...); a JSON null removes one.
 func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[string]json.RawMessage) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	next := maps.Clone(bkt.extras)
-	if next == nil {
-		next = make(map[string]json.RawMessage)
-	}
-
-	for k, v := range patch {
-		if string(v) == "null" {
-			delete(next, k)
-			continue
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if s.extras == nil {
+			s.extras = make(map[string]json.RawMessage)
 		}
 
-		next[k] = v
-	}
+		for k, v := range patch {
+			if string(v) == "null" {
+				delete(s.extras, k)
+				continue
+			}
 
-	bkt.extras = next
+			s.extras[k] = v
+		}
 
-	return nil
+		return nil
+	})
 }
 
 // BucketSettingsGCS returns the default event-based hold and the verbatim
@@ -59,15 +45,12 @@ func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[st
 func (m *Mock) BucketSettingsGCS(
 	_ context.Context, bucket string,
 ) (defaultHold bool, extras map[string]json.RawMessage, err error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, nil, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	return bkt.defaultEventBasedHold, maps.Clone(bkt.extras), nil
+	return s.defaultEventBasedHold, maps.Clone(s.extras), nil
 }
 
 // requestedHold is the event-based hold of a new object: the one the write
@@ -81,8 +64,43 @@ func requestedHold(bkt *bucketMeta, requested *bool) bool {
 }
 
 func bucketDefaultHold(bkt *bucketMeta) bool {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	return bkt.settings.Load().defaultEventBasedHold
+}
 
-	return bkt.defaultEventBasedHold
+// What a bucket reads back as when neither was set at create.
+const (
+	defaultBucketLocation = "US"
+	defaultStorageClass   = "STANDARD"
+)
+
+// defaultContentType is the type of an object uploaded without one.
+const defaultContentType = "application/octet-stream"
+
+// GetBucketGCS implements driver.GCSExtensions.
+func (m *Mock) GetBucketGCS(_ context.Context, bucket string) (*driver.BucketInfo, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.New(cerrors.NotFound, "bucket "+bucket+" not found")
+	}
+
+	return &driver.BucketInfo{Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt}, nil
+}
+
+// CheckBucketConditionGCS implements driver.GCSExtensions. A missing bucket
+// counts as a new one; the change that follows the check reports it.
+func (m *Mock) CheckBucketConditionGCS(_ context.Context, bucket string, pre driver.GCSPrecondition) error {
+	metageneration := int64(1)
+	if s, err := m.settingsOf(bucket); err == nil {
+		metageneration = max(s.metageneration, 1)
+	}
+
+	if want := pre.IfMetagenerationMatch; want != nil && metageneration != *want {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
+	}
+
+	if other := pre.IfMetagenerationNotMatch; other != nil && metageneration == *other {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationNotMatch")
+	}
+
+	return nil
 }

@@ -30,9 +30,9 @@ type emrSnapshot struct {
 	Notebooks         []*driver.NotebookExecution    `json:"notebooks,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused
 // because EMR holds control-plane metadata only.
-func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (s *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -59,14 +59,14 @@ func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		Notebooks:         s.notebooks,
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original cluster, step, instance
 // group, and security-configuration identities.
-func (s *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (s *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap emrSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("emr: parse snapshot: %w", err)
 	}
 
@@ -94,8 +94,6 @@ func (s *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			continue
 		}
 
-		upgradeCluster(c)
-
 		for _, g := range c.InstanceGroups {
 			s.groups.Set(g.ID, copyGroup(g))
 		}
@@ -107,45 +105,11 @@ func (s *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	s.studios = snap.Studios
 	s.sessionMappings = snap.SessionMappings
 	s.notebooks = snap.Notebooks
-	s.outbox = nil
-
 	s.blockPublicAccess = snap.BlockPublicAccess
-	if s.blockPublicAccess == nil {
-		s.blockPublicAccess = s.defaultBlockPublicAccess()
-	}
 
 	s.sampleMu.Lock()
 	clear(s.lastSample)
 	s.sampleMu.Unlock()
 
 	return nil
-}
-
-// upgradeCluster fills in what snapshots written before the cluster lifecycle
-// was modeled lack. Back then steps ended the instant they were submitted, and
-// groups and nodes were up from creation and never marked as ended.
-func upgradeCluster(c *driver.Cluster) {
-	if c.InstanceCollectionType != "" {
-		return
-	}
-
-	c.InstanceCollectionType = collectionGroup
-
-	for _, st := range c.Steps {
-		if st.State == stepCompleted {
-			st.Started, st.Ended = copyPointer(&st.Submitted), copyPointer(&st.Submitted)
-		}
-	}
-
-	for _, g := range c.InstanceGroups {
-		g.Ready = copyPointer(&g.Created)
-
-		for _, inst := range g.Instances {
-			inst.Ready = copyPointer(&inst.Created)
-		}
-	}
-
-	if c.End != nil {
-		setNodeState(c, nodeTerminated, *c.End)
-	}
 }

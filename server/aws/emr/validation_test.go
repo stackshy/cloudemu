@@ -58,7 +58,7 @@ func postRunJobFlow(t *testing.T, url, body string) (int, string) {
 
 func TestRunJobFlowRequiresNameAndInstances(t *testing.T) {
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
-		EMR:    emrprovider.New(&config.Options{Region: "us-east-1"}),
+		EMR:    emrprovider.New(config.NewOptions()),
 		Region: "us-east-1",
 	}))
 	t.Cleanup(ts.Close)

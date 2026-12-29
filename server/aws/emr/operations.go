@@ -2,10 +2,10 @@ package emr
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -14,8 +14,8 @@ const maxListStepIDs = 10
 
 // runJobFlow handles RunJobFlow: create a cluster (JobFlow) and return its id + ARN.
 func (h *Handler) runJobFlow(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *runJobFlowInput) (any, error) {
-		c, err := h.store.RunJobFlow(in)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *runJobFlowInput) (any, error) {
+		c, err := h.store.RunJobFlow(ctx, in)
 		if err != nil {
 			return nil, err
 		}
@@ -26,8 +26,8 @@ func (h *Handler) runJobFlow(w http.ResponseWriter, r *http.Request) {
 
 // describeCluster handles DescribeCluster.
 func (h *Handler) describeCluster(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeClusterInput) (any, error) {
-		c, err := h.store.DescribeCluster(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *describeClusterInput) (any, error) {
+		c, err := h.store.DescribeCluster(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -38,14 +38,19 @@ func (h *Handler) describeCluster(w http.ResponseWriter, r *http.Request) {
 
 // listClusters handles ListClusters with ClusterStates/CreatedAfter/CreatedBefore filters.
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listClustersInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listClustersInput) (any, error) {
 		f := clusterFilter{
 			States:        stateSet(in.ClusterStates),
 			CreatedAfter:  epochToTime(in.CreatedAfter),
 			CreatedBefore: epochToTime(in.CreatedBefore),
 		}
 
-		items, marker, err := page(h.store.ListClusters(f), in.Marker, newestFirst, func(c *cluster) string { return c.ID })
+		clusters, err := h.store.ListClusters(ctx, f)
+		if err != nil {
+			return nil, err
+		}
+
+		items, marker, err := page(clusters, in.Marker, newestFirst, func(c *cluster) string { return c.ID })
 		if err != nil {
 			return nil, err
 		}
@@ -56,8 +61,8 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 
 // terminateJobFlows handles TerminateJobFlows.
 func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *terminateJobFlowsInput) (any, error) {
-		if err := h.store.TerminateJobFlows(in.JobFlowIDs); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *terminateJobFlowsInput) (any, error) {
+		if err := h.store.TerminateJobFlows(ctx, in.JobFlowIDs); err != nil {
 			return nil, err
 		}
 
@@ -67,12 +72,12 @@ func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
 
 // addJobFlowSteps handles AddJobFlowSteps.
 func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addJobFlowStepsInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addJobFlowStepsInput) (any, error) {
 		for i := range in.Steps {
 			in.Steps[i].ExecutionRoleArn = deref(in.ExecutionRoleArn)
 		}
 
-		ids, err := h.store.AddJobFlowSteps(deref(in.JobFlowID), in.Steps)
+		ids, err := h.store.AddJobFlowSteps(ctx, deref(in.JobFlowID), in.Steps)
 		if err != nil {
 			return nil, err
 		}
@@ -83,14 +88,15 @@ func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 
 // listSteps handles ListSteps with StepStates/StepIds filters.
 func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listStepsInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listStepsInput) (any, error) {
 		if len(in.StepIDs) > maxListStepIDs {
-			return nil, &driver.ValidationError{Message: fmt.Sprintf("ListSteps accepts at most %d step ids.", maxListStepIDs)}
+			return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExValidation,
+				"ListSteps accepts at most %d step ids.", maxListStepIDs)
 		}
 
 		f := stepFilter{States: stateSet(in.StepStates), IDs: stateSet(in.StepIDs)}
 
-		steps, err := h.store.ListSteps(deref(in.ClusterID), f)
+		steps, err := h.store.ListSteps(ctx, deref(in.ClusterID), f)
 		if err != nil {
 			return nil, err
 		}
@@ -106,8 +112,8 @@ func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
 
 // describeStep handles DescribeStep.
 func (h *Handler) describeStep(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeStepInput) (any, error) {
-		st, err := h.store.DescribeStep(deref(in.ClusterID), deref(in.StepID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *describeStepInput) (any, error) {
+		st, err := h.store.DescribeStep(ctx, deref(in.ClusterID), deref(in.StepID))
 		if err != nil {
 			return nil, err
 		}
@@ -118,16 +124,17 @@ func (h *Handler) describeStep(w http.ResponseWriter, r *http.Request) {
 
 // cancelSteps handles CancelSteps.
 func (h *Handler) cancelSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *cancelStepsInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *cancelStepsInput) (any, error) {
 		// Both options end the same way here: a canceled step runs no process to
 		// interrupt or kill.
 		switch in.StepCancellationOption {
 		case "", "SEND_INTERRUPT", "TERMINATE_PROCESS":
 		default:
-			return nil, &driver.ValidationError{Message: "StepCancellationOption must be SEND_INTERRUPT or TERMINATE_PROCESS."}
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, driver.ExValidation,
+				"StepCancellationOption must be SEND_INTERRUPT or TERMINATE_PROCESS.")
 		}
 
-		info, err := h.store.CancelSteps(deref(in.ClusterID), in.StepIDs)
+		info, err := h.store.CancelSteps(ctx, deref(in.ClusterID), in.StepIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -138,8 +145,8 @@ func (h *Handler) cancelSteps(w http.ResponseWriter, r *http.Request) {
 
 // addInstanceGroups handles AddInstanceGroups.
 func (h *Handler) addInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addInstanceGroupsInput) (any, error) {
-		c, ids, err := h.store.AddInstanceGroups(deref(in.JobFlowID), in.InstanceGroups)
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addInstanceGroupsInput) (any, error) {
+		c, ids, err := h.store.AddInstanceGroups(ctx, deref(in.JobFlowID), in.InstanceGroups)
 		if err != nil {
 			return nil, err
 		}
@@ -150,8 +157,8 @@ func (h *Handler) addInstanceGroups(w http.ResponseWriter, r *http.Request) {
 
 // modifyInstanceGroups handles ModifyInstanceGroups.
 func (h *Handler) modifyInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *modifyInstanceGroupsInput) (any, error) {
-		if err := h.store.ModifyInstanceGroups(in.InstanceGroups); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *modifyInstanceGroupsInput) (any, error) {
+		if err := h.store.ModifyInstanceGroups(ctx, in.InstanceGroups); err != nil {
 			return nil, err
 		}
 
@@ -161,8 +168,8 @@ func (h *Handler) modifyInstanceGroups(w http.ResponseWriter, r *http.Request) {
 
 // listInstanceGroups handles ListInstanceGroups.
 func (h *Handler) listInstanceGroups(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listInstanceGroupsInput) (any, error) {
-		groups, err := h.store.ListInstanceGroups(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstanceGroupsInput) (any, error) {
+		groups, err := h.store.ListInstanceGroups(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +185,7 @@ func (h *Handler) listInstanceGroups(w http.ResponseWriter, r *http.Request) {
 
 // listInstances handles ListInstances with group id/type and state filters.
 func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listInstancesInput) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listInstancesInput) (any, error) {
 		f := instanceFilter{
 			GroupID:    deref(in.InstanceGroupID),
 			GroupTypes: stateSet(in.InstanceGroupTypes),
@@ -187,7 +194,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 			FleetType:  in.InstanceFleetType,
 		}
 
-		insts, err := h.store.ListInstances(deref(in.ClusterID), f)
+		insts, err := h.store.ListInstances(ctx, deref(in.ClusterID), f)
 		if err != nil {
 			return nil, err
 		}
@@ -203,8 +210,8 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 
 // listBootstrapActions handles ListBootstrapActions.
 func (h *Handler) listBootstrapActions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listBootstrapActionsInput) (any, error) {
-		actions, err := h.store.ListBootstrapActions(deref(in.ClusterID))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *listBootstrapActionsInput) (any, error) {
+		actions, err := h.store.ListBootstrapActions(ctx, deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -240,28 +247,28 @@ func epochToTime(secs *float64) *time.Time {
 
 // setTerminationProtection handles SetTerminationProtection.
 func (h *Handler) setTerminationProtection(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setTerminationProtectionInput) (any, error) {
-		return struct{}{}, h.store.SetTerminationProtection(in.JobFlowIDs, derefBool(in.TerminationProtected))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *setTerminationProtectionInput) (any, error) {
+		return struct{}{}, h.store.SetTerminationProtection(ctx, in.JobFlowIDs, derefBool(in.TerminationProtected))
 	})
 }
 
 // setVisibleToAllUsers handles SetVisibleToAllUsers.
 func (h *Handler) setVisibleToAllUsers(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setVisibleToAllUsersInput) (any, error) {
-		return struct{}{}, h.store.SetVisibleToAllUsers(in.JobFlowIDs, derefBool(in.VisibleToAllUsers))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *setVisibleToAllUsersInput) (any, error) {
+		return struct{}{}, h.store.SetVisibleToAllUsers(ctx, in.JobFlowIDs, derefBool(in.VisibleToAllUsers))
 	})
 }
 
 // setKeepJobFlowAliveWhenNoSteps handles SetKeepJobFlowAliveWhenNoSteps.
 func (h *Handler) setKeepJobFlowAliveWhenNoSteps(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setKeepJobFlowAliveInput) (any, error) {
-		return struct{}{}, h.store.SetKeepJobFlowAliveWhenNoSteps(in.JobFlowIDs, derefBool(in.KeepJobFlowAliveWhenNoSteps))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *setKeepJobFlowAliveInput) (any, error) {
+		return struct{}{}, h.store.SetKeepJobFlowAliveWhenNoSteps(ctx, in.JobFlowIDs, derefBool(in.KeepJobFlowAliveWhenNoSteps))
 	})
 }
 
 // setUnhealthyNodeReplacement handles SetUnhealthyNodeReplacement.
 func (h *Handler) setUnhealthyNodeReplacement(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setUnhealthyNodeReplacementInput) (any, error) {
-		return struct{}{}, h.store.SetUnhealthyNodeReplacement(in.JobFlowIDs, derefBool(in.UnhealthyNodeReplacement))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *setUnhealthyNodeReplacementInput) (any, error) {
+		return struct{}{}, h.store.SetUnhealthyNodeReplacement(ctx, in.JobFlowIDs, derefBool(in.UnhealthyNodeReplacement))
 	})
 }

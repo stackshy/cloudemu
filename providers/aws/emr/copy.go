@@ -2,6 +2,7 @@ package emr
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
@@ -75,7 +76,7 @@ func copyGroup(s *driver.InstanceGroup) *driver.InstanceGroup {
 	v.Ready = copyPointer(s.Ready)
 	v.End = copyPointer(s.End)
 	v.Instances = copyInstances(s.Instances)
-	v.Configurations = cloneSlice(s.Configurations)
+	v.Configurations = copyConfigurations(s.Configurations)
 	v.EbsConfiguration = clonePtr(s.EbsConfiguration)
 	v.AutoScaling = clonePtr(s.AutoScaling)
 
@@ -92,6 +93,15 @@ func copyFleet(s *driver.InstanceFleet) *driver.InstanceFleet {
 
 	return &v
 }
+func copyConfigurations(in []driver.Configuration) []driver.Configuration {
+	out := slices.Clone(in)
+	for i := range out {
+		out[i].Properties = maps.Clone(in[i].Properties)
+		out[i].Configurations = copyConfigurations(in[i].Configurations)
+	}
+
+	return out
+}
 func copyOptions(s *driver.ClusterOptions) driver.ClusterOptions {
 	v := *s
 	v.EbsRootVolumeSize = copyPointer(s.EbsRootVolumeSize)
@@ -99,7 +109,6 @@ func copyOptions(s *driver.ClusterOptions) driver.ClusterOptions {
 	v.EbsRootVolumeThroughput = copyPointer(s.EbsRootVolumeThroughput)
 	v.ExtendedSupport = copyPointer(s.ExtendedSupport)
 	v.SessionEnabled = copyPointer(s.SessionEnabled)
-	v.Configurations = cloneSlice(s.Configurations)
 	v.KerberosAttributes = clonePtr(s.KerberosAttributes)
 	v.PlacementGroups = slices.Clone(s.PlacementGroups)
 	v.MonitoringConfiguration = clonePtr(s.MonitoringConfiguration)
@@ -123,6 +132,7 @@ func copyCluster(s *driver.Cluster) *driver.Cluster {
 	v.End = copyPointer(s.End)
 	v.IdleTimeout = copyPointer(s.IdleTimeout)
 	v.Tags = slices.Clone(s.Tags)
+	v.Configurations = copyConfigurations(s.Configurations)
 	v.Applications = slices.Clone(s.Applications)
 
 	for i := range v.Applications {

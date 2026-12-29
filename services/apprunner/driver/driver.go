@@ -377,6 +377,8 @@ type CreateObservabilityConfigurationInput struct {
 }
 
 // AppRunner is the AWS App Runner control-plane surface.
+//
+//cloudemu:primary
 type AppRunner interface {
 	CreateService(ctx context.Context, in *CreateServiceInput) (*ServiceResult, error)
 	DescribeService(ctx context.Context, serviceArn string) (*Service, error)

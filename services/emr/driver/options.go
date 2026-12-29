@@ -1,12 +1,5 @@
 package driver
 
-// Configuration is an application configuration classification.
-type Configuration struct {
-	Classification *string           `json:"Classification,omitempty"`
-	Configurations []Configuration   `json:"Configurations,omitempty"`
-	Properties     map[string]string `json:"Properties,omitempty"`
-}
-
 // EbsConfiguration models EbsConfiguration.
 type EbsConfiguration struct {
 	EbsOptimized          *bool                  `json:"EbsOptimized,omitempty"`

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
@@ -23,11 +24,6 @@ const (
 
 	eventTimeLayout = "2006-01-02 15:04 UTC"
 )
-
-type clusterEvent struct {
-	detailType string
-	detail     any
-}
 
 type clusterStateDetail struct {
 	Severity          string `json:"severity"`
@@ -54,27 +50,28 @@ func (s *Mock) SetEventPublisher(p awsevents.Publisher) {
 	s.events.SetPublisher(p)
 }
 
-func (s *Mock) publish(events []clusterEvent) {
-	for _, e := range events {
-		s.events.Emit(context.Background(), eventSource, e.detailType, e.detail)
-	}
+// publish sends one event once the current operation has released the mutex.
+func (s *Mock) publish(ctx context.Context, detailType string, detail any) {
+	lifecycle.Defer(ctx, func(ctx context.Context) {
+		s.events.Emit(ctx, eventSource, detailType, detail)
+	})
 }
 
 // enqueueClusterEvent records the event of the state c just entered.
-func (s *Mock) enqueueClusterEvent(c *driver.Cluster, at time.Time) {
+func (s *Mock) enqueueClusterEvent(ctx context.Context, c *driver.Cluster, at time.Time) {
 	message := clusterEventMessage(c, at.Format(eventTimeLayout))
 	if message == "" {
 		return
 	}
 
-	s.outbox = append(s.outbox, clusterEvent{detailType: eventClusterState, detail: clusterStateDetail{
+	s.publish(ctx, eventClusterState, clusterStateDetail{
 		Severity:          severityInfo,
 		StateChangeReason: stateChangeReason(c),
 		Name:              c.Name,
 		ClusterID:         c.ID,
 		State:             c.State,
 		Message:           message,
-	}})
+	})
 }
 
 func clusterEventMessage(c *driver.Cluster, at string) string {
@@ -120,13 +117,13 @@ func stateChangeReason(c *driver.Cluster) string {
 }
 
 // enqueueStepEvent records the event of the state st just entered.
-func (s *Mock) enqueueStepEvent(c *driver.Cluster, st *driver.Step, at time.Time) {
+func (s *Mock) enqueueStepEvent(ctx context.Context, c *driver.Cluster, st *driver.Step, at time.Time) {
 	severity := severityInfo
 	if st.State == stepCancelPending || st.State == stepCancelled {
 		severity = severityWarn
 	}
 
-	s.outbox = append(s.outbox, clusterEvent{detailType: eventStepStatus, detail: stepStatusDetail{
+	s.publish(ctx, eventStepStatus, stepStatusDetail{
 		Severity:        severity,
 		ActionOnFailure: st.ActionOnFailure,
 		StepID:          st.ID,
@@ -134,7 +131,7 @@ func (s *Mock) enqueueStepEvent(c *driver.Cluster, st *driver.Step, at time.Time
 		ClusterID:       c.ID,
 		State:           st.State,
 		Message:         stepEventMessage(c, st, at.Format(eventTimeLayout)),
-	}})
+	})
 }
 
 func stepEventMessage(c *driver.Cluster, st *driver.Step, at string) string {

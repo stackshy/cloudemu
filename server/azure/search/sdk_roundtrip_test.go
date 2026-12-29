@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -20,15 +19,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a no-op bearer-token credential for driving real ARM SDK clients.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 	return &arm.ClientOptions{
@@ -104,7 +97,7 @@ func do(t *testing.T, method, url string, body any) map[string]any {
 		rdr = bytes.NewReader(b)
 	}
 
-	req, err := http.NewRequest(method, url, rdr)
+	req, err := http.NewRequest(method, sdkconfig.WithAPIVersion(url, "2025-05-01"), rdr)
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
 
@@ -195,14 +188,14 @@ func TestKeyActionMethodEnforced(t *testing.T) {
 	do(t, http.MethodPut, url+armBase()+"/"+svcN, map[string]any{"location": "eastus"})
 
 	// listAdminKeys requires POST; a GET must not leak keys.
-	req, _ := http.NewRequest(http.MethodGet, url+armBase()+"/"+svcN+"/listAdminKeys", nil)
+	req, _ := http.NewRequest(http.MethodGet, sdkconfig.WithAPIVersion(url+armBase()+"/"+svcN+"/listAdminKeys", "2025-05-01"), nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	resp.Body.Close()
 	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 
 	// deleteQueryKey requires DELETE; a stray GET must not delete.
-	req2, _ := http.NewRequest(http.MethodGet, url+armBase()+"/"+svcN+"/deleteQueryKey/somekey", nil)
+	req2, _ := http.NewRequest(http.MethodGet, sdkconfig.WithAPIVersion(url+armBase()+"/"+svcN+"/deleteQueryKey/somekey", "2025-05-01"), nil)
 	resp2, err := http.DefaultClient.Do(req2)
 	require.NoError(t, err)
 	resp2.Body.Close()
@@ -212,7 +205,7 @@ func TestKeyActionMethodEnforced(t *testing.T) {
 func TestServiceNotFound(t *testing.T) {
 	url := newServer(t)
 
-	req, _ := http.NewRequest(http.MethodGet, url+armBase()+"/ghost", nil)
+	req, _ := http.NewRequest(http.MethodGet, sdkconfig.WithAPIVersion(url+armBase()+"/ghost", "2025-05-01"), nil)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer resp.Body.Close()
@@ -236,7 +229,7 @@ func newSearchClientFactory(t *testing.T) *armsearch.ClientFactory {
 
 	ensureRG(t, ts.Client(), ts.URL, sub, rg)
 
-	cf, err := armsearch.NewClientFactory(sub, fakeCred{}, armClientOptions(ts))
+	cf, err := armsearch.NewClientFactory(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return cf

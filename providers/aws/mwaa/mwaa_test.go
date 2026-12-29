@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/mwaa"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
@@ -175,8 +176,8 @@ func TestDuplicateValidation(t *testing.T) {
 
 	_, err := m.CreateEnvironment(ctx, &driver.CreateEnvironmentInput{Name: "dup", Config: baseConfig()})
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 		t.Fatalf("got %v, want ValidationException", err)
 	}
 }
@@ -186,8 +187,8 @@ func TestGetMissing(t *testing.T) {
 
 	_, err := m.GetEnvironment(context.Background(), "nope")
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("got %v, want ResourceNotFoundException", err)
 	}
 }
@@ -266,9 +267,9 @@ func TestTokens(t *testing.T) {
 
 // asAPIError is a local errors.As shim so provider tests avoid importing stdlib
 // errors solely for one assertion helper.
-func asAPIError(err error, target **driver.APIError) bool {
+func asAPIError(err error, target **cerrors.Error) bool {
 	for err != nil {
-		if e, ok := err.(*driver.APIError); ok {
+		if e, ok := err.(*cerrors.Error); ok {
 			*target = e
 
 			return true
