@@ -58,3 +58,15 @@ func (m *Mock) GenerateQuery(ctx context.Context, text, knowledgeBaseARN string)
 
 	return []driver.GeneratedQuery{{Type: generatedQueryType, SQL: sql}}, nil
 }
+
+// CheckQueryTransformationMode refuses every mode but TEXT_TO_SQL.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (*Mock) CheckQueryTransformationMode(_ context.Context, mode string) error {
+	if mode != "TEXT_TO_SQL" {
+		return errors.New(errors.InvalidArgument, "1 validation error detected: Value '"+mode+
+			"' at 'transformationConfiguration.mode' failed to satisfy constraint: Member must satisfy enum value set: [TEXT_TO_SQL]")
+	}
+
+	return nil
+}
