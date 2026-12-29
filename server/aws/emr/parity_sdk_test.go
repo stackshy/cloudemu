@@ -9,13 +9,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/emr"
 	emrtypes "github.com/aws/aws-sdk-go-v2/service/emr/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -39,11 +38,7 @@ func newClockedEMRClient(t *testing.T, async bool) (*emr.Client, *config.FakeClo
 	}))
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(), awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return emr.NewFromConfig(cfg, func(o *emr.Options) { o.BaseEndpoint = aws.String(ts.URL) }), clock
 }

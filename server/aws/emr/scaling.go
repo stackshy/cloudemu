@@ -3,20 +3,7 @@ package emr
 import (
 	"context"
 	"net/http"
-
-	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
-
-type modifyClusterInput struct {
-	ClusterID            *string `json:"ClusterId"`
-	StepConcurrencyLevel *int32  `json:"StepConcurrencyLevel"`
-	ExtendedSupport      *bool   `json:"ExtendedSupport"`
-}
-
-type modifyClusterOutput struct {
-	StepConcurrencyLevel int32 `json:"StepConcurrencyLevel"`
-	ExtendedSupport      *bool `json:"ExtendedSupport,omitempty"`
-}
 
 type putManagedScalingPolicyInput struct {
 	ClusterID            *string               `json:"ClusterId"`
@@ -59,21 +46,6 @@ func describeAutoScaling(p *autoScalingPolicy) *autoScalingPolicyDescription {
 	}
 
 	return &autoScalingPolicyDescription{Status: statusWire{State: "ATTACHED"}, autoScalingPolicy: *p}
-}
-
-// modifyCluster handles ModifyCluster.
-func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *modifyClusterInput) (any, error) {
-		c, err := h.store.ModifyCluster(ctx, deref(in.ClusterID), driver.ModifyClusterInput{
-			StepConcurrencyLevel: in.StepConcurrencyLevel,
-			ExtendedSupport:      in.ExtendedSupport,
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		return modifyClusterOutput{StepConcurrencyLevel: c.StepConcurrency, ExtendedSupport: c.ExtendedSupport}, nil
-	})
 }
 
 // putManagedScalingPolicy handles PutManagedScalingPolicy.

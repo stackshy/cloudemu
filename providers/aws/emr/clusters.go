@@ -441,3 +441,33 @@ func runningNodes(instances []*driver.Instance) int32 {
 
 	return n
 }
+
+// ModifyCluster changes a live cluster's step concurrency or extended-support
+// setting. A higher concurrency starts waiting steps at once.
+func (s *Mock) ModifyCluster(ctx context.Context, clusterID string, in driver.ModifyClusterInput) (*driver.Cluster, error) {
+	if err := validateStepConcurrency(in.StepConcurrencyLevel); err != nil {
+		return nil, err
+	}
+
+	ctx, now, done := s.begin(ctx)
+	defer done()
+
+	c, err := s.liveCluster(clusterID)
+	if err != nil {
+		return nil, err
+	}
+
+	if in.StepConcurrencyLevel != nil {
+		c.StepConcurrency = *in.StepConcurrencyLevel
+	}
+
+	if in.ExtendedSupport != nil {
+		c.ExtendedSupport = copyPointer(in.ExtendedSupport)
+	}
+
+	s.schedule(ctx, c, now)
+	s.advance(ctx, c, now)
+	s.saveCluster(c)
+
+	return viewCluster(c, now), nil
+}

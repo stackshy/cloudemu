@@ -20,7 +20,7 @@ import (
 
 // Cluster lifecycle states (the EMR ClusterState enum without
 // TERMINATED_WITH_ERRORS, which the emulator never reaches because nothing
-// fails). See lifecycle.go for how a cluster moves between them.
+// fails). See clusters.go for how a cluster moves between them.
 const (
 	stateStarting      = "STARTING"
 	stateBootstrapping = "BOOTSTRAPPING"
@@ -125,7 +125,7 @@ func isTerminal(state string) bool {
 
 // RunJobFlow creates a cluster and returns it. By default the cluster is ready
 // and its steps have run by the time the call returns, though a transient one
-// is still RUNNING (see lifecycle.go); with asynchronous settling it starts in
+// is still RUNNING (see clusters.go); with asynchronous settling it starts in
 // STARTING. Bad input is rejected before an id is used.
 func (s *Mock) RunJobFlow(ctx context.Context, in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 	if in == nil {
@@ -316,4 +316,64 @@ func (s *Mock) SetUnhealthyNodeReplacement(ctx context.Context, ids []string, re
 	return s.setClusterFlag(ctx, ids, func(c *driver.Cluster) {
 		c.UnhealthyNodeReplacement = replace
 	})
+}
+
+// clusterOptions copies the RunJobFlow settings that are stored and reported
+// back as given.
+func clusterOptions(in *driver.RunJobFlowInput) driver.ClusterOptions {
+	return driver.ClusterOptions{
+		AutoScalingRole:         deref(in.AutoScalingRole),
+		CustomAmiID:             deref(in.CustomAmiID),
+		RepoUpgradeOnBoot:       in.RepoUpgradeOnBoot,
+		ScaleDownBehavior:       in.ScaleDownBehavior,
+		OSReleaseLabel:          deref(in.OSReleaseLabel),
+		LogEncryptionKmsKeyID:   deref(in.LogEncryptionKmsKeyID),
+		RequestedAmiVersion:     deref(in.AmiVersion),
+		RunningAmiVersion:       deref(in.AmiVersion),
+		EbsRootVolumeSize:       copyPointer(in.EbsRootVolumeSize),
+		EbsRootVolumeIops:       copyPointer(in.EbsRootVolumeIops),
+		EbsRootVolumeThroughput: copyPointer(in.EbsRootVolumeThroughput),
+		ExtendedSupport:         copyPointer(in.ExtendedSupport),
+		SessionEnabled:          copyPointer(in.SessionEnabled),
+		KerberosAttributes:      storedKerberos(in.KerberosAttributes),
+		PlacementGroups:         slices.Clone(in.PlacementGroupConfigs),
+		MonitoringConfiguration: clonePtr(in.MonitoringConfiguration),
+	}
+}
+
+// storedKerberos keeps the Kerberos settings without their passwords, which
+// nothing here needs and which would otherwise end up in snapshots and
+// DescribeCluster.
+func storedKerberos(in *driver.KerberosAttributes) *driver.KerberosAttributes {
+	if in == nil {
+		return nil
+	}
+
+	return &driver.KerberosAttributes{
+		Realm:            copyPointer(in.Realm),
+		ADDomainJoinUser: copyPointer(in.ADDomainJoinUser),
+	}
+}
+
+// applyPlacement copies the network placement of a RunJobFlow request onto c.
+func applyPlacement(c *driver.Cluster, in *driver.JobFlowInstancesConfig) {
+	c.RequestedSubnetIDs = slices.Clone(in.Ec2SubnetIDs)
+	if c.Ec2SubnetID == "" && len(in.Ec2SubnetIDs) > 0 {
+		c.Ec2SubnetID = in.Ec2SubnetIDs[0]
+	}
+
+	if p := in.Placement; p != nil {
+		c.RequestedAvailabilityZones = slices.Clone(p.AvailabilityZones)
+		c.AvailabilityZone = deref(p.AvailabilityZone)
+
+		if c.AvailabilityZone == "" && len(p.AvailabilityZones) > 0 {
+			c.AvailabilityZone = p.AvailabilityZones[0]
+		}
+	}
+
+	c.EmrManagedMasterSecurityGroup = deref(in.EmrManagedMasterSecurityGroup)
+	c.EmrManagedSlaveSecurityGroup = deref(in.EmrManagedSlaveSecurityGroup)
+	c.ServiceAccessSecurityGroup = deref(in.ServiceAccessSecurityGroup)
+	c.AdditionalMasterSecurityGroups = slices.Clone(in.AdditionalMasterSecurityGroups)
+	c.AdditionalSlaveSecurityGroups = slices.Clone(in.AdditionalSlaveSecurityGroups)
 }
