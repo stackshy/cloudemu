@@ -309,4 +309,3 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 		}
 	}
 return nil}
-}
