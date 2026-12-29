@@ -1,7 +1,6 @@
 package artifactregistry
 
 import (
-	"cmp"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -161,10 +160,8 @@ type listFilesResponse struct {
 }
 
 const (
-	dockerFormat      = "DOCKER"
 	formatUnspecified = "FORMAT_UNSPECIFIED"
-	standardMode      = "STANDARD_REPOSITORY"
-	modeTag           = "cloudemu:gcpArMode"
+	modeTag           = crdriver.GCPModeTag
 	descriptionTag    = "cloudemu:gcpArDescription"
 	kmsKeyTag         = "cloudemu:gcpArKmsKeyName"
 	immutableTagsTag  = crdriver.ImmutableTagsReservedTag
@@ -205,8 +202,8 @@ func toRepositoryJSON(project, location string, r *crdriver.Repository, sizeByte
 
 	out := repositoryJSON{
 		Name:        repositoryResourceName(project, location, repoName(r.Name)),
-		Format:      repoFormat(cmp.Or(r.Tags[crdriver.GCPFormatTag], dockerFormat)),
-		Mode:        cmp.Or(r.Tags[modeTag], standardMode),
+		Format:      repoFormat(r.Tags[crdriver.GCPFormatTag]),
+		Mode:        r.Tags[modeTag],
 		Description: r.Tags[descriptionTag],
 		Labels:      stripReservedTags(r.Tags),
 		KmsKeyName:  r.Tags[kmsKeyTag],

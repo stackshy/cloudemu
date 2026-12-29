@@ -314,3 +314,42 @@ func TestFullNameOfAnotherRegion(t *testing.T) {
 	_, err = m.GetJob(ctx, own+"jobs/batch")
 	requireNoError(t, err)
 }
+
+// A resource made without a region is in the default one, or in the one its full
+// name says.
+func TestRegionOfResourceMadeWithoutOne(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	const central, europe = "projects/p/locations/us-central1/", "projects/p/locations/europe-west1/"
+
+	for id, name := range map[string]string{"bare": "bare", "full": europe + "jobs/full"} {
+		job := jobCfg()
+		job.Name, job.Location = name, ""
+		_, err := m.CreateJob(ctx, job)
+		requireNoError(t, err)
+
+		svc := svcCfg()
+		svc.Name, svc.Location = strings.Replace(name, "/jobs/", "/services/", 1), ""
+		_, err = m.CreateService(ctx, svc)
+		requireNoError(t, err)
+
+		own, foreign := central, europe
+		if id == "full" {
+			own, foreign = europe, central
+		}
+
+		_, err = m.GetJob(ctx, own+"jobs/"+id)
+		requireNoError(t, err)
+		_, err = m.GetService(ctx, own+"services/"+id)
+		requireNoError(t, err)
+
+		if _, err = m.GetJob(ctx, foreign+"jobs/"+id); !cerrors.IsNotFound(err) {
+			t.Errorf("job %s of another region: %v", id, err)
+		}
+
+		if _, err = m.DeleteServiceWithOptions(ctx, foreign+"services/"+id, driver.DeleteOptions{}); !cerrors.IsNotFound(err) {
+			t.Errorf("service %s of another region: %v", id, err)
+		}
+	}
+}

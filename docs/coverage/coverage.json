@@ -22464,6 +22464,10 @@
           {
             "name": "CheckMessageTarget",
             "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+          },
+          {
+            "name": "SendMessage",
+            "doc": "SendMessage checks the target and publishes the message. A topic exists as"
           }
         ]
       },

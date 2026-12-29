@@ -42,6 +42,7 @@ func TestCatalog(t *testing.T) {
 		"The resource 'projects/test-project/regions/moon1' was not found":     func() error { _, err := m.GetRegionGCP(ctx, "moon1"); return err },
 		"The resource 'projects/test-project/zones/moon1-a' was not found":     func() error { _, err := m.ListDiskTypesGCP(ctx, "zones", "moon1-a"); return err },
 		"The resource 'projects/test-project/regions/moon2' was not found":     func() error { _, err := m.ListDiskTypesGCP(ctx, "regions", "moon2"); return err },
+		"The resource 'projects/test-project/global/' was not found":           func() error { _, err := m.ListDiskTypesGCP(ctx, "global", ""); return err },
 		"unknown machine type: none":                                           func() error { _, err := m.GetMachineTypeGCP(ctx, "none"); return err },
 		"The resource 'projects/debian-cloud/global/images/none' was not found": func() error {
 			_, err := m.GetPublicImageGCP(ctx, "debian-cloud", "none")

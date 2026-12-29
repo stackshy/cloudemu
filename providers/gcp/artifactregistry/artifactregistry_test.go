@@ -883,3 +883,35 @@ func TestCreateRepositoryFormat(t *testing.T) {
 		assert.Equal(t, "required", errors.ReasonOf(err), bad)
 	}
 }
+
+// A repository made without a format or mode reports the defaults on every read.
+func TestRepositoryDefaults(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	want := func(repo *driver.Repository, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		assert.Equal(t, "DOCKER", repo.Tags[driver.GCPFormatTag])
+		assert.Equal(t, "STANDARD_REPOSITORY", repo.Tags[driver.GCPModeTag])
+	}
+
+	repo, err := m.CreateRepository(ctx, driver.RepositoryConfig{Name: "r"})
+	want(repo, err)
+
+	repo, err = m.UpdateRepository(ctx, "r", map[string]string{"a": "b"})
+	want(repo, err)
+
+	repo, err = m.GetRepository(ctx, "r")
+	want(repo, err)
+
+	repos, err := m.ListRepositories(ctx)
+	want(&repos[0], err)
+
+	repo, err = m.CreateRepository(ctx, driver.RepositoryConfig{Name: "remote", Tags: map[string]string{
+		driver.GCPFormatTag: "MAVEN", driver.GCPModeTag: "REMOTE_REPOSITORY",
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, "MAVEN", repo.Tags[driver.GCPFormatTag])
+	assert.Equal(t, "REMOTE_REPOSITORY", repo.Tags[driver.GCPModeTag])
+}

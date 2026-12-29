@@ -34,12 +34,20 @@ func (m *Mock) OwnsService(project, location, id string) bool {
 
 // inRegion reports whether name can be the resource stored in location. A full
 // name, projects/{p}/locations/{l}/..., names one of its own region only. A
-// resource made without a region is in any, as in inScope.
-func inRegion(name, location string, defaulted bool) bool {
-	_, rest, full := strings.Cut(name, "/locations/")
+// resource made without a region is in the default one: the endpoint of another
+// region doesn't serve it.
+func inRegion(name, location string) bool {
+	region := regionOfName(name)
+
+	return region == "" || location == "" || location == region
+}
+
+// regionOfName returns the region of a full resource name, or "" for a bare id.
+func regionOfName(name string) string {
+	_, rest, _ := strings.Cut(name, "/locations/")
 	region, _, _ := strings.Cut(rest, "/")
 
-	return !full || defaulted || location == region
+	return region
 }
 
 // inScope reports whether a resource stored under gotProject and gotLocation is

@@ -9,7 +9,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-const scopeRegions = "regions"
+const (
+	scopeRegions = "regions"
+	scopeZones   = "zones"
+)
 
 var _ driver.GCPCatalog = (*Mock)(nil)
 
@@ -54,8 +57,8 @@ func (m *Mock) ListDiskTypesGCP(ctx context.Context, scope, location string) ([]
 		return driver.GCPRegionalDiskTypes(), nil
 	}
 
-	if _, err := m.GetZoneGCP(ctx, location); err != nil {
-		return nil, err
+	if scope != scopeZones || !driver.KnownGCPZone(location) {
+		return nil, notFoundAt("projects/" + m.project(ctx) + "/" + scope + "/" + location)
 	}
 
 	return driver.GCPZonalDiskTypes(), nil

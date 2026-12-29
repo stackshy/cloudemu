@@ -31,7 +31,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	m.mu.Lock()
 
 	job, ok := m.jobs.Get(jobName)
-	if !ok || !inRegion(name, job.Location, job.LocationDefaulted) {
+	if !ok || !inRegion(name, job.Location) {
 		m.mu.Unlock()
 
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", jobName)
