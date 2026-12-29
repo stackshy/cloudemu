@@ -33,7 +33,7 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	if err := validateSchema(tbl.Schema); err != nil {
 		return nil, err
 	}
-	
+
 	now := m.now()
 	stored := tbl.Clone()
 	stored.ProjectID = project
