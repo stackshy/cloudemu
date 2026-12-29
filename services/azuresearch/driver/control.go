@@ -1,17 +1,23 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+)
 
 // ServiceConfig describes a search service to create or update.
 type ServiceConfig struct {
-	Name           string
-	ResourceGroup  string
-	Location       string
-	SKUName        string // free | basic | standard | standard2 | standard3 | storage_optimized_l1 | ...
-	ReplicaCount   int
-	PartitionCount int
-	HostingMode    string // default | highDensity
-	Tags           map[string]string
+	Name             string
+	ResourceGroup    string
+	Location         string
+	SKUName          string // free | basic | standard | standard2 | standard3 | storage_optimized_l1 | ...
+	ReplicaCount     int
+	PartitionCount   int
+	HostingMode      string // default | highDensity
+	DisableLocalAuth *bool
+	Identity         *azureidentity.Identity
+	Tags             map[string]string
 }
 
 // Service is a Microsoft.Search/searchServices resource.
@@ -24,6 +30,8 @@ type Service struct {
 	ReplicaCount      int
 	PartitionCount    int
 	HostingMode       string
+	DisableLocalAuth  bool
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	Endpoint          string
 	Status            string
 	ProvisioningState string

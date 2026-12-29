@@ -248,6 +248,72 @@ func TestServiceNotFound(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 }
 
+func TestServiceParityIdentityUniquenessValidationAndDelete(t *testing.T) {
+	cloudP := cloudemu.NewAzure()
+	srv := azureserver.New(azureserver.Drivers{
+		SearchControl:   cloudP.Search,
+		SearchDataPlane: cloudP.Search,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts.Client(), ts.URL, sub, rg)
+	ensureRG(t, ts.Client(), ts.URL, sub, "rg-2")
+
+	// Identity + disableLocalAuth always present on GET (fixes Terraform drift).
+	created := do(t, http.MethodPut, ts.URL+armBase()+"/"+svcN, map[string]any{
+		"location": "eastus",
+		"sku":      map[string]any{"name": "standard"},
+		"identity": map[string]any{"type": "SystemAssigned"},
+	})
+	idObj, ok := created["identity"].(map[string]any)
+	require.True(t, ok, "identity must be returned")
+	assert.NotEmpty(t, idObj["principalId"])
+	assert.NotEmpty(t, idObj["tenantId"])
+
+	got := do(t, http.MethodGet, ts.URL+armBase()+"/"+svcN, nil)
+	disableVal, hasDisable := props(got)["disableLocalAuth"]
+	require.True(t, hasDisable, "disableLocalAuth must always be present on GET")
+	assert.Equal(t, false, disableVal)
+
+	// Same name in another resource group must be rejected with 409 Conflict.
+	rg2URL := ts.URL + "/subscriptions/" + sub + "/resourceGroups/rg-2/providers/Microsoft.Search/searchServices/" + svcN
+	reqDup, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(rg2URL, "2025-05-01"), bytes.NewReader([]byte(`{"location":"eastus"}`)))
+	require.NoError(t, err)
+	respDup, err := ts.Client().Do(reqDup)
+	require.NoError(t, err)
+	respDup.Body.Close()
+	assert.Equal(t, http.StatusConflict, respDup.StatusCode)
+
+	// Location change and invalid SKU must return 400 Bad Request.
+	reqLoc, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/"+svcN, "2025-05-01"), bytes.NewReader([]byte(`{"location":"westus"}`)))
+	require.NoError(t, err)
+	respLoc, err := ts.Client().Do(reqLoc)
+	require.NoError(t, err)
+	respLoc.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, respLoc.StatusCode)
+
+	reqBadSKU, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/badsku", "2025-05-01"),
+		bytes.NewReader([]byte(`{"location":"eastus","sku":{"name":"invalid"}}`)))
+	require.NoError(t, err)
+	respBadSKU, err := ts.Client().Do(reqBadSKU)
+	require.NoError(t, err)
+	respBadSKU.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, respBadSKU.StatusCode)
+
+	// DELETE of a missing service must return 204 No Content.
+	reqDel, err := http.NewRequestWithContext(context.Background(), http.MethodDelete,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/does-not-exist", "2025-05-01"), nil)
+	require.NoError(t, err)
+	respDel, err := ts.Client().Do(reqDel)
+	require.NoError(t, err)
+	respDel.Body.Close()
+	assert.Equal(t, http.StatusNoContent, respDel.StatusCode)
+}
+
 // --- real armsearch (Microsoft.Search control-plane) SDK roundtrip ---
 //
 // Azure ships no Go data-plane search SDK (no azsearch/azsearchindex module),

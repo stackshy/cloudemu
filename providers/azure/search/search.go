@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -33,8 +34,12 @@ const (
 var _ driver.AzureSearch = (*Mock)(nil)
 
 const (
-	searchProvider = "Microsoft.Search"
-	defaultSKU     = "standard"
+	searchProvider     = "Microsoft.Search"
+	defaultSKU         = "standard"
+	defaultHostingMode = "default"
+	minServiceNameLen  = 2
+	maxServiceNameLen  = 60
+	maxReplicaCount    = 12
 )
 
 // Mock is the in-memory Azure AI Search service.
@@ -141,51 +146,177 @@ func hashHex(parts ...string) string {
 func cloneService(s *driver.Service) *driver.Service {
 	out := *s
 	out.Tags = copyMap(s.Tags)
+	out.Identity = s.Identity.Clone()
 
 	return &out
 }
 
-//nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
+func validateServiceConfig(cfg *driver.ServiceConfig) error {
 	switch {
 	case cfg.Name == "":
-		return nil, errors.New(errors.InvalidArgument, "service name is required")
+		return errors.New(errors.InvalidArgument, "service name is required")
 	case cfg.ResourceGroup == "":
-		return nil, errors.New(errors.InvalidArgument, "resource group is required")
+		return errors.New(errors.InvalidArgument, "resource group is required")
 	case cfg.Location == "":
-		return nil, errors.New(errors.InvalidArgument, "location is required")
+		return errors.New(errors.InvalidArgument, "location is required")
+	}
+
+	if err := validateServiceName(cfg.Name); err != nil {
+		return err
+	}
+
+	if err := validateSKU(cfg.SKUName); err != nil {
+		return err
+	}
+
+	if err := validateHostingMode(cfg.HostingMode); err != nil {
+		return err
+	}
+
+	return validateReplicasAndPartitions(cfg.ReplicaCount, cfg.PartitionCount)
+}
+
+func validateServiceName(name string) error {
+	if len(name) < minServiceNameLen || len(name) > maxServiceNameLen {
+		return errors.Newf(errors.InvalidArgument, "search service name %q must be between 2 and 60 characters", name)
+	}
+
+	if strings.Contains(name, "--") {
+		return errors.Newf(errors.InvalidArgument, "search service name %q must not contain consecutive hyphens", name)
+	}
+
+	if name[0] < 'a' || name[0] > 'z' {
+		return errors.Newf(errors.InvalidArgument, "search service name %q must start with a lowercase letter", name)
+	}
+
+	last := name[len(name)-1]
+	if !isLowerAlnum(last) {
+		return errors.Newf(errors.InvalidArgument, "search service name %q must end with a lowercase letter or digit", name)
+	}
+
+	for i := range len(name) {
+		c := name[i]
+		if !isLowerAlnum(c) && c != '-' {
+			return errors.Newf(errors.InvalidArgument, "search service name %q may contain only lowercase letters, digits and hyphens", name)
+		}
+	}
+
+	return nil
+}
+
+func isLowerAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
+func validateSKU(sku string) error {
+	if sku == "" {
+		return nil
+	}
+
+	switch strings.ToLower(sku) {
+	case "free", "basic", "standard", "standard2", "standard3", "storage_optimized_l1", "storage_optimized_l2":
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "invalid search service sku %q", sku)
+	}
+}
+
+func validateHostingMode(mode string) error {
+	if mode == "" {
+		return nil
+	}
+
+	switch strings.ToLower(mode) {
+	case defaultHostingMode, "highdensity":
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "invalid hostingMode %q: must be default or highDensity", mode)
+	}
+}
+
+func validateReplicasAndPartitions(replicas, partitions int) error {
+	if replicas < 0 || replicas > maxReplicaCount {
+		return errors.Newf(errors.InvalidArgument, "replicaCount %d must be between 1 and 12", replicas)
+	}
+
+	//nolint:mnd // Azure AI Search documented valid partition counts (1, 2, 3, 4, 6, 12).
+	switch partitions {
+	case 0, 1, 2, 3, 4, 6, 12:
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "partitionCount %d must be one of 1, 2, 3, 4, 6, or 12", partitions)
+	}
+}
+
+func (m *Mock) checkGlobalNameUnique(resourceGroup, name string) error {
+	for _, existingSvc := range m.services.All() {
+		if strings.EqualFold(existingSvc.Name, name) && !strings.EqualFold(existingSvc.ResourceGroup, resourceGroup) {
+			return errors.Newf(errors.AlreadyExists, "search service name %q is already in use", name)
+		}
+	}
+
+	return nil
+}
+
+func updateExistingService(existing *driver.Service, cfg *driver.ServiceConfig, replicas, partitions int) (*driver.Service, error) {
+	if !strings.EqualFold(existing.Location, cfg.Location) {
+		return nil, errors.Newf(
+			errors.InvalidArgument,
+			"cannot change location of existing search service %q from %q to %q",
+			cfg.Name, existing.Location, cfg.Location,
+		)
+	}
+
+	updated := *existing
+	updated.SKUName = skuOrDefault(cfg.SKUName)
+	updated.ReplicaCount = replicas
+	updated.PartitionCount = partitions
+	updated.Tags = copyMap(cfg.Tags)
+
+	if cfg.Identity != nil {
+		updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+	}
+
+	if cfg.DisableLocalAuth != nil {
+		updated.DisableLocalAuth = *cfg.DisableLocalAuth
+	}
+
+	return &updated, nil
+}
+
+//nolint:gocritic // cfg matches the driver signature; copied once on entry.
+func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
+	if err := validateServiceConfig(&cfg); err != nil {
+		return nil, err
+	}
+
+	if err := m.checkGlobalNameUnique(cfg.ResourceGroup, cfg.Name); err != nil {
+		return nil, err
 	}
 
 	k := key(cfg.ResourceGroup, cfg.Name)
-
-	replicas := cfg.ReplicaCount
-	if replicas < 1 {
-		replicas = 1
-	}
-
-	partitions := cfg.PartitionCount
-	if partitions < 1 {
-		partitions = 1
-	}
+	replicas := max(cfg.ReplicaCount, 1)
+	partitions := max(cfg.PartitionCount, 1)
 
 	if existing, ok := m.services.Get(k); ok {
-		updated := *existing
-		updated.SKUName = skuOrDefault(cfg.SKUName)
-		updated.ReplicaCount = replicas
-		updated.PartitionCount = partitions
-		updated.Tags = copyMap(cfg.Tags)
-		m.services.Set(k, &updated)
+		updated, err := updateExistingService(existing, &cfg, replicas, partitions)
+		if err != nil {
+			return nil, err
+		}
 
-		return cloneService(&updated), nil
+		m.services.Set(k, updated)
+
+		return cloneService(updated), nil
 	}
 
 	hosting := cfg.HostingMode
 	if hosting == "" {
-		hosting = "default"
+		hosting = defaultHostingMode
 	}
 
+	id := idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, searchProvider, "searchServices", cfg.Name)
 	svc := &driver.Service{
-		ID:                idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, searchProvider, "searchServices", cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		ResourceGroup:     cfg.ResourceGroup,
 		Location:          cfg.Location,
@@ -193,6 +324,8 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		ReplicaCount:      replicas,
 		PartitionCount:    partitions,
 		HostingMode:       hosting,
+		DisableLocalAuth:  cfg.DisableLocalAuth != nil && *cfg.DisableLocalAuth,
+		Identity:          azureidentity.Resolve(cfg.Identity, id),
 		Endpoint:          "https://" + cfg.Name + ".search.windows.net",
 		Status:            driver.StatusRunning,
 		ProvisioningState: driver.StateSucceeded,
@@ -278,6 +411,10 @@ func deleteUnder[V any](store *memstore.Store[V], prefix string) {
 func (m *Mock) UpdateService(
 	_ context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string,
 ) (*driver.Service, error) {
+	if err := validateReplicasAndPartitions(replicas, partitions); err != nil {
+		return nil, err
+	}
+
 	k := key(resourceGroup, name)
 
 	s, ok := m.services.Get(k)
