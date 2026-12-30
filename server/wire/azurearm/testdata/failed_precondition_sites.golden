@@ -84,6 +84,7 @@ providers/azure/resourcegroups checkMovable | FailedPrecondition | ResourceMoveP
 providers/azure/resourcegroups checkMoveLocks | FailedPrecondition | ScopeLocked | table of server/azure/resourcegroups | The scope '%s' cannot perform 'write' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
 providers/azure/rpregistration AdmitWrite | FailedPrecondition |  | 409 Conflict | The subscription is not registered to use namespace '%s'. See https://aka.ms/rps-not-found for how to register subscriptions.
 providers/azure/rpregistration UnregisterProvider | FailedPrecondition |  | 409 Conflict | The resource provider '%s' cannot be unregistered because the subscription still has resource types from it.
+providers/azure/search updateExistingService | FailedPrecondition |  | 409 Conflict | cannot change location of existing search service %q from %q to %q
 providers/azure/servicebus CheckTopicReceive | FailedPrecondition | InvalidOperation | 400 InvalidOperation | cannot receive directly from a topic; address a topic subscription
 providers/azure/servicebus ReceiveSession | FailedPrecondition |  | 409 Conflict | session %q is locked by another receiver
 providers/azure/servicebus RenewSessionLock | FailedPrecondition |  | 409 Conflict | session %q is not locked by this receiver
