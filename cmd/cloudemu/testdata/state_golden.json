@@ -48955,7 +48955,7 @@
       "servicenetworking": {
         "state": {
           "connections": {
-            "projects/cloudemu-local/global/networks/rt-sn-net": {
+            "projects/cloudemu-local/global/networks/rt-sn-net\u0000services/servicenetworking.googleapis.com": {
               "network": "projects/cloudemu-local/global/networks/rt-sn-net",
               "peering": "servicenetworking-googleapis-com",
               "reservedPeeringRanges": [
@@ -48963,7 +48963,7 @@
               ],
               "service": "services/servicenetworking.googleapis.com"
             },
-            "projects/cloudemu-local/global/networks/rt-sn-op-net": {
+            "projects/cloudemu-local/global/networks/rt-sn-op-net\u0000services/servicenetworking.googleapis.com": {
               "network": "projects/cloudemu-local/global/networks/rt-sn-op-net",
               "peering": "servicenetworking-googleapis-com",
               "reservedPeeringRanges": [
@@ -78590,7 +78590,7 @@
   "end": {
     "segments": 220,
     "bodies": 15,
-    "sha256": "e716447b1c7c90462ed76845ab1e631e42160b009347a07487f8a3851f5cea34"
+    "sha256": "25b40360afff94c11cb538e25e79d96035175afcb32653e3fc21684fadc2d85f"
   }
 }
 
