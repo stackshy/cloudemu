@@ -102,7 +102,7 @@ func checkLog(tb testing.TB, log string, gap *Gap) {
 
 	if gap != nil {
 		var err error
-		if issues, err = Issues(); err != nil {
+		if issues, err = gapIssues(); err != nil {
 			tb.Errorf("servetest: %v", err)
 
 			return

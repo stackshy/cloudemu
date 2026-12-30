@@ -119,7 +119,7 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request) {
 		// A snapshot referenced by a registered AMI cannot be deleted until the
 		// AMI is deregistered; real EC2 answers InvalidSnapshot.InUse.
 		if cerrors.IsFailedPrecondition(err) {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSnapshot.InUse", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidSnapshot.InUse", cerrors.Message(err)))
 			return
 		}
 
@@ -138,14 +138,8 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request) {
 //nolint:dupl // per-resource describe+filter pattern; siblings in volume/image
 func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "SnapshotId")
-	filters := awsquery.Filters(r.Form)
 
-	if err := validateSnapshotFilters(filters); err != nil {
-		writeSnapshotErr(w, err)
-		return
-	}
-
-	snaps, err := h.compute.DescribeSnapshots(r.Context(), ids)
+	snaps, err := describeCompute(h, r, ids, h.compute.DescribeSnapshots, computedriver.FilteredDescriber.DescribeSnapshotsFiltered)
 	if err != nil {
 		writeSnapshotErr(w, err)
 		return
@@ -154,9 +148,7 @@ func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 	out := make([]snapshotXML, 0, len(snaps))
 
 	for i := range snaps {
-		if snapshotMatchesFilters(&snaps[i], filters) {
-			out = append(out, toSnapshotXML(&snaps[i]))
-		}
+		out = append(out, toSnapshotXML(&snaps[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(s snapshotXML) string { return s.SnapshotID })
@@ -167,55 +159,6 @@ func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 		SnapshotSet: page,
 		NextToken:   next,
 	})
-}
-
-func validateSnapshotFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if isStorageTagFilter(f.Name) {
-			continue
-		}
-
-		switch f.Name {
-		case filterSnapshotID, filterVolumeID, filterStatus, filterOwnerID, filterEncrypted, filterDescription:
-		default:
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func snapshotMatchesFilters(s *computedriver.SnapshotInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !snapshotMatchesFilter(s, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func snapshotMatchesFilter(s *computedriver.SnapshotInfo, f awsquery.Filter) bool {
-	if matched, isTag := matchStorageTagFilter(s.Tags, f); isTag {
-		return matched
-	}
-
-	switch f.Name {
-	case filterSnapshotID:
-		return containsString(f.Values, s.ID)
-	case filterVolumeID:
-		return containsString(f.Values, s.VolumeID)
-	case filterStatus:
-		return containsString(f.Values, nonEmpty(s.State, "completed"))
-	case filterOwnerID:
-		return containsString(f.Values, s.OwnerID)
-	case filterEncrypted:
-		return containsString(f.Values, boolFilterValue(s.Encrypted))
-	case filterDescription:
-		return containsString(f.Values, s.Description)
-	default:
-		return false
-	}
 }
 
 // modifySnapshotAttribute applies createVolumePermission add/remove grants
@@ -345,15 +288,10 @@ func (h *Handler) describeSnapshotAttribute(w http.ResponseWriter, r *http.Reque
 }
 
 func toSnapshotXML(s *computedriver.SnapshotInfo) snapshotXML {
-	state := s.State
-	if state == "" {
-		state = "completed"
-	}
-
 	return snapshotXML{
 		SnapshotID:  s.ID,
 		VolumeID:    s.VolumeID,
-		State:       state,
+		State:       s.State,
 		StartTime:   s.CreatedAt,
 		Progress:    s.Progress,
 		OwnerID:     s.OwnerID,

@@ -1,6 +1,7 @@
 package vnet
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -20,6 +21,8 @@ func asgKey(resourceGroup, name string) string {
 // PutAzureApplicationSecurityGroup creates or replaces an ASG in place, keyed by
 // (resourceGroup, name), so a repeat createOrUpdate PUT updates rather than
 // duplicating.
+//
+//cloudemu:operation arm
 func (m *Mock) PutAzureApplicationSecurityGroup(
 	_ context.Context, asg driver.AzureApplicationSecurityGroup,
 ) driver.AzureApplicationSecurityGroup {
@@ -41,8 +44,23 @@ func (m *Mock) GetAzureApplicationSecurityGroup(
 	return cloneASG(asg), true
 }
 
+// FindAzureApplicationSecurityGroup returns the security group identified by (resourceGroup, name) or NotFound.
+//
+//cloudemu:name GetAzureApplicationSecurityGroup
+func (m *Mock) FindAzureApplicationSecurityGroup(
+	ctx context.Context, resourceGroup, name string,
+) (driver.AzureApplicationSecurityGroup, error) {
+	v, ok := m.GetAzureApplicationSecurityGroup(ctx, resourceGroup, name)
+
+	return v, foundNamed(ok, "application security group", name)
+}
+
 // DeleteAzureApplicationSecurityGroup removes the ASG, reporting whether it existed.
-func (m *Mock) DeleteAzureApplicationSecurityGroup(_ context.Context, resourceGroup, name string) bool {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureApplicationSecurityGroup(ctx context.Context, resourceGroup, name string) bool {
+	defer m.Extensions().Deleted(ctx, nil, "", resourceGroup, "Microsoft.Network/applicationSecurityGroups", name)
+
 	return m.azureASGs.Delete(asgKey(resourceGroup, name))
 }
 
@@ -70,7 +88,7 @@ func cloneASG(asg driver.AzureApplicationSecurityGroup) driver.AzureApplicationS
 	out := driver.AzureApplicationSecurityGroup{
 		Name:          asg.Name,
 		ResourceGroup: asg.ResourceGroup,
-		Location:      asg.Location,
+		Location:      cmp.Or(asg.Location, defaultLocation),
 	}
 	if len(asg.Tags) > 0 {
 		out.Tags = copyTags(asg.Tags)

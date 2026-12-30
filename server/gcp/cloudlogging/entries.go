@@ -2,7 +2,6 @@ package cloudlogging
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"sort"
@@ -136,7 +135,7 @@ func toEntryJSON(e *logdriver.GCPLogEntry) logEntryJSON {
 func decodeWrite(w http.ResponseWriter, r *http.Request) (*logdriver.WriteEntriesRequest, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxWriteBody))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -147,7 +146,7 @@ func decodeWrite(w http.ResponseWriter, r *http.Request) (*logdriver.WriteEntrie
 
 	var req writeRequestJSON
 	if err := json.Unmarshal(body, &req); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid JSON payload received. "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid JSON payload received. "+err.Error()))
 		return nil, false
 	}
 
@@ -175,9 +174,8 @@ func writeEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 
 	err := gcp.WriteEntries(r.Context(), req)
 
-	var partial *logdriver.EntryErrors
-	if errors.As(err, &partial) {
-		writePartialError(w, partial)
+	if failed, ok := cerrors.DetailOf[logdriver.EntryFailures](err); ok {
+		writePartialError(w, err, failed)
 		return
 	}
 
@@ -186,11 +184,11 @@ func writeEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 
 // writePartialError reports the rejected entries of a partialSuccess write in
 // the WriteLogEntriesPartialErrors detail.
-func writePartialError(w http.ResponseWriter, e *logdriver.EntryErrors) {
+func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryFailures) {
 	const rpcInvalidArgument = 3
 
-	indexes := make([]int, 0, len(e.Entries))
-	for i := range e.Entries {
+	indexes := make([]int, 0, len(failed.Entries))
+	for i := range failed.Entries {
 		indexes = append(indexes, i)
 	}
 
@@ -198,13 +196,14 @@ func writePartialError(w http.ResponseWriter, e *logdriver.EntryErrors) {
 
 	details := map[string]any{}
 	for _, i := range indexes {
-		details[strconv.Itoa(i)] = map[string]any{codeKey: rpcInvalidArgument, messageKey: cerrors.Message(e.Entries[i])}
+		details[strconv.Itoa(i)] = map[string]any{codeKey: rpcInvalidArgument, messageKey: cerrors.Message(failed.Entries[i])}
 	}
 
-	gcprest.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{
-		codeKey:    http.StatusBadRequest,
-		messageKey: cerrors.Message(e.Err),
-		"status":   "INVALID_ARGUMENT",
+	e := gcprest.Errors().Codes[cerrors.InvalidArgument]
+	gcprest.WriteJSON(w, e.HTTP, map[string]any{"error": map[string]any{
+		codeKey:    e.HTTP,
+		messageKey: cerrors.Message(err),
+		"status":   e.Status,
 		"details": []any{map[string]any{
 			typeKey:          "type.googleapis.com/google.logging.v2.WriteLogEntriesPartialErrors",
 			"logEntryErrors": details,

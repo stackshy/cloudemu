@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	ssmprovider "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 )
 
 // TestCreateAcceptsSnakeCaseIDParam verifies the create id is read from either
@@ -15,7 +16,7 @@ import (
 // snake_case form (instance_id, what the Terraform google provider sends), as
 // the real GCP API accepts both.
 func TestCreateAcceptsSnakeCaseIDParam(t *testing.T) {
-	h := New(ssmprovider.New(config.NewOptions(config.WithProjectID("p"))))
+	h := New(ssmprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{})))
 
 	cases := []struct{ name, query string }{
 		{"camelCase", "instanceId=cam"},

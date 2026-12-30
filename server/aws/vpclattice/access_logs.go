@@ -106,5 +106,5 @@ func (h *Handler) listAccessLogSubs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, as, accessLogSubToWire)
+	writeItems(w, r, as, func(v driver.AccessLogSubscription) []string { return []string{v.ID} }, accessLogSubToWire)
 }

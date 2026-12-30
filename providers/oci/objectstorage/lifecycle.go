@@ -3,6 +3,7 @@ package objectstorage
 import (
 	"context"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -32,30 +33,10 @@ const (
 	UnitYears = "YEARS"
 )
 
-// LifecycleRule is one OCI object lifecycle rule, kept exactly as the caller
-// sent it so a policy reads back as it was written.
-type LifecycleRule struct {
-	Name              string
-	Action            string
-	TimeAmount        int64
-	TimeUnit          string
-	Target            string
-	IsEnabled         bool
-	InclusionPrefixes []string
-	InclusionPatterns []string
-	ExclusionPatterns []string
-}
-
-// LifecyclePolicy is a bucket's object lifecycle policy.
-type LifecyclePolicy struct {
-	Rules       []LifecycleRule
-	TimeCreated string
-}
-
 // PutLifecyclePolicy replaces a bucket's lifecycle policy. Every rule is
 // validated whole: an action, target, unit or pattern CloudEmu cannot honor
 // is refused rather than stored and ignored.
-func (m *Mock) PutLifecyclePolicy(_ context.Context, bucket string, rules []LifecycleRule) (*LifecyclePolicy, error) {
+func (m *Mock) PutLifecyclePolicy(_ context.Context, bucket string, rules []driver.OCILifecycleRule) (*driver.OCILifecyclePolicy, error) {
 	for i := range rules {
 		if err := validateLifecycleRule(&rules[i]); err != nil {
 			return nil, err
@@ -65,18 +46,27 @@ func (m *Mock) PutLifecyclePolicy(_ context.Context, bucket string, rules []Life
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
+	// A policy always reads back with a list of rules, even an empty one.
+	if rules == nil {
+		rules = []driver.OCILifecycleRule{}
+	}
+
+	policy := &driver.OCILifecyclePolicy{Rules: rules, TimeCreated: m.now()}
+
+	err := m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.lifecycle = policy.Clone()
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	bkt.lifecycle = &LifecyclePolicy{Rules: cloneLifecycleRules(rules), TimeCreated: m.now()}
-
-	return cloneLifecyclePolicy(bkt.lifecycle), nil
+	return policy.Clone(), nil
 }
 
 // GetLifecyclePolicy returns a bucket's lifecycle policy.
-func (m *Mock) GetLifecyclePolicy(_ context.Context, bucket string) (*LifecyclePolicy, error) {
+func (m *Mock) GetLifecyclePolicy(_ context.Context, bucket string) (*driver.OCILifecyclePolicy, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -89,7 +79,7 @@ func (m *Mock) GetLifecyclePolicy(_ context.Context, bucket string) (*LifecycleP
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
 	}
 
-	return cloneLifecyclePolicy(bkt.lifecycle), nil
+	return bkt.lifecycle.Clone(), nil
 }
 
 // DeleteLifecyclePolicy removes a bucket's lifecycle policy.
@@ -97,21 +87,18 @@ func (m *Mock) DeleteLifecyclePolicy(_ context.Context, bucket string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bkt, err := m.bucketLocked(bucket)
-	if err != nil {
-		return err
-	}
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		if bkt.lifecycle == nil {
+			return cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
+		}
 
-	if bkt.lifecycle == nil {
-		return cerrors.Newf(cerrors.NotFound, "no lifecycle policy for bucket %q", bucket)
-	}
+		bkt.lifecycle = nil
 
-	bkt.lifecycle = nil
-
-	return nil
+		return nil
+	})
 }
 
-func validateLifecycleRule(r *LifecycleRule) error {
+func validateLifecycleRule(r *driver.OCILifecycleRule) error {
 	if r.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "lifecycle rule name is required")
 	}
@@ -138,7 +125,7 @@ func validateLifecycleRule(r *LifecycleRule) error {
 }
 
 // validateLifecycleAction checks the target and the action against it.
-func validateLifecycleAction(r *LifecycleRule) error {
+func validateLifecycleAction(r *driver.OCILifecycleRule) error {
 	switch r.Target {
 	case "", TargetObjects, TargetPreviousVersions, TargetMultipartUploads:
 	default:
@@ -213,7 +200,7 @@ func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, er
 	return expired, nil
 }
 
-func objectExpired(obj *objectData, rules []LifecycleRule, now time.Time) bool {
+func objectExpired(obj *objectData, rules []driver.OCILifecycleRule, now time.Time) bool {
 	modified, err := time.Parse(timeFormat, obj.TimeModified)
 	if err != nil {
 		return false
@@ -242,7 +229,7 @@ func objectExpired(obj *objectData, rules []LifecycleRule, now time.Time) bool {
 // ruleSelects applies a rule's object-name filter: the name must carry one of
 // the inclusion prefixes and match one of the inclusion patterns, when either
 // list is given, and must match none of the exclusion patterns.
-func ruleSelects(r *LifecycleRule, name string) bool {
+func ruleSelects(r *driver.OCILifecycleRule, name string) bool {
 	if len(r.InclusionPrefixes) > 0 && !anyPrefix(name, r.InclusionPrefixes) {
 		return false
 	}
@@ -308,7 +295,7 @@ func globRegexp(pattern string) (*regexp.Regexp, error) {
 // PutLifecycleConfig is the portable form: each portable rule becomes the OCI
 // rules that express its expiration, transition and multipart-abort settings.
 func (m *Mock) PutLifecycleConfig(ctx context.Context, bucket string, cfg driver.LifecycleConfig) error {
-	var rules []LifecycleRule
+	var rules []driver.OCILifecycleRule
 
 	for _, r := range cfg.Rules {
 		converted := fromPortableRule(r)
@@ -326,20 +313,20 @@ func (m *Mock) PutLifecycleConfig(ctx context.Context, bucket string, cfg driver
 }
 
 //nolint:gocritic // driver.LifecycleRule is the portable value type, iterated by value.
-func fromPortableRule(r driver.LifecycleRule) []LifecycleRule {
-	base := LifecycleRule{Name: r.ID, IsEnabled: r.Enabled, TimeUnit: UnitDays}
+func fromPortableRule(r driver.LifecycleRule) []driver.OCILifecycleRule {
+	base := driver.OCILifecycleRule{Name: r.ID, IsEnabled: r.Enabled, TimeUnit: UnitDays}
 	if r.Prefix != "" {
 		base.InclusionPrefixes = []string{r.Prefix}
 	}
 
-	var out []LifecycleRule
+	var out []driver.OCILifecycleRule
 
 	add := func(suffix, action, target string, days int) {
 		rule := base
 		rule.Name += suffix
 		rule.Action, rule.Target, rule.TimeAmount = action, target, int64(days)
 
-		rule.InclusionPrefixes = cloneStrings(base.InclusionPrefixes)
+		rule.InclusionPrefixes = slices.Clone(base.InclusionPrefixes)
 		out = append(out, rule)
 	}
 
@@ -392,12 +379,12 @@ func (m *Mock) GetLifecycleConfig(ctx context.Context, bucket string) (*driver.L
 
 // portable reports whether a rule's unit and filter fit the portable shape:
 // days, at most one prefix, no patterns.
-func portable(r *LifecycleRule) bool {
+func portable(r *driver.OCILifecycleRule) bool {
 	return r.TimeUnit == UnitDays && len(r.InclusionPatterns) == 0 && len(r.ExclusionPatterns) == 0 &&
 		len(r.InclusionPrefixes) <= 1
 }
 
-func toPortableRule(r *LifecycleRule) (driver.LifecycleRule, bool) {
+func toPortableRule(r *driver.OCILifecycleRule) (driver.LifecycleRule, bool) {
 	if !portable(r) {
 		return driver.LifecycleRule{}, false
 	}
@@ -421,29 +408,4 @@ func toPortableRule(r *LifecycleRule) (driver.LifecycleRule, bool) {
 	}
 
 	return out, true
-}
-
-func cloneLifecycleRules(in []LifecycleRule) []LifecycleRule {
-	out := make([]LifecycleRule, len(in))
-
-	for i := range in {
-		out[i] = in[i]
-		out[i].InclusionPrefixes = cloneStrings(in[i].InclusionPrefixes)
-		out[i].InclusionPatterns = cloneStrings(in[i].InclusionPatterns)
-		out[i].ExclusionPatterns = cloneStrings(in[i].ExclusionPatterns)
-	}
-
-	return out
-}
-
-func cloneLifecyclePolicy(p *LifecyclePolicy) *LifecyclePolicy {
-	return &LifecyclePolicy{Rules: cloneLifecycleRules(p.Rules), TimeCreated: p.TimeCreated}
-}
-
-func cloneStrings(in []string) []string {
-	if in == nil {
-		return nil
-	}
-
-	return append([]string(nil), in...)
 }

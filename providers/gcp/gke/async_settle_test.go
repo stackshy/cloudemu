@@ -7,11 +7,15 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // newAsyncMock builds a GKE mock with AsyncSettle enabled and a FakeClock so
 // create/mutate calls report their real transient GKE states deterministically.
-func newAsyncMock() (*Mock, *config.FakeClock) {
+func newAsyncMock() (*Mock, *config.FakeClock, *operations.Mock) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(
 		config.WithClock(fc),
@@ -20,7 +24,9 @@ func newAsyncMock() (*Mock, *config.FakeClock) {
 		config.WithAsyncSettle(),
 	)
 
-	return New(opts), fc
+	store := operations.New(opts.Clock, operations.Limits{})
+
+	return New(opts, store), fc, store
 }
 
 // TestAsyncSettleClusterCreate pins the AsyncSettle transitions for
@@ -28,10 +34,10 @@ func newAsyncMock() (*Mock, *config.FakeClock) {
 // PROVISIONING (and the create operation reports RUNNING) until the cluster
 // settle window elapses, then RUNNING/DONE.
 func TestAsyncSettleClusterCreate(t *testing.T) {
-	m, fc := newAsyncMock()
+	m, fc, _ := newAsyncMock()
 	ctx := context.Background()
 
-	c, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	c, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if c.Status != statusProvisioning {
@@ -94,15 +100,15 @@ func TestAsyncSettleClusterCreate(t *testing.T) {
 // PROVISIONING -> RUNNING over the node-pool settle window, independent of the
 // (already-settled) parent cluster.
 func TestAsyncSettleNodePoolCreate(t *testing.T) {
-	m, fc := newAsyncMock()
+	m, fc, _ := newAsyncMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "host", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "host", Location: "us-central1"})
 	requireNoError(t, err)
 
 	fc.Advance(settle.DefaultGKEClusterSettle)
 
-	np, op, err := m.CreateNodePool(ctx, "us-central1", "host", &NodePoolSpec{Name: "extra", InitialNodeCount: int64Ptr(1)})
+	np, op, err := m.CreateNodePool(ctx, "us-central1", "host", &gkedriver.NodePoolSpec{Name: "extra", InitialNodeCount: int64Ptr(1)})
 	requireNoError(t, err)
 
 	if np.Status != statusProvisioning {
@@ -127,10 +133,10 @@ func TestAsyncSettleNodePoolCreate(t *testing.T) {
 // immediately (currentNodeCount is never gated by the settle window) while the
 // pool's status briefly reports RECONCILING before settling back to RUNNING.
 func TestAsyncSettleNodePoolResize(t *testing.T) {
-	m, fc := newAsyncMock()
+	m, fc, _ := newAsyncMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "host", Location: "us-central1", InitialNodeCount: int64Ptr(1)})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "host", Location: "us-central1", InitialNodeCount: int64Ptr(1)})
 	requireNoError(t, err)
 
 	fc.Advance(settle.DefaultGKEClusterSettle)
@@ -169,13 +175,13 @@ func TestAsyncSettleNodePoolResize(t *testing.T) {
 // immediately even while an upgrade's settle window is still open, and that the
 // canceled operation, saved and restored, ends DONE with error code CANCELLED.
 func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
-	m, _ := newAsyncMock()
+	m, fc, store := newAsyncMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
-	op, err := m.UpdateNodePool(ctx, "us-central1", "prod", "default-pool", &UpdateNodePoolInput{NodeVersion: "-"})
+	op, err := m.UpdateNodePool(ctx, "us-central1", "prod", "default-pool", &gkedriver.UpdateNodePoolInput{NodeVersion: "-"})
 	requireNoError(t, err)
 
 	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
@@ -189,11 +195,12 @@ func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
 		t.Fatalf("GetOperation after cancel = %q, want %q (must not be masked by the pending RUNNING window)", got.Status, opStatusAborting)
 	}
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, store, snapshot.Options{})
 	requireNoError(t, err)
 
-	restored, _ := newAsyncMock()
-	requireNoError(t, restored.Restore(ctx, snap))
+	restoredStore := operations.New(fc, operations.Limits{})
+	requireNoError(t, restoredStore.Restore(ctx, snap))
+	restored := New(m.opts, restoredStore)
 
 	got, err = restored.GetOperation(ctx, "us-central1", op.Name)
 	requireNoError(t, err)
@@ -210,7 +217,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 	m := newTestMock() // no WithAsyncSettle
 	ctx := context.Background()
 
-	c, op, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "prod", Location: "us-central1"})
+	c, op, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
 	requireNoError(t, err)
 
 	if c.Status != statusRunning {
@@ -221,7 +228,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 		t.Fatalf("create response op.Status = %q, want %q (settle off)", op.Status, opStatusDone)
 	}
 
-	np, npOp, err := m.CreateNodePool(ctx, "us-central1", "prod", &NodePoolSpec{Name: "extra"})
+	np, npOp, err := m.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{Name: "extra"})
 	requireNoError(t, err)
 
 	if np.Status != statusRunning || npOp.Status != opStatusDone {

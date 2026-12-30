@@ -1,0 +1,51 @@
+== create role
+400 application/json ValidationException
+{"Message":"1 validation error detected: Value 'bad' at 'role' failed to satisfy constraint: Member must satisfy regular expression pattern: arn:(aws[a-zA-Z-]*)?:iam::\\d{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+","Type":"ValidationException","message":"1 validation error detected: Value 'bad' at 'role' failed to satisfy constraint: Member must satisfy regular expression pattern: arn:(aws[a-zA-Z-]*)?:iam::\\d{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+"}
+== create environment key
+400 application/json ValidationException
+{"Message":"1 validation error detected: Value at 'environment.variables' failed to satisfy constraint: Map keys must satisfy constraint: [Member must satisfy regular expression pattern: [a-zA-Z]([a-zA-Z0-9_])+]","Type":"ValidationException","message":"1 validation error detected: Value at 'environment.variables' failed to satisfy constraint: Map keys must satisfy constraint: [Member must satisfy regular expression pattern: [a-zA-Z]([a-zA-Z0-9_])+]"}
+== create without a runtime
+400 application/json InvalidParameterValueException
+{"Message":"Runtime is required if the deployment package is a .zip file archive.","Type":"InvalidParameterValueException","message":"Runtime is required if the deployment package is a .zip file archive."}
+== create without a handler
+400 application/json InvalidParameterValueException
+{"Message":"Handler is required if the deployment package is a .zip file archive.","Type":"InvalidParameterValueException","message":"Handler is required if the deployment package is a .zip file archive."}
+== create zip without a runtime
+400 application/json InvalidParameterValueException
+{"Message":"Runtime is required if the deployment package is a .zip file archive.","Type":"InvalidParameterValueException","message":"Runtime is required if the deployment package is a .zip file archive."}
+== create architecture
+400 application/json InvalidParameterValueException
+{"Message":"value 'mips' at 'architectures' failed to satisfy constraint: Member must satisfy enum value set: [x86_64, arm64]","Type":"InvalidParameterValueException","message":"value 'mips' at 'architectures' failed to satisfy constraint: Member must satisfy enum value set: [x86_64, arm64]"}
+== create storage
+400 application/json InvalidParameterValueException
+{"Message":"'ephemeralStorage.size' value 511 must be \u003e= 512 and \u003c= 10240","Type":"InvalidParameterValueException","message":"'ephemeralStorage.size' value 511 must be \u003e= 512 and \u003c= 10240"}
+== create qualified name
+400 application/json InvalidParameterValueException
+{"Message":"Unsupported qualifier in FunctionName new:1: a version or alias cannot be created with CreateFunction","Type":"InvalidParameterValueException","message":"Unsupported qualifier in FunctionName new:1: a version or alias cannot be created with CreateFunction"}
+== create bucket without a key
+400 application/json InvalidParameterValueException
+{"Message":"Code.S3Bucket and Code.S3Key must both be set","Type":"InvalidParameterValueException","message":"Code.S3Bucket and Code.S3Key must both be set"}
+== configure role
+400 application/json ValidationException
+{"Message":"1 validation error detected: Value 'bad' at 'role' failed to satisfy constraint: Member must satisfy regular expression pattern: arn:(aws[a-zA-Z-]*)?:iam::\\d{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+","Type":"ValidationException","message":"1 validation error detected: Value 'bad' at 'role' failed to satisfy constraint: Member must satisfy regular expression pattern: arn:(aws[a-zA-Z-]*)?:iam::\\d{12}:role/?[a-zA-Z_0-9+=,.@\\-_/]+"}
+== configure environment key
+400 application/json ValidationException
+{"Message":"1 validation error detected: Value at 'environment.variables' failed to satisfy constraint: Map keys must satisfy constraint: [Member must satisfy regular expression pattern: [a-zA-Z]([a-zA-Z0-9_])+]","Type":"ValidationException","message":"1 validation error detected: Value at 'environment.variables' failed to satisfy constraint: Map keys must satisfy constraint: [Member must satisfy regular expression pattern: [a-zA-Z]([a-zA-Z0-9_])+]"}
+== configure storage
+400 application/json InvalidParameterValueException
+{"Message":"'ephemeralStorage.size' value 10241 must be \u003e= 512 and \u003c= 10240","Type":"InvalidParameterValueException","message":"'ephemeralStorage.size' value 10241 must be \u003e= 512 and \u003c= 10240"}
+== code architecture
+400 application/json InvalidParameterValueException
+{"Message":"value 'mips' at 'architectures' failed to satisfy constraint: Member must satisfy enum value set: [x86_64, arm64]","Type":"InvalidParameterValueException","message":"value 'mips' at 'architectures' failed to satisfy constraint: Member must satisfy enum value set: [x86_64, arm64]"}
+== code without a package
+400 application/json InvalidParameterValueException
+{"Message":"UpdateFunctionCode requires a deployment package (ZipFile or S3Bucket/S3Key)","Type":"InvalidParameterValueException","message":"UpdateFunctionCode requires a deployment package (ZipFile or S3Bucket/S3Key)"}
+== code of a missing function
+404 application/json ResourceNotFoundException
+{"Message":"Function not found: arn:aws:lambda:us-east-1:123456789012:function:none","Type":"ResourceNotFoundException","message":"Function not found: arn:aws:lambda:us-east-1:123456789012:function:none"}
+== version that is not there
+404 application/json ResourceNotFoundException
+{"Message":"Function not found: arn:aws:lambda:us-east-1:123456789012:function:f:9","Type":"ResourceNotFoundException","message":"Function not found: arn:aws:lambda:us-east-1:123456789012:function:f:9"}
+== other qualifier than the name has
+400 application/json ValidationException
+{"Message":"The derived qualifier from the function name does not match the specified qualifier.","Type":"ValidationException","message":"The derived qualifier from the function name does not match the specified qualifier."}

@@ -14,6 +14,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -23,7 +25,14 @@ import (
 func newEventGridFactory(t *testing.T) *armeventgrid.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	return eventGridFactoryOn(t, cloudemu.NewAzure())
+}
+
+// eventGridFactoryOn serves the Event Grid of cloudP and returns a client
+// factory for it.
+func eventGridFactoryOn(t *testing.T, cloudP *azure.Provider) *armeventgrid.ClientFactory {
+	t.Helper()
+
 	srv := azureserver.New(azureserver.Drivers{EventGrid: cloudP.EventGrid})
 
 	ts := httptest.NewTLSServer(srv)
@@ -46,7 +55,7 @@ func newEventGridFactory(t *testing.T) *armeventgrid.ClientFactory {
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}

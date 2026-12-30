@@ -2,9 +2,6 @@
 // actual connectivity between cloud resources.
 package topology
 
-// actionAllow is the verdict a permitting rule carries.
-const actionAllow = "allow"
-
 // ConnectivityQuery holds the parameters for a CanConnect evaluation.
 type ConnectivityQuery struct {
 	SrcInstanceID string
@@ -21,6 +18,8 @@ type ConnectivityResult struct {
 	SGVerdict  TrafficVerdict
 	ACLVerdict *ACLVerdict
 }
+
+const hopInstance = "instance"
 
 // RouteHop represents one step in the network path.
 type RouteHop struct {

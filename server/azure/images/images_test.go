@@ -17,14 +17,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	return &arm.ClientOptions{
@@ -84,7 +79,7 @@ func TestSDKImageRoundTrip(t *testing.T) {
 	opts := clientOpts(ts)
 
 	// Create a source VM first since CreateImage requires a real instance.
-	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
+	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +110,7 @@ func TestSDKImageRoundTrip(t *testing.T) {
 	}
 
 	// Now exercise the images SDK.
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

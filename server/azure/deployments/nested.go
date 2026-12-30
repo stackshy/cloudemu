@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
+	template "github.com/stackshy/cloudemu/v2/internal/armtemplate"
 )
 
 // maxNestingDepth bounds how deep nested deployments are expanded.
@@ -94,7 +94,7 @@ func (h *Handler) declaredIDs(tree []planned) map[string]bool {
 // and those of the deployments it nested in turn, so a resource is kept even
 // when its template could not be expanded ahead of time.
 func (h *Handler) addRecordedOutputs(sub, rg, name string, ids map[string]bool, depth int) {
-	d, ok := h.store.Get(sub, rg, name)
+	d, ok := h.store.Recorded(sub, rg, name)
 	if !ok || depth >= maxNestingDepth {
 		return
 	}
@@ -125,13 +125,13 @@ func parseDeploymentID(id string) (sub, rg, name string, ok bool) {
 // registerProviders registers the namespace of every resource the tree
 // deploys, as ARM does when a template is deployed.
 func (h *Handler) registerProviders(tree []planned) {
-	if h.register == nil {
+	if h.registrar == nil {
 		return
 	}
 
 	for _, t := range tree {
 		if ns, _, ok := strings.Cut(t.res.Type, "/"); ok && !strings.EqualFold(ns, providerNamespace) {
-			h.register(t.res.Subscription, ns)
+			h.registrar.Register(t.res.Subscription, ns)
 		}
 	}
 }

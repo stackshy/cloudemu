@@ -127,6 +127,7 @@ func assertWalk(t *testing.T, what string, names []string, pages int, want []str
 
 func TestVPCListPagingAndFilter(t *testing.T) {
 	ts := newGCPNetServer(t)
+	deleteDefaultNetwork(t, ts)
 	ctx := context.Background()
 
 	netClient, subClient := newNetAndSubnetClients(t, ctx, ts, "pg-a")

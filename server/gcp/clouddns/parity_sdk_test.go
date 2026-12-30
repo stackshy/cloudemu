@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
@@ -17,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/chaos"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func wantAPIError(t *testing.T, err error, code int, reason string) {
@@ -192,7 +194,7 @@ func newRawDNS(t *testing.T, d dnsdriver.DNS) string {
 }
 
 func TestRoutingZeroValuesAreEmitted(t *testing.T) {
-	base := newRawDNS(t, cloudemu.NewGCP().CloudDNS)
+	base := newRawDNS(t, cloudemu.NewGCP(config.WithGCPProjects(testProject)).CloudDNS)
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 
 	for name, policy := range map[string]string{
@@ -245,68 +247,78 @@ func TestSDKDNSSECPatchMergesAndUpdateReplaces(t *testing.T) {
 }
 
 // plainDNS hides the GCP extras, like a wrapper that does not forward them.
-type plainDNS struct{ dnsdriver.DNS }
+type plainDNS struct {
+	dnsdriver.DNS
+	dnsdriver.GCPZones
+}
 
+// TestWrappedDriverRejectedChangeKeepsRecords runs the handler on a provider
+// with the chaos engine in its chain: a change with a bad addition is refused
+// as a whole, so its deletion does not happen either.
 func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	defer engine.Stop()
 
-	for name, d := range map[string]dnsdriver.DNS{
-		"chaos": chaos.WrapDNS(cloudemu.NewGCP().CloudDNS, engine),
-		"plain": plainDNS{cloudemu.NewGCP().CloudDNS},
-	} {
-		base := newRawDNS(t, d)
-		rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
-		old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
-		rawCall(t, http.MethodPost, base+"/z/rrsets", old)
-
-		for _, bad := range []string{
-			`{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["nope"]}`,
-			`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
-		} {
-			code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
-			if code != http.StatusBadRequest {
-				t.Fatalf("%s: %d %s", name, code, body)
-			}
-
-			if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
-				t.Fatalf("%s: record lost: %d %s", name, code, body)
-			}
-		}
-
-		if name == "chaos" {
-			code, body := rawCall(t, http.MethodGet, base+"/z/changes?sortOrder=descending&maxResults=1", "")
-			if code != http.StatusOK || !strings.Contains(body, `"id":"1"`) || !strings.Contains(body, "nextPageToken") {
-				t.Fatalf("changes: %d %s", code, body)
-			}
-		}
-	}
-}
-
-func TestPlainDriverRollsBackFailedAddition(t *testing.T) {
-	base := newRawDNS(t, failingCreate{cloudemu.NewGCP().CloudDNS})
+	base := newRawDNS(t, cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine)).CloudDNS)
 	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+
 	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
 	rawCall(t, http.MethodPost, base+"/z/rrsets", old)
 
-	code, body := rawCall(t, http.MethodPost, base+"/z/changes",
-		`{"deletions":[`+old+`],"additions":[{"name":"fail.ex.com.","type":"A","ttl":1,"rrdatas":["2.2.2.2"]}]}`)
-	if code == http.StatusOK {
-		t.Fatalf("want failure: %s", body)
+	for _, bad := range []string{
+		`{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["nope"]}`,
+		`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
+	} {
+		code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
+		if code != http.StatusBadRequest {
+			t.Fatalf("change: %d %s", code, body)
+		}
+
+		if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
+			t.Fatalf("record lost: %d %s", code, body)
+		}
 	}
 
-	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
-		t.Fatalf("record not restored: %d %s", code, body)
+	code, body := rawCall(t, http.MethodGet, base+"/z/changes?sortOrder=descending&maxResults=1", "")
+	if code != http.StatusOK || !strings.Contains(body, `"id":"1"`) || !strings.Contains(body, "nextPageToken") {
+		t.Fatalf("changes: %d %s", code, body)
+	}
+
+	engine.Apply(chaos.ServiceOutage("dns", time.Hour))
+
+	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code < http.StatusInternalServerError {
+		t.Fatalf("read during a dns outage: %d %s", code, body)
 	}
 }
 
-// failingCreate fails to create one record name.
-type failingCreate struct{ dnsdriver.DNS }
+// TestPlainDriverChangeNotImplemented: changes are checked and applied by the
+// provider as one unit, so a driver that hides that answers 501 and the zone
+// keeps its records.
+func TestPlainDriverChangeNotImplemented(t *testing.T) {
+	d := cloudemu.NewGCP(config.WithGCPProjects(testProject)).CloudDNS
+	base := newRawDNS(t, plainDNS{DNS: d, GCPZones: d})
+	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
 
-func (f failingCreate) CreateRecord(ctx context.Context, cfg dnsdriver.RecordConfig) (*dnsdriver.RecordInfo, error) {
-	if cfg.Name == "fail.ex.com." {
-		return nil, errors.New("boom")
+	zones, err := d.ListZones(context.Background(), scope.Scope{})
+	if err != nil || len(zones) != 1 {
+		t.Fatalf("zones: %v %d", err, len(zones))
 	}
 
-	return f.DNS.CreateRecord(ctx, cfg)
+	if _, err = d.CreateRecord(context.Background(), dnsdriver.RecordConfig{
+		ZoneID: zones[0].ID, Name: "a.ex.com.", Type: "A", TTL: 1, Values: []string{"1.1.1.1"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
+
+	code, body := rawCall(t, http.MethodPost, base+"/z/changes",
+		`{"deletions":[`+old+`],"additions":[{"name":"b.ex.com.","type":"A","ttl":1,"rrdatas":["2.2.2.2"]}]}`)
+	if code != http.StatusNotImplemented {
+		t.Fatalf("change on a plain driver: %d %s", code, body)
+	}
+
+	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
+		t.Fatalf("record lost: %d %s", code, body)
+	}
 }

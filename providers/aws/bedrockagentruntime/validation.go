@@ -98,23 +98,55 @@ func (v violations) err() error {
 	}
 }
 
-// paginate slices one page of items (already in a stable order), enforcing the
-// 1..1000 bound; an absent maxResults returns up to defaultSize.
+// newestFirst pages items newest first: pos is an item's time and id, and a
+// page starts after the position of the last item of the previous one, so a
+// record added or removed between pages does not shift the rest. maxResults
+// is checked as paginate checks it.
+func newestFirst[T any](items []T, pos func(T) []string, page driver.Page) (pageItems []T, nextToken string, err error) {
+	size, err := pageSize(page, defaultListPage)
+	if err != nil {
+		return nil, "", err
+	}
+
+	pageItems, nextToken, err = pagination.SortedPage(items, pos, pagination.Descending, page.NextToken, size)
+	if err != nil {
+		return nil, "", errors.New(errors.InvalidArgument, "invalid nextToken")
+	}
+
+	if pageItems == nil {
+		pageItems = []T{}
+	}
+
+	return pageItems, nextToken, nil
+}
+
+// pageSize checks maxResults against the 1..1000 bound; an absent maxResults
+// is defaultSize.
+func pageSize(page driver.Page, defaultSize int) (int, error) {
+	if page.MaxResults == nil {
+		return defaultSize, nil
+	}
+
+	n := *page.MaxResults
+	if n < minPageResults || n > maxPageResults {
+		var v violations
+
+		v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: Member must have value between %d and %d",
+			n, minPageResults, maxPageResults)
+
+		return 0, v.err()
+	}
+
+	return int(n), nil
+}
+
+// paginate slices one page of a computed result (retrieval hits, reranked
+// documents, flow events), already in a stable order, enforcing the 1..1000
+// bound; an absent maxResults returns up to defaultSize.
 func paginate[T any](items []T, page driver.Page, defaultSize int) (pageItems []T, nextToken string, err error) {
-	size := defaultSize
-
-	if page.MaxResults != nil {
-		n := *page.MaxResults
-		if n < minPageResults || n > maxPageResults {
-			var v violations
-
-			v.addf("Value '%d' at 'maxResults' failed to satisfy constraint: Member must have value between %d and %d",
-				n, minPageResults, maxPageResults)
-
-			return nil, "", v.err()
-		}
-
-		size = int(n)
+	size, err := pageSize(page, defaultSize)
+	if err != nil {
+		return nil, "", err
 	}
 
 	p, perr := pagination.Paginate(items, page.NextToken, size)

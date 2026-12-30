@@ -5,9 +5,8 @@
 // against an in-memory driver.
 //
 // GuardDuty uses path + HTTP-method routing with NO API-version path prefix, so
-// its Matches predicate gates on the first path segment being a known GuardDuty
-// collection root. It MUST register before the S3 catch-all (see the doc on
-// Matches). ServeHTTP dispatches on the path shape below the root.
+// its route gates on the first path segment being a known GuardDuty collection
+// root. ServeHTTP dispatches on the path shape below the root.
 package guardduty
 
 import (
@@ -16,10 +15,12 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/guardduty/driver"
 )
 
-// Path roots GuardDuty owns. Matches claims a request only when its first path
+// Path roots GuardDuty owns. The route claims a request only when its first path
 // segment is one of these.
 const (
 	rootDetector              = "detector"
@@ -57,25 +58,26 @@ func New(d driver.GuardDuty) *Handler {
 // services (e.g. EKS) that use the same path with their own ARNs.
 const guarddutyARNPrefix = "arn:aws:guardduty:"
 
-// Matches claims requests whose first path segment is a known GuardDuty root.
-//
-// GuardDuty has no API-version path prefix, so this predicate is what gates
-// GuardDuty ahead of the S3 REST catch-all: it MUST be registered before S3.
-// Consequently an S3 bucket literally named one of the GuardDuty roots
-// ("detector", "admin", "invitation", "malware-scan", "malware-scans",
-// "malware-protection-plan", "object-malware-scan", "organization") would be
-// shadowed by this handler. That collision is accepted and documented: these
-// are unusual bucket names and full GuardDuty parity requires owning these
-// paths.
-//
-// The /tags/{ResourceArn} endpoint is shared with other services. VPCLattice
-// (registered before GuardDuty) and EKS (the greedy handler, registered last)
-// both serve bare /tags. For the "tags" root this handler only claims requests
-// whose ARN is a GuardDuty ARN, so VPCLattice/EKS/other tag requests fall
-// through to their own handlers. Ordering invariant: GuardDuty must register
-// before any handler that claims every /tags request (e.g. EKS); a greedy /tags
-// handler registered before GuardDuty would silently swallow GuardDuty tag ops.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "guardduty"
+
+// Routes declares the GuardDuty REST API. /tags is shared with other
+// services, so a tag call is a predicate the router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	var routes []server.Route
+
+	for _, root := range []string{
+		rootDetector, rootAdmin, rootInvitation, rootMalwareScan,
+		rootMalwareScans, rootMalwareProtectionPlan, rootObjectMalwareScan, rootOrganization,
+	} {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{Template: "/" + root + "/**"}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -195,4 +197,4 @@ func atoiDefault(s string, def int32) int32 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "guardduty" }
+func (*Handler) IAMService() string { return signingName }

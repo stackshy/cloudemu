@@ -15,11 +15,13 @@ func TestOverlayMoveTree(t *testing.T) {
 	m.Capture("/subscriptions/s/resourceGroups/rg1/providers/P/t/ab", map[string]any{"k": "ab"})
 
 	// The request spells the resource in another casing; keys keep their own.
-	m.MoveTree(scope.Move{
+	if err := m.MoveTree(t.Context(), scope.Move{
 		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/p/T/A",
 		OldRoot:    "/subscriptions/s/resourceGroups/rg1",
 		NewRoot:    "/subscriptions/s2/resourceGroups/rg2",
-	})
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := m.Lookup("/subscriptions/s2/resourceGroups/rg2/providers/P/t/a"); got["k"] != "a" {
 		t.Errorf("moved entry = %v", got)

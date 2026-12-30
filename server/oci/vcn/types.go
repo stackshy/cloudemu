@@ -2,9 +2,9 @@ package vcn
 
 // OCI Core Networking REST shapes.
 
-// definedTags is OCI's namespaced tag map. CloudEmu does not model tag
-// namespaces, so it is echoed back empty.
-type definedTags map[string]map[string]any
+// definedTags is OCI's namespaced tag map. A VCN keeps its tags;
+// the other resources answer with none.
+type definedTags map[string]map[string]string
 
 // resourceRequest carries the fields every Core Networking create and update
 // body shares.

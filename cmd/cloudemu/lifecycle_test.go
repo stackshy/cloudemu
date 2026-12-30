@@ -372,7 +372,7 @@ func cliLifecycle(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "running") {
+	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || strings.Count(out, "cloudemu: running") != 1 {
 		return fmt.Errorf("%w: status after start = %q, %v", errUnexpected, out, err)
 	}
 
@@ -410,6 +410,15 @@ func cliLifecycle(t *testing.T, inst *servetest.Instance) error {
 
 	if out, err := cloudemuVerb(ctx, inst, "status", "--home", home); err != nil || !strings.Contains(out, "stopped") {
 		return fmt.Errorf("%w: status after delete = %q, %v", errUnexpected, out, err)
+	}
+
+	left, err := savedFiles(persistPath(home))
+	if err != nil {
+		return err
+	}
+
+	if len(left) != 0 {
+		return fmt.Errorf("%w: delete left %d files of the saved state in %s", errUnexpected, len(left), home)
 	}
 
 	return nil

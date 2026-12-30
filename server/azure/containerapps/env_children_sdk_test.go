@@ -13,6 +13,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appcontainers/armappcontainers/v2"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func rawDo(t *testing.T, ts *httptest.Server, method, path string) (int, []byte) {
@@ -38,7 +40,7 @@ func rawDo(t *testing.T, ts *httptest.Server, method, path string) (int, []byte)
 func createEnv(t *testing.T, ts *httptest.Server) *armappcontainers.ManagedEnvironmentsClient {
 	t.Helper()
 
-	envs, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envs, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +77,7 @@ func TestSDKDaprComponentLifecycle(t *testing.T) {
 		"/providers/Microsoft.App/managedEnvironments/" + envName
 	_, before := rawDo(t, ts, http.MethodGet, envPath)
 
-	dapr, err := armappcontainers.NewDaprComponentsClient(subID, fakeCred{}, clientOpts(ts))
+	dapr, err := armappcontainers.NewDaprComponentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +138,7 @@ func TestSDKEnvStorageLifecycle(t *testing.T) {
 	ts := newServer(t)
 	envs := createEnv(t, ts)
 
-	storages, err := armappcontainers.NewManagedEnvironmentsStoragesClient(subID, fakeCred{}, clientOpts(ts))
+	storages, err := armappcontainers.NewManagedEnvironmentsStoragesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

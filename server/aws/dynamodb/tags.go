@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
@@ -23,8 +24,8 @@ const listTagsPageSize = 50
 // malformed token is surfaced as an error the caller maps to a
 // ValidationException.
 func pageTags(tags []tagJSON, token string, size int) (pagination.Page[tagJSON], error) {
-	return pagination.PaginateSorted(tags,
-		func(a, b tagJSON) bool { return a.Key < b.Key }, token, size)
+	return pagination.KeyedPage(tags,
+		func(v tagJSON) []string { return []string{v.Key} }, pagination.Ascending, token, size)
 }
 
 // tableFromARN resolves a DynamoDB ResourceArn ("arn:aws:dynamodb:<region>:
@@ -126,7 +127,7 @@ func (h *Handler) listTagsOfResource(w http.ResponseWriter, r *http.Request) {
 
 	page, perr := pageTags(out, req.NextToken, listTagsPageSize)
 	if perr != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "Invalid NextToken")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid NextToken"))
 		return
 	}
 

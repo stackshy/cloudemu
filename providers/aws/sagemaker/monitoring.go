@@ -298,7 +298,7 @@ func cloneSchedule(in *driver.MonitoringSchedule) *driver.MonitoringSchedule {
 	return &out
 }
 
-func (m *Mock) validateScheduleSpec(spec *driver.MonitoringScheduleSpec) error {
+func (m *Mock) validateScheduleSpec(ctx context.Context, spec *driver.MonitoringScheduleSpec) error {
 	if err := validMonitoringName("monitoringScheduleName", spec.Name); err != nil {
 		return err
 	}
@@ -326,7 +326,7 @@ func (m *Mock) validateScheduleSpec(spec *driver.MonitoringScheduleSpec) error {
 		}
 	}
 
-	if spec.EndpointName != "" && m.endpointStatus(context.Background(), spec.EndpointName) == "" {
+	if spec.EndpointName != "" && m.endpointStatus(ctx, spec.EndpointName) == "" {
 		return errors.Newf(errors.InvalidArgument, "Could not find endpoint %q", spec.EndpointName)
 	}
 
@@ -336,8 +336,8 @@ func (m *Mock) validateScheduleSpec(spec *driver.MonitoringScheduleSpec) error {
 // CreateMonitoringSchedule creates a schedule that starts Scheduled.
 //
 //nolint:gocritic // large value params mirror the driver interface
-func (m *Mock) CreateMonitoringSchedule(_ context.Context, spec driver.MonitoringScheduleSpec) (*driver.MonitoringSchedule, error) {
-	if err := m.validateScheduleSpec(&spec); err != nil {
+func (m *Mock) CreateMonitoringSchedule(ctx context.Context, spec driver.MonitoringScheduleSpec) (*driver.MonitoringSchedule, error) {
+	if err := m.validateScheduleSpec(ctx, &spec); err != nil {
 		return nil, err
 	}
 
@@ -421,8 +421,8 @@ func (m *Mock) ListMonitoringSchedules(_ context.Context, opts driver.ListOption
 // already due are kept; the new cadence applies from now.
 //
 //nolint:gocritic // large value params mirror the driver interface
-func (m *Mock) UpdateMonitoringSchedule(_ context.Context, spec driver.MonitoringScheduleSpec) (*driver.MonitoringSchedule, error) {
-	if err := m.validateScheduleSpec(&spec); err != nil {
+func (m *Mock) UpdateMonitoringSchedule(ctx context.Context, spec driver.MonitoringScheduleSpec) (*driver.MonitoringSchedule, error) {
+	if err := m.validateScheduleSpec(ctx, &spec); err != nil {
 		return nil, err
 	}
 

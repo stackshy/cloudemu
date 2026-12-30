@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,7 +23,7 @@ import (
 func newGCSTestClient(t *testing.T) *storage.Client {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)
@@ -121,7 +122,7 @@ func TestSDKGCSResumableUpload(t *testing.T) {
 // arriving after a gap is never accepted as final: it must not commit a
 // truncated object even when its Content-Range claims to carry the last byte.
 func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)

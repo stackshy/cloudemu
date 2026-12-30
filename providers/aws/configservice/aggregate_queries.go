@@ -27,9 +27,7 @@ func (m *Mock) localSourceAuthorized(aggregatorName string) (bool, error) {
 		return false, noSuchAggregator(aggregatorName)
 	}
 
-	ad.mu.RLock()
 	selected := aggregatorSelectsLocal(&ad.agg, m.opts.AccountID, m.opts.Region)
-	ad.mu.RUnlock()
 
 	if !selected {
 		return false, nil

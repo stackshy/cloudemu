@@ -9,8 +9,9 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mkprovider "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -19,7 +20,7 @@ const loc = "/v1/projects/p/locations/us-central1"
 func sharedHandler(t *testing.T) *Handler {
 	t.Helper()
 
-	mock := mkprovider.New(config.NewOptions(config.WithProjectID("p")))
+	mock := mkprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 
 	_, _, err := mock.CreateCluster(context.Background(), &mkdriver.Cluster{
 		Project: "p", Location: "us-central1", ID: "owned",
@@ -31,7 +32,7 @@ func sharedHandler(t *testing.T) *Handler {
 	}
 
 	h := New(mock)
-	h.SetOperationRegistry(lro.NewRegistry())
+	h.SetSharedPath()
 
 	return h
 }
@@ -68,8 +69,8 @@ func TestMatchesSharedClustersPath(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := h.Matches(request(tc.method, tc.path, tc.body)); got != tc.want {
-				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+			if got := servetest.Claims(h, request(tc.method, tc.path, tc.body)); got != tc.want {
+				t.Fatalf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
 	}
@@ -82,7 +83,7 @@ func TestMatchesRestoresProbedBody(t *testing.T) {
 	body := `{"cluster":{"name":"g"}}`
 	r := request(http.MethodPost, loc+"/clusters", body)
 
-	if h.Matches(r) {
+	if servetest.Claims(h, r) {
 		t.Fatalf("GKE body claimed by Kafka")
 	}
 
@@ -93,10 +94,10 @@ func TestMatchesRestoresProbedBody(t *testing.T) {
 }
 
 func TestMatchesStandaloneClaimsEverything(t *testing.T) {
-	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p"))))
+	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{})))
 
-	for _, path := range []string{loc + "/clusters", loc + "/clusters/any", loc + "/operations/op-1"} {
-		if !h.Matches(request(http.MethodGet, path, "")) {
+	for _, path := range []string{loc + "/clusters", loc + "/clusters/any"} {
+		if !servetest.Claims(h, request(http.MethodGet, path, "")) {
 			t.Fatalf("standalone handler should claim %s", path)
 		}
 	}

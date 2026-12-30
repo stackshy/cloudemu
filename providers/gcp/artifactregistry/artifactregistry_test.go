@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -864,4 +865,54 @@ func TestMetricsEmission(t *testing.T) {
 		require.NoError(t, getErr)
 		assert.Greater(t, len(metrics.Values), 0)
 	})
+}
+
+func TestCreateRepositoryFormat(t *testing.T) {
+	m, _ := newTestMock()
+
+	create := func(name, format string) error {
+		_, err := m.CreateRepository(t.Context(), driver.RepositoryConfig{Name: name, Tags: map[string]string{driver.GCPFormatTag: format}})
+		return err
+	}
+
+	require.NoError(t, create("npm", "NPM"))
+
+	for _, bad := range []string{"", "FORMAT_UNSPECIFIED", "npm"} {
+		err := create("bad", bad)
+		assert.True(t, errors.IsInvalidArgument(err), "%q: %v", bad, err)
+		assert.Equal(t, "required", errors.ReasonOf(err), bad)
+	}
+}
+
+// A repository made without a format or mode reports the defaults on every read.
+func TestRepositoryDefaults(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	want := func(repo *driver.Repository, err error) {
+		t.Helper()
+		require.NoError(t, err)
+		assert.Equal(t, "DOCKER", repo.Format)
+		assert.Equal(t, "STANDARD_REPOSITORY", repo.Mode)
+	}
+
+	repo, err := m.CreateRepository(ctx, driver.RepositoryConfig{Name: "r"})
+	want(repo, err)
+	assert.Empty(t, repo.Tags)
+
+	repo, err = m.UpdateRepository(ctx, "r", map[string]string{"a": "b"})
+	want(repo, err)
+
+	repo, err = m.GetRepository(ctx, "r")
+	want(repo, err)
+
+	repos, err := m.ListRepositories(ctx)
+	want(&repos[0], err)
+
+	repo, err = m.CreateRepository(ctx, driver.RepositoryConfig{Name: "remote", Tags: map[string]string{
+		driver.GCPFormatTag: "MAVEN", driver.GCPModeTag: "REMOTE_REPOSITORY",
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, "MAVEN", repo.Format)
+	assert.Equal(t, "REMOTE_REPOSITORY", repo.Mode)
 }

@@ -11,21 +11,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// archiveManager is the AWS-specific EventBridge archive and replay surface,
-// asserted against the provider (not part of the portable EventBus driver).
-type archiveManager interface {
-	CreateArchive(ctx context.Context, cfg *ebdriver.ArchiveConfig) (*ebdriver.Archive, error)
-	DescribeArchive(ctx context.Context, name string) (*ebdriver.Archive, error)
-	UpdateArchive(ctx context.Context, upd *ebdriver.ArchiveUpdate) (*ebdriver.Archive, error)
-	DeleteArchive(ctx context.Context, name string) error
-	ListArchives(ctx context.Context, filter ebdriver.ArchiveFilter) ([]ebdriver.Archive, error)
-	StartReplay(ctx context.Context, cfg *ebdriver.ReplayConfig) (*ebdriver.Replay, error)
-	DescribeReplay(ctx context.Context, name string) (*ebdriver.Replay, error)
-	CancelReplay(ctx context.Context, name string) (*ebdriver.Replay, error)
-	ListReplays(ctx context.Context, filter ebdriver.ReplayFilter) ([]ebdriver.Replay, error)
-}
-
-type archiveOp func(mgr archiveManager, w http.ResponseWriter, r *http.Request)
+type archiveOp func(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request)
 
 // archiveOps maps each archive and replay operation to its handler.
 func archiveOps() map[string]archiveOp {
@@ -50,7 +36,7 @@ func (h *Handler) serveArchiveOp(w http.ResponseWriter, r *http.Request, op stri
 		return false
 	}
 
-	mgr, ok := h.bus.(archiveManager)
+	mgr, ok := h.bus.(ebdriver.Archives)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "archives not supported"))
 		return true
@@ -205,7 +191,7 @@ func toArchiveJSON(a *ebdriver.Archive, full bool) archiveJSON {
 	return out
 }
 
-func createArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func createArchive(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req createArchiveRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -227,7 +213,7 @@ func createArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, toArchiveState(a))
 }
 
-func describeArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func describeArchive(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req archiveNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -242,7 +228,7 @@ func describeArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, toArchiveJSON(a, true))
 }
 
-func updateArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func updateArchive(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req updateArchiveRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -263,7 +249,7 @@ func updateArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, toArchiveState(a))
 }
 
-func deleteArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
+func deleteArchive(mgr ebdriver.Archives, w http.ResponseWriter, r *http.Request) {
 	var req archiveNameRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -277,7 +263,7 @@ func deleteArchive(mgr archiveManager, w http.ResponseWriter, r *http.Request) {
 	wire.WriteJSON(w, struct{}{})
 }
 
-func fetchArchives(ctx context.Context, mgr archiveManager, req *listFilterRequest) ([]ebdriver.Archive, error) {
+func fetchArchives(ctx context.Context, mgr ebdriver.Archives, req *listFilterRequest) ([]ebdriver.Archive, error) {
 	return mgr.ListArchives(ctx, ebdriver.ArchiveFilter{
 		NamePrefix: req.NamePrefix, EventSourceARN: req.EventSourceArn, State: req.State,
 	})

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -192,7 +194,7 @@ func TestProfileAssociationSnapshotRoundTrip(t *testing.T) {
 	_, err = m.AssociateIamInstanceProfile(ctx, insts[0].ID, "", "web")
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMockWithProfiles("web")

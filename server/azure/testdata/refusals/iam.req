@@ -1,0 +1,55 @@
+# a role assignment id that is no GUID
+PUT sub:providers/Microsoft.Authorization/roleAssignments/nope?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"x","principalId":"p"}}
+
+# a role assignment without a role
+PUT sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"principalId":"p"}}
+
+# a role assignment without a principal
+PUT sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7"}}
+
+# a role assignment without a body
+PUT sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+
+# a role assignment on a missing resource
+PUT rg:Microsoft.Storage/storageAccounts/ghost/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7","principalId":"p"}}
+
+# setup an assignment
+PUT sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7","principalId":"22222222-2222-2222-2222-222222222222"}}
+
+# the assignment
+GET sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+
+# the assignment at another scope
+GET sub:resourceGroups/rg/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+
+# a missing assignment
+GET sub:providers/Microsoft.Authorization/roleAssignments/33333333-3333-3333-3333-333333333333?api-version=2022-04-01
+
+# delete the assignment at another scope
+DELETE sub:resourceGroups/rg/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+
+# delete the assignment
+DELETE sub:providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+
+# deny assignments
+GET sub:providers/Microsoft.Authorization/denyAssignments?api-version=2022-04-01
+
+# a deny assignment
+GET sub:providers/Microsoft.Authorization/denyAssignments/d1?api-version=2022-04-01
+
+# write a deny assignment
+PUT sub:providers/Microsoft.Authorization/denyAssignments/d1?api-version=2022-04-01
+{}
+
+# a role assignment id that is no GUID on a missing resource
+PUT rg:Microsoft.Network/virtualNetworks/ghost/providers/Microsoft.Authorization/roleAssignments/nope?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"x","principalId":"p"}}
+
+# a role assignment without a role on a missing resource
+PUT rg:Microsoft.Network/virtualNetworks/ghost/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"principalId":"p"}}

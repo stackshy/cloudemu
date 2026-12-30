@@ -32,6 +32,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -60,28 +61,28 @@ func newCascadeClients(t *testing.T) *cascadeClients {
 
 	opts := armOpts(ts)
 
-	rgc, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	rgc, err := armresources.NewResourceGroupsClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	pipc, err := armnetwork.NewPublicIPAddressesClient(subID, fakeCred{}, opts)
+	pipc, err := armnetwork.NewPublicIPAddressesClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	vnetc, err := armnetwork.NewVirtualNetworksClient(subID, fakeCred{}, opts)
+	vnetc, err := armnetwork.NewVirtualNetworksClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	nicc, err := armnetwork.NewInterfacesClient(subID, fakeCred{}, opts)
+	nicc, err := armnetwork.NewInterfacesClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	natc, err := armnetwork.NewNatGatewaysClient(subID, fakeCred{}, opts)
+	natc, err := armnetwork.NewNatGatewaysClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	lbc, err := armnetwork.NewLoadBalancersClient(subID, fakeCred{}, opts)
+	lbc, err := armnetwork.NewLoadBalancersClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	diskc, err := armcompute.NewDisksClient(subID, fakeCred{}, opts)
+	diskc, err := armcompute.NewDisksClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	vmc, err := armcompute.NewVirtualMachinesClient(subID, fakeCred{}, opts)
+	vmc, err := armcompute.NewVirtualMachinesClient(subID, sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return &cascadeClients{rg: rgc, pip: pipc, vnet: vnetc, nic: nicc, nat: natc, lb: lbc, disk: diskc, vm: vmc}

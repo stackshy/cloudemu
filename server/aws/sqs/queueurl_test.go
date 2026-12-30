@@ -8,11 +8,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awssqs "github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -21,14 +21,14 @@ import (
 func regionClients(t *testing.T) (base string, client func(region, endpoint string) *awssqs.Client) {
 	t.Helper()
 
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{SQS: cloudemu.NewAWS().SQS}))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
 	t.Cleanup(ts.Close)
 
 	return ts.URL, func(region, endpoint string) *awssqs.Client {
 		return awssqs.New(awssqs.Options{
 			Region:       region,
 			BaseEndpoint: aws.String(endpoint),
-			Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+			Credentials:  sdkconfig.AWS("", "", "test", "test", "").Credentials,
 		})
 	}
 }

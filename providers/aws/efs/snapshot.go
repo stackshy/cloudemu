@@ -50,9 +50,9 @@ type fsDataSnapshot struct {
 	ThroughputSampleAt time.Time `json:"throughputSampleAt,omitzero"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. EFS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. EFS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := efsSnapshot{FileSystems: m.snapshotFileSystems()}
 
 	if err := m.snapshotIndexes(&snap); err != nil {
@@ -69,7 +69,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 	m.ipMu.Unlock()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotFileSystems promotes each stored fsData to its exported snapshot form.
@@ -81,20 +81,13 @@ func (m *Mock) snapshotFileSystems() map[string]*fsDataSnapshot {
 	out := make(map[string]*fsDataSnapshot, m.fileSystems.Len())
 
 	for id, d := range m.fileSystems.All() {
-		d.mu.RLock()
 		out[id] = d.snapshotLocked()
-		d.mu.RUnlock()
 	}
 
 	return out
 }
 
-// snapshotLocked copies d into its exported snapshot form. Everything that is
-// mutated in place after creation (the mount-target and access-point maps and
-// their values, the lifecycle-window maps, and the tag maps) is copied, because
-// the snapshot is marshaled after d.mu is released while requests and Tick keep
-// writing those. The lifecycle policies and the replication configuration are
-// only ever replaced wholesale, so sharing them is safe. Callers hold d.mu.
+// snapshotLocked copies d into its exported snapshot form.
 func (d *fsData) snapshotLocked() *fsDataSnapshot {
 	fs := d.fs
 	fs.Tags = maps.Clone(d.fs.Tags)
@@ -154,9 +147,9 @@ func (m *Mock) snapshotIndexes(snap *efsSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every file
 // system, mount target, and access point is reinstated under its stored id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap efsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("efs: parse snapshot: %w", err)
 	}
 

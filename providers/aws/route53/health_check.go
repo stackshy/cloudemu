@@ -14,6 +14,7 @@ const (
 	statusHealthy           = "HEALTHY"
 	statusUnhealthy         = "UNHEALTHY"
 	healthCheckTCP          = "TCP"
+	healthCheckHTTPS        = "HTTPS"
 	typeCalculated          = "CALCULATED"
 	typeCloudWatchMetric    = "CLOUDWATCH_METRIC"
 	typeRecoveryControl     = "RECOVERY_CONTROL"
@@ -52,6 +53,9 @@ func (m *Mock) CreateHealthCheck(_ context.Context, cfg driver.HealthCheckConfig
 		FailureThreshold: threshold,
 		Status:           statusHealthy,
 		Tags:             tags,
+		CallerReference:  cfg.CallerReference,
+		// Route 53 turns SNI on for the HTTPS types unless the caller says no.
+		EnableSNI: cfg.Protocol == healthCheckHTTPS || cfg.Protocol == typeHTTPSStrMatch,
 	}
 
 	applyRoute53Fields(&hc, &cfg)
@@ -113,6 +117,28 @@ func applyRoute53Fields(hc *driver.HealthCheckInfo, cfg *driver.HealthCheckConfi
 	if cfg.InsufficientDataHealthStatus != "" {
 		hc.InsufficientDataHealthStatus = cfg.InsufficientDataHealthStatus
 	}
+
+	applyProbeFields(hc, cfg)
+}
+
+// applyProbeFields copies the settings of the probes themselves, by the same
+// rule as applyRoute53Fields.
+func applyProbeFields(hc *driver.HealthCheckInfo, cfg *driver.HealthCheckConfig) {
+	if cfg.MeasureLatency != nil {
+		hc.MeasureLatency = *cfg.MeasureLatency
+	}
+
+	if cfg.EnableSNI != nil {
+		hc.EnableSNI = *cfg.EnableSNI
+	}
+
+	if cfg.Disabled != nil {
+		hc.Disabled = *cfg.Disabled
+	}
+
+	if cfg.Regions != nil {
+		hc.Regions = append([]string{}, cfg.Regions...)
+	}
 }
 
 // validateHealthCheck applies the per-type rules from the Route 53
@@ -127,7 +153,7 @@ func validateHealthCheck(hc *driver.HealthCheckInfo) error {
 		return validateCloudWatchMetric(hc)
 	case typeRecoveryControl:
 		return validateNoEndpoint(hc)
-	case "", "HTTP", "HTTPS", typeHTTPStrMatch, typeHTTPSStrMatch, healthCheckTCP:
+	case "", "HTTP", healthCheckHTTPS, typeHTTPStrMatch, typeHTTPSStrMatch, healthCheckTCP:
 		return validateEndpointCheck(hc)
 	default:
 		return errors.Newf(errors.InvalidArgument, "invalid health check type %q", hc.Protocol)
