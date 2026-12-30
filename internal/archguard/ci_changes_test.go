@@ -111,6 +111,7 @@ func checkSelection(wf ciWorkflow) []string {
 	}
 
 	want := map[string]string{"root": "${{ steps.tested.outputs.root || steps.classify.outputs.root }}",
+		"caches":      "${{ steps.tested.outputs.caches }}",
 		"lint":        "${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}",
 		"image_build": "${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}",
 		"race_shards": "${{ steps.tested.outputs.race_shards || steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}

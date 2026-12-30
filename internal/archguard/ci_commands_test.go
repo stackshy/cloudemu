@@ -18,6 +18,8 @@ const (
 	// branch cannot be read by a pull request and takes the quota of the ones
 	// that can.
 	saveCondition = "github.ref == 'refs/heads/development'"
+	// goCacheIf is when the Go cache job runs: on development, unless the caches are new.
+	goCacheIf = "${{ !cancelled() && " + saveCondition + " && needs.changes.outputs.caches != 'false' }}"
 
 	smokeEngines = "contrib/server/smoke-engines.sh cloudemu-engines:ci"
 )
@@ -419,7 +421,7 @@ func checkCacheWriters(wf ciWorkflow) []string {
 
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		j := wf.Jobs[id]
-		if own := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"; j.Permissions["actions"] == "write" && !own {
+		if own := j.Name == goCacheJobName && j.If == goCacheIf; j.Permissions["actions"] == "write" && !own {
 			out = append(out, fmt.Sprintf("%s: only %q, on development, may have actions: write", id, goCacheJobName))
 		}
 	}
