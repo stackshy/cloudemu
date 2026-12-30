@@ -1,0 +1,74 @@
+name: Welcome
+
+# Thanks people for their first pull request and issue, and gives a free issue
+# to whoever writes /take on it.
+#
+# pull_request_target may write comments, also on a pull request from a fork.
+# So this workflow must never check out or run the code of a pull request: the
+# checkout below takes our own branch.
+on:
+  pull_request_target:
+    types: [opened, closed]
+  issues:
+    types: [opened]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  welcome:
+    name: Welcome
+    if: >-
+      github.event.sender.type != 'Bot' && (
+        (github.event_name == 'pull_request_target' && github.event.pull_request.user.type == 'User' &&
+          (github.event.action == 'opened' || github.event.pull_request.merged)) ||
+        github.event_name == 'issues' ||
+        (github.event_name == 'issue_comment' && !github.event.issue.pull_request && startsWith(github.event.comment.body, '/take'))
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency: # one after the other, so two people can't take the same issue
+      group: welcome-${{ github.event.pull_request.number || github.event.issue.number }}
+    permissions:
+      contents: read # the script
+      issues: write # comment and assign
+      pull-requests: write # comment
+      id-token: write # act as cloudemu-bot, without a stored key
+    env:
+      REPO: ${{ github.repository }}
+      NUMBER: ${{ github.event.pull_request.number || github.event.issue.number }}
+      LOGIN: ${{ github.event.comment.user.login || github.event.pull_request.user.login || github.event.issue.user.login }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      # The app trusts only this file on development. Without its token
+      # github-actions answers instead.
+      - name: Act as cloudemu-bot
+        id: bot
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: Iv23li27S9Ub8uWNVzxu
+      - name: First pull request
+        if: github.event_name == 'pull_request_target' && github.event.action == 'opened'
+        run: .github/scripts/welcome.sh pull-request
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+      - name: First pull request merged
+        if: github.event_name == 'pull_request_target' && github.event.action == 'closed'
+        run: .github/scripts/welcome.sh merged
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+      - name: First issue
+        if: github.event_name == 'issues'
+        run: .github/scripts/welcome.sh issue
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}
+      - name: Take an issue
+        if: github.event_name == 'issue_comment'
+        run: .github/scripts/welcome.sh take
+        env:
+          GH_TOKEN: ${{ steps.bot.outputs.token || github.token }}

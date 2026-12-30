@@ -11,7 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dockerx"
 )
 
 const (

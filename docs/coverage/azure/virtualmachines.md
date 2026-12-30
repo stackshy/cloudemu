@@ -214,6 +214,14 @@ AzureVMDeleter is an optional Azure-only capability that removes VMs
 
 - `DeleteInstances`
 
+### AzureVMExtensionImages
+
+AzureVMExtensionImages is an OPTIONAL, type-asserted capability implemented
+
+- `GetExtensionImageVersion`: GetExtensionImageVersion returns the image of one version.
+- `ListExtensionImageTypes`: ListExtensionImageTypes returns the extension types a publisher offers,
+- `ListExtensionImageVersions`: ListExtensionImageVersions returns the published versions of one
+
 ### AzureVMExtensions
 
 AzureVMExtensions is an optional Azure-only capability for VM extensions.

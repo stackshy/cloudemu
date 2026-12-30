@@ -119,12 +119,20 @@ func imageNotFound(what, name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The platform image %s '%s' was not found.", what, name)
 }
 
-// ListPlatformImagePublishers implements driver.AzurePlatformImages.
+// ListPlatformImagePublishers implements driver.AzurePlatformImages. The
+// extension publishers are included too: the az CLI reads this list before it
+// asks for the extension types of a publisher.
 func (*Mock) ListPlatformImagePublishers(context.Context) ([]string, error) {
 	var out []string
 
 	for i := range imageCatalog {
 		if p := imageCatalog[i].publisher; !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+
+	for i := range extensionCatalog {
+		if p := extensionCatalog[i].typ.Publisher; !slices.Contains(out, p) {
 			out = append(out, p)
 		}
 	}

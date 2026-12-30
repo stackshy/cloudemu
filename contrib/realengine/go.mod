@@ -1,4 +1,4 @@
-module github.com/stackshy/cloudemu/v2/contrib/realengine
+module github.com/stackshy/cloudemu/contrib/realengine
 
 go 1.25.0
 
@@ -23,7 +23,7 @@ require (
 	github.com/fergusstrange/embedded-postgres v1.34.0
 	github.com/lib/pq v1.10.9
 	github.com/redis/go-redis/v9 v9.22.0
-	github.com/stackshy/cloudemu/v2 v2.5.0
+	github.com/stackshy/cloudemu/v2 v2.17.0
 	google.golang.org/api v0.291.0
 )
 

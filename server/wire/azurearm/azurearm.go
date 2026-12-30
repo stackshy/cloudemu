@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -70,6 +71,10 @@ type ResourcePath struct {
 //	/subscriptions/{sub}/resourceGroups/{rg}/providers/{prov}/{type}/{name}/{subResource}
 func ParsePath(urlPath string) (ResourcePath, bool) {
 	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	// Azure counts an empty segment such as the double slash in
+	// .../providers/Microsoft.Compute//availabilitySets/x as one separator and
+	// reads the resource, so empty segments are dropped before parsing.
+	parts = deleteEmpty(parts)
 	if len(parts) < 2 || parts[0] != "subscriptions" {
 		return ResourcePath{}, false
 	}
@@ -93,6 +98,11 @@ func ParsePath(urlPath string) (ResourcePath, bool) {
 	parseTrailing(parts, i, &rp)
 
 	return rp, true
+}
+
+// deleteEmpty returns parts without empty segments, in place.
+func deleteEmpty(parts []string) []string {
+	return slices.DeleteFunc(parts, func(p string) bool { return p == "" })
 }
 
 // parseResourceGroup advances past an optional resourceGroups/{rg} pair and

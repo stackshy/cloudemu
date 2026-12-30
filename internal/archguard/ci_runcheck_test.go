@@ -37,8 +37,7 @@ type jsonStep struct {
 	goTest string // the go test line
 }
 
-// selectedSkip is how a job leaves out what a pull request of single services
-// does not touch. SKIP is empty in every other run, and an empty pattern skips
+// selectedSkip is how a job leaves out what a pull request does not touch. SKIP is empty in every other run, and an empty pattern skips
 // nothing.
 const selectedSkip = ` -skip "$SKIP"`
 
