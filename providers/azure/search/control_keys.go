@@ -48,12 +48,23 @@ func (m *Mock) RegenerateAdminKey(_ context.Context, resourceGroup, name, which 
 		return nil, err
 	}
 
+	var isSecondary bool
+
+	switch strings.ToLower(which) {
+	case "primary":
+		isSecondary = false
+	case "secondary":
+		isSecondary = true
+	default:
+		return nil, errors.Newf(errors.InvalidArgument, "invalid admin key kind %q: must be primary or secondary", which)
+	}
+
 	keys := m.currentAdminKeys(resourceGroup, name)
 
 	// Salt with a monotonic counter so each regeneration yields a distinct key
 	// and the rotation is observable via a subsequent ListAdminKeys.
 	salt := "regen-" + strconv.FormatInt(m.seq.Add(1), 16)
-	if strings.EqualFold(which, "secondary") {
+	if isSecondary {
 		keys.Secondary = hashHex(resourceGroup, name, "admin-secondary", salt)
 	} else {
 		keys.Primary = hashHex(resourceGroup, name, "admin-primary", salt)
