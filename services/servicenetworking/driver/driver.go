@@ -14,8 +14,8 @@ type ServiceNetworking interface {
 	Connect(ctx context.Context, cfg ConnectionConfig) (*Connection, error)
 	// UpdateConnection changes an existing connection according to its update mask.
 	UpdateConnection(ctx context.Context, cfg ConnectionConfig) (*Connection, error)
-	// DeleteConnection removes a network's sole connection, if any. When
-	// several services share the network, use DeleteServiceConnection.
+	// DeleteConnection removes a network's sole connection, if any.
+	// When several services share the network, use DeleteServiceConnection.
 	DeleteConnection(ctx context.Context, network string) error
 	// DeleteServiceConnection removes the named connection of a service.
 	DeleteServiceConnection(ctx context.Context, service, peering, network string) error
