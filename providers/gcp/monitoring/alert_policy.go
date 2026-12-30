@@ -296,11 +296,18 @@ func parseDuration(field, s string) (time.Duration, error) {
 	return d, nil
 }
 
-// checkDuration validates the form of an optional duration.
+// checkDuration validates an optional non-negative duration.
 func checkDuration(field, s string) error {
-	_, err := parseDuration(field, s)
+	d, err := parseDuration(field, s)
+	if err != nil {
+		return err
+	}
 
-	return err
+	if d < 0 {
+		return invalidField(field, "must not be negative.")
+	}
+
+	return nil
 }
 
 // nameConditions gives every unnamed condition its resource name.

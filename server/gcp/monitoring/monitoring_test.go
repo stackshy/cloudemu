@@ -349,6 +349,21 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 	autoClose := func(d string) func() error {
 		return policy(func(p *monitoring.AlertPolicy) { p.AlertStrategy.AutoClose = d })
 	}
+	renotify := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) {
+			p.AlertStrategy.NotificationChannelStrategy = []*monitoring.NotificationChannelStrategy{{RenotifyInterval: d}}
+		})
+	}
+	rateLimit := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) {
+			p.AlertStrategy.NotificationRateLimit = &monitoring.NotificationRateLimit{Period: d}
+		})
+	}
+	forecast := func(d string) func() error {
+		return policy(func(p *monitoring.AlertPolicy) {
+			p.Conditions[0].ConditionThreshold.ForecastOptions = &monitoring.ForecastOptions{ForecastHorizon: d}
+		})
+	}
 	uptime := func(d string) func() error {
 		return func() error {
 			_, err := svc.Projects.UptimeCheckConfigs.Create(parent, &monitoring.UptimeCheckConfig{
@@ -382,6 +397,18 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 			return err
 		}
 	}
+	windowPeriod := func(d string) func() error {
+		return func() error {
+			_, err := svc.Services.ServiceLevelObjectives.Create(parent+"/services/s", &monitoring.ServiceLevelObjective{
+				Goal: 0.9, RollingPeriod: "86400s",
+				ServiceLevelIndicator: &monitoring.ServiceLevelIndicator{
+					WindowsBased: &monitoring.WindowsBasedSli{WindowPeriod: d},
+				},
+			}).Do()
+
+			return err
+		}
+	}
 
 	refused := []struct {
 		name, contains string
@@ -394,7 +421,13 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 		{"promql 1m", `duration had an invalid value: "1m"`, promQL("1m", "")},
 		{"promql negative", "duration", promQL("-60s", "")},
 		{"promql interval 1m", `evaluation_interval had an invalid value: "1m"`, promQL("60s", "1m")},
+		{"promql interval negative", "evaluation_interval had an invalid value: must not be negative", promQL("60s", "-5s")},
 		{"auto close 1h", `auto_close had an invalid value: "1h"`, autoClose("1h")},
+		{"auto close negative", "auto_close had an invalid value: must not be negative", autoClose("-5s")},
+		{"renotify negative", "renotify_interval had an invalid value: must not be negative", renotify("-5s")},
+		{"rate limit negative", "notification_rate_limit.period had an invalid value: must not be negative", rateLimit("-5s")},
+		{"forecast negative", "forecast_horizon had an invalid value: must not be negative", forecast("-5s")},
+		{"window period negative", "window_period had an invalid value: must not be negative", windowPeriod("-5s")},
 		{"uptime 1m", `timeout had an invalid value: "1m"`, uptime("1m")},
 		{"rolling 24h", `rolling_period had an invalid value: "24h"`, rolling("24h")},
 		{"list alignment 1m", `"1m"`, align("1m")},
