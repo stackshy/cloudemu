@@ -3,6 +3,7 @@ package driver
 import (
 	"context"
 	"net"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -43,9 +44,9 @@ type AzureOverlappingPrefixes struct {
 	Prefixes []string
 }
 
-// ValidateAzureNSGRule checks rule against the other rules of its NSG: the
-// priority range, the reserved default names, and no other rule with the same
-// priority and direction.
+// ValidateAzureNSGRule checks the values of rule (priority, reserved default
+// names, protocol, direction, access and ports) and that no other rule of its
+// NSG has the same priority and direction.
 func ValidateAzureNSGRule(rule *AzureNSGRule, siblings []AzureNSGRule) error {
 	if rule.Priority < AzureMinSecurityRulePriority || rule.Priority > AzureMaxSecurityRulePriority {
 		return cerrors.NewReasonf(cerrors.InvalidArgument, AzureReasonSecurityRuleInvalidPriority,
@@ -60,11 +61,50 @@ func ValidateAzureNSGRule(rule *AzureNSGRule, siblings []AzureNSGRule) error {
 		}
 	}
 
+	if err := validateAzureNSGValues(rule); err != nil {
+		return err
+	}
+
 	for i := range siblings {
 		sib := &siblings[i]
 		if sib.Name != rule.Name && strings.EqualFold(sib.Direction, rule.Direction) && sib.Priority == rule.Priority {
 			return cerrors.NewReason(cerrors.InvalidArgument, AzureReasonSecurityRuleConflict, "Security rule "+rule.Name+
 				" conflicts with rule "+sib.Name+". Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.")
+		}
+	}
+
+	return nil
+}
+
+// validateAzureNSGValues refuses a protocol, direction, access or port range
+// that ARM does not know. Letter case is ignored, and an omitted value passes.
+func validateAzureNSGValues(rule *AzureNSGRule) error {
+	fields := []struct {
+		name, value string
+		allowed     []string
+	}{
+		{"protocol", rule.Protocol, []string{"Tcp", "Udp", "Icmp", "Esp", "Ah", "*"}},
+		{"direction", rule.Direction, []string{"Inbound", "Outbound"}},
+		{"access", rule.Access, []string{"Allow", "Deny"}},
+	}
+
+	for _, f := range fields {
+		known := func(a string) bool { return strings.EqualFold(a, f.value) }
+		if f.value != "" && !slices.ContainsFunc(f.allowed, known) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Security rule %s has invalid %s %q. Allowed values: %s.",
+				rule.Name, f.name, f.value, strings.Join(f.allowed, ", "))
+		}
+	}
+
+	ports := []string{rule.SourcePortRange, rule.DestinationPortRange}
+	ports = append(ports, rule.SourcePortRanges...)
+	ports = append(ports, rule.DestinationPortRanges...)
+
+	for _, p := range ports {
+		if _, _, ok := ParsePortRange(p); !ok {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Security rule %s has invalid port range %q. Use *, a port from 0 to %d, or a range from low to high.",
+				rule.Name, p, maxPacketPort)
 		}
 	}
 
