@@ -115,6 +115,27 @@ go run github.com/goreleaser/goreleaser/v2@latest check
 go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=publish
 ```
 
+### Go modules in contrib
+
+`contrib/testcontainers`, `contrib/realengine` and `contrib/dockerengine` are Go modules that people install with `go get`. Each has its own version and its own tag, for example `contrib/realengine/v0.1.0`. A tag starting with `v` does nothing for them.
+
+In this repository they always use the CloudEmu next to them. People who install one get the CloudEmu version in its `go.mod` instead, so that release must have everything the module uses. If it doesn't, release CloudEmu first and then raise the version.
+
+Try the commit before you tag it, because a tag can't be taken back:
+
+```sh
+cd "$(mktemp -d)" && go mod init example.com/try
+go get github.com/stackshy/cloudemu/contrib/realengine/...@<commit>
+go build github.com/stackshy/cloudemu/contrib/realengine/...
+```
+
+If that builds, push the tag:
+
+```sh
+git tag contrib/realengine/v0.1.0 <commit>
+git push origin contrib/realengine/v0.1.0
+```
+
 ## License
 
 Your contributions are published under the [MIT License](LICENSE).
