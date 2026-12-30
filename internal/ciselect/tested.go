@@ -124,7 +124,6 @@ type history struct {
 	repo   string
 	self   int64 // the run that asks
 	sleep  func(time.Duration)
-	now    func() time.Time
 	waited time.Duration
 }
 
@@ -165,7 +164,7 @@ func newHistory() (*history, error) {
 	// Without its own number the run finds itself unfinished, and everything runs.
 	self, _ := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)
 
-	return &history{repo: repo, self: self, sleep: time.Sleep, now: time.Now, get: func(ctx context.Context, path string) ([]byte, error) {
+	return &history{repo: repo, self: self, sleep: time.Sleep, get: func(ctx context.Context, path string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, testedCall)
 		defer cancel()
 
@@ -348,6 +347,11 @@ func (h *history) byHand(ctx context.Context, p *place) reuse {
 // cached reports whether a run of development before this one saves the caches or
 // did so in the last cachesAge. In doubt they are saved again.
 func (h *history) cached(ctx context.Context) bool {
+	var own ciRun
+	if err := h.read(ctx, fmt.Sprintf("runs/%d", h.self), &own); err != nil || own.Created.IsZero() {
+		return false
+	}
+
 	return slices.ContainsFunc([]string{pushEvent, nightEvent}, func(event string) bool {
 		var list struct {
 			Runs []ciRun `json:"workflow_runs"`
@@ -357,14 +361,14 @@ func (h *history) cached(ctx context.Context) bool {
 			return false
 		}
 
-		return slices.ContainsFunc(list.Runs, func(r ciRun) bool { return r.Event == event && h.savesCaches(ctx, &r) })
+		return slices.ContainsFunc(list.Runs, func(r ciRun) bool { return r.Event == event && h.savesCaches(ctx, &r, own.Created) })
 	})
 }
 
-// savesCaches reports whether r fills the caches. The id of a run grows, so of two
-// pushes at the same time the first one does.
-func (h *history) savesCaches(ctx context.Context, r *ciRun) bool {
-	if !r.ours(h.repo) || r.ID >= h.self || h.now().Sub(r.Created) >= cachesAge {
+// savesCaches reports whether r fills the caches for a run created at the time. The
+// id of a run grows, so of two pushes at the same time the first one does.
+func (h *history) savesCaches(ctx context.Context, r *ciRun, at time.Time) bool {
+	if !r.ours(h.repo) || r.ID >= h.self || at.Sub(r.Created) >= cachesAge {
 		return false
 	}
 

@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 const (
@@ -213,13 +212,14 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 func fakeRuns(wf ciWorkflow, green, cached bool, commit string) string {
 	saves := `{"workflow_runs":[]}`
 	if cached {
-		saves = fmt.Sprintf(`{"workflow_runs":[{"id":5,"run_number":5,"head_sha":"abc","head_branch":"development","event":"push","status":"in_progress",`+
-			`"created_at":%q,"head_repository":{"full_name":"o/r"}}]}`, time.Now().UTC().Format(time.RFC3339))
+		saves = `{"workflow_runs":[{"id":5,"run_number":5,"head_sha":"abc","head_branch":"development","event":"push","status":"in_progress",` +
+			`"created_at":"2026-01-02T03:00:00Z","head_repository":{"full_name":"o/r"}}]}`
 	}
 
 	saving := `case "$2" in
   */runs/5/jobs?*) echo '{"jobs":[{"name":"Go cache (gobuild)","status":"in_progress","conclusion":null}]}'; exit ;;
   *event=push*) echo ` + shellQuote(saves) + `; exit ;;
+  */runs/99) echo '{"id":99,"created_at":"2026-01-02T04:00:00Z"}'; exit ;;
 esac
 `
 	if !green {

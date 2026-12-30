@@ -229,7 +229,7 @@ func TestTested(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			polls := 0
-			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, now: time.Now, get: answers(t, tc.runs, tc.down, &polls)}
+			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, get: answers(t, tc.runs, tc.down, &polls)}
 
 			at := tc.at
 			at.pushed = func(context.Context) ([]string, []change, error) {
@@ -334,6 +334,9 @@ func TestCached(t *testing.T) {
 
 		return []fakeRun{r}
 	}
+	own := knownRun(ownRunID, pushEvent, development, nil)
+	own.Created = now
+
 	leg := func(status, conclusion string) []fakeRun {
 		return run(func(r *fakeRun) { r.jobs = []ciJob{{Name: cacheLeg, Status: status, Conclusion: conclusion}} })
 	}
@@ -341,6 +344,7 @@ func TestCached(t *testing.T) {
 	for name, tc := range map[string]struct {
 		runs []fakeRun
 		down string
+		lost bool // GitHub gives no time for this run
 		want bool
 	}{
 		"saved":        {runs: run(func(*fakeRun) {}), want: true},
@@ -358,11 +362,18 @@ func TestCached(t *testing.T) {
 		"of-a-fork":    {runs: run(func(r *fakeRun) { r.Repo.Name = "x/r" })},
 		"none":         {},
 		"api-down":     {runs: run(func(*fakeRun) {}), down: "workflows"},
+		"own-no-time":  {runs: run(func(*fakeRun) {}), lost: true},
+		"own-run-down": {runs: run(func(*fakeRun) {}), down: "runs/99"},
 		"jobs-down":    {runs: run(func(*fakeRun) {}), down: "jobs"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			own := own
+			if tc.lost {
+				own.Created = time.Time{}
+			}
+
 			polls := 0
-			h := history{repo: "o/r", self: ownRunID, now: func() time.Time { return now }, get: answers(t, tc.runs, tc.down, &polls)}
+			h := history{repo: "o/r", self: ownRunID, get: answers(t, append(tc.runs, own), tc.down, &polls)}
 
 			got := h.cached(t.Context())
 			if got != tc.want {
