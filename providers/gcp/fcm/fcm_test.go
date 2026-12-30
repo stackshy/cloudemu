@@ -498,6 +498,32 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+func TestPortablePublishAttributes(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	topic := createTestTopic(t, m, "orders")
+	attrs := map[string]string{"from": "billing"}
+
+	_, err := m.Publish(ctx, driver.PublishInput{TopicID: topic.Name, Message: "paid", Attributes: attrs})
+	require.NoError(t, err)
+
+	for _, msg := range []driver.GCPMessage{
+		{Topic: "news", Data: attrs},
+		{Topic: "news", Data: attrs, ValidateOnly: true},
+		{Topic: "news", AndroidData: attrs},
+		{Topic: "news", AndroidData: attrs, ValidateOnly: true},
+	} {
+		_, err = m.SendMessage(ctx, msg)
+		require.True(t, errors.IsInvalidArgument(err), "reserved key: %v", err)
+		assert.False(t, m.topics.Has("news"))
+	}
+
+	td, ok := m.topics.Get(topic.Name)
+	require.True(t, ok)
+	require.Len(t, td.messages, 1)
+	assert.Equal(t, attrs, td.messages[0].Attributes)
+}
+
 func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

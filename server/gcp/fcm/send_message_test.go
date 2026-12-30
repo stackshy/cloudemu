@@ -108,6 +108,7 @@ func TestSendTargets(t *testing.T) {
 		wantSent(t, url, `{"message":{`+target+`}}`)
 	}
 
+	wantInvalid(t, url, `{}`, "message is required")
 	wantInvalid(t, url, `{"message":{"fid":"f1","topic":"news"}}`, "got fid, topic")
 	wantInvalid(t, url, `{"message":{"fid":"f1","token":"t1"}}`, "got fid, token")
 	wantInvalid(t, url, `{"validate_only":true,"message":{"fid":"f1","topic":"news"}}`, "got fid, topic")
@@ -169,6 +170,8 @@ func TestSendReservedDataKeys(t *testing.T) {
 		wantInvalid(t, url, `{"message":{"topic":"a","android":{"data":{"`+key+`":"v"}}}}`, `message.android.data`)
 	}
 
+	// Use the HTTP v1 reference's gcm.notification. prefix for both payloads.
+	wantSent(t, url, `{"message":{"topic":"a","data":{"gcm.notificationx":"v"},"android":{"data":{"gcm.notificationx":"v"}}}}`)
 	wantSent(t, url, `{"message":{"topic":"a","data":{"From":"v","from_user":"v","collapse_key":"v","googler":"v"}}}`)
 	wantSent(t, url, `{"message":{"topic":"a","android":{"data":{"severity":"high"}}}}`)
 }
