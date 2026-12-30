@@ -247,6 +247,56 @@ func TestSkippedRowsAreNotAsked(t *testing.T) {
 	}
 }
 
+// TestListedParentIsNotCounted wants a run with -skip to pass when the list
+// names a test next to its subtests: the test must run, but only its subtests
+// count toward the minimum. A lost subtest still fails.
+func TestListedParentIsNotCounted(t *testing.T) {
+	const key = "realuser-binary/gcp"
+
+	lists := fstest.MapFS{"rows/" + key + ".txt": {Data: []byte(
+		"p:TestCLI/CL5\np:TestCLI/CL5-b\np:TestCLI/CL5/disk/a\np:TestCLI/CL5/ls\np:TestState/s3\n")}}
+
+	pass := func(name string) [3]string { return [3]string{"pass", name, ""} }
+	ran := [][3]string{pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI/CL5/disk/a"), pass("TestCLI/CL5/disk"), pass("TestCLI")}
+
+	for name, tc := range map[string]struct {
+		skip    string
+		run     string
+		minimum int
+		code    int
+		want    string // in the output
+	}{
+		"all ran": {"^TestState$", jsonRun(append(slices.Clone(ran), pass("TestCLI/CL5/ls"))...), 3, exitOK,
+			"3 rows passed (4 listed, minimum 3)"},
+		"subtest lost": {"^TestState$", jsonRun(ran...), 3, exitProblems, "missing row: p:TestCLI/CL5/ls"},
+		"subtests left out": {"^TestState$|^TestCLI$/^CL5$/.", jsonRun(pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI")), 2, exitOK,
+			"2 rows passed (2 listed, minimum 2)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			left, err := rowset.Compile(tc.skip)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			want, err := wantedRows(lists, map[string]int{key: 1}, key, left)
+			if err != nil || want.minimum != tc.minimum {
+				t.Fatalf("wants at least %d of %q, want %d (%v)", want.minimum, want.rows, tc.minimum, err)
+			}
+
+			file := filepath.Join(t.TempDir(), "run.json")
+			if err := os.WriteFile(file, []byte(tc.run), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut bytes.Buffer
+
+			if code := checkFile(file, want, &out, &errOut); code != tc.code || !strings.Contains(out.String(), tc.want) {
+				t.Errorf("exit %d, want %d and %q: %s%s", code, tc.code, tc.want, out.String(), errOut.String())
+			}
+		})
+	}
+}
+
 func TestRowsKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"realuser-aws-json/binary.json":                   "realuser-binary/aws",
