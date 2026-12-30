@@ -488,7 +488,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 	if d.ManagedKafka != nil {
 		kafkaH = managedkafkasrv.New(d.ManagedKafka)
 		kafkaH.SetSharedPath()
-		kafkaH.SetOperations(d.Operations)
 
 		switch {
 		case d.GKE != nil && d.AlloyDB != nil:
@@ -500,6 +499,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		hs = append(hs, kafkaH)
+
+		if d.Operations != nil {
+			opsH := managedkafkasrv.NewOperations(d.Operations)
+			opsH.SetSharedPath()
+			hs = append(hs, opsH)
+		}
 	}
 
 	if d.GKE != nil {

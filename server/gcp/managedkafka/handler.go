@@ -62,16 +62,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
-	pathPrefix    = "/v1/projects/"
-	projectsSeg   = "projects"
-	locationsSeg  = "locations"
-	clustersSeg   = "clusters"
-	topicsSeg     = "topics"
-	operationsSeg = "operations"
+	pathPrefix   = "/v1/projects/"
+	projectsSeg  = "projects"
+	locationsSeg = "locations"
+	clustersSeg  = "clusters"
+	topicsSeg    = "topics"
 
 	scopeParts = 4 // [projects, {p}, locations, {l}]
 
@@ -121,23 +119,17 @@ type Handler struct {
 	// same paths.
 	shared bool
 
-	// ops is the shared operations store used to list Managed Kafka operations.
-	ops opdriver.Operations
-
 	// sibling is the service sharing the clusters path; nil when none is wired.
 	sibling ClusterSibling
 }
 
 // New returns a standalone Managed Kafka handler backed by db: it claims every
-// clusters, topics and operations-list path.
+// clusters and topics path.
 func New(db mkdriver.ManagedKafka) *Handler { return &Handler{db: db} }
 
 // SetSharedPath switches the route to the content and ownership rules an
 // assembled server needs.
 func (h *Handler) SetSharedPath() { h.shared = true }
-
-// SetOperations wires the operations store used for operations.list.
-func (h *Handler) SetOperations(ops opdriver.Operations) { h.ops = ops }
 
 // SetClusterSibling wires the service (GKE or AlloyDB) that serves the same
 // clusters collection, so routing and create go by ownership instead of
@@ -146,12 +138,11 @@ func (h *Handler) SetClusterSibling(s ClusterSibling) { h.sibling = s }
 
 // route holds the parsed components of a Managed Kafka v1 path.
 type route struct {
-	project    string
-	location   string
-	cluster    string // cluster id; empty for the collection
-	topics     bool   // path is under clusters/{c}/topics
-	topic      string // topic id; empty for the topics collection
-	operations bool   // path is projects/{p}/locations/{l}/operations
+	project  string
+	location string
+	cluster  string // cluster id; empty for the collection
+	topics   bool   // path is under clusters/{c}/topics
+	topic    string // topic id; empty for the topics collection
 }
 
 // parseRoute extracts the components of a Managed Kafka v1 path. It recognizes
@@ -176,12 +167,9 @@ func parseRoute(urlPath string) (route, bool) {
 }
 
 // setRest fills the resource components from the segments after the location
-// scope: clusters[/{c}[/topics[/{t}]]] or operations.
+// scope: clusters[/{c}[/topics[/{t}]]].
 func (rt *route) setRest(rest []string) bool {
 	switch {
-	case rest[0] == operationsSeg && len(rest) == restCollection:
-		rt.operations = true
-		return true
 	case rest[0] == clustersSeg && len(rest) < restTopics:
 	case rest[0] == clustersSeg && len(rest) <= restTopic && rest[2] == topicsSeg:
 		rt.topics = true
@@ -209,8 +197,6 @@ func (h *Handler) claims(r *http.Request) bool {
 	}
 
 	switch {
-	case rt.operations:
-		return !h.shared || sharedpath.Is(r, sharedpath.ManagedKafka)
 	case !h.shared || rt.topics || sharedpath.Is(r, sharedpath.ManagedKafka):
 		return true
 	case sharedpath.Yield(r, sharedpath.ManagedKafka, sharedpath.Container, sharedpath.AlloyDB):
@@ -243,7 +229,6 @@ func (h *Handler) claimsCollection(r *http.Request, rt *route) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(clustersSeg).Choose(sharedpath.ManagedKafka, h.claims),
-		sharedpath.LocationOperations().Choose(sharedpath.ManagedKafka, h.claims),
 	})
 }
 
@@ -355,8 +340,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case rt.operations:
-		h.serveOperationCollection(w, r, &rt)
 	case rt.topics && rt.topic == "":
 		h.serveTopicCollection(w, r, &rt)
 	case rt.topics:
@@ -377,15 +360,6 @@ func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request,
 	default:
 		writeMethodNotAllowed(w)
 	}
-}
-
-func (h *Handler) serveOperationCollection(w http.ResponseWriter, r *http.Request, rt *route) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	h.listOperations(w, r, rt)
 }
 
 func (h *Handler) serveClusterItem(w http.ResponseWriter, r *http.Request, rt *route) {

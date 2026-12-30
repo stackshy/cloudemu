@@ -27,16 +27,18 @@ func standaloneServer(t *testing.T) *httptest.Server {
 
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	h := New(mkprovider.New(config.NewOptions(config.WithProjectID("p")), ops))
-	h.SetOperations(ops)
+	opsH := NewOperations(ops)
 	poller := lro.New(ops, map[string]gcprest.ResultRenderer{mkdriver.OperationService: h})
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if servetest.Claims(poller, r) {
+		switch {
+		case servetest.Claims(poller, r):
 			poller.ServeHTTP(w, r)
-			return
+		case servetest.Claims(opsH, r):
+			opsH.ServeHTTP(w, r)
+		default:
+			h.ServeHTTP(w, r)
 		}
-
-		h.ServeHTTP(w, r)
 	}))
 	t.Cleanup(ts.Close)
 

@@ -1,7 +1,6 @@
 package managedkafka
 
 import (
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
-	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -206,49 +204,6 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rt *route)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-}
-
-// listOperations handles GET .../operations with pageToken/pageSize, reading
-// Managed Kafka's own records from the shared operations store in creation
-// order.
-func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, rt *route) {
-	var ops []opdriver.Operation
-
-	if h.ops != nil {
-		var err error
-
-		ops, err = h.ops.ListOperations(r.Context(), "projects/"+rt.project+"/locations/"+rt.location,
-			opdriver.Filter{Service: mkdriver.OperationService})
-		if err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	}
-
-	page, err := pagination.KeyedPage(ops,
-		func(op opdriver.Operation) []string { return []string{fmt.Sprintf("%020d", op.Seq)} }, pagination.Ascending,
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
-		return
-	}
-
-	// An empty page is [], not null.
-	items := make([]map[string]any, 0, len(page.Items))
-	for i := range page.Items {
-		response, metadata, err := h.RenderOperationResult(&page.Items[i])
-		if err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-
-		items = append(items, gcprest.LongRunning(&page.Items[i], response, metadata))
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
-		operationsSeg:    items,
-		nextPageTokenKey: page.NextPageToken,
-	})
 }
 
 // writeIDTaken writes the 409 for a cluster id another service already uses
