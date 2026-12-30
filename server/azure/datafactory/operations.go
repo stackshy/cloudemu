@@ -11,7 +11,7 @@ import (
 // arrives in one body and fully REPLACES the stored state, matching ARM's
 // CreateOrUpdate semantics. Factories.CreateOrUpdate is synchronous; returning
 // the fully-provisioned body (provisioningState=Succeeded) completes the client
-// on the first response: 201 on create, 200 on update.
+// on the first response with 200 OK on both create and update.
 func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body factoryJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -20,18 +20,13 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 
 	cfg := buildFactoryConfig(rp, &body)
 
-	stored, created, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
+	stored, _, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	status := http.StatusOK
-	if created {
-		status = http.StatusCreated
-	}
-
-	azurearm.WriteJSON(w, status, toFactoryJSON(rp, stored))
+	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
 }
 
 func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
