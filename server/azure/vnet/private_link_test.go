@@ -3,6 +3,7 @@ package vnet_test
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -135,6 +136,51 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 
 	assertPrivateLinkGetList(t, ctx, peClient, plsClient, rg)
 	assertPrivateLinkDelete(t, ctx, peClient, plsClient, rg)
+}
+
+// TestSDKPrivateLinkServiceAlias verifies that properties.alias follows Azure's
+// {name}.{GUID}.{region}.azure.privatelinkservice format with no ETag prefix
+// artifacts and remains stable across repeated reads.
+func TestSDKPrivateLinkServiceAlias(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+	opts := clientOpts(ts)
+
+	const rg = "rg-pl"
+
+	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plsCreate, err := plsClient.BeginCreateOrUpdate(ctx, rg, "pls-1", armnetwork.PrivateLinkService{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.PrivateLinkServiceProperties{
+			EnableProxyProtocol: to.Ptr(false),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("pls BeginCreateOrUpdate: %v", err)
+	}
+
+	created := pollDone(t, plsCreate)
+	if created.Properties == nil || created.Properties.Alias == nil {
+		t.Fatalf("created alias missing: %+v", created.Properties)
+	}
+
+	wantPattern := regexp.MustCompile(`^pls-1\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.eastus\.azure\.privatelinkservice$`)
+	if !wantPattern.MatchString(*created.Properties.Alias) {
+		t.Fatalf("created alias = %q, want match %s", *created.Properties.Alias, wantPattern)
+	}
+
+	got, err := plsClient.Get(ctx, rg, "pls-1", nil)
+	if err != nil {
+		t.Fatalf("pls Get: %v", err)
+	}
+
+	if got.Properties == nil || got.Properties.Alias == nil || *got.Properties.Alias != *created.Properties.Alias {
+		t.Errorf("Get alias = %v, want %q", got.Properties, *created.Properties.Alias)
+	}
 }
 
 // assertPrivateLinkGetList checks Get and the list pagers return each resource.
