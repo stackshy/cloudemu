@@ -61,6 +61,46 @@ func defaultModes(fields []driver.Field) {
 	}
 }
 
+// checkAppendedFields rejects new columns inserted before existing
+// ones; BigQuery only allows appending columns at the end.
+func validateFieldChange(oldByName map[string]driver.Field, newField *driver.Field) error {
+	oldField, ok := oldByName[strings.ToLower(newField.Name)]
+	if !ok {
+		if canonicalFieldMode(newField.Mode) == fieldModeRequired {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a REQUIRED column %q is not allowed", newField.Name)
+		}
+
+		return nil
+	}
+
+	if canonicalFieldType(oldField.Type) != canonicalFieldType(newField.Type) {
+		return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
+	}
+
+	if err := validateModeAndNested(&oldField, newField); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func checkAppendedFields(oldByName map[string]driver.Field, newSchema []driver.Field) error {
+	seenNewField := false
+
+	for _, f := range newSchema {
+		_, ok := oldByName[strings.ToLower(f.Name)]
+		if ok && seenNewField {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a column in the middle of the schema is not allowed; append new columns at the end")
+		}
+
+		if !ok {
+			seenNewField = true
+		}
+	}
+
+	return nil
+}
+
 func checkRemovedFields(oldSchema []driver.Field, newByName map[string]driver.Field) error {
 	for _, oldField := range oldSchema {
 		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
@@ -343,6 +383,13 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 		newByName[strings.ToLower(field.Name)] = field
 	}
 
+	// First schema on a schemaless table may include REQUIRED columns;
+	// validateSchema above still applies. Only adding REQUIRED to an
+	// existing schema is rejected below.
+	if len(oldSchema) == 0 {
+		return nil
+	}
+
 	if err := checkRemovedFields(oldSchema, newByName); err != nil {
 		return err
 	}
@@ -352,21 +399,12 @@ func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
 		oldByName[strings.ToLower(field.Name)] = field
 	}
 
+	if err := checkAppendedFields(oldByName, newSchema); err != nil {
+		return err
+	}
+
 	for _, newField := range newSchema {
-		oldField, ok := oldByName[strings.ToLower(newField.Name)]
-		if !ok {
-			if canonicalFieldMode(newField.Mode) == fieldModeRequired {
-				return cerrors.Newf(cerrors.InvalidArgument, "adding a REQUIRED column %q is not allowed", newField.Name)
-			}
-
-			continue
-		}
-
-		if canonicalFieldType(oldField.Type) != canonicalFieldType(newField.Type) {
-			return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
-		}
-
-		if err := validateModeAndNested(&oldField, &newField); err != nil {
+		if err := validateFieldChange(oldByName, &newField); err != nil {
 			return err
 		}
 	}

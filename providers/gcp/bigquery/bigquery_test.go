@@ -480,3 +480,38 @@ func TestTableModeDefaults(t *testing.T) {
 		t.Error("the caller's schema changed")
 	}
 }
+
+func TestTableFirstSchemaAllowsRequired(t *testing.T) {
+	ctx := context.Background()
+	for _, update := range []bool{false, true} {
+		m := newMock(t)
+		if _, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"}); err != nil {
+			t.Fatal(err)
+		}
+		schema := []driver.Field{{Name: "id", Type: "STRING", Mode: "REQUIRED"}, {Name: "n", Type: "INT64"}}
+		var err error
+		if update {
+			_, err = m.UpdateTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+		} else {
+			_, err = m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+		}
+		if err != nil {
+			t.Fatalf("update=%v: first schema with REQUIRED rejected: %v", update, err)
+		}
+	}
+}
+
+func TestTableSchemaChangeRejectsMiddleInsertion(t *testing.T) {
+	old := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "b", Type: "STRING"}}
+	mid := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "x", Type: "STRING"}, {Name: "b", Type: "STRING"}}
+	if err := validateSchemaChange(old, mid); err == nil {
+		t.Fatal("middle insertion accepted")
+	}
+	appended := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "b", Type: "STRING"}, {Name: "x", Type: "STRING"}}
+	if err := validateSchemaChange(old, appended); err != nil {
+		t.Fatalf("append rejected: %v", err)
+	}
+}
