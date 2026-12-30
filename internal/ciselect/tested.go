@@ -20,6 +20,11 @@ const (
 	testedPoll = 30 * time.Second
 	testedEnds = 5 * time.Minute
 	testedCall = 30 * time.Second
+
+	// cachesAge is how long the caches of development serve before a push that has
+	// nothing else to do saves them again. A queue lands a commit every few
+	// minutes, and only the last of them has a cache anybody restores.
+	cachesAge = 2 * time.Hour
 )
 
 // The names in ci.yml that this file looks for. releaseStep runs only on a pull
@@ -32,6 +37,9 @@ const (
 
 	realUserGate  = "Real-user (Docker)"
 	terraformGate = "Contrib (terraform)"
+
+	// cacheLeg runs in each run that saves the caches of development.
+	cacheLeg = "Go cache (gobuild)"
 
 	noQueueRun = "no run of the merge queue on this commit"
 )
@@ -86,13 +94,14 @@ func notInFull() []string {
 
 // ciRun is a run of ci.yml.
 type ciRun struct {
-	ID         int64  `json:"id"`
-	Number     int64  `json:"run_number"`
-	SHA        string `json:"head_sha"`
-	Branch     string `json:"head_branch"`
-	Event      string `json:"event"`
-	Status     string `json:"status"`
-	Conclusion string `json:"conclusion"`
+	ID         int64     `json:"id"`
+	Number     int64     `json:"run_number"`
+	SHA        string    `json:"head_sha"`
+	Branch     string    `json:"head_branch"`
+	Event      string    `json:"event"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	Created    time.Time `json:"created_at"`
 	Repo       *struct {
 		Name string `json:"full_name"`
 	} `json:"head_repository"`
@@ -115,6 +124,7 @@ type history struct {
 	repo   string
 	self   int64 // the run that asks
 	sleep  func(time.Duration)
+	now    func() time.Time
 	waited time.Duration
 }
 
@@ -155,7 +165,7 @@ func newHistory() (*history, error) {
 	// Without its own number the run finds itself unfinished, and everything runs.
 	self, _ := strconv.ParseInt(os.Getenv("GITHUB_RUN_ID"), 10, 64)
 
-	return &history{repo: repo, self: self, sleep: time.Sleep, get: func(ctx context.Context, path string) ([]byte, error) {
+	return &history{repo: repo, self: self, sleep: time.Sleep, now: time.Now, get: func(ctx context.Context, path string) ([]byte, error) {
 		ctx, cancel := context.WithTimeout(ctx, testedCall)
 		defer cancel()
 
@@ -266,8 +276,9 @@ func pushedCommits(ctx context.Context, root, before, head string) ([]string, []
 }
 
 // landed is a push to development. After a green run of the queue on each of its
-// commits only the guards run and the jobs that save a cache of development: Lint,
-// the image builds, one Terraform leg and the module with the embedded Postgres.
+// commits only the guards run and, unless a run did it a short time ago, the jobs
+// that save a cache of development: Go cache, Lint, the image builds, one Terraform
+// leg and the module with the embedded Postgres.
 // After a merge by hand the green run of the pull request counts as it does in the
 // queue. The rest is left to the full run. A change of what decides here, or of
 // anything else that can change any job, was judged by itself, so everything runs.
@@ -304,7 +315,7 @@ func (h *history) landed(ctx context.Context, p *place) reuse {
 	case queued == len(commits):
 		done := plan{Code: true, Tests: []string{guards}, SkipTests: provingTests, Proven: "The merge queue"}
 
-		return reuse{outputs: done.landing(), why: "the merge queue tested this commit"}
+		return reuse{outputs: done.landing(h.cached(ctx)), why: "the merge queue tested this commit"}
 	case len(commits) > 1:
 		return reuse{why: fmt.Sprintf("%s for each of the %d", noQueueRun, len(commits))}
 	}
@@ -331,25 +342,61 @@ func (h *history) byHand(ctx context.Context, p *place) reuse {
 		return reuse{why: fmt.Sprintf("what the change can break is not known: %s%v", left.Why, err)}
 	}
 
-	return reuse{outputs: left.landing(), why: since.run + " tested its head"}
+	return reuse{outputs: left.landing(h.cached(ctx)), why: since.run + " tested its head"}
 }
 
-// landing is the outputs of a push that runs the plan and the jobs that save a
-// cache of development. The guards run on each one, a page alone included. A later
-// line counts over one before it.
-func (p *plan) landing() []string {
-	legs := p.Terraform
-	if !slices.Contains(legs, gcp) {
-		legs = append(slices.Clone(legs), gcp)
+// cached reports whether a run of development before this one saves the caches or
+// did so in the last cachesAge. In doubt they are saved again.
+func (h *history) cached(ctx context.Context) bool {
+	return slices.ContainsFunc([]string{pushEvent, nightEvent}, func(event string) bool {
+		var list struct {
+			Runs []ciRun `json:"workflow_runs"`
+		}
+
+		if err := h.read(ctx, "workflows/ci.yml/runs?branch="+development+"&event="+event+"&per_page=30", &list); err != nil {
+			return false
+		}
+
+		return slices.ContainsFunc(list.Runs, func(r ciRun) bool { return r.Event == event && h.savesCaches(ctx, &r) })
+	})
+}
+
+// savesCaches reports whether r fills the caches. The id of a run grows, so of two
+// pushes at the same time the first one does.
+func (h *history) savesCaches(ctx context.Context, r *ciRun) bool {
+	if !r.ours(h.repo) || r.ID >= h.self || h.now().Sub(r.Created) >= cachesAge {
+		return false
 	}
 
+	jobs, err := h.jobs(ctx, r.ID)
+
+	return err == nil && slices.ContainsFunc(jobs, func(j ciJob) bool {
+		return j.Name == cacheLeg && (j.Status != completed || j.Conclusion == success)
+	})
+}
+
+// landing is the outputs of a push that runs the plan and, unless they are cached,
+// the jobs that save a cache of development. The guards run on each one, a page
+// alone included. A later line counts over one before it.
+func (p *plan) landing(cached bool) []string {
 	// Build only makes the binary of the legs and compiles what has to run again.
 	build := len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0 || p.Code && len(p.Tests) > 1
 
-	return []string{
-		strings.TrimSpace(p.outputs()), "root=true", "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
-		"terraform_legs=" + asJSON(legs), "skip_fixtures=", fmt.Sprintf("binary=%t", build),
+	out := []string{strings.TrimSpace(p.outputs()), "root=true"}
+
+	if cached {
+		out = append(out, "caches=false", fmt.Sprintf("lint=%t", p.lint()), fmt.Sprintf("image_build=%t", len(p.ImageLegs) > 0))
+	} else {
+		legs := p.Terraform
+		if !slices.Contains(legs, gcp) {
+			legs = append(slices.Clone(legs), gcp)
+		}
+
+		out = append(out, "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
+			"terraform_legs="+asJSON(legs), "skip_fixtures=")
 	}
+
+	return append(out, fmt.Sprintf("binary=%t", build))
 }
 
 // gated returns the jobs of a green run whose gates ran, or why it is not one.
