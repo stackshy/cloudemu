@@ -94,15 +94,20 @@ A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terra
 
 A pull request runs what its change is likely to break, so you get an answer fast:
 
-- One to three services changed: their tests, the packages that import them, their rows on the binary, their Terraform fixtures, the race detector on the changed packages, and every guard.
-- Something shared changed, such as `internal/memstore`, a provider factory, the driver interface of many services or CI: every test built from it, every row on the binary for the clouds it reaches, one Terraform leg and one leg on the image.
-- Only text changed: the tests that read it.
+- One to three services changed: their tests, the packages that import them, their rows on the binary, the race detector on the changed packages, and every guard.
+- Something shared changed, such as `internal/memstore`, a provider factory or the driver interface of many services: every test built from it, every row on the binary for the clouds it reaches, the race detector on the changed packages, and a compile of every contrib module that is built on it.
+- Only text or one contrib module changed: the tests that read it, or the job of the module, and the guards.
+- `go.mod`, a Dockerfile, `ci.yml` or the selection itself changed: every test and every module, with one Terraform leg and one leg on the image.
 
-The summary of the Detect changes job says which of the three it is and what was left out. When CI cannot tell, it treats the change as shared.
+The slow jobs run only when you change exactly what they test. The Terraform legs run for a change in `contrib/terraform`, and for an edited fixture only its own rows. The image runs for the modules it is built from and for a documented `docker run` command. A contrib module runs when it changed, and the compat matrix when its tests or pages changed. A change of the code of the CLI is also type-checked for every platform we release for, because a file without a build tag can call something that Windows does not have. The builds for each platform run in the full runs and before a release. If you change a service that has a Terraform fixture, run that fixture on your machine before you ask for a review.
 
-The merge queue runs everything, on the commit that will land. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+The summary of the Detect changes job says which of these it is and what was left out. When CI cannot tell, it treats the change as shared.
 
-After that nothing runs twice. A push to `development` that came through the queue only saves the caches. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
+The merge queue tests the commit that will land, which also has the changes that were merged before yours. It looks for the green run of your pull request on the same commit, and runs again only what the changes merged since then can have broken, with the build and the guards. Lint runs again when Go code was merged since, because two changes can each remove one caller of a function. After a change of `go.mod`, a Dockerfile, `ci.yml` or the selection the queue runs every job with every leg. When it finds no such run, it runs all that your pull request ran. So a pull request can be green and still turn red in the queue. It leaves the queue, you fix it, and you add it again.
+
+Twice a day, at 03:00 and 15:00 UTC, everything runs on `development`. That covers what the pull requests and the queue left out. When it is red, the job "Missed by the selection" names the merges that had left the red tests out.
+
+After that nothing runs twice. A push to `development` that came through the queue runs the guards and saves the caches. When a pull request was merged by hand after a green run, the push also runs what the changes merged since that run can have broken. A pull request that changes `go.mod`, a Dockerfile, `ci.yml` or the selection is no proof of itself, so everything runs on that push. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
 
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 
@@ -115,7 +120,7 @@ go run ./internal/servetest/runcheck -update results
 
 A row cannot be dropped from a list to get green. See [test removals](../../internal/archguard/RULES.md#owner-approved-test-removals).
 
-Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed, and on a small fixed set when the change is shared.
+Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. On a pull request the race detector runs on the packages you changed, and on a small fixed set when you change the shared stores, locks or workers.
 
 ## Settings
 

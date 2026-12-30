@@ -111,6 +111,14 @@ func TestResourceIDRefusals(t *testing.T) {
 			Message: invalidResourceIDMessage,
 		},
 		{
+			Name: "trailing space", Call: func() error { return meta.CheckDatabaseID("trail ") },
+			Message: invalidResourceIDMessage,
+		},
+		{
+			Name: "tab", Call: func() error { return meta.CheckContainerID("a\tb") },
+			Message: invalidResourceIDMessage,
+		},
+		{
 			Name: "no body id", Call: func() error { return meta.CheckResourceNames("", "db") },
 			Message: "properties.resource.id is required",
 		},

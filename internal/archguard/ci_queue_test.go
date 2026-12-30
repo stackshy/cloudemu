@@ -3,6 +3,7 @@ package archguard
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,9 +15,19 @@ const (
 	missedJobName = "Missed by the selection"
 	queueEvent    = "merge_group"
 
+	// The two full runs of a day. They run what pull requests and the merge queue
+	// left out, and the one at night also the slow parts.
+	nightly   = "0 3 * * *"
+	afternoon = "0 15 * * *"
+
 	// noQueueBase stands in for a missing base commit. It names no commit, so
 	// what compares with it fails.
 	noQueueBase = "merge_group-without-base_sha"
+
+	// ontoIf runs the step whose name says which commit a pull request was tested
+	// on, for the merge queue to read.
+	ontoIf       = "github.event_name == 'pull_request' && steps.classify.outputs.onto != ''"
+	ontoStepName = "tested onto ${{ steps.classify.outputs.onto }}"
 
 	// queueBase is the commit a run of the merge queue compares with: the one
 	// the queue merges onto. The branch of the queue has a name of its own, and
@@ -36,11 +47,16 @@ func notInTheQueue() []string {
 	return []string{goCacheJobName, missedJobName, nightlyJobName}
 }
 
-// TestGuardMergeQueueRunsEverything keeps the merge queue the place where
-// nothing is left out: the workflow runs on merge_group for every branch, the
-// classifier, run on a change of one page, says that everything runs, no step
-// that selects or skips runs there, every job but notInTheQueue runs, and the
-// five required checks are among them. Every step that compares with a base
+// TestGuardMergeQueueRunsEverything keeps the merge queue a place that runs
+// everything a change can break: the workflow runs on merge_group for every
+// branch, the classifier says that everything runs, and only the selection of
+// pull requests may leave jobs out there. Without a green run of the pull request
+// the queue runs the same jobs as the pull request, and a change that can break any
+// job runs every job but notInTheQueue. What a green run lets it leave out is held
+// by TestSincePull and TestProve in internal/ciselect, and the pull request has to
+// say which commit it was tested on. What both left out runs twice a day on
+// development. The five required checks run in the queue.
+// Every step that compares with a base
 // (new lint findings, ratchets, race on changed packages) takes the commit the
 // queue merges onto, and is red when the event does not name it.
 func TestGuardMergeQueueRunsEverything(t *testing.T) {
@@ -61,6 +77,8 @@ func checkQueue(t *testing.T, wf ciWorkflow) []string {
 	}
 
 	out = append(out, checkQueueSelection(t, wf)...)
+	out = append(out, checkQueuePlans(t, wf, buildSelection(t))...)
+	out = append(out, checkSchedule(wf)...)
 	out = append(out, checkQueueJobs(wf)...)
 	out = append(out, checkQueueBases(wf)...)
 
@@ -89,12 +107,85 @@ func checkQueueSelection(t *testing.T, wf ciWorkflow) []string {
 		}
 
 		// The last one runs on an answer of the second, which has none in the queue.
-		if !slices.Contains([]string{selectIf, testedIf, "steps.tested.outputs.same == 'true'"}, step.If) {
+		if !slices.Contains([]string{selectIf, testedIf, ontoIf, "steps.tested.outputs.same == 'true'"}, step.If) {
 			out = append(out, fmt.Sprintf("the step %q of %q selects jobs, so it may not run in the merge queue: if %q", step.Name, changesJobName, step.If))
 		}
 	}
 
+	if !slices.ContainsFunc(j.Steps, func(st ciStep) bool {
+		return st.Name == ontoStepName && st.If == ontoIf && strings.HasPrefix(st.Run, "echo ")
+	}) {
+		out = append(out, fmt.Sprintf("no step %q says which commit a pull request was tested on", ontoStepName))
+	}
+
+	if got := classify(t, st, dir, "pull_request", ids[0], ids[1])["onto"]; got != ids[0] {
+		out = append(out, fmt.Sprintf("a pull request says it was tested on %q, want the commit it is merged onto, %s", got, ids[0]))
+	}
+
 	return out
+}
+
+// checkQueuePlans runs the selection as the queue does, without a green run of the
+// pull request: a change that can break any job runs every job, one of text leaves
+// out those of the code, and every one runs the jobs it had as a pull request.
+func checkQueuePlans(t *testing.T, wf ciWorkflow, selection string) []string {
+	t.Helper()
+
+	var out []string
+
+	const module = "module github.com/stackshy/cloudemu/v2\n\ngo 1.25.1\n"
+
+	shared, _ := jobsOf(t, wf, selection, selectCase{event: queueEvent, files: map[string]string{"go.mod": module}})
+	for name, on := range shared {
+		if !on && !slices.Contains(notInTheQueue(), name) {
+			out = append(out, fmt.Sprintf("a shared change leaves %q out of the merge queue", name))
+		}
+	}
+
+	for name, c := range selectCases() {
+		if c.want == selectFails {
+			continue
+		}
+
+		pull, tests := jobsOf(t, wf, selection, c)
+		c.event = queueEvent
+
+		if queue, again := jobsOf(t, wf, selection, c); !maps.Equal(queue, pull) || again != tests {
+			out = append(out, fmt.Sprintf("the change %q runs %v with the tests %s in the merge queue, want those of the pull request, %v with %s", name, queue, again, pull, tests))
+		}
+	}
+
+	text, _ := jobsOf(t, wf, selection, selectCase{event: queueEvent, want: runNoCode, files: map[string]string{"docs/architecture.md": "# changed"}})
+	for _, name := range codeJobs() {
+		if text[name] {
+			out = append(out, fmt.Sprintf("a change of only text runs %q in the merge queue", name))
+		}
+	}
+
+	for _, name := range append(queueChecks(), testLegName, checksJobName) {
+		if name != lintJobName && !text[name] {
+			out = append(out, fmt.Sprintf("a change of only text leaves %q out of the merge queue", name))
+		}
+	}
+
+	return out
+}
+
+// checkSchedule wants exactly the night run and the run of the afternoon.
+func checkSchedule(wf ciWorkflow) []string {
+	var got []string
+
+	entries, _ := wf.On["schedule"].([]any)
+	for _, e := range entries {
+		m, _ := e.(map[string]any)
+		got = append(got, fmt.Sprint(m["cron"]))
+	}
+
+	if want := []string{nightly, afternoon}; !slices.Equal(got, want) {
+		return []string{fmt.Sprintf("the workflow must run on the schedule %q, two full runs for what the merge queue left out, got %q", want, got)}
+	}
+
+	return nil
 }
 
 // checkQueueJobs wants every job to run in the queue: one without a condition
@@ -176,6 +267,31 @@ func checkMissingBase(t *testing.T, wf ciWorkflow) []string {
 	return out
 }
 
+// TestQueuePlansCatch proves checkQueuePlans on a selection that leaves a job out
+// for every change, for none, or in the queue alone.
+func TestQueuePlansCatch(t *testing.T) {
+	t.Parallel()
+
+	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
+
+	for answer, want := range map[string]string{
+		"release=false": `a shared change leaves "` + releaseJobName + `" out`,
+		"tests=":        `a change of only text runs "` + releaseJobName + `"`,
+		"realuser=$([ \"$GITHUB_EVENT_NAME\" = pull_request ] && echo true || echo false)": "want those of the pull request",
+	} {
+		selection := filepath.Join(t.TempDir(), "ciselect")
+		script := "#!/bin/sh\necho " + answer + ` >> "$GITHUB_OUTPUT"` + "\n"
+
+		if err := os.WriteFile(selection, []byte(script), 0o700); err != nil { //nolint:gosec // a program the test runs
+			t.Fatal(err)
+		}
+
+		if p := checkQueuePlans(t, wf, selection); !strings.Contains(strings.Join(p, "\n"), want) {
+			t.Errorf("a selection that answers %q: problems = %v, want one with %q", answer, p, want)
+		}
+	}
+}
+
 // TestMergeQueueCatches proves the guard on what would let a change land
 // without a check.
 func TestMergeQueueCatches(t *testing.T) {
@@ -205,6 +321,18 @@ func TestMergeQueueCatches(t *testing.T) {
 				editRunSteps(j, "ciselect -base", func(st *ciStep) { st.If = "github.event_name != 'push'" })
 			})
 		}, "selects jobs, so it may not run in the merge queue"},
+		"selection-own-base": {base(changesJobName, "ciselect -base", "BASE_SHA", "${{ github.event.pull_request.base.sha }}"), "got BASE_SHA="},
+		"no-commit-named": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, "the queue compares", func(st *ciStep) { st.Name = "tested onto ${{ github.event.pull_request.base.sha }}" })
+			})
+		}, "says which commit a pull request was tested on"},
+		"other-commit-named": {func(wf *ciWorkflow) {
+			editJob(wf, changesJobName, func(j *ciJob) {
+				editRunSteps(j, classifierStep, func(st *ciStep) { st.Run = strings.Replace(st.Run, "HEAD^1", "HEAD", 1) })
+			})
+		}, "a pull request says it was tested on"},
+		"no-full-run": {func(wf *ciWorkflow) { wf.On["schedule"] = wf.On["schedule"].([]any)[:1] }, "what the merge queue left out"},
 		"classified-by-files": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, classifierStep, func(st *ciStep) {

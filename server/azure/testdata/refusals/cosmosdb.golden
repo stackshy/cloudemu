@@ -11,7 +11,7 @@
 {"code":"BadRequest","message":"database id required"}
 == database with a slash
 400 application/json
-{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}
+{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}
 == setup a database
 201
 == the database again
@@ -34,7 +34,7 @@
 {"code":"BadRequest","message":"container id required"}
 == container with a question mark
 400 application/json
-{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}
+{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}
 == setup a container
 201
 == setup a container with the id as key
@@ -97,7 +97,7 @@
 {"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
 == sql database with an invalid id
 400 application/json
-{"error":{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}}
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
 == sql children of a missing database
 404 application/json
 {"error":{"code":"ParentResourceNotFound","message":"sql database ghost not found"}}
@@ -112,7 +112,7 @@
 {"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
 == sql child with an invalid id
 400 application/json
-{"error":{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}}
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
 == sql throughput of a missing database
 404 application/json
 {"error":{"code":"NotFound","message":"parent resource not found"}}
@@ -148,7 +148,7 @@
 {"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
 == mongo database with an invalid id
 400 application/json
-{"error":{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}}
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
 == mongo children of a missing database
 404 application/json
 {"error":{"code":"ParentResourceNotFound","message":"mongodb database ghost not found"}}
@@ -163,7 +163,7 @@
 {"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
 == mongo child with an invalid id
 400 application/json
-{"error":{"code":"BadRequest","message":"id must be at most 255 characters and must not contain /, \\, ? or #"}}
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
 == mongo throughput of a missing database
 404 application/json
 {"error":{"code":"NotFound","message":"parent resource not found"}}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,15 +14,22 @@ import (
 	"strings"
 )
 
-// maxMerges is how many merges a report looks at, the newest first.
-const maxMerges = 20
+const (
+	// maxMerges is how many merges a report looks at, the newest first: about
+	// those of a busy day.
+	maxMerges = 45
+	// maxGreen is how many green runs of an event it looks at for a full one.
+	maxGreen = 50
+)
 
 // The jobs whose logs name packages, and one a small change may leave out.
 const (
 	testJob   = "Test"
 	raceJob   = "Race"
 	compatJob = "Compat matrix"
-	lintJob   = "Lint"
+	// compileJob compiles the contrib modules without their tests.
+	compileJob = "Contrib compile"
+	lintJob    = "Lint"
 
 	releaseJob   = "Release builds"
 	realUserJob  = "Real-user"
@@ -179,30 +187,20 @@ func failedPackages(log string) []string {
 	return sorted(out)
 }
 
-// mergesSinceGreen are the commits of HEAD since the last green push run, each
-// with the plan of its pull request, and a note when it does not list them all.
+// mergesSinceGreen are the commits of HEAD since the last green run that left
+// nothing out, each with the plan of its pull request, and a note when it does
+// not list them all.
 func mergesSinceGreen(ctx context.Context, get api, root string) ([]merge, string, error) {
-	b, err := get(ctx, "workflows/ci.yml/runs?branch=development&event=push&status=success&per_page=1")
-	if err != nil {
-		return nil, "", err
-	}
-
-	var list struct {
-		Runs []struct {
-			SHA string `json:"head_sha"`
-		} `json:"workflow_runs"`
-	}
-
-	err = json.Unmarshal(b, &list)
+	green, err := lastFull(ctx, get)
 	if err != nil {
 		return nil, "", err
 	}
 
 	span, note := "HEAD~1..HEAD", "\nNo earlier green run of development was found: only the last merge was looked at.\n"
 
-	if len(list.Runs) > 0 {
-		if _, err = git(ctx, root, "merge-base", "--is-ancestor", list.Runs[0].SHA, "HEAD"); err == nil {
-			span, note = list.Runs[0].SHA+"..HEAD", ""
+	if green != "" {
+		if _, err = git(ctx, root, "merge-base", "--is-ancestor", green, "HEAD"); err == nil {
+			span, note = green+"..HEAD", ""
 		}
 	}
 
@@ -236,6 +234,42 @@ func mergesSinceGreen(ctx context.Context, get api, root string) ([]merge, strin
 	return out, note, nil
 }
 
+// lastFull is the commit of the newest green run of development that left nothing
+// out, "" for none. The run after a small change is green without its other tests.
+func lastFull(ctx context.Context, get api) (string, error) {
+	h := history{get: get}
+
+	var green []ciRun
+
+	for _, event := range []string{pushEvent, nightEvent} {
+		var list struct {
+			Runs []ciRun `json:"workflow_runs"`
+		}
+
+		path := fmt.Sprintf("workflows/ci.yml/runs?branch=%s&event=%s&status=%s&per_page=%d", development, event, success, maxGreen)
+		if err := h.read(ctx, path, &list); err != nil {
+			return "", err
+		}
+
+		green = append(green, list.Runs...)
+	}
+
+	slices.SortFunc(green, func(a, b ciRun) int { return cmp.Compare(b.Number, a.Number) })
+
+	for i := range green {
+		jobs, err := h.jobs(ctx, green[i].ID)
+		if err != nil {
+			return "", err
+		}
+
+		if notFull(jobs) == "" {
+			return green[i].SHA, nil
+		}
+	}
+
+	return "", nil
+}
+
 // planOf is the plan of the pull request that commit merged.
 func planOf(ctx context.Context, root, commit string) (plan, error) {
 	dir, remove, err := checkout(ctx, root, commit)
@@ -244,7 +278,7 @@ func planOf(ctx context.Context, root, commit string) (plan, error) {
 	}
 	defer remove()
 
-	p, _, err := planFor(ctx, dir, commit+"~1", commit)
+	p, _, err := planFor(ctx, dir, commit+"~1", commit, nil)
 
 	return p, err
 }
@@ -358,9 +392,11 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 
 	switch kind {
 	case releaseJob:
-		out = len(p.Small) > 0
+		out = !p.Release
 	case compatJob:
 		out = !p.Compat
+	case compileJob:
+		out = !p.Compile
 	case contribJob:
 		out = !slices.Contains(p.Contrib, name)
 	case terraformJob:
@@ -374,9 +410,8 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	return out
 }
 
-// packagesLeftOut are the red packages a code change did not test. Race runs
-// its fixed lists on every one, but for those of a cloud the change does not
-// reach.
+// packagesLeftOut are the red packages a code change did not test. Race also ran
+// its fixed lists when the change was one of raceCore.
 func (p *plan) packagesLeftOut(kind string, r red) []string {
 	var out []string
 
@@ -385,8 +420,7 @@ func (p *plan) packagesLeftOut(kind string, r red) []string {
 		ran := slices.Contains(p.Tests, dir)
 
 		if kind == raceJob {
-			c := cloudOf(dir)
-			ran = slices.Contains(p.Raced, dir) || len(p.Small) == 0 && (ran || c == "" || slices.Contains(p.Clouds, c))
+			ran = p.Subset || slices.Contains(p.Raced, dir)
 		}
 
 		if !ran {
