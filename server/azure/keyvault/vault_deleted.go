@@ -12,10 +12,8 @@ import (
 const (
 	typeDeletedVaults   = "deletedVaults"
 	resourceLocations   = "locations"
-	subOperationResults = "operationResults"
 	actionPurge         = "purge"
 	deletedVaultARMType = vaultProviderName + "/deletedVaults"
-	purgeOperationID    = "purge"
 )
 
 // deletedVaultPropertiesJSON mirrors armkeyvault DeletedVaultProperties.
@@ -59,12 +57,11 @@ func toDeletedVaultJSON(sub string, dv *secretsdriver.KVDeletedVault) deletedVau
 }
 
 // isDeletedVaultsPath reports whether rp is the deleted-vault surface:
-// locations/{l}/deletedVaults[/{n}[/purge]], the subscription deletedVaults
-// list, or the purge operation-result poll locations/{l}/operationResults/{id}.
+// locations/{l}/deletedVaults[/{n}[/purge]], or the subscription deletedVaults
+// list.
 func isDeletedVaultsPath(rp *azurearm.ResourcePath) bool {
 	return rp.ResourceType == typeDeletedVaults ||
-		(rp.ResourceType == resourceLocations &&
-			(rp.SubResource == typeDeletedVaults || rp.SubResource == subOperationResults))
+		(rp.ResourceType == resourceLocations && rp.SubResource == typeDeletedVaults)
 }
 
 // serveDeletedVaults answers the deleted-vault surface (Vaults.GetDeleted,
@@ -74,20 +71,18 @@ func (h *VaultARMHandler) serveDeletedVaults(w http.ResponseWriter, r *http.Requ
 	case rp.ResourceType == typeDeletedVaults && rp.ResourceName == "",
 		rp.SubResource == typeDeletedVaults && rp.SubResourceName == "":
 		h.listDeletedVaults(w, r, rp)
-	case rp.SubResource == subOperationResults:
-		h.purgeOperationResult(w, r)
 	case rp.SubResourceAction == actionPurge:
 		h.purgeDeletedVault(w, r, rp)
 	case rp.SubResourceName != "" && rp.SubResourceAction == "":
 		h.getDeletedVault(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unsupported deleted vault path")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported deleted vault path"))
 	}
 }
 
 func (h *VaultARMHandler) listDeletedVaults(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -107,7 +102,7 @@ func (h *VaultARMHandler) listDeletedVaults(w http.ResponseWriter, r *http.Reque
 
 func (h *VaultARMHandler) getDeletedVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -121,11 +116,10 @@ func (h *VaultARMHandler) getDeletedVault(w http.ResponseWriter, r *http.Request
 }
 
 // purgeDeletedVault handles POST .../purge. Real ARM answers 202 with a
-// Location the SDK polls; the purge already ran in memory, so the poll
-// endpoint reports success at once.
+// Location the SDK polls.
 func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -134,31 +128,15 @@ func (h *VaultARMHandler) purgeDeletedVault(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	base := "http://" + r.Host
-	if r.TLS != nil {
-		base = "https://" + r.Host
-	}
-
-	w.Header().Set("Location", base+"/subscriptions/"+rp.Subscription+"/providers/"+vaultProviderName+
-		"/locations/"+rp.ResourceName+"/"+subOperationResults+"/"+purgeOperationID)
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
-}
-
-func (*VaultARMHandler) purgeOperationResult(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
 }
 
 // writeDeletedVaultErr maps a purge failure: a purge-protected vault is a 409
 // ConflictError, anything else follows the shared mapping.
 func writeDeletedVaultErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		azurearm.WriteError(w, http.StatusConflict, "ConflictError", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonConflictError, err.Error()))
 		return
 	}
 

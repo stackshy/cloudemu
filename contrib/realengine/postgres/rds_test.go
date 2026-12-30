@@ -3,8 +3,10 @@ package postgres_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,13 +14,14 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
+	"github.com/aws/smithy-go"
 	_ "github.com/lib/pq"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestRDSPostgresE2E performs the exact flow a real user runs against AWS:
@@ -52,6 +55,19 @@ func TestRDSPostgresE2E(t *testing.T) {
 		user       = "appuser"
 		password   = "app-secret-pw"
 	)
+
+	for _, reserved := range []string{"template0", "template1", "Template1"} {
+		_, err = client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+			DBInstanceIdentifier: aws.String("reserved"), Engine: aws.String("postgres"), DBInstanceClass: aws.String("db.t3.micro"),
+			AllocatedStorage: aws.Int32(20), MasterUsername: aws.String(user), MasterUserPassword: aws.String(password),
+			DBName: aws.String(reserved),
+		})
+
+		var refusal smithy.APIError
+		if !errors.As(err, &refusal) || refusal.ErrorCode() != "InvalidParameterValue" || !strings.Contains(refusal.ErrorMessage(), "reserved word") {
+			t.Errorf("a database named %s: %v, want InvalidParameterValue", reserved, err)
+		}
+	}
 
 	// 1. Create the instance, exactly like `aws rds create-db-instance`.
 	_, err = client.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{

@@ -2,7 +2,6 @@ package memorydb
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -128,7 +127,7 @@ func TestClusterReferenceValidation(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	// A dangling sibling reference returns a kind-tagged NotFoundError so the
+	// A dangling sibling reference returns a NotFound error of its kind so the
 	// wire layer can emit the specific <Kind>NotFoundFault the SDK models.
 	cases := []struct {
 		name string
@@ -143,13 +142,8 @@ func TestClusterReferenceValidation(t *testing.T) {
 	for _, tc := range cases {
 		_, err := m.CreateCluster(ctx, tc.cfg)
 
-		var nf *mdbdriver.NotFoundError
-		if !errors.As(err, &nf) {
-			t.Fatalf("%s: got %v, want *NotFoundError", tc.name, err)
-		}
-
-		if nf.Kind != tc.kind {
-			t.Errorf("%s: kind = %q, want %q", tc.name, nf.Kind, tc.kind)
+		if got := cerrors.ReasonOf(err); !cerrors.IsNotFound(err) || got != tc.kind+"NotFoundFault" {
+			t.Errorf("%s: %v with reason %q, want NotFound with %sNotFoundFault", tc.name, err, got, tc.kind)
 		}
 	}
 }

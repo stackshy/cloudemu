@@ -1,10 +1,13 @@
 package cloudfunctions
 
 import (
+	"context"
 	"regexp"
 	"slices"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // functionNamePattern is the name rule gcloud enforces: 1 to 63 characters,
@@ -63,23 +66,21 @@ func ValidateRuntime(field, runtime string) error {
 	return nil
 }
 
-// Gen1Trigger describes the trigger of a 1st gen function. Event holds the
-// eventTrigger of an event-driven function and is nil for an HTTP one.
-type Gen1Trigger struct {
-	HTTPS bool
-	Event *EventTrigger
-}
+// ValidateGen1Function implements driver.GCPFunctions.
+//
+//cloudemu:nointercept a check before the intercepted create; no Cloud Functions operation
+func (*Mock) ValidateGen1Function(runtime string, trigger driver.Gen1Trigger) error {
+	if err := ValidateRuntime("function.runtime", runtime); err != nil {
+		return err
+	}
 
-// EventTrigger is the part of an eventTrigger the rules check.
-type EventTrigger struct {
-	EventType string
-	Resource  string
+	return ValidateGen1Trigger(trigger)
 }
 
 // ValidateGen1Trigger applies the v1 trigger oneof: a function has exactly one
 // of httpsTrigger and eventTrigger, and an eventTrigger names its eventType and
 // resource.
-func ValidateGen1Trigger(t Gen1Trigger) error {
+func ValidateGen1Trigger(t driver.Gen1Trigger) error {
 	switch {
 	case !t.HTTPS && t.Event == nil:
 		return cerrors.New(cerrors.InvalidArgument,
@@ -105,4 +106,42 @@ func ValidateGen2EventTrigger(eventType string) error {
 	}
 
 	return nil
+}
+
+// The memory in MB and the timeout in seconds of a 1st gen function that is
+// created without them.
+const (
+	gen1DefaultMemory  = 256
+	gen1DefaultTimeout = 60
+)
+
+// NewGen1Function implements driver.GCPFunctions.
+func (*Mock) NewGen1Function(_ context.Context, cfg *driver.FunctionConfig, fromSource bool) error {
+	if fromSource && cfg.Handler == "" {
+		return cerrors.New(cerrors.InvalidArgument, "entryPoint is required")
+	}
+
+	if cfg.Memory == 0 {
+		cfg.Memory = gen1DefaultMemory
+	}
+
+	if cfg.Timeout == 0 {
+		cfg.Timeout = gen1DefaultTimeout
+	}
+
+	return nil
+}
+
+// CheckGen1Name implements driver.GCPFunctions.
+func (m *Mock) CheckGen1Name(ctx context.Context, name string) error {
+	_, err := m.GetGen2Function(ctx, name)
+
+	switch {
+	case cerrors.IsNotFound(err):
+		return nil
+	case err != nil:
+		return err
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "function %s not found", name[strings.LastIndex(name, "/")+1:])
 }

@@ -8,17 +8,17 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
-	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmosforpostgresql/armcosmosforpostgresql"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -30,12 +30,6 @@ func deref[T any](p *T) (v T) {
 	}
 
 	return v
-}
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
@@ -68,7 +62,7 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 func newFactory(t *testing.T) *armcosmosforpostgresql.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")
@@ -84,7 +78,7 @@ func newFactory(t *testing.T) *armcosmosforpostgresql.ClientFactory {
 		ClientOptions: azcore.ClientOptions{Cloud: myCloud, Transport: ts.Client()},
 	}
 
-	f, err := armcosmosforpostgresql.NewClientFactory(subID, fakeCred{}, opts)
+	f, err := armcosmosforpostgresql.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("client factory: %v", err)
 	}
@@ -647,7 +641,7 @@ func TestSDKSingleNodeAndServerNames(t *testing.T) {
 }
 
 func TestMalformedBodyRejected(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")
@@ -674,7 +668,7 @@ func TestMalformedBodyRejected(t *testing.T) {
 }
 
 func TestServerErrorPaths(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")

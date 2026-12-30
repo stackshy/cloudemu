@@ -141,22 +141,11 @@ func (h *Handler) getConfigSet(w http.ResponseWriter, r *http.Request, name stri
 	})
 }
 
-// defaultTLSPolicy is the TLS policy SES reports for a configuration set that
-// was created without an explicit delivery block. Real SES v2 always returns a
-// DeliveryOptions block with TlsPolicy defaulted to OPTIONAL, so we emit the
-// same rather than omitting the block.
-const defaultTLSPolicy = "OPTIONAL"
-
 // deliveryOptionsToJSON renders the config-set delivery options. Like real SES,
 // the block is always present: an unconfigured set reports the OPTIONAL default
 // rather than an empty or absent block.
 func deliveryOptionsToJSON(cs *driver.ConfigurationSet) *deliveryOptionsJSON {
-	policy := cs.TLSPolicy
-	if policy == "" {
-		policy = defaultTLSPolicy
-	}
-
-	return &deliveryOptionsJSON{TLSPolicy: policy, SendingPoolName: cs.SendingPoolN}
+	return &deliveryOptionsJSON{TLSPolicy: cs.TLSPolicy, SendingPoolName: cs.SendingPoolN}
 }
 
 // suppressionOptionsToJSON renders the config-set suppression options, or nil

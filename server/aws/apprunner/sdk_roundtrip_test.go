@@ -7,13 +7,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsar "github.com/aws/aws-sdk-go-v2/service/apprunner"
 	artypes "github.com/aws/aws-sdk-go-v2/service/apprunner/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	cfgpkg "github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -38,13 +37,7 @@ func newClientCloud(t *testing.T, opts ...cfgpkg.Option) (*awsar.Client, *awspro
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsar.NewFromConfig(cfg, func(o *awsar.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)

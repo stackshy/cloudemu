@@ -9,13 +9,12 @@ import (
 
 // apiExt holds the per-API resources beyond the core resource tree: authorizers,
 // models, request validators and gateway response overrides. It lives inside
-// apiData, so apiData.mu guards it.
+// apiData.
 type apiExt struct {
 	authorizers map[string]*driver.Authorizer
 	models      map[string]*driver.Model            // by name
 	validators  map[string]*driver.RequestValidator // by id
 	gwResponses map[string]*driver.GatewayResponse  // overrides by response type
-	authCache   map[string]authDecision             // authorizer result cache
 }
 
 func newAPIExt() apiExt {
@@ -24,12 +23,11 @@ func newAPIExt() apiExt {
 		models:      defaultModels(),
 		validators:  map[string]*driver.RequestValidator{},
 		gwResponses: map[string]*driver.GatewayResponse{},
-		authCache:   map[string]authDecision{},
 	}
 }
 
 // regionExt holds the account-and-region scoped resources that live outside any
-// REST API. regionMu guards it (lock order: regionMu before apiData.mu).
+// REST API. regionMu guards it.
 type regionExt struct {
 	keys     map[string]*driver.APIKey
 	plans    map[string]*driver.UsagePlan

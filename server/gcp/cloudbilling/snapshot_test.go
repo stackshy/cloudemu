@@ -10,7 +10,10 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,13 +25,23 @@ func restoredURL(t *testing.T, first snapshotter) string {
 
 	ctx := context.Background()
 
-	ps, err := persist.Export(ctx, first.SnapshotServices(), persist.Options{})
+	firstServices, err := first.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ps, err := persisttest.Save(ctx, firstServices, persist.Options{})
 	if err != nil {
 		t.Fatalf("export: %v", err)
 	}
 
-	fresh := cloudemu.NewGCP()
-	if err := persist.Restore(ctx, fresh.SnapshotServices(), &ps); err != nil {
+	fresh := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	freshServices, err := fresh.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := persisttest.Load(ctx, freshServices, ps); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
@@ -39,7 +52,7 @@ func restoredURL(t *testing.T, first snapshotter) string {
 }
 
 type snapshotter interface {
-	SnapshotServices() persist.Services
+	SnapshotServices() (snapshot.Services, error)
 }
 
 // TestBillingSurvivesProviderRestore drives the real cloudbilling/v1 and
@@ -48,7 +61,7 @@ type snapshotter interface {
 // the next account gets a new id.
 func TestBillingSurvivesProviderRestore(t *testing.T) {
 	ctx := context.Background()
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 
 	ts := httptest.NewServer(gcpserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)

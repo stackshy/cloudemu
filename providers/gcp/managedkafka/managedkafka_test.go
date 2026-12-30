@@ -10,6 +10,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -25,7 +28,7 @@ func newMock(t *testing.T) (*Mock, *config.FakeClock) {
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock))), clock
+	return New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock)), operations.New(clock, operations.Limits{})), clock
 }
 
 func cluster(id string) *mkdriver.Cluster {
@@ -221,7 +224,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("topic: %v", err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -233,10 +236,6 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if _, err := restored.GetTopic(ctx, proj, region, "c1", "t"); err != nil {
 		t.Fatalf("topic after restore: %v", err)
-	}
-
-	if restored.opSeq.Load() != m.opSeq.Load() {
-		t.Fatalf("opSeq = %d, want %d", restored.opSeq.Load(), m.opSeq.Load())
 	}
 }
 

@@ -6,8 +6,9 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -17,7 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // an exported form (the stored instanceData has an unexported engineBacked
 // flag); the driver-typed stores round-trip through the generic memstore
 // helper. The state machine is rebuilt from each restored instance's stored
-// state. The nicAttacher hook is a live cross-service wiring, not state, and is
+// state. The network and keyVault hooks are live cross-service wiring, not state, and are
 // re-attached by the provider factory rather than serialized.
 type vmSnapshot struct {
 	Instances    map[string]*instanceSnapshot `json:"instances,omitempty"`
@@ -75,7 +76,9 @@ type instanceSnapshot struct {
 	Generalized    bool                    `json:"generalized,omitempty"`
 	Identity       *driver.ManagedIdentity `json:"identity,omitempty"`
 	EngineBacked   bool                    `json:"engineBacked,omitempty"`
+	BootScript     string                  `json:"bootScript,omitempty"`
 	NICRefs        []driver.AzureNICRef    `json:"nicRefs,omitempty"`
+	NICIDs         []string                `json:"networkInterfaceIds,omitempty"`
 }
 
 type asgSnapshot struct {
@@ -83,9 +86,9 @@ type asgSnapshot struct {
 	Policies json.RawMessage         `json:"policies,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the VM service holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := vmSnapshot{Instances: m.snapshotInstances()}
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -103,7 +106,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		Snap: m.snapCounter.Load(), Img: m.imgCounter.Load(),
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 //nolint:dupl // inverse field map of restoreInstances; mirrored lists are inherent.
@@ -117,8 +120,8 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 			OSType: d.OSType, Priority: d.Priority, LicenseType: d.LicenseType, Zones: d.Zones,
 			Region: d.Region, ResourceGroup: d.ResourceGroup, PowerState: d.PowerState,
-			Generalized: d.Generalized, Identity: d.Identity, EngineBacked: d.engineBacked,
-			NICRefs: d.NICRefs,
+			Generalized: d.Generalized, Identity: d.Identity, EngineBacked: d.engineBacked, BootScript: d.bootScript,
+			NICRefs: d.NICRefs, NICIDs: d.NetworkInterfaceIDs,
 		}
 	}
 
@@ -186,9 +189,9 @@ func (m *Mock) snapshotASGs() (map[string]*asgSnapshot, error) {
 // (and their id-string cross-references, e.g. security groups) are preserved,
 // and each restored instance is re-registered with the state machine at its
 // stored state.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vmSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("virtualmachines: parse snapshot: %w", err)
 	}
 
@@ -198,8 +201,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	m.rekeyKeyPairs()
-	m.rekeyScaleSets()
+	m.fillStorageDefaults()
+	m.fillGalleryDefaults()
+	m.fillScaleSetDefaults()
 
 	if err := m.restoreASGs(snap.ASGs); err != nil {
 		return err
@@ -217,9 +221,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 //nolint:dupl // inverse field map of snapshotInstances; mirrored lists are inherent.
 func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 	for id, s := range instances {
-		// Azure has no terminated state: a terminated row in an older snapshot
-		// is a VM that was deleted, so it is not restored.
-		if s.State == compute.StateTerminated {
+		// Azure has no terminated state: a terminated row (one the portable
+		// TerminateInstances left) is a VM that was deleted, so it is not
+		// restored.
+		if s.State == driver.StateTerminated {
 			continue
 		}
 
@@ -229,8 +234,8 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			SecurityGroups: s.SecurityGroups, Tags: s.Tags, LaunchTime: s.LaunchTime,
 			OSType: s.OSType, Priority: s.Priority, LicenseType: s.LicenseType, Zones: s.Zones,
 			Region: s.Region, ResourceGroup: s.ResourceGroup, PowerState: s.PowerState,
-			Generalized: s.Generalized, Identity: s.Identity, engineBacked: s.EngineBacked,
-			NICRefs: s.NICRefs,
+			Generalized: s.Generalized, Identity: s.Identity, engineBacked: s.EngineBacked, bootScript: s.BootScript,
+			NICRefs: s.NICRefs, NetworkInterfaceIDs: s.NICIDs,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.
@@ -290,4 +295,42 @@ func (m *Mock) restoreASGs(asgs map[string]*asgSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines starts every engine-backed instance again with its custom data.
+// Stopping an instance leaves its backing alone, so a stopped one gets one too.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ComputeEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("instance", m.instances.Keys(), func(id string) error {
+		inst, ok := m.instances.Get(id)
+		if !ok || !inst.engineBacked {
+			return nil
+		}
+
+		di := driver.Instance{ID: id, PrivateIP: inst.PrivateIP}
+		if err := computeengine.Provision(ctx, m.opts.ComputeEngine, &di, &driver.InstanceConfig{
+			ImageID: inst.ImageID, UserData: inst.bootScript,
+		}); err != nil {
+			return err
+		}
+
+		kept := false
+		_, _ = m.instances.Mutate(id, func(p **instanceData) error {
+			if kept = (*p).State != driver.StateTerminated; kept {
+				(*p).PrivateIP = di.PrivateIP
+			}
+
+			return nil
+		})
+
+		if kept {
+			return nil
+		}
+
+		// Terminated meanwhile: nobody would remove this backing.
+		return computeengine.Deprovision(ctx, m.opts.ComputeEngine, &di)
+	})
 }

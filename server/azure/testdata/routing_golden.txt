@@ -1,5 +1,5 @@
 # Routing golden of the Azure dispatcher as serve builds it: the handler type
-# srv.Match picks for each request. Format: internal/servetest/routing.go.
+# the router picks for each request. Format: internal/servetest/routing.go.
 # -update rewrites rows without an expected-after value; those are pinned by
 # hand.
 
@@ -8,9 +8,9 @@
 GET - /subscriptions -> *subscriptions.Handler
 GET - /tenants -> *tenants.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/resourcetypes?api-version=2023-01-01 -> *providers.Handler
-GET - /metadata/endpoints -> *aad.MetadataHandler
-POST - /oauth2/v2.0/token -> *aad.TokenHandler
-GET - /v2.0/.well-known/openid-configuration -> *aad.OpenIDHandler
+GET - /metadata/endpoints -> *aad.MetadataHandler public `clients read the cloud metadata before they sign in`
+POST - /oauth2/v2.0/token -> *aad.TokenHandler public `the token endpoint issues the credentials`
+GET - /v2.0/.well-known/openid-configuration -> *aad.OpenIDHandler public `OpenID discovery precedes sign-in`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/locks/n1?api-version=2023-01-01 -> *locks.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Authorization/roleDefinitions/n1?api-version=2023-01-01 -> *iam.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Resources/deployments/n1?api-version=2023-01-01 -> *deployments.Handler
@@ -23,6 +23,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/sshPublicKeys/n1?api-version=2023-01-01 -> *sshpublickeys.Handler
 GET - /offers -> *cosmosdb.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1?api-version=2023-01-01 -> *cosmosaccount.Handler
+HEAD - /providers/Microsoft.DocumentDB/databaseAccountNames/n1?api-version=2023-01-01 -> *cosmosaccount.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/cassandraClusters/n1?api-version=2023-01-01 -> *managedcassandra.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DBforPostgreSQL/serverGroupsv2/n1?api-version=2023-01-01 -> *cosmospostgresql.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Network/virtualNetworkGateways/n1?api-version=2023-01-01 -> *vnet.Handler
@@ -44,6 +45,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.EventHub/namespaces/n1?api-version=2023-01-01 -> *eventhub.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Kusto/Clusters/n1?api-version=2023-01-01 -> *kusto.Handler
 POST - /v1/rest/mgmt -> *kusto.DataPlaneHandler
+GET - /v1/rest/auth/metadata -> *kusto.DataPlaneHandler public `clients read where to sign in before they have a token`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Synapse/workspaces/n1?api-version=2023-01-01 -> *synapse.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Insights/components/n1?api-version=2023-01-01 -> *appinsights.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Sql/servers/n1?api-version=2023-01-01 -> *sql.Handler
@@ -59,7 +61,7 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 GET - /score -> *ai.DataPlaneHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Search/searchServices/n1?api-version=2023-01-01 -> *search.ControlHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/n1?api-version=2023-01-01 -> *virtualmachines.Handler
-GET - /k8s/ -> *kubernetes.APIServer
+GET - /k8s/ -> *kubernetes.Handler
 GET - /providers/Microsoft.ResourceGraph/resources?api-version=2023-01-01 -> *resourcegraph.Handler
 GET - /providers/Microsoft.CostManagement/query -> *costmanagement.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.ManagedIdentity/userAssignedIdentities/n1?api-version=2023-01-01 -> *managedidentity.Handler
@@ -95,8 +97,8 @@ GET x1.vault.azure.net /certificates -> *keyvault.CertsHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/n1?api-version=2023-01-01 -> *storageaccount.Handler
 
 # Handlers no simple ARM probe reaches.
-GET - /common/oauth2/v2.0/devicecode -> *aad.UnsupportedFlowHandler
-GET - /00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize -> *aad.UnsupportedFlowHandler
+GET - /common/oauth2/v2.0/devicecode -> *aad.UnsupportedFlowHandler public `part of the sign-in flow`
+GET - /00000000-0000-0000-0000-000000000000/oauth2/v2.0/authorize -> *aad.UnsupportedFlowHandler public `part of the sign-in flow`
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups?api-version=2021-04-01 -> *resourcegroups.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1?api-version=2021-04-01 -> *resourcegroups.Handler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Resources/tags/default?api-version=2021-04-01 -> *tags.Handler
@@ -106,6 +108,7 @@ PUT - /subscriptions/00000000-0000-0000-0000-000000000000/tagNames/env?api-versi
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/sqlDatabases/d1?api-version=2023-01-01 -> *cosmosdb.ARMHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/n1/mongodbDatabases/d1?api-version=2023-01-01 -> *cosmosdb.MongoARMHandler
 GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Devices/IotHubs/n1?api-version=2023-01-01 -> *iothub.Handler
+POST - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Devices/checkNameAvailability?api-version=2023-01-01 -> *iothub.Handler
 POST ns1.eastus-1.eventgrid.azure.net /topics/t1:publish?api-version=2023-11-01 -> *eventgrid.NamespaceDataPlaneHandler
 GET ns1.servicebus.windows.net /hub1/registrations -> *notificationhubs.RegistrationHandler
 GET search1.search.windows.net /indexes -> *search.DataPlaneHandler
@@ -131,9 +134,9 @@ GET - /api/2.0/preview/scim/v2/Users -> *scim.Handler
 # Storage data plane: the host names the service; on a bare host the path,
 # query and client pick.
 GET acct1.blob.core.windows.net /?comp=list -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler
-GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler
-GET - /c1/k -> *blobstorage.Handler
+GET acct1.blob.core.windows.net /c1?restype=container -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET acct1.blob.core.windows.net /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
+GET - /c1/k -> *blobstorage.Handler public `a public container serves its blobs to anyone`
 PUT - /c1?restype=container -> *blobstorage.Handler
 GET acct1.queue.core.windows.net /?comp=list -> *queue.Handler
 GET acct1.queue.core.windows.net /q1/messages -> *queue.Handler
@@ -141,20 +144,34 @@ GET - /q1/messages -> *queue.Handler
 GET acct1.table.core.windows.net /Tables -> *tablestorage.Handler
 GET - /Tables `User-Agent:azsdk-go-aztables/v1.0.0` -> *tablestorage.Handler
 
-# Key Vault: on a vault host a path outside Key Vault's collections falls to
-# the blob catch-all. Once the router declares the host's routes it is not
-# blob.
+# Key Vault: on a vault host a path outside Key Vault's collections is no
+# service's, blob storage included.
 GET kv1.vault.azure.net /secrets/s1 -> *keyvault.Handler
-GET kv1.vault.azure.net /frob/x -> *blobstorage.Handler expected-after keyvault
+GET kv1.vault.azure.net /frob/x -> <nil>
 GET kv1.vault.azure.net /deletedsecrets -> *keyvault.Handler
 
-# E1: an ARM namespace serve does not have. Today the blob catch-all claims
-# the tenant and provider paths; no handler claims the resource group one, so
-# the dispatcher's fallback answers it with the ARM 501. Once the router
-# declares Azure's not-implemented route it answers all three.
-GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
-GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> *blobstorage.Handler expected-after not-implemented
-GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil> expected-after not-implemented
+# Operation polls: the operations handler answers them all, from the records
+# of the provider.
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/operationresults/op1 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Compute/locations/eastus/operationresults/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Network/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ContainerService/locations/eastus/operationStatuses/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.App/locations/eastus/operationStatuses/op1?api-version=2024-05-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.ServiceBus/locations/eastus/operationStatuses/op1?api-version=2024-05-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DocumentDB/locations/global/operationStatuses/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/global/operationStatuses/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/operationResults/op1?api-version=2023-09-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.KeyVault/locations/eastus/operationResults/op1?api-version=2023-07-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/operationStatuses/op1?api-version=2024-03-01 -> *operations.Handler
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourcegroups/rg1/providers/Microsoft.Resources/deployments/d1/whatIfOperationResults/op1?api-version=2024-03-01 -> *operations.Handler
+
+# An ARM namespace serve does not have reaches no route. The admit stage tells
+# one Azure does not have either (404) from one cloudemu does not serve (501).
+GET - /providers/Microsoft.Frob/operations?api-version=2023-01-01 -> <nil>
+GET - /tenants/t/providers/Microsoft.Frob/x?api-version=2023-01-01 -> <nil>
+GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/providers/Microsoft.Frob/things/n1?api-version=2023-01-01 -> <nil>
 
 # Same-name storage: the account same1 and a default-namespace container,
 # queue and table also named same1. Each row records the handler and who
@@ -162,8 +179,14 @@ GET - /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg1/pro
 # status. On the bare host a first segment that names an account belongs to
 # that account: Table does this today; blob and queue rows pin it with
 # expected-after account.
+
+# Data-plane paths on a bare host that share the wire with Blob storage.
+GET - /dbs -> *cosmosdb.Handler
+GET - /default/secrets -> *keyvault.Handler
+GET - /acr/v1/_catalog -> *acr.Handler
+
 [storage]
-GET - /same1/box/k -> *blobstorage.Handler:default expected-after account
-GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account
+GET - /same1/box/k -> *blobstorage.Handler:default expected-after account public `a public container serves its blobs to anyone`
+GET same1.blob.core.windows.net /box/k -> *blobstorage.Handler:account public `a public container serves its blobs to anyone`
 GET - /same1/que2/messages `User-Agent:azsdk-go-azqueue/v1.0.0` -> *blobstorage.Handler:404 expected-after account
 GET - /same1/tbl2() `User-Agent:azsdk-go-aztables/v1.0.0` Accept:application/json;odata=nometadata -> *tablestorage.Handler:account

@@ -113,8 +113,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, name string) {
 		"default": {`if t.Tier == "" { t.Tier = "STANDARD" }`, "it holds 2 sites"},
 		"decode": {`if err := json.Unmarshal(b, &t); err != nil { gcprest.WriteError(w, http.StatusBadRequest, "invalid", "bad JSON") }`,
 			""},
-		"driver-error": {`if err := h.db.Create(t); cerrors.IsAlreadyExists(err) { gcprest.WriteError(w, 409, "duplicate", "exists") }`, ""},
-		"route":        {`if r.Method != http.MethodPost { gcprest.WriteError(w, http.StatusNotFound, "notFound", name) }`, ""},
+		"driver-error":  {`if err := h.db.Create(t); cerrors.IsAlreadyExists(err) { gcprest.WriteError(w, 409, "duplicate", "exists") }`, ""},
+		"driver-detail": {`if used, ok := cerrors.DetailOf[driver.InUse](err); ok { gcprest.WriteError(w, 409, "inUse", used.By) }`, ""},
+		"other-lookup":  {`if by, ok := h.holders.Get(name); ok { gcprest.WriteError(w, 409, "inUse", by) }`, "it holds 2 sites"},
+		"route":         {`if r.Method != http.MethodPost { gcprest.WriteError(w, http.StatusNotFound, "notFound", name) }`, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			checkGrowth(t, "handler_rules", "server/gcp/topics", before, strings.Replace(before, "// here", tc.add, 1), tc.want, handlerRuleSites)

@@ -6,12 +6,14 @@ import (
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
 	serviceDefaultName   = "default"
-	managementPolicyKind = "managementPolicies"
+	managementPolicyKind = storagedriver.AzureManagementPolicyKind
 	// managementPolicyName is the name real Azure reports for the account's
 	// single management policy, whatever name the request used.
 	managementPolicyName = "DefaultManagementPolicy"
@@ -96,9 +98,9 @@ func (h *Handler) serveServiceSettings(w http.ResponseWriter, r *http.Request, r
 
 	switch {
 	case rp.SubResourceName != "" && !strings.EqualFold(rp.SubResourceName, serviceDefaultName):
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound,
 			"The Resource '"+providerName+"/"+resourceType+"/"+rp.ResourceName+"/"+rp.SubResource+"/"+
-				rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
+				rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found."))
 	case rp.SubResourceAction != "" && kind == kindQueueServices && h.queues != nil:
 		h.serveQueueChild(w, r, rp)
 	case rp.SubResourceAction != "" && kind == kindTableServices && h.tables != nil:
@@ -125,7 +127,7 @@ func serveServiceChild(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 
 func (h *Handler) listServiceSettings(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -151,7 +153,7 @@ func (h *Handler) serveServiceDefault(w http.ResponseWriter, r *http.Request, rp
 			return
 		}
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -204,8 +206,8 @@ func (h *Handler) serveManagementPolicy(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if !strings.EqualFold(rp.SubResourceName, serviceDefaultName) {
-		writePolicyNotFound(w, rp)
+	if err := h.accounts.CheckManagementPolicyName(rp.ResourceName, rp.SubResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -217,7 +219,7 @@ func (h *Handler) serveManagementPolicy(w http.ResponseWriter, r *http.Request, 
 	case http.MethodDelete:
 		h.deleteManagementPolicy(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -229,7 +231,7 @@ func (h *Handler) getManagementPolicy(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	if !ok {
-		writePolicyNotFound(w, rp)
+		azurearm.WriteCErr(w, h.accounts.CheckManagementPolicy(rp.ResourceName))
 		return
 	}
 
@@ -239,17 +241,6 @@ func (h *Handler) getManagementPolicy(w http.ResponseWriter, r *http.Request, rp
 func (h *Handler) putManagementPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	props, ok := decodeChildProperties(w, r)
 	if !ok {
-		return
-	}
-
-	var p struct {
-		Policy json.RawMessage `json:"policy"`
-	}
-
-	if err := json.Unmarshal(props, &p); err != nil || len(p.Policy) == 0 || string(p.Policy) == jsonNull {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent",
-			"The management policy requires properties.policy.")
-
 		return
 	}
 
@@ -297,14 +288,9 @@ func (h *Handler) requireSettings(w http.ResponseWriter) bool {
 		return true
 	}
 
-	azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "account settings not supported")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "account settings not supported"))
 
 	return false
-}
-
-func writePolicyNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	azurearm.WriteError(w, http.StatusNotFound, "ManagementPolicyNotFound",
-		"No ManagementPolicy found for account "+rp.ResourceName)
 }
 
 func childID(rp *azurearm.ResourcePath, child, name string) string {
@@ -325,7 +311,7 @@ func decodeChildProperties(w http.ResponseWriter, r *http.Request) ([]byte, bool
 	}
 
 	if body.Properties[0] != '{' {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", "properties must be an object")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, "properties must be an object"))
 		return nil, false
 	}
 

@@ -9,12 +9,13 @@ package cloudtrail
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
 
@@ -110,15 +111,16 @@ func New(d ctdriver.CloudTrail) *Handler {
 	return h
 }
 
-// Matches returns true for CloudTrail-shaped requests. The aws-sdk-go-v2
-// client sends the short X-Amz-Target form ("CloudTrail_20131101.<Operation>"),
-// while botocore (AWS CLI/boto3) sends the fully-qualified form
-// ("com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.<Operation>"). Both
-// must dispatch here.
-func (*Handler) Matches(r *http.Request) bool {
-	target := r.Header.Get("X-Amz-Target")
+// signingName is the SigV4 signing name of the service.
+const signingName = "cloudtrail"
 
-	return strings.HasPrefix(target, targetPrefix) || strings.HasPrefix(target, qualifiedTargetPrefix)
+// Routes declares both X-Amz-Target forms of the JSON protocol: the short one
+// the Go SDK sends and the fully qualified one botocore sends.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}},
+		{Service: signingName, Match: server.Match{TargetPrefix: qualifiedTargetPrefix}},
+	})
 }
 
 // operationName extracts the operation name from an X-Amz-Target header,
@@ -141,8 +143,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported CloudTrail operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported CloudTrail operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -166,33 +167,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest CloudTrail JSON error type. Errors
-// tagged with a specific CloudTrail exception (via driver.APIError) take
-// precedence so distinct exceptions surface as themselves.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *ctdriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ConflictException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailureException", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "cloudtrail" }
+func (*Handler) IAMService() string { return signingName }

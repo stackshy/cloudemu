@@ -14,12 +14,13 @@ package apprunner
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ardriver "github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 )
 
@@ -50,10 +51,12 @@ func New(d ardriver.AppRunner) *Handler {
 	return h
 }
 
-// Matches returns true for App Runner requests (X-Amz-Target of
-// "AppRunner.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), TargetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "apprunner"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: TargetPrefix}}})
 }
 
 // ServeHTTP dispatches an App Runner operation based on X-Amz-Target.
@@ -66,8 +69,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported App Runner operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported App Runner operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -92,42 +94,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest App Runner JSON error type. Errors
-// tagged with a specific exception (via driver.APIError) take precedence so
-// InvalidStateException / ResourceNotFoundException surface as themselves.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *ardriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, statusFor(apiErr.Exception), apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, ardriver.ExResourceNotFound, msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, ardriver.ExInvalidState, msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, ardriver.ExInvalidRequest, msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, ardriver.ExInternalServerError, msg)
-	}
-}
-
-// statusFor returns the HTTP status the real API pairs with an exception name.
-// Every documented App Runner client exception is a 400 except the internal
-// service error.
-func statusFor(exception string) int {
-	if exception == ardriver.ExInternalServerError {
-		return http.StatusInternalServerError
-	}
-
-	return http.StatusBadRequest
-}
-
 // pageFromWire builds a driver pagination cursor from the common wire members.
 func pageFromWire(maxResults int32, nextToken string) ardriver.Page {
 	return ardriver.Page{MaxResults: maxResults, NextToken: nextToken}
@@ -145,7 +111,7 @@ func mapWire[T any, W any](items []T, conv func(T) W) []W {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "apprunner" }
+func (*Handler) IAMService() string { return signingName }
 
 // registerIf calls register with the driver when it implements capability T.
 func registerIf[T any](h *Handler, register func(T)) {

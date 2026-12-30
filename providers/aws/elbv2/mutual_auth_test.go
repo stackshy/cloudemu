@@ -28,9 +28,11 @@ func TestListenerMutualAuthentication(t *testing.T) {
 	requireNoError(t, err)
 
 	lb := createTestLB(m)
+	port := 443
 
 	create := func(proto string, ma *driver.MutualAuth) error {
-		cfg := driver.ListenerConfig{LBARN: lb.ARN, Protocol: proto, Port: 443, MutualAuth: ma}
+		port++ // a port has one listener
+		cfg := driver.ListenerConfig{LBARN: lb.ARN, Protocol: proto, Port: port, MutualAuth: ma}
 		if proto == "HTTPS" {
 			cfg.Certificates = testCerts
 		} else {
@@ -54,7 +56,7 @@ func TestListenerMutualAuthentication(t *testing.T) {
 		{"passthrough with store", "HTTPS", &driver.MutualAuth{Mode: "passthrough", TrustStoreARN: ts.ARN}, "invalid"},
 		{"verify", "HTTPS", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN}, ""},
 		{"verify without store", "HTTPS", &driver.MutualAuth{Mode: "verify"}, "invalid"},
-		{"verify unknown store", "HTTPS", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN + "x"}, driver.ErrCodeTrustStoreNotFound},
+		{"verify unknown store", "HTTPS", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN + "x"}, driver.ELBReasonTrustStoreNotFound},
 		{"bad mode", "HTTPS", &driver.MutualAuth{Mode: "strict"}, "invalid"},
 		{"http listener verify", "HTTP", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN}, "invalid"},
 		{"http listener off", "HTTP", &driver.MutualAuth{Mode: "off"}, ""},
@@ -72,7 +74,7 @@ func TestListenerMutualAuthentication(t *testing.T) {
 					t.Fatalf("err = %v, want InvalidArgument", err)
 				}
 			default:
-				if codeOf(err) != tc.code {
+				if errors.ReasonOf(err) != tc.code {
 					t.Fatalf("err = %v, want %s", err, tc.code)
 				}
 			}
@@ -103,7 +105,7 @@ func TestListenerMutualAuthEchoAndModify(t *testing.T) {
 		t.Fatalf("after unrelated modify = %+v", got)
 	}
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete while in use: %v", err)
 	}
 
@@ -141,7 +143,7 @@ func TestListenerMutualAuthVerifyQuota(t *testing.T) {
 		LBARN: lb.ARN, Protocol: "HTTPS", Port: 9443, Certificates: testCerts,
 		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
 	})
-	if codeOf(err) != driver.ErrCodeInvalidConfigurationRequest {
+	if errors.ReasonOf(err) != driver.ELBReasonInvalidConfigurationRequest {
 		t.Fatalf("third verify listener err = %v", err)
 	}
 }
@@ -163,7 +165,7 @@ func TestListenerMutualAuthTrustStoreNotReady(t *testing.T) {
 		LBARN: lb.ARN, Protocol: "HTTPS", Port: 443, Certificates: testCerts,
 		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
 	})
-	if codeOf(err) != driver.ErrCodeTrustStoreNotReady {
+	if errors.ReasonOf(err) != driver.ELBReasonTrustStoreNotReady {
 		t.Fatalf("err = %v, want TrustStoreNotReady", err)
 	}
 }
@@ -301,7 +303,7 @@ func TestListenerMutualAuthNetworkLoadBalancer(t *testing.T) {
 		t.Fatalf("modify to tcp: %v", err)
 	}
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete in use by nlb listener: %v", err)
 	}
 }
@@ -326,7 +328,7 @@ func TestListenerReadsCopyMutualAuth(t *testing.T) {
 	requireNoError(t, err)
 	got.MutualAuth.TrustStoreARN = ""
 
-	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+	if err = m.DeleteTrustStore(ctx, ts.ARN); errors.ReasonOf(err) != driver.ELBReasonTrustStoreInUse {
 		t.Fatalf("delete after editing returned copies: %v", err)
 	}
 }

@@ -5,6 +5,9 @@ import (
 	"testing"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kendra"
 	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
@@ -67,10 +70,9 @@ func TestFeaturedConflictCarriesConflictingItems(t *testing.T) {
 
 	_, err = m.CreateFeaturedResultsSet(bg, &driver.CreateFeaturedResultsSetInput{IndexID: idx.ID, Name: "Second", QueryTexts: []string{"X"}})
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || len(apiErr.ConflictingItems) != 1 ||
-		apiErr.ConflictingItems[0].SetID != first.ID || apiErr.ConflictingItems[0].SetName != "First" {
-		t.Fatalf("ConflictingItems = %+v (%v)", apiErr, err)
+	items, _ := cerrors.DetailOf[[]driver.ConflictingItem](err)
+	if len(items) != 1 || items[0].SetID != first.ID || items[0].SetName != "First" {
+		t.Fatalf("ConflictingItems = %+v (%v)", items, err)
 	}
 }
 
@@ -97,7 +99,7 @@ func TestSnapshotKeepsQueryLogAndSyncOrder(t *testing.T) {
 		execs = append(execs, e)
 	}
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	m2 := newMock()
@@ -198,18 +200,18 @@ func TestDeletesClearDependentState(t *testing.T) {
 	_, err = m.DescribePrincipalMapping(bg, idx.ID, ds.ID, "eng")
 	requireException(t, err, driver.ExResourceNotFound)
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
-	if strings.Contains(string(data), `"eng"`) {
-		t.Fatalf("snapshot still holds the deleted data source's mapping: %s", data)
+	if strings.Contains(string(data.State), `"eng"`) {
+		t.Fatalf("snapshot still holds the deleted data source's mapping: %s", data.State)
 	}
 
 	requireNoError(t, m.DeleteIndex(bg, idx.ID))
 
-	data, _ = m.Snapshot(bg, false)
-	if strings.Contains(string(data), "queryLog") {
-		t.Fatalf("deleting the index must clear its query log: %s", data)
+	data, _ = snapshottest.Take(bg, m, snapshot.Options{})
+	if strings.Contains(string(data.State), "queryLog") {
+		t.Fatalf("deleting the index must clear its query log: %s", data.State)
 	}
 }
 
@@ -306,8 +308,7 @@ func TestFeaturedConflictListsEveryConflictingQuery(t *testing.T) {
 
 	_, err = m.CreateFeaturedResultsSet(bg, &driver.CreateFeaturedResultsSetInput{IndexID: idx.ID, Name: "S4", QueryTexts: []string{"a", "B", "c"}})
 
-	var apiErr *driver.APIError
-	if !isAPIError(err, &apiErr) || len(apiErr.ConflictingItems) != 2 {
-		t.Fatalf("want both conflicting queries, got %+v (%v)", apiErr, err)
+	if items, _ := cerrors.DetailOf[[]driver.ConflictingItem](err); len(items) != 2 {
+		t.Fatalf("want both conflicting queries, got %+v (%v)", items, err)
 	}
 }

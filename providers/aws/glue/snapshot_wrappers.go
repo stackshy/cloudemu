@@ -9,135 +9,78 @@ import "github.com/stackshy/cloudemu/v2/services/glue/driver"
 // pointer to avoid copying heavy driver values by value.
 
 func getGlueDB(d *databaseData) driver.Database {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.db
 }
 
 func getGluePart(d *partitionData) driver.Partition {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.part
 }
 
 func getGlueUDF(d *udfData) driver.UserDefinedFunction {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.fn
 }
 
 func getGlueConn(d *connectionData) driver.Connection {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.conn
 }
 
 func getGlueCatalog(d *catalogData) driver.Catalog {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.cat
 }
 
 func getGlueCrawler(d *crawlerData) crawlerDataSnapshot {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return crawlerDataSnapshot{Crawler: d.crawler, CancelableUntil: d.cancelableUntil, RunStartedAt: d.runStartedAt}
 }
 
 func getGlueClassifier(d *classifierData) driver.Classifier {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.classifier
 }
 
 func getGlueJob(d *jobData) driver.Job {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.job
 }
 
 func getGlueJobRun(d *jobRunData) driver.JobRun {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.run
 }
 
 func getGlueTrigger(d *triggerData) driver.Trigger {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.trigger
 }
 
 func getGlueWorkflow(d *workflowData) driver.Workflow {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.workflow
 }
 
 func getGlueWorkflowRun(d *workflowRunData) driver.WorkflowRun {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.run
 }
 
 func getGlueBlueprint(d *blueprintData) driver.Blueprint {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.blueprint
 }
 
 func getGlueBlueprintRun(d *blueprintRunData) driver.BlueprintRun {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.run
 }
 
 func getGlueSecConfig(d *secConfigData) driver.SecurityConfiguration {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.sc
 }
 
 func getGlueRegistry(d *registryData) driver.Registry {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.registry
 }
 
 func getGlueDevEndpoint(d *devEndpointData) driver.DevEndpoint {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return d.endpoint
 }
 
 func getGlueTable(d *tableData) tableDataSnapshot {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return tableDataSnapshot{Table: d.table, Versions: d.versions, NextVer: d.nextVer}
 }
 
 func getGlueSchema(d *schemaData) schemaDataSnapshot {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	return schemaDataSnapshot{Schema: d.schema, Versions: d.versions}
 }
 

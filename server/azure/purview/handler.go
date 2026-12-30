@@ -8,12 +8,13 @@
 package purview
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 )
 
 const (
@@ -22,34 +23,20 @@ const (
 	armType      = providerName + "/" + resourceType
 )
 
-// Store is the minimal Purview backend the handler needs.
-// *purview.Mock satisfies it.
-type Store interface {
-	CreateOrUpdate(
-		ctx context.Context, sub, rg, name, location string, in *purview.Input,
-	) (purview.Account, bool, error)
-	Get(ctx context.Context, sub, rg, name string) (purview.Account, error)
-	ListKeys(ctx context.Context, sub, rg, name string) (purview.Keys, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]purview.Account, error)
-	ListBySubscription(ctx context.Context, sub string) ([]purview.Account, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Purview/accounts ARM requests.
 type Handler struct {
-	store Store
+	store driver.Purview
 }
 
 // New returns a Purview handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Purview) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a Purview account ARM URL. The provider and
+// claims reports whether r targets a Purview account ARM URL. The provider and
 // type are matched case-insensitively because SDK URL templates and hand-written
 // tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -59,10 +46,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceType)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -89,20 +81,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every Purview account under sub/rg so a
-// resource-group delete cascades into its accounts.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // serveAction routes the POST sub-resource actions on a named resource.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -110,13 +96,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	case "listkeys":
 		h.listKeys(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -210,12 +196,12 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	var (
-		items []purview.Account
+		items []driver.Account
 		err   error
 	)
 

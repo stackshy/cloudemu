@@ -1,6 +1,10 @@
 package databricks
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // --- wire types ---
 
@@ -58,7 +62,7 @@ func (h *DataPlaneHandler) resizeCluster(w http.ResponseWriter, r *http.Request)
 		minW, maxW = in.Autoscale.MinWorkers, in.Autoscale.MaxWorkers
 	}
 
-	if err := h.dp.ResizeCluster(r.Context(), in.ClusterID, in.NumWorkers, minW, maxW); err != nil {
+	if err := h.dp.ResizeCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID, in.NumWorkers, minW, maxW); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -83,9 +87,9 @@ func (h *DataPlaneHandler) clusterPinAction(w http.ResponseWriter, r *http.Reque
 
 	var err error
 	if pin {
-		err = h.dp.PinCluster(r.Context(), in.ClusterID)
+		err = h.dp.PinCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	} else {
-		err = h.dp.UnpinCluster(r.Context(), in.ClusterID)
+		err = h.dp.UnpinCluster(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID)
 	}
 
 	if err != nil {
@@ -98,7 +102,7 @@ func (h *DataPlaneHandler) clusterPinAction(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *DataPlaneHandler) listNodeTypes(w http.ResponseWriter, r *http.Request) {
-	types, err := h.dp.ListNodeTypes(r.Context())
+	types, err := h.dp.ListNodeTypes(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -116,7 +120,7 @@ func (h *DataPlaneHandler) listNodeTypes(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *DataPlaneHandler) sparkVersions(w http.ResponseWriter, r *http.Request) {
-	versions, err := h.dp.ListSparkVersions(r.Context())
+	versions, err := h.dp.ListSparkVersions(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -132,7 +136,7 @@ func (h *DataPlaneHandler) sparkVersions(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *DataPlaneHandler) listZones(w http.ResponseWriter, r *http.Request) {
-	zones, defaultZone, err := h.dp.ListZones(r.Context())
+	zones, defaultZone, err := h.dp.ListZones(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -150,7 +154,7 @@ func (h *DataPlaneHandler) submitRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	runID, err := h.dp.SubmitRun(r.Context(), in.RunName)
+	runID, err := h.dp.SubmitRun(r.Context(), scope.DataPlaneID(r.Context()), in.RunName)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -166,7 +170,7 @@ func (h *DataPlaneHandler) cancelAllRuns(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := h.dp.CancelAllRuns(r.Context(), in.JobID); err != nil {
+	if err := h.dp.CancelAllRuns(r.Context(), scope.DataPlaneID(r.Context()), in.JobID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -181,7 +185,7 @@ func (h *DataPlaneHandler) deleteRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.DeleteRun(r.Context(), in.RunID); err != nil {
+	if err := h.dp.DeleteRun(r.Context(), scope.DataPlaneID(r.Context()), in.RunID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -196,7 +200,7 @@ func (h *DataPlaneHandler) repairRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repairID, err := h.dp.RepairRun(r.Context(), in.RunID)
+	repairID, err := h.dp.RepairRun(r.Context(), scope.DataPlaneID(r.Context()), in.RunID)
 	if err != nil {
 		dpWriteErr(w, err)
 

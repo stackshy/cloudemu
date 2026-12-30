@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -93,52 +94,26 @@ func parseSessionTail(tail []string, tgt *sessionTarget) bool {
 func (h *Handler) serveSessionPlane(w http.ResponseWriter, r *http.Request) {
 	tgt, ok := parseSessionPath(r.URL.Path)
 	if !ok || tgt.entity == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed session data-plane path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed session data-plane path"))
 		return
 	}
 
-	sess, ok := h.mq.(mqdriver.AzureSessionQueue)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "session data plane not supported")
-		return
-	}
-
-	url, lockSecs, ok := h.resolveSessionEntity(&tgt)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "entity not found: "+tgt.entity)
+	ep, err := h.sb.ResolveSessionEntity(tgt.namespace, tgt.entity, tgt.sub)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	switch {
 	case tgt.state:
-		serveSessionState(w, r, sess, url, tgt.sessionID)
+		serveSessionState(w, r, h.sb, ep.URL, tgt.sessionID)
 	case tgt.head:
-		serveSessionReceive(w, r, sess, url, tgt.sessionID, lockSecs)
+		serveSessionReceive(w, r, h.sb, ep.URL, tgt.sessionID, ep.LockSeconds)
 	case tgt.sessionID != "" && r.Method == http.MethodPost:
-		renewSessionLock(w, r, sess, url, tgt.sessionID)
+		renewSessionLock(w, r, h.sb, ep.URL, tgt.sessionID)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// resolveSessionEntity resolves the backing store URL and lock duration for a
-// session-addressed queue or topic subscription.
-func (h *Handler) resolveSessionEntity(tgt *sessionTarget) (url string, lockSecs int, ok bool) {
-	if tgt.sub != "" {
-		cfg, found := h.resolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
-		if !found {
-			return "", 0, false
-		}
-
-		return cfg.url, cfg.lockSecs, true
-	}
-
-	cfg, found := h.resolveQueue(tgt.namespace, tgt.entity)
-	if !found {
-		return "", 0, false
-	}
-
-	return cfg.url, cfg.lockSecs, true
 }
 
 // serveSessionReceive handles POST (peek-lock) / DELETE (receive-and-delete) on
@@ -148,7 +123,7 @@ func serveSessionReceive(
 	w http.ResponseWriter, r *http.Request, sess mqdriver.AzureSessionQueue, url, sessionID string, lockSecs int,
 ) {
 	if r.Method != http.MethodPost && r.Method != http.MethodDelete {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -193,7 +168,7 @@ func serveSessionState(
 	w http.ResponseWriter, r *http.Request, sess mqdriver.AzureSessionQueue, url, sessionID string,
 ) {
 	if sessionID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "session id required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "session id required"))
 		return
 	}
 
@@ -221,7 +196,7 @@ func serveSessionState(
 
 		w.WriteHeader(http.StatusOK)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 

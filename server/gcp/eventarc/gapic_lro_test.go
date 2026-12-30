@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -20,7 +21,7 @@ import (
 // never exercised. CreateTrigger(...).Wait() must resolve (not 404, not a
 // missing-@type decode error) and return the created trigger.
 func TestGAPICCreateTriggerWait(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFrom(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

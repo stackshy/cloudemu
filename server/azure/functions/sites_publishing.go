@@ -5,8 +5,9 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -31,7 +32,7 @@ type publishingPolicyProps struct {
 // [/{ftp|scm}]: GET and PUT of the basic-auth allow flag, which defaults to true.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	kind := strings.ToLower(rp.SubResourceName)
 
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
@@ -42,26 +43,26 @@ func servePublishingPolicies(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	switch {
 	case rp.SubResourceAction != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown publishing policy route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown publishing policy route"))
 	case kind == "" && r.Method == http.MethodGet:
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": []publishingPolicy{
 			toPublishingPolicy(rp, meta, publishingPolicyFTP),
 			toPublishingPolicy(rp, meta, publishingPolicySCM),
 		}})
 	case kind != publishingPolicyFTP && kind != publishingPolicySCM:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown publishing policy "+rp.SubResourceName)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown publishing policy "+rp.SubResourceName))
 	case r.Method == http.MethodGet:
 		azurearm.WriteJSON(w, http.StatusOK, toPublishingPolicy(rp, meta, kind))
 	case r.Method == http.MethodPut:
 		putPublishingPolicy(w, r, rp, store, kind)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported publishing policy route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported publishing policy route"))
 	}
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func putPublishingPolicy(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, kind string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, kind string,
 ) {
 	var req publishingPolicy
 	if !azurearm.DecodeJSON(w, r, &req) {
@@ -69,7 +70,7 @@ func putPublishingPolicy(
 	}
 
 	if req.Properties.Allow == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "properties.allow is required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonBadRequest, "properties.allow is required"))
 		return
 	}
 
@@ -84,7 +85,7 @@ func putPublishingPolicy(
 }
 
 //nolint:gocritic // rp is request-scoped.
-func toPublishingPolicy(rp azurearm.ResourcePath, meta *azfunctions.SiteMeta, kind string) publishingPolicy {
+func toPublishingPolicy(rp azurearm.ResourcePath, meta *sdrv.SiteMeta, kind string) publishingPolicy {
 	allow, ok := meta.PublishingPolicies[kind]
 	if !ok {
 		allow = true
@@ -125,7 +126,7 @@ type checkNameResponse struct {
 // resource types are not tracked here and report available.
 func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "checknameavailability requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "checknameavailability requires POST"))
 		return
 	}
 
@@ -134,15 +135,20 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "name is required")
+	store, ok := h.siteStore()
+	if !ok {
+		azurearm.WriteJSON(w, http.StatusOK, checkNameResponse{NameAvailable: true})
 		return
 	}
 
 	isSite := strings.EqualFold(req.Type, "Site") || strings.EqualFold(req.Type, providerName+"/"+resourceType)
 
-	store, ok := h.siteStore()
-	if !ok || !isSite || !store.IsSiteNameTaken(r.Context(), req.Name) {
+	if err := store.CheckSiteName(req.Name); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if !isSite || !store.IsSiteNameTaken(r.Context(), req.Name) {
 		azurearm.WriteJSON(w, http.StatusOK, checkNameResponse{NameAvailable: true})
 		return
 	}

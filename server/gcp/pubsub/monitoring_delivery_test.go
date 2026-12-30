@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -20,7 +21,7 @@ import (
 // topic through the server-wired adapter: a pull subscription on that topic
 // receives the incident message.
 func TestMonitoringBreachPublishesToPubSubChannel(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	srv := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		PubSub:     cloud.PubSub,
 		Monitoring: cloud.CloudMonitoring,

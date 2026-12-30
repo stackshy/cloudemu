@@ -7,16 +7,20 @@
 //
 // AppFlow routes by HTTP verb + a fixed per-operation path at the root (e.g.
 // POST /create-flow, POST /describe-flow, POST /tags/{resourceArn}); there is no
-// X-Amz-Target header and no version prefix. Matches claims only the exact
+// X-Amz-Target header and no version prefix. The route claims only the exact
 // AppFlow operation paths and /tags paths carrying an AppFlow ARN, so it never
 // shadows the S3 catch-all.
 package appflow
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/appflow/driver"
 )
 
@@ -87,12 +91,27 @@ var operations = map[string]func(*Handler, http.ResponseWriter, *http.Request){
 	opDescribeEntity:   (*Handler).describeConnectorEntity,
 }
 
-// Matches claims the exact AppFlow operation paths and /tags paths whose ARN is
-// an AppFlow ARN. Operation paths are POST-only, so a GET/PUT/DELETE on an S3
-// bucket that happens to share an operation's name falls through to the S3
-// catch-all. The /tags root is shared with other restJson1 services, so it is
-// claimed only for AppFlow ARNs; a non-AppFlow ARN falls through.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "appflow"
+
+// Routes declares the AppFlow REST API, one POST route per operation path.
+// /tags is shared with other services, so a tag call is a predicate the
+// router tries in declared order.
+func (*Handler) Routes() []server.Route {
+	ops := slices.Sorted(maps.Keys(operations))
+	routes := make([]server.Route, 0, len(ops)+1)
+
+	for _, op := range ops {
+		routes = append(routes, server.Route{
+			Service: signingName, Match: server.Match{Template: "/" + op, Methods: []string{http.MethodPost}}, Owns: claimsRequest,
+		})
+	}
+
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: signingName, Owns: claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	segs := splitPath(escapedPath(r))
 	if len(segs) == 0 {
 		return false
@@ -177,4 +196,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "appflow" }
+func (*Handler) IAMService() string { return signingName }

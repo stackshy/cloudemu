@@ -45,13 +45,18 @@ func (m *Mock) CreateAuthorizer(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Authorizer
 
-	ad.authorizers[az.ID] = az
-	out := copyAuthorizer(az)
+	err = m.editAPI(ad, func(ad *apiData) error {
+		ad.authorizers[az.ID] = az
+		out := copyAuthorizer(az)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // normalizeAuthorizer validates an authorizer's type-dependent members and
@@ -117,9 +122,6 @@ func (m *Mock) GetAuthorizer(_ context.Context, restAPIID, id string) (*driver.A
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	az, ok := ad.authorizers[id]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
@@ -137,14 +139,10 @@ func (m *Mock) GetAuthorizers(_ context.Context, restAPIID string, page driver.P
 		return nil, err
 	}
 
-	ad.mu.RLock()
-
 	all := make([]driver.Authorizer, 0, len(ad.authorizers))
 	for _, az := range ad.authorizers {
 		all = append(all, copyAuthorizer(az))
 	}
-
-	ad.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Name != all[j].Name {
@@ -172,34 +170,37 @@ func (m *Mock) UpdateAuthorizer(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Authorizer
 
-	az, ok := ad.authorizers[id]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
-	}
-
-	upd := copyAuthorizer(az)
-
-	for _, op := range ops {
-		if err := applyAuthorizerPatch(&upd, op); err != nil {
-			return nil, err
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		az, ok := ad.authorizers[id]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
 		}
-	}
 
-	if err := normalizeAuthorizer(&upd); err != nil {
-		return nil, err
-	}
+		upd := copyAuthorizer(az)
 
-	for key := range ad.authCache {
-		delete(ad.authCache, key)
-	}
+		for _, op := range ops {
+			if err := applyAuthorizerPatch(&upd, op); err != nil {
+				return err
+			}
+		}
 
-	*az = upd
-	out := copyAuthorizer(az)
+		if err := normalizeAuthorizer(&upd); err != nil {
+			return err
+		}
 
-	return &out, nil
+		m.dropAuthCache(ad.api.ID)
+
+		*az = upd
+		out := copyAuthorizer(az)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 func applyAuthorizerPatch(az *driver.Authorizer, op driver.PatchOperation) error {
@@ -257,23 +258,22 @@ func (m *Mock) DeleteAuthorizer(_ context.Context, restAPIID, id string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.authorizers[id]; !ok {
+			return cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
+		}
 
-	if _, ok := ad.authorizers[id]; !ok {
-		return cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
-	}
+		if methodUsing(ad, func(mth *driver.Method) bool {
+			// A method switched to NONE or AWS_IAM keeps a stale id that nothing uses.
+			return mth.AuthorizerID == id && (mth.AuthorizationType == authTypeCustom || mth.AuthorizationType == authTypeCognito)
+		}) {
+			return cerrors.New(cerrors.InvalidArgument, "Authorizer is still in use by a method; remove it from the method first")
+		}
 
-	if methodUsing(ad, func(mth *driver.Method) bool {
-		// A method switched to NONE or AWS_IAM keeps a stale id that nothing uses.
-		return mth.AuthorizerID == id && (mth.AuthorizationType == authTypeCustom || mth.AuthorizationType == authTypeCognito)
-	}) {
-		return cerrors.New(cerrors.InvalidArgument, "Authorizer is still in use by a method; remove it from the method first")
-	}
+		delete(ad.authorizers, id)
 
-	delete(ad.authorizers, id)
-
-	return nil
+		return nil
+	})
 }
 
 func copyAuthorizer(az *driver.Authorizer) driver.Authorizer {

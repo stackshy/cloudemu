@@ -1,6 +1,6 @@
 ## Summary
 
-<!-- What does this PR do? Keep it brief — 1-3 bullet points. -->
+<!-- What does this PR do? Keep it brief: 1 to 3 bullet points. -->
 
 ## Changes
 
@@ -18,7 +18,7 @@
 - [ ] All tests pass (`go test ./...`)
 - [ ] Linter passes (`golangci-lint run --timeout=9m ./...`)
 - [ ] Every provider the change applies to implements the same behavior
-- [ ] Integration tests added to `cloudemu_test.go`
+- [ ] Integration tests added to `internal/librarytest/`
 - [ ] Unit tests added to provider test files
 - [ ] Regenerated docs (`go generate ./...` for coverage; `go run ./internal/compatgen` for the compat matrix) and committed the result
 

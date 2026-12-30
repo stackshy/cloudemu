@@ -24,7 +24,7 @@ func pageParams(w http.ResponseWriter, r *http.Request) (page driver.Page, ok bo
 	n, err := strconv.ParseInt(raw, 10, 32)
 	if err != nil || n < 1 || n > maxPageSize {
 		msg := "maxResults must be between 1 and " + strconv.Itoa(maxPageSize)
-		writeErrorBody(w, http.StatusBadRequest, driver.ExValidation, &errorBody{
+		writeValidation(w, &errorBody{
 			Message: msg, Reason: reasonFieldValidation, FieldList: []errorField{{Name: "maxResults", Message: msg}},
 		})
 

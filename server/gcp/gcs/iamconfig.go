@@ -6,15 +6,6 @@ import "context"
 // the field explicitly.
 const defaultPublicAccessPrevention = "inherited"
 
-// iamConfigStore is the optional capability that persists a bucket's
-// iamConfiguration (Uniform Bucket-Level Access, with its lockedTime, and
-// Public Access Prevention), so a Buckets.patch of these round-trips on GET
-// instead of reading back a hardcoded default.
-type iamConfigStore interface {
-	SetBucketIAMConfigGCS(ctx context.Context, bucket string, ublaEnabled *bool, publicAccessPrevention string) error
-	BucketIAMConfigGCS(ctx context.Context, bucket string) (enabled bool, lockedTime, publicAccessPrevention string, err error)
-}
-
 // applyIAMConfig persists an incoming iamConfiguration block (from create or
 // patch). A nil block leaves the bucket's config untouched.
 func (h *Handler) applyIAMConfig(ctx context.Context, bucket string, cfg *iamConfiguration) error {

@@ -1,0 +1,72 @@
+# create a load balancer with defaults
+PUT rg:Microsoft.Network/loadBalancers/lb?api-version=2023-09-01
+{"properties":{"frontendIPConfigurations":[{"name":"fe"}],"backendAddressPools":[{"name":"pool"}],"probes":[{"name":"p","properties":{"protocol":"Tcp","port":80}},{"name":"bare"}],"loadBalancingRules":[{"name":"r","properties":{"frontendPort":80,"frontendIPConfiguration":{"id":"/x/frontendIPConfigurations/fe"},"backendAddressPool":{"id":"/x/backendAddressPools/pool"},"probe":{"id":"/x/probes/p"}}},{"name":"bare"}],"inboundNatRules":[{"name":"n","properties":{"frontendPort":22,"frontendIPConfiguration":{"id":"/x/frontendIPConfigurations/fe"}}},{"name":"bare"}],"inboundNatPools":[{"name":"np","properties":{"backendPort":22}},{"name":"bare"}],"outboundRules":[{"name":"o","properties":{"backendAddressPool":{"id":"/x/backendAddressPools/pool"}}},{"name":"bare"}]}}
+
+# get the load balancer
+GET rg:Microsoft.Network/loadBalancers/lb?api-version=2023-09-01
+
+# create a load balancer with half a sku
+PUT rg:Microsoft.Network/loadBalancers/sku?api-version=2023-09-01
+{"location":"westus","sku":{"name":"Basic"}}
+
+# get a missing load balancer
+GET rg:Microsoft.Network/loadBalancers/ghost?api-version=2023-09-01
+
+# delete a missing load balancer
+DELETE rg:Microsoft.Network/loadBalancers/ghost?api-version=2023-09-01
+
+# get a child
+GET rg:Microsoft.Network/loadBalancers/lb/probes/P?api-version=2023-09-01
+
+# get a missing child
+GET rg:Microsoft.Network/loadBalancers/lb/backendAddressPools/ghost?api-version=2023-09-01
+
+# get a child of a missing load balancer
+GET rg:Microsoft.Network/loadBalancers/ghost/probes/p?api-version=2023-09-01
+
+# put a rule for inbound traffic without a protocol
+PUT rg:Microsoft.Network/loadBalancers/lb/inboundNatRules/new?api-version=2023-09-01
+{"properties":{"frontendPort":2222,"frontendIPConfiguration":{"id":"/x/frontendIPConfigurations/fe"}}}
+
+# put a rule for inbound traffic on a missing frontend
+PUT rg:Microsoft.Network/loadBalancers/lb/inboundNatRules/new?api-version=2023-09-01
+{"properties":{"frontendPort":2222,"frontendIPConfiguration":{"id":"/x/frontendIPConfigurations/ghost"}}}
+
+# create with a repeated frontend
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"frontendIPConfigurations":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated pool
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"backendAddressPools":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated probe
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"probes":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated rule
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"loadBalancingRules":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated NAT rule
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"inboundNatRules":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated NAT pool
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"inboundNatPools":[{"name":"a"},{"name":"a"}]}}
+
+# create with a repeated outbound rule
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"outboundRules":[{"name":"a"},{"name":"a"}]}}
+
+# create a rule with a missing frontend
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"loadBalancingRules":[{"name":"a","properties":{"frontendIPConfiguration":{"id":"/x/frontendIPConfigurations/ghost"}}}]}}
+
+# create an outbound rule with a missing pool
+PUT rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01
+{"properties":{"outboundRules":[{"name":"a","properties":{"backendAddressPool":{"id":"/x/backendAddressPools/ghost"}}}]}}
+
+# the refused load balancer is not there
+GET rg:Microsoft.Network/loadBalancers/dup?api-version=2023-09-01

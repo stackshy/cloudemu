@@ -183,6 +183,8 @@ type StartExperimentInput struct {
 
 // FIS is the Fault Injection Simulator control-plane surface: experiment
 // templates, experiments and resource tags.
+//
+//cloudemu:primary
 type FIS interface {
 	CreateExperimentTemplate(ctx context.Context, in *CreateExperimentTemplateInput) (*ExperimentTemplate, error)
 	GetExperimentTemplate(ctx context.Context, id string) (*ExperimentTemplate, error)

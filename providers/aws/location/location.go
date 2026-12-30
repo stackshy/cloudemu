@@ -50,16 +50,22 @@ type Mock struct {
 	collections *memstore.Store[driver.GeofenceCollectionInfo]
 	trackers    *memstore.Store[driver.TrackerInfo]
 	opts        *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Location mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		maps:        memstore.New[driver.MapInfo](),
-		indexes:     memstore.New[driver.PlaceIndexInfo](),
-		calculators: memstore.New[driver.RouteCalculatorInfo](),
-		collections: memstore.New[driver.GeofenceCollectionInfo](),
-		trackers:    memstore.New[driver.TrackerInfo](),
+		writes:      writes,
+		maps:        memstore.New[driver.MapInfo](counted),
+		indexes:     memstore.New[driver.PlaceIndexInfo](counted),
+		calculators: memstore.New[driver.RouteCalculatorInfo](counted),
+		collections: memstore.New[driver.GeofenceCollectionInfo](counted),
+		trackers:    memstore.New[driver.TrackerInfo](counted),
 		opts:        opts,
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -61,8 +62,8 @@ func TestHandler_MatchesIsPrefixGated(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/", nil)
 		req.Header.Set("X-Amz-Target", header)
 
-		if got := h.Matches(req); got != want {
-			t.Fatalf("Matches(%q) = %v, want %v", header, got, want)
+		if got := servetest.Claims(h, req); got != want {
+			t.Fatalf("claims(%q) = %v, want %v", header, got, want)
 		}
 	}
 }

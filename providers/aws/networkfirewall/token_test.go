@@ -136,7 +136,7 @@ func TestToken_Race_50Writers_ExactlyOneWins(t *testing.T) {
 
 			_, err := m.UpdateFirewallDeleteProtection(bg, "fw-1", true, fw.UpdateToken)
 
-			switch ex, _ := nfdriver.ExceptionOf(err); {
+			switch ex := cerrors.ReasonOf(err); {
 			case err == nil:
 				wins.Add(1)
 			case ex == nfdriver.ExInvalidToken:

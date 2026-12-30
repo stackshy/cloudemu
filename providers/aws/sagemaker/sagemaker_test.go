@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
@@ -446,9 +448,10 @@ func TestInvokeMetrics_Errors(t *testing.T) { // T132
 
 	_, err = r.m.InvokeEndpoint(r.ctx, driver.InvokeEndpointInput{EndpointName: "ep"})
 
-	var me *driver.ModelError
-	require.ErrorAs(t, err, &me)
-	assert.Equal(t, 500, me.OriginalStatusCode)
+	failure, ok := errors.DetailOf[driver.ModelErrorDetails](err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, 500, failure.OriginalStatusCode)
+	assert.Equal(t, driver.ExModelError, errors.ReasonOf(err))
 	assert.InDelta(t, 1, r.sum(t, "AWS/SageMaker", "Invocation5XXErrors", dims), 0)
 	assert.InDelta(t, 1, r.sum(t, "AWS/SageMaker", "InvocationModelErrors", dims), 0)
 	assert.Zero(t, r.sum(t, "AWS/SageMaker", "Invocations", dims))
@@ -1549,7 +1552,8 @@ func TestCluster_CloneIsolationAndAsyncRamp(t *testing.T) { // T49, T52
 }
 
 func isConflict(err error) bool {
-	ex, ok := driver.ExceptionOf(err)
+	ex := errors.ReasonOf(err)
+	ok := ex != ""
 
 	return ok && ex == driver.ExConflict
 }
@@ -2036,7 +2040,7 @@ func TestSnapshot_PoliciesSurvive(t *testing.T) { // T75
 	_, err := src.PutModelPackageGroupPolicy(ctx, "grp", `{"Version":"1"}`)
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -2280,7 +2284,7 @@ func manyCIDRs(n int) []string {
 }
 
 func exceptionOf(err error) string {
-	ex, _ := driver.ExceptionOf(err)
+	ex := errors.ReasonOf(err)
 
 	return ex
 }
@@ -3354,7 +3358,7 @@ func TestLineage_GroupLifecycle(t *testing.T) { // T99
 	src := newTestMock()
 	_, err = src.CreateArtifact(ctx, artifactSpec("n", "s3://n"))
 	require.NoError(t, err)
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -3766,7 +3770,7 @@ func TestMonitoring_ConcurrentCreateAndSnapshot(t *testing.T) { // T89
 	require.NoError(t, m.StopMonitoringSchedule(ctx, "same"))
 	require.NoError(t, m.PutMonitoringAlert("same", "a", 1, 1))
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, dstClock := newTestMockClock()
@@ -4653,7 +4657,7 @@ func TestEndpoint_DeletingNotPersisted(t *testing.T) {
 	err = m.DeleteEndpoint(ctx, "pe")
 	require.NoError(t, err)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	restored, _ := newAsyncMock()

@@ -20,7 +20,6 @@ import (
 func TestGuardNoCatchAllOCI(t *testing.T) {
 	d := ociserver.DriversFrom(cloudemu.NewOCI())
 	d.K8sAPI = kubernetes.NewAPIServer()
-	srv := ociserver.New(d)
 
 	req := func(method, target string) func() *http.Request {
 		return func() *http.Request {
@@ -31,7 +30,7 @@ func TestGuardNoCatchAllOCI(t *testing.T) {
 		}
 	}
 
-	servetest.CheckNoCatchAll(t, "oci", srv.Handlers(), map[string]func() *http.Request{
+	servetest.CheckNoCatchAll(t, "oci", ociserver.Handlers(d), map[string]func() *http.Request{
 		"known-version": req(http.MethodGet, "/20160918/cloudemuNoSuchThings"),
 		"other-version": req(http.MethodPost, "/20991231/cloudemuNoSuchThings"),
 		"root-path":     req(http.MethodGet, "/cloudemu-no-such-route/x"),

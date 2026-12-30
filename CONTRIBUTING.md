@@ -1,149 +1,141 @@
 # Contributing to CloudEmu
 
-Thanks for helping out. This page covers the dev setup and how changes get merged.
+Thanks for helping out! You don't need a cloud account for any of this, only [Go](https://go.dev/dl/) 1.25 or newer.
 
-## Getting started
+## Your first pull request
 
-1. Fork the repository.
-2. Clone your fork:
+1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. You can have three open issues at a time. Each one tells you which file to change and how to see the problem.
+
+2. Fork the repository, then:
+
    ```bash
    git clone https://github.com/<your-username>/cloudemu.git
    cd cloudemu
-   ```
-3. Create a feature branch from `development`:
-   ```bash
-   git checkout development
-   git checkout -b feature/your-feature-name
+   git checkout -b fix/my-change origin/development
+   go run ./cmd/cloudemu serve
    ```
 
-## Your first contribution
+3. Follow the steps in the issue against that server and watch it go wrong.
 
-1. Pick an issue labelled [`good first issue`](https://github.com/stackshy/cloudemu/labels/good%20first%20issue). Each one names the file to change, has a repro and links the cloud provider's docs.
-2. Comment on the issue to say you're taking it, so two people don't work on the same thing.
-3. Start the server with `go run ./cmd/cloudemu serve` and run the repro from the issue against it.
-4. Fix it, add a test, and open a PR against `development`.
+4. Fix it, and write a test that fails without your fix.
 
-Questions are welcome on the issue or in [Discussions Q&A](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
+5. Open the pull request against `development`. Say what you changed and why.
 
-## Development setup
+6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
-Requirements:
-- Go 1.25.0+
-- golangci-lint v2
+Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
+
+## Find your way around
+
+[How CloudEmu works](docs/architecture.md) explains the parts and the rules on one page. It also takes you through [adding an operation](docs/architecture.md#add-an-operation), file by file.
+
+Before a bigger change, such as a new service, tell us your plan in an issue. That saves you from writing code we can't merge.
+
+## Before you push
 
 ```bash
-go build ./...     # compile all packages
-go test ./...      # run all tests
-go vet ./...       # static analysis
+go build ./...
+go vet ./...
+go test ./...
+golangci-lint run --timeout=9m ./...
 ```
 
-### Run the real-user suite
+You need [golangci-lint](https://golangci-lint.run/welcome/install/) version 2. If about 20 Firestore tests fail, your Go is newer than 1.25. Set `GOEXPERIMENT=nojsonv2` and run them again.
 
-The real-user tests in `cmd/cloudemu` and `contrib/terraform` start the `cloudemu` binary or the Docker image and drive it with real SDKs, CLIs and Terraform. Run named tests, not the whole tree:
+If you changed an interface in `services/`, also run `go generate ./...` and commit what it writes. Don't edit those files by hand.
+
+A few habits that keep reviews short:
+
+- What works on AWS, Azure and GCP should behave the same on all three. If you add a feature to one, look at the others.
+- Return errors with `cerrors.New` or `cerrors.Newf`, make IDs with `idgen`, and keep state in a `memstore.Store`.
+- Take the time from the clock in `config`. Tests can then use a `config.FakeClock` and don't have to wait.
+- Lines have at most 140 characters, and functions at most 100 lines. The linter tells you about the rest. If you have to silence it, say why in a comment.
+
+## Run the real-user suite
+
+These tests start the finished `cloudemu` program and use it with real SDKs, command-line tools and Terraform. Run the ones you need by name, since all of them take long:
 
 ```bash
 BIN="$(mktemp -d)/cloudemu" && go build -o "$BIN" ./cmd/cloudemu
 CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
-docker build -t cloudemu:local .
-CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
-(cd contrib/terraform && CLOUDEMU_BIN="$BIN" CLOUDEMU_TF_LEG=aws go test -count=1 -run 'TestTerraformLifecycle' ./...)
-go test -count=1 -race ./internal/archguard ./internal/servetest
 ```
 
-`CLOUDEMU_PORT_BASE` and `CLOUDEMU_PORT_COUNT` pin a port range when several runs share a machine. In Docker mode the harness labels every container and volume it creates (`cloudemu.servetest=<run id>`) and removes them when the test ends. The other settings, the row names and the gap rules are in [docs/architecture.md: Testing like a real user](docs/architecture.md#testing-like-a-real-user).
-
-### CI checks that fail a PR
-
-- Build, Test (every shard and the Test gate), Race, Tidy, Compat matrix and Structure.
-- Docker image: the root `Dockerfile`, built once per run and shared with the jobs below.
-- Real-user (Docker): the real-user tests on the binary and on the Docker image, one leg per cloud (`aws`, `azure`, `gcp`, `other`). A test that skips for any reason other than another leg or another mode fails its leg.
-- Contrib (terraform), Contrib (testcontainers) (its container tests run on the image) and the other Contrib modules.
-- CodeQL (SAST) and Dependency Review.
-- Format (`gofmt -l .`) and Lint (`golangci-lint --new-from-rev`).
-
-Guard tests (`TestGuard*`) run in the Test job and fail it when an architecture rule breaks. A PR adds or keeps the real-user tests and guards for what it changes.
-
-## Code standards
-
-- Max line length: 140 characters
-- Max cyclomatic complexity: 10
-- Max function length: 100 lines / 50 statements
-- No magic numbers. Use named constants.
-- Import order: stdlib, third-party, local module (enforced by `gci`)
-- Thread safety: all mock implementations must use `sync.RWMutex`
-
-### Linting
-
-Run the linter before you open a PR:
+The same test on the Docker image:
 
 ```bash
-golangci-lint run --timeout=9m ./...
+docker build -t cloudemu:local .
+CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
 ```
 
-Fix every issue. If you need a `//nolint` directive, add a comment explaining why.
+Terraform for one cloud:
 
-## Making changes
+```bash
+(cd contrib/terraform && CLOUDEMU_BIN="$BIN" CLOUDEMU_TF_LEG=aws go test -count=1 -timeout 40m -run 'TestTerraformLifecycle' ./...)
+```
 
-### Adding a feature to an existing service
+[Testing like a real user](docs/contributing/testing.md) has the settings and shows how to add a test.
 
-1. Add types and methods to the driver interface (`services/<service>/driver/driver.go`).
-2. Implement them in all 3 providers (AWS, Azure, GCP).
-3. Wire them through the portable API layer (`services/<service>/<service>.go`).
-4. Add integration tests to `cloudemu_test.go`.
-5. Add unit tests to each provider's test file.
-6. Run the linter and the full test suite.
+## When CI is red
 
-### Adding a new service
+Most failures need one command. Run it and commit what it changed:
 
-1. Create the driver interface in `services/<service>/driver/driver.go`.
-2. Create provider implementations in `providers/{aws,azure,gcp}/<service>/`.
-3. Add a field to each Provider struct.
-4. Initialize it in each `New()` factory.
-5. Add the portable API wrapper.
-6. Add tests.
+- **Format**: `gofmt -w` on your files
+- **Checks**, go mod tidy: `go mod tidy`
+- **Checks**, generated files: `go generate ./...`
+- **Compat matrix**: `go run ./internal/compatgen`
 
-### Rules
+**Build**, **Test**, **Race** and **Lint** say what is wrong in their log. Race runs the tests with the race detector.
 
-- All 3 providers (AWS, Azure, GCP) must implement the same behavior.
-- Use `cerrors.New()` / `cerrors.Newf()` for error codes.
-- Use `config.FakeClock` for deterministic time in tests.
-- Use `memstore.Store[V]` for in-memory storage.
-- Use `idgen` for cloud-native IDs.
+**Docker image**, **Engines image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
 
-## Submitting changes
+The other steps of **Checks** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
 
-1. Make sure the tests pass: `go test ./...`
-2. Make sure the linter passes: `golangci-lint run --timeout=9m ./...`
-3. Push your branch and open a PR against `development`.
-4. In the PR description, say what changed and why.
+**CodeQL** and **Dependency Review** look for security problems in the code and in new dependencies.
 
-## Reporting issues
+A test called `TestGuard...` checks a rule and not a feature. Its message says what to do.
 
-- Use GitHub Issues for bugs and feature requests.
-- For bugs, include steps to reproduce.
-- Add the labels that apply (aws, azure, gcp, enhancement, bug).
+## Report a bug
 
-## Releases (maintainers)
+[Open an issue](https://github.com/stackshy/cloudemu/issues/new/choose) with the commands or code that show it, what you expected and what you got. If you know what the real cloud does, tell us that too.
 
-Pushing a `v*` tag triggers `.github/workflows/release.yml`. It runs
-GoReleaser, which builds cross-platform binaries, publishes a GitHub Release with
-`checksums.txt`, and pushes a Homebrew cask to `github.com/stackshy/homebrew-tap`
-(this is what makes `brew install stackshy/tap/cloudemu` work).
+## Releases
 
-One-time setup for the Homebrew push:
+For maintainers. Pushing a tag that starts with `v` builds the binaries, publishes the GitHub release with `checksums.txt`, and updates the Homebrew tap. The Homebrew part needs the secret `HOMEBREW_TAP_TOKEN`, a token that may write to `stackshy/homebrew-tap`. Without it, everything else is still published.
 
-1. The public tap repo `github.com/stackshy/homebrew-tap` must exist.
-2. Add a repository secret named `HOMEBREW_TAP_TOKEN`: a Personal Access Token
-   with write access to the tap repo. GoReleaser uses it to commit the cask.
-   Without it, the release still publishes and only the Homebrew push is skipped.
+If the release job is lost on the way and there is no release for the tag, start it again for the same tag, and never move or delete a tag that is out:
 
-Check config changes locally before tagging:
+```sh
+gh workflow run release.yml -f tag=v2.17.0
+```
+
+If you change the release configuration, try it first:
 
 ```sh
 go run github.com/goreleaser/goreleaser/v2@latest check
 go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=publish
 ```
 
+### Go modules in contrib
+
+`contrib/testcontainers`, `contrib/realengine` and `contrib/dockerengine` are Go modules that people install with `go get`. Each has its own version and its own tag, for example `contrib/realengine/v0.1.0`. A tag starting with `v` does nothing for them.
+
+In this repository they always use the CloudEmu next to them. People who install one get the CloudEmu version in its `go.mod` instead, so that release must have everything the module uses. If it doesn't, release CloudEmu first and then raise the version.
+
+Try the commit before you tag it, because a tag can't be taken back:
+
+```sh
+cd "$(mktemp -d)" && go mod init example.com/try
+go get github.com/stackshy/cloudemu/contrib/realengine/...@<commit>
+go build github.com/stackshy/cloudemu/contrib/realengine/...
+```
+
+If that builds, push the tag:
+
+```sh
+git tag contrib/realengine/v0.1.0 <commit>
+git push origin contrib/realengine/v0.1.0
+```
+
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Your contributions are published under the [MIT License](LICENSE).

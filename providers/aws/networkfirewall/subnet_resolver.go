@@ -18,6 +18,20 @@ func (m *Mock) SetSubnetResolver(r SubnetResolver) {
 	m.subnetResolver = r
 }
 
+// resolveZones returns the real Availability Zone of each subnet the
+// networking mock knows. Callers hold no lock: it is another service.
+func (m *Mock) resolveZones(ctx context.Context, subnetIDs ...string) map[string]string {
+	zones := make(map[string]string, len(subnetIDs))
+
+	for _, id := range subnetIDs {
+		if zone := m.resolveZone(ctx, id); zone != "" {
+			zones[id] = zone
+		}
+	}
+
+	return zones
+}
+
 // resolveZone returns the real Availability Zone of a subnet, or "" when no
 // resolver is wired or the subnet is unknown.
 func (m *Mock) resolveZone(ctx context.Context, subnetID string) string {

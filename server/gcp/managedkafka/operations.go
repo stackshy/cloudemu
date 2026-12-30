@@ -1,15 +1,17 @@
 package managedkafka
 
 import (
+	"fmt"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -32,7 +34,7 @@ const (
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *route) {
 	id := r.URL.Query().Get(clusterIDParam)
 
-	if h.poller == nil {
+	if h.shared {
 		// An empty body names no other service's cluster; it falls through to
 		// the driver's validation (400), as on real Managed Kafka.
 		if probe := probeBody(r); !sharedpath.Is(r, sharedpath.ManagedKafka) && len(probe) > 0 && !isKafkaBody(probe) {
@@ -40,7 +42,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *rout
 			return
 		}
 
-		if h.siblingOwns(r.Context(), rt, id) {
+		if h.siblingOwns(rt, id) {
 			writeIDTaken(w, rt, id, "another service's (GKE or AlloyDB)")
 			return
 		}
@@ -57,7 +59,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
+	writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
 }
 
 func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -78,11 +80,11 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, rt *route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b mkdriver.Cluster) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v mkdriver.Cluster) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -112,7 +114,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
+	writeOperation(w, op, fromDriverCluster(c), clusterTypeURL)
 }
 
 // deleteCluster handles DELETE .../clusters/{c}; the LRO response is Empty.
@@ -123,7 +125,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeOperation(w, op, struct{}{}, emptyTypeURL)
+	writeOperation(w, op, struct{}{}, emptyTypeURL)
 }
 
 // createTopic handles POST .../topics?topicId=; synchronous, returns the Topic.
@@ -160,11 +162,11 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, rt *route) 
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b mkdriver.Topic) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v mkdriver.Topic) []string { return []string{v.ID} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -206,28 +208,42 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rt *route)
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// listOperations handles GET .../operations with pageToken/pageSize. The shared
-// registry holds every service's operations; the driver knows which are Managed
-// Kafka's.
+// listOperations handles GET .../operations with pageToken/pageSize, reading
+// Managed Kafka's own records from the shared operations store in creation
+// order.
 func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, rt *route) {
-	all := h.ops.List("projects/"+rt.project+"/locations/"+rt.location, func(any) bool { return true })
+	var ops []opdriver.Operation
 
-	own := slices.DeleteFunc(all, func(op map[string]any) bool {
-		_, err := h.db.GetOperation(r.Context(), operationName(op))
+	if h.ops != nil {
+		var err error
 
-		return err != nil
-	})
+		ops, err = h.ops.ListOperations(r.Context(), "projects/"+rt.project+"/locations/"+rt.location,
+			opdriver.Filter{Service: mkdriver.OperationService})
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
 
-	page, err := pagination.PaginateSorted(own,
-		func(a, b map[string]any) bool { return operationName(a) < operationName(b) },
+	page, err := pagination.KeyedPage(ops,
+		func(op opdriver.Operation) []string { return []string{fmt.Sprintf("%020d", op.Seq)} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
 	// An empty page is [], not null.
-	items := append([]map[string]any{}, page.Items...)
+	items := make([]map[string]any, 0, len(page.Items))
+	for i := range page.Items {
+		response, metadata, err := h.RenderOperationResult(&page.Items[i])
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		items = append(items, gcprest.LongRunning(&page.Items[i], response, metadata))
+	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
 		operationsSeg:    items,
@@ -235,21 +251,14 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, rt *rou
 	})
 }
 
-// operationName reads the resource name of an Operation envelope.
-func operationName(op map[string]any) string {
-	name, _ := op["name"].(string)
-
-	return name
-}
-
 // writeIDTaken writes the 409 for a cluster id another service already uses
 // on the shared clusters path. Real GCP keeps GKE, AlloyDB and Managed Kafka
 // apart by hostname; the emulator serves them on one path, so it refuses the
 // second cluster rather than making one of the two unreachable.
 func writeIDTaken(w http.ResponseWriter, rt *route, id, owner string) {
-	gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
+	gcprest.WriteCErr(w, cerrors.New(cerrors.AlreadyExists,
 		"cluster "+clusterName(rt.project, rt.location, id)+" already exists: the id is used by "+owner+
-			" cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path")
+			" cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path"))
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

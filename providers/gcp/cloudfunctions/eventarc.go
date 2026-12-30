@@ -1,0 +1,280 @@
+package cloudfunctions
+
+import (
+	"context"
+	"encoding/json"
+	"path"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+)
+
+// pubsubCloudEventType is the CloudEvent type Eventarc stamps on a gen2 Cloud
+// Function's Pub/Sub trigger delivery, the same value real GCP requires on
+// EventTrigger.EventType for a Pub/Sub-triggered gen2 function.
+const pubsubCloudEventType = "google.cloud.pubsub.topic.v1.messagePublished"
+
+// invokeAsync is the invoke type of an event delivery.
+const invokeAsync = "Event"
+
+// pubsubMessageEvent is the PubsubMessage JSON that InvokeForTopic gets as its
+// event.
+type pubsubMessageEvent struct {
+	Data        string            `json:"data"`
+	Attributes  map[string]string `json:"attributes,omitempty"`
+	OrderingKey string            `json:"orderingKey,omitempty"`
+	MessageID   string            `json:"messageId,omitempty"`
+	PublishTime string            `json:"publishTime,omitempty"`
+}
+
+// gen2PubsubEvent is the structured-mode CloudEvent body a real gen2
+// Eventarc-backed Pub/Sub trigger receives: the CloudEvents envelope
+// (specversion/type/source/id/time) wrapping the Pub/Sub MessagePublishedData
+// payload ({message, subscription}). Real Eventarc delivers binary-mode
+// CloudEvents (ce-* as HTTP headers, the bare data as the request body), but
+// driver.InvokeInput carries a payload only (no headers), so structured mode,
+// the whole envelope as one JSON body, is the closest self-contained
+// equivalent the emulator's invoke contract can deliver.
+type gen2PubsubEvent struct {
+	SpecVersion     string              `json:"specversion"`
+	Type            string              `json:"type"`
+	Source          string              `json:"source"`
+	ID              string              `json:"id"`
+	Time            string              `json:"time,omitempty"`
+	DataContentType string              `json:"datacontenttype"`
+	Data            gen2PubsubEventData `json:"data"`
+}
+
+// gen2PubsubEventData is the Pub/Sub MessagePublishedData shape: the message
+// plus the (Eventarc-managed) subscription it was delivered through.
+type gen2PubsubEventData struct {
+	Message      pubsubMessageEvent `json:"message"`
+	Subscription string             `json:"subscription"`
+}
+
+// InvokeForTopic delivers a published Pub/Sub message to every Cloud Function
+// whose eventTrigger targets the topic: gen1 functions whose
+// eventTrigger.resource is the topic get the message as their event (the
+// legacy Pub/Sub {data, attributes, messageId, publishTime} shape); gen2
+// functions whose eventTrigger.pubsubTopic is the topic get the CloudEvent
+// envelope a real Eventarc-backed trigger delivers (see gen2PubsubEvent).
+// Best-effort: a missing or failing function is swallowed so a publish never
+// fails.
+//
+// ctx carries the re-entrant delivery depth (internal/recursionguard): a
+// function invoked from here that republishes to its own trigger topic would
+// otherwise recurse synchronously and unbounded (Publish -> InvokeForTopic ->
+// Invoke -> handler -> Publish -> ...), so once the depth reaches
+// recursionguard.MaxDepth this whole delivery hop is dropped.
+//
+//cloudemu:nointercept Pub/Sub delivers its messages through it; the client operation is Invoke
+func (m *Mock) InvokeForTopic(ctx context.Context, project, topic string, event []byte) {
+	depth := recursionguard.Depth(ctx)
+	if depth >= recursionguard.MaxDepth {
+		return
+	}
+
+	ctx = recursionguard.WithDepth(ctx, depth+1)
+
+	gen1Targets, gen2Targets := m.pubsubTargets(ctx, project, topic)
+
+	for _, name := range gen1Targets {
+		_, _ = m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: event, InvokeType: invokeAsync})
+	}
+
+	m.invokeGen2Targets(ctx, project, topic, gen2Targets, event)
+}
+
+// pubsubTargets returns the (short) names of the gen1 and gen2 functions whose
+// eventTrigger targets topic.
+func (m *Mock) pubsubTargets(ctx context.Context, project, topic string) (gen1, gen2 []string) {
+	fullTopic := "projects/" + project + "/topics/" + topic
+
+	metas, _ := m.ListGen1Metadata(ctx) // best effort, like the delivery
+
+	for i := range metas {
+		if gen1PubsubTriggerMatches(metas[i].EventTrigger, topic, fullTopic) {
+			gen1 = append(gen1, path.Base(metas[i].Name))
+		}
+	}
+
+	fns, _ := m.ListGen2Functions(ctx)
+
+	for i := range fns {
+		if et := fns[i].EventTrigger; et != nil && topicRefMatches(et.PubsubTopic, topic, fullTopic) {
+			gen2 = append(gen2, path.Base(fns[i].Name))
+		}
+	}
+
+	return gen1, gen2
+}
+
+// invokeGen2Targets decodes event into the flat message fields and invokes
+// each gen2 target with the CloudEvent-wrapped payload a real Eventarc
+// delivery carries. A malformed event (never produced by Pub/Sub,
+// but defensive) drops gen2 delivery only; the gen1 delivery above already
+// completed unaffected.
+func (m *Mock) invokeGen2Targets(ctx context.Context, project, topic string, targets []string, event []byte) {
+	if len(targets) == 0 {
+		return
+	}
+
+	var msg pubsubMessageEvent
+	if err := json.Unmarshal(event, &msg); err != nil {
+		return
+	}
+
+	for _, name := range targets {
+		payload, err := json.Marshal(buildGen2PubsubEvent(project, topic, name, msg))
+		if err != nil {
+			continue
+		}
+
+		_, _ = m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeAsync})
+	}
+}
+
+// buildGen2PubsubEvent wraps a published message into the CloudEvent shape a
+// gen2 function's Pub/Sub eventTrigger delivers. subscription is a synthetic
+// Eventarc-managed subscription name: real GCP auto-creates one per trigger
+// (eventarc-<region>-<trigger>-sub-<suffix>), and CloudEmu does not model
+// Eventarc trigger resources, so a stable name is derived from the target
+// function so repeated invocations for the same function are consistent.
+func buildGen2PubsubEvent(project, topic, function string, msg pubsubMessageEvent) gen2PubsubEvent {
+	return gen2PubsubEvent{
+		SpecVersion:     "1.0",
+		Type:            pubsubCloudEventType,
+		Source:          "//pubsub.googleapis.com/projects/" + project + "/topics/" + topic,
+		ID:              msg.MessageID,
+		Time:            msg.PublishTime,
+		DataContentType: "application/json",
+		Data: gen2PubsubEventData{
+			Message:      msg,
+			Subscription: "projects/" + project + "/subscriptions/eventarc-" + function + "-sub-000",
+		},
+	}
+}
+
+// gen1PubsubTriggerMatches reports whether a gen1 eventTrigger is a Pub/Sub
+// trigger on the given topic. The "/topics/" guard keeps a same-named GCS
+// bucket or Firestore document trigger from matching a topic.
+func gen1PubsubTriggerMatches(et *driver.Gen1EventTrigger, topic, fullTopic string) bool {
+	if et == nil || !strings.Contains(et.Resource, "/topics/") {
+		return false
+	}
+
+	return topicRefMatches(et.Resource, topic, fullTopic)
+}
+
+// topicRefMatches reports whether a topic reference (a full resource name or, as
+// a tolerance, a bare topic id) points at the topic.
+func topicRefMatches(ref, topic, fullTopic string) bool {
+	if ref == "" {
+		return false
+	}
+
+	return ref == fullTopic || path.Base(ref) == topic
+}
+
+// storageFilterBucket is the event filter that binds a 2nd gen Cloud Storage
+// trigger to a bucket.
+const storageFilterBucket = "bucket"
+
+// gen2StorageEvent is the CloudEvent a 2nd gen storage trigger gets. Its data is
+// the storage#object resource. Eventarc sends the attributes as ce- headers, but
+// an in-process invoke carries only a payload, so this is the structured form.
+type gen2StorageEvent struct {
+	SpecVersion     string          `json:"specversion"`
+	Type            string          `json:"type"`
+	Source          string          `json:"source"`
+	Subject         string          `json:"subject"`
+	ID              string          `json:"id"`
+	Time            string          `json:"time,omitempty"`
+	DataContentType string          `json:"datacontenttype"`
+	Data            json.RawMessage `json:"data"`
+}
+
+// InvokeForObjectEvent invokes every 2nd gen function whose event trigger names
+// the bucket and event type. A 1st gen function hears of an object through a
+// notification config and InvokeForTopic instead. A function that is missing or
+// fails does not fail the object write.
+//
+// ctx carries the delivery depth: a function that writes to its own trigger
+// bucket stops at recursionguard.MaxDepth.
+//
+//cloudemu:nointercept Cloud Storage delivers its events through it; the client operation is Invoke
+func (m *Mock) InvokeForObjectEvent(ctx context.Context, bucket, eventType string, resource []byte) {
+	depth := recursionguard.Depth(ctx)
+	if depth >= recursionguard.MaxDepth {
+		return
+	}
+
+	targets := m.storageTargets(ctx, bucket, eventType)
+	if len(targets) == 0 {
+		return
+	}
+
+	payload, err := storageEvent(bucket, eventType, resource)
+	if err != nil {
+		return
+	}
+
+	ctx = recursionguard.WithDepth(ctx, depth+1)
+
+	for _, name := range targets {
+		_, _ = m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: payload, InvokeType: invokeAsync})
+	}
+}
+
+// storageTargets lists the short names of the 2nd gen functions with a storage
+// trigger on bucket for eventType.
+func (m *Mock) storageTargets(ctx context.Context, bucket, eventType string) (names []string) {
+	fns, _ := m.ListGen2Functions(ctx) // best effort, like the delivery
+
+	for i := range fns {
+		if storageTriggerMatches(fns[i].EventTrigger, bucket, eventType) {
+			names = append(names, path.Base(fns[i].Name))
+		}
+	}
+
+	return names
+}
+
+func storageTriggerMatches(et *driver.Gen2EventTrigger, bucket, eventType string) bool {
+	if et == nil || et.EventType != eventType {
+		return false
+	}
+
+	for _, f := range et.EventFilters {
+		if f.Attribute == storageFilterBucket {
+			return f.Value == bucket
+		}
+	}
+
+	return false
+}
+
+func storageEvent(bucket, eventType string, resource []byte) ([]byte, error) {
+	var obj struct {
+		Name       string `json:"name"`
+		Generation string `json:"generation"`
+		Updated    string `json:"updated"`
+	}
+
+	if err := json.Unmarshal(resource, &obj); err != nil {
+		return nil, err
+	}
+
+	return json.Marshal(gen2StorageEvent{
+		SpecVersion: "1.0",
+		Type:        eventType,
+		// The project of a bucket's event source is always "_".
+		Source:          "//storage.googleapis.com/projects/_/buckets/" + bucket,
+		Subject:         "objects/" + obj.Name,
+		ID:              bucket + "/" + obj.Name + "/" + obj.Generation,
+		Time:            obj.Updated,
+		DataContentType: "application/json",
+		Data:            resource,
+	})
+}
