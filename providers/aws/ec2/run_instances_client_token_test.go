@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -111,6 +112,49 @@ func TestRunInstancesClientTokenSequential(t *testing.T) {
 
 	if len(all) != 2 {
 		t.Fatalf("backend holds %d instances, want 2", len(all))
+	}
+}
+
+func TestRunInstancesClientTokenParameterMismatch(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	cfg := defaultConfig()
+	cfg.ClientToken = "token-params"
+
+	first, err := m.RunInstances(ctx, cfg, 1)
+	if err != nil {
+		t.Fatalf("RunInstances (first): %v", err)
+	}
+
+	retry, err := m.RunInstances(ctx, cfg, 1)
+	if err != nil {
+		t.Fatalf("RunInstances (identical retry): %v", err)
+	}
+
+	if len(retry) != 1 || retry[0].ID != first[0].ID {
+		t.Fatalf("retry returned %v, want same as first %q", instanceIDsOf(retry), first[0].ID)
+	}
+
+	changed := cfg
+	changed.InstanceType = "t3.small"
+
+	_, err = m.RunInstances(ctx, changed, 1)
+	if err == nil {
+		t.Fatal("RunInstances with changed InstanceType and same ClientToken succeeded, want IdempotentParameterMismatch")
+	}
+
+	if !cerrors.IsInvalidArgument(err) || cerrors.ReasonOf(err) != reasonIdempotentParameterMismatch {
+		t.Fatalf("err = %v (reason=%q), want InvalidArgument/%s", err, cerrors.ReasonOf(err), reasonIdempotentParameterMismatch)
+	}
+
+	all, err := m.DescribeInstances(ctx, nil, nil)
+	if err != nil {
+		t.Fatalf("DescribeInstances: %v", err)
+	}
+
+	if len(all) != 1 {
+		t.Fatalf("backend holds %d instances, want 1", len(all))
 	}
 }
 

@@ -10,6 +10,8 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -117,6 +119,10 @@ const (
 
 	// reservationPrefix is the AWS reservation-id prefix (r-xxxx).
 	reservationPrefix = "r-"
+
+	// reasonIdempotentParameterMismatch is the EC2 error code returned when a
+	// ClientToken is reused with different RunInstances parameters.
+	reasonIdempotentParameterMismatch = "IdempotentParameterMismatch"
 )
 
 type lifecycleTransition struct {
@@ -320,9 +326,9 @@ type Mock struct {
 	// releases it on terminate, so the VPC subnet / security-group delete guards
 	// see a running instance's interface. nil until wired by the provider.
 	networking Networking
-	// mu guards managedResourceVisibility, clientTokens, clientTokenInflight and
-	// subnetIPCounters, which are scalar/map shared state that (unlike the
-	// memstores) has no internal locking of their own.
+	// mu guards managedResourceVisibility, clientTokens, clientTokenParams,
+	// clientTokenInflight and subnetIPCounters, which are scalar/map shared state
+	// that (unlike the memstores) has no internal locking of their own.
 	mu sync.RWMutex
 	// managedResourceVisibility is "visible" or "hidden". When "hidden",
 	// service-provider-managed instances are omitted from DescribeInstances
@@ -333,6 +339,10 @@ type Mock struct {
 	// of double-provisioning (AWS idempotency). Permanent. An emulator needs no
 	// expiry window.
 	clientTokens map[string][]string
+	// clientTokenParams maps a RunInstances ClientToken to the canonical request
+	// fingerprint of the launch that claimed it, so a retry with changed
+	// parameters returns IdempotentParameterMismatch.
+	clientTokenParams map[string]string
 	// clientTokenInflight tracks ClientTokens whose launch is still provisioning,
 	// so two concurrent RunInstances carrying the same token cannot both provision
 	// (one reserves the token and launches; the others wait on its result). An
@@ -447,6 +457,7 @@ func New(opts *config.Options) *Mock {
 
 		managedResourceVisibility: visibilityVisible,
 		clientTokens:              make(map[string][]string),
+		clientTokenParams:         make(map[string]string),
 		clientTokenInflight:       make(map[string]*clientTokenLaunch),
 		subnetIPCounters:          make(map[string]int),
 	}
@@ -597,22 +608,57 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 // clientTokenLaunch is the shared result of an in-flight tokened RunInstances:
 // waiters block on done, then read ids/err (set before done is closed).
 type clientTokenLaunch struct {
-	done chan struct{}
-	ids  []string
-	err  error
+	done        chan struct{}
+	fingerprint string
+	ids         []string
+	err         error
+}
+
+// runInstancesFingerprint returns a stable digest of a RunInstances request so
+// a reused ClientToken can distinguish an identical replay from a mismatched call.
+//
+//nolint:gocritic // hugeParam: matches RunInstances parameter shape.
+func runInstancesFingerprint(cfg driver.InstanceConfig, count int) string {
+	b, err := json.Marshal(struct {
+		Config driver.InstanceConfig
+		Count  int
+	}{
+		Config: cfg,
+		Count:  count,
+	})
+	if err != nil {
+		return ""
+	}
+
+	sum := sha256.Sum256(b)
+
+	return hex.EncodeToString(sum[:])
+}
+
+func idempotentParameterMismatchErr() error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonIdempotentParameterMismatch,
+		"Request parameters do not match the parameters of a previous call with the same client token")
 }
 
 // runInstancesIdempotent provisions at most one instance set per ClientToken.
 // The first caller reserves the token under m.mu and launches; concurrent
 // callers with the same token find the reservation and wait on its result, and
 // a later retry finds the recorded ids, so a token never provisions twice.
+// Reusing a token with different parameters returns IdempotentParameterMismatch.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	token := cfg.ClientToken
+	fp := runInstancesFingerprint(cfg, count)
 
 	m.mu.Lock()
 	if ids, ok := m.clientTokens[token]; ok {
+		if recordedFP, hasFP := m.clientTokenParams[token]; hasFP && recordedFP != fp {
+			m.mu.Unlock()
+
+			return nil, idempotentParameterMismatchErr()
+		}
+
 		m.mu.Unlock()
 
 		return m.relaunched(ids)
@@ -626,10 +672,14 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 			return nil, inflight.err
 		}
 
+		if inflight.fingerprint != fp {
+			return nil, idempotentParameterMismatchErr()
+		}
+
 		return m.relaunched(inflight.ids)
 	}
 
-	launch := &clientTokenLaunch{done: make(chan struct{})}
+	launch := &clientTokenLaunch{done: make(chan struct{}), fingerprint: fp}
 	m.clientTokenInflight[token] = launch
 	m.mu.Unlock()
 
@@ -645,6 +695,7 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 		}
 
 		m.clientTokens[token] = ids
+		m.clientTokenParams[token] = fp
 		launch.ids = ids
 	} else {
 		launch.err = err
