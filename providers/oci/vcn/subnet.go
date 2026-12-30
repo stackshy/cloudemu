@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -18,7 +19,15 @@ type subnetData struct {
 
 // CreateSubnet creates a subnet inside a VCN. Real OCI requires the block to
 // sit inside the VCN's and not overlap a sibling subnet.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+	if err := ocierr.CheckCompartment(ctx); err != nil {
+		return nil, err
+	}
+
+	if err := checkDNSLabel(cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -45,12 +54,12 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		VCNID:              cfg.VPCID,
 		CIDRBlock:          cfg.CIDRBlock,
 		AvailabilityDomain: cfg.AvailabilityZone,
-		State:              StateAvailable,
+		State:              driver.OCIStateAvailable,
 		Tags:               copyTags(cfg.Tags),
 	}
 
 	m.subnets.Set(id, s)
-	m.record(id)
+	m.record(ctx, id)
 
 	info := toSubnetInfo(s)
 

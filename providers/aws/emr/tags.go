@@ -1,10 +1,14 @@
 package emr
 
-import "github.com/stackshy/cloudemu/v2/services/emr/driver"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
+)
 
 // AddTags upserts tags on a driver.Cluster by key (AddTags). terraform-provider-aws
 // calls this to reconcile driver.Tag changes on an existing driver.Cluster.
-func (s *Mock) AddTags(clusterID string, tags []driver.TagInput) error {
+func (s *Mock) AddTags(_ context.Context, clusterID string, tags []driver.TagInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -22,7 +26,7 @@ func (s *Mock) AddTags(clusterID string, tags []driver.TagInput) error {
 }
 
 // RemoveTags deletes tags from a driver.Cluster by key (RemoveTags).
-func (s *Mock) RemoveTags(clusterID string, keys []string) error {
+func (s *Mock) RemoveTags(_ context.Context, clusterID string, keys []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

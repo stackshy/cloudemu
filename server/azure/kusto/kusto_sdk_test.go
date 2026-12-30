@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,13 +25,6 @@ const (
 	clusterName = "testadxcluster"
 	dbName      = "telemetry"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -51,7 +44,7 @@ func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM})
+	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM, Kusto: cloudP.Kusto})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -94,7 +87,7 @@ func TestSDKKustoLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -102,7 +95,7 @@ func TestSDKKustoLifecycle(t *testing.T) {
 	createCluster(t, ctx, clusters)
 	assertClusterListed(t, ctx, clusters)
 
-	databases, err := armkusto.NewDatabasesClient(subID, fakeCred{}, clientOpts(ts))
+	databases, err := armkusto.NewDatabasesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewDatabasesClient: %v", err)
 	}
@@ -118,13 +111,14 @@ func TestSDKKustoLifecycle(t *testing.T) {
 // TestSDKKustoClusterComputedDefaults verifies a cluster created without a
 // properties block still reports the computed property defaults real Azure
 // always echoes on GET (engineType=V3, publicNetworkAccess=Enabled,
+// publicIPType=IPv4, restrictOutboundNetworkAccess=Disabled,
 // enableAutoStop=true, enableStreamingIngest/DiskEncryption/DoubleEncryption/
 // Purge=false), and that the returned id uses the capitalized Clusters segment.
 func TestSDKKustoClusterComputedDefaults(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -162,6 +156,14 @@ func TestSDKKustoClusterComputedDefaults(t *testing.T) {
 		t.Errorf("publicNetworkAccess = %v, want Enabled", p.PublicNetworkAccess)
 	}
 
+	if p.PublicIPType == nil || *p.PublicIPType != armkusto.PublicIPTypeIPv4 {
+		t.Errorf("publicIPType = %v, want IPv4", p.PublicIPType)
+	}
+
+	if p.RestrictOutboundNetworkAccess == nil || *p.RestrictOutboundNetworkAccess != armkusto.ClusterNetworkAccessFlagDisabled {
+		t.Errorf("restrictOutboundNetworkAccess = %v, want Disabled", p.RestrictOutboundNetworkAccess)
+	}
+
 	if p.EnableAutoStop == nil || !*p.EnableAutoStop {
 		t.Errorf("enableAutoStop = %v, want true", p.EnableAutoStop)
 	}
@@ -186,12 +188,12 @@ func TestSDKKustoClusterComputedDefaults(t *testing.T) {
 // non-default property values supplied on create are preserved verbatim on the
 // create response AND a subsequent GET, never overwritten by the computed
 // defaults. This guards the pointer + omitempty "unset vs explicit false"
-// distinction across all seven property fields, including enableDoubleEncryption.
+// distinction across the property fields, including enableDoubleEncryption.
 func TestSDKKustoClusterExplicitPropertiesPreserved(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -203,13 +205,15 @@ func TestSDKKustoClusterExplicitPropertiesPreserved(t *testing.T) {
 			Tier: to.Ptr(armkusto.AzureSKUTierStandard),
 		},
 		Properties: &armkusto.ClusterProperties{
-			EngineType:             to.Ptr(armkusto.EngineTypeV2),
-			PublicNetworkAccess:    to.Ptr(armkusto.PublicNetworkAccessDisabled),
-			EnableAutoStop:         to.Ptr(false),
-			EnableDiskEncryption:   to.Ptr(true),
-			EnablePurge:            to.Ptr(true),
-			EnableStreamingIngest:  to.Ptr(true),
-			EnableDoubleEncryption: to.Ptr(true),
+			EngineType:                    to.Ptr(armkusto.EngineTypeV2),
+			PublicNetworkAccess:           to.Ptr(armkusto.PublicNetworkAccessDisabled),
+			PublicIPType:                  to.Ptr(armkusto.PublicIPTypeDualStack),
+			RestrictOutboundNetworkAccess: to.Ptr(armkusto.ClusterNetworkAccessFlagEnabled),
+			EnableAutoStop:                to.Ptr(false),
+			EnableDiskEncryption:          to.Ptr(true),
+			EnablePurge:                   to.Ptr(true),
+			EnableStreamingIngest:         to.Ptr(true),
+			EnableDoubleEncryption:        to.Ptr(true),
 		},
 	}, nil)
 	if err != nil {
@@ -246,6 +250,14 @@ func assertExplicitProps(t *testing.T, phase string, p *armkusto.ClusterProperti
 
 	if p.PublicNetworkAccess == nil || *p.PublicNetworkAccess != armkusto.PublicNetworkAccessDisabled {
 		t.Errorf("%s: publicNetworkAccess = %v, want Disabled", phase, p.PublicNetworkAccess)
+	}
+
+	if p.PublicIPType == nil || *p.PublicIPType != armkusto.PublicIPTypeDualStack {
+		t.Errorf("%s: publicIPType = %v, want DualStack", phase, p.PublicIPType)
+	}
+
+	if p.RestrictOutboundNetworkAccess == nil || *p.RestrictOutboundNetworkAccess != armkusto.ClusterNetworkAccessFlagEnabled {
+		t.Errorf("%s: restrictOutboundNetworkAccess = %v, want Enabled", phase, p.RestrictOutboundNetworkAccess)
 	}
 
 	if p.EnableAutoStop == nil || *p.EnableAutoStop {

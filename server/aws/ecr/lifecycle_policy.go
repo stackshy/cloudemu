@@ -47,7 +47,7 @@ func (h *Handler) putLifecyclePolicy(w http.ResponseWriter, r *http.Request) {
 
 	policy, err := parseLifecyclePolicyText(req.LifecyclePolicyText)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
@@ -108,14 +108,14 @@ func (h *Handler) writeLifecyclePolicyResult(
 			return
 		}
 
-		wire.WriteJSONError(w, http.StatusBadRequest, "LifecyclePolicyNotFoundException", cerrors.Message(err))
+		writeErr(w, wire.WithReason(err, "LifecyclePolicyNotFoundException"))
 
 		return
 	}
 
 	text, err := marshalLifecyclePolicyText(policy)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusInternalServerError, "ServerException", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

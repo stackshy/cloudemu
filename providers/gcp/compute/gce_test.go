@@ -6,9 +6,10 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	gcpvpc "github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -129,7 +130,7 @@ func TestRunInstances(t *testing.T) {
 			default:
 				require.NoError(t, err)
 				require.Len(t, instances, tt.count)
-				assert.Equal(t, compute.StateRunning, instances[0].State)
+				assert.Equal(t, driver.StateRunning, instances[0].State)
 				assert.Equal(t, tt.cfg.ImageID, instances[0].ImageID)
 				assert.Equal(t, tt.cfg.InstanceType, instances[0].InstanceType)
 				assert.NotEmpty(t, instances[0].ID)
@@ -207,7 +208,7 @@ func TestStartInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateRunning, desc[0].State)
+				assert.Equal(t, driver.StateRunning, desc[0].State)
 			}
 		})
 	}
@@ -245,7 +246,7 @@ func TestStopInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateStopped, desc[0].State)
+				assert.Equal(t, driver.StateStopped, desc[0].State)
 			}
 		})
 	}
@@ -280,7 +281,7 @@ func TestRebootInstances(t *testing.T) {
 				require.NoError(t, err)
 				desc, descErr := m.DescribeInstances(ctx, tt.ids, nil)
 				require.NoError(t, descErr)
-				assert.Equal(t, compute.StateRunning, desc[0].State)
+				assert.Equal(t, driver.StateRunning, desc[0].State)
 			}
 		})
 	}
@@ -316,7 +317,7 @@ func TestTerminateInstances(t *testing.T) {
 				desc, descErr := m.DescribeInstances(ctx, []string{id}, nil)
 				require.NoError(t, descErr)
 				require.Len(t, desc, 1)
-				assert.Equal(t, compute.StateTerminated, desc[0].State)
+				assert.Equal(t, driver.StateTerminated, desc[0].State)
 			}
 		})
 	}
@@ -1380,7 +1381,7 @@ func TestCancelSpotRequestsPersistentType(t *testing.T) {
 	desc, err := m.DescribeInstances(ctx, []string{instID}, nil)
 	require.NoError(t, err)
 	require.Len(t, desc, 1)
-	assert.Equal(t, compute.StateRunning, desc[0].State)
+	assert.Equal(t, driver.StateRunning, desc[0].State)
 }
 
 func TestCreateVolume(t *testing.T) {
@@ -1764,31 +1765,34 @@ func TestDescribeImages(t *testing.T) {
 	assert.NotEmpty(t, img2.ID)
 }
 
-func TestSetInstanceVPC(t *testing.T) {
-	m := newTestMock()
+// TestRunInstancesInSubnetGetsFirstFreeIP launches two instances into a
+// subnetwork through the Go library without a private IP. Like serve and real
+// GCP, they get the first free host addresses of the subnet's range.
+func TestRunInstancesInSubnetGetsFirstFreeIP(t *testing.T) {
 	ctx := context.Background()
+	opts := config.NewOptions(config.WithRegion("us-central1"), config.WithProjectID("test-project"))
+	network := gcpvpc.New(opts)
+	m := New(opts)
+	m.SetNetworkLookup(network)
 
-	cfg := driver.InstanceConfig{
-		ImageID:      "img-123",
-		InstanceType: "n1-standard-1",
-		Tags:         map[string]string{"env": "test"},
+	vpc, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	t.Run("success", func(t *testing.T) {
-		instances, err := m.RunInstances(ctx, cfg, 1)
-		require.NoError(t, err)
+	subnet, err := network.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vpc.ID, CIDRBlock: "10.0.1.0/24", AvailabilityZone: "us-central1"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		err = m.SetInstanceVPC(instances[0].ID, "vpc-123")
-		require.NoError(t, err)
+	insts, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-micro", SubnetID: subnet.ID}, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
 
-		desc, err := m.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-		require.NoError(t, err)
-		assert.Equal(t, 1, len(desc))
-		assert.Equal(t, "vpc-123", desc[0].VPCID)
-	})
-
-	t.Run("instance not found", func(t *testing.T) {
-		err := m.SetInstanceVPC("i-nonexistent", "vpc-123")
-		require.Error(t, err)
-	})
+	for i, want := range []string{"10.0.1.2", "10.0.1.3"} {
+		if insts[i].PrivateIP != want {
+			t.Errorf("instance %d: ip %s, want %s", i, insts[i].PrivateIP, want)
+		}
+	}
 }

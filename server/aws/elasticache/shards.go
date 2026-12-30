@@ -222,11 +222,6 @@ func (h *Handler) testFailover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if r.Form.Get("NodeGroupId") == "" {
-		writeErr(w, paramValueError("NodeGroupId is required"))
-		return
-	}
-
 	rg, err := mgr.TestFailover(r.Context(), r.Form.Get("ReplicationGroupId"), r.Form.Get("NodeGroupId"))
 	if err != nil {
 		writeErr(w, err)

@@ -26,6 +26,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -97,21 +100,28 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/jobs[/…] paths. The jobs
-// resource-type guard keeps it disjoint from Memorystore (instances|operations),
-// Eventarc (triggers), GKE (clusters), and the rest of the /v1/projects/ family,
-// so registration order among them is unconstrained. Cloud Run's jobs live under
-// the /v2/ prefix, so there is no collision there either.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /v1/projects/{p}/locations/{l}/jobs[/…] paths. The jobs
+// resource-type guard keeps it disjoint from Memorystore
+// (instances|operations), Eventarc (triggers), GKE (clusters), and the rest of
+// the /v1/projects/ family. Cloud Run's jobs live under the /v2/ prefix, so
+// there is no collision there either.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the jobs, shared with Cloud Run.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		sharedpath.Shared(jobsSeg).Choose(sharedpath.CloudScheduler, h.claims),
+	})
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Scheduler path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Scheduler path"))
 		return
 	}
 
@@ -171,5 +181,5 @@ func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt route) {
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Cloud Scheduler operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Cloud Scheduler operation"))
 }

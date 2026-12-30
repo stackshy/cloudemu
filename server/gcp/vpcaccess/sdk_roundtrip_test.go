@@ -35,9 +35,6 @@ func newSDKClient(t *testing.T) (*vpcaccess.Service, string) {
 		t.Fatalf("vpcaccess.NewService: %v", err)
 	}
 
-	// A connector needs a real compute network to attach to.
-	post(t, ts.URL+"/compute/v1/projects/mock-project/global/networks", `{"name":"default","autoCreateSubnetworks":false}`)
-
 	endpoints[svc] = ts.URL
 
 	return svc, "mock-project"
@@ -467,7 +464,7 @@ func TestConnectorCreateRangeMustBeInternal(t *testing.T) {
 		"public":     {"8.8.8.0/28", "8.8.8.0/28"},
 		"beyond-172": {"172.32.0.0/28", "172.32.0.0/28"},
 		"ipv6":       {"fd00::/28", "fd00::/28"},
-		"ten":        {"10.200.0.0/28", ""},
+		"ten":        {"10.100.0.0/28", ""},
 		"one72":      {"172.31.0.0/28", ""},
 		"one92":      {"192.168.4.0/28", ""},
 		"shared":     {"100.64.0.0/28", ""},
@@ -494,8 +491,9 @@ func TestConnectorCreateSubnetValidation(t *testing.T) {
 	subnet(project, "us-central1",
 		`{"name":"psc","network":"global/networks/default","ipCidrRange":"10.32.0.0/28","purpose":"PRIVATE_SERVICE_CONNECT"}`)
 	subnet(project, "europe-west1", `{"name":"elsewhere","network":"global/networks/default","ipCidrRange":"10.33.0.0/28"}`)
-	post(t, endpoints[svc]+"/compute/v1/projects/host/global/networks", `{"name":"shared","autoCreateSubnetworks":false}`)
-	subnet("host", "us-central1", `{"name":"good","network":"global/networks/shared","ipCidrRange":"10.30.0.0/28"}`)
+	post(t, endpoints[svc]+"/v1/projects", `{"projectId":"host-project"}`)
+	post(t, endpoints[svc]+"/compute/v1/projects/host-project/global/networks", `{"name":"shared","autoCreateSubnetworks":false}`)
+	subnet("host-project", "us-central1", `{"name":"good","network":"global/networks/shared","ipCidrRange":"10.30.0.0/28"}`)
 
 	for _, tt := range []struct{ id, body, want string }{
 		{"empty", `{"subnet":{}}`, "either a subnet"},
@@ -508,7 +506,7 @@ func TestConnectorCreateSubnetValidation(t *testing.T) {
 		{"used", `{"subnet":{"name":"good"}}`, "already used"},
 		// gcloud fills network with "default" next to --subnet.
 		{"gcloud-form", `{"network":"default","subnet":{"name":"shared-net"}}`, ""},
-		{"host-project", `{"network":"no-such-net","subnet":{"name":"good","project_id":"host"}}`, ""},
+		{"host-project", `{"network":"no-such-net","subnet":{"name":"good","project_id":"host-project"}}`, ""},
 		{"empty-subnet", `{"network":"default","ipCidrRange":"10.42.0.0/28","subnet":{}}`, ""},
 	} {
 		t.Run(tt.id, func(t *testing.T) {
@@ -645,4 +643,16 @@ func TestConnectorPatchValidation(t *testing.T) {
 	}
 
 	wantScaling(t, svc, conn, 4, 10, 400, 1000)
+
+	// Valid: the same network sent as a full project resource path.
+	project := strings.Split(parent, "/")[1]
+	if _, err := svc.Projects.Locations.Connectors.Patch(conn, &vpcaccess.Connector{
+		Network: "projects/" + project + "/global/networks/default",
+	}).UpdateMask("network").Do(); err != nil {
+		t.Fatalf("Patch with full network path: %v", err)
+	}
+
+	// Refused: the same network name under another project.
+	wantAnswer(t, svc, http.MethodPatch, "/v1/"+conn+"?updateMask=network",
+		`{"network":"projects/other/global/networks/default"}`, "connector.network")
 }

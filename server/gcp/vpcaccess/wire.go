@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
@@ -87,7 +88,7 @@ func renameSubnetFields(raw json.RawMessage) json.RawMessage {
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
@@ -95,7 +96,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(normalizeEnumNumbers(raw), &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -172,7 +173,7 @@ func responseAny(resourceJSON json.RawMessage) json.RawMessage {
 func writeConnector(w http.ResponseWriter, res *vpcdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -183,25 +184,14 @@ func writeConnector(w http.ResponseWriter, res *vpcdriver.Resource) {
 
 // writeResourceOperation writes a completed operation carrying the connector as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *vpcdriver.Operation, res *vpcdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, op *vpcdriver.Operation, res *vpcdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response).
-func (h *Handler) doneOperation(name string, resp json.RawMessage) operationJSON {
-	if h.ops != nil {
-		h.ops.Register(name, resp)
-	}
-
-	return operationJSON{Name: name, Done: true, Response: resp}
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
 }
 
 // putJSON marshals val and stores it under key in m.

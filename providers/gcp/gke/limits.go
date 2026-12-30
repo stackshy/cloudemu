@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // GKE's published size limits, see
@@ -39,7 +40,7 @@ func checkPoolZoneCount(field, machineType string, n int64) error {
 
 // checkClusterTotal rejects a cluster whose pools add up to more nodes than GKE
 // allows. pools are the cluster's pools as they would be after the change.
-func checkClusterTotal(autopilot *Autopilot, pools []NodePool) error {
+func checkClusterTotal(autopilot *gkedriver.Autopilot, pools []gkedriver.NodePool) error {
 	limit := int64(maxNodesPerCluster)
 	if autopilot != nil && autopilot.Enabled {
 		limit = maxNodesPerAutopilot
@@ -59,10 +60,10 @@ func checkClusterTotal(autopilot *Autopilot, pools []NodePool) error {
 
 // poolsWithLocked returns the cluster's pools with change applied to each and,
 // when added is non-nil, that pool appended. Caller holds m.mu.
-func (m *Mock) poolsWithLocked(location, cluster string, added *NodePool, change func(*NodePool)) []NodePool {
+func (m *Mock) poolsWithLocked(location, cluster string, added *gkedriver.NodePool, change func(*gkedriver.NodePool)) []gkedriver.NodePool {
 	prefix := location + "/" + cluster + "/"
 
-	var out []NodePool
+	var out []gkedriver.NodePool
 
 	for _, k := range sortedKeys(m.nodePools) {
 		np, ok := m.nodePools.Get(k)
@@ -86,7 +87,7 @@ func (m *Mock) poolsWithLocked(location, cluster string, added *NodePool, change
 
 // checkResizeLocked checks the limits for the cluster after change is applied to
 // its pools. Caller holds m.mu.
-func (m *Mock) checkResizeLocked(location, cluster string, change func(*NodePool)) error {
+func (m *Mock) checkResizeLocked(location, cluster string, change func(*gkedriver.NodePool)) error {
 	c, ok := m.clusters.Get(clusterKey(location, cluster))
 	if !ok {
 		return nil

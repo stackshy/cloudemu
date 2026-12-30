@@ -11,6 +11,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -365,11 +367,11 @@ func TestExportTasksSnapshotRoundTrip(t *testing.T) {
 	id, err := f.logs.CreateExportTask(ctx, f.input())
 	require.NoError(t, err)
 
-	data, err := f.logs.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, f.logs, snapshot.Options{})
 	require.NoError(t, err)
 
 	var raw map[string]json.RawMessage
-	require.NoError(t, json.Unmarshal(data, &raw))
+	require.NoError(t, json.Unmarshal(data.State, &raw))
 	assert.Contains(t, raw, "exportTasks")
 
 	restored := New(f.logs.opts)

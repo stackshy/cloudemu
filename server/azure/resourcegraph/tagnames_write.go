@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/predefinedtags/driver"
 )
 
 // Predefined tags, see https://learn.microsoft.com/en-us/rest/api/resources/tags
@@ -46,15 +46,11 @@ func parseTagWriteRoute(urlPath string) (tagWriteRoute, bool) {
 	return tagWriteRoute{}, false
 }
 
-// SetPredefinedTags installs the persisted predefined-tag store. A nil store
-// keeps the handler's private one.
-func (h *ResourcesHandler) SetPredefinedTags(store *predefinedtags.Mock) {
-	if store != nil {
-		h.tags = store
-	}
+// SetPredefinedTags installs the predefined-tag driver. Without one the handler
+// lists only the tags in use and serves no predefined-tag write.
+func (h *ResourcesHandler) SetPredefinedTags(tags driver.PredefinedTags) {
+	h.tags = tags
 }
-
-func (h *ResourcesHandler) predefinedTags() *predefinedtags.Mock { return h.tags }
 
 func (h *ResourcesHandler) serveTagWrite(w http.ResponseWriter, r *http.Request, rt tagWriteRoute) {
 	tally, err := h.tagTally(r, rt.sub)
@@ -67,22 +63,22 @@ func (h *ResourcesHandler) serveTagWrite(w http.ResponseWriter, r *http.Request,
 
 	switch {
 	case r.Method == http.MethodPut && rt.isValue:
-		h.putTagValue(w, rt, used)
+		h.putTagValue(w, r, rt, used)
 	case r.Method == http.MethodPut:
-		h.putTagName(w, rt, used)
+		h.putTagName(w, r, rt, used)
 	case rt.isValue:
 		h.deleteTag(w, func() (bool, error) {
-			return h.predefinedTags().DeleteValue(rt.sub, rt.name, rt.value, used != nil && used.values[rt.value] > 0)
+			return h.tags.DeleteTagValue(r.Context(), rt.sub, rt.name, rt.value, used != nil && used.values[rt.value] > 0)
 		})
 	default:
 		h.deleteTag(w, func() (bool, error) {
-			return h.predefinedTags().DeleteName(rt.sub, rt.name, used != nil && used.total > 0)
+			return h.tags.DeleteTagName(r.Context(), rt.sub, rt.name, used != nil && used.total > 0)
 		})
 	}
 }
 
-func (h *ResourcesHandler) putTagName(w http.ResponseWriter, rt tagWriteRoute, used *tagTally) {
-	n, created, err := h.predefinedTags().CreateName(rt.sub, rt.name)
+func (h *ResourcesHandler) putTagName(w http.ResponseWriter, r *http.Request, rt tagWriteRoute, used *tagTally) {
+	n, created, err := h.tags.CreateOrUpdateTagName(r.Context(), rt.sub, rt.name)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -100,8 +96,8 @@ func (h *ResourcesHandler) putTagName(w http.ResponseWriter, rt tagWriteRoute, u
 	azurearm.WriteJSON(w, createdStatus(created), renderTagDetails(rt.sub, tagTallies{"": t})[0])
 }
 
-func (h *ResourcesHandler) putTagValue(w http.ResponseWriter, rt tagWriteRoute, used *tagTally) {
-	n, created, err := h.predefinedTags().CreateValue(rt.sub, rt.name, rt.value)
+func (h *ResourcesHandler) putTagValue(w http.ResponseWriter, r *http.Request, rt tagWriteRoute, used *tagTally) {
+	n, created, err := h.tags.CreateOrUpdateTagValue(r.Context(), rt.sub, rt.name, rt.value)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 )
@@ -20,18 +21,26 @@ var _ driver.AzureFirewalls = (*Mock)(nil)
 
 // Mock is an in-memory Azure Firewall + Firewall Policy store.
 type Mock struct {
+	containers.Reporter
+
 	firewalls *memstore.Store[driver.AzureFirewall]
 	policies  *memstore.Store[driver.FirewallPolicy]
 	groups    *memstore.Store[driver.RuleCollectionGroup]
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Azure Firewall mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		firewalls: memstore.New[driver.AzureFirewall](),
-		policies:  memstore.New[driver.FirewallPolicy](),
-		groups:    memstore.New[driver.RuleCollectionGroup](),
+		writes:    writes,
+		firewalls: memstore.New[driver.AzureFirewall](counted),
+		policies:  memstore.New[driver.FirewallPolicy](counted),
+		groups:    memstore.New[driver.RuleCollectionGroup](counted),
 		opts:      opts,
 	}
 }
@@ -81,7 +90,9 @@ func (m *Mock) GetAzureFirewall(_ context.Context, rg, name string) (*driver.Azu
 }
 
 // DeleteAzureFirewall removes the stored firewall.
-func (m *Mock) DeleteAzureFirewall(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteAzureFirewall(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/azureFirewalls", name)
+
 	if !m.firewalls.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "azure firewall %q not found", name)
 	}
@@ -144,7 +155,14 @@ func (m *Mock) GetFirewallPolicy(_ context.Context, rg, name string) (*driver.Fi
 }
 
 // DeleteFirewallPolicy removes the stored policy.
-func (m *Mock) DeleteFirewallPolicy(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/firewallPolicies", name)
+
+	if user := m.firewallUsing(rg, name); user != "" {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.ReasonPolicyInUse,
+			"Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.", name, user)
+	}
+
 	if !m.policies.Delete(key(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "firewall policy %q not found", name)
 	}
@@ -152,6 +170,20 @@ func (m *Mock) DeleteFirewallPolicy(_ context.Context, rg, name string) error {
 	m.dropGroups(rg, name)
 
 	return nil
+}
+
+// firewallUsing returns the name of a firewall that points at the policy, or "".
+func (m *Mock) firewallUsing(rg, policy string) string {
+	want := strings.ToLower("/resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy)
+
+	all := m.firewalls.SortedValues()
+	for i := range all {
+		if strings.HasSuffix(strings.ToLower(all[i].FirewallPolicyID), want) {
+			return all[i].Name
+		}
+	}
+
+	return ""
 }
 
 // ListFirewallPolicies returns the policies in rg, or all when rg is empty

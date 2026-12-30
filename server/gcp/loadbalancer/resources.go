@@ -1,14 +1,11 @@
 package loadbalancer
 
 import (
-	"context"
 	"errors"
-	"maps"
 	"net/http"
 	"strings"
-	"time"
 
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -80,7 +77,7 @@ func (h *Handler) routeGCPResource(w http.ResponseWriter, r *http.Request, rp gc
 		case http.MethodGet:
 			h.listGCPResource(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -101,7 +98,7 @@ func (h *Handler) routeGCPResource(w http.ResponseWriter, r *http.Request, rp gc
 	case http.MethodDelete:
 		h.deleteGCPResource(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -118,7 +115,7 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), rp.ResourceType, scopeKeyOf(rp), body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
@@ -129,24 +126,19 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	verb := opUpdate
-	if merge {
-		verb = opPatch
-	}
-
-	h.editGCPResource(w, r, rp, verb, func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
 }
 
 // editGCPResource runs mutate on a stored resource and answers with a DONE
 // operation of type verb.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string,
+func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath,
 	mutate func(*lbdriver.GCPResource),
 ) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -155,13 +147,7 @@ func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	h.writeResourceOp(w, r, rp, verb)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeResourceOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string) {
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, verb)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // writeResourceErr maps a stale fingerprint to GCP's 412.
@@ -211,7 +197,7 @@ func applyBody(res *lbdriver.GCPResource, body map[string]any, merge bool) {
 func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -220,24 +206,19 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	name, _ := body["name"].(string)
-	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name required")
-		return
-	}
-
-	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
+	if err := h.gce.CheckNewGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), body); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
+	name, _ := body["name"].(string)
+
 	res := lbdriver.GCPResource{
-		Collection:        rp.ResourceType,
-		Scope:             scopeKeyOf(rp),
-		Name:              name,
-		ID:                numericID(rp.ResourceType + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Collection: rp.ResourceType,
+		Scope:      scopeKeyOf(rp),
+		Name:       name,
+		ID:         numericID(rp.ResourceType + "/" + name),
+		Body:       body,
 	}
 
 	if err := store.PutGCPResource(r.Context(), res); err != nil {
@@ -245,15 +226,14 @@ func (h *Handler) insertGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, name, "insert")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -270,7 +250,7 @@ func (h *Handler) getGCPResource(w http.ResponseWriter, r *http.Request, rp gcpr
 func (h *Handler) listGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -332,20 +312,12 @@ func nameOfItem(m map[string]any) string {
 func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
-	// Real GCP refuses to delete a resource still referenced by another (400
-	// resourceInUseByAnotherResource); deleting it here would orphan the
-	// dependent: a backend service pointing at a missing health check, a target
-	// proxy at a missing url-map, an https proxy at a missing certificate, a
-	// backend service at a missing instance group, or a forwarding rule at a
-	// missing proxy.
-	if ref := h.gcpResourceInUse(r.Context(), rp); ref != "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonResourceInUse,
-			"The "+singularOf(rp.ResourceType)+" resource '"+rp.ResourceName+"' is already being used by '"+ref+"'")
-
+	if err := h.gce.CheckGCPUnused(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -354,8 +326,7 @@ func (h *Handler) deleteGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, "delete")
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // gcpResourceJSON re-emits a stored resource: the verbatim body with server
@@ -377,17 +348,6 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 		out[k] = v
 	}
 
-	// Records restored from an older snapshot may still hold a certificate key.
-	if res.Collection == resourceSslCertificates {
-		delete(out, "privateKey")
-
-		if self, ok := out["selfManaged"].(map[string]any); ok {
-			self = maps.Clone(self)
-			delete(self, "privateKey")
-			out["selfManaged"] = self
-		}
-	}
-
 	out["kind"] = resourceKind[res.Collection]
 	out["id"] = res.ID
 	out["name"] = res.Name
@@ -407,42 +367,11 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 	case resourceInstanceGroups, resourceRegionInstanceGroups:
 		out["size"] = len(membersOf(res.Body))
 	case resourceNEGs:
-		endpoints, _ := res.Body[providerlb.GCPEndpointsKey].([]any)
+		endpoints, _ := res.Body[lbdriver.GCPEndpointsKey].([]any)
 		out["size"] = len(endpoints)
 	}
 
 	return out
-}
-
-// healthCheckInUse returns the name of a backend service whose healthChecks[]
-// references the health check being deleted, or "" when none does. Refs are
-// matched on the scope they name, so a regional backend service using a global
-// check pins it, and a same-named check in another scope does not.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) healthCheckInUse(ctx context.Context, rp gcprest.ResourcePath) string {
-	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	scope := scopeKeyOf(rp)
-
-	for i := range tgs {
-		refs := tgs[i].Tags[bsHealthChecksTag]
-		if refs == "" {
-			continue
-		}
-
-		for _, ref := range strings.Split(refs, ",") {
-			if lastPathSegment(ref) == rp.ResourceName && hcRefScope(ref, tgs[i].Tags[bsScopeTag]) == scope &&
-				refInProject(ref, rp.Project) {
-				return displayName(tgs[i].Tags, bsNameTag, tgs[i].Name)
-			}
-		}
-	}
-
-	return ""
 }
 
 // lastPathSegment returns the trailing name of a GCP self-link or relative

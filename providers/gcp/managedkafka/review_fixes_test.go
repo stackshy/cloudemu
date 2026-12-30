@@ -9,6 +9,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	mkdriver "github.com/stackshy/cloudemu/v2/services/managedkafka/driver"
 )
 
@@ -195,48 +197,11 @@ func TestGetOperationUnknownIsNotFound(t *testing.T) {
 	}
 }
 
-// TestOperationStoreIsBounded: the store keeps at most maxOperations, evicting
-// the oldest first.
-func TestOperationStoreIsBounded(t *testing.T) {
-	m, _ := newMock(t)
-	ctx := context.Background()
-
-	mustCreate(t, m, "c1")
-
-	first := ""
-
-	for i := range maxOperations + 5 {
-		c := cluster("c1")
-		c.Labels = map[string]string{"i": fmt.Sprint(i)}
-
-		_, op, err := m.UpdateCluster(ctx, c, []string{"labels"})
-		if err != nil {
-			t.Fatalf("update %d: %v", i, err)
-		}
-
-		if i == 0 {
-			first = op.Name
-		}
-	}
-
-	if n := m.operations.Len(); n != maxOperations {
-		t.Fatalf("operation store = %d, want %d", n, maxOperations)
-	}
-
-	if _, err := m.GetOperation(ctx, first); !cerrors.IsNotFound(err) {
-		t.Fatalf("oldest op should be evicted, got %v", err)
-	}
-
-	if opSeqOf("no-marker") != 0 || opSeqOf("x/operations/operation-zz-u") != 0 {
-		t.Fatal("unparseable op names must sort first")
-	}
-}
-
 // TestAsyncSettleCreatingThenActive: under --async-settle a new cluster reports
 // CREATING for the settle window, then ACTIVE; without it, ACTIVE at once.
 func TestAsyncSettleCreatingThenActive(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	m := New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock), config.WithAsyncSettle()))
+	m := New(config.NewOptions(config.WithProjectID(proj), config.WithClock(clock), config.WithAsyncSettle()), operations.New(config.RealClock{}, operations.Limits{}))
 	ctx := context.Background()
 
 	created, _, err := m.CreateCluster(ctx, cluster("s1"))
@@ -387,15 +352,15 @@ func TestRestoreRejectsCorruptSnapshots(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
 
-	if err := m.Restore(ctx, []byte(`not json`)); err == nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`not json`)}); err == nil {
 		t.Fatal("restore of non-JSON must fail")
 	}
 
-	if err := m.Restore(ctx, []byte(`{"clusters":"not-a-map"}`)); err == nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`{"clusters":"not-a-map"}`)}); err == nil {
 		t.Fatal("restore of a corrupt store must fail")
 	}
 
-	if err := m.Restore(ctx, []byte(`{}`)); err != nil {
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(`{}`)}); err != nil {
 		t.Fatalf("restore of an empty snapshot: %v", err)
 	}
 }

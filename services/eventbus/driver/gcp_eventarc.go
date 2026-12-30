@@ -77,6 +77,8 @@ type EventarcProvider struct {
 type EventarcResources interface {
 	// EventarcProviders lists the event providers, ordered by id.
 	EventarcProviders(ctx context.Context) []EventarcProvider
+	// GetEventarcProvider returns the provider ref names; its Kind is unused.
+	GetEventarcProvider(ctx context.Context, ref EventarcRef) (*EventarcProvider, error)
 	// CreateEventarcResource validates and stores a resource.
 	// With validateOnly it returns what would be stored and changes nothing.
 	CreateEventarcResource(

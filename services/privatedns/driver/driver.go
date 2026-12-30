@@ -64,6 +64,14 @@ type VirtualNetworkLink struct {
 	ETag                string
 }
 
+// VirtualNetworkLinkUpdate is the partial-update payload for a Private DNS
+// virtual network link (ARM PATCH, VirtualNetworkLinks.Update). Nil fields
+// leave the stored attribute untouched.
+type VirtualNetworkLinkUpdate struct {
+	Tags                map[string]string
+	RegistrationEnabled *bool
+}
+
 // RecordSet is a natively-stored Private DNS record set. RecordType is one of the
 // RecordType* constants; TTL is modeled explicitly to serialize as an integer;
 // RecordData carries the type-specific record arrays/objects plus metadata
@@ -74,9 +82,21 @@ type RecordSet struct {
 	ResourceGroup string
 	RecordType    string
 	TTL           *int64
-	RecordData    map[string]any
+	RecordData    map[string]any //clonegen:tree
 	ETag          string
 }
+
+// RecordSetUpdate is the partial-update payload for a Private DNS record set
+// (ARM PATCH, RecordSets.Update). Nil TTL leaves the stored TTL untouched;
+// non-empty RecordData merges its keys onto the stored RecordData.
+type RecordSetUpdate struct {
+	TTL        *int64
+	RecordData map[string]any //clonegen:tree
+}
+
+// ReasonInvalidReference is the ARM code of a link to a virtual network that
+// does not exist.
+const ReasonInvalidReference = "InvalidResourceReference"
 
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
@@ -84,6 +104,8 @@ type RecordSet struct {
 // a full replace, matching ARM PUT semantics. Link and record writes require the
 // parent zone to exist (ParentResourceNotFound otherwise). An empty resourceGroup
 // on ListPrivateZones means subscription-wide.
+//
+//cloudemu:primary
 type PrivateDNS interface {
 	// CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 	// it did not previously exist (created==true → HTTP 201, else 200). On create
@@ -105,6 +127,11 @@ type PrivateDNS interface {
 	) (stored *VirtualNetworkLink, created bool, err error)
 	// GetVirtualNetworkLink returns the link, or NotFound.
 	GetVirtualNetworkLink(ctx context.Context, rg, zone, name string) (*VirtualNetworkLink, error)
+	// UpdateVirtualNetworkLink applies a partial update (tags and/or
+	// registrationEnabled) to an existing link, returning NotFound if it does not exist.
+	UpdateVirtualNetworkLink(
+		ctx context.Context, rg, zone, name string, upd VirtualNetworkLinkUpdate,
+	) (*VirtualNetworkLink, error)
 	// DeleteVirtualNetworkLink removes the link, or returns NotFound.
 	DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) error
 	// ListVirtualNetworkLinks returns the links under a zone, ordered by key.
@@ -117,6 +144,11 @@ type PrivateDNS interface {
 	) (stored *RecordSet, created bool, err error)
 	// GetRecordSet returns the record set, or NotFound.
 	GetRecordSet(ctx context.Context, rg, zone, recordType, name string) (*RecordSet, error)
+	// UpdateRecordSet applies a partial update (ttl and/or record properties) to
+	// an existing record set, returning NotFound if it does not exist.
+	UpdateRecordSet(
+		ctx context.Context, rg, zone, recordType, name string, upd RecordSetUpdate,
+	) (*RecordSet, error)
 	// DeleteRecordSet removes the record set, or returns NotFound.
 	DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) error
 	// ListRecordSets returns every record set under a zone, ordered by key.

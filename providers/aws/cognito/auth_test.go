@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
@@ -598,10 +600,10 @@ func TestSigningKeysSurviveSnapshot(t *testing.T) {
 		t.Fatalf("issuer=%q keys=%d", issuer, len(before.Keys))
 	}
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
-	if strings.Contains(string(snap), testPassword) {
+	if strings.Contains(string(snap.State), testPassword) {
 		t.Fatal("snapshot carries a plaintext password")
 	}
 

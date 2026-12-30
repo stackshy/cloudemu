@@ -83,7 +83,7 @@ const createBody = `{
 
 func TestContainerGroupLifecycleDrivesEngine(t *testing.T) {
 	eng := &recordingEngine{logs: "hello from container"}
-	cloud := cloudemu.NewAzure(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithContainerEngine(eng))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)
@@ -152,7 +152,7 @@ func TestContainerGroupLifecycleDrivesEngine(t *testing.T) {
 func TestContainerGroupsIsolatedAcrossResourceGroups(t *testing.T) {
 	const otherRG = "other-rg"
 
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)
@@ -182,7 +182,7 @@ func TestContainerGroupsIsolatedAcrossResourceGroups(t *testing.T) {
 }
 
 func TestNilEngineStaysSynthetic(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)

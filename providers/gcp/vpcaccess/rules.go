@@ -9,8 +9,8 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
 
@@ -426,7 +426,7 @@ func (m *Mock) checkSubnet(ctx context.Context, cfg *vpcdriver.Config, fields ma
 		return nil
 	}
 
-	all, err := m.subnets.DescribeSubnets(projectctx.WithProject(ctx, ref.ProjectID), nil)
+	all, err := m.subnets.DescribeSubnets(scope.WithProject(ctx, ref.ProjectID), nil)
 	if err != nil {
 		return err
 	}
@@ -488,29 +488,66 @@ func (m *Mock) checkPlacement(cfg *vpcdriver.Config, fields map[string]json.RawM
 	return nil
 }
 
+// checkNetwork validates the network and range fields of a non-subnet
+// connector and, when a NetworkChecker is wired, verifies that the network
+// exists and that the range does not overlap a subnetwork. It reads the VPC,
+// so the caller must not hold the lock.
+func (m *Mock) checkNetwork(ctx context.Context, cfg *vpcdriver.Config, fields map[string]json.RawMessage) error {
+	if _, hasSubnet := subnetOf(cfg.Project, fields); hasSubnet {
+		return nil
+	}
+
+	network, cidr, _, err := parseRangeFields(fields)
+	if err != nil {
+		return err
+	}
+
+	if m.networks == nil {
+		return nil
+	}
+
+	netProject := scope.FromPath(network)
+	if netProject == "" {
+		netProject = cfg.Project
+	}
+
+	return m.networks.CheckConnectorRangeGCP(scope.WithProject(ctx, netProject), network, cidr)
+}
+
 // checkConnectorRange enforces the connector range rules: a network-based
 // connector needs a network and an ipCidrRange that is a valid /28, and that
 // range may not overlap another connector's range on the same network in the
 // project. The caller holds the lock.
 func (m *Mock) checkConnectorRange(project string, fields map[string]json.RawMessage) error {
-	network := lastSegment(stringField(fields, fieldNetwork))
-	cidr := stringField(fields, fieldIPCIDRRange)
+	network, cidr, mine, err := parseRangeFields(fields)
+	if err != nil {
+		return err
+	}
 
-	if network == "" || cidr == "" {
-		return cerrors.New(cerrors.InvalidArgument,
+	if id := m.overlappingConnector(project, lastSegment(network), mine); id != "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "ipCidrRange %q overlaps the range of connector %q", cidr, id)
+	}
+
+	return nil
+}
+
+// parseRangeFields validates that a non-subnet connector sets both a network
+// and a valid internal /28 ipCidrRange.
+func parseRangeFields(fields map[string]json.RawMessage) (network, cidr string, parsed *net.IPNet, err error) {
+	network = stringField(fields, fieldNetwork)
+	cidr = stringField(fields, fieldIPCIDRRange)
+
+	if lastSegment(network) == "" || cidr == "" {
+		return "", "", nil, cerrors.New(cerrors.InvalidArgument,
 			"a connector needs either a subnet, or a network and an ipCidrRange")
 	}
 
 	mine, err := parseConnectorRange(cidr)
 	if err != nil {
-		return err
+		return "", "", nil, err
 	}
 
-	if id := m.overlappingConnector(project, network, mine); id != "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "ipCidrRange %q overlaps the range of connector %q", cidr, id)
-	}
-
-	return nil
+	return network, cidr, mine, nil
 }
 
 // overlappingConnector returns the id of a connector of the project on the same
@@ -633,9 +670,9 @@ func patchFields(project string, stored, desired map[string]json.RawMessage, pat
 		return nil, err
 	}
 
-	next := make(map[string]json.RawMessage, len(stored))
-	for k, v := range cloneRawMap(stored) {
-		next[k] = v
+	next := vpcdriver.Resource{Fields: stored}.Clone().Fields
+	if next == nil {
+		next = make(map[string]json.RawMessage)
 	}
 
 	if paths[fieldMachineType] {
@@ -653,13 +690,40 @@ func patchFields(project string, stored, desired map[string]json.RawMessage, pat
 	return next, nil
 }
 
+// sameNetwork reports whether two network references name the same network,
+// comparing the last path segment and the project (defaulting to project when
+// a reference omits one).
+func sameNetwork(project, from, to string) bool {
+	if from == "" && to == "" {
+		return true
+	}
+
+	if from == "" || to == "" || lastSegment(from) != lastSegment(to) {
+		return false
+	}
+
+	fromProj := scope.FromPath(from)
+	if fromProj == "" {
+		fromProj = project
+	}
+
+	toProj := scope.FromPath(to)
+	if toProj == "" {
+		toProj = project
+	}
+
+	return fromProj == toProj
+}
+
 // checkFixed refuses a change to what is set at creation: the network, the
 // range and the subnet. The same value sent back is accepted.
 func checkFixed(project string, stored, desired map[string]json.RawMessage, paths map[string]bool) error {
-	for _, f := range []string{fieldNetwork, fieldIPCIDRRange} {
-		if from, to := stringField(stored, f), stringField(desired, f); paths[f] && from != to {
-			return fixedErr(f, from, to)
-		}
+	if from, to := stringField(stored, fieldNetwork), stringField(desired, fieldNetwork); paths[fieldNetwork] && !sameNetwork(project, from, to) {
+		return fixedErr(fieldNetwork, from, to)
+	}
+
+	if from, to := stringField(stored, fieldIPCIDRRange), stringField(desired, fieldIPCIDRRange); paths[fieldIPCIDRRange] && from != to {
+		return fixedErr(fieldIPCIDRRange, from, to)
 	}
 
 	from, _ := subnetOf(project, stored)

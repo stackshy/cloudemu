@@ -13,6 +13,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // clusterStatePersistedFields lists the ClusterState fields whose state a
@@ -30,6 +33,7 @@ var clusterStatePersistedFields = map[string]struct{}{
 	"token":           {}, // kubeconfig bearer token (clusterSnapshot.Token)
 	"distribution":    {}, // owning cloud (clusterSnapshot.Distribution)
 	"name":            {}, // owning cloud's cluster name (clusterSnapshot.Name)
+	"signIn":          {}, // Entra and local accounts (clusterSnapshot.SignIn)
 	"namespaces":      {}, // typed store (clusterSnapshot.Namespaces)
 	"configMaps":      {}, // typed store (clusterSnapshot.ConfigMaps)
 	"pods":            {}, // typed store (clusterSnapshot.Pods)
@@ -91,6 +95,7 @@ var apiServerRuntimeFields = map[string]struct{}{
 	"baseURL":              {}, // host/port differ per run, must NOT persist
 	"restoreHooks":         {}, // callbacks re-registered by the control planes
 	"clock":                {}, // config re-injected before restore
+	"chain":                {}, // interceptors of the constructor's options
 	"admissionEnabled":     {}, // config re-injected before restore
 	"admissionClient":      {}, // runtime *http.Client
 	"lifecycleProgression": {}, // config re-injected before restore
@@ -139,7 +144,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	uid, cs := src.RegisterCluster()
 	populateClusterForSnapshot(t, cs)
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -156,13 +161,13 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("restored cluster not found under original UID %s", uid)
 	}
 
-	raw2, err := dst.Snapshot(context.Background(), true)
+	raw2, err := snapshottest.Take(context.Background(), dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if !bytes.Equal(raw, raw2) {
-		t.Fatalf("snapshot round-trip is lossy:\n before=%s\n after =%s", raw, raw2)
+	if !bytes.Equal(raw.State, raw2.State) {
+		t.Fatalf("snapshot round-trip is lossy:\n before=%s\n after =%s", raw.State, raw2.State)
 	}
 }
 
@@ -173,9 +178,9 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -192,7 +197,7 @@ func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
 		t.Fatalf("restored cluster not found under original UID %s", uid)
 	}
 
-	if cs.flavor != FlavorOpenShift {
+	if cs.flavor != k8sdriver.FlavorOpenShift {
 		t.Fatalf("restored flavor = %v, want FlavorOpenShift", cs.flavor)
 	}
 
@@ -217,7 +222,7 @@ func TestSnapshotRestorePreservesAllocatorsAndRV(t *testing.T) {
 	cs.nextPodIP = 909
 	cs.mu.Unlock()
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -282,7 +287,7 @@ func TestSnapshotRestoreRejectsIncompleteSnapshot(t *testing.T) {
 	raw := []byte(`{"clusters":{"deadbeef":{"rv":1,"nextClusterIP":1,"nextPodIP":1}}}`)
 
 	dst := NewAPIServer()
-	if err := dst.Restore(context.Background(), raw); err == nil {
+	if err := dst.Restore(context.Background(), snapshot.Segment{State: raw}); err == nil {
 		t.Fatal("Restore accepted a snapshot missing the system namespaces; want failure")
 	}
 }
@@ -406,39 +411,6 @@ func newTestCRD() *unstructured.Unstructured {
 	return crd
 }
 
-// TestSnapshotRestoreBackfillsProjects: a snapshot saved before projects were
-// kept in step with namespaces carries namespaces but no Project objects.
-// Restoring it must give every namespace its project, or `oc get projects`
-// would stay empty until each namespace is recreated.
-func TestSnapshotRestoreBackfillsProjects(t *testing.T) {
-	src := NewAPIServer()
-	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
-
-	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
-
-	// Simulate the old snapshot: no Project objects at all.
-	cs.reg.getStore(apiGroupOSProject, "v1", "projects").items = map[string]*unstructured.Unstructured{}
-
-	raw, err := src.Snapshot(context.Background(), true)
-	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-
-	dst := NewAPIServer()
-	dst.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
-
-	if err := dst.Restore(context.Background(), raw); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	got := dst.Lookup(uid).reg.getStore(apiGroupOSProject, "v1", "projects")
-	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
-		if _, ok := got.items[objKey("", name)]; !ok {
-			t.Errorf("restored cluster has no project for namespace %q", name)
-		}
-	}
-}
-
 // TestSnapshotRoundTripOAuthTokens: a token minted by `oc login` must still
 // resolve to its user after a restore. Without it, `oc whoami` on the old
 // token silently reported the default user.
@@ -446,10 +418,10 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 	src := NewAPIServer()
 	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
 
-	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
-	token := cs.mintOAuthToken("alice")
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+	token, _ := src.mintOAuthToken(uid, loginProvider{name: "test"}, "alice")
 
-	raw, err := src.Snapshot(context.Background(), true)
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -461,7 +433,7 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	if got := dst.Lookup(uid).userForToken(token); got != "alice" {
+	if got := dst.OAuthTokenUser(uid, token); got != "alice" {
 		t.Errorf("restored token resolves to %q, want alice", got)
 	}
 }
@@ -471,14 +443,14 @@ func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
 // other create, so a client that lists and then watches users does not miss it.
 func TestMintOAuthTokenPublishesUser(t *testing.T) {
 	api := NewAPIServer()
-	_, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
 	users := cs.reg.getStore(apiGroupOSUser, "v1", "users")
 	sub := users.watch.subscribe("")
 
 	defer close(sub.done)
 
-	cs.mintOAuthToken("bob")
+	_, _ = api.mintOAuthToken(uid, loginProvider{name: "test"}, "bob")
 
 	cs.mu.RLock()
 	u := users.items[objKey("", "bob")]
@@ -499,5 +471,29 @@ func TestMintOAuthTokenPublishesUser(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Error("no ADDED watch event for the minted user")
+	}
+}
+
+// Each namespace of a restored OpenShift cluster has its project, or `oc get
+// projects` would stay empty.
+func TestRestoreKeepsProjects(t *testing.T) {
+	src := NewAPIServer()
+	uid, _ := src.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
+
+	raw, err := snapshottest.Take(context.Background(), src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := NewAPIServer()
+	if err := dst.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	projects := dst.Lookup(uid).reg.getStore(apiGroupOSProject, "v1", "projects")
+	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
+		if _, ok := projects.items[objKey("", name)]; !ok {
+			t.Errorf("restored cluster has no project for namespace %q", name)
+		}
 	}
 }

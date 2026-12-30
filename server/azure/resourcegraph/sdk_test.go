@@ -7,7 +7,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -19,20 +18,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	aksdriver "github.com/stackshy/cloudemu/v2/services/aks/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func TestSDKResourceGraph(t *testing.T) {
 	ctx := context.Background()
@@ -369,13 +363,13 @@ func TestSDKResourceGraph_KubernetesIndexing(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
 
-	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, aks.ClusterInput{
+	_, err := cloudP.AKS.CreateOrUpdateCluster(ctx, aksdriver.ClusterInput{
 		ResourceGroup: "rg-1", Name: "prod", Location: "eastus",
 		Tags: map[string]string{"env": "prod"},
 	})
 	require.NoError(t, err)
 
-	_, err = cloudP.AKS.CreateOrUpdateAgentPool(ctx, "rg-1", "prod", aks.AgentPoolInput{
+	_, err = cloudP.AKS.CreateOrUpdateAgentPool(ctx, "rg-1", "prod", aksdriver.AgentPoolInput{
 		Name: "ap-1", Count: to.Ptr[int32](1),
 	})
 	require.NoError(t, err)
@@ -475,7 +469,7 @@ func newResourceGraphClient(t *testing.T, ts *httptest.Server) *armresourcegraph
 		},
 	}
 
-	cf, err := armresourcegraph.NewClientFactory(fakeCred{}, opts)
+	cf, err := armresourcegraph.NewClientFactory(sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 type taggedResourceXML struct {
@@ -34,8 +35,8 @@ type describeTagsResponse struct {
 	Metadata  responseMetadata    `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) resourceTagger() (resourceTagger, bool) {
-	t, ok := h.db.(resourceTagger)
+func (h *Handler) resourceTagger() (rdbdriver.RedshiftTagger, bool) {
+	t, ok := h.db.(rdbdriver.RedshiftTagger)
 
 	return t, ok
 }

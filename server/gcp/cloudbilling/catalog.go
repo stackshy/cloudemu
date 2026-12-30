@@ -3,7 +3,6 @@ package cloudbilling
 import (
 	"net/http"
 
-	billingprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudbilling"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -14,7 +13,13 @@ func (h *Handler) serveServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, next := paginate(billingprov.Services(), r)
+	all, err := h.billing.ListServices(r.Context())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	page, next := paginate(all, r)
 	gcprest.WriteJSON(w, http.StatusOK, listServicesResponse{Services: page, NextPageToken: next})
 }
 
@@ -25,9 +30,9 @@ func (h *Handler) serveSkus(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	all, ok := billingprov.SKUs(rt.serviceID)
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "service not found: "+rt.serviceID)
+	all, err := h.billing.ListSkus(r.Context(), rt.serviceID)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

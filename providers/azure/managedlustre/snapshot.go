@@ -8,11 +8,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
+
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
 // Snapshot captures every amlFilesystem keyed by its (lowercased) resource id.
-// includeAssets is unused: amlFilesystems hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// IncludeBodies is unused: amlFilesystems hold no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -21,19 +24,19 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("managedlustre: snapshot store: %w", err)
 	}
 
-	return data, nil
+	return snapshot.Encoded(json.RawMessage(data))
 }
 
 // Restore rebuilds every amlFilesystem under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
-	if err := m.store.LoadSnapshot(data); err != nil {
+	if err := m.store.LoadSnapshot(seg.State); err != nil {
 		return fmt.Errorf("managedlustre: restore store: %w", err)
 	}
 

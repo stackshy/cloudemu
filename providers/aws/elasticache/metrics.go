@@ -69,7 +69,7 @@ func clusterDims(clusterID string) map[string]string {
 
 // putNodeMetrics publishes a node's metric set: backfilled points ending now
 // when running, otherwise a single zero reading. No lock may be held.
-func (m *Mock) putNodeMetrics(clusterID, nodeID string, replica, running bool) {
+func (m *Mock) putNodeMetrics(ctx context.Context, clusterID, nodeID string, replica, running bool) {
 	if m.monitoring == nil {
 		return
 	}
@@ -104,25 +104,25 @@ func (m *Mock) putNodeMetrics(clusterID, nodeID string, replica, running bool) {
 		}
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	_ = m.monitoring.PutMetricData(ctx, data)
 }
 
 // emitClusterMetrics publishes a standalone cache cluster's metrics.
-func (m *Mock) emitClusterMetrics(name string, running bool) {
-	m.putNodeMetrics(name, firstNodeID, false, running)
+func (m *Mock) emitClusterMetrics(ctx context.Context, name string, running bool) {
+	m.putNodeMetrics(ctx, name, firstNodeID, false, running)
 }
 
 // emitMemberMetrics publishes running metrics for the named member clusters of
 // a replication group; replicas also publish ReplicationLag.
-func (m *Mock) emitMemberMetrics(rg *cachedriver.ReplicationGroup, ids []string) {
-	m.emitMembers(rg, ids, true)
+func (m *Mock) emitMemberMetrics(ctx context.Context, rg *cachedriver.ReplicationGroup, ids []string) {
+	m.emitMembers(ctx, rg, ids, true)
 }
 
-func (m *Mock) emitMembers(rg *cachedriver.ReplicationGroup, ids []string, running bool) {
+func (m *Mock) emitMembers(ctx context.Context, rg *cachedriver.ReplicationGroup, ids []string, running bool) {
 	for i := range rg.NodeGroups {
 		for _, mem := range rg.NodeGroups[i].Members {
 			if ids == nil || containsString(ids, mem.ClusterID) {
-				m.putNodeMetrics(mem.ClusterID, mem.NodeID, mem.Role == roleReplica, running)
+				m.putNodeMetrics(ctx, mem.ClusterID, mem.NodeID, mem.Role == roleReplica, running)
 			}
 		}
 	}
@@ -139,14 +139,14 @@ func containsString(s []string, v string) bool {
 }
 
 // emitDataMetric publishes a data-plane counter for a standalone cluster's node.
-func (m *Mock) emitDataMetric(name string, value float64, cluster string) {
+func (m *Mock) emitDataMetric(ctx context.Context, name string, value float64, cluster string) {
 	if m.monitoring == nil {
 		return
 	}
 
 	now := m.opts.Clock.Now()
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{
 		{Namespace: metricNamespace, MetricName: name, Value: value, Unit: unitCount, Dimensions: nodeDims(cluster, firstNodeID), Timestamp: now},
 		{Namespace: metricNamespace, MetricName: name, Value: value, Unit: unitCount, Dimensions: clusterDims(cluster), Timestamp: now},
 	})

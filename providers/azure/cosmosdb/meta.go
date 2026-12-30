@@ -1,40 +1,17 @@
 package cosmosdb
 
 import (
-	"encoding/json"
 	"maps"
 	"sort"
 	"strings"
 	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
-
-// Offer is the provisioned throughput of a database or container: a manual
-// RU/s value, or an autoscale ceiling.
-type Offer struct {
-	Throughput   int32 `json:"throughput,omitempty"`
-	AutoscaleMax int32 `json:"autoscaleMax,omitempty"`
-	Autoscale    bool  `json:"autoscale,omitempty"`
-}
-
-// ContainerSettings holds the SQL container properties the generic table
-// driver has no field for.
-type ContainerSettings struct {
-	// DefaultTTL is nil when TTL is off, -1 when on without a default expiry.
-	DefaultTTL *int32 `json:"defaultTtl,omitempty"`
-	// UniqueKeys is one path list per unique key constraint.
-	UniqueKeys [][]string `json:"uniqueKeys,omitempty"`
-	// IndexingPolicy is kept verbatim so it reads back as written.
-	IndexingPolicy map[string]any `json:"indexingPolicy,omitempty"`
-}
-
-// MongoCollectionSettings holds the Mongo API collection properties the
-// generic table driver has no field for. Indexes are kept as the JSON the
-// client sent, since their shape is the ARM wire shape.
-type MongoCollectionSettings struct {
-	ShardKey             map[string]string `json:"shardKey,omitempty"`
-	Indexes              json.RawMessage   `json:"indexes,omitempty"`
-	AnalyticalStorageTTL *int32            `json:"analyticalStorageTtl,omitempty"`
-}
 
 // Meta is the Cosmos resource state that sits beside the item tables:
 // databases, throughput offers, container and collection settings, RBAC role
@@ -43,30 +20,50 @@ type MongoCollectionSettings struct {
 // database, "{account}/{db}/{coll}" for a container). It is part of the
 // provider snapshot, so all of it survives serve --persist.
 type Meta struct {
-	mu          sync.RWMutex
-	databases   map[string]struct{}
-	offers      map[string]Offer
-	containers  map[string]ContainerSettings
-	mongo       map[string]MongoCollectionSettings
-	roleDefs    map[string]map[string]RoleDefinition
-	roleAssigns map[string]map[string]RoleAssignment
-	scripts     map[string]map[string]Script
+	// clock stamps every write; a resource's _ts is its last stamp. Without a
+	// clock no write time is kept.
+	clock config.Clock
+	// childDeleted hears of each deleted child of an account: its ARM type and
+	// name. It is called without s.mu, and is nil in a store of its own.
+	childDeleted func(account, kind, name string)
+
+	mu sync.RWMutex
+	// databases and containerTimes hold each resource's last create or replace.
+	databases      map[string]time.Time
+	containerTimes map[string]time.Time
+	offers         map[string]driver.CosmosOffer
+	containers     map[string]driver.CosmosContainerSettings
+	mongo          map[string]driver.CosmosMongoCollectionSettings
+	roleDefs       map[string]map[string]driver.CosmosRoleDefinition
+	roleAssigns    map[string]map[string]driver.CosmosRoleAssignment
+	scripts        map[string]map[string]driver.CosmosScript
 }
 
-// NewMeta returns an empty Meta.
-func NewMeta() *Meta {
+// NewMeta returns an empty Meta that takes its write times from clock. A nil
+// clock is for a store that holds only RBAC records, which carry none.
+func NewMeta(clock config.Clock) *Meta {
 	return &Meta{
-		databases:   make(map[string]struct{}),
-		offers:      make(map[string]Offer),
-		containers:  make(map[string]ContainerSettings),
-		mongo:       make(map[string]MongoCollectionSettings),
-		roleDefs:    make(map[string]map[string]RoleDefinition),
-		roleAssigns: make(map[string]map[string]RoleAssignment),
-		scripts:     make(map[string]map[string]Script),
+		clock:          clock,
+		databases:      make(map[string]time.Time),
+		containerTimes: make(map[string]time.Time),
+		offers:         make(map[string]driver.CosmosOffer),
+		containers:     make(map[string]driver.CosmosContainerSettings),
+		mongo:          make(map[string]driver.CosmosMongoCollectionSettings),
+		roleDefs:       make(map[string]map[string]driver.CosmosRoleDefinition),
+		roleAssigns:    make(map[string]map[string]driver.CosmosRoleAssignment),
+		scripts:        make(map[string]map[string]driver.CosmosScript),
 	}
 }
 
-// RegisterDatabase records a database, returning false when it already
+func (s *Meta) now() time.Time {
+	if s.clock == nil {
+		return time.Time{}
+	}
+
+	return s.clock.Now().UTC()
+}
+
+// RegisterDatabase records a new database, returning false when it already
 // existed.
 func (s *Meta) RegisterDatabase(key string) bool {
 	s.mu.Lock()
@@ -76,9 +73,24 @@ func (s *Meta) RegisterDatabase(key string) bool {
 		return false
 	}
 
-	s.databases[key] = struct{}{}
+	s.databases[key] = s.now()
 
 	return true
+}
+
+// PutDatabase creates or replaces a database.
+func (s *Meta) PutDatabase(key string) {
+	s.mu.Lock()
+	s.databases[key] = s.now()
+	s.mu.Unlock()
+}
+
+// DatabaseUpdatedAt returns when a database was last created or replaced.
+func (s *Meta) DatabaseUpdatedAt(key string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.databases[key]
 }
 
 // DatabaseExists reports whether a database is recorded.
@@ -91,8 +103,43 @@ func (s *Meta) DatabaseExists(key string) bool {
 	return ok
 }
 
+// DatabaseMissing is the refusal of a database that DatabaseExists did not find.
+func (*Meta) DatabaseMissing(string) error {
+	return cerrors.New(cerrors.NotFound, "database not found")
+}
+
+// DatabaseTaken is the refusal of a database that RegisterDatabase found.
+func (*Meta) DatabaseTaken(string) error {
+	return cerrors.New(cerrors.AlreadyExists, "Database with specified id already exists.")
+}
+
+// CheckOffer answers not found for a resource without its own throughput.
+func (s *Meta) CheckOffer(key string) error {
+	if _, ok := s.Offer(key); !ok {
+		return cerrors.New(cerrors.NotFound, "offer not found")
+	}
+
+	return nil
+}
+
+// CheckThroughput refuses an update that sets no throughput.
+func (*Meta) CheckThroughput(o *driver.CosmosOffer) error {
+	if o == nil {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource is required")
+	}
+
+	if o.Throughput <= 0 && o.AutoscaleMax <= 0 {
+		return cerrors.New(cerrors.InvalidArgument, "either throughput or autoscaleSettings.maxThroughput is required")
+	}
+
+	return nil
+}
+
 // DeleteDatabase forgets a database and its own offer.
 func (s *Meta) DeleteDatabase(key string) {
+	account, name, _ := strings.Cut(key, "/")
+	defer s.reportDeleted(account, name, databaseTypes()...)
+
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -115,15 +162,20 @@ func (s *Meta) DatabaseKeys() []string {
 	return keys
 }
 
-// SetOffer stores the offer of a database or container key.
-func (s *Meta) SetOffer(key string, o Offer) {
+// SetOffer stores the offer of a database or container key, stamped with the
+// write time, and returns it as stored.
+func (s *Meta) SetOffer(key string, o driver.CosmosOffer) driver.CosmosOffer {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	o.UpdatedAt = s.now()
 	s.offers[key] = o
-	s.mu.Unlock()
+
+	return o
 }
 
 // Offer returns the offer of a database or container key.
-func (s *Meta) Offer(key string) (Offer, bool) {
+func (s *Meta) Offer(key string) (driver.CosmosOffer, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -154,30 +206,57 @@ func (s *Meta) DeleteOffer(key string) {
 	s.mu.Unlock()
 }
 
-// SetContainerSettings stores a SQL container's settings.
-func (s *Meta) SetContainerSettings(table string, c ContainerSettings) {
+// touchContainer records a write of a container or collection.
+func (s *Meta) touchContainer(table string) {
+	s.mu.Lock()
+	s.containerTimes[table] = s.now()
+	s.mu.Unlock()
+}
+
+// forgetContainerTime drops the write time of a deleted container.
+func (s *Meta) forgetContainerTime(table string) {
+	s.mu.Lock()
+	delete(s.containerTimes, table)
+	s.mu.Unlock()
+}
+
+// ContainerUpdatedAt returns when a container or collection was last created
+// or replaced.
+func (s *Meta) ContainerUpdatedAt(table string) time.Time {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.containerTimes[table]
+}
+
+// SetContainerSettings stores a SQL container's settings, as its create and
+// its replace do.
+func (s *Meta) SetContainerSettings(table string, c driver.CosmosContainerSettings) {
 	s.mu.Lock()
 	s.containers[table] = c
+	s.containerTimes[table] = s.now()
 	s.mu.Unlock()
 }
 
 // ContainerSettings returns a SQL container's settings (zero when none).
-func (s *Meta) ContainerSettings(table string) ContainerSettings {
+func (s *Meta) ContainerSettings(table string) driver.CosmosContainerSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	return s.containers[table]
 }
 
-// SetMongoSettings stores a Mongo collection's settings.
-func (s *Meta) SetMongoSettings(table string, c MongoCollectionSettings) {
+// SetMongoSettings stores a Mongo collection's settings, as its create and its
+// replace do.
+func (s *Meta) SetMongoSettings(table string, c driver.CosmosMongoCollectionSettings) {
 	s.mu.Lock()
 	s.mongo[table] = c
+	s.containerTimes[table] = s.now()
 	s.mu.Unlock()
 }
 
 // MongoSettings returns a Mongo collection's settings.
-func (s *Meta) MongoSettings(table string) (MongoCollectionSettings, bool) {
+func (s *Meta) MongoSettings(table string) (driver.CosmosMongoCollectionSettings, bool) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -187,7 +266,7 @@ func (s *Meta) MongoSettings(table string) (MongoCollectionSettings, bool) {
 }
 
 // DeleteContainer forgets everything recorded for one container or
-// collection: settings, offer and scripts.
+// collection: settings, write time, offer and scripts.
 func (s *Meta) DeleteContainer(table string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -196,6 +275,7 @@ func (s *Meta) DeleteContainer(table string) {
 	delete(s.mongo, table)
 	delete(s.scripts, table)
 	delete(s.offers, table)
+	delete(s.containerTimes, table)
 }
 
 // PurgeAccount forgets every database, container entry, offer and RBAC
@@ -215,6 +295,7 @@ func (s *Meta) PurgeAccount(account string) {
 	dropPrefixed(s.mongo, prefix)
 	dropPrefixed(s.scripts, prefix)
 	dropPrefixed(s.offers, prefix)
+	dropPrefixed(s.containerTimes, prefix)
 	delete(s.roleDefs, account)
 	delete(s.roleAssigns, account)
 }
@@ -229,13 +310,16 @@ func dropPrefixed[V any](m map[string]V, prefix string) {
 
 // metaSnapshot is Meta's serialized form.
 type metaSnapshot struct {
-	Databases   []string                             `json:"databases,omitempty"`
-	Offers      map[string]Offer                     `json:"offers,omitempty"`
-	Containers  map[string]ContainerSettings         `json:"containers,omitempty"`
-	Mongo       map[string]MongoCollectionSettings   `json:"mongo,omitempty"`
-	RoleDefs    map[string]map[string]RoleDefinition `json:"roleDefinitions,omitempty"`
-	RoleAssigns map[string]map[string]RoleAssignment `json:"roleAssignments,omitempty"`
-	Scripts     map[string]map[string]Script         `json:"scripts,omitempty"`
+	Databases []string `json:"databases,omitempty"`
+	// DatabaseTimes and ContainerTimes are the last write times (_ts).
+	DatabaseTimes  map[string]time.Time                              `json:"databaseTimes,omitempty"`
+	ContainerTimes map[string]time.Time                              `json:"containerTimes,omitempty"`
+	Offers         map[string]driver.CosmosOffer                     `json:"offers,omitempty"`
+	Containers     map[string]driver.CosmosContainerSettings         `json:"containers,omitempty"`
+	Mongo          map[string]driver.CosmosMongoCollectionSettings   `json:"mongo,omitempty"`
+	RoleDefs       map[string]map[string]driver.CosmosRoleDefinition `json:"roleDefinitions,omitempty"`
+	RoleAssigns    map[string]map[string]driver.CosmosRoleAssignment `json:"roleAssignments,omitempty"`
+	Scripts        map[string]map[string]driver.CosmosScript         `json:"scripts,omitempty"`
 }
 
 func (s *Meta) snapshot() *metaSnapshot {
@@ -243,12 +327,14 @@ func (s *Meta) snapshot() *metaSnapshot {
 	defer s.mu.RUnlock()
 
 	out := &metaSnapshot{
-		Offers:      maps.Clone(s.offers),
-		Containers:  maps.Clone(s.containers),
-		Mongo:       maps.Clone(s.mongo),
-		RoleDefs:    cloneNested(s.roleDefs),
-		RoleAssigns: cloneNested(s.roleAssigns),
-		Scripts:     cloneNested(s.scripts),
+		DatabaseTimes:  maps.Clone(s.databases),
+		ContainerTimes: maps.Clone(s.containerTimes),
+		Offers:         maps.Clone(s.offers),
+		Containers:     maps.Clone(s.containers),
+		Mongo:          maps.Clone(s.mongo),
+		RoleDefs:       cloneNested(s.roleDefs),
+		RoleAssigns:    cloneNested(s.roleAssigns),
+		Scripts:        cloneNested(s.scripts),
 	}
 
 	for k := range s.databases {
@@ -261,13 +347,14 @@ func (s *Meta) snapshot() *metaSnapshot {
 }
 
 func (s *Meta) restore(snap *metaSnapshot) {
-	fresh := NewMeta()
+	fresh := NewMeta(s.clock)
 
 	if snap != nil {
 		for _, k := range snap.Databases {
-			fresh.databases[k] = struct{}{}
+			fresh.databases[k] = snap.DatabaseTimes[k]
 		}
 
+		maps.Copy(fresh.containerTimes, snap.ContainerTimes)
 		maps.Copy(fresh.offers, snap.Offers)
 		maps.Copy(fresh.containers, snap.Containers)
 		maps.Copy(fresh.mongo, snap.Mongo)
@@ -280,6 +367,7 @@ func (s *Meta) restore(snap *metaSnapshot) {
 	defer s.mu.Unlock()
 
 	s.databases = fresh.databases
+	s.containerTimes = fresh.containerTimes
 	s.offers = fresh.offers
 	s.containers = fresh.containers
 	s.mongo = fresh.mongo
@@ -299,4 +387,53 @@ func cloneNested[V any](in map[string]map[string]V) map[string]map[string]V {
 	}
 
 	return out
+}
+
+// maxResourceIDLen is the longest database or container id Cosmos DB accepts,
+// counted in characters, not bytes.
+const maxResourceIDLen = 255
+
+// invalidResourceIDChars are the characters Cosmos DB forbids in resource ids.
+// A "/" would also break the {account}/{db}/{coll} keys.
+const invalidResourceIDChars = "/\\?#\t\r\n"
+
+const invalidResourceIDMessage = `id must be at most 255 characters, must not contain /, \, ?, #, tab, CR or LF, ` +
+	`and must not end with a space`
+
+func validResourceID(id string) bool {
+	return utf8.RuneCountInString(id) <= maxResourceIDLen &&
+		!strings.ContainsAny(id, invalidResourceIDChars) &&
+		!strings.HasSuffix(id, " ")
+}
+
+func checkID(kind, id string) error {
+	if id == "" {
+		return cerrors.New(cerrors.InvalidArgument, kind+" id required")
+	}
+
+	if !validResourceID(id) {
+		return cerrors.New(cerrors.InvalidArgument, invalidResourceIDMessage)
+	}
+
+	return nil
+}
+
+// CheckDatabaseID refuses a missing or invalid database id.
+func (*Meta) CheckDatabaseID(id string) error { return checkID("database", id) }
+
+// CheckContainerID refuses a missing or invalid container id.
+func (*Meta) CheckContainerID(id string) error { return checkID("container", id) }
+
+// CheckResourceNames checks the id in the body of an ARM request and the name
+// in its path: a client can send a valid id with an invalid name.
+func (*Meta) CheckResourceNames(id, name string) error {
+	if id == "" {
+		return cerrors.New(cerrors.InvalidArgument, "properties.resource.id is required")
+	}
+
+	if !validResourceID(id) || !validResourceID(name) {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonBadRequest, invalidResourceIDMessage)
+	}
+
+	return nil
 }

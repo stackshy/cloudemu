@@ -1,25 +1,17 @@
 // Package costmanagement serves the Azure Cost Management query API
-// (Microsoft.CostManagement/query) so the real armcostmanagement SDK's
-// QueryClient.Usage works against the emulator. It reports deterministic cost
-// data derived from the current inventory, so FinOps flows (a monthly-cost
-// query, a cost breakdown grouped by service or resource type) can be exercised
-// offline.
-//
-// The handler owns no pricing or aggregation logic: it prices the estate
-// through the provider-agnostic services/cost estimator (which in turn prices
-// each discovered resource via services/pricing) and only shapes the resulting
-// per-resource costs into the Cost Management columns/rows wire format,
-// honoring the request's granularity and grouping. This is the same
-// engine-backed pattern the Resource Graph handler follows.
+// (Microsoft.CostManagement/query) for the armcostmanagement SDK's
+// QueryClient.Usage. It decodes the query and renders the columns and rows; the
+// cost driver prices the resources and groups them.
 package costmanagement
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/cost"
+	"github.com/stackshy/cloudemu/v2/services/cost/driver"
 )
 
 // pathSuffix is the well-known Cost Management query URL tail. The SDK targets
@@ -31,61 +23,35 @@ import (
 // shadow them.
 const pathSuffix = "/providers/Microsoft.CostManagement/query"
 
-// currency is the single currency the emulator prices in; services/pricing
-// returns USD figures.
-const currency = "USD"
-
-// defaultCostColumn is the response column name for the aggregated cost when a
-// request omits its aggregation (or an aggregation omits its column name).
-const defaultCostColumn = "Cost"
-
 // resultName is the query result's resource name. Real Cost Management returns
 // a per-request GUID here; a fixed value keeps the emulator deterministic and
 // no client keys off it.
 const resultName = "cloudemu-cost-query"
 
-// Estimator prices an inventory into per-resource cost lines. It is satisfied
-// by the services/cost package; the interface keeps this handler decoupled from
-// the concrete estimator and trivially fakeable.
-type Estimator interface {
-	Estimate(ctx context.Context) ([]cost.Line, float64, error)
-}
-
-// engineEstimator adapts a services/cost.Inventory (the discovery engine) into
-// an Estimator by binding it to the shared cost.Estimate walk.
-type engineEstimator struct {
-	inv cost.Inventory
-}
-
-func (e engineEstimator) Estimate(ctx context.Context) ([]cost.Line, float64, error) {
-	return cost.Estimate(ctx, e.inv)
-}
-
-// Handler serves Cost Management query requests over a cost Estimator.
+// Handler serves Cost Management query requests.
 type Handler struct {
-	est Estimator
+	costs driver.CostManagement
 }
 
-// New returns a Cost Management handler backed by inv (the provider's resource
-// discovery engine). Returns nil when inv is nil so the caller can skip
-// registration, matching the other discovery-backed Azure handlers.
-func New(inv cost.Inventory) *Handler {
-	if inv == nil {
-		return nil
-	}
-
-	return &Handler{est: engineEstimator{inv: inv}}
+// New returns a Cost Management handler over costs.
+func New(costs driver.CostManagement) *Handler {
+	return &Handler{costs: costs}
 }
 
-// Matches accepts POST requests whose path ends with the Cost Management query
+// claims accepts POST requests whose path ends with the Cost Management query
 // suffix, at any scope.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	return strings.HasSuffix(r.URL.Path, pathSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes("Microsoft.CostManagement", h.claims, "query")
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "POST required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "POST required"))
 
 		return
 	}
@@ -95,16 +61,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lines, _, err := h.est.Estimate(r.Context())
+	scope := strings.TrimSuffix(r.URL.Path, pathSuffix)
+
+	res, err := h.costs.QueryUsage(r.Context(), scope, def.query())
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 
 		return
 	}
 
-	columns, rows := shape(&def, lines)
-
-	scope := strings.TrimSuffix(r.URL.Path, pathSuffix)
+	columns := make([]column, 0, len(res.Columns))
+	for _, c := range res.Columns {
+		columns = append(columns, column(c))
+	}
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
 		"id":   scope + "/providers/Microsoft.CostManagement/Query/" + resultName,
@@ -113,7 +82,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"properties": map[string]any{
 			"nextLink": nil,
 			"columns":  columns,
-			"rows":     rows,
+			"rows":     res.Rows,
 		},
 	})
 }
@@ -133,6 +102,28 @@ type queryDefinition struct {
 		Aggregation map[string]aggregationSpec `json:"aggregation"`
 		Grouping    []groupingSpec             `json:"grouping"`
 	} `json:"dataset"`
+}
+
+// query returns the definition as the driver takes it.
+func (d *queryDefinition) query() *driver.QueryDefinition {
+	out := &driver.QueryDefinition{
+		Type: d.Type, Timeframe: d.Timeframe, Granularity: d.Dataset.Granularity,
+		Aggregation: make(map[string]driver.Aggregation, len(d.Dataset.Aggregation)),
+	}
+
+	if d.TimePeriod != nil {
+		out.From, out.To = d.TimePeriod.From, d.TimePeriod.To
+	}
+
+	for alias, a := range d.Dataset.Aggregation {
+		out.Aggregation[alias] = driver.Aggregation(a)
+	}
+
+	for _, g := range d.Dataset.Grouping {
+		out.Grouping = append(out.Grouping, driver.Grouping(g))
+	}
+
+	return out
 }
 
 // timePeriod is the explicit [from, to] window a Custom timeframe supplies. The
@@ -158,9 +149,9 @@ type column struct {
 	Type string `json:"type"`
 }
 
-// Compile-time check that Handler implements the Matches+ServeHTTP pair the
+// Compile-time check that Handler implements the Routes and ServeHTTP pair the
 // dispatch chain expects.
 var _ interface {
-	Matches(*http.Request) bool
+	Routes() []server.Route
 	http.Handler
 } = (*Handler)(nil)

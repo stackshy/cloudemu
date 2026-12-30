@@ -34,7 +34,7 @@ jobs:
       - name: Build the wheels
         env:
           # A pull request has no release of its own, any published one will do.
-          VERSION: ${{ inputs.version || github.event.release.tag_name || '2.16.0' }}
+          VERSION: ${{ inputs.version || github.event.release.tag_name || '2.17.0' }}
         run: python contrib/python/build_wheels.py "$VERSION" dist
       - uses: actions/upload-artifact@v4
         with:

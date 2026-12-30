@@ -54,28 +54,20 @@ func (c *pendingCode) clone() *pendingCode {
 
 func codeMismatch() error {
 	//nolint:revive // exact Cognito message, surfaced verbatim to the SDK
-	return &driver.APIError{
-		Exception: driver.ExCodeMismatch,
-		Err:       errors.New(errors.InvalidArgument, "Invalid verification code provided, please try again."),
-	}
+	return errors.NewReason(errors.InvalidArgument, driver.ExCodeMismatch,
+		"Invalid verification code provided, please try again.")
 }
 
 func expiredCode() error {
 	//nolint:revive // exact Cognito message, surfaced verbatim to the SDK
-	return &driver.APIError{
-		Exception: driver.ExExpiredCode,
-		Err:       errors.New(errors.InvalidArgument, "Invalid code provided, please request a code again."),
-	}
+	return errors.NewReason(errors.InvalidArgument, driver.ExExpiredCode, "Invalid code provided, please request a code again.")
 }
 
 // clientUserNotFound is the UserNotFoundException the client-side operations
 // return for an unknown username.
 func clientUserNotFound() error {
 	//nolint:revive // exact Cognito message, surfaced verbatim to the SDK
-	return &driver.APIError{
-		Exception: driver.ExUserNotFound,
-		Err:       errors.New(errors.NotFound, "Username/client id combination not found."),
-	}
+	return errors.NewReason(errors.NotFound, driver.ExUserNotFound, "Username/client id combination not found.")
 }
 
 func cannotConfirm(status string) error {

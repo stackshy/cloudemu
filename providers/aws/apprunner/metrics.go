@@ -3,6 +3,7 @@ package apprunner
 import (
 	"context"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/apprunner/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -19,7 +20,7 @@ const (
 
 // publishServiceMetrics emits the ActiveInstances gauge of a service: one instance
 // while it runs, none while it is paused.
-func (m *Mock) publishServiceMetrics(svc *driver.Service) {
+func (m *Mock) publishServiceMetrics(ctx context.Context, svc *driver.Service) {
 	if m.monitoring == nil {
 		return
 	}
@@ -29,8 +30,10 @@ func (m *Mock) publishServiceMetrics(svc *driver.Service) {
 		active = 1
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	data := []mondriver.MetricDatum{{
 		Namespace: metricsNamespace, MetricName: "ActiveInstances", Value: active, Unit: unitCount, Timestamp: m.opts.Clock.Now(),
 		Dimensions: map[string]string{"ServiceName": svc.ServiceName, "ServiceID": svc.ServiceID},
-	}})
+	}}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }

@@ -15,14 +15,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // newDisksClient builds a real armcompute.DisksClient pointing at the test
 // server. The Azure SDK rejects bearer tokens over plain HTTP, so we use TLS.
@@ -47,7 +42,7 @@ func newDisksClient(t *testing.T, ts *httptest.Server) *armcompute.DisksClient {
 		},
 	}
 
-	client, err := armcompute.NewDisksClient("sub-1", fakeCred{}, opts)
+	client, err := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

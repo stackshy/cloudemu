@@ -1,0 +1,1455 @@
+== accesscontextmanager level
+400 application/json
+{"error":{"code":400,"message":"accessLevelId is required","errors":[{"message":"accessLevelId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== accesscontextmanager perimeter
+400 application/json
+{"error":{"code":400,"message":"servicePerimeterId is required","errors":[{"message":"servicePerimeterId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway api
+400 application/json
+{"error":{"code":400,"message":"apiId is required","errors":[{"message":"apiId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway config
+400 application/json
+{"error":{"code":400,"message":"apiConfigId is required","errors":[{"message":"apiConfigId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== apigateway gateway
+400 application/json
+{"error":{"code":400,"message":"gatewayId is required","errors":[{"message":"gatewayId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== binaryauthorization attestor
+400 application/json
+{"error":{"code":400,"message":"attestorId is required","errors":[{"message":"attestorId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager certificate
+400 application/json
+{"error":{"code":400,"message":"certificateId is required","errors":[{"message":"certificateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager map
+400 application/json
+{"error":{"code":400,"message":"certificateMapId is required","errors":[{"message":"certificateMapId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager map entry
+400 application/json
+{"error":{"code":400,"message":"certificateMapEntryId is required","errors":[{"message":"certificateMapEntryId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager dns authorization
+400 application/json
+{"error":{"code":400,"message":"dnsAuthorizationId is required","errors":[{"message":"dnsAuthorizationId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy pipeline
+400 application/json
+{"error":{"code":400,"message":"deliveryPipelineId is required","errors":[{"message":"deliveryPipelineId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target
+400 application/json
+{"error":{"code":400,"message":"targetId is required","errors":[{"message":"targetId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids endpoint
+400 application/json
+{"error":{"code":400,"message":"endpointId is required","errors":[{"message":"endpointId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudtasks queue
+400 application/json
+{"error":{"code":400,"message":"queue name is required","errors":[{"message":"queue name is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== composer environment
+400 application/json
+{"error":{"code":400,"message":"environment.name is required and must end in the environment id","errors":[{"message":"environment.name is required and must end in the environment id","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== datafusion instance
+400 application/json
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex lake
+400 application/json
+{"error":{"code":400,"message":"lakeId is required","errors":[{"message":"lakeId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone
+400 application/json
+{"error":{"code":400,"message":"zoneId is required","errors":[{"message":"zoneId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex asset
+400 application/json
+{"error":{"code":400,"message":"assetId is required","errors":[{"message":"assetId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataproc cluster
+400 application/json
+{"error":{"code":400,"message":"clusterName is required","errors":[{"message":"clusterName is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== datastream profile
+400 application/json
+{"error":{"code":400,"message":"connectionProfileId is required","errors":[{"message":"connectionProfileId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== datastream stream
+400 application/json
+{"error":{"code":400,"message":"streamId is required","errors":[{"message":"streamId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== filestore instance
+400 application/json
+{"error":{"code":400,"message":"instanceId query parameter is required","errors":[{"message":"instanceId query parameter is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== gkebackup backup plan
+400 application/json
+{"error":{"code":400,"message":"backupPlanId is required","errors":[{"message":"backupPlanId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkebackup restore plan
+400 application/json
+{"error":{"code":400,"message":"restorePlanId is required","errors":[{"message":"restorePlanId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkehub membership
+400 application/json
+{"error":{"code":400,"message":"membershipId is required","errors":[{"message":"membershipId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== gkehub feature
+400 application/json
+{"error":{"code":400,"message":"featureId is required","errors":[{"message":"featureId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== metastore service
+400 application/json
+{"error":{"code":400,"message":"serviceId is required","errors":[{"message":"serviceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity hub
+400 application/json
+{"error":{"code":400,"message":"hubId is required","errors":[{"message":"hubId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity spoke
+400 application/json
+{"error":{"code":400,"message":"spokeId is required","errors":[{"message":"spokeId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca pool
+400 application/json
+{"error":{"code":400,"message":"caPoolId is required","errors":[{"message":"caPoolId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca authority
+400 application/json
+{"error":{"code":400,"message":"certificateAuthorityId is required","errors":[{"message":"certificateAuthorityId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca template
+400 application/json
+{"error":{"code":400,"message":"certificateTemplateId is required","errors":[{"message":"certificateTemplateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== privateca certificate
+400 application/json
+{"error":{"code":400,"message":"certificateId is required","errors":[{"message":"certificateId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager instance
+400 application/json
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager repository
+400 application/json
+{"error":{"code":400,"message":"repositoryId is required","errors":[{"message":"repositoryId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== securesourcemanager branch rule
+400 application/json
+{"error":{"code":400,"message":"branchRuleId is required","errors":[{"message":"branchRuleId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== spanner instance
+400 application/json
+{"error":{"code":400,"message":"instanceId is required","errors":[{"message":"instanceId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== vpcaccess connector
+400 application/json
+{"error":{"code":400,"message":"connectorId is required","errors":[{"message":"connectorId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== workflows workflow
+400 application/json
+{"error":{"code":400,"message":"workflowId is required","errors":[{"message":"workflowId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== backupdr vault
+400 application/json
+{"error":{"code":400,"message":"backupVaultId is required","errors":[{"message":"backupVaultId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudasset feed
+400 application/json
+{"error":{"code":400,"message":"INVALID_ARGUMENT: feedId is required","status":"INVALID_ARGUMENT"}}
+== scheduler job
+400 application/json
+{"error":{"code":400,"message":"jobId is required","errors":[{"message":"jobId is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== kms ring
+400 application/json
+{"error":{"code":400,"message":"keyRingId is required","errors":[{"message":"keyRingId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms key
+400 application/json
+{"error":{"code":400,"message":"cryptoKeyId is required","errors":[{"message":"cryptoKeyId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager no type
+400 application/json
+{"error":{"code":400,"message":"certificate must set one of managed or self_managed","errors":[{"message":"certificate must set one of managed or self_managed","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== certificatemanager both types
+400 application/json
+{"error":{"code":400,"message":"certificate must set exactly one of managed or self_managed, not both","errors":[{"message":"certificate must set exactly one of managed or self_managed, not both","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target without a runtime
+400 application/json
+{"error":{"code":400,"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","errors":[{"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== clouddeploy target with two runtimes
+400 application/json
+{"error":{"code":400,"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","errors":[{"message":"exactly one of gke, anthosCluster, run, multiTarget, customTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids severity
+400 application/json
+{"error":{"code":400,"message":"severity must be one of INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL","errors":[{"message":"severity must be one of INFORMATIONAL, LOW, MEDIUM, HIGH, CRITICAL","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudids no severity
+400 application/json
+{"error":{"code":400,"message":"severity is required","errors":[{"message":"severity is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== cloudtasks queue of another parent
+400 application/json
+{"error":{"code":400,"message":"Queue name projects/demo/locations/global/queues/q1 must be under the parent projects/demo/locations/us-central1","errors":[{"message":"Queue name projects/demo/locations/global/queues/q1 must be under the parent projects/demo/locations/us-central1","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone type
+400 application/json
+{"error":{"code":400,"message":"zone type is required and must be one of RAW, CURATED","errors":[{"message":"zone type is required and must be one of RAW, CURATED","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone location type
+400 application/json
+{"error":{"code":400,"message":"zone resourceSpec.locationType is required and must be one of SINGLE_REGION, MULTI_REGION","errors":[{"message":"zone resourceSpec.locationType is required and must be one of SINGLE_REGION, MULTI_REGION","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex asset type
+400 application/json
+{"error":{"code":400,"message":"asset resourceSpec.type is required and must be one of STORAGE_BUCKET, BIGQUERY_DATASET","errors":[{"message":"asset resourceSpec.type is required and must be one of STORAGE_BUCKET, BIGQUERY_DATASET","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== dataplex zone type patch
+400 application/json
+{"error":{"code":400,"message":"zone type is required and must be one of RAW, CURATED","errors":[{"message":"zone type is required and must be one of RAW, CURATED","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity spoke without a link
+400 application/json
+{"error":{"code":400,"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","errors":[{"message":"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, linkedInterconnectAttachments, linkedRouterApplianceInstances","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== networkconnectivity patch without a link
+404 application/json
+{"error":{"code":404,"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","errors":[{"message":"spokes \"projects/demo/locations/us-central1/spokes/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== securesourcemanager no instance
+400 application/json
+{"error":{"code":400,"message":"repository must set the instance it is hosted in","errors":[{"message":"repository must set the instance it is hosted in","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== spanner database statement
+400 application/json
+{"error":{"code":400,"message":"createStatement must be of the form CREATE DATABASE `name`","errors":[{"message":"createStatement must be of the form CREATE DATABASE `name`","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== spanner restore without an id
+400 application/json
+{"error":{"code":400,"message":"databaseId is required","errors":[{"message":"databaseId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== spanner backup mask
+400 application/json
+{"error":{"code":400,"message":"updateMask must be expire_time","errors":[{"message":"updateMask must be expire_time","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore access mode
+400 application/json
+{"error":{"code":400,"message":"invalid accessMode","errors":[{"message":"invalid accessMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore squash mode
+400 application/json
+{"error":{"code":400,"message":"invalid squashMode","errors":[{"message":"invalid squashMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore network mode
+400 application/json
+{"error":{"code":400,"message":"invalid network mode","errors":[{"message":"invalid network mode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore connect mode
+400 application/json
+{"error":{"code":400,"message":"invalid connectMode","errors":[{"message":"invalid connectMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore tier
+400 application/json
+{"error":{"code":400,"message":"tier is required and must be a valid Tier","errors":[{"message":"tier is required and must be a valid Tier","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== filestore access mode in a patch
+400 application/json
+{"error":{"code":400,"message":"invalid accessMode","errors":[{"message":"invalid accessMode","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== scheduler no target
+400 application/json
+{"error":{"code":400,"message":"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set","errors":[{"message":"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler method
+400 application/json
+{"error":{"code":400,"message":"invalid httpTarget.httpMethod","errors":[{"message":"invalid httpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler App Engine method
+400 application/json
+{"error":{"code":400,"message":"invalid appEngineHttpTarget.httpMethod","errors":[{"message":"invalid appEngineHttpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== scheduler method in a patch
+400 application/json
+{"error":{"code":400,"message":"invalid httpTarget.httpMethod","errors":[{"message":"invalid httpTarget.httpMethod","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager no replication
+400 application/json
+{"error":{"code":400,"message":"replication is required","errors":[{"message":"replication is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager empty replication
+400 application/json
+{"error":{"code":400,"message":"replication must specify automatic or userManaged","errors":[{"message":"replication must specify automatic or userManaged","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secretmanager no replicas
+400 application/json
+{"error":{"code":400,"message":"userManaged replication requires at least one replica","errors":[{"message":"userManaged replication requires at least one replica","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== kms ring id
+400 application/json
+{"error":{"code":400,"message":"keyRingId must be 1-63 characters of [a-zA-Z0-9_-]","errors":[{"message":"keyRingId must be 1-63 characters of [a-zA-Z0-9_-]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms key id
+400 application/json
+{"error":{"code":400,"message":"cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]","errors":[{"message":"cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms no purpose
+400 application/json
+{"error":{"code":400,"message":"purpose is required and must be a valid CryptoKeyPurpose","errors":[{"message":"purpose is required and must be a valid CryptoKeyPurpose","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms purpose
+400 application/json
+{"error":{"code":400,"message":"purpose is required and must be a valid CryptoKeyPurpose","errors":[{"message":"purpose is required and must be a valid CryptoKeyPurpose","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms protection level
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.protectionLevel","errors":[{"message":"invalid versionTemplate.protectionLevel","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms no algorithm
+400 application/json
+{"error":{"code":400,"message":"versionTemplate.algorithm is required and must be a valid algorithm","errors":[{"message":"versionTemplate.algorithm is required and must be a valid algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms algorithm
+400 application/json
+{"error":{"code":400,"message":"versionTemplate.algorithm is required and must be a valid algorithm","errors":[{"message":"versionTemplate.algorithm is required and must be a valid algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms destroy duration
+400 application/json
+{"error":{"code":400,"message":"invalid destroyScheduledDuration","errors":[{"message":"invalid destroyScheduledDuration","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms rotation period
+400 application/json
+{"error":{"code":400,"message":"invalid rotationPeriod","errors":[{"message":"invalid rotationPeriod","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms patched algorithm
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.algorithm","errors":[{"message":"invalid versionTemplate.algorithm","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms patched protection level
+400 application/json
+{"error":{"code":400,"message":"invalid versionTemplate.protectionLevel","errors":[{"message":"invalid versionTemplate.protectionLevel","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms new version state
+400 application/json
+{"error":{"code":400,"message":"state must be ENABLED or DISABLED on create","errors":[{"message":"state must be ENABLED or DISABLED on create","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms version state
+400 application/json
+{"error":{"code":400,"message":"invalid state","errors":[{"message":"invalid state","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== kms plaintext
+400 application/json
+{"error":{"code":400,"message":"plaintext exceeds the 65536-byte limit","errors":[{"message":"plaintext exceeds the 65536-byte limit","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns deletion twice
+400 application/json
+{"error":{"code":400,"message":"the change's deletions list the resource record set www.example.com. (A) more than once","errors":[{"message":"the change's deletions list the resource record set www.example.com. (A) more than once","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns addition twice
+400 application/json
+{"error":{"code":400,"message":"the change's additions list the resource record set www.example.com. (A) more than once","errors":[{"message":"the change's additions list the resource record set www.example.com. (A) more than once","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns apex deletion
+400 application/json
+{"error":{"code":400,"message":"the resource record set at the zone apex (NS) cannot be deleted","errors":[{"message":"the resource record set at the zone apex (NS) cannot be deleted","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns no data
+400 application/json
+{"error":{"code":400,"message":"an addition must have a name, type, a non-negative ttl, and at least one rrdata","errors":[{"message":"an addition must have a name, type, a non-negative ttl, and at least one rrdata","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns outside the zone
+400 application/json
+{"error":{"code":400,"message":"the resource record set name a.example.org. is not within the managed zone's DNS name example.com.","errors":[{"message":"the resource record set name a.example.org. is not within the managed zone's DNS name example.com.","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns public forwarding
+400 application/json
+{"error":{"code":400,"message":"forwardingConfig and peeringConfig are only supported on private zones","errors":[{"message":"forwardingConfig and peeringConfig are only supported on private zones","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== clouddns forwarding target
+400 application/json
+{"error":{"code":400,"message":"invalid forwarding target ipv4Address \"bad\"","errors":[{"message":"invalid forwarding target ipv4Address \"bad\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager id
+400 application/json
+{"error":{"code":400,"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","errors":[{"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager parent
+400 application/json
+{"error":{"code":400,"message":"invalid parent: type must be organization or folder with an id","errors":[{"message":"invalid parent: type must be organization or folder with an id","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager labels
+400 application/json
+{"error":{"code":400,"message":"a project can have at most 64 labels","errors":[{"message":"a project can have at most 64 labels","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager changed id
+400 application/json
+{"error":{"code":400,"message":"project_id is immutable","errors":[{"message":"project_id is immutable","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager updated name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 id
+400 application/json
+{"error":{"code":400,"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","errors":[{"message":"project_id \"Bad\" is invalid: must be 6 to 30 lowercase letters, digits or hyphens, start with a letter and not end with a hyphen","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 patched name
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 name outside the mask
+400 application/json
+{"error":{"code":400,"message":"name must be between 4 and 30 characters","errors":[{"message":"name must be between 4 and 30 characters","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== resourcemanager v3 move without a parent
+400 application/json
+{"error":{"code":400,"message":"destinationParent is required","errors":[{"message":"destinationParent is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== iam no account id
+400 application/json
+{"error":{"code":400,"message":"accountId is required","status":"INVALID_ARGUMENT"}}
+== iam account id
+400 application/json
+{"error":{"code":400,"message":"Invalid service account ID 'Bad'. Service account IDs must be 6-30 characters long and match the regular expression [a-z]([-a-z0-9]*[a-z0-9]) to comply with RFC1035.","status":"INVALID_ARGUMENT"}}
+== iam display name
+400 application/json
+{"error":{"code":400,"message":"displayName must be at most 100 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam description
+400 application/json
+{"error":{"code":400,"message":"description must be at most 256 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam patched display name
+400 application/json
+{"error":{"code":400,"message":"displayName must be at most 100 UTF-8 bytes.","status":"INVALID_ARGUMENT"}}
+== iam role id
+400 application/json
+{"error":{"code":400,"message":"Invalid role_id 'a-b': it must be 3 to 64 characters of letters, digits, underscores and periods.","status":"INVALID_ARGUMENT"}}
+== iam role permission
+400 application/json
+{"error":{"code":400,"message":"Permission bad is not valid.","status":"INVALID_ARGUMENT"}}
+== iam role stage
+400 application/json
+{"error":{"code":400,"message":"Invalid value for stage: BAD","status":"INVALID_ARGUMENT"}}
+== iam role permissions
+400 application/json
+{"error":{"code":400,"message":"A custom role can contain at most 3000 permissions.","status":"INVALID_ARGUMENT"}}
+== iam role title
+400 application/json
+{"error":{"code":400,"message":"The role title must be at most 100 bytes.","status":"INVALID_ARGUMENT"}}
+== iam role description
+400 application/json
+{"error":{"code":400,"message":"The role description must be at most 300 bytes.","status":"INVALID_ARGUMENT"}}
+== iam patched role stage
+400 application/json
+{"error":{"code":400,"message":"Invalid value for stage: BAD","status":"INVALID_ARGUMENT"}}
+== iam patched role permission
+400 application/json
+{"error":{"code":400,"message":"Permission bad is not valid.","status":"INVALID_ARGUMENT"}}
+== iam deleted role
+400 application/json
+{"error":{"code":400,"message":"You can't delete role_id (refusedRole) as it is already deleted.","status":"FAILED_PRECONDITION"}}
+== iam patched deleted role
+400 application/json
+{"error":{"code":400,"message":"role refusedRole is deleted and cannot be updated; undelete it first","status":"FAILED_PRECONDITION"}}
+== iam Google-managed key
+400 application/json
+{"error":{"code":400,"message":"Google-managed service account keys cannot be deleted, disabled or enabled.","status":"FAILED_PRECONDITION"}}
+== iam key of a missing account
+404 application/json
+{"error":{"code":404,"message":"service account \"none@demo.iam.gserviceaccount.com\" not found","status":"NOT_FOUND"}}
+== compute backend bucket no bucket
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.bucketName': ''. Required.","errors":[{"message":"Invalid value for field 'resource.bucketName': ''. Required.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket compression mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.compressionMode': 'BAD'.","errors":[{"message":"Invalid value for field 'resource.compressionMode': 'BAD'.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket cache mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.cacheMode': 'BAD'.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.cacheMode': 'BAD'.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket stale time
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.serveWhileStale': '604801'. Must be between 0 and 604800.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.serveWhileStale': '604801'. Must be between 0 and 604800.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket TTL of the mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.clientTtl': '5'. clientTtl cannot be specified with the USE_ORIGIN_HEADERS cache mode.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.clientTtl': '5'. clientTtl cannot be specified with the USE_ORIGIN_HEADERS cache mode.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket TTL above the maximum
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.defaultTtl': '20'. defaultTtl cannot be greater than maxTtl (10).","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.defaultTtl': '20'. defaultTtl cannot be greater than maxTtl (10).","domain":"global","reason":"invalid"}]}}
+== compute backend bucket bypass headers
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.bypassCacheOnRequestHeaders': at most 5 headers are allowed.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.bypassCacheOnRequestHeaders': at most 5 headers are allowed.","domain":"global","reason":"invalid"}]}}
+== compute backend bucket negative caching
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.cdnPolicy.negativeCachingPolicy': negativeCaching must be enabled.","errors":[{"message":"Invalid value for field 'resource.cdnPolicy.negativeCachingPolicy': negativeCaching must be enabled.","domain":"global","reason":"invalid"}]}}
+== alloydb cluster
+404 application/json
+{"error":{"code":404,"message":"AlloyDB cluster \"none\" not found","status":"NOT_FOUND"}}
+== alloydb instance
+404 application/json
+{"error":{"code":404,"message":"AlloyDB instance \"none/none\" not found","status":"NOT_FOUND"}}
+== alloydb backup
+404 application/json
+{"error":{"code":404,"message":"backup none not found","status":"NOT_FOUND"}}
+== cloudsql instance
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"instance \"none\" not found","reason":"instanceDoesNotExist"}],"message":"instance \"none\" not found","status":"NOT_FOUND"}}
+== cloudsql connect settings
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"instance \"none\" not found","reason":"instanceDoesNotExist"}],"message":"instance \"none\" not found","status":"NOT_FOUND"}}
+== cloudsql backup run
+404 application/json
+{"error":{"code":404,"errors":[{"domain":"global","message":"backup run 1 not found","reason":"notFound"}],"message":"backup run 1 not found","status":"NOT_FOUND"}}
+== firestore query without from
+400 application/json
+{"error":{"code":400,"message":"from clause required","status":"INVALID_ARGUMENT"}}
+== firestore query negative limit
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore query negative offset
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore query cursor
+400 application/json
+{"error":{"code":400,"message":"Cursor has too many values.","status":"INVALID_ARGUMENT"}}
+== firestore query disjunctions
+400 application/json
+{"error":{"code":400,"message":"Query exceeds the maximum of 30 disjunctions in disjunctive normal form.","status":"INVALID_ARGUMENT"}}
+== firestore query not-in values
+400 application/json
+{"error":{"code":400,"message":"'NOT_IN' supports up to 10 comparison values.","status":"INVALID_ARGUMENT"}}
+== firestore query two negations
+400 application/json
+{"error":{"code":400,"message":"Only a single 'NOT_EQUAL' or 'NOT_IN' filter is allowed per query.","status":"INVALID_ARGUMENT"}}
+== firestore query not-in with in
+400 application/json
+{"error":{"code":400,"message":"'NOT_IN' cannot be combined with 'IN', 'ARRAY_CONTAINS_ANY' or 'OR'.","status":"INVALID_ARGUMENT"}}
+== firestore query name filter
+400 application/json
+{"error":{"code":400,"message":"__name__ filter value must be a document reference","status":"INVALID_ARGUMENT"}}
+== firestore query name of another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore query name of no document
+400 application/json
+{"error":{"code":400,"message":"missing document id in name: projects/demo/databases/(default)/documents/c","status":"INVALID_ARGUMENT"}}
+== firestore query name of no database
+400 application/json
+{"error":{"code":400,"message":"invalid document name: c/d","status":"INVALID_ARGUMENT"}}
+== firestore query cursor of another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore query operator
+400 application/json
+{"error":{"code":400,"message":"unsupported filter op \"BAD\"","status":"INVALID_ARGUMENT"}}
+== firestore query empty list
+400 application/json
+{"error":{"code":400,"message":"IN / NOT_IN / ARRAY_CONTAINS_ANY require a non-empty array value","status":"INVALID_ARGUMENT"}}
+== firestore query composite operator
+400 application/json
+{"error":{"code":400,"message":"unsupported composite op \"BAD\"","status":"INVALID_ARGUMENT"}}
+== firestore query unary operator
+400 application/json
+{"error":{"code":400,"message":"unsupported unary op \"IS_NAN\" (IS_NAN/IS_NOT_NAN are not modeled)","status":"INVALID_ARGUMENT"}}
+== firestore aggregation without from
+400 application/json
+{"error":{"code":400,"message":"from clause required","status":"INVALID_ARGUMENT"}}
+== firestore aggregation without operator
+400 application/json
+{"error":{"code":400,"message":"at least one aggregation required","status":"INVALID_ARGUMENT"}}
+== firestore aggregation of no kind
+400 application/json
+{"error":{"code":400,"message":"aggregation must set one of count/sum/avg","status":"INVALID_ARGUMENT"}}
+== firestore aggregation negative limit
+400 application/json
+{"error":{"code":400,"message":"limit and offset must not be negative","status":"INVALID_ARGUMENT"}}
+== firestore partition count
+400 application/json
+{"error":{"code":400,"message":"partitionCount must be positive","status":"INVALID_ARGUMENT"}}
+== firestore partition of one collection
+400 application/json
+{"error":{"code":400,"message":"partitionQuery requires a collection group query (allDescendants)","status":"INVALID_ARGUMENT"}}
+== firestore partition with a limit
+400 application/json
+{"error":{"code":400,"message":"partitionQuery does not support filters, limits, offsets, cursors or projections","status":"INVALID_ARGUMENT"}}
+== firestore partition order
+400 application/json
+{"error":{"code":400,"message":"partitionQuery only supports ordering by __name__ ascending","status":"INVALID_ARGUMENT"}}
+== firestore commit to another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore commit to no document
+400 application/json
+{"error":{"code":400,"message":"missing document id in name: projects/demo/databases/(default)/documents/c","status":"INVALID_ARGUMENT"}}
+== firestore batch write to another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore batch get from another database
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore patch with another name
+400 application/json
+{"error":{"code":400,"message":"Resource name \"projects/demo/databases/other/documents/c/d\" does not belong to database \"projects/demo/databases/(default)\".","status":"INVALID_ARGUMENT"}}
+== firestore nested array
+400 application/json
+{"error":{"code":400,"message":"invalid JSON: an array value cannot directly contain another array value","status":"INVALID_ARGUMENT"}}
+== firestore documents of a missing database
+404 application/json
+{"error":{"code":404,"message":"The database none does not exist for project demo","status":"NOT_FOUND"}}
+== firestore commit to a missing database
+404 application/json
+{"error":{"code":404,"message":"The database none does not exist for project demo","status":"NOT_FOUND"}}
+== firestore database type
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"type\"","errors":[{"message":"invalid value \"BAD\" for \"type\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore database concurrency
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"concurrencyMode\"","errors":[{"message":"invalid value \"BAD\" for \"concurrencyMode\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore patched database protection
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"deleteProtectionState\"","errors":[{"message":"invalid value \"BAD\" for \"deleteProtectionState\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index scope
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"queryScope\"","errors":[{"message":"invalid value \"BAD\" for \"queryScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index API
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"apiScope\"","errors":[{"message":"invalid value \"BAD\" for \"apiScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index order
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"order\"","errors":[{"message":"invalid value \"BAD\" for \"order\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore index array
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"arrayConfig\"","errors":[{"message":"invalid value \"BAD\" for \"arrayConfig\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore field index scope
+400 application/json
+{"error":{"code":400,"message":"invalid value \"BAD\" for \"queryScope\"","errors":[{"message":"invalid value \"BAD\" for \"queryScope\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore export address
+400 application/json
+{"error":{"code":400,"message":"outputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","errors":[{"message":"outputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== firestore export of a missing database
+404 application/json
+{"error":{"code":404,"message":"database \"none\" not found","errors":[{"message":"database \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== firestore import address
+400 application/json
+{"error":{"code":400,"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","errors":[{"message":"inputUriPrefix must be of the form gs://BUCKET_NAME[/PATH]","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== storage bucket without a name
+400 application/json
+{"error":{"code":400,"message":"bucket name required","errors":[{"message":"bucket name required","domain":"global","reason":"invalid"}]}}
+== storage missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage layout of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage policy of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage permissions on a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage notifications of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage folders of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket refused-none not found","errors":[{"message":"bucket refused-none not found","domain":"global","reason":"notFound"}]}}
+== storage patch metageneration match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage patch metageneration not match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationNotMatch","errors":[{"message":"conditionNotMet: ifMetagenerationNotMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage patch of a missing bucket
+404 application/json
+{"error":{"code":404,"message":"bucket \"refused-none\" not found","errors":[{"message":"bucket \"refused-none\" not found","domain":"global","reason":"notFound"}]}}
+== storage patch of a missing bucket with another metageneration
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage delete metageneration match
+412 application/json
+{"error":{"code":412,"message":"conditionNotMet: ifMetagenerationMatch","errors":[{"message":"conditionNotMet: ifMetagenerationMatch","domain":"global","reason":"conditionNotMet"}]}}
+== storage key algorithm
+400 application/json
+{"error":{"code":400,"message":"Missing or invalid encryption algorithm; expected AES256.","errors":[{"message":"Missing or invalid encryption algorithm; expected AES256.","domain":"global","reason":"customerEncryptionAlgorithmIsInvalid"}]}}
+== storage key format
+400 application/json
+{"error":{"code":400,"message":"The encryption key must be a base64-encoded 256-bit key.","errors":[{"message":"The encryption key must be a base64-encoded 256-bit key.","domain":"global","reason":"customerEncryptionKeyFormatIsInvalid"}]}}
+== storage key hash
+400 application/json
+{"error":{"code":400,"message":"The SHA256 hash of the encryption key does not match.","errors":[{"message":"The SHA256 hash of the encryption key does not match.","domain":"global","reason":"customerEncryptionKeySha256IsInvalid"}]}}
+== storage HMAC key without an account
+400 application/json
+{"error":{"code":400,"message":"serviceAccountEmail query parameter required","errors":[{"message":"serviceAccountEmail query parameter required","domain":"global","reason":"invalid"}]}}
+== compute disk without a name
+400 application/json
+{"error":{"code":400,"message":"disk name required","errors":[{"message":"disk name required","domain":"global","reason":"invalid"}]}}
+== compute disk name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== compute disk that exists
+409 application/json
+{"error":{"code":409,"message":"disk refused-disk already exists","errors":[{"message":"disk refused-disk already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute disk in an unknown zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/mars-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/mars-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing image
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/images/none' was not found","errors":[{"message":"The resource 'projects/demo/global/images/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing family
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/images/family/none' was not found","errors":[{"message":"The resource 'projects/demo/global/images/family/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk of a missing snapshot
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/snapshots/none' was not found","errors":[{"message":"The resource 'projects/demo/global/snapshots/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk smaller than its image
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.sizeGb': '1'. Requested disk size cannot be smaller than the source size (10 GB).","errors":[{"message":"Invalid value for field 'resource.sizeGb': '1'. Requested disk size cannot be smaller than the source size (10 GB).","domain":"global","reason":"invalid"}]}}
+== compute missing disk
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute smaller disk
+400 application/json
+{"error":{"code":400,"message":"disk size cannot be reduced","errors":[{"message":"disk size cannot be reduced","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a disk without a name
+400 application/json
+{"error":{"code":400,"message":"snapshot name required","errors":[{"message":"snapshot name required","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a missing disk by path
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute snapshot without a name
+400 application/json
+{"error":{"code":400,"message":"snapshot name required","errors":[{"message":"snapshot name required","domain":"global","reason":"invalid"}]}}
+== compute snapshot without a disk
+400 application/json
+{"error":{"code":400,"message":"sourceDisk is required","errors":[{"message":"sourceDisk is required","domain":"global","reason":"invalid"}]}}
+== compute snapshot of a missing disk
+404 application/json
+{"error":{"code":404,"message":"source disk none not found","errors":[{"message":"source disk none not found","domain":"global","reason":"notFound"}]}}
+== compute missing snapshot
+404 application/json
+{"error":{"code":404,"message":"snapshot none not found","errors":[{"message":"snapshot none not found","domain":"global","reason":"notFound"}]}}
+== compute image without a name
+400 application/json
+{"error":{"code":400,"message":"image name required","errors":[{"message":"image name required","domain":"global","reason":"invalid"}]}}
+== compute image without a source
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.sourceDisk' not specified","errors":[{"message":"Required field 'resource.sourceDisk' not specified","domain":"global","reason":"invalid"}]}}
+== compute image of a missing disk
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/disks/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing image
+404 application/json
+{"error":{"code":404,"message":"image none not found","errors":[{"message":"image none not found","domain":"global","reason":"notFound"}]}}
+== compute instance without a name
+400 application/json
+{"error":{"code":400,"message":"instance name required","errors":[{"message":"instance name required","domain":"global","reason":"invalid"}]}}
+== compute instance that exists
+409 application/json
+{"error":{"code":409,"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-vm' already exists","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-vm' already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute instance in an unknown zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/mars-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/mars-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance without a machine type
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.machineType' not specified","errors":[{"message":"Required field 'resource.machineType' not specified","domain":"global","reason":"invalid"}]}}
+== compute instance machine type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/machineTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/machineTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance hostname
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'short'. Hostname must be a fully qualified domain name.","errors":[{"message":"Invalid value for field 'resource.hostname': 'short'. Hostname must be a fully qualified domain name.","domain":"global","reason":"invalid"}]}}
+== compute instance disk type
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/diskTypes/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute instance disk name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z]([-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== compute instance with a missing disk
+404 application/json
+{"error":{"code":404,"message":"disk none not found","errors":[{"message":"disk none not found","domain":"global","reason":"notFound"}]}}
+== compute instance with an attached disk
+400 application/json
+{"error":{"code":400,"message":"disk \"refused-vm\" is already attached to another instance","errors":[{"message":"disk \"refused-vm\" is already attached to another instance","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute provisioning model
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.provisioningModel': 'NONE'. Must be STANDARD or SPOT.","errors":[{"message":"Invalid value for field 'resource.scheduling.provisioningModel': 'NONE'. Must be STANDARD or SPOT.","domain":"global","reason":"invalid"}]}}
+== compute host maintenance
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute termination action
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'NONE'. Must be STOP or DELETE.","errors":[{"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'NONE'. Must be STOP or DELETE.","domain":"global","reason":"invalid"}]}}
+== compute termination action of a standard instance
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'STOP'. instanceTerminationAction is only supported for SPOT instances.","errors":[{"message":"Invalid value for field 'resource.scheduling.instanceTerminationAction': 'STOP'. instanceTerminationAction is only supported for SPOT instances.","domain":"global","reason":"invalid"}]}}
+== compute spot instance that restarts
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.automaticRestart': 'true'. Preemptible and Spot instances cannot be automatically restarted.","errors":[{"message":"Invalid value for field 'resource.scheduling.automaticRestart': 'true'. Preemptible and Spot instances cannot be automatically restarted.","domain":"global","reason":"invalid"}]}}
+== compute spot instance that migrates
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'MIGRATE'. Preemptible and Spot instances can only use TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'MIGRATE'. Preemptible and Spot instances can only use TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute missing instance
+404 application/json
+{"error":{"code":404,"message":"instance none not found","errors":[{"message":"instance none not found","domain":"global","reason":"notFound"}]}}
+== compute delete of a protected instance
+400 application/json
+{"error":{"code":400,"message":"The instance 'refused-locked' has deletionProtection field set to true, please set it to false before performing this operation.","errors":[{"message":"The instance 'refused-locked' has deletionProtection field set to true, please set it to false before performing this operation.","domain":"global","reason":"invalid"}]}}
+== compute machine type of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before the machine type can be changed.","errors":[{"message":"Instance refused-vm must be stopped before the machine type can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute scheduling of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before its preemptibility or provisioning model can be changed.","errors":[{"message":"Instance refused-vm must be stopped before its preemptibility or provisioning model can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute scheduling value
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","errors":[{"message":"Invalid value for field 'resource.scheduling.onHostMaintenance': 'NONE'. Must be MIGRATE or TERMINATE.","domain":"global","reason":"invalid"}]}}
+== compute shielded config of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance refused-vm must be stopped before its shielded instance config can be changed.","errors":[{"message":"Instance refused-vm must be stopped before its shielded instance config can be changed.","domain":"global","reason":"conditionNotMet"}]}}
+== compute detach without a device
+400 application/json
+{"error":{"code":400,"message":"deviceName is required","errors":[{"message":"deviceName is required","domain":"global","reason":"invalid"}]}}
+== compute detach of another device
+400 application/json
+{"error":{"code":400,"message":"no attached disk with deviceName none","errors":[{"message":"no attached disk with deviceName none","domain":"global","reason":"invalid"}]}}
+== compute auto-delete without a device
+400 application/json
+{"error":{"code":400,"message":"Required field 'deviceName' not specified","errors":[{"message":"Required field 'deviceName' not specified","domain":"global","reason":"required"}]}}
+== compute auto-delete of another device
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'deviceName': 'none'. No disk with this device name is attached to the instance.","errors":[{"message":"Invalid value for field 'deviceName': 'none'. No disk with this device name is attached to the instance.","domain":"global","reason":"invalid"}]}}
+== compute delete of an unnamed access config
+400 application/json
+{"error":{"code":400,"message":"accessConfig is required","errors":[{"message":"accessConfig is required","domain":"global","reason":"invalid"}]}}
+== compute delete of another access config
+400 application/json
+{"error":{"code":400,"message":"no accessConfig named none","errors":[{"message":"no accessConfig named none","domain":"global","reason":"invalid"}]}}
+== compute update of another access config
+400 application/json
+{"error":{"code":400,"message":"no accessConfig named none","errors":[{"message":"no accessConfig named none","domain":"global","reason":"invalid"}]}}
+== compute access config of another interface
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'networkInterface': 'nic7'. No such network interface.","errors":[{"message":"Invalid value for field 'networkInterface': 'nic7'. No such network interface.","domain":"global","reason":"invalid"}]}}
+== compute rename with another current name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'currentName': 'none'. Must match the instance's current name.","errors":[{"message":"Invalid value for field 'currentName': 'none'. Must match the instance's current name.","domain":"global","reason":"invalid"}]}}
+== compute rename to a name in use
+409 application/json
+{"error":{"code":409,"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-locked' already exists","errors":[{"message":"The resource 'projects/demo/zones/us-central1-a/instances/refused-locked' already exists","domain":"global","reason":"alreadyExists"}]}}
+== compute resume of a running instance
+400 application/json
+{"error":{"code":400,"message":"Instance 'refused-vm' is in status 'RUNNING', which does not allow resume.","errors":[{"message":"Instance 'refused-vm' is in status 'RUNNING', which does not allow resume.","domain":"global","reason":"invalid"}]}}
+== compute template without a name
+400 application/json
+{"error":{"code":400,"message":"instance template name and properties are required","errors":[{"message":"instance template name and properties are required","domain":"global","reason":"invalid"}]}}
+== compute template without properties
+400 application/json
+{"error":{"code":400,"message":"instance template name and properties are required","errors":[{"message":"instance template name and properties are required","domain":"global","reason":"invalid"}]}}
+== compute missing template
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","errors":[{"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","domain":"global","reason":"notFound"}]}}
+== compute group without a name
+400 application/json
+{"error":{"code":400,"message":"instance group manager name required","errors":[{"message":"instance group manager name required","domain":"global","reason":"invalid"}]}}
+== compute group without a template
+400 application/json
+{"error":{"code":400,"message":"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate","errors":[{"message":"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate","domain":"global","reason":"required"}]}}
+== compute group of a missing template
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","errors":[{"message":"The resource 'projects/demo/global/instanceTemplates/none' was not found","domain":"global","reason":"notFound"}]}}
+== network without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== network name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== network that exists
+409 application/json
+{"error":{"code":409,"message":"network refused-net already exists","errors":[{"message":"network refused-net already exists","domain":"global","reason":"alreadyExists"}]}}
+== network mtu
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.mtu': '100'. Must be between 1300 and 8896.","errors":[{"message":"Invalid value for field 'resource.mtu': '100'. Must be between 1300 and 8896.","domain":"global","reason":"invalid"}]}}
+== network routing mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.routingConfig.routingMode': 'BAD'. Must be REGIONAL or GLOBAL.","errors":[{"message":"Invalid value for field 'resource.routingConfig.routingMode': 'BAD'. Must be REGIONAL or GLOBAL.","domain":"global","reason":"invalid"}]}}
+== network patch mtu
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.mtu': '9000'. Must be between 1300 and 8896.","errors":[{"message":"Invalid value for field 'resource.mtu': '9000'. Must be between 1300 and 8896.","domain":"global","reason":"invalid"}]}}
+== network patch mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.autoCreateSubnetworks': 'true'. The subnet mode of a network cannot be changed by patch; use switchToCustomMode.","errors":[{"message":"Invalid value for field 'resource.autoCreateSubnetworks': 'true'. The subnet mode of a network cannot be changed by patch; use switchToCustomMode.","domain":"global","reason":"invalid"}]}}
+== network missing
+404 application/json
+{"error":{"code":404,"message":"network none not found","errors":[{"message":"network none not found","domain":"global","reason":"notFound"}]}}
+== network patch missing
+404 application/json
+{"error":{"code":404,"message":"network none not found","errors":[{"message":"network none not found","domain":"global","reason":"notFound"}]}}
+== network in use
+400 application/json
+{"error":{"code":400,"message":"The network resource 'projects/demo/global/networks/refused-net' is already being used by 'projects/demo/global/routes/refused-route'","errors":[{"message":"The network resource 'projects/demo/global/networks/refused-net' is already being used by 'projects/demo/global/routes/refused-route'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== network that is custom mode already
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'network': 'refused-net'. The network is not an auto mode network.","errors":[{"message":"Invalid value for field 'network': 'refused-net'. The network is not an auto mode network.","domain":"global","reason":"invalid"}]}}
+== network peering routes direction
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'direction': 'BAD'. Must be INCOMING or OUTGOING.","errors":[{"message":"Invalid value for field 'direction': 'BAD'. Must be INCOMING or OUTGOING.","domain":"global","reason":"invalid"}]}}
+== network effective firewalls without a network
+400 application/json
+{"error":{"code":400,"message":"Required parameter 'network' not specified","errors":[{"message":"Required parameter 'network' not specified","domain":"global","reason":"required"}]}}
+== firewall without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== firewall name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== subnetwork without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== subnetwork name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== subnetwork that exists
+409 application/json
+{"error":{"code":409,"message":"subnetwork refused-subnet already exists","errors":[{"message":"subnetwork refused-subnet already exists","domain":"global","reason":"alreadyExists"}]}}
+== subnetwork range
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.ipCidrRange': '10.0.0.1/24'. Invalid CIDR range.","errors":[{"message":"Invalid value for field 'resource.ipCidrRange': '10.0.0.1/24'. Invalid CIDR range.","domain":"global","reason":"invalid"}]}}
+== subnetwork without a range
+400 application/json
+{"error":{"code":400,"message":"CIDR block is required","errors":[{"message":"CIDR block is required","domain":"global","reason":"invalid"}]}}
+== subnetwork role
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","errors":[{"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","domain":"global","reason":"invalid"}]}}
+== subnetwork role without a proxy
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.role': 'ACTIVE'. Role is only valid for proxy-only subnetworks.","errors":[{"message":"Invalid value for field 'resource.role': 'ACTIVE'. Role is only valid for proxy-only subnetworks.","domain":"global","reason":"invalid"}]}}
+== subnetwork of a missing network
+404 application/json
+{"error":{"code":404,"message":"network none not found","errors":[{"message":"network none not found","domain":"global","reason":"notFound"}]}}
+== subnetwork range that is taken
+400 application/json
+{"error":{"code":400,"message":"Invalid IPCidrRange: 10.10.0.0/16 conflicts with existing subnetwork 'refused-subnet' in region 'us-central1'.","errors":[{"message":"Invalid IPCidrRange: 10.10.0.0/16 conflicts with existing subnetwork 'refused-subnet' in region 'us-central1'.","domain":"global","reason":"invalid"}]}}
+== subnetwork range that is reserved
+400 application/json
+{"error":{"code":400,"message":"Invalid IPCidrRange: 10.30.1.0/24 conflicts with the allocated IP range 'refused-range'.","errors":[{"message":"Invalid IPCidrRange: 10.30.1.0/24 conflicts with the allocated IP range 'refused-range'.","domain":"global","reason":"invalid"}]}}
+== subnetwork secondary range
+400 application/json
+{"error":{"code":400,"message":"Invalid secondary IpCidrRange: 10.1.0.1/24.","errors":[{"message":"Invalid secondary IpCidrRange: 10.1.0.1/24.","domain":"global","reason":"invalid"}]}}
+== subnetwork secondary range name
+400 application/json
+{"error":{"code":400,"message":"Invalid secondary range name: ''.","errors":[{"message":"Invalid secondary range name: ''.","domain":"global","reason":"invalid"}]}}
+== subnetwork secondary range in the primary one
+400 application/json
+{"error":{"code":400,"message":"Invalid IPCidrRange: 10.0.0.0/28 conflicts with 10.0.0.0/24 of the same subnetwork.","errors":[{"message":"Invalid IPCidrRange: 10.0.0.0/28 conflicts with 10.0.0.0/24 of the same subnetwork.","domain":"global","reason":"invalid"}]}}
+== subnetwork secondary range that is taken
+400 application/json
+{"error":{"code":400,"message":"Invalid secondary IpCidrRange: 10.20.0.0/24 conflicts with existing subnetwork 'refused-subnet' in region 'us-central1'.","errors":[{"message":"Invalid secondary IpCidrRange: 10.20.0.0/24 conflicts with existing subnetwork 'refused-subnet' in region 'us-central1'.","domain":"global","reason":"invalid"}]}}
+== subnetwork patch fingerprint
+412 application/json
+{"error":{"code":412,"message":"Precondition Failed","errors":[{"message":"Precondition Failed","domain":"global","reason":"conditionNotMet"}]}}
+== subnetwork patch role
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","errors":[{"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","domain":"global","reason":"invalid"}]}}
+== subnetwork patch secondary range
+400 application/json
+{"error":{"code":400,"message":"Invalid IPCidrRange: 10.30.0.0/24 conflicts with the allocated IP range 'refused-range'.","errors":[{"message":"Invalid IPCidrRange: 10.30.0.0/24 conflicts with the allocated IP range 'refused-range'.","domain":"global","reason":"invalid"}]}}
+== subnetwork expand without a range
+400 application/json
+{"error":{"code":400,"message":"ipCidrRange required","errors":[{"message":"ipCidrRange required","domain":"global","reason":"invalid"}]}}
+== subnetwork expand range
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'ipCidrRange': '10.10.0.1/16'. Invalid CIDR range.","errors":[{"message":"Invalid value for field 'ipCidrRange': '10.10.0.1/16'. Invalid CIDR range.","domain":"global","reason":"invalid"}]}}
+== subnetwork expand text
+400 application/json
+{"error":{"code":400,"message":"range \"wide\" is not a valid CIDR","errors":[{"message":"range \"wide\" is not a valid CIDR","domain":"global","reason":"invalid"}]}}
+== subnetwork expand to a smaller range
+400 application/json
+{"error":{"code":400,"message":"range \"10.10.0.0/28\" must be a superset of the current range \"10.10.0.0/24\"","errors":[{"message":"range \"10.10.0.0/28\" must be a superset of the current range \"10.10.0.0/24\"","domain":"global","reason":"invalid"}]}}
+== subnetwork expand to a reserved range
+400 application/json
+{"error":{"code":400,"message":"Invalid IPCidrRange: 10.20.0.0/20 conflicts with 10.0.0.0/8 of the same subnetwork.","errors":[{"message":"Invalid IPCidrRange: 10.20.0.0/20 conflicts with 10.0.0.0/8 of the same subnetwork.","domain":"global","reason":"invalid"}]}}
+== subnetwork missing
+404 application/json
+{"error":{"code":404,"message":"subnetwork none not found","errors":[{"message":"subnetwork none not found","domain":"global","reason":"notFound"}]}}
+== address without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== address name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== address that exists
+409 application/json
+{"error":{"code":409,"message":"address refused-range already exists","errors":[{"message":"address refused-range already exists","domain":"global","reason":"alreadyExists"}]}}
+== address type
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.addressType': 'BAD'. Not a valid value for this field.","errors":[{"message":"Invalid value for field 'resource.addressType': 'BAD'. Not a valid value for this field.","domain":"global","reason":"invalid"}]}}
+== address tier
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.networkTier': 'BAD'. Not a valid value for this field.","errors":[{"message":"Invalid value for field 'resource.networkTier': 'BAD'. Not a valid value for this field.","domain":"global","reason":"invalid"}]}}
+== address version
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.ipVersion': 'BAD'. Not a valid value for this field.","errors":[{"message":"Invalid value for field 'resource.ipVersion': 'BAD'. Not a valid value for this field.","domain":"global","reason":"invalid"}]}}
+== address purpose
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.purpose': 'BAD'. Not a valid value for this field.","errors":[{"message":"Invalid value for field 'resource.purpose': 'BAD'. Not a valid value for this field.","domain":"global","reason":"invalid"}]}}
+== address prefix
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.prefixLength': '200'. Must be between 0 and 128.","errors":[{"message":"Invalid value for field 'resource.prefixLength': '200'. Must be between 0 and 128.","domain":"global","reason":"invalid"}]}}
+== address peering without a network
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.network' not specified","errors":[{"message":"Required field 'resource.network' not specified","domain":"global","reason":"required"}]}}
+== address peering prefix
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.prefixLength': ''. A VPC_PEERING range needs a prefixLength between 8 and 29.","errors":[{"message":"Invalid value for field 'resource.prefixLength': ''. A VPC_PEERING range needs a prefixLength between 8 and 29.","domain":"global","reason":"invalid"}]}}
+== address missing
+404 application/json
+{"error":{"code":404,"message":"address none not found","errors":[{"message":"address none not found","domain":"global","reason":"notFound"}]}}
+== address delete missing
+404 application/json
+{"error":{"code":404,"message":"address none not found","errors":[{"message":"address none not found","domain":"global","reason":"notFound"}]}}
+== address labels missing
+404 application/json
+{"error":{"code":404,"message":"address none not found","errors":[{"message":"address none not found","domain":"global","reason":"notFound"}]}}
+== route without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== route name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== route that exists
+409 application/json
+{"error":{"code":409,"message":"route refused-route already exists","errors":[{"message":"route refused-route already exists","domain":"global","reason":"alreadyExists"}]}}
+== route range
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.destRange': 'bad'. Invalid IPv4 or IPv6 range.","errors":[{"message":"Invalid value for field 'resource.destRange': 'bad'. Invalid IPv4 or IPv6 range.","domain":"global","reason":"invalid"}]}}
+== route priority
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.priority': '70000'. Must be between 0 and 65535.","errors":[{"message":"Invalid value for field 'resource.priority': '70000'. Must be between 0 and 65535.","domain":"global","reason":"invalid"}]}}
+== route without a hop
+400 application/json
+{"error":{"code":400,"message":"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.","errors":[{"message":"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.","domain":"global","reason":"invalid"}]}}
+== route with two hops
+400 application/json
+{"error":{"code":400,"message":"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.","errors":[{"message":"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.","domain":"global","reason":"invalid"}]}}
+== route hop address
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.nextHopIp': 'bad'. Invalid IP address.","errors":[{"message":"Invalid value for field 'resource.nextHopIp': 'bad'. Invalid IP address.","domain":"global","reason":"invalid"}]}}
+== route without a network
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.network' not specified","errors":[{"message":"Required field 'resource.network' not specified","domain":"global","reason":"required"}]}}
+== route of a missing network
+404 application/json
+{"error":{"code":404,"message":"network none not found","errors":[{"message":"network none not found","domain":"global","reason":"notFound"}]}}
+== route to a missing tunnel
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/regions/us-central1/vpnTunnels/none' was not found","errors":[{"message":"The resource 'projects/demo/regions/us-central1/vpnTunnels/none' was not found","domain":"global","reason":"notFound"}]}}
+== route to a missing instance
+404 application/json
+{"error":{"code":404,"message":"The resource 'zones/us-central1-a/instances/none' was not found","errors":[{"message":"The resource 'zones/us-central1-a/instances/none' was not found","domain":"global","reason":"notFound"}]}}
+== route missing
+404 application/json
+{"error":{"code":404,"message":"route none not found","errors":[{"message":"route none not found","domain":"global","reason":"notFound"}]}}
+== route delete missing
+404 application/json
+{"error":{"code":404,"message":"route none not found","errors":[{"message":"route none not found","domain":"global","reason":"notFound"}]}}
+== route delete of a local route
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'route': 'default-route-00ac3f3a88f7dddb'. The local route cannot be deleted.","errors":[{"message":"Invalid value for field 'route': 'default-route-00ac3f3a88f7dddb'. The local route cannot be deleted.","domain":"global","reason":"invalid"}]}}
+== router without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== router name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== router that exists
+409 application/json
+{"error":{"code":409,"message":"router refused-router already exists","errors":[{"message":"router refused-router already exists","domain":"global","reason":"alreadyExists"}]}}
+== router without a network
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.network' not specified","errors":[{"message":"Required field 'resource.network' not specified","domain":"global","reason":"required"}]}}
+== router of a missing network
+404 application/json
+{"error":{"code":404,"message":"network none not found","errors":[{"message":"network none not found","domain":"global","reason":"notFound"}]}}
+== router missing
+404 application/json
+{"error":{"code":404,"message":"router none not found","errors":[{"message":"router none not found","domain":"global","reason":"notFound"}]}}
+== router update without a network
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.network' not specified","errors":[{"message":"Required field 'resource.network' not specified","domain":"global","reason":"required"}]}}
+== router delete missing
+404 application/json
+{"error":{"code":404,"message":"router none not found","errors":[{"message":"router none not found","domain":"global","reason":"notFound"}]}}
+== backend service without a name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': ''. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': ''. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== backend service that exists
+409 application/json
+{"error":{"code":409,"message":"backend service refused-bs already exists","errors":[{"message":"backend service refused-bs already exists","domain":"global","reason":"alreadyExists"}]}}
+== backend service of a missing health check
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/none'. The referenced health check resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/none'. The referenced health check resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== backend service with a regional health check
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.healthChecks[0]': 'regions/us-central1/healthChecks/none'. The health check must be in the same scope as the backend service.","errors":[{"message":"Invalid value for field 'resource.healthChecks[0]': 'regions/us-central1/healthChecks/none'. The health check must be in the same scope as the backend service.","domain":"global","reason":"invalid"}]}}
+== regional backend service with a global health check
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/refused-hc'. A regional backend service with load balancing scheme EXTERNAL_MANAGED must use a regional health check.","errors":[{"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/refused-hc'. A regional backend service with load balancing scheme EXTERNAL_MANAGED must use a regional health check.","domain":"global","reason":"invalid"}]}}
+== backend service balancing mode
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.backends[0].balancingMode': 'BAD'.","errors":[{"message":"Invalid value for field 'resource.backends[0].balancingMode': 'BAD'.","domain":"global","reason":"invalid"}]}}
+== backend service of a missing group
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.backends[0].group': 'projects/demo/zones/us-central1-a/instanceGroups/none'. The referenced instance_group resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.backends[0].group': 'projects/demo/zones/us-central1-a/instanceGroups/none'. The referenced instance_group resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== backend service missing
+404 application/json
+{"error":{"code":404,"message":"backend service \"none\" not found","errors":[{"message":"backend service \"none\" not found","domain":"global","reason":"notFound"}]}}
+== backend service patch missing
+404 application/json
+{"error":{"code":404,"message":"backend service \"none\" not found","errors":[{"message":"backend service \"none\" not found","domain":"global","reason":"notFound"}]}}
+== backend service patch health check
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/none'. The referenced health check resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.healthChecks[0]': 'global/healthChecks/none'. The referenced health check resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== backend service in use
+400 application/json
+{"error":{"code":400,"message":"The backend_service resource 'refused-http' is already being used by 'refused-map'","errors":[{"message":"The backend_service resource 'refused-http' is already being used by 'refused-map'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== backend service delete missing
+404 application/json
+{"error":{"code":404,"message":"backend service \"none\" not found","errors":[{"message":"backend service \"none\" not found","domain":"global","reason":"notFound"}]}}
+== backend service of a missing policy
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.securityPolicy': 'global/securityPolicies/none'. The referenced security_policy resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.securityPolicy': 'global/securityPolicies/none'. The referenced security_policy resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== backend service of an edge policy
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.securityPolicy': 'global/securityPolicies/refused-edge'. The security policy must be of type CLOUD_ARMOR.","errors":[{"message":"Invalid value for field 'resource.securityPolicy': 'global/securityPolicies/refused-edge'. The security policy must be of type CLOUD_ARMOR.","domain":"global","reason":"invalid"}]}}
+== signed key name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'signedUrlKeyResource.keyName': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'signedUrlKeyResource.keyName': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== signed key value
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'signedUrlKeyResource.keyValue'. The key value must be a 128-bit key encoded as RFC 4648 Section 5 base64url.","errors":[{"message":"Invalid value for field 'signedUrlKeyResource.keyValue'. The key value must be a 128-bit key encoded as RFC 4648 Section 5 base64url.","domain":"global","reason":"invalid"}]}}
+== signed key that exists
+409 application/json
+{"error":{"code":409,"message":"The signed URL key 'key-one' already exists","errors":[{"message":"The signed URL key 'key-one' already exists","domain":"global","reason":"alreadyExists"}]}}
+== signed key without a name
+400 application/json
+{"error":{"code":400,"message":"Required parameter 'keyName' is missing.","errors":[{"message":"Required parameter 'keyName' is missing.","domain":"global","reason":"required"}]}}
+== signed key delete missing
+404 application/json
+{"error":{"code":404,"message":"The signed URL key 'none' was not found","errors":[{"message":"The signed URL key 'none' was not found","domain":"global","reason":"notFound"}]}}
+== signed key of a missing backend service
+404 application/json
+{"error":{"code":404,"message":"backend service \"none\" not found","errors":[{"message":"backend service \"none\" not found","domain":"global","reason":"notFound"}]}}
+== fourth signed key
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'signedUrlKeyResource.keyName': 'key-four'. A backend can have at most 3 signed URL keys.","errors":[{"message":"Invalid value for field 'signedUrlKeyResource.keyName': 'key-four'. A backend can have at most 3 signed URL keys.","domain":"global","reason":"invalid"}]}}
+== rule without a name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': ''. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': ''. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== rule that exists
+409 application/json
+{"error":{"code":409,"message":"forwarding rule refused-rule already exists","errors":[{"message":"forwarding rule refused-rule already exists","domain":"global","reason":"alreadyExists"}]}}
+== rule with ports and all ports
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.allPorts': 'true'. portRange and ports cannot be used with allPorts.","errors":[{"message":"Invalid value for field 'resource.allPorts': 'true'. portRange and ports cannot be used with allPorts.","domain":"global","reason":"invalid"}]}}
+== rule with six ports
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.ports': too many ports, at most 5 are allowed.","errors":[{"message":"Invalid value for field 'resource.ports': too many ports, at most 5 are allowed.","domain":"global","reason":"invalid"}]}}
+== rule to a missing proxy
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'projects/demo/global/targetHttpProxies/none'. The referenced target_http_proxy resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.target': 'projects/demo/global/targetHttpProxies/none'. The referenced target_http_proxy resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== rule to a missing instance
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'none'. The referenced targetInstance resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.target': 'none'. The referenced targetInstance resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== rule to a missing backend service
+404 application/json
+{"error":{"code":404,"message":"backend service \"none\" not found","errors":[{"message":"backend service \"none\" not found","domain":"global","reason":"notFound"}]}}
+== rule to a backend service of another project
+409 application/json
+{"error":{"code":409,"message":"forwarding rule r already exists","errors":[{"message":"forwarding rule r already exists","domain":"global","reason":"alreadyExists"}]}}
+== regional rule to all APIs
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'all-apis'. A Google APIs bundle target is only valid on a global forwarding rule.","errors":[{"message":"Invalid value for field 'resource.target': 'all-apis'. A Google APIs bundle target is only valid on a global forwarding rule.","domain":"global","reason":"invalid"}]}}
+== rule to all APIs without a network
+409 application/json
+{"error":{"code":409,"message":"forwarding rule r already exists","errors":[{"message":"forwarding rule r already exists","domain":"global","reason":"alreadyExists"}]}}
+== rule to all APIs with a scheme
+409 application/json
+{"error":{"code":409,"message":"forwarding rule r already exists","errors":[{"message":"forwarding rule r already exists","domain":"global","reason":"alreadyExists"}]}}
+== rule to an attachment of another region
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'projects/demo/regions/us-east1/serviceAttachments/a'. A service attachment target must be in the forwarding rule's region.","errors":[{"message":"Invalid value for field 'resource.target': 'projects/demo/regions/us-east1/serviceAttachments/a'. A service attachment target must be in the forwarding rule's region.","domain":"global","reason":"invalid"}]}}
+== rule to a missing attachment
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'projects/demo/regions/us-central1/serviceAttachments/none'. The referenced serviceAttachment resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.target': 'projects/demo/regions/us-central1/serviceAttachments/none'. The referenced serviceAttachment resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== rule missing
+404 application/json
+{"error":{"code":404,"message":"forwarding rule \"none\" not found","errors":[{"message":"forwarding rule \"none\" not found","domain":"global","reason":"notFound"}]}}
+== rule delete missing
+404 application/json
+{"error":{"code":404,"message":"forwarding rule \"none\" not found","errors":[{"message":"forwarding rule \"none\" not found","domain":"global","reason":"notFound"}]}}
+== rule without a new target
+400 application/json
+{"error":{"code":400,"message":"Required field 'target' not specified","errors":[{"message":"Required field 'target' not specified","domain":"global","reason":"required"}]}}
+== rule to a target of another type
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'target.target': 'projects/demo/global/targetTcpProxies/p'. The new target must be of the same type as the old target.","errors":[{"message":"Invalid value for field 'target.target': 'projects/demo/global/targetTcpProxies/p'. The new target must be of the same type as the old target.","domain":"global","reason":"invalid"}]}}
+== rule to a missing new target
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'projects/demo/global/targetHttpProxies/none'. The referenced target_http_proxy resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.target': 'projects/demo/global/targetHttpProxies/none'. The referenced target_http_proxy resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== missing rule to a new target
+404 application/json
+{"error":{"code":404,"message":"forwarding rule \"none\" not found","errors":[{"message":"forwarding rule \"none\" not found","domain":"global","reason":"notFound"}]}}
+== health check without a name
+400 application/json
+{"error":{"code":400,"message":"name required","errors":[{"message":"name required","domain":"global","reason":"invalid"}]}}
+== health check in use
+400 application/json
+{"error":{"code":400,"message":"The health_check resource 'refused-hc' is already being used by 'refused-bs'","errors":[{"message":"The health_check resource 'refused-hc' is already being used by 'refused-bs'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== instance group in use
+400 application/json
+{"error":{"code":400,"message":"The instance_group resource 'refused-ig' is already being used by 'refused-bs'","errors":[{"message":"The instance_group resource 'refused-ig' is already being used by 'refused-bs'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== url map of a missing service
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.defaultService': 'global/backendServices/none'. The referenced backend service resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.defaultService': 'global/backendServices/none'. The referenced backend service resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== url map of a missing bucket
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.defaultService': 'global/backendBuckets/none'. The referenced backend bucket resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.defaultService': 'global/backendBuckets/none'. The referenced backend bucket resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== url map in use
+400 application/json
+{"error":{"code":400,"message":"The url_map resource 'refused-map' is already being used by 'refused-proxy'","errors":[{"message":"The url_map resource 'refused-map' is already being used by 'refused-proxy'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== url map cache path
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.path': 'images'. The path must start with '/'.","errors":[{"message":"Invalid value for field 'resource.path': 'images'. The path must start with '/'.","domain":"global","reason":"invalid"}]}}
+== missing url map cache path
+404 application/json
+{"error":{"code":404,"message":"urlMaps \"none\" not found","errors":[{"message":"urlMaps \"none\" not found","domain":"global","reason":"notFound"}]}}
+== proxy of a missing url map
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.urlMap': 'global/urlMaps/none'. The referenced url_map resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.urlMap': 'global/urlMaps/none'. The referenced url_map resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== proxy to a missing url map
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.urlMap': 'global/urlMaps/none'. The referenced url_map resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.urlMap': 'global/urlMaps/none'. The referenced url_map resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== proxy of a missing certificate
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.sslCertificates': 'global/sslCertificates/none'. The referenced ssl_certificate resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.sslCertificates': 'global/sslCertificates/none'. The referenced ssl_certificate resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== grpc proxy of an http service
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.urlMap': 'refused-map'. Its backend services must use protocol GRPC.","errors":[{"message":"Invalid value for field 'resource.urlMap': 'refused-map'. Its backend services must use protocol GRPC.","domain":"global","reason":"invalid"}]}}
+== proxy in use
+400 application/json
+{"error":{"code":400,"message":"The target_http_proxy resource 'refused-proxy' is already being used by 'refused-rule'","errors":[{"message":"The target_http_proxy resource 'refused-proxy' is already being used by 'refused-rule'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== pool of a missing health check
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.healthChecks': 'projects/demo/global/httpHealthChecks/none'. The referenced http_health_check resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.healthChecks': 'projects/demo/global/httpHealthChecks/none'. The referenced http_health_check resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== pool to a missing backup
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.target': 'none'. The referenced targetPool resource cannot be found.","errors":[{"message":"Invalid value for field 'resource.target': 'none'. The referenced targetPool resource cannot be found.","domain":"global","reason":"invalid"}]}}
+== pool failover ratio
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'failoverRatio'.","errors":[{"message":"Invalid value for field 'failoverRatio'.","domain":"global","reason":"invalid"}]}}
+== backend bucket name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== backend bucket of a missing bucket
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.bucketName': 'none'. The referenced Cloud Storage bucket cannot be found.","errors":[{"message":"Invalid value for field 'resource.bucketName': 'none'. The referenced Cloud Storage bucket cannot be found.","domain":"global","reason":"invalid"}]}}
+== backend bucket in use
+400 application/json
+{"error":{"code":400,"message":"The backend_bucket resource 'refused-bb' is already being used by 'm'","errors":[{"message":"The backend_bucket resource 'refused-bb' is already being used by 'm'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== attachment name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","errors":[{"message":"Invalid value for field 'resource.name': 'Bad_Name'. Must be a match of regex '(?:[a-z](?:[-a-z0-9]{0,61}[a-z0-9])?)'","domain":"global","reason":"invalid"}]}}
+== eventarc trigger without an id
+400 application/json
+{"error":{"code":400,"message":"triggerId is required","errors":[{"message":"triggerId is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc trigger id
+400 application/json
+{"error":{"code":400,"message":"invalid resource id \"Bad_Id\"","errors":[{"message":"invalid resource id \"Bad_Id\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc no filters
+400 application/json
+{"error":{"code":400,"message":"eventFilters must include a non-empty 'type' filter","errors":[{"message":"eventFilters must include a non-empty 'type' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc bucket filter
+400 application/json
+{"error":{"code":400,"message":"a Cloud Storage trigger requires a non-empty 'bucket' filter","errors":[{"message":"a Cloud Storage trigger requires a non-empty 'bucket' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc service filter
+400 application/json
+{"error":{"code":400,"message":"an audit-log trigger requires a non-empty 'serviceName' filter","errors":[{"message":"an audit-log trigger requires a non-empty 'serviceName' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc method filter
+400 application/json
+{"error":{"code":400,"message":"an audit-log trigger requires a non-empty 'methodName' filter","errors":[{"message":"an audit-log trigger requires a non-empty 'methodName' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc filter operator
+400 application/json
+{"error":{"code":400,"message":"eventFilters[0].operator must be empty or 'match-path-pattern'","errors":[{"message":"eventFilters[0].operator must be empty or 'match-path-pattern'","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc type operator
+400 application/json
+{"error":{"code":400,"message":"the 'type' filter does not support the 'match-path-pattern' operator","errors":[{"message":"the 'type' filter does not support the 'match-path-pattern' operator","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc too many labels
+400 application/json
+{"error":{"code":400,"message":"too many eventFilters or labels","errors":[{"message":"too many eventFilters or labels","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc retry policy
+400 application/json
+{"error":{"code":400,"message":"retryPolicy.maxAttempts: the only valid value is 1","errors":[{"message":"retryPolicy.maxAttempts: the only valid value is 1","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc no destination
+400 application/json
+{"error":{"code":400,"message":"destination is required","errors":[{"message":"destination is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc two destinations
+400 application/json
+{"error":{"code":400,"message":"destination must set exactly one destination type","errors":[{"message":"destination must set exactly one destination type","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc gke destination
+400 application/json
+{"error":{"code":400,"message":"a gke destination needs cluster, location, namespace and service","errors":[{"message":"a gke destination needs cluster, location, namespace and service","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc endpoint
+400 application/json
+{"error":{"code":400,"message":"destination.httpEndpoint.uri must be an http or https URI","errors":[{"message":"destination.httpEndpoint.uri must be an http or https URI","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing function
+404 application/json
+{"error":{"code":404,"message":"destination cloud function \"projects/demo/locations/us-central1/functions/none\" not found","errors":[{"message":"destination cloud function \"projects/demo/locations/us-central1/functions/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing run service
+404 application/json
+{"error":{"code":404,"message":"destination cloud run service \"none\" not found","errors":[{"message":"destination cloud run service \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc workflow name
+400 application/json
+{"error":{"code":400,"message":"destination.workflow must be projects/{project}/locations/{location}/workflows/{workflow}, got \"w\"","errors":[{"message":"destination.workflow must be projects/{project}/locations/{location}/workflows/{workflow}, got \"w\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing workflow
+404 application/json
+{"error":{"code":404,"message":"destination workflow \"projects/demo/locations/us-central1/workflows/none\" not found","errors":[{"message":"destination workflow \"projects/demo/locations/us-central1/workflows/none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc channel name
+400 application/json
+{"error":{"code":400,"message":"invalid channel \"c\"","errors":[{"message":"invalid channel \"c\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc missing channel
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/channels/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/channels/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing topic
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/topics/none' was not found","errors":[{"message":"Resource 'projects/demo/topics/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc topic of another event
+400 application/json
+{"error":{"code":400,"message":"transport.pubsub.topic can only be set for google.cloud.pubsub.topic.v1.messagePublished triggers","errors":[{"message":"transport.pubsub.topic can only be set for google.cloud.pubsub.topic.v1.messagePublished triggers","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch mask
+400 application/json
+{"error":{"code":400,"message":"invalid update_mask field \"uid\"","errors":[{"message":"invalid update_mask field \"uid\"","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch filters
+400 application/json
+{"error":{"code":400,"message":"eventFilters must include a non-empty 'type' filter","errors":[{"message":"eventFilters must include a non-empty 'type' filter","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch destination
+400 application/json
+{"error":{"code":400,"message":"destination is required","errors":[{"message":"destination is required","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== eventarc patch missing function
+404 application/json
+{"error":{"code":404,"message":"destination cloud function \"none\" not found","errors":[{"message":"destination cloud function \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc trigger that exists
+409 application/json
+{"error":{"code":409,"message":"Resource 'projects/demo/locations/us-central1/triggers/refused' already exists","errors":[{"message":"Resource 'projects/demo/locations/us-central1/triggers/refused' already exists","reason":"alreadyExists"}],"status":"ALREADY_EXISTS"}}
+== eventarc missing trigger
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/triggers/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/triggers/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== eventarc missing provider
+404 application/json
+{"error":{"code":404,"message":"Resource 'projects/demo/locations/us-central1/providers/none' was not found","errors":[{"message":"Resource 'projects/demo/locations/us-central1/providers/none' was not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== iam key file type
+400 application/json
+{"error":{"code":400,"message":"Invalid value for privateKeyType: BAD","status":"INVALID_ARGUMENT"}}
+== iam key algorithm
+400 application/json
+{"error":{"code":400,"message":"Invalid value for keyAlgorithm: BAD","status":"INVALID_ARGUMENT"}}
+== iam missing key
+404 application/json
+{"error":{"code":404,"message":"service account key none not found","status":"NOT_FOUND"}}
+== iam key types
+400 application/json
+{"error":{"code":400,"message":"Invalid value for keyTypes: USER_MANAGED","status":"INVALID_ARGUMENT"}}
+== iam disable a Google-managed key
+400 application/json
+{"error":{"code":400,"message":"Google-managed service account keys cannot be deleted, disabled or enabled.","status":"FAILED_PRECONDITION"}}
+== iam sign with a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam jwt payload
+400 application/json
+{"error":{"code":400,"message":"The payload must be a serialized JSON object that contains a JWT Claims Set.","status":"INVALID_ARGUMENT"}}
+== iam jwt exp
+400 application/json
+{"error":{"code":400,"message":"The exp claim must be an integer timestamp.","status":"INVALID_ARGUMENT"}}
+== iam jwt expired
+400 application/json
+{"error":{"code":400,"message":"The exp claim must not be in the past and must be no more than 12 hours in the future.","status":"INVALID_ARGUMENT"}}
+== iam jwt of a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam token lifetime
+400 application/json
+{"error":{"code":400,"message":"Invalid lifetime: the maximum is 3600s, with the default 3600s.","status":"INVALID_ARGUMENT"}}
+== iam token without a scope
+400 application/json
+{"error":{"code":400,"message":"Request contains an invalid argument.","status":"INVALID_ARGUMENT"}}
+== iam token of a disabled account
+400 application/json
+{"error":{"code":400,"message":"Service account disabled@demo.iam.gserviceaccount.com is disabled.","status":"FAILED_PRECONDITION"}}
+== iam token of a missing account
+403 application/json
+{"error":{"code":403,"message":"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).","errors":[{"message":"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).","reason":"forbidden"}],"status":"PERMISSION_DENIED"}}
+== dns zone name
+400 application/json
+{"error":{"code":400,"message":"the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?","errors":[{"message":"the managed zone name must match [a-z]([-a-z0-9]*[a-z0-9])?","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns zone without a dnsName
+400 application/json
+{"error":{"code":400,"message":"dnsName is required and must be a fully qualified name ending with a dot","errors":[{"message":"dnsName is required and must be a fully qualified name ending with a dot","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns name without the dot
+400 application/json
+{"error":{"code":400,"message":"dnsName is required and must be a fully qualified name ending with a dot","errors":[{"message":"dnsName is required and must be a fully qualified name ending with a dot","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns zone visibility
+400 application/json
+{"error":{"code":400,"message":"Invalid value for 'entity.managedZone.visibility': 'hidden'","errors":[{"message":"Invalid value for 'entity.managedZone.visibility': 'hidden'","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== dns missing zone
+404 application/json
+{"error":{"code":404,"message":"managed zone \"none\" not found","errors":[{"message":"managed zone \"none\" not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== dns missing change
+404 application/json
+{"error":{"code":404,"message":"change 99 not found","errors":[{"message":"change 99 not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== dns missing key
+404 application/json
+{"error":{"code":404,"message":"The 'parameters.dnsKeyId' resource named '9' does not exist.","errors":[{"message":"The 'parameters.dnsKeyId' resource named '9' does not exist.","reason":"notFound"}],"status":"NOT_FOUND"}}
+== secret patch without a mask
+400 application/json
+{"error":{"code":400,"message":"update mask is required","errors":[{"message":"update mask is required","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== secret patch mask
+400 application/json
+{"error":{"code":400,"message":"invalid update mask: field \"replication\" cannot be updated","errors":[{"message":"invalid update mask: field \"replication\" cannot be updated","reason":"invalidArgument"}],"status":"INVALID_ARGUMENT"}}
+== redis version in the mask
+400 application/json
+{"error":{"code":400,"message":"redisVersion cannot be changed with patch; use the upgrade method","errors":[{"message":"redisVersion cannot be changed with patch; use the upgrade method","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== redis mask
+400 application/json
+{"error":{"code":400,"message":"field tier in updateMask cannot be updated","errors":[{"message":"field tier in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== redis persistence mask
+400 application/json
+{"error":{"code":400,"message":"field persistenceConfig.bad in updateMask cannot be updated","errors":[{"message":"field persistenceConfig.bad in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
+== fcm message without a target
+400 application/json
+{"error":{"code":400,"message":"exactly one of token, topic, condition is required","errors":[{"message":"exactly one of token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+== fcm message with two targets
+400 application/json
+{"error":{"code":400,"message":"exactly one of token, topic, condition may be set","errors":[{"message":"exactly one of token, topic, condition may be set","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+== function source without an entry point
+400 application/json
+{"error":{"code":400,"message":"entryPoint is required","status":"INVALID_ARGUMENT"}}
+== artifact package missing
+404 application/json
+{"error":{"code":404,"message":"package none not found","errors":[{"message":"package none not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== run task of a missing execution
+404 application/json
+{"error":{"code":404,"message":"execution \"none\" not found","status":"NOT_FOUND"}}
+== run host without a service
+404 application/json
+{"error":{"code":404,"message":"no Cloud Run service found for host \"none-0123456789.us-central1.run.app\"","status":"NOT_FOUND"}}
+== 2nd gen function on the v1 API
+404 application/json
+{"error":{"code":404,"message":"function second not found","status":"NOT_FOUND"}}
+== secret location
+404 application/json
+{"error":{"code":404,"message":"location moon-1 not found","errors":[{"message":"location moon-1 not found","reason":"notFound"}],"status":"NOT_FOUND"}}
+== compute update with another name
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.name': 'other'. Use setName to rename an instance.","errors":[{"message":"Invalid value for field 'resource.name': 'other'. Use setName to rename an instance.","domain":"global","reason":"invalid"}]}}
+== compute update without a fingerprint
+400 application/json
+{"error":{"code":400,"message":"Required field 'resource.fingerprint' not specified","errors":[{"message":"Required field 'resource.fingerprint' not specified","domain":"global","reason":"invalid"}]}}
+== compute update with a stale fingerprint
+412 application/json
+{"error":{"code":412,"message":"fingerprint does not match; the resource was modified concurrently","errors":[{"message":"fingerprint does not match; the resource was modified concurrently","domain":"global","reason":"conditionNotMet"}]}}
+== compute update of the hostname
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","errors":[{"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","domain":"global","reason":"invalid"}]}}
+== compute update of the disks
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.disks': ''. Disks cannot be changed with update; use attachDisk, detachDisk or setDiskAutoDelete.","errors":[{"message":"Invalid value for field 'resource.disks': ''. Disks cannot be changed with update; use attachDisk, detachDisk or setDiskAutoDelete.","domain":"global","reason":"invalid"}]}}
+== compute update of the interfaces
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.networkInterfaces': ''. Network interfaces cannot be changed with update; use updateNetworkInterface or add and delete access configs.","errors":[{"message":"Invalid value for field 'resource.networkInterfaces': ''. Network interfaces cannot be changed with update; use updateNetworkInterface or add and delete access configs.","domain":"global","reason":"invalid"}]}}
+== compute update of the hostname and the disks
+400 application/json
+{"error":{"code":400,"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","errors":[{"message":"Invalid value for field 'resource.hostname': 'a.example.com'. The hostname cannot be changed.","domain":"global","reason":"invalid"}]}}
+== compute update that needs a restart
+400 application/json
+{"error":{"code":400,"message":"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance.","errors":[{"message":"This update requires a RESTART of the instance. Set mostDisruptiveAllowedAction to RESTART or stop the instance.","domain":"global","reason":"invalid"}]}}
+== compute interface without a fingerprint
+400 application/json
+{"error":{"code":400,"message":"Required field 'fingerprint' not specified","errors":[{"message":"Required field 'fingerprint' not specified","domain":"global","reason":"invalid"}]}}
+== compute interface with a stale fingerprint
+412 application/json
+{"error":{"code":412,"message":"network interface fingerprint does not match; the resource was modified concurrently","errors":[{"message":"network interface fingerprint does not match; the resource was modified concurrently","domain":"global","reason":"conditionNotMet"}]}}
+== compute disk in use
+400 application/json
+{"error":{"code":400,"message":"The disk resource 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/disks/refused-vm' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-vm'","errors":[{"message":"The disk resource 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/disks/refused-vm' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-vm'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute address in use
+400 application/json
+{"error":{"code":400,"message":"The address resource 'http://compute.googleapis.com/compute/v1/projects/demo/regions/us-central1/addresses/refused-ip' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-ip-vm'","errors":[{"message":"The address resource 'http://compute.googleapis.com/compute/v1/projects/demo/regions/us-central1/addresses/refused-ip' is already being used by 'http://compute.googleapis.com/compute/v1/projects/demo/zones/us-central1-a/instances/refused-ip-vm'","domain":"global","reason":"resourceInUseByAnotherResource"}]}}
+== compute missing machine type
+404 application/json
+{"error":{"code":404,"message":"unknown machine type: z9-huge","errors":[{"message":"unknown machine type: z9-huge","domain":"global","reason":"notFound"}]}}
+== compute missing public image
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/debian-cloud/global/images/debian-1' was not found","errors":[{"message":"The resource 'projects/debian-cloud/global/images/debian-1' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing public image family
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/debian-cloud/global/images/family/debian-1' was not found","errors":[{"message":"The resource 'projects/debian-cloud/global/images/family/debian-1' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type of a missing zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/moon-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/moon-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute disk type of a missing region
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/regions/moon1' was not found","errors":[{"message":"The resource 'projects/demo/regions/moon1' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing zone
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/zones/moon-1a' was not found","errors":[{"message":"The resource 'projects/demo/zones/moon-1a' was not found","domain":"global","reason":"notFound"}]}}
+== compute missing region
+404 application/json
+{"error":{"code":404,"message":"The resource 'projects/demo/regions/moon1' was not found","errors":[{"message":"The resource 'projects/demo/regions/moon1' was not found","domain":"global","reason":"notFound"}]}}
+== iam missing predefined role
+404 application/json
+{"error":{"code":404,"message":"The role named roles/none was not found.","status":"NOT_FOUND"}}
+== gke cluster named as an alloydb one
+409 application/json
+{"error":{"code":409,"message":"cluster refused-a already exists","status":"ALREADY_EXISTS"}}
+== kafka cluster named as a gke one
+409 application/json
+{"error":{"code":409,"message":"cluster projects/demo/locations/us-central1/clusters/refused-g already exists: the id is used by another service's (GKE or AlloyDB) cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path","errors":[{"message":"cluster projects/demo/locations/us-central1/clusters/refused-g already exists: the id is used by another service's (GKE or AlloyDB) cluster on this emulator, which serves GKE, AlloyDB and Managed Kafka clusters on one path","reason":"alreadyExists"}],"status":"ALREADY_EXISTS"}}
+== run service of another region
+404 application/json
+{"error":{"code":404,"message":"service \"refused\" not found","status":"NOT_FOUND"}}
+== run revision of another region
+404 application/json
+{"error":{"code":404,"message":"revision \"refused-one\" not found","status":"NOT_FOUND"}}
+== run job of another region
+404 application/json
+{"error":{"code":404,"message":"job \"refused\" not found","status":"NOT_FOUND"}}
+== function source that is empty
+400 application/json
+{"error":{"code":400,"message":"sourceArchiveUrl \"gs://refused-source/empty.zip\" resolves to an empty object","status":"INVALID_ARGUMENT"}}
+== function source nobody uploaded
+400 application/json
+{"error":{"code":400,"message":"unknown or already-consumed sourceUploadUrl","status":"INVALID_ARGUMENT"}}
+== artifact repository without a format
+400 application/json
+{"error":{"code":400,"message":"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)","errors":[{"message":"format is required and must be a valid enum (e.g. DOCKER, MAVEN, NPM, PYTHON, GO, GENERIC)","reason":"required"}],"status":"INVALID_ARGUMENT"}}
+== iam account of another project
+404 application/json
+{"error":{"code":404,"message":"Unknown service account","status":"NOT_FOUND"}}
+== iam undelete with a stale etag
+409 application/json
+{"error":{"code":409,"message":"the role was modified since it was read; re-read it and retry with the new etag","status":"ABORTED"}}

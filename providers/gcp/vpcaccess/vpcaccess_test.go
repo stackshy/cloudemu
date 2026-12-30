@@ -7,6 +7,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
 )
@@ -14,7 +17,7 @@ import (
 func newMock(t *testing.T) *Mock {
 	t.Helper()
 
-	return New(config.NewOptions(config.WithProjectID("p")))
+	return New(config.NewOptions(config.WithProjectID("p")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func rawFields(kv map[string]string) map[string]json.RawMessage {
@@ -188,7 +191,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -334,5 +337,96 @@ func TestConnectorSubnet(t *testing.T) {
 		if err := create(tt.id, tt.subnet); (tt.want == nil && err != nil) || (tt.want != nil && !tt.want(err)) {
 			t.Errorf("%s: err = %v", tt.id, err)
 		}
+	}
+}
+
+// networkCheckFunc adapts a function to NetworkChecker.
+type networkCheckFunc func(ctx context.Context, network, cidr string) error
+
+func (f networkCheckFunc) CheckConnectorRangeGCP(ctx context.Context, network, cidr string) error {
+	return f(ctx, network, cidr)
+}
+
+func TestConnectorNetworkCheckInProvider(t *testing.T) {
+	m := newMock(t)
+	m.SetNetworkChecker(networkCheckFunc(func(_ context.Context, network, cidr string) error {
+		if network == "ghost" {
+			return cerrors.Newf(cerrors.NotFound, "network %q was not found", network)
+		}
+
+		if cidr == "10.20.0.0/28" {
+			return cerrors.Newf(cerrors.InvalidArgument, "conflicts with existing subnetwork")
+		}
+
+		return nil
+	}))
+
+	ctx := context.Background()
+
+	create := func(id, network, cidr string) error {
+		_, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+			Project: "p", Location: "us-central1", ID: id,
+			Fields: rawFields(map[string]string{"network": network, "ipCidrRange": cidr}),
+		})
+
+		return err
+	}
+
+	if err := create("c-ghost", "ghost", "10.8.0.0/28"); !cerrors.IsNotFound(err) {
+		t.Fatalf("missing network err = %v, want NotFound", err)
+	}
+
+	if err := create("c-overlap", "default", "10.20.0.0/28"); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("overlapping range err = %v, want InvalidArgument", err)
+	}
+
+	if err := create("c-ok", "default", "10.8.0.0/28"); err != nil {
+		t.Fatalf("valid network connector err = %v", err)
+	}
+}
+
+func TestConnectorPatchNetworkEquivalence(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "conn",
+		Fields: rawFields(map[string]string{"network": "n1", "ipCidrRange": "10.8.0.0/28"}),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	tests := []struct {
+		name    string
+		network string
+		wantErr bool
+	}{
+		{"bare same", "n1", false},
+		{"relative same project", "projects/p/global/networks/n1", false},
+		{"full url same project", "https://www.googleapis.com/compute/v1/projects/p/global/networks/n1", false},
+		{"no project path", "global/networks/n1", false},
+		{"different project", "projects/other/global/networks/n1", true},
+		{"different network", "projects/p/global/networks/n2", true},
+		{"empty network", "", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fields := map[string]json.RawMessage{}
+			if tt.network != "" {
+				fields["network"] = json.RawMessage(`"` + tt.network + `"`)
+			}
+
+			_, _, err := m.PatchConnector(ctx, &vpcdriver.Config{
+				Project: "p", Location: "us-central1", ID: "conn", Fields: fields,
+			}, []string{"network"})
+			if tt.wantErr && !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("patch network %q: err = %v, want InvalidArgument", tt.network, err)
+			}
+
+			if !tt.wantErr && err != nil {
+				t.Fatalf("patch network %q: err = %v", tt.network, err)
+			}
+		})
 	}
 }

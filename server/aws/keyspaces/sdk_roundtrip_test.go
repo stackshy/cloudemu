@@ -9,13 +9,13 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awskeyspaces "github.com/aws/aws-sdk-go-v2/service/keyspaces"
 	kstypes "github.com/aws/aws-sdk-go-v2/service/keyspaces/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ksprovider "github.com/stackshy/cloudemu/v2/providers/aws/keyspaces"
 	ksserver "github.com/stackshy/cloudemu/v2/server/aws/keyspaces"
 )
@@ -27,13 +27,7 @@ func newSDKClient(t *testing.T) *awskeyspaces.Client {
 	srv := httptest.NewServer(ksserver.New(ksprovider.New(opts)))
 	t.Cleanup(srv.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awskeyspaces.NewFromConfig(cfg, func(o *awskeyspaces.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
@@ -325,14 +319,14 @@ func TestSDKUnknownOperation(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/", nil)
 	req.Header.Set("X-Amz-Target", "KeyspacesService.CreateKeyspace")
 
-	if !h.Matches(req) {
+	if !servetest.Claims(h, req) {
 		t.Fatal("expected Matches to claim a KeyspacesService target")
 	}
 
 	other := httptest.NewRequest(http.MethodPost, "/", nil)
 	other.Header.Set("X-Amz-Target", "AmazonMemoryDB.CreateCluster")
 
-	if h.Matches(other) {
+	if servetest.Claims(h, other) {
 		t.Fatal("expected Matches to reject a non-Keyspaces target")
 	}
 }

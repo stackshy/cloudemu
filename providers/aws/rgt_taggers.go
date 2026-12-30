@@ -77,23 +77,23 @@ func (f funcTagger) UntagByARN(ctx context.Context, arn string, keys []string) e
 // the file-system/access-point id and KMS by the key id, so those two supply a
 // key extractor.
 func addKeyedTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
-	m["codeartifact"] = keyedTagger{p.CodeArtifact, fullARN}
-	m["config"] = keyedTagger{p.Config, fullARN}
-	m["ecs"] = keyedTagger{ecsMapStore{p.ECS}, fullARN}
-	m["eks"] = keyedTagger{p.EKS, fullARN}
-	m["events"] = keyedTagger{p.EventBridge, fullARN}
-	m["glue"] = keyedTagger{p.Glue, fullARN}
-	m["kafka"] = keyedTagger{p.Kafka, fullARN}
-	m["cassandra"] = keyedTagger{p.Keyspaces, fullARN}
-	m["kinesis"] = keyedTagger{p.Kinesis, fullARN}
-	m["network-firewall"] = keyedTagger{p.NetworkFirewall, fullARN}
-	m["ses"] = keyedTagger{p.SESV2, fullARN}
-	m["states"] = keyedTagger{p.SFN, fullARN}
-	m["vpc-lattice"] = keyedTagger{p.VPCLattice, fullARN}
-	m["wafv2"] = keyedTagger{p.WAFv2, fullARN}
-	m["elasticfilesystem"] = keyedTagger{p.EFS, lastPathSegment}
-	m["kms"] = keyedTagger{p.KMS, kmsKeyID}
-	m["ssm"] = keyedTagger{ssmParamStore{p.SSM}, ssmParamName}
+	m["codeartifact"] = keyedTagger{p.CodeArtifact.Mock, fullARN}
+	m["config"] = keyedTagger{p.Config.Mock, fullARN}
+	m["ecs"] = keyedTagger{ecsMapStore{p.ECS.Mock}, fullARN}
+	m["eks"] = keyedTagger{p.EKS.Mock, fullARN}
+	m["events"] = keyedTagger{p.EventBridge.Mock, fullARN}
+	m["glue"] = keyedTagger{p.Glue.Mock, fullARN}
+	m["kafka"] = keyedTagger{p.Kafka.Mock, fullARN}
+	m["cassandra"] = keyedTagger{p.Keyspaces.Mock, fullARN}
+	m["kinesis"] = keyedTagger{p.Kinesis.Mock, fullARN}
+	m["network-firewall"] = keyedTagger{p.NetworkFirewall.Mock, fullARN}
+	m["ses"] = keyedTagger{p.SESV2.Mock, fullARN}
+	m["states"] = keyedTagger{p.SFN.Mock, fullARN}
+	m["vpc-lattice"] = keyedTagger{p.VPCLattice.Mock, fullARN}
+	m["wafv2"] = keyedTagger{p.WAFv2.Mock, fullARN}
+	m["elasticfilesystem"] = keyedTagger{p.EFS.Mock, lastPathSegment}
+	m["kms"] = keyedTagger{p.KMS.Mock, kmsKeyID}
+	m["ssm"] = keyedTagger{ssmParamStore{p.SSM.Mock}, ssmParamName}
 }
 
 // addNamedMapTaggers registers services with map-valued tags whose mock uses a
@@ -102,50 +102,50 @@ func addKeyedTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
 func addNamedMapTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
 	m["acm"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.ACM.AddTagsToCertificate(ctx, arn, tags)
+			return p.ACM.Mock.AddTagsToCertificate(ctx, arn, tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.ACM.RemoveTagsFromCertificate(ctx, arn, keys)
+			return p.ACM.Mock.RemoveTagsFromCertificate(ctx, arn, keys)
 		},
 	}
 	m["cloudtrail"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.CloudTrail.AddTags(ctx, arn, tags)
+			return p.CloudTrail.Mock.AddTags(ctx, arn, tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.CloudTrail.RemoveTags(ctx, arn, keys)
+			return p.CloudTrail.Mock.RemoveTags(ctx, arn, keys)
 		},
 	}
 	m["cloudwatch"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.CloudWatch.AddAlarmTags(ctx, cwAlarmName(arn), tags)
+			return p.CloudWatch.Mock.AddAlarmTags(ctx, cwAlarmName(arn), tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.CloudWatch.RemoveAlarmTags(ctx, cwAlarmName(arn), keys)
+			return p.CloudWatch.Mock.RemoveAlarmTags(ctx, cwAlarmName(arn), keys)
 		},
 	}
 	m["es"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.OpenSearch.AddTags(ctx, arn, tags)
+			return p.OpenSearch.Mock.AddTags(ctx, arn, tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.OpenSearch.RemoveTags(ctx, arn, keys)
+			return p.OpenSearch.Mock.RemoveTags(ctx, arn, keys)
 		},
 	}
 	m["redshift"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.Redshift.CreateTags(ctx, arn, tags)
+			return p.Redshift.Mock.CreateTags(ctx, arn, tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.Redshift.DeleteTags(ctx, arn, keys)
+			return p.Redshift.Mock.DeleteTags(ctx, arn, keys)
 		},
 	}
 	m["elasticloadbalancing"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.ELB.AddResourceTags(ctx, arn, tags)
+			return p.ELB.Mock.AddResourceTags(ctx, arn, tags)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.ELB.RemoveResourceTags(ctx, arn, keys)
+			return p.ELB.Mock.RemoveResourceTags(ctx, arn, keys)
 		},
 	}
 }
@@ -156,28 +156,28 @@ func addNamedMapTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
 func addTypedTagTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
 	m["bedrock"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.Bedrock.TagResource(ctx, arn, bedrockTags(tags))
+			return p.Bedrock.Mock.TagResource(ctx, arn, bedrockTags(tags))
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.Bedrock.UntagResource(ctx, arn, keys)
+			return p.Bedrock.Mock.UntagResource(ctx, arn, keys)
 		},
 	}
 	m["route53resolver"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.Route53Resolver.TagResource(ctx, arn, route53ResolverTags(tags))
+			return p.Route53Resolver.Mock.TagResource(ctx, arn, route53ResolverTags(tags))
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.Route53Resolver.UntagResource(ctx, arn, keys)
+			return p.Route53Resolver.Mock.UntagResource(ctx, arn, keys)
 		},
 	}
 	m["sagemaker"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			_, err := p.SageMaker.AddTags(ctx, arn, sagemakerTags(tags))
+			_, err := p.SageMaker.Mock.AddTags(ctx, arn, sagemakerTags(tags))
 
 			return err
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.SageMaker.DeleteTags(ctx, arn, keys)
+			return p.SageMaker.Mock.DeleteTags(ctx, arn, keys)
 		},
 	}
 }
@@ -194,34 +194,34 @@ func addSpecialTaggers(m map[string]resourcediscovery.ARNTagger, p *Provider) {
 				return err
 			}
 
-			_, err = p.GuardDuty.TagResource(ctx, arn, body)
+			_, err = p.GuardDuty.Mock.TagResource(ctx, arn, body)
 
 			return err
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			_, err := p.GuardDuty.UntagResource(ctx, arn, keys)
+			_, err := p.GuardDuty.Mock.UntagResource(ctx, arn, keys)
 
 			return err
 		},
 	}
 	m["memorydb"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			_, err := p.MemoryDB.TagResource(ctx, arn, tags)
+			_, err := p.MemoryDB.Mock.TagResource(ctx, arn, tags)
 
 			return err
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			_, err := p.MemoryDB.UntagResource(ctx, arn, keys)
+			_, err := p.MemoryDB.Mock.UntagResource(ctx, arn, keys)
 
 			return err
 		},
 	}
 	m["route53"] = funcTagger{
 		tag: func(ctx context.Context, arn string, tags map[string]string) error {
-			return p.Route53.ChangeResourceTags(ctx, hostedZoneID(arn), tags, nil)
+			return p.Route53.Mock.ChangeResourceTags(ctx, hostedZoneID(arn), tags, nil)
 		},
 		untag: func(ctx context.Context, arn string, keys []string) error {
-			return p.Route53.ChangeResourceTags(ctx, hostedZoneID(arn), nil, keys)
+			return p.Route53.Mock.ChangeResourceTags(ctx, hostedZoneID(arn), nil, keys)
 		},
 	}
 }

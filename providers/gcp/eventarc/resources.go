@@ -110,7 +110,7 @@ func advancedKindSchema(kind string) (resourceKind, bool) {
 	case driver.EventarcPipeline:
 		return resourceKind{etag: true, required: []string{fieldDestinations}, fields: commonFields(map[string]fieldType{
 			fieldDestinations: fieldArray, "mediations": fieldArray, "inputPayloadFormat": fieldObject,
-			"retryPolicy": fieldObject, fieldLoggingConfig: fieldObject, fieldCryptoKey: fieldString,
+			fieldRetryPolicy: fieldObject, fieldLoggingConfig: fieldObject, fieldCryptoKey: fieldString,
 		})}, true
 	case driver.EventarcGoogleAPISource:
 		return resourceKind{etag: true, required: []string{fieldDestination}, fields: commonFields(map[string]fieldType{
@@ -123,6 +123,8 @@ func advancedKindSchema(kind string) (resourceKind, bool) {
 }
 
 // CreateEventarcResource validates and stores a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) CreateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -131,7 +133,7 @@ func (m *Mock) CreateEventarcResource(
 		return nil, errors.Newf(errors.InvalidArgument, "%s cannot be created", ref.Kind)
 	}
 
-	if !ValidResourceID(ref.ID) {
+	if !driver.ValidEventarcID(ref.ID) {
 		return nil, errors.Newf(errors.InvalidArgument, "invalid resource id %q", ref.ID)
 	}
 
@@ -179,7 +181,7 @@ func (m *Mock) newResource(ref driver.EventarcRef, spec map[string]any) *driver.
 // custom events is usable at once.
 func initChannel(res *driver.EventarcResource) {
 	res.PubsubTopic = "projects/" + res.Ref.Project + "/topics/" +
-		TransportName("channel-"+res.Ref.Location+"-"+res.Ref.ID, res.UID)
+		driver.EventarcTransportName("channel-"+res.Ref.Location+"-"+res.Ref.ID, res.UID)
 	res.State = channelActive
 
 	if str(res.Spec, fieldProvider) != "" {
@@ -312,6 +314,8 @@ func (m *Mock) ListEventarcResources(_ context.Context, ref driver.EventarcRef) 
 }
 
 // UpdateEventarcResource applies a field-masked update.
+//
+//cloudemu:operation lro
 func (m *Mock) UpdateEventarcResource(
 	_ context.Context, ref driver.EventarcRef, spec map[string]any, mask []string, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -332,12 +336,13 @@ func (m *Mock) UpdateEventarcResource(
 		return nil, err
 	}
 
-	updated := *cur
-	updated.Spec = cloneSpec(cur.Spec)
-
-	if err := applyMask(&schema, updated.Spec, spec, mask); err != nil {
+	merged := cloneSpec(cur.Spec)
+	if err := applyMask(&schema, merged, spec, mask); err != nil {
 		return nil, err
 	}
+
+	updated := *cur
+	updated.Spec = merged
 
 	if err := checkRequired(&schema, updated.Spec); err != nil {
 		return nil, err
@@ -402,6 +407,8 @@ func applyMask(schema *resourceKind, dst, src map[string]any, mask []string) err
 }
 
 // DeleteEventarcResource removes a resource.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteEventarcResource(
 	_ context.Context, ref driver.EventarcRef, etag string, validateOnly bool,
 ) (*driver.EventarcResource, error) {
@@ -414,7 +421,7 @@ func (m *Mock) DeleteEventarcResource(
 	}
 
 	if etag != "" && etag != res.Etag {
-		return nil, errors.Newf(errors.FailedPrecondition, "etag mismatch for '%s'", ref.Name())
+		return nil, errors.Newf(errors.Aborted, "etag mismatch for '%s'", ref.Name())
 	}
 
 	if !validateOnly {
@@ -433,12 +440,13 @@ func (m *Mock) DeleteEventarcResource(
 // publicResource copies res without the input-only activation token a
 // connection was created with.
 func publicResource(res *driver.EventarcResource) *driver.EventarcResource {
-	out := *res
-	out.Spec = cloneSpec(res.Spec)
-
+	spec := cloneSpec(res.Spec)
 	if res.Ref.Kind == driver.EventarcChannelConnection {
-		delete(out.Spec, fieldActivationToken)
+		delete(spec, fieldActivationToken)
 	}
+
+	out := *res
+	out.Spec = spec
 
 	return &out
 }
@@ -531,39 +539,4 @@ func etagOf(res *driver.EventarcResource) string {
 	sum := sha256.Sum256(append(b, res.UID+res.UpdateTime...))
 
 	return fmt.Sprintf("%x", sum[:etagBytes])
-}
-
-const (
-	maxResourceIDLen = 63
-	suffixModulus    = 1000
-)
-
-// ValidResourceID reports whether id can name an Eventarc resource: a letter
-// followed by letters, digits or hyphens, at most 63 characters, not ending in
-// a hyphen.
-func ValidResourceID(id string) bool {
-	if id == "" || len(id) > maxResourceIDLen || strings.HasSuffix(id, "-") {
-		return false
-	}
-
-	for i, c := range id {
-		if !isLetter(c) && (i == 0 || (c != '-' && (c < '0' || c > '9'))) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func isLetter(c rune) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-}
-
-// TransportName builds the id of a Pub/Sub topic or subscription Eventarc
-// manages: "eventarc-<base>-<3 digits>", the digits derived from the owner uid.
-func TransportName(base, uid string) string {
-	sum := sha256.Sum256([]byte(uid))
-	n := (int(sum[0])<<8 | int(sum[1])) % suffixModulus
-
-	return fmt.Sprintf("eventarc-%s-%03d", base, n)
 }

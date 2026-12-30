@@ -2,7 +2,6 @@ package servicebus
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"encoding/xml"
 	"io"
@@ -16,6 +15,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -156,12 +156,13 @@ func parseEntityScope(segs []string, mi int) dataPlaneTarget {
 func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
 	tgt, ok := parseDataPlanePath(r.URL.Path)
 	if !ok || tgt.entity == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed data-plane path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed data-plane path"))
 		return
 	}
 
 	if tgt.namespace == "" {
-		tgt.namespace = hostNamespace(r.Host)
+		req, _ := scope.FromContext(r.Context())
+		tgt.namespace = req.DataPlane.Key
 		tgt.hostScoped = tgt.namespace != ""
 	}
 
@@ -177,25 +178,23 @@ func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
 // queue when it exists as one; otherwise a topic (send fans out to every
 // subscription). Receiving directly from a topic is not permitted.
 func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget) {
-	if cfg, ok := h.resolveQueue(tgt.namespace, tgt.entity); ok {
-		h.routeQueueOps(w, r, &cfg, tgt)
+	if q, ok := h.sb.ResolveQueue(tgt.namespace, tgt.entity); ok {
+		h.routeQueueOps(w, r, &q, tgt)
 		return
 	}
 
-	targets, limit, ok := h.resolveTopicSubURLs(tgt.namespace, tgt.entity)
+	maxKB, ok := h.sb.ResolveTopic(tgt.namespace, tgt.entity)
 	if !ok {
 		writeEntityNotFound(w, tgt, tgt.entity)
 		return
 	}
 
 	if tgt.head || len(tgt.lock) == lockTokenParts {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot receive directly from a topic; address a topic subscription")
-
+		azurearm.WriteCErr(w, h.sb.CheckTopicReceive())
 		return
 	}
 
-	h.dataPlaneTopicSend(w, r, targets, limit)
+	h.dataPlaneTopicSend(w, r, tgt, httpMessageLimit(maxKB))
 }
 
 // serveSubscriptionData routes a "/{topic}/subscriptions/{sub}/messages"
@@ -203,190 +202,72 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 // the $DeadLetterQueue sub-queue) are valid; sending is done against the parent
 // topic.
 func (h *Handler) serveSubscriptionData(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget) {
-	cfg, ok := h.resolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
+	ep, ok := h.sb.ResolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
 	if !ok {
 		writeEntityNotFound(w, tgt, tgt.entity+"/"+segSubs+"/"+tgt.sub)
 		return
 	}
 
 	if tgt.dlq {
-		h.serveDeadLetter(w, r, cfg.dlqURL, cfg.lockSecs, tgt)
+		h.serveDeadLetter(w, r, ep.DeadLetterURL, ep.LockSeconds, tgt)
 		return
 	}
 
 	switch {
 	case len(tgt.lock) == lockTokenParts:
-		h.serveLockedMessage(w, r, cfg.url, tgt.lock[1], cfg.lockSecs)
+		h.serveLockedMessage(w, r, ep.URL, tgt.lock[1], ep.LockSeconds)
 	case tgt.head:
-		h.serveHead(w, r, cfg.url, tgt)
+		h.serveHead(w, r, ep.URL, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot send to a subscription; send to the parent topic")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
+			"cannot send to a subscription; send to the parent topic"))
 	}
 }
 
 // routeQueueOps dispatches the queue send/receive/complete/abandon/renew-lock
 // verbs, routing $DeadLetterQueue-addressed requests to the DLQ store.
-func (h *Handler) routeQueueOps(w http.ResponseWriter, r *http.Request, cfg *queueDataPlane, tgt *dataPlaneTarget) {
+func (h *Handler) routeQueueOps(w http.ResponseWriter, r *http.Request, ep *mqdriver.AzureEntityEndpoint, tgt *dataPlaneTarget) {
 	if tgt.dlq {
-		h.serveDeadLetter(w, r, cfg.dlqURL, cfg.lockSecs, tgt)
+		h.serveDeadLetter(w, r, ep.DeadLetterURL, ep.LockSeconds, tgt)
 		return
 	}
 
 	switch {
 	case len(tgt.lock) == lockTokenParts:
-		h.serveLockedMessage(w, r, cfg.url, tgt.lock[1], cfg.lockSecs)
+		h.serveLockedMessage(w, r, ep.URL, tgt.lock[1], ep.LockSeconds)
 	case tgt.head:
-		h.serveHead(w, r, cfg.url, tgt)
+		h.serveHead(w, r, ep.URL, tgt)
 	default:
-		h.dataPlaneSend(w, r, cfg)
+		h.dataPlaneSend(w, r, ep)
 	}
 }
 
 // serveDeadLetter handles receive/complete/abandon/renew-lock against an
 // entity's dead-letter sub-queue. Sending to the DLQ is rejected.
 func (h *Handler) serveDeadLetter(w http.ResponseWriter, r *http.Request, dlqURL string, lockSecs int, tgt *dataPlaneTarget) {
-	if dlqURL == "" {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "dead-letter queue not found")
-		return
-	}
-
 	switch {
 	case len(tgt.lock) == lockTokenParts:
 		h.serveLockedMessage(w, r, dlqURL, tgt.lock[1], lockSecs)
 	case tgt.head:
 		h.serveHead(w, r, dlqURL, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidOperation",
-			"cannot send to the dead-letter sub-queue")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonInvalidOperation,
+			"cannot send to the dead-letter sub-queue"))
 	}
 }
 
-// dataNamespaces returns the namespace(s) to search for a data-plane entity.
-// With an explicit namespace it returns just that one (case-insensitively) when
-// present; without one, it returns every namespace so a bare entity name still
-// resolves. Callers must hold h.mu.
-func (h *Handler) dataNamespaces(namespace string) []*namespaceState {
-	if namespace != "" {
-		if ns, ok := h.namespaces.Get(nsKey(namespace)); ok {
-			return []*namespaceState{ns}
-		}
-
-		return nil
-	}
-
-	return h.namespaces.SortedValues()
+// httpMessageLimit is the largest message body in bytes an entity accepts over
+// HTTP: its configured maximum, capped at 1 MB because larger messages need
+// AMQP.
+// https://learn.microsoft.com/azure/service-bus-messaging/service-bus-quotas
+func httpMessageLimit(kb int64) int64 {
+	return min(kb, maxHTTPMessageKB) * bytesPerKB
 }
 
-// queueDataPlane is a queue's resolved data-plane configuration: its backing
-// store URL, its paired dead-letter store URL, the default message TTL applied
-// to sends, and the peek-lock duration used for locks/renew-lock.
-type queueDataPlane struct {
-	url      string
-	dlqURL   string
-	ttlSecs  int
-	lockSecs int
-	maxBytes int64
-}
-
-// resolveQueue resolves a namespace/queue pair's data-plane configuration.
-func (h *Handler) resolveQueue(namespace, queue string) (queueDataPlane, bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for _, ns := range h.dataNamespaces(namespace) {
-		if rec, ok := ns.Queues[queue]; ok {
-			return queueDataPlane{
-				url:      rec.DriverURL,
-				dlqURL:   rec.DLQURL,
-				ttlSecs:  ttlSecondsFromISO(rec.Props.DefaultMessageTimeToLive),
-				lockSecs: lockDurationSeconds(rec.Props.LockDuration),
-				maxBytes: httpMessageLimit(rec.Props.MaxMessageSizeInKilobytes),
-			}, true
-		}
-	}
-
-	return queueDataPlane{}, false
-}
-
-// subDataPlane is a subscription's resolved data-plane configuration.
-type subDataPlane struct {
-	url      string
-	dlqURL   string
-	lockSecs int
-}
-
-// resolveSubscription resolves a topic subscription's data-plane configuration.
-func (h *Handler) resolveSubscription(namespace, topic, sub string) (subDataPlane, bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for _, ns := range h.dataNamespaces(namespace) {
-		t, ok := ns.Topics[topic]
-		if !ok {
-			continue
-		}
-
-		s, ok := t.Subs[sub]
-		if !ok {
-			return subDataPlane{}, false
-		}
-
-		return subDataPlane{
-			url:      s.DriverURL,
-			dlqURL:   s.DLQURL,
-			lockSecs: lockDurationSeconds(s.Props.LockDuration),
-		}, true
-	}
-
-	return subDataPlane{}, false
-}
-
-// topicSubTarget is one subscription fan-out target: its backing queue URL, its
-// default message TTL, plus a snapshot of its rules' filter properties,
-// evaluated against each published message to decide whether that subscription
-// receives it.
-type topicSubTarget struct {
-	url     string
-	ttlSecs int
-	rules   []ruleProperties
-}
-
-// resolveTopicSubURLs returns the fan-out targets of every subscription on a
-// topic, the largest message body the topic accepts, and whether it exists.
-func (h *Handler) resolveTopicSubURLs(namespace, topic string) (targets []topicSubTarget, maxBytes int64, ok bool) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	for _, ns := range h.dataNamespaces(namespace) {
-		t, ok := ns.Topics[topic]
-		if !ok {
-			continue
-		}
-
-		targets = make([]topicSubTarget, 0, len(t.Subs))
-
-		for _, n := range sortedKeys(t.Subs) {
-			sub := t.Subs[n]
-
-			rules := make([]ruleProperties, 0, len(sub.Rules))
-			for _, rn := range sortedKeys(sub.Rules) {
-				rules = append(rules, sub.Rules[rn].Props)
-			}
-
-			targets = append(targets, topicSubTarget{
-				url: sub.DriverURL,
-				ttlSecs: shorterTTL(ttlSecondsFromISO(t.Props.DefaultMessageTimeToLive),
-					ttlSecondsFromISO(sub.Props.DefaultMessageTimeToLive)),
-				rules: rules,
-			})
-		}
-
-		return targets, httpMessageLimit(t.Props.MaxMessageSizeInKilobytes), true
-	}
-
-	return nil, 0, false
-}
+const (
+	maxHTTPMessageKB = 1024
+	bytesPerKB       = 1024
+)
 
 func (h *Handler) serveHead(w http.ResponseWriter, r *http.Request, url string, tgt *dataPlaneTarget) {
 	switch r.Method {
@@ -395,8 +276,8 @@ func (h *Handler) serveHead(w http.ResponseWriter, r *http.Request, url string, 
 	case http.MethodPost:
 		h.dataPlanePeekLock(w, r, url, tgt)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"messages/head accepts DELETE (receive-and-delete) or POST (peek-lock)")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"messages/head accepts DELETE (receive-and-delete) or POST (peek-lock)"))
 	}
 }
 
@@ -406,48 +287,48 @@ func (h *Handler) serveHead(w http.ResponseWriter, r *http.Request, url string, 
 func (h *Handler) serveLockedMessage(w http.ResponseWriter, r *http.Request, url, lockToken string, lockSecs int) {
 	switch r.Method {
 	case http.MethodDelete:
-		if err := h.mq.DeleteMessage(r.Context(), url, lockToken); err != nil {
+		if err := h.sb.DeleteMessage(r.Context(), url, lockToken); err != nil {
 			writeLockError(w, err)
 			return
 		}
 
 		writeEmpty(w, http.StatusOK)
 	case http.MethodPut:
-		if err := h.mq.ChangeVisibility(r.Context(), url, lockToken, 0); err != nil {
+		if err := h.sb.ChangeVisibility(r.Context(), url, lockToken, 0); err != nil {
 			writeLockError(w, err)
 			return
 		}
 
 		writeEmpty(w, http.StatusOK)
 	case http.MethodPost:
-		if err := h.mq.ChangeVisibility(r.Context(), url, lockToken, lockSecs); err != nil {
+		if err := h.sb.ChangeVisibility(r.Context(), url, lockToken, lockSecs); err != nil {
 			writeLockError(w, err)
 			return
 		}
 
 		writeEmpty(w, http.StatusOK)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"locked message accepts DELETE (complete), PUT (abandon) or POST (renew-lock)")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"locked message accepts DELETE (complete), PUT (abandon) or POST (renew-lock)"))
 	}
 }
 
-func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, cfg *queueDataPlane) {
+func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, ep *mqdriver.AzureEntityEndpoint) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "send requires POST"))
 		return
 	}
 
-	body, ok := readMessageBody(w, r, cfg.maxBytes)
+	body, ok := readMessageBody(w, r, httpMessageLimit(ep.MaxMessageSizeKB))
 	if !ok {
 		return
 	}
 
 	bp := parseWireBrokerProps(r)
-	in := bp.sendInput(cfg.url, body, cfg.ttlSecs)
+	in := bp.sendInput(ep.URL, body, ep.TTLSeconds)
 	in.Attributes = customHeaderProps(r)
 
-	if _, err := h.mq.SendMessage(r.Context(), in); err != nil {
+	if _, err := h.sb.SendMessage(r.Context(), in); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -455,41 +336,27 @@ func (h *Handler) dataPlaneSend(w http.ResponseWriter, r *http.Request, cfg *que
 	writeEmpty(w, http.StatusCreated)
 }
 
-// dataPlaneTopicSend fans a published message out to every subscription whose
-// rules it matches (each subscription's filter-only rules are OR'd, mirroring
-// real Service Bus). A topic with no subscriptions, or with none whose rules
-// match, still returns 201 (the message is accepted and dropped), matching
-// Azure. Each matching subscription persists the sender's system properties and
-// applies its own default message TTL. Both the well-known system properties
-// and the sender's custom application-property headers are evaluated in
-// filters.
-func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, targets []topicSubTarget, maxBytes int64) {
+// dataPlaneTopicSend publishes a message to a topic. A topic with no
+// subscriptions, or with none whose rules match, still returns 201 (the message
+// is accepted and dropped), matching Azure.
+func (h *Handler) dataPlaneTopicSend(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget, maxBytes int64) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "send requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "send requires POST"))
 		return
 	}
-
-	bp := parseWireBrokerProps(r)
-	custom := customHeaderProps(r)
-	filter := bp.filterProps(custom)
 
 	body, ok := readMessageBody(w, r, maxBytes)
 	if !ok {
 		return
 	}
 
-	for _, tgt := range targets {
-		if !rulesMatch(tgt.rules, &filter) {
-			continue
-		}
+	bp := parseWireBrokerProps(r)
+	in := bp.sendInput("", body, 0)
+	in.Attributes = customHeaderProps(r)
 
-		in := bp.sendInput(tgt.url, body, tgt.ttlSecs)
-		in.Attributes = custom
-
-		if _, err := h.mq.SendMessage(r.Context(), in); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
+	if err := h.sb.PublishToTopic(r.Context(), tgt.namespace, tgt.entity, &in); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	writeEmpty(w, http.StatusCreated)
@@ -528,39 +395,6 @@ func parseWireBrokerProps(r *http.Request) wireBrokerProps {
 	}
 
 	return bp
-}
-
-// filterProps projects the well-known system properties, plus the supplied
-// custom application properties, a subscription rule filter evaluates against.
-func (b *wireBrokerProps) filterProps(custom map[string]string) messageProps {
-	return messageProps{
-		MessageID:        b.MessageID,
-		CorrelationID:    b.CorrelationID,
-		Label:            b.Label,
-		To:               b.To,
-		ReplyTo:          b.ReplyTo,
-		SessionID:        b.SessionID,
-		ReplyToSessionID: b.ReplyToSessionID,
-		ContentType:      b.ContentType,
-		Custom:           unquoteProps(custom),
-	}
-}
-
-// unquoteProps returns the custom properties as a filter sees them. A string
-// property travels double-quoted, and the quotes are not part of its value.
-// https://learn.microsoft.com/azure/service-bus-messaging/service-bus-rest-message-properties
-func unquoteProps(custom map[string]string) map[string]string {
-	out := make(map[string]string, len(custom))
-
-	for k, v := range custom {
-		if isQuoted(v) {
-			v = strings.ReplaceAll(v[1:len(v)-1], `\"`, `"`)
-		}
-
-		out[k] = v
-	}
-
-	return out
 }
 
 func isQuoted(v string) bool {
@@ -663,7 +497,7 @@ func (b *wireBrokerProps) sendInput(url, body string, defaultTTLSecs int) mqdriv
 		SystemProperties: b.systemProperties(),
 	}
 
-	if ttl := shorterTTL(b.ttlSeconds(), defaultTTLSecs); ttl > 0 {
+	if ttl := mqdriver.ShorterTTL(b.ttlSeconds(), defaultTTLSecs); ttl > 0 {
 		in.MessageTTLSeconds = &ttl
 	}
 
@@ -683,14 +517,9 @@ func (b *wireBrokerProps) ttlSeconds() int {
 	return int(math.Ceil(b.TimeToLive))
 }
 
-// shorterTTL returns the shorter of two TTLs in seconds, where 0 is no TTL.
-func shorterTTL(a, b int) int {
-	if a == 0 || b == 0 {
-		return max(a, b)
-	}
-
-	return min(a, b)
-}
+// maxDurationSeconds is the longest time.Duration in whole seconds. A longer TTL
+// never runs out.
+const maxDurationSeconds = int(math.MaxInt64 / time.Second)
 
 // parseScheduledEnqueueTime reads ScheduledEnqueueTimeUtc. The Service Bus REST
 // docs use the RFC 1123 form ("Sun, 06 Nov 1994 08:49:37 GMT"); ISO 8601 is
@@ -711,7 +540,7 @@ func readSendBody(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "PayloadTooLarge", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonPayloadTooLarge, err.Error()))
 		return "", false
 	}
 
@@ -728,8 +557,9 @@ func readMessageBody(w http.ResponseWriter, r *http.Request, limit int64) (strin
 	}
 
 	if int64(len(body)) > limit {
-		writeDataPlaneError(w, http.StatusForbidden,
+		tooLarge := cerrors.New(cerrors.PermissionDenied,
 			"The message size exceeds the maximum of "+strconv.FormatInt(limit, 10)+" bytes the entity accepts.")
+		writeDataPlaneError(w, azurearm.DataPlaneErrors().Resolve(tooLarge).Status, cerrors.Message(tooLarge))
 
 		return "", false
 	}
@@ -747,7 +577,7 @@ func writeEmpty(w http.ResponseWriter, status int) {
 const xmlContentType = "application/xml; charset=utf-8"
 
 func (h *Handler) dataPlaneReceiveDelete(w http.ResponseWriter, r *http.Request, url string) {
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{QueueURL: url, MaxMessages: 1})
+	msgs, err := h.sb.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{QueueURL: url, MaxMessages: 1})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -758,7 +588,7 @@ func (h *Handler) dataPlaneReceiveDelete(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if err := h.mq.DeleteMessage(r.Context(), url, msgs[0].ReceiptHandle); err != nil {
+	if err := h.sb.DeleteMessage(r.Context(), url, msgs[0].ReceiptHandle); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -767,7 +597,7 @@ func (h *Handler) dataPlaneReceiveDelete(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *Handler) dataPlanePeekLock(w http.ResponseWriter, r *http.Request, url string, tgt *dataPlaneTarget) {
-	msgs, err := h.mq.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{QueueURL: url, MaxMessages: 1})
+	msgs, err := h.sb.ReceiveMessages(r.Context(), mqdriver.ReceiveMessageInput{QueueURL: url, MaxMessages: 1})
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -890,7 +720,7 @@ func writeMessage(w http.ResponseWriter, msg *mqdriver.Message, status int) {
 	}
 
 	writeCustomProperties(w.Header(), msg.Attributes)
-	w.Header().Set("Content-Type", cmp.Or(msg.SystemProperties["ContentType"], "application/octet-stream"))
+	w.Header().Set("Content-Type", mqdriver.AzureContentType(msg))
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(msg.Body))
 }
@@ -951,21 +781,6 @@ func writeDataPlaneError(w http.ResponseWriter, status int, detail string) {
 	_, _ = w.Write([]byte(buf.String()))
 }
 
-// hostNamespace returns the namespace a {namespace}.servicebus.windows.net
-// host names, or "" for any other host.
-func hostNamespace(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		host = host[:i]
-	}
-
-	name, ok := strings.CutSuffix(strings.ToLower(host), sbHost)
-	if !ok || name == "" || strings.Contains(name, ".") {
-		return ""
-	}
-
-	return name
-}
-
 func writeLockError(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
 		// https://learn.microsoft.com/rest/api/servicebus/delete-message
@@ -976,14 +791,4 @@ func writeLockError(w http.ResponseWriter, err error) {
 	}
 
 	azurearm.WriteCErr(w, err)
-}
-
-// deleteBackingQueue removes a subscription/queue's message store, ignoring a
-// missing store.
-func (h *Handler) deleteBackingQueue(url string) {
-	if url == "" {
-		return
-	}
-
-	_ = h.mq.DeleteQueue(context.Background(), url)
 }

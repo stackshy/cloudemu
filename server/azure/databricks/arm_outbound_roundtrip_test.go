@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // controlPlaneCategory is one of the static categories the emulator synthesizes
@@ -18,7 +20,7 @@ func newOutboundClient(t *testing.T) *armdatabricks.OutboundNetworkDependenciesE
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewOutboundNetworkDependenciesEndpointsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewOutboundNetworkDependenciesEndpointsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -84,7 +86,7 @@ func TestSDKOutboundList(t *testing.T) {
 func TestSDKOutboundListWorkspaceNotFound(t *testing.T) {
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewOutboundNetworkDependenciesEndpointsClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewOutboundNetworkDependenciesEndpointsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

@@ -10,7 +10,9 @@ package storageaccount_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -23,6 +25,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -55,7 +58,7 @@ func newBlobServicesClient(t *testing.T, cloudP *azureprovider.Provider) *armsto
 		},
 	}
 
-	client, err := armstorage.NewBlobServicesClient("sub-1", fakeCred{}, opts)
+	client, err := armstorage.NewBlobServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client
@@ -188,4 +191,64 @@ func TestSDKGetServicePropertiesMissingAccount(t *testing.T) {
 
 	_, err := blobServices.GetServiceProperties(ctx, "rg-1", "nope", nil)
 	require.Error(t, err)
+}
+
+// TestSDKListBlobServices proves GET .../blobServices returns a value list
+// containing the default blob service, 404s for unknown accounts, and rejects
+// non-GET methods.
+func TestSDKListBlobServices(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewAzure()
+	accounts := newAccountsClientFor(t, cloudP)
+	blobServices := newBlobServicesClient(t, cloudP)
+
+	poller, err := accounts.BeginCreate(ctx, "rg-1", "acctbloblist", armstorage.AccountCreateParameters{
+		Location: to.Ptr("eastus"),
+		Kind:     to.Ptr(armstorage.KindStorageV2),
+		SKU:      &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
+	}, nil)
+	require.NoError(t, err)
+	_, err = poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	pager := blobServices.NewListPager("rg-1", "acctbloblist", nil)
+
+	var items []*armstorage.BlobServiceProperties
+
+	for pager.More() {
+		page, pageErr := pager.NextPage(ctx)
+		require.NoError(t, pageErr)
+
+		items = append(items, page.Value...)
+	}
+
+	require.Len(t, items, 1)
+	require.NotNil(t, items[0].Name)
+	assert.Equal(t, "default", *items[0].Name)
+	require.NotNil(t, items[0].ID)
+	assert.True(t, strings.HasSuffix(*items[0].ID, "/blobServices/default"), "unexpected ID %q", *items[0].ID)
+
+	// Unknown account must still return 404.
+	_, err = blobServices.NewListPager("rg-1", "missingacct", nil).NextPage(ctx)
+	require.Error(t, err)
+
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusNotFound, respErr.StatusCode)
+
+	// Non-GET on .../blobServices (without /default) must be rejected with 405.
+	srv := azureserver.New(azureserver.Drivers{BlobStorage: cloudP.BlobStorage})
+	ts := httptest.NewTLSServer(srv)
+	t.Cleanup(ts.Close)
+	ensureRG(t, ts, "sub-1", "rg-1")
+
+	listURL := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Storage/storageAccounts/acctbloblist/blobServices?api-version=2023-05-01"
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, listURL, strings.NewReader(`{}`))
+	require.NoError(t, err)
+
+	resp, err := ts.Client().Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+
+	assert.Equal(t, http.StatusMethodNotAllowed, resp.StatusCode)
 }
