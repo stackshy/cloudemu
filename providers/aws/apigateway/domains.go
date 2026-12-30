@@ -269,9 +269,6 @@ func (m *Mock) checkMappingTarget(restAPIID, stage string) error {
 		return nil
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	if _, ok := ad.stages[stage]; !ok {
 		return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stage)
 	}
@@ -401,6 +398,8 @@ func (m *Mock) DeleteBasePathMapping(_ context.Context, domain, basePath string)
 // stage. The first path segment is the base path when a mapping for it exists;
 // otherwise the "(none)" mapping serves the whole path. rest is the path left
 // after the base path (and the stage, when the mapping names none).
+//
+//cloudemu:nointercept a routing lookup before the intercepted Invoke; no AWS operation
 func (m *Mock) ResolveDomain(host, path string) (restAPIID, stage, rest string, ok bool) {
 	m.regionMu.RLock()
 	defer m.regionMu.RUnlock()

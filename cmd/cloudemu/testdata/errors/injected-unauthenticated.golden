@@ -1,0 +1,8 @@
+# https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
+status: 401
+Content-Type: application/json
+
+{
+  "code": "NotAuthenticated",
+  "message": "injected credential failure"
+}

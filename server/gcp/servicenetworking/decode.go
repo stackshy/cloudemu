@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -69,7 +70,7 @@ func decodeBody[T any](w http.ResponseWriter, r *http.Request, v *T) bool {
 		return true
 	}
 
-	gcprest.WriteError(w, http.StatusBadRequest, "invalid", decodeMessage(err))
+	gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, decodeMessage(err)))
 
 	return false
 }

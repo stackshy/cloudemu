@@ -3,34 +3,16 @@ package serverkit
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
-	"sync/atomic"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
-
-// fakeCacheEngine is a no-op CacheEngine that also implements io.Closer, so a
-// provider built with it registers it as an engine-closer. Its Close increments
-// a shared counter, letting a test observe that serverkit closes the outgoing
-// providers across a rebuild: the leak guard for the contrib real-engine case.
-type fakeCacheEngine struct{ closed *atomic.Int64 }
-
-func (fakeCacheEngine) Provision(context.Context, config.CacheProvisionRequest) (config.ProvisionResult, error) {
-	return config.ProvisionResult{}, nil
-}
-func (fakeCacheEngine) Deprovision(context.Context, string) error { return nil }
-func (f fakeCacheEngine) Close() error {
-	f.closed.Add(1)
-	return nil
-}
 
 func newTestApp(t *testing.T, cfg Config) *App {
 	t.Helper()
@@ -41,53 +23,101 @@ func newTestApp(t *testing.T, cfg Config) *App {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
+	t.Cleanup(func() { _ = app.state.Close() })
 	return app
 }
 
-// TestProviderClosedOnResetAndRestore is the leak guard: the outgoing provider's
-// engines must be Close()d after a rebuild swap on BOTH /_cloudemu/reset and the
-// snapshot restore path, not only on final shutdown. Without this, contrib's
-// real embedded-postgres/Docker engines would leak on every reset.
-func TestProviderClosedOnResetAndRestore(t *testing.T) {
-	var closed atomic.Int64
+// TestEnginesKeptOnResetAndRestore: a rebuild swap, on /_cloudemu/reset and
+// on the snapshot restore path, keeps the engines running and empties them
+// with ResetEngine. Only shutdown closes them.
+func TestEnginesKeptOnResetAndRestore(t *testing.T) {
+	var rec enginetest.Recorder
+
 	app := newTestApp(t, Config{
-		Providers:   []string{"aws"},
-		Host:        "127.0.0.1",
-		Ports:       map[string]string{"aws": "0"},
-		Admin:       true,
-		BaseOptions: []config.Option{config.WithCacheEngine(fakeCacheEngine{closed: &closed})},
-		Out:         io.Discard,
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Engines:   Engines{Cache: rec.Cache()},
+		Out:       io.Discard,
 	})
 
-	// New's initial build has no predecessor to close.
-	if got := closed.Load(); got != 0 {
-		t.Fatalf("after New: closed = %d, want 0 (no outgoing provider yet)", got)
+	// New's initial build has no predecessor to reset.
+	if calls := rec.Calls(); len(calls) != 0 {
+		t.Fatalf("after New: engine calls %v, want none", calls)
 	}
 
-	// A reset swaps in a fresh provider and must close the one it replaced.
-	app.Rebuild()
-	if got := closed.Load(); got != 1 {
-		t.Fatalf("after reset: closed = %d, want 1 (outgoing provider closed)", got)
-	}
-
-	// A snapshot restore also rebuilds-to-empty, so it too must close the
-	// outgoing provider.
-	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
-	body, err := json.Marshal(snap)
-	if err != nil {
+	if _, err := app.Rebuild(); err != nil {
 		t.Fatal(err)
 	}
-	if err := app.restore(body); err != nil {
+
+	if got := rec.Calls(); len(got) != 1 || got[0] != "cache.ResetEngine" {
+		t.Fatalf("after reset: engine calls %v, want [cache.ResetEngine]", got)
+	}
+
+	// A snapshot restore replaces the state too, so it resets too.
+	if _, err := app.restore(bytes.NewReader(emptyBundle(t))); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
-	if got := closed.Load(); got != 2 {
-		t.Fatalf("after restore: closed = %d, want 2 (reset + restore both closed)", got)
+	if n, closed := rec.Count("cache.ResetEngine"), rec.Count("cache.Close"); n != 2 || closed != 0 {
+		t.Fatalf("after restore: ResetEngine %d, Close %d; want 2 and 0", n, closed)
 	}
 }
 
-// TestRestoreIsDestructive locks the documented semantic: restore wipes to empty
-// before loading (no staging swap), so state present before the restore and
-// absent from the posted snapshot is gone afterwards.
+// TestResetClearsFaults: a reset ends injected errors and chaos scenarios with
+// the state they were set for. A restore and a rewind replace provider state
+// only, and work while a fault fails every call; the saved state holds none.
+func TestResetClearsFaults(t *testing.T) {
+	_, h := timeTravelApp(t)
+
+	do := func(method, path, body string) string {
+		t.Helper()
+
+		rec := ttDo(t, h, method, "/_cloudemu/"+path, body)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", method, path, rec.Code, rec.Body)
+		}
+
+		return strings.TrimSpace(rec.Body.String())
+	}
+
+	faults := func() string { return do(http.MethodGet, "inject", "") + do(http.MethodGet, "chaos", "") }
+	none := faults()
+
+	do(http.MethodPost, "seed", `{"buckets":[{"name":"kept"}]}`)
+	do(http.MethodPost, "inject", `{"cloud":"aws","code":"Internal","message":"fault-marker"}`)
+	do(http.MethodPost, "chaos", `{"scenario":"outage","cloud":"aws","duration":"1h"}`)
+
+	set := faults()
+
+	do(http.MethodPost, "snapshot/v1", "")
+	saved := do(http.MethodGet, "snapshot", "")
+
+	if strings.Contains(saved, "fault-marker") {
+		t.Error("the snapshot holds the injected rule")
+	}
+
+	do(http.MethodPost, "snapshot/v1/rewind", "")
+	do(http.MethodPost, "snapshot", saved)
+
+	if got := faults(); got != set {
+		t.Errorf("after rewind and restore: faults %s, want %s", got, set)
+	}
+
+	if !strings.Contains(do(http.MethodGet, "snapshot", ""), "kept") {
+		t.Error("the bucket did not survive the restore under the outage")
+	}
+
+	do(http.MethodPost, "reset", "")
+
+	if got := faults(); got != none {
+		t.Errorf("after reset: faults %s, want %s", got, none)
+	}
+}
+
+// TestRestoreIsDestructive locks the documented semantic: a restore replaces the
+// whole state, so state present before the restore and absent from the posted
+// snapshot is gone afterwards.
 func TestRestoreIsDestructive(t *testing.T) {
 	ctx := context.Background()
 	app := newTestApp(t, Config{
@@ -99,29 +129,27 @@ func TestRestoreIsDestructive(t *testing.T) {
 	})
 
 	// Seed a bucket into the running provider.
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "pre-existing"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "pre-existing"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
-	if b, _ := app.targets["aws"].Storage.ListBuckets(ctx); len(b) != 1 {
+	if b, _ := app.backend("aws").Seed.Storage.ListBuckets(ctx); len(b) != 1 {
 		t.Fatalf("precondition: want 1 bucket, got %d", len(b))
 	}
 
-	// Restore an empty (but schema-valid) snapshot: the wipe must remove the
-	// pre-existing bucket.
-	snap := persist.Snapshot{SchemaVersion: persist.SchemaVersion}
-	body, _ := json.Marshal(snap)
-	if err := app.restore(body); err != nil {
+	// Restore an empty (but schema-valid) snapshot: the pre-existing bucket must
+	// be gone.
+	if _, err := app.restore(bytes.NewReader(emptyBundle(t))); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	// After the destructive restore the store is empty, and targets point at the
+	// After the restore the store is empty, and targets point at the
 	// freshly-rebuilt provider.
-	buckets, err := app.targets["aws"].Storage.ListBuckets(ctx)
+	buckets, err := app.backend("aws").Seed.Storage.ListBuckets(ctx)
 	if err != nil {
 		t.Fatalf("list after restore: %v", err)
 	}
 	if len(buckets) != 0 {
-		t.Fatalf("after destructive restore: %d buckets, want 0 (wiped)", len(buckets))
+		t.Fatalf("after the restore: %d buckets, want 0", len(buckets))
 	}
 }
 
@@ -134,19 +162,20 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 	ctx := context.Background()
 	stateFile := filepath.Join(t.TempDir(), "state.json")
 
-	var closed atomic.Int64
+	var rec enginetest.Recorder
+
 	app := newTestApp(t, Config{
-		Providers:   []string{"aws"},
-		Host:        "127.0.0.1",
-		Ports:       map[string]string{"aws": "0"},
-		Admin:       true,
-		Persist:     true,
-		StateFile:   stateFile,
-		BaseOptions: []config.Option{config.WithCacheEngine(fakeCacheEngine{closed: &closed})},
-		Out:         io.Discard,
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Persist:   true,
+		StateFile: stateFile,
+		Engines:   Engines{Cache: rec.Cache()},
+		Out:       io.Discard,
 	})
 
-	if err := app.targets["aws"].Storage.CreateBucket(ctx, "keep-me"); err != nil {
+	if err := app.backend("aws").Seed.Storage.CreateBucket(ctx, "keep-me"); err != nil {
 		t.Fatalf("seed bucket: %v", err)
 	}
 
@@ -158,18 +187,18 @@ func TestSnapshotOnShutdownBeforeClose(t *testing.T) {
 		t.Fatalf("Serve: %v", err)
 	}
 
-	// The snapshot was written and holds the seeded bucket, so it ran while the
+	// The state was saved and holds the seeded bucket, so the save ran while the
 	// provider was still live.
-	data, err := os.ReadFile(stateFile)
+	saved, err := persisttest.ReadState(stateFile)
 	if err != nil {
-		t.Fatalf("read state file: %v", err)
+		t.Fatalf("read the saved state: %v", err)
 	}
-	if !strings.Contains(string(data), "keep-me") {
-		t.Fatalf("snapshot missing seeded bucket; state=%s", data)
+	if s3 := saved.Providers["aws@us-east-1"]["s3"]; !strings.Contains(string(s3), "keep-me") {
+		t.Fatalf("saved state misses the seeded bucket: %s", s3)
 	}
-	// And the provider was closed on shutdown.
-	if got := closed.Load(); got != 1 {
-		t.Fatalf("provider closed %d times on shutdown, want 1", got)
+	// And the engine was closed once, after the save.
+	if got := rec.Count("cache.Close"); got != 1 {
+		t.Fatalf("engine closed %d times on shutdown, want 1", got)
 	}
 }
 

@@ -2,8 +2,9 @@ package clouddns
 
 import (
 	"context"
-	"encoding/json"
 	"testing"
+
+	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -209,16 +210,9 @@ func TestExtrasSnapshotRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
-	if err != nil || !json.Valid(snap) {
-		t.Fatalf("snapshot: %v", err)
-	}
+	m2 := restored(t, m)
 
-	m2 := newTestMock()
-	if err = m2.Restore(ctx, snap); err != nil {
-		t.Fatal(err)
-	}
-
+	var err error
 	if _, err = m2.GetPolicy(ctx, "p", "pol"); err != nil {
 		t.Fatalf("policy lost: %v", err)
 	}
@@ -230,4 +224,28 @@ func TestExtrasSnapshotRoundTrip(t *testing.T) {
 	if ops, _ := m2.ListZoneOperations(ctx, z.ID); len(ops) != 1 {
 		t.Fatalf("ops lost: %d", len(ops))
 	}
+}
+
+// managedZones.update replaces the DNSSEC block, so what it leaves out gets the
+// default. A patch keeps it.
+func TestReplaceDNSSECFillsDefaults(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	z, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", DNSSECConfig: &driver.DNSSECConfig{State: "off", NonExistence: "nsec"}})
+	require.NoError(t, err)
+
+	partial := &driver.DNSSECConfig{State: "off"}
+
+	patched, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: z.Name, DNSSECConfig: partial})
+	require.NoError(t, err)
+	require.Equal(t, "nsec", patched.DNSSECConfig.NonExistence)
+
+	replaced, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: z.Name, DNSSECConfig: partial, ReplaceDNSSEC: true})
+	require.NoError(t, err)
+	require.Equal(t, driver.GCPDNSSECNonExistence3, replaced.DNSSECConfig.NonExistence)
+
+	replaced, err = m.UpdateZone(ctx, driver.ZoneConfig{Name: z.Name, DNSSECConfig: &driver.DNSSECConfig{}, ReplaceDNSSEC: true})
+	require.NoError(t, err)
+	require.Equal(t, driver.GCPDNSSECOff, replaced.DNSSECConfig.State)
 }

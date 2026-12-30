@@ -6,7 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
+	"github.com/stackshy/cloudemu/v2/services/redisenterprise/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *redisenterprise.Mock {
@@ -16,15 +20,15 @@ func newMock() *redisenterprise.Mock {
 func iptr(v int) *int       { return &v }
 func sptr(v string) *string { return &v }
 
-func standardCluster() *redisenterprise.ClusterInput {
-	return &redisenterprise.ClusterInput{
+func standardCluster() *driver.ClusterInput {
+	return &driver.ClusterInput{
 		Tags:  map[string]string{"env": "dev"},
-		Sku:   &redisenterprise.Sku{Name: "Enterprise_E10", Capacity: iptr(2)},
+		Sku:   &driver.Sku{Name: "Enterprise_E10", Capacity: iptr(2)},
 		Zones: []string{"1", "2", "3"},
 	}
 }
 
-func createCluster(t *testing.T, m *redisenterprise.Mock) redisenterprise.Cluster {
+func createCluster(t *testing.T, m *redisenterprise.Mock) driver.Cluster {
 	t.Helper()
 
 	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "West US", standardCluster())
@@ -93,7 +97,7 @@ func TestClusterPatchMergesAndLocationImmutable(t *testing.T) {
 	createCluster(t, m)
 
 	// PATCH-style: only tags supplied; sku and zones preserved.
-	patch := &redisenterprise.ClusterInput{Tags: map[string]string{"env": "prod"}}
+	patch := &driver.ClusterInput{Tags: map[string]string{"env": "prod"}}
 
 	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "East US", patch)
 	if err != nil || isNew {
@@ -125,7 +129,7 @@ func TestCreateClusterRequiresSku(t *testing.T) {
 	m := newMock()
 
 	_, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "West US",
-		&redisenterprise.ClusterInput{})
+		&driver.ClusterInput{})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing sku: err=%v, want InvalidArgument", err)
 	}
@@ -135,7 +139,7 @@ func TestSystemAssignedIdentityMintsIDs(t *testing.T) {
 	m := newMock()
 
 	in := standardCluster()
-	in.Identity = &redisenterprise.Identity{Type: "SystemAssigned"}
+	in.Identity = &driver.Identity{Type: "SystemAssigned"}
 
 	c, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "cache1", "West US", in)
 	if err != nil {
@@ -154,7 +158,7 @@ func TestPatchOmittingIdentityPreservesIt(t *testing.T) {
 	m := newMock()
 
 	in := standardCluster()
-	in.Identity = &redisenterprise.Identity{Type: "SystemAssigned"}
+	in.Identity = &driver.Identity{Type: "SystemAssigned"}
 
 	created, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "cache1", "West US", in)
 	if err != nil {
@@ -183,17 +187,17 @@ func TestPatchOmittingIdentityPreservesIt(t *testing.T) {
 	}
 }
 
-func standardDatabase() *redisenterprise.DatabaseInput {
-	return &redisenterprise.DatabaseInput{
+func standardDatabase() *driver.DatabaseInput {
+	return &driver.DatabaseInput{
 		ClientProtocol:   sptr("Encrypted"),
 		ClusteringPolicy: sptr("EnterpriseCluster"),
-		Modules: []redisenterprise.Module{
+		Modules: []driver.Module{
 			{Name: "RediSearch", Args: "PARTITIONS 4"},
 		},
 	}
 }
 
-func createDatabase(t *testing.T, m *redisenterprise.Mock) redisenterprise.Database {
+func createDatabase(t *testing.T, m *redisenterprise.Mock) driver.Database {
 	t.Helper()
 
 	d, isNew, err := m.CreateOrUpdateDatabase(
@@ -257,7 +261,7 @@ func TestDatabaseKeysStableAcrossReads(t *testing.T) {
 
 	// PATCH must preserve keys.
 	patched, _, err := m.CreateOrUpdateDatabase(context.Background(), "sub", "rg", "cache1", "default",
-		&redisenterprise.DatabaseInput{EvictionPolicy: sptr("NoEviction")})
+		&driver.DatabaseInput{EvictionPolicy: sptr("NoEviction")})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
 	}
@@ -342,7 +346,7 @@ func TestPurgeResourceGroupCascades(t *testing.T) {
 	createCluster(t, m)
 	createDatabase(t, m)
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -362,7 +366,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	createCluster(t, m)
 	created := createDatabase(t, m)
 
-	data, err := m.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

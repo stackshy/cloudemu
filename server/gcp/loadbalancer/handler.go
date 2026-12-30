@@ -4,14 +4,13 @@
 // GlobalForwardingRules clients configured with a custom endpoint hit this
 // handler the same way they hit compute.googleapis.com.
 //
-// Registration / shadowing: this handler shares the /compute/v1/projects/…
-// URL space with the existing compute (server/gcp/compute) and networks
+// Registration / shadowing: this handler shares the /compute/v1/projects/… URL
+// space with the existing compute (server/gcp/compute) and networks
 // (server/gcp/networks) handlers, but claims a disjoint set of resource types
 // (backendServices / forwardingRules), whereas compute claims instances /
 // operations / disks / snapshots / images and networks claims networks /
 // subnetworks / firewalls. Because gcprest.ParsePath keys dispatch on the
-// resource-type segment, first-match-wins routing is unambiguous and the three
-// handlers can register in any order. Folding into the existing handlers was
+// resource-type segment, routing between the three handlers is unambiguous. Folding into the existing handlers was
 // unnecessary since there is no route overlap. NOTE: mutating operations return
 // compute#operation envelopes the SDK polls at
 // /compute/v1/projects/{p}/global/operations/{name}, which the compute handler
@@ -33,17 +32,19 @@
 package loadbalancer
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
-	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -55,49 +56,40 @@ const (
 // health of its backends (compute.backendServices.getHealth).
 const actionGetHealth = "getHealth"
 
-// reasonResourceInUse is the GCP error reason returned when a delete is rejected
-// because another resource still references the target. Real GCP answers such a
-// delete with HTTP 400 and this reason, so dependents are never orphaned.
-const reasonResourceInUse = "resourceInUseByAnotherResource"
+// gceDriver is what Compute Engine load balancing adds to the portable driver.
+type gceDriver interface {
+	lbdriver.GCPLoadBalancingChecks
+	lbdriver.GCPSignedURLKeys
+}
 
 // Handler serves the GCP load-balancing REST surface.
 type Handler struct {
 	lb lbdriver.LoadBalancer
-	// ops records the compute#operation names this handler mints so the compute
-	// handler's shared /operations route (which serves LB operation polls)
-	// resolves a real operation and 404s a bogus one. Nil in a package-level
-	// server (every operation poll answered DONE, legacy behavior).
-	ops *gcprest.OperationRegistry
-	// buckets, when set, lets backendBuckets reject a bucketName that names no
-	// existing Cloud Storage bucket.
-	buckets BucketLister
+	// gce has the rules of Compute Engine load balancing, without which nothing
+	// is served.
+	gce gceDriver
 	// iam keeps backend service and service attachment policies keyed by full
 	// resource name.
 	iam gcpiam.Store
-	// net and compute, when set, let an internal forwarding rule draw its IP
-	// from its subnetwork.
-	net     netdriver.Networking
-	compute computedriver.Compute
+	// net, when set, resolves the reserved addresses and auto subnetworks a
+	// forwarding rule references.
+	net netdriver.Networking
 }
 
 // New returns a GCP load balancer handler backed by lb.
 func New(lb lbdriver.LoadBalancer) *Handler {
-	return &Handler{lb: lb, iam: resourceiam.New()}
+	gce, _ := lb.(gceDriver)
+
+	return &Handler{lb: lb, gce: gce}
 }
 
-// SetOperationRegistry wires the shared compute-operation registry so the
-// operations this handler mints are resolvable (and unknown names 404) through
-// the compute handler's /operations poll route.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
-
-// Matches returns true for the load-balancing resource types: backendServices,
-// backendBuckets (Cloud CDN),
-// forwardingRules, healthChecks, targetPools, urlMaps, the L7 front-end chain
-// (targetHttpProxies, targetHttpsProxies, sslCertificates) and instanceGroups /
-// regionInstanceGroups. Disjoint from the compute (instances/operations/disks/…)
-// and networks (networks/subnetworks/firewalls) handlers, so registration order
-// is unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for the load-balancing resource types: backendServices,
+// backendBuckets (Cloud CDN), forwardingRules, healthChecks, targetPools,
+// urlMaps, the L7 front-end chain (targetHttpProxies, targetHttpsProxies,
+// sslCertificates) and instanceGroups / regionInstanceGroups. Disjoint from the
+// compute (instances/operations/disks/…) and networks
+// (networks/subnetworks/firewalls) handlers.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := parseLBPath(r.URL.Path)
 	if !ok {
 		return false
@@ -118,15 +110,25 @@ func (*Handler) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Routes declares the load balancing resource types.
+func (h *Handler) Routes() []server.Route {
+	types := append(slices.Sorted(maps.Keys(resourceKind)), resourceBackendServices, resourceForwardingRules)
+
+	return server.WithCodec(gcprest.LegacyAPI, sharedpath.ComputeRoutes(h.claims, types...))
+}
+
 // ServeHTTP routes the request based on resource type and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w = gcprest.Legacy(w)
+
 	rp, ok := parseLBPath(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed path"))
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rp.Project))
+	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	if rp.Scope == gcprest.ScopeAggregated {
 		h.serveAggregated(w, r, rp)
@@ -160,7 +162,7 @@ func (h *Handler) routeBackendServices(w http.ResponseWriter, r *http.Request, r
 		case http.MethodGet:
 			h.listBackendServices(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -181,7 +183,7 @@ func (h *Handler) routeBackendServices(w http.ResponseWriter, r *http.Request, r
 	case http.MethodDelete:
 		h.deleteBackendService(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -194,7 +196,7 @@ func (h *Handler) routeForwardingRules(w http.ResponseWriter, r *http.Request, r
 		case http.MethodGet:
 			h.listForwardingRules(w, r, rp)
 		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		}
 
 		return
@@ -213,7 +215,7 @@ func (h *Handler) routeForwardingRules(w http.ResponseWriter, r *http.Request, r
 	case http.MethodDelete:
 		h.deleteForwardingRule(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -237,7 +239,7 @@ func (h *Handler) backendServiceAction(w http.ResponseWriter, r *http.Request, r
 	case rp.Action == actionGetHealth:
 		h.getBackendServiceHealth(w, r, rp)
 	case isSignedURLKeyAction(rp.Action):
-		h.backendServiceSignedURLKey(w, r, rp)
+		h.signedURLKey(w, r, rp)
 	case rp.Action == actionSetSecurityPolicy || rp.Action == actionSetEdgeSecurityPolicy:
 		h.setBackendServicePolicy(w, r, rp)
 	default:
@@ -245,17 +247,34 @@ func (h *Handler) backendServiceAction(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
+// listSSLPolicyFeatures serves sslPolicies.listAvailableFeatures.
+func (h *Handler) listSSLPolicyFeatures(w http.ResponseWriter, r *http.Request) {
+	c, ok := h.lb.(lbdriver.GCPSSLPolicyCatalog)
+	if !ok {
+		writeUnknownVerb(w, r)
+		return
+	}
+
+	features, err := c.ListSSLPolicyFeatures(r.Context())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, map[string]any{"features": features})
+}
+
 // routeOpaqueResource serves the collections kept in the opaque resource store.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeOpaqueResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if _, ok := resourceKind[rp.ResourceType]; !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown resource type"))
 		return
 	}
 
 	if rp.ResourceType == resourceSslPolicies && rp.ResourceName == nameListAvailableFeatures && r.Method == http.MethodGet {
-		gcprest.WriteJSON(w, http.StatusOK, map[string]any{"features": providerlb.SSLPolicyFeatures()})
+		h.listSSLPolicyFeatures(w, r)
 		return
 	}
 

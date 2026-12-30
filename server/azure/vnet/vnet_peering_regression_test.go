@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // Finding (BLOCKER): VirtualNetworkPeerings PUT/GET/DELETE were not routed as
@@ -20,12 +22,12 @@ func TestSDKVNetPeeringSubResourceCRUD(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	peerings, err := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, opts)
+	peerings, err := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,8 +174,8 @@ func TestSDKVNetPeeringValidation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
-	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", fakeCred{}, opts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	peerings, _ := armnetwork.NewVirtualNetworkPeeringsClient("sub-1", sdkconfig.AzureCredential(), opts)
 
 	createTestVNet(t, ctx, vnets, "rg-1", "vnet-solo", "10.2.0.0/16")
 

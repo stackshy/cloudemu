@@ -2,6 +2,7 @@ package vpclattice
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -37,7 +38,8 @@ func (m *Mock) RegisterTargets(
 		return nil, nil, targetGroupNotFound(id)
 	}
 
-	cur, _ := m.targets.Get(id)
+	stored, _ := m.targets.Get(id)
+	cur := slices.Clone(stored)
 	index := make(map[string]int, len(cur))
 
 	for i := range cur {

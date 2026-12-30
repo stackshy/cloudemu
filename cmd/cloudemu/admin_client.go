@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // adminTokenFileName is where `cloudemu start` asks serve to write the admin
@@ -120,7 +121,22 @@ func trustingClient(path string) (*http.Client, bool) {
 // body. A 401 (missing or wrong token) and a 501 (control plane off) map to
 // clear errors here so every subcommand reports them the same way.
 func (a adminAPI) do(method, path string, body io.Reader, contentType string) (status int, respBody []byte, err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), snapHTTPTimeout)
+	err = a.stream(snapHTTPTimeout, method, path, body, contentType, func(resp *http.Response) error {
+		status = resp.StatusCode
+		respBody, _ = io.ReadAll(resp.Body)
+
+		return nil
+	})
+
+	return status, respBody, err
+}
+
+// stream is do for a body and an answer of any size. answer reads the latter,
+// unless it is a 401 or 501. The whole call may take limit.
+func (a adminAPI) stream(
+	limit time.Duration, method, path string, body io.Reader, contentType string, answer func(*http.Response) error,
+) error {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 
 	if body == nil {
@@ -129,7 +145,7 @@ func (a adminAPI) do(method, path string, body io.Reader, contentType string) (s
 
 	req, err := http.NewRequestWithContext(ctx, method, a.base+"/_cloudemu/"+path, body)
 	if err != nil {
-		return 0, nil, err
+		return err
 	}
 
 	if contentType != "" {
@@ -142,18 +158,16 @@ func (a adminAPI) do(method, path string, body io.Reader, contentType string) (s
 
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return 0, nil, fmt.Errorf("%w: %w", errSnapDaemonDown, err)
+		return fmt.Errorf("%w: %w", errSnapDaemonDown, err)
 	}
 	defer resp.Body.Close()
 
-	rb, _ := io.ReadAll(resp.Body)
-
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
-		return resp.StatusCode, rb, errAdminUnauthorized
+		return errAdminUnauthorized
 	case http.StatusNotImplemented:
-		return resp.StatusCode, rb, errSnapAdminOff
+		return errSnapAdminOff
+	default:
+		return answer(resp)
 	}
-
-	return resp.StatusCode, rb, nil
 }

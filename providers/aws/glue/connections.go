@@ -3,16 +3,15 @@ package glue
 import (
 	"context"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// connectionData is a connection plus its own lock.
+// connectionData is a connection. Its PhysicalRequirements map is replaced on
+// update, never edited in place, so clones share it.
 type connectionData struct {
-	conn driver.Connection
-	mu   sync.RWMutex
+	conn driver.Connection //clonegen:share
 }
 
 // validConnectionType reports whether s is one of Glue's modeled ConnectionType
@@ -92,9 +91,6 @@ func (m *Mock) GetConnection(_ context.Context, catalogID, name string) (*driver
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := copyConnection(cd.conn)
 
 	return &out, nil
@@ -104,21 +100,20 @@ func (m *Mock) GetConnection(_ context.Context, catalogID, name string) (*driver
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateConnection(_ context.Context, catalogID, name string, c driver.Connection) error {
-	cd, _, err := m.getConnectionData(catalogID, name)
+	_, cat, err := m.getConnectionData(catalogID, name)
 	if err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return edit(m.connections, nameKey(cat, name), func(cd *connectionData) error {
+		created := cd.conn.CreationTime
+		cd.conn = copyConnection(c)
+		cd.conn.Name = name
+		cd.conn.CreationTime = created
+		cd.conn.LastUpdatedTime = m.now()
 
-	created := cd.conn.CreationTime
-	cd.conn = copyConnection(c)
-	cd.conn.Name = name
-	cd.conn.CreationTime = created
-	cd.conn.LastUpdatedTime = m.now()
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteConnection removes a connection.
@@ -155,9 +150,7 @@ func (m *Mock) GetConnections(
 			continue
 		}
 
-		cd.mu.RLock()
 		all = append(all, copyConnection(cd.conn))
-		cd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -166,7 +159,7 @@ func (m *Mock) GetConnections(
 // BatchDeleteConnection deletes several connections, returning a map of the
 // failures keyed by name (matching Glue's Errors map).
 func (m *Mock) BatchDeleteConnection(
-	_ context.Context, catalogID string, names []string,
+	ctx context.Context, catalogID string, names []string,
 ) (map[string]driver.BatchError, error) {
 	for _, n := range names {
 		if !validName(n) {
@@ -177,7 +170,7 @@ func (m *Mock) BatchDeleteConnection(
 	errs := map[string]driver.BatchError{}
 
 	for _, n := range names {
-		if err := m.DeleteConnection(context.Background(), catalogID, n); err != nil {
+		if err := m.DeleteConnection(ctx, catalogID, n); err != nil {
 			errs[n] = driver.BatchError{Name: n, ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err)}
 		}
 	}

@@ -2,8 +2,11 @@ package memorydb
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	mdbdriver "github.com/stackshy/cloudemu/v2/services/memorydb/driver"
 )
 
@@ -31,7 +34,7 @@ func TestSnapshotRoundTripMemoryDB(t *testing.T) {
 		t.Fatalf("tag cluster: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -59,5 +62,41 @@ func TestSnapshotRoundTripMemoryDB(t *testing.T) {
 	tags, err := dst.ListTags(ctx, c.ARN)
 	if err != nil || len(tags) != 1 || tags[0].Key != "env" || tags[0].Value != "prod" {
 		t.Fatalf("restored tags = %+v, err %v", tags, err)
+	}
+}
+
+// TestSnapshotDuringTagWrites checks a snapshot does not read the tags while
+// another call changes them. It fails under -race otherwise.
+func TestSnapshotDuringTagWrites(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	stop, done := make(chan struct{}), make(chan error, 1)
+
+	go func() {
+		for i := 0; ; i++ {
+			select {
+			case <-stop:
+				done <- nil
+				return
+			default:
+			}
+
+			if _, err := m.TagResource(ctx, "arn:tagged", map[string]string{"n": strconv.Itoa(i)}); err != nil {
+				done <- err
+				return
+			}
+		}
+	}()
+
+	for range 200 {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true}); err != nil {
+			t.Fatalf("snapshot: %v", err)
+		}
+	}
+
+	close(stop)
+
+	if err := <-done; err != nil {
+		t.Fatalf("write: %v", err)
 	}
 }

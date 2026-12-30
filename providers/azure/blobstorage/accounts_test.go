@@ -1,13 +1,14 @@
 package blobstorage
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -165,7 +166,7 @@ func TestCreateStorageAccountOwnership(t *testing.T) {
 			driver.StorageAccountRef{Subscription: "s1", ResourceGroup: "rgB"}, true, "s1"},
 		{"other subscription conflicts", driver.StorageAccountRef{Subscription: "s1", ResourceGroup: "rgA"},
 			driver.StorageAccountRef{Subscription: "s2", ResourceGroup: "rgA"}, true, "s1"},
-		{"migrated record matches and is stamped", driver.StorageAccountRef{ResourceGroup: "rgA"},
+		{"record with no subscription matches and is stamped", driver.StorageAccountRef{ResourceGroup: "rgA"},
 			driver.StorageAccountRef{Subscription: "s9", ResourceGroup: "rgA"}, false, "s9"},
 	}
 
@@ -180,12 +181,12 @@ func TestCreateStorageAccountOwnership(t *testing.T) {
 				t.Fatal("created = true for an existing account")
 			}
 
-			var exists *driver.AccountExistsError
-			if tt.wantErr != errors.As(err, &exists) {
+			owner, taken := cerrors.DetailOf[driver.AzureAccountOwner](err)
+			if tt.wantErr != taken {
 				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
 			}
 
-			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || exists.ResourceGroup != "rgA") {
+			if tt.wantErr && (!cerrors.IsAlreadyExists(err) || owner.ResourceGroup != "rgA") {
 				t.Fatalf("err = %#v, want AlreadyExists owned by rgA", err)
 			}
 
@@ -206,7 +207,7 @@ func TestPurgeResourceGroupMatchesGroupExactly(t *testing.T) {
 	mustPutContainerBlob(t, m, "inrg1/ctr", "x")
 	mustPutContainerBlob(t, m, "inrg10/ctr", "y")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
@@ -239,92 +240,12 @@ func TestDefaultAccountNameIsReserved(t *testing.T) {
 
 	mustPutContainerBlob(t, m, "bare", "x")
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("PurgeResourceGroup: %v", err)
 	}
 
 	if !hasContainer(m, "bare") {
 		t.Fatal("a purge deleted a default-namespace container")
-	}
-}
-
-// legacySnapshot builds a snapshot in the format written before accounts were
-// their own resource: the account is the same-named container, its attributes
-// carry the resource group, and there is no "accounts" key.
-func legacySnapshot(t *testing.T) json.RawMessage {
-	t.Helper()
-
-	ctx := context.Background()
-	old := newTestMock()
-	old.SetBucketAttributes("legacyacct", driver.AccountAttributes{SKU: "Standard_GRS", ResourceGroup: "r1"})
-	mustPutContainerBlob(t, old, "legacyacct", "c/blob.txt")
-
-	raw, err := old.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-
-	var doc map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		t.Fatalf("unmarshal: %v", err)
-	}
-
-	delete(doc, "accounts")
-
-	out, err := json.Marshal(doc)
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-
-	return out
-}
-
-func TestRestoreMigratesLegacyAccounts(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	if err := m.Restore(ctx, legacySnapshot(t)); err != nil {
-		t.Fatalf("Restore: %v", err)
-	}
-
-	acct, err := m.GetStorageAccount(ctx, "legacyacct")
-	if err != nil {
-		t.Fatalf("migrated account missing: %v", err)
-	}
-
-	if acct.Subscription != "" || acct.ResourceGroup != "r1" {
-		t.Fatalf("migrated account = %+v, want no subscription in r1", acct)
-	}
-
-	if _, err := m.GetObject(ctx, "legacyacct", "c/blob.txt"); err != nil {
-		t.Fatalf("legacy blob lost: %v", err)
-	}
-
-	first, err := m.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("Snapshot: %v", err)
-	}
-
-	again := newTestMock()
-	if err := again.Restore(ctx, first); err != nil {
-		t.Fatalf("second Restore: %v", err)
-	}
-
-	second, err := again.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("second Snapshot: %v", err)
-	}
-
-	if !bytes.Equal(first, second) {
-		t.Fatalf("snapshot round-trip not byte-stable:\n%s\n%s", first, second)
-	}
-
-	if err := again.DeleteStorageAccount(ctx, "legacyacct"); err != nil {
-		t.Fatalf("DeleteStorageAccount: %v", err)
-	}
-
-	if hasContainer(again, "legacyacct") {
-		t.Fatal("a migrated account's delete left its legacy container behind")
 	}
 }
 
@@ -340,7 +261,7 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 		t.Fatalf("SetContainerEncryptionScope: %v", err)
 	}
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -361,30 +282,120 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 	}
 }
 
-// A legacy account's migrated container is the account's data only until it is
-// deleted; one recreated under the same name afterwards survives deleting the
-// account.
-func TestDeleteLegacyAccountKeepsRecreatedContainer(t *testing.T) {
-	ctx := context.Background()
+func TestAccountRefusals(t *testing.T) {
 	m := newTestMock()
 
-	if err := m.Restore(ctx, legacySnapshot(t)); err != nil {
-		t.Fatalf("Restore: %v", err)
+	const (
+		badChars = "The specified resource name contains invalid characters."
+		badLen   = "The specified resource name length is not within the permissible limits."
+		noPolicy = "The management policy requires properties.policy."
+	)
+
+	accountSAS := func(req driver.AzureSASRequest) func() error { return func() error { return m.CheckAccountSAS(&req) } }
+	serviceSAS := func(req driver.AzureSASRequest) func() error { return func() error { return m.CheckServiceSAS(&req) } }
+
+	policy := func(props string) func() error {
+		return func() error {
+			_, err := m.SetAccountSetting(context.Background(), "first", driver.AzureManagementPolicyKind, []byte(props))
+			return err
+		}
 	}
 
-	if err := m.ForceDeleteContainer(ctx, "legacyacct"); err != nil {
-		t.Fatalf("delete legacy container: %v", err)
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{Name: "account name", Call: func() error { return m.CheckStorageAccountName("Bad-Name") }, Reason: "AccountNameInvalid",
+			Message: "Bad-Name is not a valid storage account name. Storage account name must be between 3 and 24 " +
+				"characters in length and use numbers and lower-case letters only."},
+		{Name: "no sku", Call: func() error { return m.CheckStorageAccountSKU("") }, Reason: reasonMissingParameter,
+			Message: "Required parameter sku is missing (null)."},
+		{Name: "unknown sku", Call: func() error { return m.CheckStorageAccountSKU("Nope") }, Reason: "InvalidSkuName",
+			Message: "The sku name 'Nope' is not a valid storage account sku."},
+		{Name: "account sas services", Call: accountSAS(driver.AzureSASRequest{ResourceTypes: "s", Permission: "r", Expiry: "e"}),
+			Reason: reasonMissingParameter, Message: "Required parameter signedServices is missing (null)."},
+		{Name: "account sas empty", Call: accountSAS(driver.AzureSASRequest{}),
+			Reason: reasonMissingParameter, Message: "Required parameter signedExpiry is missing (null)."},
+		{Name: "service sas resource", Call: serviceSAS(driver.AzureSASRequest{Permission: "r", Expiry: "e"}),
+			Reason: reasonMissingParameter, Message: "Required parameter canonicalizedResource is missing (null)."},
+		{Name: "service sas permission", Call: serviceSAS(driver.AzureSASRequest{CanonicalizedResource: "/blob/a/c"}),
+			Reason: reasonMissingParameter, Message: "signedPermission and signedExpiry are required without a signedIdentifier."},
+		{Name: "unknown key", Call: func() error { _, err := m.SASKey(nil, "key9"); return err },
+			Reason: "InvalidValuesForRequestParameters", Message: "Values for request parameters are invalid: keyToSign."},
+		{Name: "container length", Call: func() error { return m.CheckContainerResource("a") },
+			Reason: "ContainerOperationFailure", Message: badLen},
+		{Name: "container name", Call: func() error { return m.CheckContainerResource("a_bc") },
+			Reason: "ContainerOperationFailure", Message: badChars},
+		{Name: "queue name", Call: func() error { return m.CheckQueueResource("a_b") }, Reason: "QueueNameInvalid",
+			Message: "Queue name must be 3-63 lowercase letters, numbers or hyphens."},
+		{Name: "table name", Call: func() error { return m.CheckTableResource("1a") }, Reason: "OutOfRangeInput",
+			Message: "Table name must be 3-63 letters or numbers and start with a letter."},
+		{Name: "no policy", Call: policy("{}"), Reason: "InvalidRequestContent", Message: noPolicy},
+		{Name: "null policy", Call: policy(`{"policy":null}`), Reason: "InvalidRequestContent", Message: noPolicy},
+	})
+}
+
+func TestStorageAccountInScope(t *testing.T) {
+	m := newTestMock()
+	mustCreateAccount(t, m, "first", "sub", "rg")
+
+	a, err := m.StorageAccountInScope(&driver.StorageAccountRef{Name: "first", Subscription: "SUB", ResourceGroup: "RG"})
+	if err != nil || a.Name != "first" {
+		t.Errorf("in scope = %+v, %v", a, err)
 	}
 
-	if err := m.CreateBucket(ctx, "legacyacct"); err != nil {
-		t.Fatalf("recreate container: %v", err)
+	for _, ref := range []driver.StorageAccountRef{
+		{Name: "first", Subscription: "sub", ResourceGroup: "other"},
+		{Name: "first", Subscription: "other", ResourceGroup: "rg"},
+		{Name: "ghost", Subscription: "sub", ResourceGroup: "rg"},
+	} {
+		if _, err := m.StorageAccountInScope(&ref); !cerrors.IsNotFound(err) {
+			t.Errorf("%+v: err = %v, want NotFound", ref, err)
+		}
+	}
+}
+
+func TestManagementPolicyAndKeyDefaults(t *testing.T) {
+	m := newTestMock()
+
+	if err := m.CheckManagementPolicy("first"); cerrors.ReasonOf(err) != "ManagementPolicyNotFound" {
+		t.Errorf("no policy: err = %v", err)
 	}
 
-	if err := m.DeleteStorageAccount(ctx, "legacyacct"); err != nil {
-		t.Fatalf("DeleteStorageAccount: %v", err)
+	if err := m.CheckManagementPolicyName("first", "other"); cerrors.ReasonOf(err) != "ManagementPolicyNotFound" {
+		t.Errorf("another name: err = %v", err)
 	}
 
-	if _, err := m.ListObjects(ctx, "legacyacct", driver.ListOptions{}); err != nil {
-		t.Fatalf("recreated container was dropped with the account: %v", err)
+	if _, err := m.SetAccountSetting(context.Background(), "first", driver.AzureManagementPolicyKind, []byte(`{"policy":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.CheckManagementPolicy("first"); err != nil {
+		t.Errorf("a policy: err = %v", err)
+	}
+
+	keys := []driver.AccountKey{{KeyName: "key1", Value: "one"}, {KeyName: "key2", Value: "two"}}
+	if v, err := m.SASKey(keys, ""); err != nil || v != "one" {
+		t.Errorf("default key = %q, %v", v, err)
+	}
+
+	m.SetBucketAttributes("first", driver.AccountAttributes{})
+
+	for _, name := range []string{"first", "ghost"} {
+		if a, err := m.BucketAttributes(context.Background(), name); err != nil || a.Location != "eastus" {
+			t.Errorf("%s: location = %q, %v", name, a.Location, err)
+		}
+	}
+}
+
+func TestAzureAccountOwnerRefusal(t *testing.T) {
+	for reason, owner := range map[string]driver.AzureAccountOwner{
+		"StorageAccountAlreadyTaken":           {Subscription: "other", ResourceGroup: "rg"},
+		"StorageAccountInAnotherResourceGroup": {Subscription: "sub", ResourceGroup: "rg"},
+	} {
+		if err := owner.Refusal("first", "sub"); cerrors.ReasonOf(err) != reason {
+			t.Errorf("%+v: err = %v, want %s", owner, err, reason)
+		}
+	}
+
+	if err := (driver.AzureAccountOwner{}).Refusal("cloudemu", "sub"); cerrors.ReasonOf(err) != "StorageAccountAlreadyTaken" {
+		t.Errorf("default account: err = %v", err)
 	}
 }

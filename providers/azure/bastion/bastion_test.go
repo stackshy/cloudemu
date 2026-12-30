@@ -22,6 +22,8 @@ func newMock() *bastion.Mock {
 	return bastion.New(config.NewOptions())
 }
 
+const bastionSubnet = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"
+
 func ptr(b bool) *bool { return &b }
 
 func TestCreateInjectsDefaults(t *testing.T) {
@@ -136,7 +138,7 @@ func TestClonePreventsAliasing(t *testing.T) {
 
 	in := driver.BastionHost{
 		Tags:             map[string]string{"env": "prod"},
-		IPConfigurations: []driver.BastionHostIPConfig{{Name: "c1", SubnetID: "s"}},
+		IPConfigurations: []driver.BastionHostIPConfig{{Name: "c1", SubnetID: bastionSubnet}},
 		DisableCopyPaste: ptr(true),
 	}
 	_, _, err := m.CreateOrUpdateBastionHost(context.Background(), "rg", "b1", in)
@@ -154,7 +156,7 @@ func TestClonePreventsAliasing(t *testing.T) {
 		t.Errorf("tag aliased: %q", got.Tags["env"])
 	}
 
-	if got.IPConfigurations[0].SubnetID != "s" {
+	if got.IPConfigurations[0].SubnetID != bastionSubnet {
 		t.Errorf("ipconfig aliased: %q", got.IPConfigurations[0].SubnetID)
 	}
 
@@ -222,5 +224,16 @@ func TestListScopedAndSorted(t *testing.T) {
 
 	if len(all) != 4 {
 		t.Errorf("subscription-wide list len = %d, want 4", len(all))
+	}
+}
+
+func TestCreateNeedsTheBastionSubnet(t *testing.T) {
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdateBastionHost(context.Background(), "rg", "b1", driver.BastionHost{
+		IPConfigurations: []driver.BastionHostIPConfig{{Name: "c1", SubnetID: "/x/subnets/default"}},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Errorf("create in another subnet = %v, want InvalidArgument", err)
 	}
 }

@@ -3,6 +3,8 @@ package batch
 import (
 	"net/http"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // tagsPathPrefix is the path prefix before the greedy {arn+} label of the
@@ -14,7 +16,7 @@ const tagsPathPrefix = apiPrefix + opTags + "/"
 func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request) {
 	arn := strings.TrimPrefix(r.URL.Path, tagsPathPrefix)
 	if arn == "" || !strings.HasPrefix(r.URL.Path, tagsPathPrefix) {
-		writeError(w, http.StatusBadRequest, exceptionClient, "resource ARN required")
+		writeErr(w, cerrors.New(cerrors.NotFound, "resource ARN required"))
 
 		return
 	}
@@ -27,7 +29,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.untagResource(w, r, arn)
 	default:
-		writeError(w, http.StatusBadRequest, exceptionClient, "method not allowed: "+r.Method)
+		writeErr(w, cerrors.New(cerrors.NotFound, "method not allowed: "+r.Method))
 	}
 }
 

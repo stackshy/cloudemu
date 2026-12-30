@@ -63,14 +63,7 @@ func (m *Mock) GetFlow(_ context.Context, id string) (*driver.Flow, error) {
 
 // ListFlows lists one page of flows.
 func (m *Mock) ListFlows(_ context.Context, page driver.Page) ([]driver.Flow, string, error) {
-	all := m.flows.SortedValues()
-	out := make([]driver.Flow, 0, len(all))
-
-	for _, f := range all {
-		out = append(out, cloneFlow(f))
-	}
-
-	return paginate(out, page)
+	return listStore(m.flows, "", page, nil, cloneFlow)
 }
 
 // UpdateFlow updates a flow's mutable fields, resetting it to NotPrepared.

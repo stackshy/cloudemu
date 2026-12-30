@@ -13,21 +13,25 @@ var driverImport = regexp.MustCompile(`^github\.com/stackshy/cloudemu/v2/service
 // TestGuardHandlersCallNoOtherService keeps one handler on one service: (a)
 // a struct in server/** holds driver interfaces of at most one
 // services/*/driver package, unless an allow line names one cloud API that
-// spans drivers; (b) no .Handlers() call outside server/server.go, so no
-// handler reaches into another.
+// spans drivers; (b) outside package server, no code reaches into other
+// handlers through a handler list, however it got the list: no type
+// assertion on an element, and no call that hands an element or the list to
+// code that does it (serverTypes.reaches).
 func TestGuardHandlersCallNoOtherService(t *testing.T) {
 	s := repo(t)
 	files := prodFiles(s.files, []string{"server/"}, "server/server.go")
 
 	sites := s.ruleSites(t, files, "/driver\"", multiDriverStructs)
-	sites = append(sites, s.ruleSites(t, files, ".Handlers()", handlersCalls)...)
+	sites = append(sites, handlerReaches(t, newServerTypes(s), files)...)
 
 	checkRatchet(t, "handler_calls", sites)
 }
 
 func TestHandlersCallNoOtherServiceFixtures(t *testing.T) {
+	st := newServerTypes(repo(t))
+
 	checkFixtures(t, "handler_calls", func(fset *token.FileSet, rel string, f *ast.File) []site {
-		return append(multiDriverStructs(fset, rel, f), handlersCalls(fset, rel, f)...)
+		return append(multiDriverStructs(fset, rel, f), st.reaches(fset, modulePath+"/server/fixture", map[string]*ast.File{rel: f})...)
 	})
 }
 
@@ -82,17 +86,4 @@ func multiDriverStructs(fset *token.FileSet, rel string, f *ast.File) []site {
 	})
 
 	return out
-}
-
-func handlersCalls(fset *token.FileSet, rel string, f *ast.File) []site {
-	return declSites(fset, rel, f, func(n ast.Node, _ ast.Decl) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) != 0 {
-			return false
-		}
-
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-
-		return ok && sel.Sel.Name == "Handlers"
-	})
 }

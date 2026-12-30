@@ -41,11 +41,11 @@ func (m Mode) String() string {
 	}
 }
 
-// Gap marks a row that fails today because of open architecture issues. It is
-// the one expected-failure mechanism: the row turns strict the moment the Gap
-// is removed, and a Gap that stops failing fails the test.
+// Gap marks a row that fails today because of open architecture issues or
+// deferrals. It is the one expected-failure mechanism: the row turns strict
+// the moment the Gap is removed, and a Gap that stops failing fails the test.
 type Gap struct {
-	Issues  []string // open ids from docs/architecture.md
+	Issues  []string // open issue ids, or ids of Deferrals rows, from internal/archguard/RULES.md
 	Symptom string   // regexp the failure must match; any other failure fails the test
 	Modes   []Mode   // round-trip modes that fail today; nil means all
 	Flaky   bool     // may pass today; not strict about passing
@@ -65,8 +65,9 @@ func (g *Gap) In(m Mode) *Gap {
 // Expect runs fn. With no gap fn must succeed. With a gap, a failure matching
 // Symptom logs "known gap <ids>" and passes, any other failure fails, and a
 // success fails with "<ids> fixed here: remove the Gap" unless the gap is
-// Flaky. A gap naming an id that is not open in docs/architecture.md fails, so
-// the commit that fixes one of several issues narrows the gap.
+// Flaky. A gap naming an id that is not open in internal/archguard/RULES.md fails, so
+// the commit that fixes one of several issues, or deletes a Deferrals row,
+// narrows the gap.
 func Expect(tb testing.TB, gap *Gap, name string, fn func() error) {
 	tb.Helper()
 
@@ -74,12 +75,32 @@ func Expect(tb testing.TB, gap *Gap, name string, fn func() error) {
 
 	if gap != nil {
 		var err error
-		if issues, err = Issues(); err != nil {
+		if issues, err = gapIssues(); err != nil {
 			tb.Fatalf("servetest: %v", err)
 		}
 	}
 
 	expect(tb, issues, gap, name, fn)
+}
+
+// gapIssues returns what a Gap may name, keyed by id: the issues of
+// internal/archguard/RULES.md, and every row of its Deferrals table as an open issue.
+func gapIssues() (map[string]Issue, error) {
+	issues, err := Issues()
+	if err != nil {
+		return nil, err
+	}
+
+	deferrals, err := Deferrals()
+	if err != nil {
+		return nil, err
+	}
+
+	for _, d := range deferrals {
+		issues[d.ID] = Issue{ID: d.ID, Status: StatusOpen, GitHub: d.GitHub, Title: d.What}
+	}
+
+	return issues, nil
 }
 
 func expect(tb testing.TB, issues map[string]Issue, gap *Gap, name string, fn func() error) {
@@ -123,7 +144,7 @@ func validateGap(tb testing.TB, issues map[string]Issue, gap *Gap) *regexp.Regex
 
 		switch {
 		case !ok:
-			tb.Errorf("servetest: Gap names %s, which is not in docs/architecture.md", id)
+			tb.Errorf("servetest: Gap names %s, which is not in internal/archguard/RULES.md", id)
 		case is.Status != StatusOpen:
 			tb.Errorf("servetest: Gap names %s, which is %s: remove it from the Gap", id, is.Status)
 		}

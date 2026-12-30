@@ -6,17 +6,19 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	snprov "github.com/stackshy/cloudemu/v2/providers/gcp/servicenetworking"
+	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
-const peeringName = snprov.PeeringName
+const peeringName = driver.PeeringName
 
 const connPath = "/v1/services/servicenetworking.googleapis.com/connections"
 
 func newTestHandler(t *testing.T) *Handler {
 	t.Helper()
 
-	h := New(snprov.New())
+	h := New(snprov.New(config.NewOptions()))
 
 	for _, network := range []string{"projects/p/global/networks/a", "projects/p/global/networks/b"} {
 		req := httptest.NewRequest(http.MethodPost, connPath,
@@ -36,7 +38,18 @@ func newTestHandler(t *testing.T) *Handler {
 func connectionCount(t *testing.T, h *Handler) int {
 	t.Helper()
 
-	return len(h.sn.List(snprov.AllServices, snprov.AllNetworks))
+	return len(connections(t, h, driver.AllNetworks))
+}
+
+func connections(t *testing.T, h *Handler, network string) []driver.Connection {
+	t.Helper()
+
+	conns, err := h.sn.ListConnections(t.Context(), network)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return conns
 }
 
 // TestRemove_RequiresNetwork pins the data-loss fix: a DELETE with no network
@@ -98,8 +111,27 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 		t.Fatalf("got %d connections left, want 1", got)
 	}
 
-	if len(h.sn.List(snprov.AllServices, "projects/p/global/networks/b")) != 1 {
+	if len(connections(t, h, "projects/p/global/networks/b")) != 1 {
 		t.Error("the delete removed the wrong network's connection")
+	}
+}
+
+// TestUpsert_BodyIsCapped checks the oversized body is rejected rather than
+// read into memory unbounded.
+func TestUpsert_BodyIsCapped(t *testing.T) {
+	t.Parallel()
+
+	h := New(snprov.New(config.NewOptions()))
+
+	huge := `{"reservedPeeringRanges":["` + strings.Repeat("a", 2<<20) + `"]}`
+	req := httptest.NewRequest(http.MethodPatch, connPath+"?network=projects/p/global/networks/a",
+		strings.NewReader(huge))
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest || connectionCount(t, h) != 0 {
+		t.Errorf("oversized request = %d, want 400 and no stored connection", rec.Code)
 	}
 }
 
@@ -124,7 +156,7 @@ func TestCreateListDelete_KeyedByBodyNetwork(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := New(snprov.New())
+			h := New(snprov.New(config.NewOptions()))
 			serve := func(method, path, body string) string {
 				rec := httptest.NewRecorder()
 				h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
@@ -179,7 +211,7 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			h := New(snprov.New())
+			h := New(snprov.New(config.NewOptions()))
 
 			rec := httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, connPath,

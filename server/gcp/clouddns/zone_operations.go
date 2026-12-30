@@ -2,8 +2,6 @@ package clouddns
 
 import (
 	"net/http"
-	"strconv"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -48,20 +46,16 @@ func operationToJSON(op *dnsdriver.ZoneOperation) operationJSON {
 	}
 }
 
-// recordZoneOp logs a zone mutation and returns its Operation. Drivers without
-// the GCP extras fall back to an unrecorded operation numbered by the handler.
+// recordZoneOp logs a zone mutation and returns its Operation, which the
+// provider numbers and stamps. A driver without the GCP extras keeps no log.
 func (h *Handler) recordZoneOp(r *http.Request, zone, opType string, oldZ, newZ *dnsdriver.ZoneInfo) operationJSON {
-	op := dnsdriver.ZoneOperation{
-		Type: opType, User: opUser, StartTime: time.Now().UTC().Format(time.RFC3339), OldZone: oldZ, NewZone: newZ,
-	}
+	op := dnsdriver.ZoneOperation{Type: opType, User: opUser, OldZone: oldZ, NewZone: newZ}
 
 	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
 		if rec, err := x.RecordZoneOperation(r.Context(), zone, &op); err == nil {
 			return operationToJSON(rec)
 		}
 	}
-
-	op.ID = formatSeq(h.opSeq.Add(1))
 
 	return operationToJSON(&op)
 }
@@ -105,5 +99,3 @@ func (h *Handler) serveZoneOperations(w http.ResponseWriter, r *http.Request, rt
 		gcprest.WriteJSON(w, http.StatusOK, operationsListResponse{Kind: kindOperationsList, Operations: out, NextPageToken: next})
 	})
 }
-
-func formatSeq(n uint64) string { return strconv.FormatUint(n, 10) }

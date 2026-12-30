@@ -3,9 +3,9 @@ package logging
 import (
 	"net/http"
 
-	logprovider "github.com/stackshy/cloudemu/v2/providers/oci/logging"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // serveGroupCRUD maps method and path shape onto the log group operations.
@@ -38,7 +38,7 @@ func (h *Handler) serveGroupCRUD(w http.ResponseWriter, r *http.Request, rt *rou
 // serveGroupAction serves the one action OCI defines on a log group.
 func (h *Handler) serveGroupAction(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.SubID != actionChangeComp {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown action "+rt.SubID)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown action "+rt.SubID))
 		return
 	}
 
@@ -53,26 +53,13 @@ func (h *Handler) serveGroupAction(w http.ResponseWriter, r *http.Request, rt *r
 // createGroup creates a log group. Real OCI runs the mutation asynchronously,
 // so it answers 202 with the work request a waiter polls.
 func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req createLogGroupRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	g, err := h.extras.CreateGroup(r.Context(), logprovider.LogGroupSpec{
+	_, err := h.extras.CreateGroup(r.Context(), logdriver.OCILogGroupSpec{
 		CompartmentID: req.CompartmentID,
 		DisplayName:   req.DisplayName,
 		Description:   req.Description,
@@ -83,7 +70,7 @@ func (h *Handler) createGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.accept(w, r, operationCreateGroup, g.CompartmentID, entityTypeGroup, workrequest.ActionCreated, g.ID)
+	accepted(w, r)
 }
 
 // listGroups lists the log groups in a compartment.
@@ -123,17 +110,13 @@ func (h *Handler) getGroup(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) updateGroup(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req updateLogGroupRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	g, err := h.extras.UpdateGroup(r.Context(), id, logprovider.LogGroupUpdate{
+	_, err := h.extras.UpdateGroup(r.Context(), id, logdriver.OCILogGroupUpdate{
 		DisplayName:  req.DisplayName,
 		Description:  req.Description,
 		FreeformTags: req.FreeformTags,
@@ -143,46 +126,23 @@ func (h *Handler) updateGroup(w http.ResponseWriter, r *http.Request, id string)
 		return
 	}
 
-	h.accept(w, r, operationUpdateGroup, g.CompartmentID, entityTypeGroup, workrequest.ActionUpdated, g.ID)
+	accepted(w, r)
 }
 
 func (h *Handler) deleteGroup(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
-	g, err := h.extras.GetGroup(r.Context(), id)
-	if err != nil {
+	if _, err := h.extras.DeleteGroup(r.Context(), id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if err := h.extras.DeleteGroup(r.Context(), id); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	h.accept(w, r, operationDeleteGroup, g.CompartmentID, entityTypeGroup, workrequest.ActionDeleted, id)
+	accepted(w, r)
 }
 
 // moveGroup moves a log group between compartments.
 func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
-	if !h.requireWork(w, r) {
-		return
-	}
-
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
 		return
 	}
 
@@ -191,10 +151,10 @@ func (h *Handler) moveGroup(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	h.accept(w, r, operationMoveGroup, req.CompartmentID, entityTypeGroup, workrequest.ActionUpdated, id)
+	accepted(w, r)
 }
 
-func toLogGroupResponse(g *logprovider.LogGroup) logGroupResponse {
+func toLogGroupResponse(g *logdriver.OCILogGroup) logGroupResponse {
 	return logGroupResponse{
 		ID:               g.ID,
 		CompartmentID:    g.CompartmentID,

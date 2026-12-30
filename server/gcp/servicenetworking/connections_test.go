@@ -17,7 +17,6 @@ import (
 )
 
 const (
-	parent      = "services/servicenetworking.googleapis.com"
 	otherParent = "services/other.googleapis.com"
 	connID      = "/connections/servicenetworking-googleapis-com"
 	testNetwork = "projects/123456789012/global/networks/n1"

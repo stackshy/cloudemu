@@ -2,15 +2,14 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// classifierData is a classifier plus its own lock.
+// classifierData is a classifier. Its Definition map is replaced on update,
+// never edited in place, so clones share it.
 type classifierData struct {
-	classifier driver.Classifier
-	mu         sync.RWMutex
+	classifier driver.Classifier //clonegen:share
 }
 
 // CreateClassifier creates a classifier, atomically.
@@ -61,9 +60,6 @@ func (m *Mock) GetClassifier(_ context.Context, name string) (*driver.Classifier
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := copyClassifier(cd.classifier)
 
 	return &out, nil
@@ -73,22 +69,21 @@ func (m *Mock) GetClassifier(_ context.Context, name string) (*driver.Classifier
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateClassifier(_ context.Context, c driver.Classifier) error {
-	cd, err := m.getClassifierData(c.Name)
+	_, err := m.getClassifierData(c.Name)
 	if err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return edit(m.classifiers, c.Name, func(cd *classifierData) error {
+		created := cd.classifier.CreationTime
+		version := cd.classifier.Version
+		cd.classifier = copyClassifier(c)
+		cd.classifier.CreationTime = created
+		cd.classifier.LastUpdated = m.now()
+		cd.classifier.Version = version + 1
 
-	created := cd.classifier.CreationTime
-	version := cd.classifier.Version
-	cd.classifier = copyClassifier(c)
-	cd.classifier.CreationTime = created
-	cd.classifier.LastUpdated = m.now()
-	cd.classifier.Version = version + 1
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteClassifier removes a classifier.
@@ -117,9 +112,7 @@ func (m *Mock) GetClassifiers(
 			continue
 		}
 
-		cd.mu.RLock()
 		all = append(all, copyClassifier(cd.classifier))
-		cd.mu.RUnlock()
 	}
 
 	return paginate(all, page)

@@ -24,6 +24,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/service/compute"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -36,7 +37,7 @@ import (
 // /api/2.1/clusters/create, tries to invoke a function literally named
 // "2.1/clusters/create", 404s, and the SDK Create fails here.
 func TestDatabricksDataPlaneNotSwallowedByFunctions(t *testing.T) {
-	provider := cloudemu.NewAzure()
+	provider := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
 	srv := azureserver.NewFromProvider(provider)
 
 	ts := httptest.NewServer(srv)
@@ -83,7 +84,7 @@ func TestDatabricksDataPlaneNotSwallowedByFunctions(t *testing.T) {
 // on the same shared stack still reaches the Functions invoke handler and runs
 // the registered handler.
 func TestFunctionsInvokeStillRoutesToFunctions(t *testing.T) {
-	provider := cloudemu.NewAzure()
+	provider := cloudemu.NewAzure(config.WithAzureSubscriptions("sub-1"))
 	srv := azureserver.NewFromProvider(provider)
 
 	ts := httptest.NewServer(srv)

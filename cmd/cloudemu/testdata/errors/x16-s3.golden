@@ -1,0 +1,6 @@
+# https://docs.aws.amazon.com/AmazonS3/latest/API/ErrorResponses.html
+status: 503
+Content-Type: application/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Error><Code>SlowDown</Code><Message>injected x16</Message></Error>

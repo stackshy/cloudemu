@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -30,7 +31,7 @@ func policyID(t *testing.T, created map[string]any) string {
 // cloud.google.com/go/monitoring uses gRPC by default; the REST surface here
 // covers HTTP-level wire-format validation.
 func TestMonitoringAlertPolicyCRUD(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -117,7 +118,7 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 // conditions/combiner/enabled/userLabels must round-trip on Get (not be
 // dropped for a hardcoded skeleton), and PATCH must apply.
 func TestMonitoringAlertPolicySemantics(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -197,7 +198,7 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 // TestMonitoringNonThresholdCondition guards that a non-threshold condition
 // (conditionAbsent) round-trips instead of being dropped.
 func TestMonitoringNonThresholdCondition(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)
@@ -245,7 +246,7 @@ func TestMonitoringNonThresholdCondition(t *testing.T) {
 // into the wire error message an SDK caller sees. Real Cloud Monitoring never
 // prefixes its error messages with an internal error-taxonomy name.
 func TestMonitoringErrorMessagesOmitCodePrefix(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 
 	ts := httptest.NewServer(srv)

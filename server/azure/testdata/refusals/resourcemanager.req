@@ -1,0 +1,75 @@
+# create a group with a bad name
+PUT sub:resourcegroups/bad.?api-version=2021-04-01
+{"location":"eastus"}
+
+# create a group with a bad name and no location
+PUT sub:resourcegroups/bad.?api-version=2021-04-01
+{}
+
+# create a group without a location
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"tags":{"a":"b"}}
+
+# create a group with a blank location
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"location":"  "}
+
+# create a group with a location that is no text
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"location":7}
+
+# create a group in an unknown location
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"location":"moon"}
+
+# create a group in a location by its display name
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"location":"East US","tags":{"a":"b"},"managedBy":"m"}
+
+# repeat a group in another location
+PUT sub:resourcegroups/new?api-version=2021-04-01
+{"location":"westus"}
+
+# export a missing group
+POST sub:resourcegroups/ghost/exportTemplate?api-version=2021-04-01
+{"resources":["*"]}
+
+# export an empty group
+POST sub:resourcegroups/new/exportTemplate?api-version=2021-04-01
+{"resources":["*"]}
+
+# get an unknown provider namespace
+GET sub:providers/Contoso.Nothing?api-version=2021-04-01
+
+# register an unknown provider namespace
+POST sub:providers/Contoso.Nothing/register?api-version=2021-04-01
+
+# unregister an unknown provider namespace
+POST sub:providers/Contoso.Nothing/unregister?api-version=2021-04-01
+
+# list the types of an unknown provider namespace
+GET sub:providers/Contoso.Nothing/resourceTypes?api-version=2021-04-01
+
+# list the resources of a missing group
+GET sub:resourceGroups/ghost/resources?api-version=2021-04-01
+
+# list resources with a tag value and no tag name
+GET sub:resources?api-version=2021-04-01&$filter=tagValue%20eq%20'x'
+
+# list resources with a malformed filter
+GET sub:resources?api-version=2021-04-01&$filter=nonsense
+
+# list resources with a tag operator that is not eq
+GET sub:resources?api-version=2021-04-01&$filter=tagName%20ne%20'x'
+
+# query the graph with a stray token
+POST https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01
+{"query":"Resources | where"}
+
+# query the graph with a bad character
+POST https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01
+{"query":"Resources | where name == `a"}
+
+# query the graph with an open string
+POST https://management.azure.com/providers/Microsoft.ResourceGraph/resources?api-version=2021-03-01
+{"query":"Resources | where name == 'a"}

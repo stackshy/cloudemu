@@ -12,7 +12,7 @@ import (
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/persist"
-	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -67,25 +67,15 @@ func TestIdentityPreservedAcrossRestoreAzure(t *testing.T) {
 
 	wantInstanceID := launched[0].ID
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{IncludeAssets: true})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{IncludeBodies: true})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	// Restore into a completely fresh provider.
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	// VM keeps its identity and its SG cross-reference.
@@ -161,7 +151,7 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 		scope        = "/subscriptions/11111111-1111-1111-1111-111111111111"
 	)
 
-	if _, _, err := src.IAM.PutRoleAssignment(ctx, &azureiam.RoleAssignmentConfig{
+	if _, _, err := src.IAM.PutRoleAssignment(ctx, &iamdriver.RoleAssignmentConfig{
 		ID:               assignmentID,
 		RoleDefinitionID: roleDefID,
 		PrincipalID:      principalID,
@@ -171,24 +161,14 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 		t.Fatalf("create role assignment: %v", err)
 	}
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	restored, err := dst.IAM.GetRoleAssignment(ctx, assignmentID)
@@ -228,7 +208,7 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 			"Microsoft.Network/virtualNetworks/vnet-durable?api-version=2024-05-01"
 	)
 
-	src := cloudemu.NewAzure()
+	src := cloudemu.NewAzure(config.WithAzureSubscriptions(sub))
 	srcSrv := httptest.NewServer(azureserver.NewFromProvider(src))
 	t.Cleanup(srcSrv.Close)
 
@@ -238,24 +218,14 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusCreated)
 	wantRG := armDo(t, srcSrv.URL, http.MethodGet, rgURL, "", http.StatusOK)
 
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	snap, err := persisttest.Export(ctx, map[string]persist.Services{"azure": snapServices(t, src)}, persist.Options{})
 	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
+		t.Fatalf("export: %v", err)
 	}
 
 	dst := cloudemu.NewAzure()
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
+	if err := persisttest.Restore(ctx, snap, map[string]persist.Services{"azure": snapServices(t, dst)}); err != nil {
+		t.Fatalf("restore: %v", err)
 	}
 
 	dstSrv := httptest.NewServer(azureserver.NewFromProvider(dst))
@@ -320,68 +290,4 @@ func armDo(t *testing.T, base, method, path, body string, want int) string {
 	}
 
 	return string(data)
-}
-
-// TestResourceGroupsRebuiltFromPreRGSnapshotAzure covers a snapshot written
-// before resource groups were persisted (no resourcegroups entry): restore
-// rebuilds the groups from the restored resources, so the group and the
-// resources inside it answer 200 instead of ResourceGroupNotFound.
-func TestResourceGroupsRebuiltFromPreRGSnapshotAzure(t *testing.T) {
-	ctx := context.Background()
-
-	const (
-		sub  = "00000000-0000-0000-0000-0000000000ab"
-		rg   = "/subscriptions/" + sub + "/resourceGroups/rg1"
-		acct = rg + "/providers/Microsoft.Storage/storageAccounts/stold01?api-version=2023-05-01"
-		vnet = rg + "/providers/Microsoft.Network/virtualNetworks/vnet-old?api-version=2024-05-01"
-	)
-
-	// serve sets the provider account to --azure-subscription; the inventory
-	// reads resource ids under it.
-	src := cloudemu.NewAzure(config.WithAccountID(sub))
-	srcSrv := httptest.NewServer(azureserver.NewFromProvider(src))
-	t.Cleanup(srcSrv.Close)
-
-	armDo(t, srcSrv.URL, http.MethodPut, rg+"?api-version=2021-04-01", `{"location":"westeurope"}`, http.StatusCreated)
-	armDo(t, srcSrv.URL, http.MethodPut, acct,
-		`{"location":"westeurope","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`, anySuccess)
-	armDo(t, srcSrv.URL, http.MethodPut, vnet,
-		`{"location":"westeurope","properties":{"addressSpace":{"addressPrefixes":["10.1.0.0/16"]}}}`, anySuccess)
-
-	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
-	if err != nil {
-		t.Fatalf("ExportAll: %v", err)
-	}
-
-	// Drop the entries a snapshot from before this store existed lacks.
-	ps := snap.Providers["azure"]
-	delete(ps.Services, "resourcegroups")
-	delete(ps.Services, "propertyoverlay")
-	snap.Providers["azure"] = ps
-
-	raw, err := json.Marshal(snap)
-	if err != nil {
-		t.Fatalf("marshal snapshot: %v", err)
-	}
-
-	var got persist.Snapshot
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatalf("unmarshal snapshot: %v", err)
-	}
-
-	dst := cloudemu.NewAzure(config.WithAccountID(sub))
-	if err := persist.RestoreAll(ctx, &got, map[string]persist.Services{"azure": dst.SnapshotServices()}); err != nil {
-		t.Fatalf("RestoreAll: %v", err)
-	}
-
-	dstSrv := httptest.NewServer(azureserver.NewFromProvider(dst))
-	t.Cleanup(dstSrv.Close)
-
-	if body := armDo(t, dstSrv.URL, http.MethodGet, rg+"?api-version=2021-04-01", "", http.StatusOK); !strings.Contains(body,
-		`"location":"westeurope"`) {
-		t.Fatalf("rebuilt group = %s, want location westeurope", body)
-	}
-
-	armDo(t, dstSrv.URL, http.MethodGet, acct, "", http.StatusOK)
-	armDo(t, dstSrv.URL, http.MethodGet, vnet, "", http.StatusOK)
 }

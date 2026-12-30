@@ -106,6 +106,7 @@ func (m *Mock) requireServer(server string) error {
 
 // CreateDatabase adds a logical database to a server.
 //
+//cloudemu:operation arm
 //nolint:gocritic // cfg matches the Databases capability interface signature.
 func (m *Mock) CreateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
 	if cfg.Name == "" {
@@ -186,7 +187,13 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 }
 
 // DeleteDatabase removes a logical database.
-func (m *Mock) DeleteDatabase(_ context.Context, server, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforPostgreSQL/flexibleServers/databases",
+		server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -200,6 +207,8 @@ func (m *Mock) DeleteDatabase(_ context.Context, server, name string) error {
 // ---- Firewall rules ----
 
 // CreateFirewallRule creates or replaces a server firewall rule.
+//
+//cloudemu:operation arm
 func (m *Mock) CreateFirewallRule(
 	_ context.Context, cfg rdsdriver.FirewallRuleConfig,
 ) (*rdsdriver.FirewallRule, error) {
@@ -273,7 +282,13 @@ func (m *Mock) ListFirewallRules(_ context.Context, server string) ([]rdsdriver.
 }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, server, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforPostgreSQL/flexibleServers/firewallRules",
+		server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -288,6 +303,8 @@ func (m *Mock) DeleteFirewallRule(_ context.Context, server, name string) error 
 
 // SetConfiguration sets a server parameter value, recording it as a user
 // override.
+//
+//cloudemu:operation arm
 func (m *Mock) SetConfiguration(
 	_ context.Context, cfg rdsdriver.ConfigurationConfig,
 ) (*rdsdriver.Configuration, error) {

@@ -25,6 +25,18 @@ func (f fakeKeys) AccessKeyByID(_ context.Context, id string) (iamdriver.AccessK
 	return info, ok
 }
 
+// fakeSessions knows the owners of temporary keys like the STS driver does.
+type fakeSessions struct {
+	iamdriver.Sessions
+	owners map[string]iamdriver.SessionOwner
+}
+
+func (f fakeSessions) SessionOwner(_ context.Context, id string) (iamdriver.SessionOwner, bool) {
+	owner, ok := f.owners[id]
+
+	return owner, ok
+}
+
 func signedRequest(akid string) *http.Request {
 	r := httptest.NewRequest(http.MethodPost, "/", http.NoBody)
 	if akid != "" {
@@ -41,8 +53,10 @@ func TestResolve(t *testing.T) {
 		"AKIAALICE": {UserARN: "arn:aws:iam::123456789012:user/alice", UserID: "AIDAALICE"},
 	}}
 
-	r := New(testAccount, keys)
-	r.Remember("ASIASESSION", Identity{ARN: "arn:aws:sts::123456789012:assumed-role/ops/s1", UserID: "AROA:s1"})
+	sessions := fakeSessions{owners: map[string]iamdriver.SessionOwner{
+		"ASIASESSION": {ARN: "arn:aws:sts::123456789012:assumed-role/ops/s1", UserID: "AROA:s1"},
+	}}
+	r := New(testAccount, keys, sessions)
 
 	verified := authctx.WithPrincipal(context.Background(),
 		authctx.Principal{AccessKeyID: "AKIABOB", ARN: "arn:aws:iam::123456789012:user/bob"})
@@ -53,7 +67,7 @@ func TestResolve(t *testing.T) {
 		wantARN string
 	}{
 		{"no credentials", signedRequest(""), "arn:aws:iam::123456789012:user/cloudemu"},
-		{"minted session", signedRequest("ASIASESSION"), "arn:aws:sts::123456789012:assumed-role/ops/s1"},
+		{"issued session", signedRequest("ASIASESSION"), "arn:aws:sts::123456789012:assumed-role/ops/s1"},
 		{"iam user key", signedRequest("AKIAALICE"), "arn:aws:iam::123456789012:user/alice"},
 		{"unknown key", signedRequest("AKIAOTHER"), "arn:aws:iam::123456789012:user/AKIAOTHER"},
 		{"verified principal", signedRequest("AKIABOB").WithContext(verified), "arn:aws:iam::123456789012:user/bob"},
@@ -73,18 +87,16 @@ func TestResolve(t *testing.T) {
 	}
 }
 
-func TestRememberIgnoresEmpty(t *testing.T) {
-	r := New(testAccount, nil)
-	r.Remember("", Identity{ARN: "x"})
-	r.Remember("ASIAEMPTY", Identity{})
+func TestResolveWithoutSessions(t *testing.T) {
+	r := New(testAccount, nil, nil)
 
-	if got := r.Resolve(signedRequest("ASIAEMPTY")); !strings.HasSuffix(got.ARN, ":user/ASIAEMPTY") {
+	if got := r.Resolve(signedRequest("ASIAOTHER")); !strings.HasSuffix(got.ARN, ":user/ASIAOTHER") {
 		t.Fatalf("ARN = %q, want the synthetic identity", got.ARN)
 	}
 }
 
 func TestDefaultAccount(t *testing.T) {
-	if got := New("", nil).Resolve(signedRequest("")); got.ARN != "arn:aws:iam::000000000000:user/cloudemu" {
+	if got := New("", nil, nil).Resolve(signedRequest("")); got.ARN != "arn:aws:iam::000000000000:user/cloudemu" {
 		t.Fatalf("ARN = %q", got.ARN)
 	}
 }

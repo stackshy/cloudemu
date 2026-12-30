@@ -1,6 +1,8 @@
 package memstore
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"testing"
 
@@ -184,6 +186,33 @@ func TestStore_Update(t *testing.T) {
 			require.Equal(t, tc.expectOK, found)
 			assert.Equal(t, tc.expectVal, val)
 		})
+	}
+}
+
+func TestStore_DeleteWhere(t *testing.T) {
+	errKeep := errors.New("keep")
+
+	s := New[int]()
+	for i, k := range []string{"a", "b", "c", "d"} {
+		s.Set(k, i)
+	}
+
+	got, err := s.DeleteWhere(func(k string, _ int) (bool, error) {
+		if k == "c" {
+			return false, errKeep
+		}
+
+		return true, nil
+	})
+	if !errors.Is(err, errKeep) || got != nil || s.Len() != 4 {
+		t.Fatalf("refused delete: keys %v err %v, %d items left, want nil, errKeep, 4", got, err, s.Len())
+	}
+
+	got, err = s.DeleteWhere(func(_ string, v int) (bool, error) { return v%2 == 0, nil })
+	slices.Sort(got)
+
+	if err != nil || !slices.Equal(got, []string{"a", "c"}) || s.Len() != 2 || !s.Has("b") || !s.Has("d") {
+		t.Fatalf("delete: keys %v err %v, left %v", got, err, s.Keys())
 	}
 }
 

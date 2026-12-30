@@ -9,6 +9,7 @@ import (
 	s3provider "github.com/stackshy/cloudemu/v2/providers/aws/s3"
 	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
 	sndriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // recordingInvoker captures SNS -> Lambda deliveries.
@@ -191,8 +192,8 @@ func TestS3ToSNSToLambdaTransitive(t *testing.T) {
 		t.Fatalf("CreateBucket: %v", err)
 	}
 
-	if err := s3.PutBucketNotification(ctx, "uploads", []s3provider.BucketNotification{{
-		ID: "toSNS", Target: s3provider.NotifyTopic, ARN: topic.ResourceID,
+	if err := s3.PutBucketNotification(ctx, "uploads", []driver.BucketNotification{{
+		ID: "toSNS", Target: driver.NotifyTopic, ARN: topic.ResourceID,
 		Events: []string{"s3:ObjectCreated:*"},
 	}}); err != nil {
 		t.Fatalf("PutBucketNotification: %v", err)

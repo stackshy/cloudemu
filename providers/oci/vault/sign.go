@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/rand"
@@ -9,6 +10,8 @@ import (
 	_ "crypto/sha512" // registers SHA-384 and SHA-512
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Message types: whether a message to sign is the message itself or its digest.
@@ -43,27 +46,13 @@ var signingAlgorithms = map[string]signingAlgorithm{
 	"ECDSA_SHA_512":          {AlgorithmECDSA, crypto.SHA512, false},
 }
 
-// SignInput is a message, or its digest, to sign. An empty KeyVersionID means
-// the key's current version, and an empty MessageType RAW.
-type SignInput struct {
-	KeyID        string
-	KeyVersionID string
-	Algorithm    string
-	MessageType  string
-	Message      []byte
-}
-
-// SignedData is a signature and what made it.
-type SignedData struct {
-	Signature    []byte
-	KeyID        string
-	KeyVersionID string
-	Algorithm    string
-}
-
 // Sign signs a message with the private key of an RSA or ECDSA key version. An
 // ECDSA signature is ASN.1 DER.
-func (m *Mock) Sign(in *SignInput) (*SignedData, error) {
+func (m *Mock) Sign(_ context.Context, in *driver.OCISignInput) (*driver.OCISignedData, error) {
+	if err := m.checkSignInput(in); err != nil {
+		return nil, err
+	}
+
 	op, err := m.prepareSigning(in)
 	if err != nil {
 		return nil, err
@@ -74,15 +63,23 @@ func (m *Mock) Sign(in *SignInput) (*SignedData, error) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "sign with key %s: %v", in.KeyID, err)
 	}
 
-	return &SignedData{
+	return &driver.OCISignedData{
 		Signature: signature, KeyID: op.key.keyID, KeyVersionID: op.key.versionID, Algorithm: in.Algorithm,
 	}, nil
 }
 
 // Verify reports whether signature is one the key version made for the message.
-func (m *Mock) Verify(in *SignInput, signature []byte) (bool, error) {
+func (m *Mock) Verify(_ context.Context, in *driver.OCISignInput, signature []byte) (bool, error) {
+	if err := m.checkSignInput(in); err != nil {
+		return false, err
+	}
+
 	if in.KeyVersionID == "" {
-		return false, cerrors.New(cerrors.InvalidArgument, "keyVersionId is required")
+		return false, required("keyVersionId")
+	}
+
+	if signature == nil {
+		return false, required("signature")
 	}
 
 	op, err := m.prepareSigning(in)
@@ -103,7 +100,7 @@ type signing struct {
 
 // prepareSigning checks a request against the key it names and hashes the
 // message unless it is a digest already.
-func (m *Mock) prepareSigning(in *SignInput) (*signing, error) {
+func (m *Mock) prepareSigning(in *driver.OCISignInput) (*signing, error) {
 	algorithm, ok := signingAlgorithms[in.Algorithm]
 	if !ok {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
@@ -133,7 +130,7 @@ func (m *Mock) prepareSigning(in *SignInput) (*signing, error) {
 	return &signing{key: ck, private: private, algorithm: algorithm, digest: digest}, nil
 }
 
-func digestOf(in *SignInput, h crypto.Hash) ([]byte, error) {
+func digestOf(in *driver.OCISignInput, h crypto.Hash) ([]byte, error) {
 	switch in.MessageType {
 	case "", MessageTypeRaw:
 		if len(in.Message) > maxMessageBytes {
@@ -190,4 +187,21 @@ func (s *signing) verify(signature []byte) bool {
 
 func pssOptions() *rsa.PSSOptions {
 	return &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}
+}
+
+// checkSignInput checks the fields Sign and Verify share.
+func (m *Mock) checkSignInput(in *driver.OCISignInput) error {
+	if err := m.checkKeyNamed(in.KeyID, in.OCICryptoEndpoint); err != nil {
+		return err
+	}
+
+	if err := ocierr.Required("signingAlgorithm", in.Algorithm); err != nil {
+		return err
+	}
+
+	if in.Message == nil {
+		return required("message")
+	}
+
+	return nil
 }

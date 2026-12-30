@@ -51,7 +51,7 @@ func newDBClient(t *testing.T, colls ...string) (context.Context, *gcpfirestore.
 	t.Helper()
 
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(dbProject))
 
 	for _, c := range colls {
 		// Partition key mirrors the handler's reserved doc-id key ("\x00id"),
@@ -637,7 +637,7 @@ func TestDatabaseTTLFakeClock(t *testing.T) {
 	base := time.Unix(1_700_000_000, 0).UTC()
 	fc := config.NewFakeClock(base)
 
-	cloudP := cloudemu.NewGCP(config.WithClock(fc))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(dbProject), config.WithClock(fc))
 	fs := cloudP.Firestore
 
 	if err := fs.CreateTable(ctx, dbdriver.TableConfig{Name: "sessions", PartitionKey: "id"}); err != nil {
@@ -720,7 +720,7 @@ func TestDatabaseStreams(t *testing.T) {
 	base := time.Unix(1_700_000_000, 0).UTC()
 	fc := config.NewFakeClock(base)
 
-	cloudP := cloudemu.NewGCP(config.WithClock(fc))
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(dbProject), config.WithClock(fc))
 	fs := cloudP.Firestore
 
 	if err := fs.CreateTable(ctx, dbdriver.TableConfig{Name: "feed", PartitionKey: "id"}); err != nil {

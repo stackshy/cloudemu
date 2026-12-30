@@ -31,9 +31,6 @@ func resourceArnField(cfg json.RawMessage) string {
 // REGIONAL when the ARN doesn't match a stored web ACL.
 func (m *Mock) scopeOfARN(arn string) string {
 	if wd, ok := m.webACLByARN(arn); ok {
-		wd.mu.RLock()
-		defer wd.mu.RUnlock()
-
 		return wd.acl.Scope
 	}
 

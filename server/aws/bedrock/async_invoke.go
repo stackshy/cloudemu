@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
 
@@ -79,7 +80,7 @@ func (h *Handler) serveAsyncJobs(w http.ResponseWriter, r *http.Request, p strin
 	case strings.HasPrefix(p, prefixEvalJobStop):
 		h.serveEvalJobStop(w, r, strings.TrimPrefix(p, prefixEvalJobStop))
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 	}
 }
 

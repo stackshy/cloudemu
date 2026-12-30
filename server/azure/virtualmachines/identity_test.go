@@ -19,6 +19,7 @@ import (
 // entirely.
 func TestSDKVMIdentitySystemAssigned(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -108,6 +109,7 @@ func TestSDKVMIdentitySystemAssigned(t *testing.T) {
 // SystemAssigned too.
 func TestSDKVMIdentityUserAssigned(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -175,6 +177,7 @@ func TestSDKVMIdentityUserAssigned(t *testing.T) {
 // rather than a spuriously populated one.
 func TestSDKVMIdentityOmittedOnCreate(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

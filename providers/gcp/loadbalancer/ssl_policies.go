@@ -4,6 +4,7 @@ package loadbalancer
 // the enabled cipher features each profile gives.
 
 import (
+	"context"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -20,10 +21,9 @@ const (
 	tls13 = "TLS_1_3"
 )
 
-// SSLPolicyFeatures returns the cipher suites a custom SSL policy may list
-// (compute.sslPolicies.listAvailableFeatures).
-func SSLPolicyFeatures() []string {
-	return profileFeatures(profileCompatible)
+// ListSSLPolicyFeatures implements driver.GCPSSLPolicyCatalog.
+func (*Mock) ListSSLPolicyFeatures(context.Context) ([]string, error) {
+	return profileFeatures(profileCompatible), nil
 }
 
 func profileFeatures(profile string) []string {
@@ -83,7 +83,7 @@ func prepareSSLPolicy(res *driver.GCPResource) error {
 	}
 
 	for _, f := range custom {
-		if s, ok := f.(string); !ok || !slices.Contains(SSLPolicyFeatures(), s) {
+		if s, ok := f.(string); !ok || !slices.Contains(profileFeatures(profileCompatible), s) {
 			return invalidField("customFeatures", f)
 		}
 	}

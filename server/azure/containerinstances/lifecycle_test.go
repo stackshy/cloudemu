@@ -13,7 +13,7 @@ import (
 )
 
 func TestContainerGroupUpdateReturns200(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)
@@ -25,7 +25,7 @@ func TestContainerGroupUpdateReturns200(t *testing.T) {
 }
 
 func TestContainerGroupLifecycleVerbs(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)
@@ -57,7 +57,7 @@ func TestContainerGroupLifecycleVerbs(t *testing.T) {
 
 func TestContainerExecReturnsSession(t *testing.T) {
 	eng := &recordingEngine{logs: "out"}
-	cloud := cloudemu.NewAzure(config.WithContainerEngine(eng))
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithContainerEngine(eng))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)
@@ -90,7 +90,7 @@ func TestContainerExecReturnsSession(t *testing.T) {
 }
 
 func TestPublicIPAddressAssigned(t *testing.T) {
-	cloud := cloudemu.NewAzure()
+	cloud := cloudemu.NewAzure(config.WithAzureSubscriptions(subID))
 	srv := httptest.NewServer(azureserver.New(azureserver.DriversFrom(cloud)))
 	t.Cleanup(srv.Close)
 	ensureRG(t, srv.URL, subID, rgName)

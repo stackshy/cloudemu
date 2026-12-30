@@ -11,6 +11,7 @@ import (
 	sm "cloud.google.com/go/secretmanager/apiv1"
 	smpb "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +30,7 @@ const parent = "projects/demo"
 func newParityClient(t *testing.T) (context.Context, *sm.Client) {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b")))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -186,7 +187,7 @@ func TestSDKDelayedDestroyAndVersionFilter(t *testing.T) {
 }
 
 func TestSDKLocations(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b")))))
 	t.Cleanup(ts.Close)
 
 	// Locations are served only when the request names this API.

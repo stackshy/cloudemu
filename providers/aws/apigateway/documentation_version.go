@@ -34,42 +34,47 @@ func (m *Mock) CreateDocumentationVersion(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.DocumentationVersion
 
-	if _, exists := ad.docVersions[in.Version]; exists {
-		return nil, cerrors.New(cerrors.AlreadyExists, msgDocVersionExists)
-	}
-
-	var stage *driver.Stage
-
-	if in.StageName != "" {
-		st, ok := ad.stages[in.StageName]
-		if !ok {
-			return nil, cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", in.StageName)
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if _, exists := ad.docVersions[in.Version]; exists {
+			return cerrors.New(cerrors.AlreadyExists, msgDocVersionExists)
 		}
 
-		stage = st
-	}
+		var stage *driver.Stage
 
-	dv := &docVersion{
-		Version: driver.DocumentationVersion{Version: in.Version, Description: in.Description, CreatedDate: m.now()},
-		Parts:   make(map[string]driver.DocumentationPart, len(ad.docParts)),
-	}
+		if in.StageName != "" {
+			st, ok := ad.stages[in.StageName]
+			if !ok {
+				return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", in.StageName)
+			}
 
-	for id, p := range ad.docParts {
-		dv.Parts[id] = *p
-	}
+			stage = st
+		}
 
-	ad.docVersions[in.Version] = dv
+		dv := &docVersion{
+			Version: driver.DocumentationVersion{Version: in.Version, Description: in.Description, CreatedDate: m.now()},
+			Parts:   make(map[string]driver.DocumentationPart, len(ad.docParts)),
+		}
 
-	if stage != nil {
-		stage.DocumentationVersion = in.Version
-	}
+		for id, p := range ad.docParts {
+			dv.Parts[id] = *p
+		}
 
-	out := dv.Version
+		ad.docVersions[in.Version] = dv
 
-	return &out, nil
+		if stage != nil {
+			stage.DocumentationVersion = in.Version
+		}
+
+		out := dv.Version
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetDocumentationVersion returns one version.
@@ -78,9 +83,6 @@ func (m *Mock) GetDocumentationVersion(_ context.Context, restAPIID, version str
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	dv, ok := ad.docVersions[version]
 	if !ok {
@@ -101,14 +103,10 @@ func (m *Mock) GetDocumentationVersions(
 		return nil, err
 	}
 
-	ad.mu.RLock()
-
 	all := make([]driver.DocumentationVersion, 0, len(ad.docVersions))
 	for _, dv := range ad.docVersions {
 		all = append(all, dv.Version)
 	}
-
-	ad.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].CreatedDate != all[j].CreatedDate {
@@ -136,28 +134,33 @@ func (m *Mock) UpdateDocumentationVersion(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.DocumentationVersion
 
-	dv, ok := ad.docVersions[version]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
-	}
-
-	desc := dv.Version.Description
-
-	for _, op := range ops {
-		if op.Path != pathDescription {
-			return nil, invalidPatchPath(op, pathDescription)
+	err = m.editAPI(ad, func(ad *apiData) error {
+		dv, ok := ad.docVersions[version]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
 		}
 
-		desc = patchRef(op)
-	}
+		desc := dv.Version.Description
 
-	dv.Version.Description = desc
-	out := dv.Version
+		for _, op := range ops {
+			if op.Path != pathDescription {
+				return invalidPatchPath(op, pathDescription)
+			}
 
-	return &out, nil
+			desc = patchRef(op)
+		}
+
+		dv.Version.Description = desc
+		out := dv.Version
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteDocumentationVersion removes a version no stage is associated with.
@@ -167,21 +170,20 @@ func (m *Mock) DeleteDocumentationVersion(_ context.Context, restAPIID, version 
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	if _, ok := ad.docVersions[version]; !ok {
-		return cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
-	}
-
-	for _, st := range ad.stages {
-		if st.DocumentationVersion == version {
-			return cerrors.New(cerrors.InvalidArgument,
-				"Cannot delete documentation version because there are API Stages associated with it.")
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.docVersions[version]; !ok {
+			return cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
 		}
-	}
 
-	delete(ad.docVersions, version)
+		for _, st := range ad.stages {
+			if st.DocumentationVersion == version {
+				return cerrors.New(cerrors.InvalidArgument,
+					"Cannot delete documentation version because there are API Stages associated with it.")
+			}
+		}
 
-	return nil
+		delete(ad.docVersions, version)
+
+		return nil
+	})
 }

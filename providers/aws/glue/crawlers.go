@@ -2,9 +2,9 @@ package glue
 
 import (
 	"context"
-	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
@@ -15,16 +15,16 @@ import (
 // succeed instead of raising CrawlerNotRunningException.
 const crawlCancelWindow = time.Minute
 
-// crawlerData is a crawler plus its own lock. cancelableUntil is the end of the
+// crawlerData is a crawler. cancelableUntil is the end of the
 // most recent run's cancel window (zero when there is no cancelable run), and
 // runStartedAt the instant that run started. A non-zero cancelableUntil also
 // marks the run's "Glue Crawler State Change" Succeeded event as not yet
-// published. See flushCrawl.
+// published. See flushCrawl. The crawler's maps are replaced on update, never
+// edited in place, so clones share them.
 type crawlerData struct {
-	crawler         driver.Crawler
+	crawler         driver.Crawler //clonegen:share
 	cancelableUntil time.Time
 	runStartedAt    time.Time
-	mu              sync.RWMutex
 }
 
 // takeFinishedCrawl claims the Succeeded event of the crawler's most recent
@@ -32,37 +32,36 @@ type crawlerData struct {
 // or unconditionally with force (a new run supersedes it). It reports the run's
 // start and completion instants, and ok=false when there is nothing to publish
 // (no run, a canceled run, an already-published run, or a still-open window).
-func (m *Mock) takeFinishedCrawl(cd *crawlerData, force bool) (started, completed time.Time, ok bool) {
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
-
-	if cd.cancelableUntil.IsZero() {
-		return time.Time{}, time.Time{}, false
-	}
-
+func (m *Mock) takeFinishedCrawl(stored *crawlerData, force bool) (started, completed time.Time, ok bool) {
 	now := m.now()
-	if !force && now.Before(cd.cancelableUntil) {
-		return time.Time{}, time.Time{}, false
-	}
 
-	completed = cd.cancelableUntil
-	if now.Before(completed) {
-		completed = now
-	}
+	_ = edit(m.crawlers, stored.crawler.Name, func(cd *crawlerData) error {
+		if cd.cancelableUntil.IsZero() || (!force && now.Before(cd.cancelableUntil)) {
+			return nil
+		}
 
-	started = cd.runStartedAt
-	cd.cancelableUntil = time.Time{}
+		completed = cd.cancelableUntil
+		if now.Before(completed) {
+			completed = now
+		}
 
-	return started, completed, true
+		started = cd.runStartedAt
+		cd.cancelableUntil = time.Time{}
+		ok = true
+
+		return nil
+	})
+
+	return started, completed, ok
 }
 
 // flushCrawl publishes the crawler's pending Succeeded event if its run has
 // finished. The emulator settles crawls lazily (no timers, like
 // internal/settle): the event goes out at the first crawler operation after
-// the cancel window closes. It must be called without cd.mu held.
+// the cancel window closes.
 func (m *Mock) flushCrawl(ctx context.Context, cd *crawlerData, name string, force bool) {
 	if started, completed, ok := m.takeFinishedCrawl(cd, force); ok {
-		m.emitCrawlSucceeded(ctx, name, started, completed)
+		lifecycle.Defer(ctx, func(ctx context.Context) { m.emitCrawlSucceeded(ctx, name, started, completed) })
 	}
 }
 
@@ -128,9 +127,6 @@ func (m *Mock) GetCrawler(ctx context.Context, name string) (*driver.Crawler, er
 
 	m.flushCrawl(ctx, cd, name, false)
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := copyCrawler(cd.crawler)
 
 	return &out, nil
@@ -141,44 +137,45 @@ func (m *Mock) GetCrawler(ctx context.Context, name string) (*driver.Crawler, er
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateCrawler(_ context.Context, name string, c driver.Crawler) error {
-	cd, err := m.getCrawlerData(name)
+	_, err := m.getCrawlerData(name)
 	if err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return edit(m.crawlers, name, func(cd *crawlerData) error {
+		if cd.crawler.State == driver.CrawlerRunning {
+			return concurrentModification("Crawler %s is running and cannot be updated", name)
+		}
 
-	if cd.crawler.State == driver.CrawlerRunning {
-		return concurrentModification("Crawler %s is running and cannot be updated", name)
-	}
+		created := cd.crawler.CreationTime
+		state := cd.crawler.State
+		c.Name = name
+		c.State = state
+		c.CreationTime = created
+		c.LastUpdated = m.now()
+		cd.crawler = copyCrawler(c)
 
-	created := cd.crawler.CreationTime
-	state := cd.crawler.State
-	c.Name = name
-	c.State = state
-	c.CreationTime = created
-	c.LastUpdated = m.now()
-	cd.crawler = copyCrawler(c)
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteCrawler removes a crawler unless it is running.
 func (m *Mock) DeleteCrawler(_ context.Context, name string) error {
-	cd, err := m.getCrawlerData(name)
-	if err != nil {
+	if _, err := m.getCrawlerData(name); err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	running := false
 
-	if cd.crawler.State == driver.CrawlerRunning {
+	m.crawlers.UpdateOrDelete(name, func(cd *crawlerData) (*crawlerData, bool) {
+		running = cd.crawler.State == driver.CrawlerRunning
+
+		return cd, running
+	})
+
+	if running {
 		return concurrentModification("Crawler %s is running and cannot be deleted", name)
 	}
-
-	m.crawlers.Delete(name)
 
 	return nil
 }
@@ -198,9 +195,7 @@ func (m *Mock) GetCrawlers(ctx context.Context, page driver.TablePagination) ([]
 			continue
 		}
 
-		cd.mu.RLock()
 		all = append(all, copyCrawler(cd.crawler))
-		cd.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -233,34 +228,36 @@ func (m *Mock) StartCrawler(ctx context.Context, name string) error {
 	// completed: publish its Succeeded before the new run's Started.
 	m.flushCrawl(ctx, cd, name, true)
 
-	at, err := m.settleCrawl(cd, name)
+	at, err := m.settleCrawl(name)
 	if err != nil {
 		return err
 	}
 
-	m.emitCrawlStarted(ctx, name, at)
+	lifecycle.Defer(ctx, func(ctx context.Context) { m.emitCrawlStarted(ctx, name, at) })
 
 	return nil
 }
 
 // settleCrawl is StartCrawler's locked core: it runs the crawl to completion
 // and returns the instant it ran.
-func (m *Mock) settleCrawl(cd *crawlerData, name string) (time.Time, error) {
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
-
-	if cd.crawler.State == driver.CrawlerRunning {
-		return time.Time{}, concurrentModification("Crawler %s is already running", name)
-	}
-
+func (m *Mock) settleCrawl(name string) (time.Time, error) {
 	now := m.now()
-	cd.crawler.State = driver.CrawlerReady
-	cd.crawler.LastCrawlStatus = driver.JobRunSucceeded
-	cd.crawler.LastUpdated = now
-	cd.cancelableUntil = now.Add(crawlCancelWindow)
-	cd.runStartedAt = now
 
-	return now, nil
+	err := edit(m.crawlers, name, func(cd *crawlerData) error {
+		if cd.crawler.State == driver.CrawlerRunning {
+			return concurrentModification("Crawler %s is already running", name)
+		}
+
+		cd.crawler.State = driver.CrawlerReady
+		cd.crawler.LastCrawlStatus = driver.JobRunSucceeded
+		cd.crawler.LastUpdated = now
+		cd.cancelableUntil = now.Add(crawlCancelWindow)
+		cd.runStartedAt = now
+
+		return nil
+	})
+
+	return now, err
 }
 
 // StopCrawler stops a running crawler. Runs settle synchronously, so a stop
@@ -279,28 +276,27 @@ func (m *Mock) StopCrawler(ctx context.Context, name string) error {
 
 	m.flushCrawl(ctx, cd, name, false)
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return edit(m.crawlers, name, func(cd *crawlerData) error {
+		now := m.now()
+		inFlight := cd.crawler.State == driver.CrawlerRunning || now.Before(cd.cancelableUntil)
 
-	now := m.now()
-	inFlight := cd.crawler.State == driver.CrawlerRunning || now.Before(cd.cancelableUntil)
+		if !inFlight {
+			return crawlerNotRunning("Crawler %s is not running", name)
+		}
 
-	if !inFlight {
-		return crawlerNotRunning("Crawler %s is not running", name)
-	}
+		cd.crawler.State = driver.CrawlerReady
+		cd.crawler.LastCrawlStatus = driver.CrawlCancelled
+		cd.crawler.LastUpdated = now
+		cd.cancelableUntil = time.Time{}
 
-	cd.crawler.State = driver.CrawlerReady
-	cd.crawler.LastCrawlStatus = driver.CrawlCancelled
-	cd.crawler.LastUpdated = now
-	cd.cancelableUntil = time.Time{}
-
-	return nil
+		return nil
+	})
 }
 
 // BatchGetCrawlers returns the found crawlers and the names that did not exist.
 //
 //nolint:dupl // near-identical CRUD/batch bodies per resource; separate is clearer than reflection
-func (m *Mock) BatchGetCrawlers(_ context.Context, names []string) ([]driver.Crawler, []string, error) {
+func (m *Mock) BatchGetCrawlers(ctx context.Context, names []string) ([]driver.Crawler, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d crawlers", maxBatchGet)
 	}
@@ -310,7 +306,7 @@ func (m *Mock) BatchGetCrawlers(_ context.Context, names []string) ([]driver.Cra
 	var notFound []string
 
 	for _, n := range names {
-		c, err := m.GetCrawler(context.Background(), n)
+		c, err := m.GetCrawler(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

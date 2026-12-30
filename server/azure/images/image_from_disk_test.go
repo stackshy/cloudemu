@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -34,7 +35,7 @@ func TestSDKImageFromDisk(t *testing.T) {
 	opts := clientOpts(ts)
 
 	// Create the source managed disk.
-	diskClient, err := armcompute.NewDisksClient("sub-1", fakeCred{}, opts)
+	diskClient, err := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestSDKImageFromDisk(t *testing.T) {
 	diskID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/disks/os-disk"
 
 	// Create the image from that disk: no sourceVirtualMachine.
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestSDKImageFromDiskMissingDisk(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

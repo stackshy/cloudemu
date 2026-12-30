@@ -6,67 +6,33 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
-
-// serviceNetworkingSnapshot maps "{service}/{network}" to a connection.
-// Snapshots of earlier versions use the network alone as the key and hold the
-// document the client sent.
 type serviceNetworkingSnapshot struct {
-	Connections map[string]json.RawMessage `json:"connections,omitempty"`
+	Connections map[string]driver.Connection `json:"connections,omitempty"`
 }
 
-// Snapshot captures every connection. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
-	snap := serviceNetworkingSnapshot{Connections: make(map[string]json.RawMessage, len(m.connections))}
-
-	for key, c := range m.connections {
-		raw, err := json.Marshal(c)
-		if err != nil {
-			return nil, fmt.Errorf("servicenetworking: save connection: %w", err)
-		}
-
-		snap.Connections[key.service+"/"+key.network] = raw
-	}
-
-	return json.Marshal(snap)
+// Snapshot captures every connection. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	return snapshot.Encoded(serviceNetworkingSnapshot{Connections: m.connections.All()})
 }
 
-// Restore replaces the connections with the snapshot's. It takes the service
-// and network from each record, so it reads the snapshots of earlier versions
-// too. Those versions stored any JSON a client sent; a document that is not a
-// connection is skipped, because no request can address it.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// Restore replaces the connections with the snapshot's.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap serviceNetworkingSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("servicenetworking: parse snapshot: %w", err)
 	}
 
-	conns := make(map[connectionKey]Connection, len(snap.Connections))
+	m.connections.Clear()
 
-	for key, raw := range snap.Connections {
-		var c Connection
-		if json.Unmarshal(raw, &c) != nil || c.Service == "" {
-			continue
-		}
-
-		if c.Network == "" {
-			// An earlier version kept a network named only in the query
-			// string as the key, not in the document.
-			c.Network = key
-		}
-
-		c.Peering = PeeringName
-		conns[connectionKey{service: c.Service, network: c.Network}] = c
+	for _, c := range snap.Connections {
+		m.connections.Set(connectionKey(c.Network, c.Service), c)
 	}
-
-	m.mu.Lock()
-	m.connections = conns
-	m.mu.Unlock()
 
 	return nil
 }

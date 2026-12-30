@@ -88,19 +88,13 @@ func (h *Handler) deleteNatGateway(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeNatGateways(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "NatGatewayId")
 
-	nats, err := h.vpc.DescribeNATGateways(r.Context(), ids)
+	nats, err := describeNetwork(h, r, ids, h.vpc.DescribeNATGateways, netdriver.FilteredDescriber.DescribeNATGatewaysFiltered)
 	if err != nil {
 		writeNatErr(w, err)
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateNetworkingFilters(filters, natFilterMatch); err != nil {
-		writeNatErr(w, err)
-		return
-	}
-
-	out := filterXML(nats, filters, natMatchesFilters, toNatGatewayXML)
+	out := mapXML(nats, toNatGatewayXML)
 	page, next := pageNetworkingXML(out, r, func(n natGatewayXML) string { return n.NatGatewayID })
 
 	awsquery.WriteXMLResponse(w, describeNatGatewaysResponseXML{
@@ -111,40 +105,12 @@ func (h *Handler) describeNatGateways(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func natMatchesFilters(n *netdriver.NATGateway, filters []awsquery.Filter) bool {
-	return matchNetworkingFilters(n, filters, natFilterMatch)
-}
-
-// natFilterMatch reports whether n satisfies filter f and whether f is a filter
-// DescribeNatGateways recognizes. State falls back to "available", matching how
-// toNatGatewayXML renders an unset state, so a state=available filter finds a
-// freshly created gateway.
-func natFilterMatch(n *netdriver.NATGateway, f awsquery.Filter) (matched, known bool) {
-	switch f.Name {
-	case "nat-gateway-id":
-		return containsString(f.Values, n.ID), true
-	case filterVPCID:
-		return containsString(f.Values, n.VPCID), true
-	case filterSubnetID:
-		return containsString(f.Values, n.SubnetID), true
-	case filterState:
-		return containsString(f.Values, nonEmpty(n.State, stateAvailable)), true
-	default:
-		return tagFilterMatch(f.Name, f.Values, n.Tags)
-	}
-}
-
 func toNatGatewayXML(n *netdriver.NATGateway) natGatewayXML {
-	state := n.State
-	if state == "" {
-		state = stateAvailable
-	}
-
 	return natGatewayXML{
 		NatGatewayID:     n.ID,
 		VpcID:            n.VPCID,
 		SubnetID:         n.SubnetID,
-		State:            state,
+		State:            n.State,
 		ConnectivityType: n.ConnectivityType,
 		CreateTime:       n.CreatedAt,
 		Addresses: []natGatewayAddressXML{{
@@ -170,11 +136,11 @@ func writeNatErr(w http.ResponseWriter, err error) {
 func writeCreateNatErr(w http.ResponseWriter, err error) {
 	switch {
 	case cerrors.IsNotFound(err) && strings.Contains(err.Error(), "subnet"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSubnetID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeSubnetNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "InvalidAllocationID.NotFound:"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAllocationID.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeAllocationNotFound, cerrors.Message(err)))
 	case strings.Contains(err.Error(), "MissingParameter:"):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", cerrors.Message(err)))
 	default:
 		writeNatErr(w, err)
 	}
