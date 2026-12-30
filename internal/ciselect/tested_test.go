@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -134,8 +135,9 @@ func answers(t *testing.T, runs []fakeRun, down string, polls *int) api {
 }
 
 // TestTested: only a green run on this commit and in this repository lets a run
-// leave its work out: for a push one of the merge queue, for a release and the run
-// of every 3 hours one that left nothing out. Anything else runs everything.
+// leave its work out: for a push one of the merge queue (or of its pull request,
+// TestPushAfterAPull), for a release and the run of the afternoon one that left
+// nothing out. Anything else runs everything.
 func TestTested(t *testing.T) {
 	const queue = queueBranch + "pr-1-abc"
 
@@ -158,7 +160,9 @@ func TestTested(t *testing.T) {
 		at    place
 		runs  []fakeRun
 		down  string
-		files string // of the merge, "same" by default
+		files string   // of the merge, "same" by default
+		more  []string // other commits of the push
+		edits string   // a file the push changes
 		want  bool
 		why   string
 	}{
@@ -186,6 +190,11 @@ func TestTested(t *testing.T) {
 		"push-api-down":  {at: push, runs: []fakeRun{full}, down: "workflows", why: "does not answer"},
 		"push-run-down":  {at: push, runs: []fakeRun{full}, down: "runs/7", why: "does not answer"},
 		"push-jobs-down": {at: push, runs: []fakeRun{full}, down: "jobs", why: "does not answer"},
+		"push-of-two":    {at: push, more: []string{"abd"}, why: "for each of the 2", runs: []fakeRun{full}},
+		"push-ci":        {at: push, edits: ".github/workflows/ci.yml", why: "is no proof", runs: []fakeRun{full}},
+		"push-selection": {at: push, edits: "internal/ciselect/tested.go", why: "is no proof", runs: []fakeRun{full}},
+		"push-go-mod":    {at: push, edits: "contrib/server/go.mod", why: "is no proof", runs: []fakeRun{full}},
+		"push-code":      {at: push, edits: "providers/aws/sns/sns.go", want: true, why: "tested this commit", runs: []fakeRun{full}},
 		"other-push":     {at: place{event: pushEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
 		"queue":          {at: place{event: queueEvent, ref: "refs/heads/" + queue, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
 		"pull-request":   {at: place{event: pullEvent, base: development, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
@@ -223,6 +232,9 @@ func TestTested(t *testing.T) {
 			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, get: answers(t, tc.runs, tc.down, &polls)}
 
 			at := tc.at
+			at.pushed = func(context.Context) ([]string, []change, error) {
+				return append([]string{at.head}, tc.more...), []change{{file: cmp.Or(tc.edits, "docs/a.md")}}, nil
+			}
 			at.rev = func(rev string) (string, error) {
 				switch {
 				case rev == "merge^2":
@@ -236,7 +248,7 @@ func TestTested(t *testing.T) {
 				return "tree", nil
 			}
 
-			got := h.answer(t.Context(), at)
+			got := h.answer(t.Context(), &at)
 			if (len(got.outputs) > 0) != tc.want || !strings.Contains(got.why, tc.why) {
 				t.Fatalf("leaves out %v because %q, want %v because %q", got.outputs, got.why, tc.want, tc.why)
 			}
@@ -288,5 +300,25 @@ func TestFullJobs(t *testing.T) {
 
 	if !strings.Contains(string(b), "name: "+releaseStep+"\n") {
 		t.Errorf("ci.yml has no step %q", releaseStep)
+	}
+}
+
+// TestLandingOfAPage: the push of a pull request that changed only a page runs the
+// guards, and no Build.
+func TestLandingOfAPage(t *testing.T) {
+	p, ok := chooseByName([]change{{file: "docs/features.md", edited: true}})
+	if !ok {
+		t.Fatal("a page needs no graph")
+	}
+
+	got := map[string]string{}
+
+	for line := range strings.Lines(strings.Join(p.landing(), "\n")) {
+		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+		got[k] = v
+	}
+
+	if got["root"] != "true" || got["binary"] != "false" || !slices.Contains(strings.Fields(got["tests"]), "./"+guards) {
+		t.Errorf("root=%s, binary=%s and tests=%s, want the guards without Build", got["root"], got["binary"], got["tests"])
 	}
 }

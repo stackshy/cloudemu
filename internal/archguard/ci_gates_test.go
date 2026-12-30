@@ -18,7 +18,7 @@ const testLegName = "Test (${{ matrix.shard }}/${{ strategy.job-total }})"
 // Lint and Format, so these fail the PR only through
 // the Test gate.
 func testGateJobs() []string {
-	return append([]string{buildJobName, releaseJobName, raceJobName, checksJobName, compatJobName},
+	return append([]string{buildJobName, releaseJobName, raceJobName, checksJobName, compatJobName, compileJobName},
 		slices.Sorted(maps.Keys(contribGateJobs()))...)
 }
 
@@ -38,7 +38,8 @@ func contribGateJobs() map[string]string {
 // services skips, each with the classifier output it skips on.
 func codeGateJobs() map[string]string {
 	return map[string]string{
-		buildJobName: "binary", releaseJobName: "release", raceJobName: "program", compatJobName: "compat",
+		buildJobName: "binary", releaseJobName: "release", raceJobName: "race", compatJobName: "compat",
+		compileJobName:    "contrib_compile",
 		realUserImageName: "image",
 	}
 }
@@ -308,7 +309,7 @@ func TestGatesFailClosedCatches(t *testing.T) {
 		"compat-skip-read-from-program": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, `"${{ needs.changes.outputs.compat }}"`, `"$changes_program"`, 1)
+					st.Run = strings.Replace(st.Run, `"${{ needs.changes.outputs.compat }}"`, `"$changes_race"`, 1)
 				})
 			})
 		}, "with compat skipped"},
@@ -345,11 +346,11 @@ func TestGatesFailClosedCatches(t *testing.T) {
 		}, "with race failure"},
 		"race-skips-on-push": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) { j.If = "${{ github.event_name == 'push' }}" })
-		}, "may skip only on needs.changes.outputs.program"},
+		}, "may skip only on needs.changes.outputs.race"},
 		"race-skip-read-from-root": {"Test", func(wf *ciWorkflow) {
 			editJob(wf, "Test", func(j *ciJob) {
 				editRunSteps(j, "exit 1", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, `"${{ needs.race.result }}" "$changes_program"`, `"${{ needs.race.result }}" "$changes_root"`, 1)
+					st.Run = strings.Replace(st.Run, `"${{ needs.race.result }}" "$changes_race"`, `"${{ needs.race.result }}" "$changes_root"`, 1)
 				})
 			})
 		}, "with race skipped"},
