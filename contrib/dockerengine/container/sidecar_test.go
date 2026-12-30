@@ -6,8 +6,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/container"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/container"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // runResult carries the outcome of an asynchronous engine Run.

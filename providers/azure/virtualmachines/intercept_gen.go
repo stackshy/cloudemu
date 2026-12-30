@@ -1057,6 +1057,21 @@ func (a *API) GetDiskEncryptionSet(ctx context.Context, subscription string, res
 		})
 }
 
+func (a *API) GetExtensionImageVersion(ctx context.Context, publisher string, typ string, version string) (*driver.AzureExtensionImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetExtensionImageVersion(ctx, publisher, typ, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetExtensionImageVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "typ": typ, "version": version} },
+		func(ctx context.Context) (*driver.AzureExtensionImage, error) {
+			return a.Mock.GetExtensionImageVersion(ctx, publisher, typ, version)
+		})
+}
+
 func (a *API) GetGallery(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.AzureGallery, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1427,6 +1442,36 @@ func (a *API) ListDiskEncryptionSets(ctx context.Context, subscription string, r
 		},
 		func(ctx context.Context) ([]driver.AzureDiskEncryptionSet, error) {
 			return a.Mock.ListDiskEncryptionSets(ctx, subscription, resourceGroup)
+		})
+}
+
+func (a *API) ListExtensionImageTypes(ctx context.Context, publisher string) ([]driver.AzureExtensionImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListExtensionImageTypes(ctx, publisher)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListExtensionImageTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher} },
+		func(ctx context.Context) ([]driver.AzureExtensionImage, error) {
+			return a.Mock.ListExtensionImageTypes(ctx, publisher)
+		})
+}
+
+func (a *API) ListExtensionImageVersions(ctx context.Context, publisher string, typ string) ([]driver.AzureExtensionImageVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListExtensionImageVersions(ctx, publisher, typ)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListExtensionImageVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "typ": typ} },
+		func(ctx context.Context) ([]driver.AzureExtensionImageVersion, error) {
+			return a.Mock.ListExtensionImageVersions(ctx, publisher, typ)
 		})
 }
 

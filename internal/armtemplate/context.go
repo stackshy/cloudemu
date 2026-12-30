@@ -10,6 +10,26 @@ import (
 // deployed resource with the given id, read at apiVersion.
 type ReferenceReader func(resourceID, apiVersion string) (map[string]any, error)
 
+// ProviderType is one resource type of a resource provider, as providers()
+// reports it: the type name relative to the namespace, its locations and its
+// api-versions, newest first.
+type ProviderType struct {
+	Name        string
+	Locations   []string
+	APIVersions []string
+}
+
+// Provider is a resource provider and its resource types, as providers()
+// reports it.
+type Provider struct {
+	Namespace string
+	Types     []ProviderType
+}
+
+// ProviderLookup returns the resource provider a namespace names, matched in
+// any case. providers() fails when it reports false.
+type ProviderLookup func(namespace string) (Provider, bool)
+
 // Env is the deployment scope a template is evaluated in.
 type Env struct {
 	Subscription   string
@@ -22,6 +42,8 @@ type Env struct {
 	Tags map[string]string
 	// Reader backs reference(); nil makes reference() fail.
 	Reader ReferenceReader
+	// Providers backs providers(); nil makes providers() fail.
+	Providers ProviderLookup
 	// Start is when the deployment started; utcNow() returns it, as every
 	// utcNow() in one ARM deployment reads the same time.
 	Start time.Time

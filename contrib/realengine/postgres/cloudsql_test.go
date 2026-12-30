@@ -9,13 +9,13 @@ import (
 	"time"
 
 	_ "github.com/lib/pq"
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestGCPCloudSQLPostgresE2E runs the real-user flow against GCP Cloud SQL for

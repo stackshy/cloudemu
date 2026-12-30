@@ -177,6 +177,7 @@ func TestRouterResolveTiers(t *testing.T) {
 		{name: "arm type beats namespace", target: nsPath + "/virtualNetworks/v", want: "arm-type"},
 		{name: "arm is case-insensitive", target: strings.ToLower(nsPath) + "/VIRTUALNETWORKS/v", want: "arm-type"},
 		{name: "arm namespace alone", target: nsPath + "/networkSecurityGroups/n", want: "arm"},
+		{name: "arm counts a double slash as one", target: "/subscriptions/s/resourceGroups/g/providers/Microsoft.Network//virtualNetworks/v", want: "arm-type"},
 		{name: "arm reads the innermost pair", target: nsPath + "/virtualNetworks/v/providers/Microsoft.Insights/x", want: "path"},
 		{name: "path beats owns", target: "/x", header: map[string]string{"X-Owned": "1"}, want: "path"},
 	})

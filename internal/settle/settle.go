@@ -114,6 +114,7 @@ const (
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 
 	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
+	DefaultQuotaReviewSettle      = 3 * time.Second // Service Quotas increase request PENDING->APPROVED
 
 	DefaultResourceIndexSettle = 2 * time.Second // Resource Explorer index CREATING/UPDATING->ACTIVE
 )

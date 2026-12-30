@@ -28,6 +28,11 @@ type ficJSON struct {
 	Properties ficProperties `json:"properties"`
 }
 
+type ficListResult struct {
+	Value    []ficJSON `json:"value"`
+	NextLink string    `json:"nextLink,omitempty"`
+}
+
 // isFICPath reports whether rp addresses the identity's federated credentials.
 func isFICPath(rp *azurearm.ResourcePath) bool {
 	return strings.EqualFold(rp.SubResource, subFICs) && !rp.IsExtension() && rp.Depth <= ficMaxPath
@@ -65,7 +70,8 @@ func (h *Handler) serveFIC(w http.ResponseWriter, r *http.Request, rp *azurearm.
 			out = append(out, toFICJSON(&list[i]))
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": out})
+		page, next := azurearm.Paginate(r, out, azurearm.DefaultPageSize)
+		azurearm.WriteJSON(w, http.StatusOK, ficListResult{Value: page, NextLink: next})
 
 		return
 	}

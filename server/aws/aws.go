@@ -653,8 +653,8 @@ func kubernetesMount(d *Drivers) []server.Handler {
 //
 //nolint:gocritic,gocyclo,funlen,gocognit // by-value Drivers for ergonomics; one if-per-driver dispatch grows with the bundle.
 func handlers(d Drivers) []server.Handler {
-	// STS, EKS (the cluster creator) and SQS (the message SenderId) see the
-	// caller the same way.
+	// STS, EKS (the cluster creator), SQS (the message SenderId) and Service
+	// Quotas (the Requester) see the caller the same way.
 	identities := awsidentity.New(d.AccountID, d.authorizer(), d.STS)
 
 	var hs []server.Handler
@@ -818,7 +818,10 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	if d.ServiceQuotas != nil {
-		hs = append(hs, servicequotassrv.New(d.ServiceQuotas))
+		quotas := servicequotassrv.New(d.ServiceQuotas)
+		quotas.SetIdentities(identities)
+
+		hs = append(hs, quotas)
 	}
 
 	if d.EMR != nil {
