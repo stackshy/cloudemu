@@ -17,13 +17,11 @@ type GCPMessage struct {
 	MessageMissing bool              // the request omitted the message
 }
 
-// GCPMessages is the optional capability behind the rules of Firebase Cloud
-// Messaging.
+// GCPMessages supports Firebase Cloud Messaging sends and validation.
 type GCPMessages interface {
-	// CheckMessageTarget requires a message to name exactly one token, topic or
-	// condition.
+	// CheckMessageTarget requires exactly one token, topic or condition.
 	CheckMessageTarget(ctx context.Context, token, topic, condition string) error
-	// SendMessage validates the message and, unless ValidateOnly is set,
-	// publishes it, creating the topic on first use.
+	// SendMessage validates the message and skips delivery for dry runs.
+	// A real send creates the topic on first use.
 	SendMessage(ctx context.Context, input GCPMessage) (*PublishOutput, error)
 }

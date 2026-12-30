@@ -22481,15 +22481,15 @@
       },
       {
         "name": "GCPMessages",
-        "doc": "GCPMessages is the optional capability behind the rules of Firebase Cloud",
+        "doc": "GCPMessages supports Firebase Cloud Messaging sends and validation.",
         "operations": [
           {
             "name": "CheckMessageTarget",
-            "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+            "doc": "CheckMessageTarget requires exactly one token, topic or condition."
           },
           {
             "name": "SendMessage",
-            "doc": "SendMessage checks the target and publishes the message. A topic exists as"
+            "doc": "SendMessage validates the message and skips delivery for dry runs."
           }
         ]
       },
