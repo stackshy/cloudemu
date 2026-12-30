@@ -309,15 +309,19 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 	}
 
 	q.filters = append(q.filters, f)
+	q.noteTags(name)
 
+	return true, nil
+}
+
+// noteTags records what the filter called name means for the tags of the view.
+func (q *query) noteTags(name string) {
 	q.hasTagFilter = q.hasTagFilter || isTagFilter(name)
 
 	// tagExtPrefix covers tag.key, tag.value and the tag.<key> extension.
 	if name == filterTag || name == filterApp || strings.HasPrefix(name, tagExtPrefix) {
 		q.usesTags = true
 	}
-
-	return true, nil
 }
 
 // isTagFilter reports whether name is one of the filters AWS calls tag filters.

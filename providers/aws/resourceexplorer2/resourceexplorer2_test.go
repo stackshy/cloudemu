@@ -973,10 +973,10 @@ func TestPagesKeepTheirPlace(t *testing.T) {
 				}
 
 				page.NextToken = out.NextToken
+				assert.Equal(t, len(left) > 0, page.NextToken != "", "a token exactly while buckets are left")
 			}
 
 			assert.Empty(t, left)
-			assert.Empty(t, page.NextToken)
 		})
 	}
 }
