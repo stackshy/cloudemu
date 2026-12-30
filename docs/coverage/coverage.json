@@ -23495,6 +23495,14 @@
       {
         "name": "ListVirtualNetworkLinks",
         "doc": "ListVirtualNetworkLinks returns the links under a zone, ordered by key."
+      },
+      {
+        "name": "UpdateRecordSet",
+        "doc": "UpdateRecordSet applies a partial update (ttl and/or record properties) to"
+      },
+      {
+        "name": "UpdateVirtualNetworkLink",
+        "doc": "UpdateVirtualNetworkLink applies a partial update (tags and/or"
       }
     ],
     "providers": {
