@@ -39,7 +39,7 @@ For a fixed version or an image of your own, pass `cloudemu.WithImage("...")` to
 
 ## Kubernetes
 
-Create a cluster in EKS, AKS or GKE first. Its endpoint has the port of the server inside the container, so take only the path, `/k8s/<id>`, and put `KubernetesEndpoint` in front. For AKS, the endpoint is the `server` in the kubeconfig. The certificate to trust comes with the cluster. With EKS and `client-go`:
+Create a cluster in EKS, AKS or GKE first. Its endpoint has the port of the server inside the container, so take only the path, `/k8s/<id>`, and put `KubernetesEndpoint` in front. For AKS, the endpoint is the `server` in the kubeconfig. A GKE endpoint has no scheme, so put `https://` in front of it before you parse it. The certificate to trust comes with the cluster. With EKS and `client-go`:
 
 ```go
 base, _ := ctr.KubernetesEndpoint(ctx)
