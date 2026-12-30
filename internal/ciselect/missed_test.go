@@ -48,7 +48,7 @@ func TestRedJobsFailsLoud(t *testing.T) {
 
 // TestMissedText names the merge that had left out each red part.
 func TestMissedText(t *testing.T) {
-	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Compat: true, Clouds: []string{aws}, Terraform: []string{"aws-serve"}}
+	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Compat: true, Clouds: []string{aws}, Raced: []string{"providers/aws/s3"}, Race: true}
 	merges := []merge{
 		{commit: "aaaaaaaaaaaa", subject: "fix(aws-s3): x (#1)", plan: awsOnly},
 		{commit: "bbbbbbbbbbbb", subject: "ci: y (#2)", plan: all("ci.yml")},
@@ -66,7 +66,10 @@ func TestMissedText(t *testing.T) {
 		"terraform":   {red{"Terraform (azure-2)", nil}, map[string]bool{"(#1)": true, "(#2)": true, "(#3)": true}},
 		"contrib":     {red{"Contrib (server)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-cloud":  {red{"Race (1/4)", []string{"providers/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
-		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#3)": true}},
+		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"compile":     {red{"Contrib compile", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"race-own":    {red{"Race (1/4)", []string{"providers/aws/s3"}}, map[string]bool{"(#3)": true}},
+		"release":     {red{"Release builds (linux/amd64)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"every-pr":    {red{"Tidy", nil}, map[string]bool{"(#3)": true}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -95,7 +98,7 @@ func TestMissedText(t *testing.T) {
 
 	// A change of one service had left out what is not its own.
 	one := plan{Code: true, Small: []string{"aws/s3"}, Tests: []string{"providers/aws/s3"}, Raced: []string{"providers/aws/s3"}, Clouds: []string{aws},
-		Legs: []string{"aws"}, Terraform: []string{"aws-serve"}, Contrib: []string{terraform}, SkipRows: "x", SkipFixtures: "x"}
+		Legs: []string{"aws"}, SkipRows: "x"}
 	small := []merge{{commit: "eeeeeeeeeeee", subject: "fix(aws-s3): w (#5)", plan: one}}
 
 	for r, want := range map[string]bool{
