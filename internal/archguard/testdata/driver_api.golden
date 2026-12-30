@@ -5606,6 +5606,20 @@ services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, Con
 services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
 services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
 services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
+services/servicequotas/driver.ContextGetter.GetServiceQuotaForContext(context.Context, *GetQuotaInput) (*Quota, error)
+services/servicequotas/driver.HistoryPager.ListRequestedServiceQuotaChangeHistoryByQuota(context.Context, *HistoryInput) ([]ChangeRequest, string, error)
+services/servicequotas/driver.HistoryPager.ListRequestedServiceQuotaChangeHistoryPage(context.Context, *HistoryInput) ([]ChangeRequest, string, error)
+services/servicequotas/driver.IncreaseRequester.RequestServiceQuotaIncreaseWithOptions(context.Context, *IncreaseInput) (*ChangeRequest, error)
+services/servicequotas/driver.QuotaPager.ListAWSDefaultServiceQuotasPage(context.Context, *ListQuotasInput) ([]Quota, string, error)
+services/servicequotas/driver.QuotaPager.ListServiceQuotasPage(context.Context, *ListQuotasInput) ([]Quota, string, error)
+services/servicequotas/driver.RequestTemplate.AssociateServiceQuotaTemplate(context.Context) error
+services/servicequotas/driver.RequestTemplate.DeleteServiceQuotaIncreaseRequestFromTemplate(context.Context, TemplateKey) error
+services/servicequotas/driver.RequestTemplate.DisassociateServiceQuotaTemplate(context.Context) error
+services/servicequotas/driver.RequestTemplate.GetAssociationForServiceQuotaTemplate(context.Context) (string, error)
+services/servicequotas/driver.RequestTemplate.GetServiceQuotaIncreaseRequestFromTemplate(context.Context, TemplateKey) (*TemplateRequest, error)
+services/servicequotas/driver.RequestTemplate.ListServiceQuotaIncreaseRequestsInTemplate(context.Context, *ListTemplateRequestsInput) ([]TemplateRequest, string, error)
+services/servicequotas/driver.RequestTemplate.PutServiceQuotaIncreaseRequestIntoTemplate(context.Context, *PutTemplateRequestInput) (*TemplateRequest, error)
+services/servicequotas/driver.ServiceLister.ListServices(context.Context, *ListServicesInput) ([]Service, string, error)
 services/servicequotas/driver.ServiceQuotas.GetAWSDefaultServiceQuota(context.Context, string, string) (*Quota, error)
 services/servicequotas/driver.ServiceQuotas.GetRequestedServiceQuotaChange(context.Context, string) (*ChangeRequest, error)
 services/servicequotas/driver.ServiceQuotas.GetServiceQuota(context.Context, string, string) (*Quota, error)
@@ -5613,6 +5627,10 @@ services/servicequotas/driver.ServiceQuotas.ListAWSDefaultServiceQuotas(context.
 services/servicequotas/driver.ServiceQuotas.ListRequestedServiceQuotaChangeHistory(context.Context, string, string) ([]ChangeRequest, error)
 services/servicequotas/driver.ServiceQuotas.ListServiceQuotas(context.Context, string) ([]Quota, error)
 services/servicequotas/driver.ServiceQuotas.RequestServiceQuotaIncrease(context.Context, string, string, float64) (*ChangeRequest, error)
+services/servicequotas/driver.SupportCaseCreator.CreateSupportCase(context.Context, string) (*ChangeRequest, error)
+services/servicequotas/driver.Tagger.ListTagsForResource(context.Context, string) ([]Tag, error)
+services/servicequotas/driver.Tagger.TagResource(context.Context, string, []Tag) error
+services/servicequotas/driver.Tagger.UntagResource(context.Context, string, []string) error
 services/serviceusage/driver.ServiceUsage.BatchEnableServices(context.Context, string, []string) (*Change, error)
 services/serviceusage/driver.ServiceUsage.BatchGetServices(context.Context, string, []string) ([]Service, error)
 services/serviceusage/driver.ServiceUsage.DisableService(context.Context, DisableServiceInput) (*Change, error)

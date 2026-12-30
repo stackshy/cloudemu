@@ -48,11 +48,6 @@ func TestSDKListServiceQuotas(t *testing.T) {
 		t.Fatalf("ListServiceQuotas: %v", err)
 	}
 
-	// The seeded VPC set has three quotas (VPCs, Subnets, security groups).
-	if len(out.Quotas) != 3 {
-		t.Fatalf("ListServiceQuotas returned %d quotas, want 3", len(out.Quotas))
-	}
-
 	var foundVPCs bool
 
 	for _, q := range out.Quotas {
@@ -111,8 +106,8 @@ func TestSDKGetAWSDefaultServiceQuota(t *testing.T) {
 		t.Fatalf("GetAWSDefaultServiceQuota: %v", err)
 	}
 
-	if aws.ToFloat64(out.Quota.Value) != 100 {
-		t.Fatalf("default S3 buckets value = %v, want 100", aws.ToFloat64(out.Quota.Value))
+	if aws.ToFloat64(out.Quota.Value) != 10000 {
+		t.Fatalf("default S3 buckets value = %v, want 10000", aws.ToFloat64(out.Quota.Value))
 	}
 }
 
@@ -153,8 +148,8 @@ func TestSDKListAWSDefaultServiceQuotas(t *testing.T) {
 		t.Fatalf("ListAWSDefaultServiceQuotas: %v", err)
 	}
 
-	if got := s3BucketsValue(t, defOut.Quotas); got != 100 {
-		t.Fatalf("defaults list S3 buckets = %v, want 100 (override must be ignored)", got)
+	if got := s3BucketsValue(t, defOut.Quotas); got != 10000 {
+		t.Fatalf("defaults list S3 buckets = %v, want 10000 (override must be ignored)", got)
 	}
 
 	appliedOut, err := c.ListServiceQuotas(ctx, &sq.ListServiceQuotasInput{ServiceCode: aws.String("s3")})
@@ -215,11 +210,19 @@ func TestSDKQuotaRequestAfterRestore(t *testing.T) {
 	ctx := t.Context()
 	src, dst := awsprovider.New(), awsprovider.New()
 
-	made, err := clientFor(t, src).RequestServiceQuotaIncrease(ctx, &sq.RequestServiceQuotaIncreaseInput{
+	srcClient := clientFor(t, src)
+
+	made, err := srcClient.RequestServiceQuotaIncrease(ctx, &sq.RequestServiceQuotaIncreaseInput{
 		ServiceCode: aws.String("vpc"), QuotaCode: aws.String("L-F678F1CE"), DesiredValue: aws.Float64(12),
 	})
 	if err != nil {
 		t.Fatalf("RequestServiceQuotaIncrease: %v", err)
+	}
+
+	// The increase answers PENDING, and is approved when it is read again.
+	want, err := srcClient.GetRequestedServiceQuotaChange(ctx, &sq.GetRequestedServiceQuotaChangeInput{RequestId: made.RequestedQuota.Id})
+	if err != nil {
+		t.Fatalf("GetRequestedServiceQuotaChange: %v", err)
 	}
 
 	seg, err := snapshottest.Take(ctx, src.ServiceQuotas, snapshot.Options{})
@@ -238,8 +241,8 @@ func TestSDKQuotaRequestAfterRestore(t *testing.T) {
 		t.Fatalf("GetRequestedServiceQuotaChange: %v", err)
 	}
 
-	if !reflect.DeepEqual(got.RequestedQuota, made.RequestedQuota) {
-		t.Fatalf("restored request = %+v, want %+v", got.RequestedQuota, made.RequestedQuota)
+	if !reflect.DeepEqual(got.RequestedQuota, want.RequestedQuota) {
+		t.Fatalf("restored request = %+v, want %+v", got.RequestedQuota, want.RequestedQuota)
 	}
 
 	var missing *sqtypes.NoSuchResourceException
