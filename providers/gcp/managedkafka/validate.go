@@ -4,6 +4,8 @@ import (
 	"maps"
 	"math"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -61,6 +63,20 @@ const (
 	subnetProjectsIdx    = 0
 	subnetRegionsIdx     = 2
 	subnetSubnetworksIdx = 4
+
+	intBase = 10
+	intBits = 64
+
+	gzipMinLevel         = -1
+	gzipMaxLevel         = 9
+	lz4MinLevel          = 1
+	lz4MaxLevel          = 17
+	zstdMinLevel         = -131072
+	zstdMaxLevel         = 22
+	minLocalRetention    = -2
+	minRetention         = -1
+	minSegmentBytes      = 14
+	minSegmentIndexBytes = 4
 )
 
 var (
@@ -84,25 +100,93 @@ var (
 	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
-// topicConfigNames are the topic-level properties of Apache Kafka 3.7 and 4.3,
-// the versions a cluster can run.
+// topicConfigRules maps the topic-level properties of Apache Kafka 3.7 (and
+// 4.3 names kept for compatibility) to value checks matching Kafka's own rules.
 //
 //nolint:gochecknoglobals // immutable lookup set
-var topicConfigNames = map[string]bool{
-	"cleanup.policy": true, "compression.gzip.level": true, "compression.lz4.level": true,
-	"compression.type": true, "compression.zstd.level": true, "delete.retention.ms": true,
-	"file.delete.delay.ms": true, "flush.messages": true, "flush.ms": true,
-	"follower.replication.throttled.replicas": true, "index.interval.bytes": true,
-	"leader.replication.throttled.replicas": true, "local.retention.bytes": true, "local.retention.ms": true,
-	"max.compaction.lag.ms": true, "max.decompressed.message.bytes": true, "max.message.bytes": true,
-	"message.downconversion.enable": true, "message.format.version": true,
-	"message.timestamp.after.max.ms": true, "message.timestamp.before.max.ms": true,
-	"message.timestamp.difference.max.ms": true, "message.timestamp.type": true,
-	"min.cleanable.dirty.ratio": true, "min.compaction.lag.ms": true, "min.insync.replicas": true,
-	"preallocate": true, "remote.log.copy.disable": true, "remote.log.delete.on.disable": true,
-	"remote.storage.enable": true, "retention.bytes": true, "retention.ms": true,
-	"segment.bytes": true, "segment.index.bytes": true, "segment.jitter.ms": true, "segment.ms": true,
-	"unclean.leader.election.enable": true,
+var topicConfigRules = map[string]func(string) bool{
+	"cleanup.policy":                          cfgCleanupPolicy,
+	"compression.gzip.level":                  cfgIntRange(gzipMinLevel, gzipMaxLevel),
+	"compression.lz4.level":                   cfgIntRange(lz4MinLevel, lz4MaxLevel),
+	"compression.type":                        cfgOneOf("uncompressed", "zstd", "lz4", "snappy", "gzip", "producer"),
+	"compression.zstd.level":                  cfgIntRange(zstdMinLevel, zstdMaxLevel),
+	"delete.retention.ms":                     cfgAtLeast(0),
+	"file.delete.delay.ms":                    cfgAtLeast(0),
+	"flush.messages":                          cfgAtLeast(0),
+	"flush.ms":                                cfgAtLeast(0),
+	"follower.replication.throttled.replicas": cfgAny,
+	"index.interval.bytes":                    cfgAtLeast(0),
+	"leader.replication.throttled.replicas":   cfgAny,
+	"local.retention.bytes":                   cfgAtLeast(minLocalRetention),
+	"local.retention.ms":                      cfgAtLeast(minLocalRetention),
+	"max.compaction.lag.ms":                   cfgAtLeast(1),
+	"max.decompressed.message.bytes":          cfgAtLeast(0),
+	"max.message.bytes":                       cfgAtLeast(0),
+	"message.downconversion.enable":           cfgBool,
+	"message.format.version":                  cfgAny,
+	"message.timestamp.after.max.ms":          cfgAtLeast(0),
+	"message.timestamp.before.max.ms":         cfgAtLeast(0),
+	"message.timestamp.difference.max.ms":     cfgAtLeast(0),
+	"message.timestamp.type":                  cfgOneOf("CreateTime", "LogAppendTime"),
+	"min.cleanable.dirty.ratio":               cfgRatio,
+	"min.compaction.lag.ms":                   cfgAtLeast(0),
+	"min.insync.replicas":                     cfgAtLeast(1),
+	"preallocate":                             cfgBool,
+	"remote.log.copy.disable":                 cfgBool,
+	"remote.log.delete.on.disable":            cfgBool,
+	"remote.storage.enable":                   cfgBool,
+	"retention.bytes":                         cfgAtLeast(minRetention),
+	"retention.ms":                            cfgAtLeast(minRetention),
+	"segment.bytes":                           cfgAtLeast(minSegmentBytes),
+	"segment.index.bytes":                     cfgAtLeast(minSegmentIndexBytes),
+	"segment.jitter.ms":                       cfgAtLeast(0),
+	"segment.ms":                              cfgAtLeast(1),
+	"unclean.leader.election.enable":          cfgBool,
+}
+
+func cfgAny(string) bool { return true }
+
+func cfgBool(v string) bool { return v == "true" || v == "false" }
+
+func cfgAtLeast(minVal int64) func(string) bool {
+	return func(v string) bool {
+		n, err := strconv.ParseInt(v, intBase, intBits)
+
+		return err == nil && n >= minVal
+	}
+}
+
+func cfgIntRange(minVal, maxVal int64) func(string) bool {
+	return func(v string) bool {
+		n, err := strconv.ParseInt(v, intBase, intBits)
+
+		return err == nil && n >= minVal && n <= maxVal
+	}
+}
+
+func cfgRatio(v string) bool {
+	f, err := strconv.ParseFloat(v, intBits)
+
+	return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) && f >= 0 && f <= 1
+}
+
+func cfgOneOf(allowed ...string) func(string) bool {
+	return func(v string) bool { return slices.Contains(allowed, v) }
+}
+
+func cfgCleanupPolicy(v string) bool {
+	if strings.TrimSpace(v) == "" {
+		return false
+	}
+
+	for _, p := range strings.Split(v, ",") {
+		p = strings.TrimSpace(p)
+		if p != "delete" && p != "compact" {
+			return false
+		}
+	}
+
+	return true
 }
 
 // applyClusterDefaults fills the fields the real API defaults when a create (or
@@ -360,9 +444,14 @@ func validateTopic(t *mkdriver.Topic) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "replication_factor must be greater than 0, got %d", t.ReplicationFactor)
 	}
 
-	for name := range t.Configs {
-		if !topicConfigNames[name] {
+	for name, value := range t.Configs {
+		check, ok := topicConfigRules[name]
+		if !ok {
 			return cerrors.Newf(cerrors.InvalidArgument, "configs: unknown topic config name %q", name)
+		}
+
+		if !check(value) {
+			return cerrors.Newf(cerrors.InvalidArgument, "configs: invalid value %q for topic config %q", value, name)
 		}
 	}
 

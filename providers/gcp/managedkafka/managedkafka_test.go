@@ -430,4 +430,35 @@ func TestTopicConfigNames(t *testing.T) {
 			t.Fatalf("update %s: want INVALID_ARGUMENT, got %v", path, err)
 		}
 	}
+
+	for name, val := range map[string]string{
+		"retention.ms":              "banana",
+		"min.insync.replicas":       "-4",
+		"cleanup.policy":            "drop",
+		"compression.type":          "rar",
+		"min.cleanable.dirty.ratio": "1.5",
+		"preallocate":               "yes",
+		"message.timestamp.type":    "Other",
+	} {
+		bad := topic(map[string]string{name: val})
+		if _, err := m.CreateTopic(ctx, bad); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("create %s=%q: want INVALID_ARGUMENT, got %v", name, val, err)
+		}
+
+		if _, err := m.UpdateTopic(ctx, bad, []string{"configs." + name}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("update %s=%q: want INVALID_ARGUMENT, got %v", name, val, err)
+		}
+	}
+
+	// Valid boundary values pass.
+	valid := topic(map[string]string{
+		"retention.ms": "-1", "cleanup.policy": "compact,delete",
+		"min.cleanable.dirty.ratio": "0.5", "preallocate": "true",
+		"message.timestamp.type": "CreateTime", "compression.type": "zstd",
+	})
+	valid.ID = "t2"
+
+	if _, err := m.CreateTopic(ctx, valid); err != nil {
+		t.Fatalf("valid boundary configs: %v", err)
+	}
 }
