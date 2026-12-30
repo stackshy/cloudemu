@@ -427,6 +427,8 @@ func (b instanceBackup) Restore(ctx context.Context, req *backup.RestoreRequest)
 	return idgen.AWSARN("ec2", b.region, b.account, "instance/"+launched[0].ID), nil
 }
 
+// Discard deregisters the image and deletes its snapshots. A snapshot another
+// image uses, such as a copy of this one, stays.
 func (b instanceBackup) Discard(ctx context.Context, snapshotArn string) error {
 	id := lastSegment(snapshotArn, "/")
 
@@ -441,7 +443,8 @@ func (b instanceBackup) Discard(ctx context.Context, snapshotArn string) error {
 	}
 
 	for _, d := range image.BlockDeviceMappings {
-		if err = b.ec2.DeleteSnapshot(ctx, d.SnapshotID); err != nil && !cerrors.IsNotFound(err) {
+		err = b.ec2.DeleteSnapshot(ctx, d.SnapshotID)
+		if err != nil && !cerrors.IsNotFound(err) && !cerrors.IsFailedPrecondition(err) {
 			return err
 		}
 	}
@@ -550,13 +553,16 @@ func (b databaseBackup) Describe(ctx context.Context, resourceArn string) (*back
 
 	in := &found[0]
 
-	return &backup.Resource{Name: in.ID, Tags: in.Tags, RestoreMetadata: map[string]string{
+	res := &backup.Resource{Name: in.ID, Encrypted: in.StorageEncrypted, KmsKeyArn: in.KmsKeyID, Tags: in.Tags}
+	res.RestoreMetadata = map[string]string{
 		dbInstanceClass: in.InstanceClass, dbPort: strconv.Itoa(in.Port), dbMultiAZ: strconv.FormatBool(in.MultiAZ),
 		dbStorageType: in.StorageType, dbIops: strconv.Itoa(in.Iops), dbSubnetGroup: in.SubnetGroupName,
 		dbPublic:          strconv.FormatBool(in.PubliclyAccessible),
 		dbMinorUpgrade:    strconv.FormatBool(in.AutoMinorVersionUpgrade),
 		dbDeleteProtected: strconv.FormatBool(in.DeletionProtection),
-	}}, nil
+	}
+
+	return res, nil
 }
 
 func (b databaseBackup) Capture(ctx context.Context, resourceArn, jobID string, tags map[string]string) (string, error) {

@@ -333,6 +333,79 @@ func TestRDSAndAuroraBackupAndRestore(t *testing.T) {
 	must[*rds.DescribeDBClustersOutput](t)(s.rds.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String("c2")}))
 }
 
+// TestEncryptedDatabaseBackup checks that the job and the recovery point of an
+// encrypted instance or cluster say so and name its key.
+func TestEncryptedDatabaseBackup(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+
+	key := aws.String("arn:aws:kms:us-east-1:123456789012:key/11111111-2222-3333-4444-555555555555")
+	db := must[*rds.CreateDBInstanceOutput](t)(s.rds.CreateDBInstance(ctx, &rds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("db1"), DBInstanceClass: aws.String("db.t3.medium"), Engine: aws.String("postgres"),
+		AllocatedStorage: aws.Int32(20), MasterUsername: aws.String("root"), MasterUserPassword: aws.String("password123"),
+		StorageEncrypted: aws.Bool(true), KmsKeyId: key,
+	}))
+	cluster := must[*rds.CreateDBClusterOutput](t)(s.rds.CreateDBCluster(ctx, &rds.CreateDBClusterInput{
+		DBClusterIdentifier: aws.String("c1"), Engine: aws.String("aurora-postgresql"),
+		MasterUsername: aws.String("root"), MasterUserPassword: aws.String("password123"),
+		StorageEncrypted: aws.Bool(true), KmsKeyId: key,
+	}))
+
+	for _, arn := range []*string{db.DBInstance.DBInstanceArn, cluster.DBCluster.DBClusterArn} {
+		j := s.backUp(t, "vault", aws.ToString(arn))
+		if j.State != backuptypes.BackupJobStateCompleted || !j.IsEncrypted {
+			t.Errorf("job of %s = %s, encrypted %t", aws.ToString(arn), j.State, j.IsEncrypted)
+		}
+
+		p := must[*backupapi.DescribeRecoveryPointOutput](t)(s.backup.DescribeRecoveryPoint(ctx, &backupapi.DescribeRecoveryPointInput{
+			BackupVaultName: aws.String("vault"), RecoveryPointArn: j.RecoveryPointArn,
+		}))
+		if !p.IsEncrypted || aws.ToString(p.EncryptionKeyArn) != aws.ToString(key) {
+			t.Errorf("recovery point of %s: encrypted %t with %q", aws.ToString(arn), p.IsEncrypted, aws.ToString(p.EncryptionKeyArn))
+		}
+	}
+}
+
+// TestDeleteEC2BackupWithCopiedImage checks that a recovery point can be deleted
+// while a copy of its image uses the same snapshot, and that the copy keeps it.
+func TestDeleteEC2BackupWithCopiedImage(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+
+	run := must[*ec2.RunInstancesOutput](t)(s.ec2.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-12345678"), InstanceType: ec2types.InstanceTypeT3Micro, MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+	}))
+	j := s.backUp(t, "vault", "arn:aws:ec2:us-east-1:123456789012:instance/"+aws.ToString(run.Instances[0].InstanceId))
+	requireBackedUp(t, j, "EC2")
+
+	_, image, _ := strings.Cut(aws.ToString(j.RecoveryPointArn), "::image/")
+	copied := must[*ec2.CopyImageOutput](t)(s.ec2.CopyImage(ctx, &ec2.CopyImageInput{
+		Name: aws.String("copy"), SourceImageId: &image, SourceRegion: aws.String("us-east-1"),
+	}))
+
+	must[*backupapi.DeleteRecoveryPointOutput](t)(s.backup.DeleteRecoveryPoint(ctx, &backupapi.DeleteRecoveryPointInput{
+		BackupVaultName: aws.String("vault"), RecoveryPointArn: j.RecoveryPointArn,
+	}))
+
+	_, err := s.backup.DescribeRecoveryPoint(ctx, &backupapi.DescribeRecoveryPointInput{
+		BackupVaultName: aws.String("vault"), RecoveryPointArn: j.RecoveryPointArn,
+	})
+	wantCode(t, err, "ResourceNotFoundException")
+
+	left := must[*ec2.DescribeImagesOutput](t)(s.ec2.DescribeImages(ctx, &ec2.DescribeImagesInput{ImageIds: []string{aws.ToString(copied.ImageId)}}))
+
+	devices := left.Images[0].BlockDeviceMappings
+	if len(devices) == 0 {
+		t.Fatal("the copied image has no snapshot, so this test checks nothing")
+	}
+
+	for _, d := range devices {
+		must[*ec2.DescribeSnapshotsOutput](t)(s.ec2.DescribeSnapshots(ctx, &ec2.DescribeSnapshotsInput{SnapshotIds: []string{aws.ToString(d.Ebs.SnapshotId)}}))
+	}
+}
+
 func TestEFSBackupAndRestore(t *testing.T) {
 	s := serve(t, cloudemu.NewAWS())
 	ctx := context.Background()
