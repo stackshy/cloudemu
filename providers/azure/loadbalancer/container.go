@@ -21,7 +21,7 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 }
 
 // Purge deletes every load balancer in the resource group in, also one a NIC
-// still refers to, with the portable record of the same name.
+// still refers to, with the portable record of the same name and resource group.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	if in.ResourceGroup == "" {
 		return nil
@@ -34,7 +34,14 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 	return containers.DeleteEach(all, func(v *driver.AzureLoadBalancer) error {
 		for arn, lb := range m.lbs.All() { //nolint:gocritic // rangeValCopy: a map of a few load balancers
-			if strings.EqualFold(lb.Name, v.Name) {
+			// /subscriptions/{sub}/resourceGroups/{group}/providers/Microsoft.Network/loadBalancers/{name}
+			parts := strings.Split(strings.Trim(arn, "/"), "/")
+
+			const resourceGroupAt = 3
+			if len(parts) > resourceGroupAt &&
+				strings.EqualFold(parts[resourceGroupAt-1], "resourceGroups") &&
+				strings.EqualFold(parts[resourceGroupAt], v.ResourceGroup) &&
+				strings.EqualFold(lb.Name, v.Name) {
 				_ = m.DeleteLoadBalancer(ctx, arn)
 			}
 		}

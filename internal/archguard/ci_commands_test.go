@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	compatJobName = "Compat matrix"
-	formatJobName = "Format"
+	compatJobName  = "Compat matrix"
+	compileJobName = "Contrib compile"
+	formatJobName  = "Format"
 
 	// saveCondition is on every step that saves a cache: a cache of another
 	// branch cannot be read by a pull request and takes the quota of the ones

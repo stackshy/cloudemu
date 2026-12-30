@@ -45,7 +45,7 @@ func TestRedJobsFailsLoud(t *testing.T) {
 
 // TestMissedText names the merge that had left out each red part.
 func TestMissedText(t *testing.T) {
-	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Compat: true, Clouds: []string{aws}, Terraform: []string{"aws-serve"}}
+	awsOnly := plan{Code: true, Tests: []string{"providers/aws/s3"}, Legs: []string{"aws", "other"}, Compat: true, Clouds: []string{aws}, Raced: []string{"providers/aws/s3"}, Race: true}
 	merges := []merge{
 		{commit: "aaaaaaaaaaaa", subject: "fix(aws-s3): x (#1)", plan: awsOnly},
 		{commit: "bbbbbbbbbbbb", subject: "ci: y (#2)", plan: all("ci.yml")},
@@ -63,7 +63,10 @@ func TestMissedText(t *testing.T) {
 		"terraform":   {red{"Terraform (azure-2)", nil}, map[string]bool{"(#1)": true, "(#2)": true, "(#3)": true}},
 		"contrib":     {red{"Contrib (server)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"race-cloud":  {red{"Race (1/4)", []string{"providers/gcp/gcs"}}, map[string]bool{"(#1)": true, "(#3)": true}},
-		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#3)": true}},
+		"race-shared": {red{"Race (1/4)", []string{"internal/memstore"}}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"compile":     {red{"Contrib compile", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
+		"race-own":    {red{"Race (1/4)", []string{"providers/aws/s3"}}, map[string]bool{"(#3)": true}},
+		"release":     {red{"Release builds (linux/amd64)", nil}, map[string]bool{"(#1)": true, "(#3)": true}},
 		"every-pr":    {red{"Tidy", nil}, map[string]bool{"(#3)": true}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -92,7 +95,7 @@ func TestMissedText(t *testing.T) {
 
 	// A change of one service had left out what is not its own.
 	one := plan{Code: true, Small: []string{"aws/s3"}, Tests: []string{"providers/aws/s3"}, Raced: []string{"providers/aws/s3"}, Clouds: []string{aws},
-		Legs: []string{"aws"}, Terraform: []string{"aws-serve"}, Contrib: []string{terraform}, SkipRows: "x", SkipFixtures: "x"}
+		Legs: []string{"aws"}, SkipRows: "x"}
 	small := []merge{{commit: "eeeeeeeeeeee", subject: "fix(aws-s3): w (#5)", plan: one}}
 
 	for r, want := range map[string]bool{
@@ -114,5 +117,39 @@ func TestMissedText(t *testing.T) {
 	got := missedText([]red{{name: "Lint"}}, merges[:2])
 	if !strings.Contains(got, "left out by no merge since the last green run: Lint") {
 		t.Errorf("a red job nobody left out gives %q", got)
+	}
+}
+
+// TestLastFull: a green run of development after a small change left tests out, so
+// the merges are counted from the last one that ran everything.
+func TestLastFull(t *testing.T) {
+	at := func(id int64, event, sha string, jobs []ciJob) fakeRun {
+		r := knownRun(id, event, development, jobs)
+		r.SHA = sha
+
+		return r
+	}
+	small := set(fullRun(), "Real-user (gcp)", skipped)
+
+	for name, tc := range map[string]struct {
+		runs []fakeRun
+		want string
+	}{
+		"after-small": {[]fakeRun{at(9, pushEvent, "c", small), at(8, nightEvent, "b", fullRun()), at(7, pushEvent, "a", fullRun())}, "b"},
+		"push":        {[]fakeRun{at(9, pushEvent, "c", fullRun()), at(8, nightEvent, "b", fullRun())}, "c"},
+		"none":        {[]fakeRun{at(9, pushEvent, "c", small)}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			polls := 0
+
+			got, err := lastFull(t.Context(), answers(t, tc.runs, "", &polls))
+			if err != nil || got != tc.want {
+				t.Fatalf("last full run on %q (%v), want %q", got, err, tc.want)
+			}
+		})
+	}
+
+	if _, err := lastFull(t.Context(), func(context.Context, string) ([]byte, error) { return nil, errors.New("down") }); err == nil {
+		t.Error("no answer of the API gives no error")
 	}
 }

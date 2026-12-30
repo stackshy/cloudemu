@@ -23,9 +23,10 @@ const ciFile = ".github/workflows/ci.yml"
 
 // ciWorkflow is the part of the CI workflow the guard reads.
 type ciWorkflow struct {
-	On       map[string]any   `yaml:"on"`
-	Defaults any              `yaml:"defaults"`
-	Jobs     map[string]ciJob `yaml:"jobs"`
+	On          map[string]any    `yaml:"on"`
+	Defaults    any               `yaml:"defaults"`
+	Concurrency map[string]string `yaml:"concurrency"`
+	Jobs        map[string]ciJob  `yaml:"jobs"`
 }
 
 type ciJob struct {
@@ -232,7 +233,7 @@ func checkRealUserCI(wf ciWorkflow, legs []string) []string {
 	return append(out, checkFailsThePR(wf, imageID)...)
 }
 
-// checkNightlyCI wants the schedule and a manual dispatch to run the nightly
+// checkNightlyCI wants the night run and a manual dispatch to run the nightly
 // extras: "Real-user nightly" only on those events, over servetest.Legs(),
 // needing the Build and image jobs, with CLOUDEMU_SCALE=1 for every step; a
 // binary step over the whole package; an image step with
@@ -249,7 +250,7 @@ func checkNightlyCI(wf ciWorkflow, legs []string) []string {
 	}
 
 	if race := wf.Jobs[jobByName(wf, raceJobName)]; !nightlyRaceStep(race) {
-		out = append(out, fmt.Sprintf("the %q job must run %q on schedule and workflow_dispatch, with CLOUDEMU_SERVE=guards",
+		out = append(out, fmt.Sprintf("the %q job must run %q at night and on workflow_dispatch, with CLOUDEMU_SERVE=guards",
 			raceJobName, nightlyRaceRun))
 	}
 
@@ -261,7 +262,7 @@ func checkNightlyCI(wf ciWorkflow, legs []string) []string {
 	j := wf.Jobs[id]
 
 	if !onlyNightly(j.If) {
-		out = append(out, fmt.Sprintf("%q must run only on schedule and workflow_dispatch", nightlyJobName))
+		out = append(out, fmt.Sprintf("%q must run only on schedule at night and on workflow_dispatch", nightlyJobName))
 	}
 
 	if got := matrixValues(j.Strategy.Matrix["leg"]); !slices.Equal(got, legs) {
@@ -334,10 +335,10 @@ func checkNightlySteps(j ciJob) []string {
 	return out
 }
 
-// onlyNightly reports whether a job condition requires the schedule or a
+// onlyNightly reports whether a job condition requires the night run or a
 // manual dispatch.
 func onlyNightly(cond string) bool {
-	return strings.Contains(cond, "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'") &&
+	return strings.Contains(cond, "github.event.schedule == '"+nightly+"' || github.event_name == 'workflow_dispatch'") &&
 		!strings.Contains(cond, "pull_request")
 }
 
@@ -531,8 +532,8 @@ func checkKubectlStep(st ciStep) []string {
 
 // checkEnginesImageCI wants the engines image job to build the engines image from
 // contrib/server/Dockerfile with its own GitHub Actions cache scope, and the
-// classifier to run the documented docker run rows when they can change: an
-// input of the engines image, or any Markdown file with a docker run line.
+// classifier to leave no file out, so the selection sees each input of the engines
+// image and each Markdown file with a docker run line.
 func checkEnginesImageCI(wf ciWorkflow) []string {
 	var out []string
 
@@ -549,29 +550,14 @@ func checkEnginesImageCI(wf ciWorkflow) []string {
 		out = append(out, fmt.Sprintf("the %q job must build %s with cache-from type=gha,scope=engines", enginesJobName, enginesDockerfile))
 	}
 
-	classify := runs(wf.Jobs[jobByName(wf, changesJobName)])
+	// A list of files here would go stale: each change runs the root jobs, and
+	// internal/ciselect finds the pages and modules whose commands need the image.
+	classify := regexp.MustCompile(`#[^\n]*`).ReplaceAllString(runs(wf.Jobs[jobByName(wf, changesJobName)]), "")
 
-	if !strings.Contains(classify, "contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true") {
-		out = append(out, fmt.Sprintf("%q must count contrib/server, contrib/realengine and contrib/dockerengine as root: "+
-			"they build the engines image", changesJobName))
-	}
-
-	if arms := markdownArms(classify); len(arms) != 1 || arms[0] != "*.md) root=true" {
-		out = append(out, fmt.Sprintf("%q must count every Markdown file as root, in one *.md arm "+
-			"(TestGuardDocumentedDockerCommands reads them all, and internal/ciselect runs their commands); arms %q", changesJobName, arms))
-	}
-
-	return out
-}
-
-// markdownArms returns each case arm of the classifier whose pattern names
-// *.md (as part of a longer pattern too), with the command the guard wants
-// after it: "*.md) root=true".
-func markdownArms(classify string) []string {
-	var out []string
-
-	for _, m := range regexp.MustCompile(`(?m)^\s*([^\s()#]*\*\.md[^\s()#]*\)(?: root=true)?)`).FindAllStringSubmatch(classify, -1) {
-		out = append(out, m[1])
+	for _, m := range regexp.MustCompile(`\bemit[ \t]+([^\n;]*)`).FindAllStringSubmatch(classify, -1) {
+		if !strings.HasPrefix(m[1], "true true ") {
+			out = append(out, fmt.Sprintf("%q must count every file as root, contrib/server and each Markdown file too, got %q", changesJobName, m[0]))
+		}
 	}
 
 	return out
@@ -1410,6 +1396,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 			editJob(wf, nightlyJobName, func(j *ciJob) { j.Name = "Nightly" })
 		}, "no job named \"Real-user nightly"},
 		"nightly-on-prs": {func(wf *ciWorkflow) { editJob(wf, nightlyJobName, func(j *ciJob) { j.If = "${{ !cancelled() }}" }) }, "only on schedule"},
+		"nightly-every-3-hours": {func(wf *ciWorkflow) {
+			editJob(wf, nightlyJobName, func(j *ciJob) { j.If = strings.Replace(j.If, ".schedule == '"+nightly+"'", "_name == 'schedule'", 1) })
+		}, "only on schedule at night"},
 		"nightly-legs": {func(wf *ciWorkflow) {
 			editJob(wf, nightlyJobName, func(j *ciJob) { j.Strategy.Matrix["leg"] = []any{"aws"} })
 		}, "nightly (${{ matrix.leg }})\" matrix legs"},
@@ -1497,23 +1486,19 @@ func TestRealUserLegsCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Env = maps.Clone(st.Env); delete(st.Env, enginesImageEnv) })
 			})
 		}, "nightly (${{ matrix.leg }})\" step \"every round-trip mode on the image\" must set CLOUDEMU_ENGINES_IMAGE"},
-		"classifier-engines-inputs": {func(wf *ciWorkflow) {
+		"classifier-list": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "contrib/server/*|", "", 1) })
+				editRunSteps(j, classifierStep, func(st *ciStep) { leaveOut(st, "^contrib/server/|\\.md$") })
 			})
-		}, "build the engines image"},
-		"classifier-docker-docs": {func(wf *ciWorkflow) {
+		}, "must count every file as root"},
+		"classifier-variable": {func(wf *ciWorkflow) {
 			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, "*.md) root=true", "README.md|docs/*.md) root=true", 1)
+				editRunSteps(j, classifierStep, func(st *ciStep) {
+					leaveOut(st, "^contrib/server/")
+					st.Run = strings.Replace(st.Run, "emit false true testcontainers", `r=false; emit "$r" true`, 1)
 				})
 			})
-		}, "count every Markdown file as root"},
-		"classifier-docs-only-md": {func(wf *ciWorkflow) {
-			editJob(wf, changesJobName, func(j *ciJob) {
-				editRunSteps(j, "case", func(st *ciStep) { st.Run = strings.Replace(st.Run, "*.md) root=true ;;", "*.md) ;;", 1) })
-			})
-		}, "in one *.md arm"},
+		}, "must count every file as root"},
 		"lint-unpinned": {func(wf *ciWorkflow) {
 			editJob(wf, "Lint", func(j *ciJob) {
 				editRunSteps(j, "install.sh", func(st *ciStep) { st.Run = strings.Replace(st.Run, "/v2.16.0/install.sh", "/HEAD/install.sh", 1) })
