@@ -21,8 +21,8 @@ const signingName = "resource-explorer-2"
 
 // Handler serves Resource Explorer 2 REST-JSON requests.
 type Handler struct {
-	rx  driver.ResourceExplorer
-	ops map[string]http.HandlerFunc
+	rx     driver.ResourceExplorer
+	routes map[string]http.HandlerFunc // by path
 }
 
 // New returns a Resource Explorer 2 handler over rx.
@@ -31,7 +31,7 @@ func New(rx driver.ResourceExplorer) *Handler {
 
 	// Every operation but the tagging ones is a POST to a fixed path. The
 	// handler takes only these exact paths, so it never shadows S3.
-	h.ops = map[string]http.HandlerFunc{
+	h.routes = map[string]http.HandlerFunc{
 		"/AssociateDefaultView":                h.associateDefaultView,
 		"/BatchGetView":                        h.batchGetView,
 		"/CreateIndex":                         h.createIndex,
@@ -70,7 +70,7 @@ func New(rx driver.ResourceExplorer) *Handler {
 // operation path. /tags is shared with other services, so a tag call is a
 // predicate the router tries in declared order.
 func (h *Handler) Routes() []server.Route {
-	paths := slices.Sorted(maps.Keys(h.ops))
+	paths := slices.Sorted(maps.Keys(h.routes))
 	routes := make([]server.Route, 0, len(paths)+1)
 
 	for _, p := range paths {
@@ -91,7 +91,7 @@ func (h *Handler) claimsRequest(r *http.Request) bool {
 		return true
 	}
 
-	_, ok := h.ops[r.URL.Path]
+	_, ok := h.routes[r.URL.Path]
 
 	return ok && r.Method == http.MethodPost
 }
@@ -102,7 +102,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if serve, ok := h.ops[r.URL.Path]; ok {
+	if serve, ok := h.routes[r.URL.Path]; ok {
 		serve(w, r)
 		return
 	}

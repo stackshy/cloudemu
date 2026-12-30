@@ -6,18 +6,16 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	rex "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func mrExplorer(url, region string) *rex.Client {
-	return rex.New(rex.Options{
-		Region: region, BaseEndpoint: aws.String(url),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
-	})
+	return rex.NewFromConfig(sdkconfig.AWS("", region, "test", "test", ""), func(o *rex.Options) { o.BaseEndpoint = aws.String(url) })
 }
 
 // TestResourceExplorerAcrossRegions promotes one Region's index and checks which
