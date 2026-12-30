@@ -24,10 +24,10 @@ name: CI
 #     What it compares with is the commit it merges onto,
 #     github.event.merge_group.base_sha; github.base_ref is empty there.
 #   * A push to development does not repeat the queue, nor the pull request when
-#     that was merged by hand after a green run of its head: the guards, the jobs
-#     that save caches and what landed in between can have broken run. A change of
-#     go.mod, a Dockerfile, this file or the selection is no proof of itself, so
-#     everything runs. No push stops the run of another.
+#     that was merged by hand after a green run of its head: the guards, once in
+#     two hours the jobs that save caches, and what landed in between can have
+#     broken run. A change of go.mod, a Dockerfile, this file or the selection is
+#     no proof of itself, so everything runs. No push stops the run of another.
 #   * Everything runs twice a day on development, at 03:00 and 15:00 UTC, and
 #     before a release. The night run adds the whole tree with -race, the large
 #     scale sizes, every round-trip mode on the image and the load rows on a
@@ -124,9 +124,11 @@ jobs:
       compat: ${{ steps.tested.outputs.compat || steps.select.outputs.compat || steps.classify.outputs.root }}
       image: ${{ steps.tested.outputs.image || steps.select.outputs.image || steps.classify.outputs.root }}
       # Lint and the image builds save caches of development, so they also run on
-      # a push that has nothing left to test.
+      # a push that has nothing left to test, once in two hours.
       lint: ${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}
       image_build: ${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}
+      # false on a push when a run of the last two hours saved the caches.
+      caches: ${{ steps.tested.outputs.caches }}
       # Empty when everything runs.
       tests: ${{ steps.tested.outputs.tests || steps.select.outputs.tests }}
       clouds: ${{ steps.tested.outputs.clouds || steps.select.outputs.clouds }}
@@ -296,7 +298,8 @@ jobs:
   go-cache:
     name: Go cache (${{ matrix.cache }})
     runs-on: ubuntu-latest
-    if: ${{ github.ref == 'refs/heads/development' }}
+    needs: changes
+    if: ${{ !cancelled() && github.ref == 'refs/heads/development' && needs.changes.outputs.caches != 'false' }}
     permissions:
       contents: read
       actions: write # delete the caches the new ones replace
