@@ -108,7 +108,7 @@ type wanted struct {
 // wantedRows returns the rows and the minimum of name, a key of rows.txt or a
 // half of one, without the rows the -skip pattern left leaves out. The minimum
 // counts the whole key, so a part of it has to pass every row listed for the
-// part.
+// part that counts as one (leafRows).
 func wantedRows(lists fs.FS, floors map[string]int, name string, left rowset.Pattern) (wanted, error) {
 	key, half := rowset.CutHalf(name)
 
@@ -131,7 +131,30 @@ func wantedRows(lists fs.FS, floors map[string]int, name string, left rowset.Pat
 		return wanted{}, fmt.Errorf("%w for %s with that -skip", errNoRows, name)
 	}
 
-	return wanted{name: name, key: key, minimum: len(rows), rows: rows}, nil
+	return wanted{name: name, key: key, minimum: leafRows(rows), rows: rows}, nil
+}
+
+// leafRows returns how many of rows have no other row of rows below them.
+// Only those count toward a minimum: a test with subtests is not counted
+// (leaves), but a list may name it next to its subtests.
+func leafRows(rows []string) int {
+	parents := map[string]bool{}
+
+	for _, r := range rows {
+		for i := strings.LastIndex(r, "/"); i > strings.Index(r, ":"); i = strings.LastIndex(r[:i], "/") {
+			parents[r[:i]] = true
+		}
+	}
+
+	n := 0
+
+	for _, r := range rows {
+		if !parents[r] {
+			n++
+		}
+	}
+
+	return n
 }
 
 // halfHolds reports whether the half of a Terraform leg runs a row.
