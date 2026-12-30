@@ -24,6 +24,7 @@ package virtualmachines
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -188,9 +189,10 @@ func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azure
 	}
 }
 
-// catalogSegments returns the path segments following ".../publishers".
+// catalogSegments returns the path segments following ".../publishers",
+// without empty segments (Azure counts "//" as one separator).
 func catalogSegments(urlPath string) []string {
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	parts := slices.DeleteFunc(strings.Split(strings.Trim(urlPath, "/"), "/"), func(p string) bool { return p == "" })
 
 	for i, p := range parts {
 		if strings.EqualFold(p, "publishers") {

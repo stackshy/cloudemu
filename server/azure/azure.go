@@ -884,6 +884,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 		deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID, registrar, d.Clock)
 		deploymentsHandler.SetRouter(internal)
+
+		if d.RPRegistration != nil {
+			deploymentsHandler.SetCatalog(d.RPRegistration)
+		}
 		hs = append(hs, deploymentsHandler)
 	}
 

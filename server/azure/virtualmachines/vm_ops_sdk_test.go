@@ -3,6 +3,8 @@ package virtualmachines_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -371,5 +373,98 @@ func TestSDKVMImageVersionsOrderAndTop(t *testing.T) {
 
 	if got := res.VirtualMachineImageResourceArray; len(got) != 1 || *got[0].Name != "22.04.202403010" {
 		t.Errorf("latest = %+v, want 22.04.202403010", got)
+	}
+}
+
+func TestSDKVMExtensionImageCatalog(t *testing.T) {
+	ts := opsServer(t)
+	ctx := context.Background()
+
+	c, err := armcompute.NewVirtualMachineExtensionImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	types, err := c.ListTypes(ctx, "eastus", "Microsoft.Azure.Extensions", nil)
+	if err != nil || len(types.VirtualMachineExtensionImageArray) == 0 {
+		t.Fatalf("types: %v", err)
+	}
+
+	var customScript bool
+	for _, img := range types.VirtualMachineExtensionImageArray {
+		if *img.Name == "CustomScript" {
+			customScript = true
+
+			if *img.Properties.OperatingSystem != "Linux" || *img.Properties.ComputeRole != "IaaS" {
+				t.Errorf("CustomScript properties = %+v", img.Properties)
+			}
+		}
+	}
+
+	if !customScript {
+		t.Error("CustomScript type missing from Microsoft.Azure.Extensions")
+	}
+
+	versions, err := c.ListVersions(ctx, "eastus", "Microsoft.Azure.Extensions", "CustomScript", nil)
+	if err != nil || len(versions.VirtualMachineExtensionImageArray) == 0 {
+		t.Fatalf("versions: %v", err)
+	}
+
+	latest := *versions.VirtualMachineExtensionImageArray[len(versions.VirtualMachineExtensionImageArray)-1].Name
+	if latest != "2.1.10" {
+		t.Errorf("latest version = %s, want 2.1.10", latest)
+	}
+
+	img, err := c.Get(ctx, "eastus", "Microsoft.Azure.Extensions", "CustomScript", latest, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if *img.Name != latest || *img.Properties.OperatingSystem != "Linux" {
+		t.Errorf("get = %+v properties %+v", img, img.Properties)
+	}
+
+	if _, err = c.ListTypes(ctx, "eastus", "Canonical", nil); respCode(err) != "ResourceNotFound" {
+		t.Errorf("unknown publisher: %v", err)
+	}
+
+	if _, err = c.ListVersions(ctx, "eastus", "Microsoft.Azure.Extensions", "NoSuchType", nil); respCode(err) != "ResourceNotFound" {
+		t.Errorf("unknown type: %v", err)
+	}
+
+	if _, err = c.Get(ctx, "eastus", "Microsoft.Azure.Extensions", "CustomScript", "0.0.1", nil); respCode(err) != "ResourceNotFound" {
+		t.Errorf("unknown version: %v", err)
+	}
+}
+
+func TestDoubleSlashAvailabilitySetGet(t *testing.T) {
+	ts := opsServer(t)
+	ctx := context.Background()
+
+	sets, err := armcompute.NewAvailabilitySetsClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = sets.CreateOrUpdate(ctx, "rg-1", "aset-1", armcompute.AvailabilitySet{Location: to.Ptr("eastus")}, nil); err != nil {
+		t.Fatalf("create availability set: %v", err)
+	}
+
+	url := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute//availabilitySets/aset-1?api-version=2024-07-01"
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "aset-1") {
+		t.Fatalf("GET with double slash = %d %s, want 200 with the set", resp.StatusCode, body)
 	}
 }

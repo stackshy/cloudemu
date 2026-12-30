@@ -39,6 +39,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/operations"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	"github.com/stackshy/cloudemu/v2/services/armdeployments/driver"
+	rpdriver "github.com/stackshy/cloudemu/v2/services/rpregistration/driver"
 )
 
 const (
@@ -68,6 +69,8 @@ type Handler struct {
 	router    http.Handler
 	now       func() time.Time
 	registrar Registrar
+	// catalog backs providers() in templates; nil makes providers() fail.
+	catalog Catalog
 }
 
 // Registrar registers a provider namespace for a subscription, as ARM does for
@@ -75,6 +78,13 @@ type Handler struct {
 // The providers API handler implements it.
 type Registrar interface {
 	Register(subscription, namespace string)
+}
+
+// Catalog is the resource provider catalog templates read through providers():
+// the namespaces, their resource types and the api-versions Azure publishes for
+// each. The providers API handler implements it.
+type Catalog interface {
+	GetProvider(namespace string) (*rpdriver.Provider, bool)
 }
 
 // New returns a deployments handler over store that registers namespaces with
@@ -87,6 +97,10 @@ func New(store Backend, tenantID string, registrar Registrar, clock config.Clock
 // SetRouter installs the ARM router that deployed resources are created
 // through. Until it is set, a deployment of any resource fails.
 func (h *Handler) SetRouter(router http.Handler) { h.router = router }
+
+// SetCatalog installs the resource provider catalog providers() reads. Until it
+// is set, a template that calls providers() fails.
+func (h *Handler) SetCatalog(catalog Catalog) { h.catalog = catalog }
 
 // route is a parsed deployments request path. rg is empty for a deployment at
 // subscription scope.
