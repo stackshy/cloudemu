@@ -21,6 +21,9 @@ const (
 	typeSubnets         = "subnets"
 
 	armSubnetNATTag = "cloudemu:azureSubnetNATGateway"
+
+	// maxSubnetPrefixLen is the mask of the smallest IPv4 subnet.
+	maxSubnetPrefixLen = 29
 )
 
 // The checks below read one store and the delete after them writes another, so
@@ -208,9 +211,9 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	}
 
 	for _, cidr := range prefixes {
-		_, candidate, err := net.ParseCIDR(cidr)
+		candidate, err := parseSubnetPrefix(name, cidr)
 		if err != nil {
-			return cerrors.Newf(cerrors.InvalidArgument, "invalid address prefix %q", cidr)
+			return err
 		}
 
 		if !cidrWithinAny(candidate, space) {
@@ -225,6 +228,28 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	}
 
 	return nil
+}
+
+// parseSubnetPrefix returns the range of a subnet. It refuses a prefix that is
+// no CIDR block, carries host bits or is an IPv4 range smaller than /29.
+func parseSubnetPrefix(name, cidr string) (*net.IPNet, error) {
+	ip, block, err := net.ParseCIDR(cidr)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid address prefix %q", cidr)
+	}
+
+	if !ip.Equal(block.IP) {
+		return nil, cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
+			"The address prefix %s in subnet %s is not valid. For the given prefix length, the address prefix should be %s.",
+			cidr, name, block)
+	}
+
+	if ones, _ := block.Mask.Size(); block.IP.To4() != nil && ones > maxSubnetPrefixLen {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"The address prefix %s in subnet %s is not valid. The smallest IPv4 subnet is /%d.", cidr, name, maxSubnetPrefixLen)
+	}
+
+	return block, nil
 }
 
 // checkAddressSpace refuses a prefix that is no CIDR block or carries host bits.
