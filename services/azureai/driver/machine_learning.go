@@ -198,6 +198,8 @@ type MLScheduleConfig struct {
 	Name          string
 	Cron          string
 	DisplayName   string
+	// IsEnabled is nil when the caller did not set it; the provider then defaults to true.
+	IsEnabled *bool
 }
 
 // MLSchedule is a workspaces/schedules resource.
