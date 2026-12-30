@@ -2,14 +2,12 @@ package serverkit
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	cognitodriver "github.com/stackshy/cloudemu/v2/services/cognito/driver"
 )
 
 // cognitoCodesPath is the admin endpoint that reads back the confirmation code
@@ -72,8 +70,7 @@ func serveCognitoCode(w http.ResponseWriter, r *http.Request, regions map[string
 	if err != nil {
 		status := http.StatusInternalServerError
 
-		var apiErr *cognitodriver.APIError
-		if errors.As(err, &apiErr) {
+		if cerrors.ReasonOf(err) != "" {
 			status = http.StatusNotFound
 		}
 

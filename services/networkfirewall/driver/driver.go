@@ -235,6 +235,7 @@ type RuleGroupFilter struct {
 // InvalidToken.
 //
 //nolint:interfacebloat // mirrors the network-firewall API surface.
+//cloudemu:primary
 type NetworkFirewall interface {
 	CreateFirewall(ctx context.Context, cfg CreateFirewallConfig) (*Firewall, error)
 	DescribeFirewall(ctx context.Context, name, arn string) (*Firewall, error)

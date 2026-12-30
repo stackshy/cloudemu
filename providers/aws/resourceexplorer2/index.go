@@ -4,7 +4,10 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
@@ -15,10 +18,42 @@ const (
 	maxIndexRegions    = 20
 )
 
-// CreateIndex creates the Region's index. The first call takes over the
-// implicit index; after that a second call is a conflict, unless it repeats the
-// original request's ClientToken and tags.
-func (m *Mock) CreateIndex(_ context.Context, in driver.CreateIndexInput) (*driver.Index, error) {
+// indexRecord is a stored index. It leaves State, ReplicatingFrom and
+// ReplicatingTo empty, and UpdatedAt until its type changes: observe fills
+// them in.
+type indexRecord struct {
+	driver.Index
+	// Implicit marks the index a region starts with.
+	Implicit    bool   `json:"implicit,omitempty"`
+	ClientToken string `json:"clientToken,omitempty"`
+	// RequestTags are the tags of the CreateIndex call, to recognize a retry.
+	RequestTags map[string]string `json:"requestTags,omitempty"`
+	// Pending is the state reported until ReadyAt.
+	Pending string    `json:"pending,omitempty"`
+	ReadyAt time.Time `json:"readyAt,omitzero"`
+}
+
+func (m *Mock) newIndex(region string) *indexRecord {
+	return &indexRecord{Index: driver.Index{
+		ARN:    idgen.AWSARN(arnService, region, m.accountID, "index/"+idgen.UUID()),
+		Region: region, Type: driver.IndexTypeLocal, CreatedAt: m.now(),
+	}}
+}
+
+// CreateIndex creates the region's index: CreateIndexWithOptions without a
+// client token.
+func (m *Mock) CreateIndex(_ context.Context, tags map[string]string) (*driver.Index, error) {
+	return m.createIndex(driver.CreateIndexInput{Tags: tags})
+}
+
+// CreateIndexWithOptions creates the region's index. The first call takes over
+// the implicit index; after that a call is a conflict, unless it repeats the
+// client token and the tags of the one that created the index.
+func (m *Mock) CreateIndexWithOptions(_ context.Context, in driver.CreateIndexInput) (*driver.Index, error) {
+	return m.createIndex(in)
+}
+
+func (m *Mock) createIndex(in driver.CreateIndexInput) (*driver.Index, error) {
 	if err := validateTags(in.Tags); err != nil {
 		return nil, err
 	}
@@ -26,37 +61,33 @@ func (m *Mock) CreateIndex(_ context.Context, in driver.CreateIndexInput) (*driv
 	m.reg.mu.Lock()
 	defer m.reg.mu.Unlock()
 
-	st := m.reg.region(m.opts.Region)
-
-	if cur := st.Index; cur != nil && !cur.Implicit {
+	if cur := m.touch(m.region).Index; cur != nil && !cur.Implicit {
 		if in.ClientToken == "" || in.ClientToken != cur.ClientToken || !maps.Equal(in.Tags, cur.RequestTags) {
-			return nil, conflict("an index already exists in Region %s: %s", m.opts.Region, cur.ARN)
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "an index already exists in Region %s: %s", m.region, cur.ARN)
 		}
 
-		out := m.viewIndex(cur)
-
-		return &out, nil
+		return m.observe(cur), nil
 	}
 
-	rec := m.createIndex(m.opts.Region)
+	rec := m.installIndex(m.region)
 	rec.ClientToken = in.ClientToken
-	rec.RequestTags = maps.Clone(in.Tags)
+	rec.RequestTags = copyTags(in.Tags)
 
 	if len(in.Tags) > 0 {
-		rec.Tags = maps.Clone(in.Tags)
+		rec.Tags = copyTags(in.Tags)
 	}
 
-	out := m.viewIndex(rec)
+	out := m.observe(rec)
 	out.State = driver.IndexStateCreating
 
-	return &out, nil
+	return out, nil
 }
 
-// createIndex installs an explicit index in region, keeping the ARN and tags of
-// an implicit one. The caller holds the write lock and has checked that no
+// installIndex puts an explicit index in region, keeping the ARN and tags of an
+// implicit one. The caller holds the write lock and has checked that no
 // explicit index exists.
-func (m *Mock) createIndex(region string) *indexRecord {
-	st := m.reg.region(region)
+func (m *Mock) installIndex(region string) *indexRecord {
+	st := m.touch(region)
 	rec := m.newIndex(region)
 
 	if st.Index != nil {
@@ -70,25 +101,24 @@ func (m *Mock) createIndex(region string) *indexRecord {
 	return rec
 }
 
-// GetIndex returns the Region's index.
+// GetIndex returns the index of the region.
 func (m *Mock) GetIndex(_ context.Context) (*driver.Index, error) {
 	m.reg.mu.RLock()
 	defer m.reg.mu.RUnlock()
 
 	rec := m.state().Index
 	if rec == nil {
-		return nil, notFound("no index exists in Region %s", m.opts.Region)
+		return nil, cerrors.Newf(cerrors.NotFound, "no index in region: %s", m.region)
 	}
 
-	out := m.viewIndex(rec)
-
-	return &out, nil
+	return m.observe(rec), nil
 }
 
-// DeleteIndex removes the Region's index and every view in the Region.
-func (m *Mock) DeleteIndex(_ context.Context, arn string) (*driver.Index, error) {
-	if err := validateARN("Arn", arn); err != nil {
-		return nil, err
+// DeleteIndex removes the index of the region and, as in AWS, every view of
+// the region. It returns the removed index and the time of the change.
+func (m *Mock) DeleteIndex(_ context.Context, arn string) (*driver.Index, time.Time, error) {
+	if err := checkARN("Arn", arn); err != nil {
+		return nil, time.Time{}, err
 	}
 
 	m.reg.mu.Lock()
@@ -96,36 +126,44 @@ func (m *Mock) DeleteIndex(_ context.Context, arn string) (*driver.Index, error)
 
 	rec, err := m.ownIndex(arn)
 	if err != nil {
-		return nil, err
+		return nil, time.Time{}, err
 	}
 
-	out := m.viewIndex(rec)
+	out := m.observe(rec)
 	out.State = driver.IndexStateDeleting
-	out.LastUpdatedAt = m.now()
+	out.UpdatedAt = m.now()
 
-	m.reg.regions[m.opts.Region] = &regionState{Views: map[string]*viewRecord{}}
+	m.clear(m.region)
 
-	return &out, nil
+	return out, out.UpdatedAt, nil
 }
 
-// ownIndex returns the Region's index when arn names it. The caller holds the lock.
+// ownIndex returns the region's index when arn names it. The caller holds the lock.
 func (m *Mock) ownIndex(arn string) (*indexRecord, error) {
 	if rec := m.state().Index; rec != nil && rec.ARN == arn {
 		return rec, nil
 	}
 
-	return nil, notFound("index not found: %s", arn)
+	return nil, cerrors.Newf(cerrors.NotFound, "index not found: %s", arn)
 }
 
-// UpdateIndexType promotes the Region's index to AGGREGATOR or demotes it to
+func checkIndexType(t string) error {
+	if t != driver.IndexTypeLocal && t != driver.IndexTypeAggregator {
+		return invalid("Type must be %s or %s", driver.IndexTypeLocal, driver.IndexTypeAggregator)
+	}
+
+	return nil
+}
+
+// UpdateIndexType promotes the region's index to AGGREGATOR or demotes it to
 // LOCAL. An account has at most one aggregator.
 func (m *Mock) UpdateIndexType(_ context.Context, arn, indexType string) (*driver.Index, error) {
-	if err := validateARN("Arn", arn); err != nil {
+	if err := checkARN("Arn", arn); err != nil {
 		return nil, err
 	}
 
-	if indexType != driver.IndexTypeLocal && indexType != driver.IndexTypeAggregator {
-		return nil, validation("Type must be %s or %s", driver.IndexTypeLocal, driver.IndexTypeAggregator)
+	if err := checkIndexType(indexType); err != nil {
+		return nil, err
 	}
 
 	m.reg.mu.Lock()
@@ -137,34 +175,32 @@ func (m *Mock) UpdateIndexType(_ context.Context, arn, indexType string) (*drive
 	}
 
 	if indexType == driver.IndexTypeAggregator {
-		if other := m.reg.aggregator(); other != "" && other != m.opts.Region {
-			return nil, conflict("the account already has an aggregator index in Region %s", other)
+		if err := m.reg.checkAggregator(m.region); err != nil {
+			return nil, err
 		}
 	}
 
 	rec.Implicit = false
 
 	if rec.Type == indexType {
-		out := m.viewIndex(rec)
-
-		return &out, nil
+		return m.observe(rec), nil
 	}
 
 	m.setType(rec, indexType)
 
-	out := m.viewIndex(rec)
+	out := m.observe(rec)
 	out.State = driver.IndexStateUpdating
 
-	return &out, nil
+	return out, nil
 }
 
 func (m *Mock) setType(rec *indexRecord, indexType string) {
 	rec.Type = indexType
-	rec.LastUpdatedAt = m.now()
+	rec.UpdatedAt = m.now()
 	m.begin(rec, driver.IndexStateUpdating)
 }
 
-// aggregator returns the Region of the account's aggregator index, or "". The
+// aggregator returns the region of the account's aggregator index, or "". The
 // caller holds the lock.
 func (r *Registry) aggregator() string {
 	for name, st := range r.regions {
@@ -176,7 +212,17 @@ func (r *Registry) aggregator() string {
 	return ""
 }
 
-// indexedRegions returns the sorted Regions that have an index. The caller
+// checkAggregator refuses region as the aggregator when another one is. The
+// caller holds the lock.
+func (r *Registry) checkAggregator(region string) error {
+	if cur := r.aggregator(); cur != "" && cur != region {
+		return cerrors.Newf(cerrors.AlreadyExists, "the account already has an aggregator index in Region %s", cur)
+	}
+
+	return nil
+}
+
+// indexedRegions returns the sorted regions that have an index. The caller
 // holds the lock.
 func (r *Registry) indexedRegions() []string {
 	out := make([]string, 0, len(r.regions))
@@ -192,13 +238,17 @@ func (r *Registry) indexedRegions() []string {
 	return out
 }
 
-// viewIndex returns a copy of rec as callers see it now. The caller holds the lock.
-func (m *Mock) viewIndex(rec *indexRecord) driver.Index {
-	out := rec.Index
-	out.Tags = maps.Clone(rec.Tags)
+// observe returns a copy of rec as callers see it now. The caller holds the lock.
+func (m *Mock) observe(rec *indexRecord) *driver.Index {
+	out := clonePtr(rec.Index)
+	out.State = driver.IndexStateActive
 
 	if rec.Pending != "" && m.now().Before(rec.ReadyAt) {
 		out.State = rec.Pending
+	}
+
+	if out.UpdatedAt.IsZero() {
+		out.UpdatedAt = out.CreatedAt
 	}
 
 	if rec.Type == driver.IndexTypeAggregator {
@@ -210,46 +260,67 @@ func (m *Mock) viewIndex(rec *indexRecord) driver.Index {
 	return out
 }
 
-// ListIndexes lists the account's indexes in every Region.
-func (m *Mock) ListIndexes(_ context.Context, in driver.ListIndexesInput) (indexes []driver.Index, nextToken string, err error) {
-	if in.Type != "" && in.Type != driver.IndexTypeLocal && in.Type != driver.IndexTypeAggregator {
-		return nil, "", validation("Type must be %s or %s", driver.IndexTypeLocal, driver.IndexTypeAggregator)
-	}
+// ListIndexes returns the account's indexes in every region.
+func (m *Mock) ListIndexes(_ context.Context) ([]driver.Index, error) {
+	return m.indexes(nil, ""), nil
+}
 
-	if len(in.Regions) > maxIndexRegions {
-		return nil, "", validation("Regions can have at most %d items", maxIndexRegions)
-	}
+// ListIndexesPage returns one page of the account's indexes, of some regions or
+// of one type.
+func (m *Mock) ListIndexesPage(
+	_ context.Context, in driver.ListIndexesInput,
+) (indexes []driver.Index, nextToken string, err error) {
+	return m.indexPage(&in)
+}
 
-	m.reg.mu.RLock()
-	defer m.reg.mu.RUnlock()
-
-	var all []driver.Index
-
-	for _, name := range m.reg.indexedRegions() {
-		rec := m.reg.regions[name].Index
-
-		if (in.Type == "" || in.Type == rec.Type) && (len(in.Regions) == 0 || slices.Contains(in.Regions, name)) {
-			all = append(all, m.viewIndex(rec))
+func (m *Mock) indexPage(in *driver.ListIndexesInput) (indexes []driver.Index, nextToken string, err error) {
+	if in.Type != "" {
+		if err := checkIndexType(in.Type); err != nil {
+			return nil, "", err
 		}
 	}
 
-	return paginate(all, in.Page, maxIndexPage)
+	if len(in.Regions) > maxIndexRegions {
+		return nil, "", invalid("Regions can have at most %d items", maxIndexRegions)
+	}
+
+	return paginate(m.indexes(in.Regions, in.Type), in.Page, maxIndexPage)
+}
+
+// indexes returns the indexes in regions of type typ. No regions and an empty
+// type take every one.
+func (m *Mock) indexes(regions []string, typ string) []driver.Index {
+	m.reg.mu.RLock()
+	defer m.reg.mu.RUnlock()
+
+	names := m.reg.indexedRegions()
+	out := make([]driver.Index, 0, len(names))
+
+	for _, name := range names {
+		rec := m.reg.regions[name].Index
+
+		if (typ == "" || typ == rec.Type) && (len(regions) == 0 || slices.Contains(regions, name)) {
+			out = append(out, *m.observe(rec))
+		}
+	}
+
+	return out
 }
 
 // ListIndexesForMembers needs an organization with trusted access to Resource
 // Explorer. The emulated account has none (see
 // GetAccountLevelServiceConfiguration), so valid requests are denied.
 func (*Mock) ListIndexesForMembers(
-	_ context.Context, accountIDs []string, page driver.Page,
+	_ context.Context, in driver.ListMemberIndexesInput,
 ) (indexes []driver.Index, nextToken string, err error) {
-	if len(accountIDs) == 0 || len(accountIDs) > maxMemberAccounts {
-		return nil, "", validation("AccountIdList must have 1 to %d items", maxMemberAccounts)
+	if len(in.AccountIDs) == 0 || len(in.AccountIDs) > maxMemberAccounts {
+		return nil, "", invalid("AccountIdList must have 1 to %d items", maxMemberAccounts)
 	}
 
-	if _, _, err := paginate[driver.Index](nil, page, maxMemberIndexPage); err != nil {
+	if _, _, err := paginate[driver.Index](nil, in.Page, maxMemberIndexPage); err != nil {
 		return nil, "", err
 	}
 
-	return nil, "", accessDenied("only the management account or a delegated administrator " +
-		"with service access enabled can list the indexes of member accounts")
+	return nil, "", cerrors.NewReason(cerrors.PermissionDenied, driver.ReasonNotAdministrator,
+		"only the management account or a delegated administrator with service access enabled can list the indexes of member accounts")
 }

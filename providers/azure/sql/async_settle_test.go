@@ -101,7 +101,7 @@ func TestAsyncSettleInstanceCreateModify(t *testing.T) {
 
 // TestAsyncSettleDatabaseStatus pins the AsyncSettle transitions on the wire
 // Databases-capability path: a database reports status Creating on create and
-// Scaling on update, then settles to "" (the wire reports terminal Online).
+// Scaling on update, then settles to Online.
 func TestAsyncSettleDatabaseStatus(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
@@ -114,35 +114,35 @@ func TestAsyncSettleDatabaseStatus(t *testing.T) {
 		t.Fatalf("CreateDatabase: %v", err)
 	}
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != dbStatusCreating {
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusCreating {
 		t.Fatalf("status before settle = %q, want Creating", s)
 	}
 
 	fc.Advance(settle.DefaultAzureDBSettle - time.Millisecond)
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != dbStatusCreating {
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusCreating {
 		t.Fatalf("status just before settle = %q, want Creating", s)
 	}
 
 	fc.Advance(time.Millisecond)
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != "" {
-		t.Fatalf("status after settle = %q, want empty (Online)", s)
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusOnline {
+		t.Fatalf("status after settle = %q, want Online", s)
 	}
 
-	// Update → Scaling → "".
+	// Update, Scaling, then Online.
 	if _, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv1", Name: "app", SKUName: "GP_Gen5_4"}); err != nil {
 		t.Fatalf("UpdateDatabase: %v", err)
 	}
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != dbStatusScaling {
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusScaling {
 		t.Fatalf("status during update = %q, want Scaling", s)
 	}
 
 	fc.Advance(settle.DefaultAzureDBSettle)
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != "" {
-		t.Fatalf("status after update settle = %q, want empty (Online)", s)
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusOnline {
+		t.Fatalf("status after update settle = %q, want Online", s)
 	}
 
 	// Delete clears the window.
@@ -150,14 +150,14 @@ func TestAsyncSettleDatabaseStatus(t *testing.T) {
 		t.Fatalf("DeleteDatabase: %v", err)
 	}
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != "" {
-		t.Fatalf("status after delete = %q, want empty", s)
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusOnline {
+		t.Fatalf("status after delete = %q, want Online", s)
 	}
 }
 
 // TestAsyncSettleDefaultOff confirms the default (AsyncSettle unset) path is
 // byte-for-byte synchronous: create and modify are observed as available (and a
-// database's status stays terminal Online, i.e. empty transient) immediately.
+// database's status stays Online) immediately.
 func TestAsyncSettleDefaultOff(t *testing.T) {
 	m := newTestMock() // no WithAsyncSettle
 	ctx := context.Background()
@@ -189,7 +189,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 		t.Fatalf("CreateDatabase: %v", err)
 	}
 
-	if s := m.DatabaseTransientStatus("srv1", "app"); s != "" {
-		t.Fatalf("database status = %q, want empty/Online (settle off)", s)
+	if s := m.databaseStatus("srv1", "app"); s != dbStatusOnline {
+		t.Fatalf("database status = %q, want Online (settle off)", s)
 	}
 }

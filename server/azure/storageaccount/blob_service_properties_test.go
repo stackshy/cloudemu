@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -55,7 +56,7 @@ func newBlobServicesClient(t *testing.T, cloudP *azureprovider.Provider) *armsto
 		},
 	}
 
-	client, err := armstorage.NewBlobServicesClient("sub-1", fakeCred{}, opts)
+	client, err := armstorage.NewBlobServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client

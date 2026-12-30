@@ -71,6 +71,8 @@ type Operation struct {
 // NetworkConnectivity is the control-plane interface a provider implements. The
 // two resource collections have identical verb/LRO shapes; only their scoping
 // differs (hubs are global, spokes are regional).
+//
+//cloudemu:primary
 type NetworkConnectivity interface {
 	CreateHub(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetHub(ctx context.Context, project, location, id string) (*Resource, error)

@@ -28,6 +28,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -39,7 +40,7 @@ const e2eProject = "e2e-project"
 func newStorageClient(t *testing.T) (context.Context, *storage.Client) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(e2eProject))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)

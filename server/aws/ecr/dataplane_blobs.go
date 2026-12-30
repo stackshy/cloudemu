@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
 // The account setting that turns cross-repository blob mounting on.
@@ -37,7 +38,7 @@ func (d *DataPlane) serveBlob(w http.ResponseWriter, r *http.Request, rt route) 
 	}
 
 	if !digestPattern.MatchString(rt.ref) {
-		writeOCIError(w, http.StatusBadRequest, codeDigestInvalid, "invalid digest "+strconv.Quote(rt.ref), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeDigestInvalid, "invalid digest "+strconv.Quote(rt.ref)))
 		return
 	}
 
@@ -98,7 +99,7 @@ func (d *DataPlane) servePresignedBlob(w http.ResponseWriter, r *http.Request) {
 
 	region, accountID, repo, digest, ok := parseStarportBlobPath(r.URL.Path)
 	if !ok {
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", "Access Denied")
+		writePresignedErr(w, cerrors.New(cerrors.PermissionDenied, "Access Denied"))
 		return
 	}
 
@@ -110,17 +111,6 @@ func (d *DataPlane) servePresignedBlob(w http.ResponseWriter, r *http.Request) {
 
 	setBlobHeaders(w.Header(), digest)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
-}
-
-func writePresignedErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsPermissionDenied(err):
-		writeS3Error(w, http.StatusForbidden, "AccessDenied", cerrors.Message(err))
-	case cerrors.IsNotFound(err):
-		writeS3Error(w, http.StatusNotFound, "NoSuchKey", cerrors.Message(err))
-	default:
-		writeS3Error(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }
 
 type s3ErrorXML struct {
@@ -169,15 +159,12 @@ func parseStarportBlobPath(path string) (region, accountID, repo, digest string,
 	return m[1], accountID, repo, digest, true
 }
 
+// presignedURL is path on the endpoint the caller used. The scheme and host
+// come first, so path can never name another host.
 func presignedURL(r *http.Request, path string, query url.Values) string {
-	u := url.URL{
-		Scheme:   wire.RequestScheme(r),
-		Host:     r.Host,
-		Path:     path,
-		RawQuery: query.Encode(),
-	}
+	u := url.URL{Path: path}
 
-	return u.String()
+	return wire.RequestScheme(r) + "://" + r.Host + u.EscapedPath() + "?" + query.Encode()
 }
 
 // setBlobHeaders sets the headers every blob response carries.
@@ -298,8 +285,8 @@ func (d *DataPlane) patchUpload(w http.ResponseWriter, r *http.Request, rt route
 
 	start, ok := chunkStart(r.Header.Get(headerContentRange), len(data))
 	if !ok {
-		writeOCIError(w, http.StatusRequestedRangeNotSatisfiable, codeBlobUploadInvalid,
-			"invalid Content-Range "+strconv.Quote(r.Header.Get(headerContentRange)), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, excInvalidLayerPart,
+			"invalid Content-Range "+strconv.Quote(r.Header.Get(headerContentRange))))
 
 		return
 	}
@@ -322,7 +309,8 @@ func (d *DataPlane) patchUpload(w http.ResponseWriter, r *http.Request, rt route
 func (d *DataPlane) completeUpload(w http.ResponseWriter, r *http.Request, rt route) {
 	digest := r.URL.Query().Get("digest")
 	if !digestPattern.MatchString(digest) {
-		writeOCIError(w, http.StatusBadRequest, codeDigestInvalid, "missing or invalid digest "+strconv.Quote(digest), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeDigestInvalid,
+			"missing or invalid digest "+strconv.Quote(digest)))
 		return
 	}
 
@@ -363,7 +351,7 @@ func (d *DataPlane) cancelUpload(w http.ResponseWriter, r *http.Request, rt rout
 func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 	data, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeOCIError(w, http.StatusBadRequest, codeBlobUploadInvalid, "reading upload body: "+err.Error(), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeBlobUploadInvalid, "reading upload body: "+err.Error()))
 		return nil, false
 	}
 
@@ -478,7 +466,7 @@ func paginateTags(w http.ResponseWriter, q url.Values, tags []string) (page []st
 
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 0 {
-		writeOCIError(w, http.StatusBadRequest, codePaginationInvalid, "invalid n "+strconv.Quote(raw), nil)
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodePaginationInvalid, "invalid n "+strconv.Quote(raw)))
 		return nil, "", false
 	}
 

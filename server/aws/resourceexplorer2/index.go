@@ -29,7 +29,7 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idx, err := h.svc.CreateIndex(r.Context(), driver.CreateIndexInput{ClientToken: req.ClientToken, Tags: req.Tags})
+	idx, err := h.newIndex(r.Context(), driver.CreateIndexInput{ClientToken: req.ClientToken, Tags: req.Tags})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -39,7 +39,7 @@ func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getIndex(w http.ResponseWriter, r *http.Request) {
-	idx, err := h.svc.GetIndex(r.Context())
+	idx, err := h.rx.GetIndex(r.Context())
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -47,7 +47,7 @@ func (h *Handler) getIndex(w http.ResponseWriter, r *http.Request) {
 
 	reply(w, getIndexResponse{
 		Arn: idx.ARN, Type: idx.Type, State: idx.State,
-		CreatedAt: timestamp(idx.CreatedAt), LastUpdatedAt: timestamp(idx.LastUpdatedAt),
+		CreatedAt: timestamp(idx.CreatedAt), LastUpdatedAt: timestamp(idx.UpdatedAt),
 		ReplicatingFrom: idx.ReplicatingFrom, ReplicatingTo: idx.ReplicatingTo,
 		Tags: nonNilTags(idx.Tags),
 	}, nil)
@@ -59,13 +59,13 @@ func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idx, err := h.svc.DeleteIndex(r.Context(), req.Arn)
+	idx, at, err := h.rx.DeleteIndex(r.Context(), req.Arn)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	reply(w, changeIndexResponse{Arn: idx.ARN, State: idx.State, LastUpdatedAt: timestamp(idx.LastUpdatedAt)}, nil)
+	reply(w, changeIndexResponse{Arn: idx.ARN, State: driver.IndexStateDeleting, LastUpdatedAt: timestamp(at)}, nil)
 }
 
 func (h *Handler) updateIndexType(w http.ResponseWriter, r *http.Request) {
@@ -78,14 +78,14 @@ func (h *Handler) updateIndexType(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	idx, err := h.svc.UpdateIndexType(r.Context(), req.Arn, req.Type)
+	idx, err := h.rx.UpdateIndexType(r.Context(), req.Arn, req.Type)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	reply(w, changeIndexResponse{
-		Arn: idx.ARN, State: idx.State, LastUpdatedAt: timestamp(idx.LastUpdatedAt), Type: idx.Type,
+		Arn: idx.ARN, State: idx.State, LastUpdatedAt: timestamp(idx.UpdatedAt), Type: idx.Type,
 	}, nil)
 }
 
@@ -100,7 +100,7 @@ func (h *Handler) listIndexes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, next, err := h.svc.ListIndexes(r.Context(), driver.ListIndexesInput{Page: req.page(), Regions: req.Regions, Type: req.Type})
+	list, next, err := h.indexesPage(r.Context(), driver.ListIndexesInput{Page: req.page(), Regions: req.Regions, Type: req.Type})
 	reply(w, toIndexList(list, next), err)
 }
 
@@ -114,30 +114,6 @@ func (h *Handler) listIndexesForMembers(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	list, next, err := h.svc.ListIndexesForMembers(r.Context(), req.AccountIDList, req.page())
-	reply(w, toIndexList(list, next), err)
-}
-
-func (h *Handler) getServiceIndex(w http.ResponseWriter, r *http.Request) {
-	idx, err := h.svc.GetServiceIndex(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	reply(w, map[string]string{"Arn": idx.ARN, "Type": idx.Type}, nil)
-}
-
-func (h *Handler) listServiceIndexes(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		pageRequest
-		Regions []string `json:"Regions"`
-	}
-
-	if !decode(w, r, &req) {
-		return
-	}
-
-	list, next, err := h.svc.ListServiceIndexes(r.Context(), req.Regions, req.page())
+	list, next, err := h.rx.ListIndexesForMembers(r.Context(), driver.ListMemberIndexesInput{Page: req.page(), AccountIDs: req.AccountIDList})
 	reply(w, toIndexList(list, next), err)
 }

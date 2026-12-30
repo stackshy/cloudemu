@@ -12,6 +12,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
@@ -66,14 +69,32 @@ func fixtures() inventory {
 	}
 }
 
-func assertException(t *testing.T, err error, want string) {
+// exception is what the wire layer picks a Resource Explorer exception by.
+type exception struct {
+	code   cerrors.Code
+	reason string
+}
+
+var (
+	exAccessDenied = exception{code: cerrors.PermissionDenied, reason: driver.ReasonNotAdministrator}
+	exConflict     = exception{code: cerrors.AlreadyExists}
+	exNotFound     = exception{code: cerrors.NotFound}
+	exUnauthorized = exception{code: cerrors.PermissionDenied, reason: driver.ReasonNoIndex}
+	exValidation   = exception{code: cerrors.InvalidArgument}
+	exARNLength    = exception{code: cerrors.InvalidArgument, reason: driver.ReasonARNLength}
+)
+
+func assertException(t *testing.T, err error, want exception) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, want, apiErr.Exception)
+	require.Error(t, err)
+	assert.Equal(t, want, exception{code: cerrors.GetCode(err), reason: cerrors.ReasonOf(err)}, "%v", err)
 }
+
+func ptr[T any](v T) *T { return &v }
+
+// every is a search for everything.
+func every() driver.SearchInput { return driver.SearchInput{QueryString: ptr("")} }
 
 // short names each result by the last segment of its ARN.
 func short(rs []driver.Resource) []string {
@@ -149,7 +170,7 @@ func TestSearchGrammar(t *testing.T) {
 		"service:ec2 tag.key:env -tag:env=dev": {"vm"},
 	} {
 		t.Run(query, func(t *testing.T) {
-			out, err := m.Search(context.Background(), driver.SearchInput{Query: query})
+			out, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr(query)})
 			require.NoError(t, err)
 			assert.ElementsMatch(t, want, short(out.Resources))
 			assert.Equal(t, len(want), out.Total)
@@ -162,17 +183,17 @@ func TestSearchRejectsBadQueries(t *testing.T) {
 	m := newRegion(nil, east)
 
 	for _, q := range []string{"tag:env", "tag:=x", "tag:", "tag.key:", "tag.value:a,", string(make([]byte, 1281))} {
-		_, err := m.Search(context.Background(), driver.SearchInput{Query: q})
-		assertException(t, err, driver.ExValidation)
+		_, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr(q)})
+		assertException(t, err, exValidation)
 	}
 
 	for _, q := range []string{"service:", "region:us-east-1,"} {
-		_, err := m.ListResources(context.Background(), driver.SearchInput{Query: q})
-		assertException(t, err, driver.ExValidation)
+		_, err := m.ListResources(context.Background(), driver.ListResourcesInput{FilterString: q})
+		assertException(t, err, exValidation)
 	}
 
-	_, err := m.ListResources(context.Background(), driver.SearchInput{Query: "freetext"})
-	assertException(t, err, driver.ExValidation)
+	_, err := m.ListResources(context.Background(), driver.ListResourcesInput{FilterString: "freetext"})
+	assertException(t, err, exValidation)
 }
 
 // TestSearchReadsMalformedFilterAsText checks that a filter without a usable
@@ -181,27 +202,27 @@ func TestSearchReadsMalformedFilterAsText(t *testing.T) {
 	ctx := context.Background()
 	m := newRegion(nil, east)
 
-	plain, err := m.CreateView(ctx, driver.CreateViewInput{Name: "plain"})
+	plain, err := m.CreateView(ctx, driver.ViewInput{Name: "plain"})
 	require.NoError(t, err)
-	tagged, err := m.CreateView(ctx, driver.CreateViewInput{Name: "tagged", IncludedProperties: []string{"tags"}})
+	tagged, err := m.CreateView(ctx, driver.ViewInput{Name: "tagged", Included: []string{"tags"}})
 	require.NoError(t, err)
 
 	for _, q := range []string{"service:", "service:ec2,", "region:us-east-1,", "resourcetype.supports:cost", "application:"} {
-		_, err := m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
-		assertException(t, err, driver.ExValidation)
+		_, err := m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, QueryString: ptr(q)})
+		assertException(t, err, exValidation)
 
-		out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, Query: "billing-data " + q})
+		out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr("billing-data " + q)})
 		require.NoError(t, err, q)
 		assert.Contains(t, short(out.Resources), "bucket", "the rest of the query still applies")
 	}
 
-	out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, Query: "service:"})
+	out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr("service:")})
 	require.NoError(t, err)
 	assert.Empty(t, out.Resources)
 }
 
 func TestSearchRanksByKeywordsMatched(t *testing.T) {
-	out, err := newRegion(nil, east).Search(context.Background(), driver.SearchInput{Query: "billing bucket"})
+	out, err := newRegion(nil, east).Search(context.Background(), driver.SearchInput{QueryString: ptr("billing bucket")})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"bucket", "queue"}, short(out.Resources))
 }
@@ -209,7 +230,7 @@ func TestSearchRanksByKeywordsMatched(t *testing.T) {
 func TestSearchResourceFields(t *testing.T) {
 	m := newRegion(nil, east)
 
-	out, err := m.Search(context.Background(), driver.SearchInput{Query: "resourcetype:ec2:instance"})
+	out, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr("resourcetype:ec2:instance")})
 	require.NoError(t, err)
 	require.Len(t, out.Resources, 1)
 
@@ -222,13 +243,16 @@ func TestSearchResourceFields(t *testing.T) {
 	// Results do not alias the inventory.
 	got.Tags["Env"] = "changed"
 
-	again, err := m.Search(context.Background(), driver.SearchInput{Query: "tag:env=prod"})
+	again, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr("tag:env=prod")})
 	require.NoError(t, err)
 	assert.Len(t, again.Resources, 1)
 }
 
 func TestSearchPropagatesInventoryErrors(t *testing.T) {
-	_, err := newRegion(nil, east).WithInventory(failingInventory{}).Search(context.Background(), driver.SearchInput{})
+	m := newRegion(nil, east)
+	m.SetInventory(failingInventory{})
+
+	_, err := m.Search(context.Background(), every())
 	require.ErrorIs(t, err, errInventory)
 }
 
@@ -259,10 +283,48 @@ func TestResourceTypes(t *testing.T) {
 		m := newRegion(nil, east)
 		m.SetInventory(inventory{{Service: tc.service, Type: tc.typ, ARN: arn, Region: east}})
 
-		out, err := m.Search(context.Background(), driver.SearchInput{})
+		out, err := m.Search(context.Background(), every())
 		require.NoError(t, err)
 		require.Len(t, out.Resources, 1)
 		assert.Equal(t, tc.want, out.Resources[0].ResourceType)
+	}
+}
+
+// TestAWSToPortableServicesRoundTrip checks that service:<awsname> finds the
+// rows of the portable service the inventory files them under, and that they
+// come back with that AWS name, so the filter and the answer stay symmetric.
+func TestAWSToPortableServicesRoundTrip(t *testing.T) {
+	for _, tc := range []struct{ aws, portable, typ string }{
+		{"secretsmanager", resourcediscovery.ServiceSecrets, resourcediscovery.TypeSecret},
+		{"ecr", resourcediscovery.ServiceContainer, resourcediscovery.TypeRepository},
+		{"sqs", resourcediscovery.ServiceQueue, resourcediscovery.TypeQueue},
+		{"sns", resourcediscovery.ServiceNotif, resourcediscovery.TypeTopic},
+		{"route53", resourcediscovery.ServiceDNS, resourcediscovery.TypeZone},
+		{"logs", resourcediscovery.ServiceLogging, resourcediscovery.TypeLogGroup},
+		{"elasticache", resourcediscovery.ServiceCache, resourcediscovery.TypeCacheCluster},
+		{"elasticloadbalancing", resourcediscovery.ServiceLB, resourcediscovery.TypeLoadBalancer},
+		{"cloudwatch", resourcediscovery.ServiceMonitoring, resourcediscovery.TypeAlarm},
+		{"s3", resourcediscovery.ServiceStorage, resourcediscovery.TypeBucket},
+		{"dynamodb", resourcediscovery.ServiceDatabase, resourcediscovery.TypeTable},
+		{"lambda", resourcediscovery.ServiceServerless, resourcediscovery.TypeFunction},
+		{"rds", resourcediscovery.ServiceRelationalDB, resourcediscovery.TypeDBInstance},
+		// ec2 holds both compute and networking.
+		{"ec2", resourcediscovery.ServiceCompute, resourcediscovery.TypeInstance},
+		{"ec2", resourcediscovery.ServiceNetworking, resourcediscovery.TypeVPC},
+	} {
+		t.Run(tc.aws+" "+tc.portable, func(t *testing.T) {
+			m := newRegion(nil, east)
+			m.SetInventory(inventory{
+				{Service: tc.portable, Type: tc.typ, ARN: "arn:aws:x:us-east-1:123456789012:wanted", Region: east},
+				{Service: "other", Type: "Thing", ARN: "arn:aws:x:us-east-1:123456789012:other", Region: east},
+			})
+
+			out, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr("service:" + tc.aws)})
+			require.NoError(t, err)
+			require.Len(t, out.Resources, 1)
+			assert.Equal(t, "arn:aws:x:us-east-1:123456789012:wanted", out.Resources[0].ARN)
+			assert.Equal(t, tc.aws, out.Resources[0].Service)
+		})
 	}
 }
 
@@ -270,16 +332,16 @@ func TestSearchUsesDefaultView(t *testing.T) {
 	ctx := context.Background()
 	m := newRegion(nil, east)
 
-	v, err := m.CreateView(ctx, driver.CreateViewInput{Name: "s3-only", FilterString: "service:s3"})
+	v, err := m.CreateView(ctx, driver.ViewInput{Name: "s3-only", QueryString: "service:s3"})
 	require.NoError(t, err)
 	require.NoError(t, m.AssociateDefaultView(ctx, v.ARN))
 
-	out, err := m.Search(ctx, driver.SearchInput{})
+	out, err := m.Search(ctx, every())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"bucket"}, short(out.Resources))
 	assert.Equal(t, v.ARN, out.ViewARN)
 
-	out, err = m.ListResources(ctx, driver.SearchInput{Query: "region:us*"})
+	out, err = m.ListResources(ctx, driver.ListResourcesInput{FilterString: "region:us*"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"bucket"}, short(out.Resources))
 	assert.Equal(t, v.ARN, out.ViewARN)
@@ -289,30 +351,30 @@ func TestViewWithoutTagsHidesThem(t *testing.T) {
 	ctx := context.Background()
 	m := newRegion(nil, east)
 
-	plain, err := m.CreateView(ctx, driver.CreateViewInput{Name: "plain", FilterString: "tag.key:team"})
+	plain, err := m.CreateView(ctx, driver.ViewInput{Name: "plain", QueryString: "tag.key:team"})
 	require.NoError(t, err)
 
-	out, err := m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN})
+	out, err := m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, QueryString: ptr("")})
 	require.NoError(t, err)
 	require.Equal(t, []string{"vm"}, short(out.Resources), "the view's own filter still sees tags")
 	assert.Empty(t, out.Resources[0].Tags)
 
-	out, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: "infra"})
+	out, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, QueryString: ptr("infra")})
 	require.NoError(t, err)
 	assert.Empty(t, out.Resources, "free text must not reach hidden tags")
 
 	for _, q := range []string{"tag:env=prod", "tag.key:env", "tag.env:prod", "tag.env:p*", "tag.env:", "-tag.env:prod"} {
-		_, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
-		assertException(t, err, driver.ExValidation)
-		_, err = m.ListResources(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
-		assertException(t, err, driver.ExValidation)
+		_, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, QueryString: ptr(q)})
+		assertException(t, err, exValidation)
+		_, err = m.ListResources(ctx, driver.ListResourcesInput{ViewARN: plain.ARN, FilterString: q})
+		assertException(t, err, exValidation)
 	}
 
 	props := []string{"tags"}
-	_, err = m.UpdateView(ctx, driver.UpdateViewInput{ARN: plain.ARN, IncludedProperties: &props})
+	_, err = m.UpdateView(ctx, plain.ARN, driver.ViewUpdate{Included: &props})
 	require.NoError(t, err)
 
-	out, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: "tag:env=prod"})
+	out, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, QueryString: ptr("tag:env=prod")})
 	require.NoError(t, err)
 	require.Len(t, out.Resources, 1)
 	assert.NotEmpty(t, out.Resources[0].Tags)
@@ -336,7 +398,7 @@ func TestSearchPagesAndCap(t *testing.T) {
 	page := driver.Page{MaxResults: &size}
 
 	for {
-		out, err := m.Search(ctx, driver.SearchInput{Page: page})
+		out, err := m.Search(ctx, driver.SearchInput{Page: page, QueryString: ptr("")})
 		require.NoError(t, err)
 		assert.Equal(t, 1000, out.Total)
 		assert.False(t, out.Complete)
@@ -355,18 +417,18 @@ func TestSearchPagesAndCap(t *testing.T) {
 	assert.Len(t, seen, 1000)
 
 	// ListResources is not capped, and pages at 1,000 unless asked for exactly that many.
-	out, err := m.ListResources(ctx, driver.SearchInput{})
+	out, err := m.ListResources(ctx, driver.ListResourcesInput{})
 	require.NoError(t, err)
 	assert.NotEmpty(t, out.NextToken)
 
 	full := int32(1000)
-	out, err = m.ListResources(ctx, driver.SearchInput{Page: driver.Page{MaxResults: &full}})
+	out, err = m.ListResources(ctx, driver.ListResourcesInput{Page: driver.Page{MaxResults: &full}})
 	require.NoError(t, err)
 	assert.Empty(t, out.NextToken)
 
 	for _, bad := range []driver.Page{{MaxResults: new(int32)}, {NextToken: "!!"}} {
-		_, err = m.Search(ctx, driver.SearchInput{Page: bad})
-		assertException(t, err, driver.ExValidation)
+		_, err = m.Search(ctx, driver.SearchInput{Page: bad, QueryString: ptr("")})
+		assertException(t, err, exValidation)
 	}
 }
 
@@ -378,21 +440,21 @@ func TestCreateIndexConflicts(t *testing.T) {
 	require.NoError(t, err)
 
 	in := driver.CreateIndexInput{ClientToken: "tok", Tags: map[string]string{"a": "b"}}
-	created, err := m.CreateIndex(ctx, in)
+	created, err := m.CreateIndexWithOptions(ctx, in)
 	require.NoError(t, err, "the first CreateIndex takes over the implicit index")
 	assert.Equal(t, implicit.ARN, created.ARN)
 	assert.Equal(t, driver.IndexStateCreating, created.State)
 
-	_, err = m.CreateIndex(ctx, driver.CreateIndexInput{})
-	assertException(t, err, driver.ExConflict)
+	_, err = m.CreateIndex(ctx, nil)
+	assertException(t, err, exConflict)
 
-	again, err := m.CreateIndex(ctx, in)
+	again, err := m.CreateIndexWithOptions(ctx, in)
 	require.NoError(t, err, "a retry with the same token is not a conflict")
 	assert.Equal(t, created.ARN, again.ARN)
 
 	in.Tags = map[string]string{"a": "other"}
-	_, err = m.CreateIndex(ctx, in)
-	assertException(t, err, driver.ExConflict)
+	_, err = m.CreateIndexWithOptions(ctx, in)
+	assertException(t, err, exConflict)
 }
 
 func TestAggregatorPromotion(t *testing.T) {
@@ -400,12 +462,12 @@ func TestAggregatorPromotion(t *testing.T) {
 	reg := resourceexplorer2.NewRegistry()
 	e, w := newRegion(reg, east), newRegion(reg, west)
 
-	eastIdx, err := e.CreateIndex(ctx, driver.CreateIndexInput{})
+	eastIdx, err := e.CreateIndex(ctx, nil)
 	require.NoError(t, err)
-	westIdx, err := w.CreateIndex(ctx, driver.CreateIndexInput{})
+	westIdx, err := w.CreateIndex(ctx, nil)
 	require.NoError(t, err)
 
-	out, err := e.Search(ctx, driver.SearchInput{})
+	out, err := e.Search(ctx, every())
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"vm", "sg", "role"}, short(out.Resources), "a LOCAL index covers its Region and global resources")
 
@@ -423,47 +485,47 @@ func TestAggregatorPromotion(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{east}, got.ReplicatingTo)
 
-	out, err = e.Search(ctx, driver.SearchInput{})
+	out, err = e.Search(ctx, every())
 	require.NoError(t, err)
 	assert.Len(t, out.Resources, 5, "an AGGREGATOR index covers every Region")
 
 	_, err = w.UpdateIndexType(ctx, westIdx.ARN, driver.IndexTypeAggregator)
-	assertException(t, err, driver.ExConflict)
+	assertException(t, err, exConflict)
 
 	_, err = w.UpdateIndexType(ctx, eastIdx.ARN, driver.IndexTypeLocal)
-	assertException(t, err, driver.ExNotFound)
+	assertException(t, err, exNotFound)
 
 	_, err = e.UpdateIndexType(ctx, eastIdx.ARN, "GLOBAL")
-	assertException(t, err, driver.ExValidation)
+	assertException(t, err, exValidation)
 
-	list, _, err := w.ListIndexes(ctx, driver.ListIndexesInput{Type: driver.IndexTypeAggregator})
+	list, _, err := w.ListIndexesPage(ctx, driver.ListIndexesInput{Type: driver.IndexTypeAggregator})
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, east, list[0].Region)
 
 	// A Region whose index is deleted drops out of the aggregator.
-	_, err = w.DeleteIndex(ctx, westIdx.ARN)
+	_, _, err = w.DeleteIndex(ctx, westIdx.ARN)
 	require.NoError(t, err)
 
-	out, err = e.Search(ctx, driver.SearchInput{})
+	out, err = e.Search(ctx, every())
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []string{"vm", "sg", "role"}, short(out.Resources))
 
-	_, err = w.Search(ctx, driver.SearchInput{})
-	assertException(t, err, driver.ExUnauthorized)
+	_, err = w.Search(ctx, every())
+	assertException(t, err, exUnauthorized)
 
 	// Demoting frees the slot.
 	_, err = e.UpdateIndexType(ctx, eastIdx.ARN, driver.IndexTypeLocal)
 	require.NoError(t, err)
 
-	westIdx, err = w.CreateIndex(ctx, driver.CreateIndexInput{})
+	westIdx, err = w.CreateIndex(ctx, nil)
 	require.NoError(t, err)
 	_, err = w.UpdateIndexType(ctx, westIdx.ARN, driver.IndexTypeAggregator)
 	require.NoError(t, err)
 }
 
 func TestImplicitIndexSearchesEveryRegion(t *testing.T) {
-	out, err := newRegion(nil, east).Search(context.Background(), driver.SearchInput{})
+	out, err := newRegion(nil, east).Search(context.Background(), every())
 	require.NoError(t, err)
 	assert.Len(t, out.Resources, 5)
 }
@@ -473,7 +535,7 @@ func TestIndexSettles(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	m := newRegion(nil, east, config.WithClock(clock), config.WithAsyncSettle())
 
-	idx, err := m.CreateIndex(ctx, driver.CreateIndexInput{})
+	idx, err := m.CreateIndex(ctx, nil)
 	require.NoError(t, err)
 
 	state := func() string {
@@ -496,12 +558,12 @@ func TestIndexSettles(t *testing.T) {
 	task, err := m.CreateResourceExplorerSetup(ctx, driver.CreateSetupInput{Regions: []string{west}, ViewName: "v"})
 	require.NoError(t, err)
 
-	regions, _, err := m.GetResourceExplorerSetup(ctx, task, driver.Page{})
+	regions, _, err := m.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: task})
 	require.NoError(t, err)
 	assert.Equal(t, driver.StatusInProgress, regions[0].IndexStep.Status)
 	clock.Advance(time.Minute)
 
-	regions, _, err = m.GetResourceExplorerSetup(ctx, task, driver.Page{})
+	regions, _, err = m.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: task})
 	require.NoError(t, err)
 	assert.Equal(t, driver.StatusSucceeded, regions[0].IndexStep.Status)
 }
@@ -511,7 +573,10 @@ func TestCreateView(t *testing.T) {
 	m := newRegion(nil, east)
 	token, scope, empty := "tok", "arn:aws:organizations::1:organization/o-1", ""
 
-	in := driver.CreateViewInput{Name: "v", ClientToken: &token, Scope: &scope, FilterString: "service:ec2", IncludedProperties: []string{"tags"}}
+	in := driver.ViewInput{
+		Name: "v", QueryString: "service:ec2", Included: []string{"tags"},
+		Options: &driver.ViewOptions{ClientToken: &token, Scope: &scope},
+	}
 	v, err := m.CreateView(ctx, in)
 	require.NoError(t, err)
 	assert.Equal(t, scope, v.Scope)
@@ -521,24 +586,24 @@ func TestCreateView(t *testing.T) {
 	assert.Equal(t, v.ARN, again.ARN)
 
 	changed := in
-	changed.FilterString = "service:s3"
+	changed.QueryString = "service:s3"
 	_, err = m.CreateView(ctx, changed)
-	assertException(t, err, driver.ExConflict)
+	assertException(t, err, exConflict)
 
-	_, err = m.CreateView(ctx, driver.CreateViewInput{Name: "v"})
-	assertException(t, err, driver.ExConflict)
+	_, err = m.CreateView(ctx, driver.ViewInput{Name: "v"})
+	assertException(t, err, exConflict)
 
-	for name, bad := range map[string]driver.CreateViewInput{
+	for name, bad := range map[string]driver.ViewInput{
 		"name":      {Name: "a b"},
-		"free text": {Name: "w", FilterString: "hello"},
-		"property":  {Name: "w", IncludedProperties: []string{"cost"}},
-		"token":     {Name: "w", ClientToken: &empty},
-		"scope":     {Name: "w", Scope: &empty},
+		"free text": {Name: "w", QueryString: "hello"},
+		"property":  {Name: "w", Included: []string{"cost"}},
+		"token":     {Name: "w", Options: &driver.ViewOptions{ClientToken: &empty}},
+		"scope":     {Name: "w", Options: &driver.ViewOptions{Scope: &empty}},
 		"tags":      {Name: "w", Tags: map[string]string{"": "x"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := m.CreateView(ctx, bad)
-			assertException(t, err, driver.ExValidation)
+			assertException(t, err, exValidation)
 		})
 	}
 }
@@ -547,7 +612,7 @@ func TestBatchGetView(t *testing.T) {
 	ctx := context.Background()
 	m := newRegion(nil, east)
 
-	v, err := m.CreateView(ctx, driver.CreateViewInput{Name: "v"})
+	v, err := m.CreateView(ctx, driver.ViewInput{Name: "v"})
 	require.NoError(t, err)
 
 	views, failed, err := m.BatchGetView(ctx, []string{v.ARN, "arn:ghost"})
@@ -557,9 +622,9 @@ func TestBatchGetView(t *testing.T) {
 	assert.Equal(t, "arn:ghost", failed[0].ViewARN)
 
 	_, _, err = m.BatchGetView(ctx, nil)
-	assertException(t, err, driver.ExValidation)
+	assertException(t, err, exValidation)
 	_, _, err = m.BatchGetView(ctx, make([]string, 21))
-	assertException(t, err, driver.ExValidation)
+	assertException(t, err, exValidation)
 }
 
 func TestSetup(t *testing.T) {
@@ -567,9 +632,9 @@ func TestSetup(t *testing.T) {
 	reg := resourceexplorer2.NewRegistry()
 	e := newRegion(reg, east)
 
-	_, err := e.CreateIndex(ctx, driver.CreateIndexInput{})
+	_, err := e.CreateIndex(ctx, nil)
 	require.NoError(t, err)
-	_, err = e.CreateView(ctx, driver.CreateViewInput{Name: "main"})
+	_, err = e.CreateView(ctx, driver.ViewInput{Name: "main"})
 	require.NoError(t, err)
 
 	task, err := e.CreateResourceExplorerSetup(ctx, driver.CreateSetupInput{
@@ -577,43 +642,43 @@ func TestSetup(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	regions, _, err := e.GetResourceExplorerSetup(ctx, task, driver.Page{})
+	regions, _, err := e.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: task})
 	require.NoError(t, err)
 	require.Len(t, regions, 2)
 
 	assert.Equal(t, driver.StatusSkipped, regions[0].IndexStep.Status, "the index existed")
 	assert.Equal(t, driver.StatusFailed, regions[0].ViewStep.Status)
-	assert.Equal(t, driver.ExConflict, regions[0].ViewStep.ErrorCode)
+	assert.Equal(t, driver.StepErrorConflict, regions[0].ViewStep.ErrorCode)
 	assert.Equal(t, driver.StatusSucceeded, regions[1].IndexStep.Status)
 	assert.Equal(t, driver.IndexTypeAggregator, regions[1].Index.Type)
 	assert.Equal(t, "main", regions[1].View.Name)
 
 	// The other Region sees what the setup made, even if it starts afterwards.
 	w := newRegion(reg, west)
-	arns, _, err := w.ListViews(ctx, driver.Page{})
+	arns, _, err := w.ListViewsPage(ctx, driver.Page{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{regions[1].View.ARN}, arns)
 
 	_, err = e.CreateResourceExplorerSetup(ctx, driver.CreateSetupInput{
 		Regions: []string{east}, AggregatorRegions: []string{east}, ViewName: "x",
 	})
-	assertException(t, err, driver.ExConflict)
+	assertException(t, err, exConflict)
 
 	del, err := e.DeleteResourceExplorerSetup(ctx, driver.DeleteSetupInput{AllRegions: true})
 	require.NoError(t, err)
 
-	regions, _, err = e.GetResourceExplorerSetup(ctx, del, driver.Page{})
+	regions, _, err = e.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: del})
 	require.NoError(t, err)
 	require.Len(t, regions, 2)
 	assert.Equal(t, driver.StatusSucceeded, regions[0].IndexStep.Status)
 
-	list, _, err := e.ListIndexes(ctx, driver.ListIndexesInput{})
+	list, _, err := e.ListIndexesPage(ctx, driver.ListIndexesInput{})
 	require.NoError(t, err)
 	assert.Empty(t, list)
 
 	del, err = e.DeleteResourceExplorerSetup(ctx, driver.DeleteSetupInput{Regions: []string{east}})
 	require.NoError(t, err)
-	regions, _, err = e.GetResourceExplorerSetup(ctx, del, driver.Page{})
+	regions, _, err = e.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: del})
 	require.NoError(t, err)
 	assert.Equal(t, driver.StatusSkipped, regions[0].IndexStep.Status)
 }
@@ -630,18 +695,18 @@ func TestSetupValidation(t *testing.T) {
 		{Regions: []string{east}, AggregatorRegions: []string{west}, ViewName: "v"},
 	} {
 		_, err := m.CreateResourceExplorerSetup(ctx, in)
-		assertException(t, err, driver.ExValidation)
+		assertException(t, err, exValidation)
 	}
 
 	for _, in := range []driver.DeleteSetupInput{{}, {AllRegions: true, Regions: []string{east}}, {Regions: []string{"x"}}} {
 		_, err := m.DeleteResourceExplorerSetup(ctx, in)
-		assertException(t, err, driver.ExValidation)
+		assertException(t, err, exValidation)
 	}
 
-	_, _, err := m.GetResourceExplorerSetup(ctx, "nope", driver.Page{})
-	assertException(t, err, driver.ExValidation)
-	_, _, err = m.GetResourceExplorerSetup(ctx, "00000000-0000-0000-0000-000000000000", driver.Page{})
-	assertException(t, err, driver.ExNotFound)
+	_, _, err := m.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: "nope"})
+	assertException(t, err, exValidation)
+	_, _, err = m.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: "00000000-0000-0000-0000-000000000000"})
+	assertException(t, err, exNotFound)
 }
 
 func TestAccountAndServiceOperations(t *testing.T) {
@@ -652,29 +717,29 @@ func TestAccountAndServiceOperations(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "DISABLED", cfg.AWSServiceAccessStatus)
 
-	_, _, err = m.ListIndexesForMembers(ctx, []string{acct}, driver.Page{})
-	assertException(t, err, driver.ExAccessDenied)
-	_, _, err = m.ListIndexesForMembers(ctx, nil, driver.Page{})
-	assertException(t, err, driver.ExValidation)
+	_, _, err = m.ListIndexesForMembers(ctx, driver.ListMemberIndexesInput{AccountIDs: []string{acct}})
+	assertException(t, err, exAccessDenied)
+	_, _, err = m.ListIndexesForMembers(ctx, driver.ListMemberIndexesInput{})
+	assertException(t, err, exValidation)
 
 	idx, err := m.GetServiceIndex(ctx)
 	require.NoError(t, err)
 
-	list, _, err := m.ListServiceIndexes(ctx, []string{east}, driver.Page{})
+	list, _, err := m.ListServiceIndexes(ctx, driver.ListServiceIndexesInput{Regions: []string{east}})
 	require.NoError(t, err)
 	require.Len(t, list, 1)
 	assert.Equal(t, idx.ARN, list[0].ARN)
 
 	_, err = m.GetServiceView(ctx, "arn:x")
-	assertException(t, err, driver.ExNotFound)
+	assertException(t, err, exNotFound)
 	_, err = m.GetManagedView(ctx, "arn:x")
-	assertException(t, err, driver.ExNotFound)
+	assertException(t, err, exNotFound)
 	_, err = m.GetManagedView(ctx, "")
-	assertException(t, err, driver.ExValidation)
+	assertException(t, err, exARNLength)
 
 	for _, list := range []func() ([]string, string, error){
 		func() ([]string, string, error) { return m.ListServiceViews(ctx, driver.Page{}) },
-		func() ([]string, string, error) { return m.ListManagedViews(ctx, nil, driver.Page{}) },
+		func() ([]string, string, error) { return m.ListManagedViews(ctx, driver.ListManagedViewsInput{}) },
 		func() ([]string, string, error) { return m.ListStreamingAccessForServices(ctx, driver.Page{}) },
 	} {
 		got, _, err := list()
@@ -705,7 +770,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	reg := resourceexplorer2.NewRegistry()
 	e, w := newRegion(reg, east), newRegion(reg, west)
 
-	_, err := e.CreateIndex(ctx, driver.CreateIndexInput{})
+	_, err := e.CreateIndex(ctx, nil)
 	require.NoError(t, err)
 
 	idx, err := e.GetIndex(ctx)
@@ -713,7 +778,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	_, err = e.UpdateIndexType(ctx, idx.ARN, driver.IndexTypeAggregator)
 	require.NoError(t, err)
 
-	v, err := w.CreateView(ctx, driver.CreateViewInput{Name: "v", FilterString: "service:s3", Tags: map[string]string{"a": "b"}})
+	v, err := w.CreateView(ctx, driver.ViewInput{Name: "v", QueryString: "service:s3", Tags: map[string]string{"a": "b"}})
 	require.NoError(t, err)
 	require.NoError(t, w.AssociateDefaultView(ctx, v.ARN))
 
@@ -725,24 +790,27 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	_, err = e.DeleteResourceExplorerSetup(ctx, driver.DeleteSetupInput{Regions: []string{"eu-west-1"}})
 	require.NoError(t, err)
 
-	data, err := e.Snapshot(ctx, true)
+	eastState, err := snapshottest.Take(ctx, e, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+	westState, err := snapshottest.Take(ctx, w, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	reg2 := resourceexplorer2.NewRegistry()
 	e2 := newRegion(reg2, east)
 	late := newRegion(reg2, "ap-south-1")
-	require.NoError(t, e2.Restore(ctx, data))
+	require.NoError(t, e2.Restore(ctx, eastState))
 
 	got, err := e2.GetIndex(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, idx.ARN, got.ARN)
 	assert.Equal(t, driver.IndexTypeAggregator, got.Type)
 
-	_, err = e2.CreateIndex(ctx, driver.CreateIndexInput{})
-	assertException(t, err, driver.ExConflict)
+	_, err = e2.CreateIndex(ctx, nil)
+	assertException(t, err, exConflict)
 
-	// Regions started after the restore pick up their restored state.
+	// A region without a mock gets one from its own state, as serve restores it.
 	w2 := newRegion(reg2, west)
+	require.NoError(t, w2.Restore(ctx, westState))
 	got, err = w2.GetIndex(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, westIdx.ARN, got.ARN)
@@ -755,16 +823,16 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, v, view)
 
-	_, _, err = e2.GetResourceExplorerSetup(ctx, task, driver.Page{})
+	_, _, err = e2.GetResourceExplorerSetup(ctx, driver.GetSetupInput{TaskID: task})
 	require.NoError(t, err)
 
 	// A deleted index stays deleted; a Region the snapshot never saw has one.
 	_, err = newRegion(reg2, "eu-west-1").GetIndex(ctx)
-	assertException(t, err, driver.ExNotFound)
+	assertException(t, err, exNotFound)
 	_, err = late.GetIndex(ctx)
 	require.NoError(t, err)
 
-	require.Error(t, e2.Restore(ctx, []byte("{")))
+	require.Error(t, e2.Restore(ctx, snapshot.Segment{State: []byte("{")}))
 }
 
 func TestConcurrentUse(t *testing.T) {
@@ -772,7 +840,7 @@ func TestConcurrentUse(t *testing.T) {
 	reg := resourceexplorer2.NewRegistry()
 	e, w := newRegion(reg, east), newRegion(reg, west)
 
-	v, err := e.CreateView(ctx, driver.CreateViewInput{Name: "v", Tags: map[string]string{"a": "b"}})
+	v, err := e.CreateView(ctx, driver.ViewInput{Name: "v", Tags: map[string]string{"a": "b"}})
 	require.NoError(t, err)
 	require.NoError(t, e.AssociateDefaultView(ctx, v.ARN))
 
@@ -785,11 +853,11 @@ func TestConcurrentUse(t *testing.T) {
 
 			for j := range 50 {
 				_ = e.TagResource(ctx, v.ARN, map[string]string{"k": fmt.Sprint(j)})
-				_, _ = w.CreateView(ctx, driver.CreateViewInput{Name: "same"})
+				_, _ = w.CreateView(ctx, driver.ViewInput{Name: "same"})
 				_, _ = e.GetView(ctx, v.ARN)
-				_, _ = e.Search(ctx, driver.SearchInput{Query: "billing"})
-				_, _, _ = w.ListIndexes(ctx, driver.ListIndexesInput{})
-				_, _ = e.Snapshot(ctx, false)
+				_, _ = e.Search(ctx, driver.SearchInput{QueryString: ptr("billing")})
+				_, _, _ = w.ListIndexesPage(ctx, driver.ListIndexesInput{})
+				_, _ = snapshottest.Take(ctx, e, snapshot.Options{})
 				_ = e.UntagResource(ctx, v.ARN, []string{"k"})
 			}
 		}()
@@ -799,7 +867,7 @@ func TestConcurrentUse(t *testing.T) {
 		<-done
 	}
 
-	arns, _, err := w.ListViews(ctx, driver.Page{})
+	arns, _, err := w.ListViewsPage(ctx, driver.Page{})
 	require.NoError(t, err)
 	assert.Len(t, arns, 1, "concurrent creates of one name make one view")
 }

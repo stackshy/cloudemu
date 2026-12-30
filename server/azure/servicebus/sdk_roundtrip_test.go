@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -14,15 +13,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newQueuesClient(t *testing.T, ts *httptest.Server) *armservicebus.QueuesClient {
 	t.Helper()
@@ -41,7 +34,7 @@ func newQueuesClient(t *testing.T, ts *httptest.Server) *armservicebus.QueuesCli
 		},
 	}
 
-	cf, err := armservicebus.NewClientFactory(subID, fakeCred{}, opts)
+	cf, err := armservicebus.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("ClientFactory: %v", err)
 	}

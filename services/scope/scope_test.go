@@ -79,3 +79,85 @@ func TestIDInResourceGroup(t *testing.T) {
 		t.Error("an empty subscription must not match")
 	}
 }
+
+func TestMovedID(t *testing.T) {
+	const (
+		oldRoot = "/subscriptions/s/resourceGroups/rg1/providers/P/t/n"
+		newRoot = "/subscriptions/s2/resourceGroups/rg2/providers/P/t/n"
+	)
+
+	cases := []struct {
+		id, want string
+		ok       bool
+	}{
+		{oldRoot, newRoot, true},
+		{"/SUBSCRIPTIONS/s/resourcegroups/RG1/providers/p/T/n", newRoot, true},
+		{oldRoot + "/child/c1", newRoot + "/child/c1", true},
+		{"subscriptions/s/resourceGroups/rg1/providers/P/t/n/x", "subscriptions/s2/resourceGroups/rg2/providers/P/t/n/x", true},
+		{oldRoot + "2", "", false},
+		{"/subscriptions/s/resourceGroups/rg1", "", false},
+		{"", "", false},
+	}
+
+	for _, tc := range cases {
+		got, ok := MovedID(tc.id, oldRoot, newRoot)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("MovedID(%q) = %q, %v; want %q, %v", tc.id, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	if _, ok := MovedID(oldRoot, "", newRoot); ok {
+		t.Error("MovedID with an empty root matched")
+	}
+}
+
+func TestIDAtOrBelow(t *testing.T) {
+	const group = "/subscriptions/s/resourceGroups/rg1"
+
+	tests := []struct {
+		id, ancestor string
+		want         bool
+	}{
+		{group, group, true},
+		{"subscriptions/S/resourcegroups/RG1/", group + "/", true},
+		{group + "/providers/P/t/n", group, true},
+		{group + "0", group, false},
+		{"/subscriptions/s", group, false},
+		{group, "/", true},
+		{"/", "", true},
+		{"/", group, false},
+	}
+
+	for _, tc := range tests {
+		if got := IDAtOrBelow(tc.id, tc.ancestor); got != tc.want {
+			t.Errorf("IDAtOrBelow(%q, %q) = %v, want %v", tc.id, tc.ancestor, got, tc.want)
+		}
+	}
+}
+
+func TestMoveApplyChangesOnlyTheRoot(t *testing.T) {
+	mv := Move{
+		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/microsoft.x/things/CASEY",
+		OldRoot:    "/subscriptions/s/resourceGroups/rg1",
+		NewRoot:    "/subscriptions/s/resourceGroups/Dst",
+	}
+
+	cases := []struct {
+		id, want string
+		ok       bool
+	}{
+		{"/subscriptions/s/resourceGroups/rg1/providers/Microsoft.X/things/casey",
+			"/subscriptions/s/resourceGroups/Dst/providers/Microsoft.X/things/casey", true},
+		{"subscriptions/s/resourcegroups/RG1/providers/Microsoft.X/things/casey/providers/Ext/e/n",
+			"subscriptions/s/resourceGroups/Dst/providers/Microsoft.X/things/casey/providers/Ext/e/n", true},
+		{"/subscriptions/s/resourceGroups/rg1/providers/Microsoft.X/things/caseyb", "", false},
+		{"/subscriptions/s/resourceGroups/rg1", "", false},
+	}
+
+	for _, tc := range cases {
+		got, ok := mv.Apply(tc.id)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("Apply(%q) = %q, %v; want %q, %v", tc.id, got, ok, tc.want, tc.ok)
+		}
+	}
+}

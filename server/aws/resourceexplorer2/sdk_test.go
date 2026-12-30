@@ -9,17 +9,16 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	rex "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -46,6 +45,7 @@ func TestSDKResourceExplorer2(t *testing.T) {
 		DynamoDB:          cloud.DynamoDB,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -187,6 +187,7 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		S3:                cloud.S3,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -270,6 +271,7 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 	srv := awsserver.New(awsserver.Drivers{
 		S3:                cloud.S3,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -323,13 +325,7 @@ func rexHasResourceType(resources []rextypes.Resource, want string) bool {
 func newREXClient(t *testing.T, baseURL string) *rex.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")),
-	)
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "k", "s", "")
 
 	return rex.NewFromConfig(cfg, func(o *rex.Options) {
 		o.BaseEndpoint = aws.String(baseURL)

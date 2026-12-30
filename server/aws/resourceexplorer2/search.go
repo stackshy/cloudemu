@@ -3,7 +3,6 @@ package resourceexplorer2
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
@@ -23,12 +22,7 @@ func (h *Handler) search(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.QueryString == nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, driver.ExValidation, "QueryString is required")
-		return
-	}
-
-	out, err := h.svc.Search(r.Context(), driver.SearchInput{Page: req.page(), Query: *req.QueryString, ViewARN: req.ViewArn})
+	out, err := h.rx.Search(r.Context(), driver.SearchInput{Page: req.page(), QueryString: req.QueryString, ViewARN: req.ViewArn})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -51,8 +45,8 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := h.svc.ListResources(r.Context(), driver.SearchInput{
-		Page: req.page(), Query: req.Filters.FilterString, ViewARN: req.ViewArn,
+	out, err := h.rx.ListResources(r.Context(), driver.ListResourcesInput{
+		Page: req.page(), FilterString: req.Filters.FilterString, ViewARN: req.ViewArn,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -68,7 +62,7 @@ func (h *Handler) listSupportedResourceTypes(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	types, next, err := h.svc.ListSupportedResourceTypes(r.Context(), req.page())
+	types, next, err := h.rx.ListSupportedResourceTypes(r.Context(), req.page())
 
 	body := struct {
 		ResourceTypes []supportedResourceType `json:"ResourceTypes"`

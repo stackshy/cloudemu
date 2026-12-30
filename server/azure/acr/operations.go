@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -52,7 +53,7 @@ func (h *Handler) getRepositoryProperties(w http.ResponseWriter, r *http.Request
 func (h *Handler) updateRepositoryProperties(w http.ResponseWriter, r *http.Request, repo string) {
 	writer, ok := h.registry.(crdriver.AzureRepositoryWriter)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, "UNSUPPORTED", "attribute updates are not supported by this registry driver")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonNotSupported, "attribute updates are not supported by this registry driver"))
 		return
 	}
 
@@ -108,7 +109,7 @@ func (h *Handler) getTagProperties(w http.ResponseWriter, r *http.Request, repo,
 
 	img, err := h.registry.GetImage(r.Context(), repo, tag)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "TAG_UNKNOWN", "tag "+tag+" not found in repository "+repo)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, codeTagUnknown, "tag "+tag+" not found in repository "+repo))
 		return
 	}
 
@@ -129,7 +130,7 @@ func (h *Handler) getTagProperties(w http.ResponseWriter, r *http.Request, repo,
 func (h *Handler) updateTagProperties(w http.ResponseWriter, r *http.Request, repo, tag string) {
 	writer, ok := h.registry.(crdriver.AzureRepositoryWriter)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, "UNSUPPORTED", "attribute updates are not supported by this registry driver")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonNotSupported, "attribute updates are not supported by this registry driver"))
 		return
 	}
 
@@ -149,7 +150,7 @@ func (h *Handler) updateTagProperties(w http.ResponseWriter, r *http.Request, re
 func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, repo, tag string) {
 	writer, ok := h.registry.(crdriver.AzureRepositoryWriter)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, "UNSUPPORTED", "tag deletion is not supported by this registry driver")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonNotSupported, "tag deletion is not supported by this registry driver"))
 		return
 	}
 
@@ -198,7 +199,7 @@ func (h *Handler) getManifestProperties(w http.ResponseWriter, r *http.Request, 
 func (h *Handler) updateManifestProperties(w http.ResponseWriter, r *http.Request, repo, digest string) {
 	writer, ok := h.registry.(crdriver.AzureRepositoryWriter)
 	if !ok {
-		writeErr(w, http.StatusNotImplemented, "UNSUPPORTED", "attribute updates are not supported by this registry driver")
+		writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonNotSupported, "attribute updates are not supported by this registry driver"))
 		return
 	}
 
@@ -220,7 +221,7 @@ func (h *Handler) updateManifestProperties(w http.ResponseWriter, r *http.Reques
 func decodeAttributesPatch(w http.ResponseWriter, r *http.Request) (changeableAttributesPatch, bool) {
 	var patch changeableAttributesPatch
 	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
-		writeErr(w, http.StatusBadRequest, "INVALID_REQUEST", "malformed changeableAttributes body")
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed changeableAttributes body"))
 		return changeableAttributesPatch{}, false
 	}
 

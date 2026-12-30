@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
@@ -27,10 +28,6 @@ func maskWants(mask, field string) bool {
 
 func writeJSON(w http.ResponseWriter, v any) {
 	gcprest.WriteJSON(w, http.StatusOK, v)
-}
-
-func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	gcprest.WriteError(w, status, reason, msg)
 }
 
 func writeCErr(w http.ResponseWriter, err error) {
@@ -90,5 +87,5 @@ func writeResourceOp(w http.ResponseWriter, op *driver.Operation, resource map[s
 
 // methodNotAllowed writes a 405 in GCP error shape.
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	writeCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

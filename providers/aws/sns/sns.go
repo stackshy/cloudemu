@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
-	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -18,15 +18,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	qdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.Notification.
-var _ driver.Notification = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Notification = (*Mock)(nil)
+	_ driver.SNSTagger    = (*Mock)(nil)
+	_ driver.SNSTopics    = (*Mock)(nil)
+)
 
 // Subscription lifecycle states.
 const (
@@ -47,6 +50,12 @@ const (
 // fifoSuffix is the mandatory topic-name suffix for a FIFO SNS topic.
 const fifoSuffix = ".fifo"
 
+// maxTopicNameLen is the longest topic name SNS accepts, including a .fifo suffix.
+const maxTopicNameLen = 256
+
+// topicNamePattern matches the characters SNS allows in a topic name, before any .fifo suffix.
+var topicNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
 // SNS delivery-outcome metric names.
 const (
 	metricNotificationsDelivered = "NumberOfNotificationsDelivered"
@@ -63,10 +72,11 @@ type publishedMessage struct {
 
 type topicData struct {
 	info          driver.TopicInfo
-	subscriptions *memstore.Store[driver.SubscriptionInfo]
-	messages      []publishedMessage
-	deleted       int // monotonic count of unsubscribed endpoints
-	mu            sync.RWMutex
+	subscriptions *memstore.Store[driver.SubscriptionInfo] //clonegen:share
+	// messages is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	messages []publishedMessage //clonegen:share
+	deleted  int                // monotonic count of unsubscribed endpoints
 }
 
 // confirmationProtocols is the set of SNS protocols whose subscriptions start
@@ -134,6 +144,8 @@ type Mock struct {
 	sqs        SQSDeliverer
 	lambda     LambdaInvoker
 	httpState
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -152,12 +164,12 @@ func (m *Mock) SetLambdaInvoker(l LambdaInvoker) {
 	m.lambda = l
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/SNS", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -165,10 +177,14 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 
 // New creates a new SNS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		topics:    memstore.New[*topicData](),
+		writes:    writes,
+		topics:    memstore.New[*topicData](counted),
 		opts:      opts,
-		httpState: newHTTPState(),
+		httpState: newHTTPState(opts),
 	}
 }
 
@@ -189,7 +205,22 @@ func arnRegion(arn, fallback string) string {
 	return parts[regionField]
 }
 
-func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
+// validTopicName reports whether name is 1-256 characters of letters, digits, hyphens and
+// underscores, with the .fifo suffix allowed only for FIFO topics.
+func validTopicName(name string, fifo bool) bool {
+	if len(name) > maxTopicNameLen {
+		return false
+	}
+
+	if fifo {
+		name = strings.TrimSuffix(name, fifoSuffix)
+	}
+
+	return topicNamePattern.MatchString(name)
+}
+
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
@@ -199,11 +230,15 @@ func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver
 			"Invalid parameter: Name Reason: FIFO Topic Names must end with .fifo")
 	}
 
+	if !validTopicName(cfg.Name, cfg.FifoTopic) {
+		return nil, errors.New(errors.InvalidArgument, "Invalid parameter: Topic Name")
+	}
+
 	if m.topics.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "topic %q already exists", cfg.Name)
 	}
 
-	arn := idgen.AWSARN("sns", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, cfg.Name)
+	arn := idgen.AWSARN("sns", m.opts.Region, m.opts.AccountID, cfg.Name)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -229,7 +264,7 @@ func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver
 
 	td := &topicData{
 		info:          info,
-		subscriptions: memstore.New[driver.SubscriptionInfo](),
+		subscriptions: memstore.New[driver.SubscriptionInfo](memstore.WithCounter(m.writes)),
 	}
 
 	m.topics.Set(cfg.Name, td)
@@ -277,11 +312,7 @@ func (td *topicData) withCounts() driver.TopicInfo {
 
 	info.SubscriptionsConfirmed = confirmed
 	info.SubscriptionsPending = pending
-
-	td.mu.RLock()
 	info.SubscriptionsDeleted = td.deleted
-	td.mu.RUnlock()
-
 	info.SubscriptionCount = confirmed + pending
 
 	return info
@@ -308,52 +339,60 @@ func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.Topic
 // CreateOrUpdate-on-existing semantics (display name and tags come from the
 // request; identity is preserved).
 func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
-	td, ok := m.topics.Get(cfg.Name)
-	if !ok {
+	var updated *topicData
+
+	found, err := m.topics.Mutate(cfg.Name, func(p **topicData) error {
+		td := *p
+		if err := applyTopicUpdate(&td.info, &cfg); err != nil {
+			return err
+		}
+
+		updated = td
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.Name)
 	}
 
-	if cfg.DisplayName != "" {
-		td.info.DisplayName = cfg.DisplayName
+	if err != nil {
+		return nil, err
 	}
 
-	if cfg.Tags != nil {
-		td.info.Tags = maps.Clone(cfg.Tags)
-	}
-
-	if cfg.Policy != "" {
-		td.info.Policy = cfg.Policy
-	}
-
-	if cfg.DeliveryPolicy != "" {
-		td.info.DeliveryPolicy = cfg.DeliveryPolicy
-	}
-
-	if cfg.KmsMasterKeyID != "" {
-		td.info.KmsMasterKeyID = cfg.KmsMasterKeyID
-	}
-
-	if cfg.ContentBasedDeduplicationSet {
-		if !td.info.FifoTopic {
-			return nil, errors.New(errors.InvalidArgument,
-				"Invalid parameter: Attributes Reason: ContentBasedDeduplication attribute "+
-					"is not applicable for standard topics")
-		}
-
-		td.info.ContentBasedDeduplication = cfg.ContentBasedDeduplication
-	}
-
-	applyUpdateFeedbackAttrs(&td.info, &cfg)
-
-	if !cfg.Scope.IsZero() {
-		td.info.Scope = cfg.Scope
-	}
-
-	m.topics.Set(cfg.Name, td)
-
-	result := td.withCounts()
+	result := updated.withCounts()
 
 	return &result, nil
+}
+
+// applyTopicUpdate copies the set fields of cfg onto info.
+func applyTopicUpdate(info *driver.TopicInfo, cfg *driver.TopicConfig) error {
+	if cfg.ContentBasedDeduplicationSet && !info.FifoTopic {
+		return errors.New(errors.InvalidArgument,
+			"Invalid parameter: Attributes Reason: ContentBasedDeduplication attribute "+
+				"is not applicable for standard topics")
+	}
+
+	setIfNonEmpty(&info.DisplayName, cfg.DisplayName)
+
+	if cfg.Tags != nil {
+		info.Tags = maps.Clone(cfg.Tags)
+	}
+
+	setIfNonEmpty(&info.Policy, cfg.Policy)
+	setIfNonEmpty(&info.DeliveryPolicy, cfg.DeliveryPolicy)
+	setIfNonEmpty(&info.KmsMasterKeyID, cfg.KmsMasterKeyID)
+
+	if cfg.ContentBasedDeduplicationSet {
+		info.ContentBasedDeduplication = cfg.ContentBasedDeduplication
+	}
+
+	applyUpdateFeedbackAttrs(info, cfg)
+
+	if !cfg.Scope.IsZero() {
+		info.Scope = cfg.Scope
+	}
+
+	return nil
 }
 
 // applyCreateFeedbackAttrs copies SignatureVersion, TracingConfig,
@@ -432,39 +471,59 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 
 	// Subscribe is idempotent on (TopicArn, Protocol, Endpoint): real SNS
 	// returns the existing subscription (pending or confirmed) instead of
-	// creating a duplicate. td.mu serializes the scan-then-create so two
-	// concurrent identical Subscribe calls can't both observe "not found" and
-	// each create their own subscription.
-	td.mu.Lock()
-	defer td.mu.Unlock()
+	// creating a duplicate. The topic's Mutate serializes the scan-then-create
+	// so two concurrent identical Subscribe calls can't both observe "not found"
+	// and each create their own subscription.
+	var (
+		sub     driver.SubscriptionInfo
+		created bool
+		cur     *topicData
+	)
 
-	for _, s := range td.subscriptions.All() {
-		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
-			// Re-subscribing a still-pending http(s) endpoint resends the confirmation.
-			if isHTTPProtocol(s.Protocol) && s.Status == statusPending {
-				m.controlMessage(td, &s, msgTypeSubscribe, base)
-			}
+	found, err := m.topics.Mutate(cfg.TopicID, func(p **topicData) error {
+		var err error
 
-			result := s
+		cur = *p
+		sub, created, err = m.subscribeLocked(cur, &cfg)
 
-			return &result, nil
-		}
+		return err
+	})
+	if !found {
+		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.TopicID)
 	}
 
-	sub, err := m.newSubscription(td, &cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	td.subscriptions.Set(sub.ID, sub)
-
-	if isHTTPProtocol(sub.Protocol) {
-		m.controlMessage(td, &sub, msgTypeSubscribe, base)
+	// A new http(s) subscription, or a re-subscribe of a still-pending one,
+	// gets a confirmation.
+	if isHTTPProtocol(sub.Protocol) && (created || sub.Status == statusPending) {
+		m.controlMessage(ctx, cur, &sub, msgTypeSubscribe, base)
 	}
 
 	result := sub
 
 	return &result, nil
+}
+
+// subscribeLocked returns td's subscription matching cfg, creating it when
+// none exists. Callers run it inside the topic's Mutate.
+func (m *Mock) subscribeLocked(td *topicData, cfg *driver.SubscriptionConfig) (driver.SubscriptionInfo, bool, error) {
+	for _, s := range td.subscriptions.All() {
+		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
+			return s, false, nil
+		}
+	}
+
+	sub, err := m.newSubscription(td, cfg)
+	if err != nil {
+		return sub, false, err
+	}
+
+	td.subscriptions.Set(sub.ID, sub)
+
+	return sub, true, nil
 }
 
 // validateSubscribe checks the Subscribe request's protocol and endpoint.
@@ -527,18 +586,20 @@ func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (d
 func (m *Mock) Unsubscribe(ctx context.Context, subscriptionID string) error {
 	all := m.topics.All()
 
-	for _, td := range all {
+	for name, td := range all {
 		sub, found := td.subscriptions.Get(subscriptionID)
 		if !found || !td.subscriptions.Delete(subscriptionID) {
 			continue
 		}
 
-		td.mu.Lock()
-		td.deleted++
-		td.mu.Unlock()
+		_, _ = m.topics.Mutate(name, func(p **topicData) error {
+			(*p).deleted++
+
+			return nil
+		})
 
 		if isHTTPProtocol(sub.Protocol) && sub.Status == statusConfirmed {
-			m.controlMessage(td, &sub, msgTypeUnsubscribe,
+			m.controlMessage(ctx, td, &sub, msgTypeUnsubscribe,
 				baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
 		}
 
@@ -607,27 +668,40 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 		attrs[k] = v
 	}
 
-	td.mu.Lock()
-	td.messages = append(td.messages, publishedMessage{
+	msg := publishedMessage{
 		ID:         msgID,
 		TopicID:    input.TopicID,
 		Subject:    input.Subject,
 		Message:    input.Message,
 		Attributes: attrs,
-	})
-	ordinal := len(td.messages)
-	td.mu.Unlock()
+	}
 
-	m.fanOutToSQS(ctx, td, msgID, &input)
-	m.fanOutToLambda(ctx, td, msgID, &input)
-	m.fanOutToHTTP(ctx, td, msgID, &input)
+	var (
+		ordinal int
+		cur     *topicData
+	)
+
+	if found, _ := m.topics.Mutate(input.TopicID, func(p **topicData) error {
+		t := *p
+		t.messages = append(t.messages, msg)
+		ordinal = len(t.messages)
+		cur = t
+
+		return nil
+	}); !found {
+		return nil, errors.Newf(errors.NotFound, "topic %q not found", input.TopicID)
+	}
+
+	m.fanOutToSQS(ctx, cur, msgID, &input)
+	m.fanOutToLambda(ctx, cur, msgID, &input)
+	m.fanOutToHTTP(ctx, cur, msgID, &input)
 
 	dims := map[string]string{"TopicName": input.TopicID}
-	m.emitMetric("NumberOfMessagesPublished", 1, "Count", dims)
-	m.emitMetric("PublishSize", float64(len(input.Message)), "Bytes", dims)
+	m.emitMetric(ctx, "NumberOfMessagesPublished", 1, "Count", dims)
+	m.emitMetric(ctx, "PublishSize", float64(len(input.Message)), "Bytes", dims)
 
 	out := &driver.PublishOutput{MessageID: msgID}
-	if td.info.FifoTopic {
+	if cur.info.FifoTopic {
 		out.SequenceNumber = fifoSequenceNumber(ordinal)
 	}
 
@@ -845,7 +919,7 @@ func (m *Mock) deliverToLambda(ctx context.Context, functionARN string, payload 
 		metric = metricNotificationsFailed
 	}
 
-	m.emitMetric(metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
+	m.emitMetric(ctx, metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
 }
 
 // deliverToSQS fans one message out to a single SQS subscription, carrying the
@@ -864,7 +938,7 @@ func (m *Mock) deliverToSQS(
 		metric = metricNotificationsFailed
 	}
 
-	m.emitMetric(metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
+	m.emitMetric(ctx, metric, 1, "Count", map[string]string{"TopicName": input.TopicID})
 }
 
 // notificationEnvelope builds the SNS Notification JSON that wraps a published

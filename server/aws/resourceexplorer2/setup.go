@@ -21,7 +21,7 @@ func (h *Handler) createSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.svc.CreateResourceExplorerSetup(r.Context(), driver.CreateSetupInput{
+	id, err := h.rx.CreateResourceExplorerSetup(r.Context(), driver.CreateSetupInput{
 		Regions: req.RegionList, AggregatorRegions: req.AggregatorRegions, ViewName: req.ViewName,
 	})
 	reply(w, taskBody{TaskID: id}, err)
@@ -37,7 +37,7 @@ func (h *Handler) deleteSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	id, err := h.svc.DeleteResourceExplorerSetup(r.Context(), driver.DeleteSetupInput{
+	id, err := h.rx.DeleteResourceExplorerSetup(r.Context(), driver.DeleteSetupInput{
 		Regions: req.RegionList, AllRegions: req.DeleteInAllRegions,
 	})
 	reply(w, taskBody{TaskID: id}, err)
@@ -53,7 +53,7 @@ func (h *Handler) getSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	regions, next, err := h.svc.GetResourceExplorerSetup(r.Context(), req.TaskID, req.page())
+	regions, next, err := h.rx.GetResourceExplorerSetup(r.Context(), driver.GetSetupInput{Page: req.page(), TaskID: req.TaskID})
 
 	body := struct {
 		Regions   []regionStatus `json:"Regions"`
@@ -65,32 +65,4 @@ func (h *Handler) getSetup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reply(w, body, err)
-}
-
-func (h *Handler) getAccountConfiguration(w http.ResponseWriter, r *http.Request) {
-	cfg, err := h.svc.GetAccountLevelServiceConfiguration(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	org := map[string]string{"AWSServiceAccessStatus": cfg.AWSServiceAccessStatus}
-	if cfg.ServiceLinkedRole != "" {
-		org["ServiceLinkedRole"] = cfg.ServiceLinkedRole
-	}
-
-	reply(w, map[string]any{"OrgConfiguration": org}, nil)
-}
-
-func (h *Handler) listStreamingAccess(w http.ResponseWriter, r *http.Request) {
-	var req pageRequest
-	if !decode(w, r, &req) {
-		return
-	}
-
-	services, next, err := h.svc.ListStreamingAccessForServices(r.Context(), req.page())
-	reply(w, struct {
-		StreamingAccessForServices []string `json:"StreamingAccessForServices"`
-		NextToken                  string   `json:"NextToken,omitempty"`
-	}{nonNil(services), next}, err)
 }

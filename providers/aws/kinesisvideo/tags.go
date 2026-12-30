@@ -13,11 +13,7 @@ func (m *Mock) TagStream(_ context.Context, ref driver.StreamRef, tags map[strin
 		return err
 	}
 
-	if !m.mergeStreamTags(name, tags) {
-		return notFound("stream", name)
-	}
-
-	return nil
+	return m.mergeStreamTags(name, tags)
 }
 
 // UntagStream removes the named tag keys from a stream.
@@ -27,11 +23,7 @@ func (m *Mock) UntagStream(_ context.Context, ref driver.StreamRef, tagKeys []st
 		return err
 	}
 
-	if !m.removeStreamTags(name, tagKeys) {
-		return notFound("stream", name)
-	}
-
-	return nil
+	return m.removeStreamTags(name, tagKeys)
 }
 
 // ListTagsForStream returns a copy of a stream's tags. Kinesis Video paginates
@@ -60,18 +52,10 @@ func (m *Mock) TagResource(_ context.Context, resourceARN string, tags map[strin
 	}
 
 	if resType == resourceStream {
-		if !m.mergeStreamTags(name, tags) {
-			return notFound("stream", name)
-		}
-
-		return nil
+		return m.mergeStreamTags(name, tags)
 	}
 
-	if !m.mergeChannelTags(name, tags) {
-		return notFound("signaling channel", name)
-	}
-
-	return nil
+	return m.mergeChannelTags(name, tags)
 }
 
 // UntagResource removes tag keys from a stream or signaling channel by ARN.
@@ -82,18 +66,10 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, tagKeys []st
 	}
 
 	if resType == resourceStream {
-		if !m.removeStreamTags(name, tagKeys) {
-			return notFound("stream", name)
-		}
-
-		return nil
+		return m.removeStreamTags(name, tagKeys)
 	}
 
-	if !m.removeChannelTags(name, tagKeys) {
-		return notFound("signaling channel", name)
-	}
-
-	return nil
+	return m.removeChannelTags(name, tagKeys)
 }
 
 // ListTagsForResource returns a copy of a stream's or channel's tags.
@@ -122,45 +98,91 @@ func (m *Mock) ListTagsForResource(
 	return orEmptyTags(c.Tags), "", nil
 }
 
-func (m *Mock) mergeStreamTags(name string, tags map[string]string) bool {
-	return m.streams.Update(name, func(s driver.StreamInfo) driver.StreamInfo {
-		s.Tags = mergeTags(s.Tags, tags)
+func (m *Mock) mergeStreamTags(name string, tags map[string]string) error {
+	if len(tags) == 0 {
+		return invalid("Tags must contain at least 1 tag")
+	}
+
+	var limitErr error
+
+	ok := m.streams.Update(name, func(s driver.StreamInfo) driver.StreamInfo {
+		s.Tags, limitErr = mergeTags(s.Tags, tags)
 
 		return s
 	})
+	if !ok {
+		return notFound("stream", name)
+	}
+
+	return limitErr
 }
 
-func (m *Mock) removeStreamTags(name string, keys []string) bool {
-	return m.streams.Update(name, func(s driver.StreamInfo) driver.StreamInfo {
+func (m *Mock) removeStreamTags(name string, keys []string) error {
+	if err := checkTagKeys(keys); err != nil {
+		return err
+	}
+
+	ok := m.streams.Update(name, func(s driver.StreamInfo) driver.StreamInfo {
 		s.Tags = removeTags(s.Tags, keys)
 
 		return s
 	})
+	if !ok {
+		return notFound("stream", name)
+	}
+
+	return nil
 }
 
-func (m *Mock) mergeChannelTags(name string, tags map[string]string) bool {
-	return m.channels.Update(name, func(c driver.ChannelInfo) driver.ChannelInfo {
-		c.Tags = mergeTags(c.Tags, tags)
+func (m *Mock) mergeChannelTags(name string, tags map[string]string) error {
+	if len(tags) == 0 {
+		return invalid("Tags must contain at least 1 tag")
+	}
+
+	var limitErr error
+
+	ok := m.channels.Update(name, func(c driver.ChannelInfo) driver.ChannelInfo {
+		c.Tags, limitErr = mergeTags(c.Tags, tags)
 
 		return c
 	})
+	if !ok {
+		return notFound("signaling channel", name)
+	}
+
+	return limitErr
 }
 
-func (m *Mock) removeChannelTags(name string, keys []string) bool {
-	return m.channels.Update(name, func(c driver.ChannelInfo) driver.ChannelInfo {
+func (m *Mock) removeChannelTags(name string, keys []string) error {
+	if err := checkTagKeys(keys); err != nil {
+		return err
+	}
+
+	ok := m.channels.Update(name, func(c driver.ChannelInfo) driver.ChannelInfo {
 		c.Tags = removeTags(c.Tags, keys)
 
 		return c
 	})
+	if !ok {
+		return notFound("signaling channel", name)
+	}
+
+	return nil
+}
+
+// checkTagKeys enforces the key count of an untag request.
+func checkTagKeys(keys []string) error {
+	if len(keys) == 0 || len(keys) > maxTagsPerResource {
+		return invalid("TagKeyList must contain 1 to %d keys, got %d", maxTagsPerResource, len(keys))
+	}
+
+	return nil
 }
 
 // mergeTags returns dst with the entries of src merged in, allocating a fresh
-// map so stored state is never aliased through the caller's input.
-func mergeTags(dst, src map[string]string) map[string]string {
-	if len(src) == 0 {
-		return dst
-	}
-
+// map so stored state is never aliased through the caller's input. It returns
+// dst unchanged with an error when src adds a tag beyond the limit.
+func mergeTags(dst, src map[string]string) (map[string]string, error) {
 	out := copyTags(dst)
 	if out == nil {
 		out = make(map[string]string, len(src))
@@ -170,7 +192,11 @@ func mergeTags(dst, src map[string]string) map[string]string {
 		out[k] = v
 	}
 
-	return out
+	if len(out) > maxTagsPerResource && len(out) > len(dst) {
+		return dst, tagLimitExceeded(len(out))
+	}
+
+	return out, nil
 }
 
 // removeTags returns dst without the named keys.

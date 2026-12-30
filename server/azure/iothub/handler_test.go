@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -328,5 +329,43 @@ func TestPatchMissingHub404(t *testing.T) {
 	status, _ := do(t, srv, http.MethodPatch, hubBase+"ghost"+apiVer, `{"tags":{"a":"b"}}`)
 	if status != http.StatusNotFound {
 		t.Errorf("patch missing hub = %d, want 404", status)
+	}
+}
+
+func TestCheckNameAvailability(t *testing.T) {
+	const path = "/subscriptions/sub2/providers/Microsoft.Devices/checkNameAvailability" + apiVer
+
+	srv := newServer(t)
+
+	for _, want := range []bool{true, false} {
+		status, raw := do(t, srv, http.MethodPost, path, `{"name":"HUB1"}`)
+		if status != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", status, raw)
+		}
+
+		var got struct {
+			NameAvailable *bool
+			Reason        string
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+
+		if got.NameAvailable == nil || *got.NameAvailable != want || (got.Reason == "AlreadyExists") == want {
+			t.Errorf("answer = %s, want nameAvailable %t", raw, want)
+		}
+
+		if want {
+			createHub(t, srv)
+		}
+	}
+
+	status, raw := do(t, srv, http.MethodPost, path, `{"name":"bad_name!"}`)
+	if status != http.StatusOK || !strings.Contains(string(raw), `"nameAvailable":false,"reason":"Invalid","message":"`) {
+		t.Errorf("bad name: %d %s, want 200 with reason Invalid", status, raw)
+	}
+
+	if status, _ = do(t, srv, http.MethodPost, path, `{}`); status != http.StatusBadRequest {
+		t.Errorf("no name: status = %d, want 400", status)
 	}
 }

@@ -1,81 +1,80 @@
 package monitor
 
 import (
-	"context"
 	"net/http"
-	"sort"
 	"strings"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
-const diagSuffix = "/providers/microsoft.insights/diagnosticsettings"
+const (
+	diagSuffix    = "/providers/microsoft.insights/diagnosticsettings"
+	diagCatSuffix = "/providers/microsoft.insights/diagnosticsettingscategories"
+	diagType      = "Microsoft.Insights/diagnosticSettings"
+	diagCatType   = "Microsoft.Insights/diagnosticSettingsCategories"
+)
 
-// diagType is the ARM type returned for a diagnostic setting.
-const diagType = "Microsoft.Insights/diagnosticSettings"
-
-// DiagnosticSettingsHandler serves microsoft.insights/diagnosticSettings, an
-// extension resource that hangs off any resource URI (a VM, a workspace, a
-// storage account). It has no portable equivalent, so it is stored in the
-// handler's own map keyed by the target resource URI and setting name.
+// DiagnosticSettingsHandler serves microsoft.insights/diagnosticSettings and
+// diagnosticSettingsCategories, extension resources that hang off any resource
+// URI (a VM, a workspace, a storage account).
 type DiagnosticSettingsHandler struct {
-	mu sync.RWMutex
-	m  map[string]map[string]map[string]any // resourceUri -> name -> properties
+	settings insightsdriver.DiagnosticSettings
+	router   http.Handler
 }
 
-// NewDiagnosticSettingsHandler returns an empty diagnostic-settings handler.
-func NewDiagnosticSettingsHandler() *DiagnosticSettingsHandler {
-	return &DiagnosticSettingsHandler{m: make(map[string]map[string]map[string]any)}
+// NewDiagnosticSettingsHandler returns a diagnostic-settings handler over d.
+func NewDiagnosticSettingsHandler(d insightsdriver.DiagnosticSettings) *DiagnosticSettingsHandler {
+	return &DiagnosticSettingsHandler{settings: d}
 }
 
-// PurgeResourceGroup drops every diagnostic setting attached to the resource
-// group or to a resource inside it, so a recreated resource in a recreated
-// group starts without the old settings. The map lives in this handler and
-// persists through ExportState.
-func (h *DiagnosticSettingsHandler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for uri := range h.m {
-		if scope.IDInResourceGroup(uri, subscription, resourceGroup) {
-			delete(h.m, uri)
-		}
-	}
-
-	return nil
+// SetRouter installs the ARM router used to confirm that the target resource
+// and the destinations of a setting exist.
+func (h *DiagnosticSettingsHandler) SetRouter(router http.Handler) {
+	h.router = router
 }
 
-// Matches claims any path whose (lowercased) form carries the
-// /providers/microsoft.insights/diagnosticSettings segment.
-func (*DiagnosticSettingsHandler) Matches(r *http.Request) bool {
-	return strings.Contains(strings.ToLower(r.URL.Path), diagSuffix)
+// claims accepts any path whose (lowercased) form carries the
+// diagnosticSettings or diagnosticSettingsCategories segment.
+func (*DiagnosticSettingsHandler) claims(r *http.Request) bool {
+	p := strings.ToLower(r.URL.Path)
+
+	return strings.Contains(p, diagSuffix)
 }
 
-// split returns the target resource URI and the (possibly empty) setting name.
-func splitDiagPath(path string) (uri, name string) {
-	i := strings.Index(strings.ToLower(path), diagSuffix)
+// Routes declares the ARM resource types the handler serves.
+func (h *DiagnosticSettingsHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "diagnosticSettings", "diagnosticSettingsCategories")
+}
+
+// splitPath returns the target resource URI and the (possibly empty) name
+// after suffix.
+func splitPath(path, suffix string) (uri, name string) {
+	i := strings.Index(strings.ToLower(path), suffix)
 	if i < 0 {
-		return strings.Trim(path, "/"), ""
+		return insightsdriver.NormalizeURI(path), ""
 	}
 
-	uri = strings.Trim(path[:i], "/")
-	name = strings.Trim(path[i+len(diagSuffix):], "/")
-
-	return uri, name
+	return insightsdriver.NormalizeURI(path[:i]), strings.Trim(path[i+len(suffix):], "/")
 }
 
 func (h *DiagnosticSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	uri, name := splitDiagPath(r.URL.Path)
+	if strings.Contains(strings.ToLower(r.URL.Path), diagCatSuffix) {
+		h.serveCategories(w, r)
+		return
+	}
+
+	uri, name := splitPath(r.URL.Path, diagSuffix)
 
 	if name == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
-		h.list(w, uri)
+		h.list(w, r, uri)
 
 		return
 	}
@@ -84,11 +83,11 @@ func (h *DiagnosticSettingsHandler) ServeHTTP(w http.ResponseWriter, r *http.Req
 	case http.MethodPut:
 		h.put(w, r, uri, name)
 	case http.MethodGet:
-		h.get(w, uri, name)
+		h.get(w, r, uri, name)
 	case http.MethodDelete:
-		h.delete(w, uri, name)
+		h.delete(w, r, uri, name)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -103,54 +102,46 @@ func (h *DiagnosticSettingsHandler) put(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	props := req.Properties
-	if props == nil {
-		props = map[string]any{}
-	}
-
-	h.mu.Lock()
-
-	byName := h.m[uri]
-	if byName == nil {
-		byName = make(map[string]map[string]any)
-		h.m[uri] = byName
-	}
-
-	byName[name] = props
-
-	h.mu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, diagJSON(uri, name, props))
-}
-
-func (h *DiagnosticSettingsHandler) get(w http.ResponseWriter, uri, name string) {
-	h.mu.RLock()
-	props, ok := h.m[uri][name]
-	h.mu.RUnlock()
-
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "diagnosticSetting "+name+" not found")
+	if resourceMissing(r, h.router, uri) {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+uri+"' was not found."))
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, diagJSON(uri, name, props))
-}
-
-func (h *DiagnosticSettingsHandler) delete(w http.ResponseWriter, uri, name string) {
-	h.mu.Lock()
-
-	byName := h.m[uri]
-
-	_, ok := byName[name]
-	if ok {
-		delete(byName, name)
+	for _, dest := range insightsdriver.DestinationIDs(req.Properties) {
+		if resourceMissing(r, h.router, dest) {
+			writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "The destination resource '%s' was not found.", dest))
+			return
+		}
 	}
 
-	h.mu.Unlock()
+	ds, _, err := h.settings.CreateOrUpdateDiagnosticSetting(r.Context(), uri, name, req.Properties)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
-	// Azure DELETE is idempotent: a missing diagnosticSetting returns 204 No
-	// Content, not a 404 error body.
-	if !ok {
+	azurearm.WriteJSON(w, http.StatusOK, diagJSON(ds))
+}
+
+func (h *DiagnosticSettingsHandler) get(w http.ResponseWriter, r *http.Request, uri, name string) {
+	ds, err := h.settings.GetDiagnosticSetting(r.Context(), uri, name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, diagJSON(ds))
+}
+
+func (h *DiagnosticSettingsHandler) delete(w http.ResponseWriter, r *http.Request, uri, name string) {
+	existed, err := h.settings.DeleteDiagnosticSetting(r.Context(), uri, name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	// Azure DELETE is idempotent: a missing diagnosticSetting returns 204.
+	if !existed {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -158,31 +149,91 @@ func (h *DiagnosticSettingsHandler) delete(w http.ResponseWriter, uri, name stri
 	w.WriteHeader(http.StatusOK)
 }
 
-func (h *DiagnosticSettingsHandler) list(w http.ResponseWriter, uri string) {
-	h.mu.RLock()
-	byName := h.m[uri]
-
-	names := make([]string, 0, len(byName))
-	for name := range byName {
-		names = append(names, name)
+func (h *DiagnosticSettingsHandler) list(w http.ResponseWriter, r *http.Request, uri string) {
+	all, err := h.settings.ListDiagnosticSettings(r.Context(), uri)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	sort.Strings(names)
-
-	value := make([]map[string]any, 0, len(byName))
-	for _, name := range names {
-		value = append(value, diagJSON(uri, name, byName[name]))
+	value := make([]extensionJSON, 0, len(all))
+	for i := range all {
+		value = append(value, diagJSON(&all[i]))
 	}
-	h.mu.RUnlock()
 
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
+	azurearm.WriteJSON(w, http.StatusOK, listJSON[extensionJSON]{Value: value})
 }
 
-func diagJSON(uri, name string, props map[string]any) map[string]any {
-	return map[string]any{
-		"id":         uri + "/providers/microsoft.insights/diagnosticSettings/" + name,
-		"name":       name,
-		"type":       diagType,
-		"properties": props,
+// extensionJSON is the envelope of an extension resource (a diagnostic
+// setting, a category, a metric namespace).
+type extensionJSON struct {
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	Type           string `json:"type"`
+	Classification string `json:"classification,omitempty"`
+	Properties     any    `json:"properties"`
+}
+
+// listJSON is the ARM list envelope.
+type listJSON[T any] struct {
+	Value []T `json:"value"`
+}
+
+func diagJSON(ds *insightsdriver.DiagnosticSetting) extensionJSON {
+	return extensionJSON{
+		ID:         ds.ResourceURI + "/providers/microsoft.insights/diagnosticSettings/" + ds.Name,
+		Name:       ds.Name,
+		Type:       diagType,
+		Properties: ds.Properties,
+	}
+}
+
+// serveCategories answers Diagnostic Settings Category - List and Get.
+func (h *DiagnosticSettingsHandler) serveCategories(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+		return
+	}
+
+	uri, name := splitPath(r.URL.Path, diagCatSuffix)
+
+	if name == "" {
+		cats, err := h.settings.ListDiagnosticSettingsCategories(r.Context(), uri)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		value := make([]extensionJSON, 0, len(cats))
+		for _, c := range cats {
+			value = append(value, categoryJSON(uri, c))
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, listJSON[extensionJSON]{Value: value})
+
+		return
+	}
+
+	cat, err := h.settings.GetDiagnosticSettingsCategory(r.Context(), uri, name)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, categoryJSON(uri, *cat))
+}
+
+// categoryProps is a diagnostic settings category's properties.
+type categoryProps struct {
+	CategoryType   string   `json:"categoryType"`
+	CategoryGroups []string `json:"categoryGroups"`
+}
+
+func categoryJSON(uri string, c insightsdriver.DiagnosticSettingsCategory) extensionJSON {
+	return extensionJSON{
+		ID:         uri + "/providers/microsoft.insights/diagnosticSettingsCategories/" + c.Name,
+		Name:       c.Name,
+		Type:       diagCatType,
+		Properties: categoryProps{CategoryType: c.Type, CategoryGroups: c.Groups},
 	}
 }

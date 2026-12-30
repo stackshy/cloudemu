@@ -6,24 +6,23 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Reserved tag keys the dns driver's ZoneInfo does not model, so they
-// round-trip through the zone's tags: the DNS suffix (dnsName), the
-// human-readable description, and the RFC3339 creation time.
+// round-trip through the zone's tags: the DNS suffix (dnsName) and the
+// human-readable description.
 const (
-	dnsNameTag      = dnsdriver.GCPDNSNameTag
-	descriptionTag  = "cloudemu:gcpDescription"
-	creationTimeTag = "cloudemu:gcpCreationTime"
+	dnsNameTag     = dnsdriver.GCPDNSNameTag
+	descriptionTag = "cloudemu:gcpDescription"
 )
 
-// reservedTagCount is the number of reserved tags above, used to size the tag
-// map created at zone creation.
-const reservedTagCount = 3
+// reservedTagCount is the number of reserved tags a zone create writes, used to
+// size its tag map.
+const reservedTagCount = 2
 
 // Kind values Cloud DNS stamps on its resources; the SDK tolerates them being
 // absent but real responses carry them, so we mirror the wire faithfully.
@@ -390,6 +389,11 @@ func numericID(id string) string {
 	return strconv.FormatUint(n, 10)
 }
 
+// zoneCreationTime is the provider's creation time of the zone.
+func zoneCreationTime(info *dnsdriver.ZoneInfo) string {
+	return info.CreatedAt.UTC().Format(time.RFC3339)
+}
+
 func toManagedZoneJSON(info *dnsdriver.ZoneInfo) managedZoneJSON {
 	// dnsName is the DNS suffix (e.g. "example.com."), which the driver doesn't
 	// model, so it's stashed in a reserved tag at create. Fall back to the zone
@@ -407,7 +411,7 @@ func toManagedZoneJSON(info *dnsdriver.ZoneInfo) managedZoneJSON {
 		Labels:       stripReservedTags(info.Tags),
 		DNSName:      dnsName,
 		Description:  info.Tags[descriptionTag],
-		CreationTime: info.Tags[creationTimeTag],
+		CreationTime: zoneCreationTime(info),
 		NameServers:  nameServersFor(info.ID),
 
 		DnssecConfig:            dnssecToJSON(info.DNSSECConfig),
@@ -499,22 +503,22 @@ func toRecordSetJSON(rec *dnsdriver.RecordInfo) resourceRecordSetJSON {
 	}
 }
 
-// resolveZoneID maps the SDK-facing {managedZone} URL segment to the driver's
-// internal zone id by scanning the zone list. Cloud DNS accepts either the zone
-// name or its numeric id there, so both are matched (the numeric id is the
-// FNV-folded value this handler hands back as ManagedZone.Id). Returns NotFound
-// if no zone matches.
+// resolveZoneID maps the {managedZone} URL segment, a zone name or its numeric
+// id, to the driver's zone id.
 func (h *Handler) resolveZoneID(ctx context.Context, project, nameOrID string) (string, error) {
-	zones, err := h.dns.ListZones(ctx, scope.Scope{Project: project})
+	x, err := h.zones()
 	if err != nil {
 		return "", err
 	}
 
-	for i := range zones {
-		if zones[i].Name == nameOrID || numericID(zones[i].ID) == nameOrID {
-			return zones[i].ID, nil
-		}
+	return x.FindZoneID(ctx, project, nameOrID)
+}
+
+func (h *Handler) zones() (dnsdriver.GCPZones, error) {
+	x, ok := h.dns.(dnsdriver.GCPZones)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "the DNS driver does not support managed zones")
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "managed zone %q not found", nameOrID)
+	return x, nil
 }

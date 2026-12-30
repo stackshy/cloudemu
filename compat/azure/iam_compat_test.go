@@ -14,6 +14,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -49,7 +50,7 @@ func TestAzureIAMCompat(t *testing.T) {
 		},
 	}
 
-	cf, err := armauthorization.NewClientFactory(subscriptionID, compat.FakeAzureCred(), opts)
+	cf, err := armauthorization.NewClientFactory(subscriptionID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armauthorization client factory: %v", err)
 	}

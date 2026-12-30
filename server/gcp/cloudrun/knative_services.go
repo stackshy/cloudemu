@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -37,16 +38,7 @@ func (h *Handler) knServiceCollection(w http.ResponseWriter, r *http.Request, k 
 
 // knService returns the named service when this regional endpoint serves it.
 func (h *Handler) knService(r *http.Request, k *knRequest) (*driver.Service, error) {
-	s, err := h.cr.GetService(r.Context(), k.name)
-	if err != nil {
-		return nil, err
-	}
-
-	if !k.visible(s.Location) {
-		return nil, notFoundInRegion("service", k)
-	}
-
-	return s, nil
+	return h.cr.GetService(r.Context(), k.named(kindServices, k.name))
 }
 
 func (h *Handler) knListServices(w http.ResponseWriter, r *http.Request, k *knRequest) {
@@ -101,6 +93,7 @@ func (h *Handler) knReplaceService(w http.ResponseWriter, r *http.Request, k *kn
 
 	body.Metadata.Name = k.name
 	cfg := serviceConfigFromV1(k, &body)
+	cfg.Name = k.named(kindServices, k.name)
 	cfg.Location = existing.Location
 	cfg.Etag = body.Metadata.ResourceVersion
 	cfg.ValidateOnly = knDryRun(r)
@@ -121,7 +114,7 @@ func (h *Handler) knDeleteService(w http.ResponseWriter, r *http.Request, k *knR
 	}
 
 	opts := driver.DeleteOptions{ValidateOnly: knDryRun(r)}
-	if _, err := h.cr.DeleteServiceWithOptions(r.Context(), k.name, opts); err != nil {
+	if _, err := h.cr.DeleteServiceWithOptions(r.Context(), k.named(kindServices, k.name), opts); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -176,15 +169,15 @@ func (h *Handler) knRevisions(w http.ResponseWriter, r *http.Request, k *knReque
 }
 
 func (h *Handler) knGetRevision(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	rev, err := h.cr.GetRevision(r.Context(), k.name)
+	rev, err := h.cr.GetRevision(r.Context(), k.named(kindRevisions, k.name))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	svc, err := h.cr.GetService(r.Context(), rev.Service)
-	if err != nil || !k.visible(svc.Location) {
-		writeErr(w, notFoundInRegion("revision", k))
+	if err != nil {
+		writeErr(w, cerrors.Newf(cerrors.NotFound, "revision %q not found", k.name))
 		return
 	}
 
@@ -192,13 +185,15 @@ func (h *Handler) knGetRevision(w http.ResponseWriter, r *http.Request, k *knReq
 }
 
 func (h *Handler) knDeleteRevision(w http.ResponseWriter, r *http.Request, k *knRequest) {
-	if _, err := h.cr.GetRevision(r.Context(), k.name); err != nil {
+	name := k.named(kindRevisions, k.name)
+
+	if _, err := h.cr.GetRevision(r.Context(), name); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !knDryRun(r) {
-		if err := h.cr.DeleteRevision(r.Context(), k.name); err != nil {
+		if err := h.cr.DeleteRevision(r.Context(), name); err != nil {
 			writeErr(w, err)
 			return
 		}

@@ -79,8 +79,8 @@ func (h *Handler) listCertificates(w http.ResponseWriter, r *http.Request) {
 			limit = int(*req.MaxItems)
 		}
 
-		page, err := pagination.PaginateSorted(certs,
-			func(a, b acmdriver.Certificate) bool { return a.ARN < b.ARN }, req.NextToken, limit)
+		page, err := pagination.KeyedPage(certs,
+			func(v acmdriver.Certificate) []string { return []string{v.ARN} }, pagination.Ascending, req.NextToken, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -144,8 +144,15 @@ func (h *Handler) renewCertificate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) resendValidationEmail(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *certArnRequest) (any, error) {
-		if err := h.acm.ResendValidationEmail(ctx, req.CertificateArn); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resendValidationEmailRequest) (any, error) {
+		var err error
+		if d, ok := h.acm.(acmdriver.DomainEmailResender); ok {
+			err = d.ResendValidationEmailFor(ctx, req.CertificateArn, req.Domain, req.ValidationDomain)
+		} else {
+			err = h.acm.ResendValidationEmail(ctx, req.CertificateArn)
+		}
+
+		if err != nil {
 			return nil, err
 		}
 

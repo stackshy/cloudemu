@@ -9,12 +9,13 @@ package wafv2
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	wafdriver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
@@ -109,10 +110,12 @@ func New(d wafdriver.WAFV2) *Handler {
 	return h
 }
 
-// Matches returns true for WAFv2-shaped requests (X-Amz-Target of
-// "AWSWAF_20190729.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "wafv2"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches WAFv2 operations based on X-Amz-Target.
@@ -125,8 +128,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported WAFv2 operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported WAFv2 operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -150,33 +152,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest WAFv2 JSON error type. Errors
-// tagged with a specific WAFv2 exception (via driver.APIError) take precedence
-// so distinct exceptions surface as themselves rather than a generic code map.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *wafdriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "WAFNonexistentItemException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "WAFDuplicateItemException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "WAFInvalidParameterException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "WAFOptimisticLockException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "WAFInternalErrorException", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "wafv2" }
+func (*Handler) IAMService() string { return signingName }

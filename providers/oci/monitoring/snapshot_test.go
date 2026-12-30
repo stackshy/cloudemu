@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -29,7 +31,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)
@@ -48,7 +50,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	assert.Equal(t, StatusFiring, history[0].NewState)
 
 	// The metric series survived with its sample: a summarize query aggregates it.
-	metrics, err := dst.SummarizeOCIMetrics(ctx, compartmentA, OCIMetricQuery{
+	metrics, err := dst.SummarizeOCIMetrics(ctx, compartmentA, driver.OCIMetricQuery{
 		Namespace: namespace,
 		Query:     "CpuUtilization[1m].mean()",
 		StartTime: now.Add(-time.Hour),
@@ -70,7 +72,7 @@ func TestSnapshotRestoreEmptyNilSafe(t *testing.T) {
 	src, _ := newMock(t)
 	ctx := t.Context()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst, _ := newMock(t)

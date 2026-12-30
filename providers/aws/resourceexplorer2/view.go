@@ -6,11 +6,14 @@ import (
 	"regexp"
 	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
+// Documented limits of the view operations.
 const (
+	maxARNLen         = 1011
 	maxViewPage       = 50
 	maxBatchViews     = 20
 	maxFilterLen      = 2048
@@ -18,136 +21,162 @@ const (
 	maxScopeLen       = 2048
 )
 
+// viewNamePattern is the documented CreateView ViewName constraint.
 var viewNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
 
-func validateViewName(name string) error {
+// viewRecord is a stored view. It leaves Owner empty, and Scope when it is the
+// account: observeView fills them in.
+type viewRecord struct {
+	driver.View
+	ClientToken string `json:"clientToken,omitempty"`
+	// Request is the view as created with ClientToken, to recognize a retry.
+	Request *driver.View `json:"request,omitempty"`
+}
+
+func checkViewName(name string) error {
 	if !viewNamePattern.MatchString(name) {
-		return validation("ViewName must match [a-zA-Z0-9-]{1,64}")
+		return invalid("ViewName must match [a-zA-Z0-9-]{1,64}")
 	}
 
 	return nil
 }
 
-func validateIncludedProperties(props []string) error {
+func checkIncluded(props []string) error {
 	for _, p := range props {
 		if p != driver.PropertyTags {
-			return validation("IncludedProperties: %q is not a supported property name; use %q", p, driver.PropertyTags)
+			return invalid("IncludedProperties: %q is not a supported property name; use %q", p, driver.PropertyTags)
 		}
 	}
 
 	return nil
 }
 
-func validateLen(field string, v *string, limit int) error {
-	if v != nil && (*v == "" || len(*v) > limit) {
-		return validation("%s must be 1 to %d characters", field, limit)
-	}
-
-	return nil
-}
-
-func validateCreateView(in *driver.CreateViewInput) error {
-	if err := validateViewName(in.Name); err != nil {
-		return err
-	}
-
-	if err := validateLen("ClientToken", in.ClientToken, maxClientTokenLen); err != nil {
-		return err
-	}
-
-	if err := validateLen("Scope", in.Scope, maxScopeLen); err != nil {
-		return err
-	}
-
+func checkViewInput(in *driver.ViewInput, opts *driver.ViewOptions) error {
 	if err := validateTags(in.Tags); err != nil {
 		return err
 	}
 
-	if err := validateIncludedProperties(in.IncludedProperties); err != nil {
+	if err := checkViewName(in.Name); err != nil {
 		return err
 	}
 
-	_, err := parseFilterString(in.FilterString)
+	if err := checkLen("ClientToken", opts.ClientToken, maxClientTokenLen); err != nil {
+		return err
+	}
+
+	if err := checkLen("Scope", opts.Scope, maxScopeLen); err != nil {
+		return err
+	}
+
+	if err := checkIncluded(in.Included); err != nil {
+		return err
+	}
+
+	_, err := parseFilterString(in.QueryString)
 
 	return err
 }
 
-// CreateView creates a view. Names are unique in the Region; repeating a
-// request with the same ClientToken returns the view it created.
-func (m *Mock) CreateView(_ context.Context, in driver.CreateViewInput) (*driver.View, error) { //nolint:gocritic // driver contract
-	if err := validateCreateView(&in); err != nil {
+// CreateView saves a view. View names are unique in the region; a call with the
+// client token of an earlier one returns the view that one created.
+func (m *Mock) CreateView(_ context.Context, in driver.ViewInput) (*driver.View, error) {
+	var opts driver.ViewOptions
+	if in.Options != nil {
+		opts = *in.Options
+	}
+
+	if err := checkViewInput(&in, &opts); err != nil {
 		return nil, err
 	}
 
 	want := driver.View{
-		Name: in.Name, Owner: m.opts.AccountID, Scope: "arn:aws:iam::" + m.opts.AccountID + ":root",
-		FilterString:       in.FilterString,
-		IncludedProperties: slices.Clone(in.IncludedProperties),
-		Tags:               maps.Clone(in.Tags),
+		Name: in.Name, QueryString: in.QueryString, Included: slices.Clone(in.Included), Tags: copyTags(in.Tags),
 	}
-	if in.Scope != nil {
-		want.Scope = *in.Scope
+
+	if opts.Scope != nil && *opts.Scope != m.accountScope() {
+		want.Scope = *opts.Scope
 	}
 
 	token := ""
-	if in.ClientToken != nil {
-		token = *in.ClientToken
+	if opts.ClientToken != nil {
+		token = *opts.ClientToken
 	}
 
 	m.reg.mu.Lock()
 	defer m.reg.mu.Unlock()
 
-	if prior, err := m.priorView(&want, token); prior != nil || err != nil {
-		return prior, err
-	}
-
-	rec := m.addView(m.opts.Region, &want)
-	rec.ClientToken = token
-
-	out := cloneView(&rec.View)
-
-	return &out, nil
-}
-
-// priorView finds the view an earlier CreateView call made, when want repeats
-// it, or a conflict when the name or token is taken by a different request. The
-// caller holds the lock.
-func (m *Mock) priorView(want *driver.View, token string) (*driver.View, error) {
-	for _, v := range m.state().Views {
-		if token != "" && v.ClientToken == token {
-			if !sameRequest(v.Request, want) {
-				return nil, conflict("ClientToken was already used with different parameters")
+	if token != "" {
+		if prior := m.viewWithToken(token); prior != nil {
+			if !sameRequest(prior.Request, &want) {
+				return nil, cerrors.New(cerrors.AlreadyExists, "ClientToken was already used with different parameters")
 			}
 
-			out := cloneView(&v.View)
-
-			return &out, nil
+			return m.observeView(prior), nil
 		}
 	}
 
-	if v := m.reg.viewNamed(m.opts.Region, want.Name); v != nil {
-		return nil, conflict("a view named %s already exists: %s", want.Name, v.ARN)
+	if v := m.reg.viewNamed(m.region, in.Name); v != nil {
+		return nil, viewExists(in.Name, v.ARN)
 	}
 
-	return nil, nil //nolint:nilnil // no prior view and no conflict
+	rec := m.addView(m.region, &want)
+
+	if token != "" {
+		rec.ClientToken, rec.Request = token, clonePtr(want)
+	}
+
+	return m.observeView(rec), nil
+}
+
+// viewWithToken returns the region's view created with token, or nil. The
+// caller holds the lock.
+func (m *Mock) viewWithToken(token string) *viewRecord {
+	for _, v := range m.state().Views {
+		if v.ClientToken == token {
+			return v
+		}
+	}
+
+	return nil
 }
 
 func sameRequest(a, b *driver.View) bool {
-	return a != nil && a.Name == b.Name && a.Scope == b.Scope && a.FilterString == b.FilterString &&
-		slices.Equal(a.IncludedProperties, b.IncludedProperties) && maps.Equal(a.Tags, b.Tags)
+	return a != nil && a.Name == b.Name && a.Scope == b.Scope && a.QueryString == b.QueryString &&
+		slices.Equal(a.Included, b.Included) && maps.Equal(a.Tags, b.Tags)
 }
+
+func viewExists(name, arn string) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "a view named %s already exists: %s", name, arn)
+}
+
+// accountScope is the root ARN of the account, the default scope of a view.
+func (m *Mock) accountScope() string { return "arn:aws:iam::" + m.accountID + ":root" }
 
 // addView stores a new view in region. The caller holds the write lock.
 func (m *Mock) addView(region string, want *driver.View) *viewRecord {
-	request := cloneView(want)
-	rec := &viewRecord{View: cloneView(want), Request: &request}
-	rec.ARN = idgen.AWSARN(serviceName, region, m.opts.AccountID, "view/"+want.Name+"/"+idgen.UUID())
-	rec.LastUpdatedAt = m.now()
-	m.reg.region(region).Views[rec.ARN] = rec
+	rec := &viewRecord{View: want.Clone()}
+	rec.ARN = idgen.AWSARN(arnService, region, m.accountID, "view/"+want.Name+"/"+idgen.UUID())
+	rec.CreatedAt = m.now()
+	rec.UpdatedAt = rec.CreatedAt
+	m.touch(region).Views[rec.ARN] = rec
 
 	return rec
 }
 
+// observeView returns a copy of rec as callers see it.
+func (m *Mock) observeView(rec *viewRecord) *driver.View {
+	out := clonePtr(rec.View)
+	out.Owner = m.accountID
+
+	if out.Scope == "" {
+		out.Scope = m.accountScope()
+	}
+
+	return out
+}
+
+// viewNamed returns the view of that name in region, or nil. The caller holds
+// the lock.
 func (r *Registry) viewNamed(region, name string) *viewRecord {
 	st, ok := r.regions[region]
 	if !ok {
@@ -163,18 +192,18 @@ func (r *Registry) viewNamed(region, name string) *viewRecord {
 	return nil
 }
 
-// view returns the Region's view with the given ARN. The caller holds the lock.
+// view returns the region's view with the given ARN. The caller holds the lock.
 func (m *Mock) view(arn string) (*viewRecord, error) {
 	if v, ok := m.state().Views[arn]; ok {
 		return v, nil
 	}
 
-	return nil, notFound("view not found: %s", arn)
+	return nil, cerrors.Newf(cerrors.NotFound, "view not found: %s", arn)
 }
 
-// GetView returns one view.
+// GetView returns a copy of the view with the given ARN.
 func (m *Mock) GetView(_ context.Context, arn string) (*driver.View, error) {
-	if err := validateARN("ViewArn", arn); err != nil {
+	if err := checkARN("ViewArn", arn); err != nil {
 		return nil, err
 	}
 
@@ -186,91 +215,99 @@ func (m *Mock) GetView(_ context.Context, arn string) (*driver.View, error) {
 		return nil, err
 	}
 
-	out := cloneView(&v.View)
-
-	return &out, nil
+	return m.observeView(v), nil
 }
 
-// BatchGetView returns the views that exist and an error entry for each ARN
-// that does not.
-func (m *Mock) BatchGetView(_ context.Context, arns []string) ([]driver.View, []driver.ViewError, error) {
+// BatchGetView returns the views that exist and an entry in failed for each ARN
+// that names none.
+func (m *Mock) BatchGetView(_ context.Context, arns []string) (views []driver.View, failed []driver.ViewError, err error) {
 	if len(arns) == 0 || len(arns) > maxBatchViews {
-		return nil, nil, validation("ViewArns must have 1 to %d items", maxBatchViews)
+		return nil, nil, invalid("ViewArns must have 1 to %d items", maxBatchViews)
 	}
 
 	m.reg.mu.RLock()
 	defer m.reg.mu.RUnlock()
 
-	var (
-		views  []driver.View
-		failed []driver.ViewError
-	)
-
 	for _, arn := range arns {
 		v, err := m.view(arn)
 		if err != nil {
-			failed = append(failed, driver.ViewError{ViewARN: arn, Message: "view not found: " + arn})
+			failed = append(failed, driver.ViewError{ViewARN: arn, Message: cerrors.Message(err)})
+
 			continue
 		}
 
-		views = append(views, cloneView(&v.View))
+		views = append(views, *m.observeView(v))
 	}
 
 	return views, failed, nil
 }
 
-// ListViews lists the ARNs of the Region's views.
-func (m *Mock) ListViews(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
+// ListViews returns the ARNs of every view, sorted.
+func (m *Mock) ListViews(_ context.Context) ([]string, error) {
+	return m.viewARNs(), nil
+}
+
+// ListViewsPage returns one page of ListViews.
+func (m *Mock) ListViewsPage(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
+	return paginate(m.viewARNs(), page, maxViewPage)
+}
+
+func (m *Mock) viewARNs() []string {
 	m.reg.mu.RLock()
 	defer m.reg.mu.RUnlock()
 
-	return paginate(slices.Sorted(maps.Keys(m.state().Views)), page, maxViewPage)
+	return slices.Sorted(maps.Keys(m.state().Views))
 }
 
-// UpdateView replaces a view's filter or included properties.
-func (m *Mock) UpdateView(_ context.Context, in driver.UpdateViewInput) (*driver.View, error) {
-	if err := validateARN("ViewArn", in.ARN); err != nil {
+func checkViewUpdate(arn string, in driver.ViewUpdate) error {
+	if err := checkARN("ViewArn", arn); err != nil {
+		return err
+	}
+
+	if in.QueryString != nil {
+		if _, err := parseFilterString(*in.QueryString); err != nil {
+			return err
+		}
+	}
+
+	if in.Included != nil {
+		return checkIncluded(*in.Included)
+	}
+
+	return nil
+}
+
+// UpdateView replaces the view's filter and included properties when given.
+func (m *Mock) UpdateView(_ context.Context, arn string, in driver.ViewUpdate) (*driver.View, error) {
+	if err := checkViewUpdate(arn, in); err != nil {
 		return nil, err
-	}
-
-	if in.FilterString != nil {
-		if _, err := parseFilterString(*in.FilterString); err != nil {
-			return nil, err
-		}
-	}
-
-	if in.IncludedProperties != nil {
-		if err := validateIncludedProperties(*in.IncludedProperties); err != nil {
-			return nil, err
-		}
 	}
 
 	m.reg.mu.Lock()
 	defer m.reg.mu.Unlock()
 
-	v, err := m.view(in.ARN)
+	v, err := m.view(arn)
 	if err != nil {
 		return nil, err
 	}
 
-	if in.FilterString != nil {
-		v.FilterString = *in.FilterString
+	if in.QueryString != nil {
+		v.QueryString = *in.QueryString
 	}
 
-	if in.IncludedProperties != nil {
-		v.IncludedProperties = slices.Clone(*in.IncludedProperties)
+	if in.Included != nil {
+		v.Included = slices.Clone(*in.Included)
 	}
 
-	v.LastUpdatedAt = m.now()
-	out := cloneView(&v.View)
+	v.UpdatedAt = m.now()
 
-	return &out, nil
+	return m.observeView(v), nil
 }
 
-// DeleteView removes a view. Deleting the default view leaves the Region
-// without one.
+// DeleteView removes a view. Deleting the default view leaves the region
+// without one until AssociateDefaultView is called again.
 func (m *Mock) DeleteView(_ context.Context, arn string) error {
-	if err := validateARN("ViewArn", arn); err != nil {
+	if err := checkARN("ViewArn", arn); err != nil {
 		return err
 	}
 
@@ -291,9 +328,17 @@ func (m *Mock) DeleteView(_ context.Context, arn string) error {
 	return nil
 }
 
-// AssociateDefaultView makes a view the Region's default.
+// GetDefaultView returns the default view's ARN, or "" when there is none.
+func (m *Mock) GetDefaultView(_ context.Context) (string, error) {
+	m.reg.mu.RLock()
+	defer m.reg.mu.RUnlock()
+
+	return m.state().DefaultView, nil
+}
+
+// AssociateDefaultView makes an existing view the region's default.
 func (m *Mock) AssociateDefaultView(_ context.Context, arn string) error {
-	if err := validateARN("ViewArn", arn); err != nil {
+	if err := checkARN("ViewArn", arn); err != nil {
 		return err
 	}
 
@@ -309,7 +354,7 @@ func (m *Mock) AssociateDefaultView(_ context.Context, arn string) error {
 	return nil
 }
 
-// DisassociateDefaultView leaves the Region without a default view.
+// DisassociateDefaultView clears the region's default view.
 func (m *Mock) DisassociateDefaultView(_ context.Context) error {
 	m.reg.mu.Lock()
 	defer m.reg.mu.Unlock()
@@ -317,12 +362,4 @@ func (m *Mock) DisassociateDefaultView(_ context.Context) error {
 	m.state().DefaultView = ""
 
 	return nil
-}
-
-// GetDefaultView returns the ARN of the Region's default view, or "".
-func (m *Mock) GetDefaultView(_ context.Context) (string, error) {
-	m.reg.mu.RLock()
-	defer m.reg.mu.RUnlock()
-
-	return m.state().DefaultView, nil
 }

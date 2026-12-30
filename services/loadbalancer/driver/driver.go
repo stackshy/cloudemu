@@ -15,6 +15,11 @@ type LBConfig struct {
 	SecurityGroups []string
 	IPAddressType  string // "ipv4", "dualstack"
 	Tags           map[string]string
+	// ResourceGroup is the Azure resource group the load balancer belongs to.
+	// Empty keeps the historical "cloud-mock" placeholder group, which is what
+	// callers that are not scoped to a resource group (the portable API, AWS
+	// and GCP) continue to get.
+	ResourceGroup string
 }
 
 // LBInfo describes a load balancer.
@@ -86,6 +91,9 @@ type TargetGroupInfo struct {
 	HealthPath  string
 	HealthCheck HealthCheck
 	Tags        map[string]string
+	// CreatedTime is when the target group (GCP backend service) was created.
+	// Providers that don't track it leave it zero.
+	CreatedTime time.Time
 }
 
 // ModifyTargetGroupInput carries the mutable health-check fields of a target
@@ -131,6 +139,9 @@ type ListenerConfig struct {
 	SslPolicy    string
 	Certificates []Certificate
 	Tags         map[string]string
+	// MutualAuth is the optional mutual TLS (client certificate) configuration
+	// of an HTTPS listener.
+	MutualAuth *MutualAuth
 }
 
 // ListenerInfo describes a listener. See ListenerConfig for the relationship
@@ -145,6 +156,8 @@ type ListenerInfo struct {
 	SslPolicy      string
 	Certificates   []Certificate
 	Tags           map[string]string
+	// MutualAuth is the listener's mutual TLS configuration; nil when never set.
+	MutualAuth *MutualAuth
 }
 
 // Certificate is a server certificate bound to an HTTPS/TLS listener. The
@@ -280,6 +293,8 @@ type ModifyListenerInput struct {
 	DefaultActions []RuleAction
 	SslPolicy      string
 	Certificates   []Certificate
+	// MutualAuth replaces the listener's mutual TLS configuration when non-nil.
+	MutualAuth *MutualAuth
 }
 
 // LBAttributes describes configurable attributes of a load balancer.
@@ -314,6 +329,8 @@ type TargetHealth struct {
 }
 
 // LoadBalancer is the interface that load balancer provider implementations must satisfy.
+//
+//cloudemu:primary
 type LoadBalancer interface {
 	CreateLoadBalancer(ctx context.Context, config LBConfig) (*LBInfo, error)
 	DeleteLoadBalancer(ctx context.Context, arn string) error
@@ -442,22 +459,12 @@ type ListenerCertificateStore interface {
 	ListListenerCertificates(ctx context.Context, listenerARN string) ([]Certificate, error)
 }
 
-// CodedError is an error that carries the ELBv2 error code it must surface as
-// (InvalidTarget, TooManyTargets, SSLPolicyNotFound). The wire handler reads it
-// with errors.As before the generic canonical-code mapping.
-type CodedError struct {
-	Code    string
-	Message string
-}
-
-// Error implements the error interface.
-func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
-
-// ELBv2 error codes carried by CodedError.
+// Reasons of the ELBv2 errors: the documented ELBv2 error codes.
+// https://docs.aws.amazon.com/elasticloadbalancing/latest/APIReference/CommonErrors.html
 const (
-	ErrCodeInvalidTarget     = "InvalidTarget"
-	ErrCodeTooManyTargets    = "TooManyTargets"
-	ErrCodeSSLPolicyNotFound = "SSLPolicyNotFound"
+	ELBReasonInvalidTarget     = "InvalidTarget"
+	ELBReasonTooManyTargets    = "TooManyTargets"
+	ELBReasonSSLPolicyNotFound = "SSLPolicyNotFound"
 )
 
 // SSLCipher is one cipher of an SSL policy; Priority starts at 1.
@@ -477,7 +484,7 @@ type SSLPolicy struct {
 // SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
 // security-policy catalog (DescribeSSLPolicies). An empty names slice returns
 // every policy; an empty lbType matches every load balancer type. An unknown
-// name is a CodedError with ErrCodeSSLPolicyNotFound.
+// name is a NotFound with ELBReasonSSLPolicyNotFound.
 type SSLPolicyDescriber interface {
 	DescribeSSLPolicies(ctx context.Context, names []string, lbType string) ([]SSLPolicy, error)
 }
@@ -492,4 +499,140 @@ type AccountLimit struct {
 // quotas (DescribeAccountLimits).
 type AccountLimitsDescriber interface {
 	DescribeAccountLimits(ctx context.Context) ([]AccountLimit, error)
+}
+
+// Mutual TLS modes of a listener (MutualAuthenticationAttributes.Mode).
+const (
+	MutualAuthOff         = "off"
+	MutualAuthPassthrough = "passthrough"
+	MutualAuthVerify      = "verify"
+)
+
+// MutualAuth is a listener's mutual TLS configuration. AdvertiseCANames is
+// "on" or "off"; AssociationStatus is "active" or "removed" and is set by the
+// provider.
+type MutualAuth struct {
+	Mode                          string
+	TrustStoreARN                 string
+	IgnoreClientCertificateExpiry bool
+	AdvertiseCANames              string
+	AssociationStatus             string
+}
+
+// Trust store statuses.
+const (
+	TrustStoreCreating = "CREATING"
+	TrustStoreActive   = "ACTIVE"
+)
+
+// TrustStore describes a mutual TLS trust store.
+type TrustStore struct {
+	Name                   string
+	ARN                    string
+	Status                 string
+	NumberOfCACertificates int
+	TotalRevokedEntries    int64
+	Tags                   map[string]string
+}
+
+// BundleSource names an S3 object ELBv2 reads a CA bundle or revocation list
+// from. Version is optional.
+type BundleSource struct {
+	Bucket  string
+	Key     string
+	Version string
+	// RevocationType is the kind of a revocation list: CRL, also when empty.
+	RevocationType string
+}
+
+// TrustStoreRevocation describes one revocation list of a trust store.
+type TrustStoreRevocation struct {
+	ID                     int64
+	Type                   string
+	TrustStoreARN          string
+	NumberOfRevokedEntries int64
+}
+
+// StoredObject locates the S3 object a trust store keeps as its bundle or
+// revocation list: the version observed when it was read pins the content.
+type StoredObject struct {
+	Bucket  string
+	Key     string
+	Version string
+}
+
+// TrustStoreManager is implemented by drivers that support ELBv2 trust stores
+// for mutual TLS (CreateTrustStore .. GetResourcePolicy). CA bundles and
+// revocation lists are read from S3 when created or added.
+type TrustStoreManager interface {
+	CreateTrustStore(ctx context.Context, name string, src BundleSource, tags map[string]string) (*TrustStore, error)
+	DescribeTrustStores(ctx context.Context, arns, names []string) ([]TrustStore, error)
+	ModifyTrustStore(ctx context.Context, arn string, src BundleSource) (*TrustStore, error)
+	DeleteTrustStore(ctx context.Context, arn string) error
+	GetTrustStoreBundle(ctx context.Context, arn string) (*StoredObject, error)
+
+	AddTrustStoreRevocations(ctx context.Context, arn string, srcs []BundleSource) ([]TrustStoreRevocation, error)
+	RemoveTrustStoreRevocations(ctx context.Context, arn string, ids []int64) error
+	DescribeTrustStoreRevocations(ctx context.Context, arn string, ids []int64) ([]TrustStoreRevocation, error)
+	GetTrustStoreRevocationContent(ctx context.Context, arn string, id int64) (*StoredObject, error)
+
+	DescribeTrustStoreAssociations(ctx context.Context, arn string) ([]string, error)
+	DeleteSharedTrustStoreAssociation(ctx context.Context, trustStoreARN, resourceARN string) error
+	GetResourcePolicy(ctx context.Context, resourceARN string) (string, error)
+}
+
+// ZoneCapacity is one availability zone's slice of a capacity reservation.
+type ZoneCapacity struct {
+	AvailabilityZone string
+	EffectiveUnits   float64
+	State            string // provisioned | pending | rebalancing | failed
+}
+
+// CapacityReservation is a load balancer's reserved minimum capacity.
+// MinUnits is 0 when nothing is reserved.
+type CapacityReservation struct {
+	MinUnits                  int32
+	LastModified              time.Time
+	DecreaseRequestsRemaining int32
+	Zones                     []ZoneCapacity
+}
+
+// CapacityReservationManager is implemented by drivers that support ELBv2
+// capacity (LCU) reservations. Modify takes the new minimum units, or reset to
+// clear the reservation.
+type CapacityReservationManager interface {
+	DescribeCapacityReservation(ctx context.Context, lbARN string) (*CapacityReservation, error)
+	ModifyCapacityReservation(ctx context.Context, lbARN string, minUnits *int32, reset bool) (*CapacityReservation, error)
+}
+
+// Reasons of the ELBv2 trust store and capacity reservation errors.
+const (
+	ELBReasonTrustStoreNotFound            = "TrustStoreNotFound"
+	ELBReasonTrustStoreInUse               = "TrustStoreInUse"
+	ELBReasonTrustStoreNotReady            = "TrustStoreNotReady"
+	ELBReasonDuplicateTrustStoreName       = "DuplicateTrustStoreName"
+	ELBReasonTooManyTrustStores            = "TooManyTrustStores"
+	ELBReasonCaBundleNotFound              = "CaCertificatesBundleNotFound"
+	ELBReasonInvalidCaBundle               = "InvalidCaCertificatesBundle"
+	ELBReasonInvalidRevocationContent      = "InvalidRevocationContent"
+	ELBReasonRevocationContentNotFound     = "RevocationContentNotFound"
+	ELBReasonRevocationIDNotFound          = "RevocationIdNotFound"
+	ELBReasonTooManyRevocationEntries      = "TooManyTrustStoreRevocationEntries"
+	ELBReasonAssociationNotFound           = "AssociationNotFound"
+	ELBReasonDeleteAssociationSameAccount  = "DeleteAssociationSameAccount"
+	ELBReasonResourceNotFound              = "ResourceNotFound"
+	ELBReasonCapacityUnitsLimitExceeded    = "CapacityUnitsLimitExceeded"
+	ELBReasonCapacityReservationPending    = "CapacityReservationPending"
+	ELBReasonCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
+	ELBReasonInvalidConfigurationRequest   = "InvalidConfigurationRequest"
+	ELBReasonLoadBalancerNotFound          = "LoadBalancerNotFound"
+	ELBReasonDuplicateListener             = "DuplicateListener"
+)
+
+// NameFilter is implemented by drivers that find load balancers and target
+// groups by name. The result holds those the ARNs or the names select; names
+// that select nothing answer not found.
+type NameFilter interface {
+	DescribeLoadBalancersByName(ctx context.Context, arns, names []string) ([]LBInfo, error)
+	DescribeTargetGroupsByName(ctx context.Context, arns, names []string) ([]TargetGroupInfo, error)
 }

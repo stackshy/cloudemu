@@ -1,0 +1,67 @@
+# get a missing namespace
+GET rg:Microsoft.NotificationHubs/namespaces/ghost-ns?api-version=2023-09-01
+
+# update a missing namespace
+PATCH rg:Microsoft.NotificationHubs/namespaces/ghost-ns?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# hubs of a missing namespace
+GET rg:Microsoft.NotificationHubs/namespaces/ghost-ns/notificationHubs?api-version=2023-09-01
+
+# setup namespace
+PUT rg:Microsoft.NotificationHubs/namespaces/first-ns?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Free"}}
+
+# get the namespace from another resource group
+GET rg2:Microsoft.NotificationHubs/namespaces/first-ns?api-version=2023-09-01
+
+# update the namespace from another resource group
+PATCH rg2:Microsoft.NotificationHubs/namespaces/first-ns?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# hubs of a namespace of another resource group
+GET rg2:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs?api-version=2023-09-01
+
+# delete the namespace from another resource group
+DELETE rg2:Microsoft.NotificationHubs/namespaces/first-ns?api-version=2023-09-01
+
+# create the namespace in another resource group
+PUT rg2:Microsoft.NotificationHubs/namespaces/first-ns?api-version=2023-09-01
+{"location":"eastus"}
+
+# get a missing hub
+GET rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost?api-version=2023-09-01
+
+# update a missing hub
+PATCH rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# rules of a missing hub
+GET rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost/AuthorizationRules?api-version=2023-09-01
+
+# setup hub
+PUT rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/Hub?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# get the hub
+GET rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/hub?api-version=2023-09-01
+
+# get the hub from another resource group
+GET rg2:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/hub?api-version=2023-09-01
+
+# rules of the hub of another resource group
+GET rg2:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/hub/AuthorizationRules?api-version=2023-09-01
+
+# delete a missing hub
+DELETE rg:Microsoft.NotificationHubs/namespaces/first-ns/notificationHubs/ghost?api-version=2023-09-01
+
+# a registration without a description
+PUT https://first-ns.servicebus.windows.net/Hub/registrations/r1?api-version=2015-01
+<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml"></content></entry>
+
+# a registration of a missing hub
+GET https://first-ns.servicebus.windows.net/ghost/registrations/r1?api-version=2015-01
+
+# a registration
+PUT https://first-ns.servicebus.windows.net/Hub/registrations/r1?api-version=2015-01
+<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml"><FcmRegistrationDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"><Tags>t</Tags></FcmRegistrationDescription></content></entry>

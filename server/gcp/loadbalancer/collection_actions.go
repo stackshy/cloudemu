@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -111,11 +112,11 @@ func (h *Handler) routeResourceAction(w http.ResponseWriter, r *http.Request, rp
 
 func writeUnknownVerb(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "The requested URL was not found: "+r.URL.Path)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The requested URL was not found: "+r.URL.Path))
 		return
 	}
 
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // setProxyField applies a target proxy set* verb: the reference is checked and
@@ -129,12 +130,12 @@ func (h *Handler) setProxyField(w http.ResponseWriter, r *http.Request, rp gcpre
 	}
 
 	value := body[field]
-	if err := h.validateGCPResourceRefs(r.Context(), rp, map[string]any{field: value}); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), rp.ResourceType, scopeKeyOf(rp), map[string]any{field: value}); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.editGCPResource(w, r, rp, rp.Action, func(res *lbdriver.GCPResource) {
+	h.editGCPResource(w, r, rp, func(res *lbdriver.GCPResource) {
 		if res.Body == nil {
 			res.Body = map[string]any{}
 		}
@@ -175,7 +176,7 @@ func (h *Handler) validateURLMap(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	result := map[string]any{fieldLoadSucceeded: true, fieldTestPassed: true}
-	if err := h.validateURLMapServiceRefs(r.Context(), rp, req.Resource); err != nil {
+	if err := h.gce.CheckGCPReferences(r.Context(), resourceURLMaps, scopeKeyOf(rp), req.Resource); err != nil {
 		result = map[string]any{fieldLoadSucceeded: false, fieldTestPassed: false, "loadErrors": []string{err.Error()}}
 	}
 
@@ -191,7 +192,7 @@ func (h *Handler) securityPolicyAction(w http.ResponseWriter, r *http.Request, r
 
 	priority, err := strconv.Atoi(r.URL.Query().Get("priority"))
 	if err != nil && rp.Action != actionAddRule {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for field 'priority'.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'priority'."))
 		return true
 	}
 
@@ -248,7 +249,7 @@ func (h *Handler) editSecurityRule(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	h.writeResourceOp(w, r, rp, rp.Action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -285,7 +286,7 @@ func (h *Handler) endpointGroupAction(w http.ResponseWriter, r *http.Request, rp
 		return true
 	}
 
-	h.writeResourceOp(w, r, rp, rp.Action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 
 	return true
 }

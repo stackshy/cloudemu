@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
@@ -42,11 +43,15 @@ type hit struct {
 // Search returns the resources that match both the view and the query, best
 // match first. At most 1,000 resources are returned over all pages.
 func (m *Mock) Search(ctx context.Context, in driver.SearchInput) (*driver.SearchOutput, error) {
-	if utf8.RuneCountInString(in.Query) > maxQueryLen {
-		return nil, validation("QueryString must be at most %d characters", maxQueryLen)
+	if in.QueryString == nil {
+		return nil, invalid("QueryString is required")
 	}
 
-	q, err := parseQuery(in.Query)
+	if utf8.RuneCountInString(*in.QueryString) > maxQueryLen {
+		return nil, invalid("QueryString must be at most %d characters", maxQueryLen)
+	}
+
+	q, err := parseQuery(*in.QueryString)
 	if err != nil {
 		return nil, err
 	}
@@ -73,8 +78,8 @@ func (m *Mock) Search(ctx context.Context, in driver.SearchInput) (*driver.Searc
 
 // ListResources returns the resources that match both the view and a filter
 // string, which cannot hold free-form text.
-func (m *Mock) ListResources(ctx context.Context, in driver.SearchInput) (*driver.SearchOutput, error) {
-	q, err := parseFilterString(in.Query)
+func (m *Mock) ListResources(ctx context.Context, in driver.ListResourcesInput) (*driver.SearchOutput, error) {
+	q, err := parseFilterString(in.FilterString)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +117,7 @@ func resources(hits []hit) []driver.Resource {
 // a default one, a search is unfiltered and includes tags; AWS would refuse it.
 func (m *Mock) scope(viewARN string) (*searchScope, error) {
 	if len(viewARN) > maxSearchViewLen {
-		return nil, validation("ViewArn must be at most %d characters", maxSearchViewLen)
+		return nil, invalid("ViewArn must be at most %d characters", maxSearchViewLen)
 	}
 
 	m.reg.mu.RLock()
@@ -131,15 +136,16 @@ func (m *Mock) scope(viewARN string) (*searchScope, error) {
 			return nil, err
 		}
 
-		if out.filter, err = parseFilterString(v.FilterString); err != nil {
+		if out.filter, err = parseFilterString(v.QueryString); err != nil {
 			return nil, err
 		}
 
-		out.withTags = slices.Contains(v.IncludedProperties, driver.PropertyTags)
+		out.withTags = slices.Contains(v.Included, driver.PropertyTags)
 	}
 
 	if st.Index == nil {
-		return nil, unauthorized("Resource Explorer is turned off in Region %s: it has no index", m.opts.Region)
+		return nil, cerrors.NewReasonf(cerrors.PermissionDenied, driver.ReasonNoIndex,
+			"Resource Explorer is turned off in Region %s: it has no index", m.region)
 	}
 
 	out.indexedAt = st.Index.CreatedAt
@@ -166,7 +172,25 @@ func (m *Mock) coverage(idx *indexRecord) func(region string) bool {
 	return func(region string) bool { return !off[region] }
 }
 
-// find returns every resource matching the view and q, best match first.
+// inventories returns the inventory of each covered region that has a mock, so
+// a search reads the regions its index holds, whoever calls it.
+func (r *Registry) inventories(covers func(region string) bool) []Inventory {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var out []Inventory
+
+	for _, name := range slices.Sorted(maps.Keys(r.attached)) {
+		if inv := r.attached[name].inventory; inv != nil && covers(name) {
+			out = append(out, inv)
+		}
+	}
+
+	return out
+}
+
+// find returns every resource matching the view and q in the regions the index
+// covers, best match first.
 func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *searchScope, error) {
 	scope, err := m.scope(viewARN)
 	if err != nil {
@@ -174,7 +198,7 @@ func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *sear
 	}
 
 	if q.usesTags && !scope.withTags {
-		return nil, nil, validation("the query filters on tags, but the view does not include the tags property: %s", scope.viewARN)
+		return nil, nil, invalid("the query filters on tags, but the view does not include the tags property: %s", scope.viewARN)
 	}
 
 	// With tags in view, AWS reads a filter that is not valid as free text.
@@ -182,13 +206,15 @@ func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *sear
 		return nil, nil, q.malformed
 	}
 
-	if m.inventory == nil {
-		return nil, scope, nil
-	}
+	var found []resourcediscovery.Resource
 
-	found, err := m.inventory.List(ctx, resourcediscovery.Query{})
-	if err != nil {
-		return nil, nil, err
+	for _, inv := range m.reg.inventories(scope.covers) {
+		rows, err := inv.List(ctx, resourcediscovery.Query{})
+		if err != nil {
+			return nil, nil, err
+		}
+
+		found = append(found, rows...)
 	}
 
 	return m.rank(found, scope, q), scope, nil
@@ -210,7 +236,11 @@ func (m *Mock) rank(found []resourcediscovery.Resource, scope *searchScope, q *q
 		seen[res.ARN] = true
 
 		if score, ok := scope.match(&res, q); ok {
-			hits = append(hits, hit{Resource: scope.expose(res), score: score})
+			if !scope.withTags {
+				res.Tags = nil
+			}
+
+			hits = append(hits, hit{Resource: res, score: score})
 		}
 	}
 
@@ -234,15 +264,6 @@ func (s *searchScope) match(res *driver.Resource, q *query) (score int, ok bool)
 	}
 
 	return q.match(d)
-}
-
-// expose drops what the view does not include.
-func (s *searchScope) expose(res driver.Resource) driver.Resource { //nolint:gocritic // returns a changed copy
-	if !s.withTags {
-		res.Tags = nil
-	}
-
-	return res
 }
 
 // untaggedFields is how many leading entries of document.text are not tags.
@@ -273,7 +294,7 @@ func newDocument(res *driver.Resource) *document {
 func (m *Mock) resource(r *resourcediscovery.Resource, indexedAt time.Time) driver.Resource {
 	service, resourceType := awsType(r)
 	out := driver.Resource{
-		ARN: r.ARN, OwningAccountID: m.opts.AccountID, Region: r.Region,
+		ARN: r.ARN, OwningAccountID: m.accountID, Region: r.Region,
 		Service: service, ResourceType: resourceType,
 		LastReportedAt: r.CreatedAt, Tags: maps.Clone(r.Tags),
 	}

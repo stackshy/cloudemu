@@ -6,6 +6,7 @@ import (
 	"maps"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 const (
@@ -17,15 +18,9 @@ const (
 	maintenanceResourceVersion = "e3b0c442"
 )
 
-// NetworkPolicy is the cluster networkPolicy block.
-type NetworkPolicy struct {
-	Provider string `json:"provider,omitempty"`
-	Enabled  bool   `json:"enabled"`
-}
-
 // UpdateMaster implements :updateMaster: upgrade the control plane to version
 // (an exact version, a prefix alias, or "latest").
-func (m *Mock) UpdateMaster(_ context.Context, location, name, version string) (*Operation, error) {
+func (m *Mock) UpdateMaster(_ context.Context, location, name, version string) (*gkedriver.Operation, error) {
 	if version == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'master_version': must be set.")
 	}
@@ -40,7 +35,7 @@ func (m *Mock) UpdateMaster(_ context.Context, location, name, version string) (
 		return nil, err
 	}
 
-	return m.mutateClusterOp("UPGRADE_MASTER", location, name, func(c *Cluster) {
+	return m.mutateClusterOp("UPGRADE_MASTER", location, name, func(c *gkedriver.Cluster) {
 		c.MasterVersion = resolved
 		m.syncK8sVersionLocked(clusterKey(location, name), resolved)
 	})
@@ -50,19 +45,19 @@ func (m *Mock) UpdateMaster(_ context.Context, location, name, version string) (
 // the rest keep their value.
 func (m *Mock) SetAddons(
 	_ context.Context, location, name string, addons map[string]json.RawMessage,
-) (*Operation, error) {
+) (*gkedriver.Operation, error) {
 	if len(addons) == 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'addons_config': must be set.")
 	}
 
-	return m.mutateCluster(location, name, func(c *Cluster) {
+	return m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
 		c.AddonsConfig = mergeAddons(c.AddonsConfig, addons)
 	})
 }
 
 // SetLocations implements :setLocations: the cluster and every node pool move to
 // the given zones.
-func (m *Mock) SetLocations(_ context.Context, location, name string, locations []string) (*Operation, error) {
+func (m *Mock) SetLocations(_ context.Context, location, name string, locations []string) (*gkedriver.Operation, error) {
 	if len(locations) == 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'locations': must name at least one zone.")
 	}
@@ -75,7 +70,7 @@ func (m *Mock) SetLocations(_ context.Context, location, name string, locations 
 		return nil, err
 	}
 
-	op, err := m.mutateCluster(location, name, func(c *Cluster) {
+	op, err := m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
 		c.Locations = append([]string(nil), locations...)
 	})
 	if err != nil {
@@ -92,7 +87,7 @@ func (m *Mock) checkLocationsLimit(location, name string, locations []string) er
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.checkResizeLocked(location, name, func(np *NodePool) { np.Locations = locations })
+	return m.checkResizeLocked(location, name, func(np *gkedriver.NodePool) { np.Locations = locations })
 }
 
 // setPoolLocations moves every node pool of the cluster to locations.
@@ -116,13 +111,13 @@ func (m *Mock) setPoolLocations(location, clusterName string, locations []string
 }
 
 // SetNetworkPolicy implements :setNetworkPolicy.
-func (m *Mock) SetNetworkPolicy(_ context.Context, location, name string, np NetworkPolicy) (*Operation, error) {
+func (m *Mock) SetNetworkPolicy(_ context.Context, location, name string, np gkedriver.NetworkPolicy) (*gkedriver.Operation, error) {
 	raw, err := json.Marshal(np)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid networkPolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_NETWORK_POLICY", location, name, func(c *Cluster) {
+	return m.mutateClusterOp("SET_NETWORK_POLICY", location, name, func(c *gkedriver.Cluster) {
 		c.Extra = withExtra(c.Extra, networkPolicyKey, raw)
 	})
 }
@@ -131,7 +126,7 @@ func (m *Mock) SetNetworkPolicy(_ context.Context, location, name string, np Net
 // maintenancePolicy object; GKE stamps a resourceVersion on what it stores.
 func (m *Mock) SetMaintenancePolicy(
 	_ context.Context, location, name string, policy json.RawMessage,
-) (*Operation, error) {
+) (*gkedriver.Operation, error) {
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(policy, &obj); err != nil || obj == nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'maintenance_policy': must be an object.")
@@ -146,7 +141,7 @@ func (m *Mock) SetMaintenancePolicy(
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid maintenancePolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_MAINTENANCE_POLICY", location, name, func(c *Cluster) {
+	return m.mutateClusterOp("SET_MAINTENANCE_POLICY", location, name, func(c *gkedriver.Cluster) {
 		c.Extra = withExtra(c.Extra, maintenancePolicyKey, raw)
 	})
 }

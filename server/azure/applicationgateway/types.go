@@ -16,6 +16,7 @@ const (
 	// Terraform wait for, stamped gateway-wide and on every modeled child.
 	provisioningStateSucceeded = "Succeeded"
 	provisioningStateKey       = "provisioningState"
+	operationalStateKey        = "operationalState"
 
 	defaultLocation = "eastus"
 )

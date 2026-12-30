@@ -19,7 +19,7 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	info, err := m.createPrincipal(m.users, kindUser, PrincipalSpec{
+	info, err := m.createPrincipal(m.users, kindUser, driver.OCIPrincipalSpec{
 		Name:         cfg.Name,
 		FreeformTags: cfg.Tags,
 	})
@@ -76,7 +76,7 @@ func (m *Mock) CreateGroup(_ context.Context, cfg driver.GroupConfig) (*driver.G
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	info, err := m.createPrincipal(m.groups, kindGroup, PrincipalSpec{Name: cfg.Name})
+	info, err := m.createPrincipal(m.groups, kindGroup, driver.OCIPrincipalSpec{Name: cfg.Name})
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +281,7 @@ func (m *Mock) CreatePolicy(_ context.Context, cfg driver.PolicyConfig) (*driver
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	info, err := m.createPolicy(&PolicySpec{
+	info, err := m.createPolicy(&driver.OCIPolicySpec{
 		Name:        cfg.Name,
 		Description: cfg.Description,
 		Statements:  splitStatements(cfg.PolicyDocument),
@@ -397,7 +397,7 @@ func (m *Mock) CheckPermission(_ context.Context, principal, action, resource st
 		return false, nil
 	}
 
-	return m.evaluate(&AccessRequest{
+	return m.evaluate(&driver.OCIAccessRequest{
 		Groups:        m.groupNamesFor(u.ID),
 		AnyUser:       true,
 		Verb:          action,
@@ -433,7 +433,7 @@ func namedNotFound(kind, name string) error {
 	return cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, name)
 }
 
-func toUserInfo(p *PrincipalInfo) *driver.UserInfo {
+func toUserInfo(p *driver.OCIPrincipalInfo) *driver.UserInfo {
 	return &driver.UserInfo{
 		Name:      p.Name,
 		ID:        p.ID,
@@ -444,7 +444,7 @@ func toUserInfo(p *PrincipalInfo) *driver.UserInfo {
 	}
 }
 
-func toGroupInfo(p *PrincipalInfo) *driver.GroupInfo {
+func toGroupInfo(p *driver.OCIPrincipalInfo) *driver.GroupInfo {
 	return &driver.GroupInfo{
 		Name:      p.Name,
 		Path:      defaultPath,
@@ -464,7 +464,7 @@ func toRoleInfo(dg *dynamicGroup) *driver.RoleInfo {
 	}
 }
 
-func toPolicyInfo(p *StatementPolicyInfo) *driver.PolicyInfo {
+func toPolicyInfo(p *driver.OCIStatementPolicyInfo) *driver.PolicyInfo {
 	return &driver.PolicyInfo{
 		Name:           p.Name,
 		ID:             p.ID,

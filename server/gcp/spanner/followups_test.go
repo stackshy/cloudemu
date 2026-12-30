@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestSharedListYieldsMaxResults: with Cloud SQL mounted, an instance list
@@ -23,8 +25,8 @@ func TestSharedListYieldsMaxResults(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		if got := h.Matches(req(http.MethodGet, tc.path, "")); got != tc.want {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.want)
+		if got := servetest.Claims(h, req(http.MethodGet, tc.path, "")); got != tc.want {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -41,7 +43,7 @@ func TestBackupsListThenDelete(t *testing.T) {
 	}{
 		{http.MethodGet, "/v1/projects/p/instances/known/backups", http.StatusOK, "{}\n"},
 		{http.MethodGet, "/v1/projects/p/instances/known/backups?filter=state%3AREADY", http.StatusOK, "{}\n"},
-		{http.MethodPost, "/v1/projects/p/instances/known/backups", http.StatusMethodNotAllowed, ""},
+		{http.MethodPut, "/v1/projects/p/instances/known/backups", http.StatusMethodNotAllowed, ""},
 		{http.MethodDelete, "/v1/projects/p/instances/known", http.StatusOK, ""},
 		{http.MethodGet, "/v1/projects/p/instances/known", http.StatusNotFound, ""},
 		{http.MethodGet, "/v1/projects/p/instances/known/backups", http.StatusNotFound, ""},

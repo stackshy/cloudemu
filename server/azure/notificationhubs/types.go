@@ -1,6 +1,8 @@
 package notificationhubs
 
 import (
+	"strings"
+
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -20,6 +22,7 @@ const (
 	actionRegenerateKeys  = "regenerateKeys"
 	subDebugSend          = "debugsend"
 	subPnsCredentials     = "pnsCredentials"
+	actionCheckHubAvail   = "checkNotificationHubAvailability"
 	typeCheckNSAvail      = "checkNamespaceAvailability"
 
 	namespaceTypeValue = "NotificationHub"
@@ -212,19 +215,19 @@ func toNamespaceJSON(rp *azurearm.ResourcePath, info *notifdriver.TopicInfo, sku
 }
 
 // toHubJSON converts a driver topic into its ARM notification-hub element. The
-// SDK-facing hub name (hubName) is the bare hub name, not the composite key.
-func toHubJSON(rp *azurearm.ResourcePath, namespace, hubName string, info *notifdriver.TopicInfo) hubJSON {
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNamespaces, namespace) +
-		"/" + subHubs + "/" + hubName
+// topic is named "{namespace}/{hub}"; ARM shows the bare hub name.
+func toHubJSON(rp *azurearm.ResourcePath, info *notifdriver.TopicInfo) hubJSON {
+	namespace, hub, _ := strings.Cut(info.Name, hubKeySep)
 
 	return hubJSON{
-		ID:       id,
-		Name:     hubName,
+		ID: azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNamespaces, namespace) +
+			"/" + subHubs + "/" + hub,
+		Name:     hub,
 		Type:     hubResourceType,
 		Location: nsLocation(info),
 		Tags:     info.Tags,
 		Properties: &hubProperties{
-			Name:            hubName,
+			Name:            hub,
 			RegistrationTTL: propRegistrationTTL(info),
 		},
 	}

@@ -18,6 +18,8 @@ var (
 
 //nolint:gocritic // cfg matches the driver signature.
 func (m *Mock) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallConfig) (*nfdriver.Firewall, error) {
+	zones := m.resolveZones(ctx, cfg.SubnetIDs...)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -48,7 +50,7 @@ func (m *Mock) CreateFirewall(ctx context.Context, cfg nfdriver.CreateFirewallCo
 			continue
 		}
 
-		if err := m.assignSubnet(ctx, fw, s, cfg.SubnetIPTypes[s]); err != nil {
+		if err := m.assignSubnet(fw, s, cfg.SubnetIPTypes[s], zones[s]); err != nil {
 			return nil, err
 		}
 
@@ -211,15 +213,9 @@ func (m *Mock) ListFirewalls(_ context.Context, vpcIDs []string, opts nfdriver.L
 		}
 	}
 
-	var matched []*nfdriver.Firewall
-
-	for _, f := range m.firewalls.SortedValues() {
-		if len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...) {
-			matched = append(matched, f)
-		}
-	}
-
-	items, next, err := paginate(matched, opts)
+	items, next, err := listStore(m.firewalls, opts, func(f *nfdriver.Firewall) bool {
+		return len(vpcIDs) == 0 || oneOf(f.VPCID, vpcIDs...)
+	})
 	if err != nil {
 		return nil, "", err
 	}
@@ -268,18 +264,27 @@ func (m *Mock) mutateFirewall(name, token string, change func(*nfdriver.Firewall
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	fw, err := m.firewallForUpdate(name, token)
-	if err != nil {
+	if _, err := m.firewallForUpdate(name, token); err != nil {
 		return nil, err
 	}
 
-	if err := change(fw); err != nil {
+	var out *nfdriver.Firewall
+
+	if _, err := m.firewalls.Mutate(name, func(p **nfdriver.Firewall) error {
+		fw := *p
+		if err := change(fw); err != nil {
+			return err
+		}
+
+		fw.UpdateToken = newToken()
+		out = m.outFirewall(fw)
+
+		return nil
+	}); err != nil {
 		return nil, err
 	}
 
-	fw.UpdateToken = newToken()
-
-	return m.outFirewall(fw), nil
+	return out, nil
 }
 
 func (m *Mock) firewallForUpdate(name, token string) (*nfdriver.Firewall, error) {
@@ -327,6 +332,13 @@ func (m *Mock) AssociateSubnets(
 	subnets []nfdriver.SubnetMapping,
 	updateToken string,
 ) (*nfdriver.Firewall, error) {
+	ids := make([]string, len(subnets))
+	for i := range subnets {
+		ids[i] = subnets[i].SubnetID
+	}
+
+	zones := m.resolveZones(ctx, ids...)
+
 	return m.mutateFirewall(firewallName, updateToken, func(fw *nfdriver.Firewall) error {
 		if err := subnetOpAllowed(fw); err != nil {
 			return err
@@ -351,7 +363,7 @@ func (m *Mock) AssociateSubnets(
 				continue
 			}
 
-			if err := m.assignSubnet(ctx, fw, s.SubnetID, s.IPAddressType); err != nil {
+			if err := m.assignSubnet(fw, s.SubnetID, s.IPAddressType, zones[s.SubnetID]); err != nil {
 				return err
 			}
 

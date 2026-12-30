@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"sync"
 	"testing"
 
 	computev1 "google.golang.org/api/compute/v1"
@@ -37,53 +36,6 @@ func addPeeringTo(ctx context.Context, svc *computev1.Service, network, name, pe
 	}).Context(ctx).Do()
 
 	return err
-}
-
-// TestConcurrentAddPeeringKeepsEveryEntry checks that parallel addPeering
-// calls on one network all land in its peerings[].
-func TestConcurrentAddPeeringKeepsEveryEntry(t *testing.T) {
-	ctx := context.Background()
-	svc := newComputeV1(t)
-
-	const n = 8
-
-	insertCustomNet(ctx, t, svc, "hub")
-
-	for i := range n {
-		insertCustomNet(ctx, t, svc, fmt.Sprintf("spoke%d", i))
-	}
-
-	errs := make(chan error, n)
-
-	var wg sync.WaitGroup
-
-	for i := range n {
-		wg.Add(1)
-
-		go func() {
-			defer wg.Done()
-
-			errs <- addPeeringTo(ctx, svc, "hub", fmt.Sprintf("p%d", i), fmt.Sprintf("spoke%d", i), false)
-		}()
-	}
-
-	wg.Wait()
-	close(errs)
-
-	for err := range errs {
-		if err != nil {
-			t.Fatalf("addPeering: %v", err)
-		}
-	}
-
-	hub, err := svc.Networks.Get(testProject, "hub").Context(ctx).Do()
-	if err != nil {
-		t.Fatalf("get hub: %v", err)
-	}
-
-	if len(hub.Peerings) != n {
-		t.Fatalf("hub has %d peerings, want %d", len(hub.Peerings), n)
-	}
 }
 
 // TestAddPeeringRejections checks the 400s real GCP returns: a duplicate

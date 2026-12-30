@@ -118,10 +118,7 @@ func (m *Mock) CreateDataCatalog(ctx context.Context, in driver.CreateDataCatalo
 	defer m.mu.Unlock()
 
 	if isDefaultCatalog(in.Name) || !m.dataCatalogs.SetIfAbsent(in.Name, dc) {
-		return nil, &driver.APIError{
-			Exception: driver.ExInvalidRequest,
-			Err:       cerrors.Newf(cerrors.AlreadyExists, "DataCatalog %s already exists", in.Name),
-		}
+		return nil, cerrors.NewReasonf(cerrors.AlreadyExists, driver.ExInvalidRequest, "DataCatalog %s already exists", in.Name)
 	}
 
 	m.storeTags(m.dataCatalogARN(in.Name), tags)

@@ -33,6 +33,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
 )
@@ -135,20 +138,26 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
+// claims accepts /v2/projects/{p}/locations/{l}/queues[/…] paths. The queues
 // resource-type guard keeps it disjoint from Cloud Run (jobs|services on the
-// same /v2/ prefix) and every other handler, so registration order is
-// unconstrained.
-func (*Handler) Matches(r *http.Request) bool {
+// same /v2/ prefix) and every other handler.
+func (*Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != "" && rt.location != ""
+}
+
+// Routes declares the queues with their tasks.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("cloudtasks", h.claims,
+		pathPrefix+"{project}/locations/{location}/"+queuesSeg+"/**",
+	))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Tasks path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Tasks path"))
 		return
 	}
 
@@ -216,5 +225,5 @@ func (h *Handler) serveVerb(w http.ResponseWriter, r *http.Request, rt route) {
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Cloud Tasks operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Cloud Tasks operation"))
 }

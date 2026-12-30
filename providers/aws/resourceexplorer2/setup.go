@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
@@ -23,12 +24,14 @@ var (
 type setupTask struct {
 	Regions []driver.RegionStatus `json:"regions"`
 	ReadyAt time.Time             `json:"readyAt,omitzero"`
+
+	savedBy string // the region that started the task and saves it
 }
 
 func validateRegions(field string, regions []string) error {
 	for _, r := range regions {
 		if !regionPattern.MatchString(r) {
-			return validation("%s: %q is not a Region name", field, r)
+			return invalid("%s: %q is not a Region name", field, r)
 		}
 	}
 
@@ -37,11 +40,11 @@ func validateRegions(field string, regions []string) error {
 
 func validateCreateSetup(in *driver.CreateSetupInput) error {
 	if len(in.Regions) == 0 {
-		return validation("RegionList must have at least 1 item")
+		return invalid("RegionList must have at least 1 item")
 	}
 
 	if len(in.AggregatorRegions) > 1 {
-		return validation("AggregatorRegions can have at most 1 item")
+		return invalid("AggregatorRegions can have at most 1 item")
 	}
 
 	if err := validateRegions("RegionList", in.Regions); err != nil {
@@ -52,7 +55,7 @@ func validateCreateSetup(in *driver.CreateSetupInput) error {
 		return err
 	}
 
-	return validateViewName(in.ViewName)
+	return checkViewName(in.ViewName)
 }
 
 // CreateResourceExplorerSetup creates an index and a view in each listed
@@ -71,12 +74,12 @@ func (m *Mock) CreateResourceExplorerSetup(_ context.Context, in driver.CreateSe
 	if len(in.AggregatorRegions) == 1 {
 		aggregator = in.AggregatorRegions[0]
 
-		if cur := m.reg.aggregator(); cur != "" && cur != aggregator {
-			return "", conflict("the account already has an aggregator index in Region %s", cur)
+		if err := m.reg.checkAggregator(aggregator); err != nil {
+			return "", err
 		}
 
 		if !slices.Contains(in.Regions, aggregator) && !slices.Contains(m.reg.indexedRegions(), aggregator) {
-			return "", validation("AggregatorRegions: Region %s has no index and is not in RegionList", aggregator)
+			return "", invalid("AggregatorRegions: Region %s has no index and is not in RegionList", aggregator)
 		}
 	}
 
@@ -94,8 +97,7 @@ func (m *Mock) CreateResourceExplorerSetup(_ context.Context, in driver.CreateSe
 	task := &setupTask{Regions: make([]driver.RegionStatus, 0, len(regions))}
 
 	for i, region := range regions {
-		idx := m.viewIndex(m.reg.regions[region].Index)
-		st := driver.RegionStatus{Region: region, IndexStep: steps[i], Index: &idx}
+		st := driver.RegionStatus{Region: region, IndexStep: steps[i], Index: m.observe(m.reg.regions[region].Index)}
 		m.setupView(&st, in.ViewName)
 		task.Regions = append(task.Regions, st)
 	}
@@ -106,11 +108,11 @@ func (m *Mock) CreateResourceExplorerSetup(_ context.Context, in driver.CreateSe
 // setupIndex gives region an explicit index; one that exists already is left
 // alone and reported as skipped. The caller holds the write lock.
 func (m *Mock) setupIndex(region string) driver.SetupStep {
-	if cur := m.reg.region(region).Index; cur != nil && !cur.Implicit {
+	if cur := m.touch(region).Index; cur != nil && !cur.Implicit {
 		return driver.SetupStep{Status: driver.StatusSkipped}
 	}
 
-	m.createIndex(region)
+	m.installIndex(region)
 
 	return driver.SetupStep{Status: driver.StatusSucceeded}
 }
@@ -129,18 +131,14 @@ func (m *Mock) promote(region string) {
 func (m *Mock) setupView(st *driver.RegionStatus, name string) {
 	if v := m.reg.viewNamed(st.Region, name); v != nil {
 		st.ViewStep = driver.SetupStep{
-			Status: driver.StatusFailed, ErrorCode: driver.ExConflict,
-			ErrorMessage: "a view named " + name + " already exists: " + v.ARN,
+			Status: driver.StatusFailed, ErrorCode: driver.StepErrorConflict,
+			ErrorMessage: cerrors.Message(viewExists(name, v.ARN)),
 		}
 
 		return
 	}
 
-	rec := m.addView(st.Region, &driver.View{
-		Name: name, Owner: m.opts.AccountID, Scope: "arn:aws:iam::" + m.opts.AccountID + ":root",
-	})
-	v := cloneView(&rec.View)
-	st.View = &v
+	st.View = m.observeView(m.addView(st.Region, &driver.View{Name: name}))
 	st.ViewStep = driver.SetupStep{Status: driver.StatusSucceeded}
 }
 
@@ -148,11 +146,11 @@ func (m *Mock) setupView(st *driver.RegionStatus, name string) {
 // Regions, or of every Region.
 func (m *Mock) DeleteResourceExplorerSetup(_ context.Context, in driver.DeleteSetupInput) (string, error) {
 	if in.AllRegions && len(in.Regions) > 0 {
-		return "", validation("RegionList must not be set when DeleteInAllRegions is true")
+		return "", invalid("RegionList must not be set when DeleteInAllRegions is true")
 	}
 
 	if !in.AllRegions && len(in.Regions) == 0 {
-		return "", validation("set RegionList or DeleteInAllRegions")
+		return "", invalid("set RegionList or DeleteInAllRegions")
 	}
 
 	if err := validateRegions("RegionList", in.Regions); err != nil {
@@ -190,8 +188,7 @@ func (m *Mock) teardown(region string) driver.RegionStatus {
 	}
 
 	if st.Index != nil {
-		idx := m.viewIndex(st.Index)
-		out.Index = &idx
+		out.Index = m.observe(st.Index)
 		out.IndexStep.Status = driver.StatusSucceeded
 	}
 
@@ -199,12 +196,14 @@ func (m *Mock) teardown(region string) driver.RegionStatus {
 		out.ViewStep.Status = driver.StatusSucceeded
 	}
 
-	m.reg.regions[region] = &regionState{Views: map[string]*viewRecord{}}
+	m.clear(region)
 
 	return out
 }
 
 func (m *Mock) addTask(task *setupTask) string {
+	task.savedBy = m.region
+
 	if d := m.opts.SettleDuration(settle.DefaultResourceIndexSettle); d > 0 {
 		task.ReadyAt = m.now().Add(d)
 	}
@@ -217,21 +216,21 @@ func (m *Mock) addTask(task *setupTask) string {
 
 // GetResourceExplorerSetup returns a setup task's outcome per Region.
 func (m *Mock) GetResourceExplorerSetup(
-	_ context.Context, taskID string, page driver.Page,
+	_ context.Context, in driver.GetSetupInput,
 ) (regions []driver.RegionStatus, nextToken string, err error) {
-	if !taskIDPattern.MatchString(taskID) {
-		return nil, "", validation("TaskId must be a UUID")
+	if !taskIDPattern.MatchString(in.TaskID) {
+		return nil, "", invalid("TaskId must be a UUID")
 	}
 
 	m.reg.mu.RLock()
 	defer m.reg.mu.RUnlock()
 
-	task, ok := m.reg.tasks[taskID]
+	task, ok := m.reg.tasks[in.TaskID]
 	if !ok {
-		return nil, "", notFound("setup task not found: %s", taskID)
+		return nil, "", cerrors.Newf(cerrors.NotFound, "setup task not found: %s", in.TaskID)
 	}
 
-	items, next, err := paginate(task.Regions, page, maxSetupPage)
+	items, next, err := paginate(task.Regions, in.Page, maxSetupPage)
 	if err != nil {
 		return nil, "", err
 	}
@@ -259,13 +258,11 @@ func observeSetup(st *driver.RegionStatus, pending bool) driver.RegionStatus {
 	}
 
 	if st.Index != nil {
-		idx := *st.Index
-		out.Index = &idx
+		out.Index = clonePtr(*st.Index)
 	}
 
 	if st.View != nil {
-		v := cloneView(st.View)
-		out.View = &v
+		out.View = clonePtr(*st.View)
 	}
 
 	return out

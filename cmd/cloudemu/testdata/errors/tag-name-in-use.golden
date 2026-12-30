@@ -1,0 +1,9 @@
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "Conflict",
+    "message": "The tag name 'conflict-tag' cannot be deleted because it still has predefined values. Delete the values first."
+  }
+}

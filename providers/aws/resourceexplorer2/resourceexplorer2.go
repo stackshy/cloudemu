@@ -1,171 +1,161 @@
-// Package resourceexplorer2 is an in-memory implementation of AWS Resource
-// Explorer 2: indexes, views, search over the emulator's own inventory, and
-// multi-Region setup tasks.
+// Package resourceexplorer2 is the in-memory AWS Resource Explorer: indexes,
+// views, searches over the inventory of the emulator, and setup tasks that
+// cover several regions.
 //
-// Every Region starts with an implicit LOCAL index, so searches work without
-// calling CreateIndex. Until CreateIndex, UpdateIndexType or a setup task takes
-// that index over, it is not scoped: a search covers every live Region. After
-// that the index behaves as in AWS: LOCAL covers its own Region and global
-// resources, AGGREGATOR covers every Region that has an index.
+// Every region starts with an implicit LOCAL index, so searches work without
+// CreateIndex. Until CreateIndex, UpdateIndexType or a setup task takes that
+// index over, a search covers every live region. After that the index behaves
+// as in AWS: LOCAL covers its own region and global resources, AGGREGATOR
+// covers every region that has an index.
 package resourceexplorer2
 
 import (
-	"maps"
-	"slices"
+	"context"
 	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
-var _ driver.ResourceExplorer2 = (*Mock)(nil)
-
 const (
-	serviceName = "resource-explorer-2"
-
-	maxARNLen      = 1011
+	arnService     = "resource-explorer-2"
 	maxTokenLen    = 2048
 	maxTags        = 50
 	maxTagKeyLen   = 128
 	maxTagValueLen = 256
 )
 
-// Registry is the account's Resource Explorer state across every Region. An
-// index in one Region is visible from all others (ListIndexes, the single
-// aggregator), so the Regions' mocks share one Registry.
+var (
+	_ driver.ResourceExplorer = (*Mock)(nil)
+	_ driver.IndexCreator     = (*Mock)(nil)
+	_ driver.IndexPager       = (*Mock)(nil)
+	_ driver.ViewPager        = (*Mock)(nil)
+)
+
+// Inventory lists the resources of one region.
+type Inventory interface {
+	List(ctx context.Context, q resourcediscovery.Query) ([]resourcediscovery.Resource, error)
+}
+
+// Registry is the Resource Explorer state of an account in every region. An
+// index is visible from all regions (ListIndexes, the one aggregator), so the
+// regions' mocks share one Registry.
 type Registry struct {
 	mu      sync.RWMutex
 	regions map[string]*regionState
 	tasks   map[string]*setupTask
-	// attached holds the Regions that have a live Mock. Each gets an implicit
-	// index when a restored snapshot knows nothing about it.
+	// attached holds the mock of each region that has one. It saves the region.
 	attached map[string]*Mock
 }
 
 // NewRegistry returns an empty Registry.
 func NewRegistry() *Registry {
-	return &Registry{
-		regions:  map[string]*regionState{},
-		tasks:    map[string]*setupTask{},
-		attached: map[string]*Mock{},
-	}
+	return &Registry{regions: map[string]*regionState{}, tasks: map[string]*setupTask{}, attached: map[string]*Mock{}}
 }
 
-// regionState is one Region's index and views. It outlives its index, so a
-// deleted index is not mistaken for a Region that was never touched.
+// regionState is the index and the views of one region. It outlives its index,
+// so a deleted index is not mistaken for a region nothing touched.
 type regionState struct {
 	Index       *indexRecord           `json:"index,omitempty"`
 	Views       map[string]*viewRecord `json:"views,omitempty"` // keyed by view ARN
 	DefaultView string                 `json:"defaultView,omitempty"`
+
+	// savedBy is the region whose snapshot holds this state while the region
+	// itself has no mock: the one whose setup task touched it.
+	savedBy string
 }
 
-type indexRecord struct {
-	driver.Index
-	// Implicit marks the index the emulator created on its own.
-	Implicit    bool   `json:"implicit,omitempty"`
-	ClientToken string `json:"clientToken,omitempty"`
-	// RequestTags are the tags CreateIndex was called with, to recognize a retry.
-	RequestTags map[string]string `json:"requestTags,omitempty"`
-	// Pending is the state reported until ReadyAt.
-	Pending string    `json:"pending,omitempty"`
-	ReadyAt time.Time `json:"readyAt,omitzero"`
-}
+func newRegionState() *regionState { return &regionState{Views: map[string]*viewRecord{}} }
 
-type viewRecord struct {
-	driver.View
-	ClientToken string `json:"clientToken,omitempty"`
-	// Request is the view as first created, to recognize a retry.
-	Request *driver.View `json:"request,omitempty"`
-}
-
-// Mock is Resource Explorer 2 as seen from one Region.
+// Mock is Resource Explorer as seen from one region.
 type Mock struct {
 	opts      *config.Options
+	accountID string
+	region    string
 	reg       *Registry
-	inventory driver.Inventory
+	inventory Inventory // guarded by reg.mu
 }
 
-// New returns the mock for opts.Region over reg. A nil reg gives the mock its
-// own Registry.
+// New returns the Resource Explorer of opts' region over reg, with its LOCAL
+// index already made: real Resource Explorer needs an index before Search
+// works, and SDK clients expect one without calling CreateIndex. A nil reg
+// gives the mock an account of its own.
 func New(opts *config.Options, reg *Registry) *Mock {
 	if reg == nil {
 		reg = NewRegistry()
 	}
 
-	m := &Mock{opts: opts, reg: reg}
+	m := &Mock{opts: opts, accountID: opts.AccountID, region: opts.Region, reg: reg}
 
 	reg.mu.Lock()
 	defer reg.mu.Unlock()
 
-	reg.attached[opts.Region] = m
-	m.ensureImplicitIndex()
+	reg.attached[m.region] = m
+	m.ensureIndex()
 
 	return m
 }
 
-// Registry returns the account state m shares with the other Regions' mocks.
+// Registry returns the state m shares with the mocks of the other regions.
 func (m *Mock) Registry() *Registry { return m.reg }
 
-// SetInventory sets the resource catalog searches run over.
-func (m *Mock) SetInventory(inv driver.Inventory) { m.inventory = inv }
+// SetInventory sets the resources of the region that searches find. A search
+// from any region of the account reads it.
+func (m *Mock) SetInventory(inv Inventory) {
+	m.reg.mu.Lock()
+	defer m.reg.mu.Unlock()
 
-// WithInventory returns a mock over the same state that searches inv instead.
-func (m *Mock) WithInventory(inv driver.Inventory) driver.ResourceExplorer2 {
-	c := *m
-	c.inventory = inv
-
-	return &c
+	m.inventory = inv
 }
 
 func (m *Mock) now() time.Time { return m.opts.Clock.Now().UTC() }
 
-// ensureImplicitIndex gives the Region its implicit index unless the Registry
-// already knows the Region. The caller holds the write lock.
-func (m *Mock) ensureImplicitIndex() {
-	if _, known := m.reg.regions[m.opts.Region]; known {
+// ensureIndex gives the region its implicit index unless the account already
+// knows the region. The caller holds the write lock.
+func (m *Mock) ensureIndex() {
+	if _, known := m.reg.regions[m.region]; known {
 		return
 	}
 
-	rec := m.newIndex(m.opts.Region)
+	rec := m.newIndex(m.region)
 	rec.Implicit = true
-	m.reg.region(m.opts.Region).Index = rec
+	m.touch(m.region).Index = rec
 }
 
-// region returns the Region's state, creating it. The caller holds the write lock.
-func (r *Registry) region(name string) *regionState {
-	st, ok := r.regions[name]
+// touch returns the state of region, creating it. While region has no mock, the
+// snapshot of m saves it. The caller holds the write lock.
+func (m *Mock) touch(region string) *regionState {
+	st, ok := m.reg.regions[region]
 	if !ok {
-		st = &regionState{Views: map[string]*viewRecord{}}
-		r.regions[name] = st
+		st = newRegionState()
+		st.savedBy = m.region
+		m.reg.regions[region] = st
 	}
 
 	return st
 }
 
-// state returns the Region's state for reading, or an empty one.
+// clear removes the index, the views and the default view of region. The caller
+// holds the write lock.
+func (m *Mock) clear(region string) {
+	st := newRegionState()
+	st.savedBy = m.touch(region).savedBy
+	m.reg.regions[region] = st
+}
+
+// state returns the state of the region for reading. The caller holds the lock.
 func (m *Mock) state() *regionState {
-	if st, ok := m.reg.regions[m.opts.Region]; ok {
+	if st, ok := m.reg.regions[m.region]; ok {
 		return st
 	}
 
 	return &regionState{}
-}
-
-func (m *Mock) newIndex(region string) *indexRecord {
-	now := m.now()
-
-	return &indexRecord{Index: driver.Index{
-		ARN:       idgen.AWSARN(serviceName, region, m.opts.AccountID, "index/"+idgen.UUID()),
-		Region:    region,
-		Type:      driver.IndexTypeLocal,
-		State:     driver.IndexStateActive,
-		CreatedAt: now, LastUpdatedAt: now,
-	}}
 }
 
 // begin marks rec as passing through state when async settling is on.
@@ -177,27 +167,42 @@ func (m *Mock) begin(rec *indexRecord, state string) {
 	}
 }
 
-func validateARN(field, arn string) error {
-	if arn == "" || len(arn) > maxARNLen {
-		return validation("%s must be 1 to %d characters", field, maxARNLen)
+func invalid(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
+}
+
+func validateTags(tags map[string]string) error {
+	if len(tags) > maxTags {
+		return invalid("a resource can have at most %d tags", maxTags)
+	}
+
+	for k, v := range tags {
+		if k == "" || utf8.RuneCountInString(k) > maxTagKeyLen {
+			return invalid("tag keys must be 1 to %d characters", maxTagKeyLen)
+		}
+
+		if utf8.RuneCountInString(v) > maxTagValueLen {
+			return invalid("tag values must be at most %d characters", maxTagValueLen)
+		}
 	}
 
 	return nil
 }
 
-func validateTags(tags map[string]string) error {
-	if len(tags) > maxTags {
-		return validation("a resource can have at most %d tags", maxTags)
+// checkARN refuses an ARN of a length no index or view has. param is the
+// request parameter that holds it.
+func checkARN(param, arn string) error {
+	if arn == "" || len(arn) > maxARNLen {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonARNLength, "%s must be 1 to %d characters", param, maxARNLen)
 	}
 
-	for k, v := range tags {
-		if k == "" || utf8.RuneCountInString(k) > maxTagKeyLen {
-			return validation("tag keys must be 1 to %d characters", maxTagKeyLen)
-		}
+	return nil
+}
 
-		if utf8.RuneCountInString(v) > maxTagValueLen {
-			return validation("tag values must be at most %d characters", maxTagValueLen)
-		}
+// checkLen refuses a string that is set but empty or longer than limit.
+func checkLen(param string, v *string, limit int) error {
+	if v != nil && (*v == "" || len(*v) > limit) {
+		return invalid("%s must be 1 to %d characters", param, limit)
 	}
 
 	return nil
@@ -211,26 +216,25 @@ func paginate[T any](items []T, page driver.Page, limit int32) (out []T, nextTok
 	if page.MaxResults != nil {
 		size = *page.MaxResults
 		if size < 1 || size > limit {
-			return nil, "", validation("MaxResults must be between 1 and %d", limit)
+			return nil, "", invalid("MaxResults must be between 1 and %d", limit)
 		}
 	}
 
 	if len(page.NextToken) > maxTokenLen {
-		return nil, "", validation("NextToken must be at most %d characters", maxTokenLen)
+		return nil, "", invalid("NextToken must be at most %d characters", maxTokenLen)
 	}
 
 	p, err := pagination.Paginate(items, page.NextToken, int(size))
 	if err != nil {
-		return nil, "", validation("NextToken is not valid")
+		return nil, "", invalid("NextToken is not valid")
 	}
 
 	return p.Items, p.NextPageToken, nil
 }
 
-func cloneView(v *driver.View) driver.View {
-	c := *v
-	c.IncludedProperties = slices.Clone(v.IncludedProperties)
-	c.Tags = maps.Clone(v.Tags)
+// clonePtr returns a pointer to a copy of v.
+func clonePtr[T interface{ Clone() T }](v T) *T {
+	c := v.Clone()
 
-	return c
+	return &c
 }

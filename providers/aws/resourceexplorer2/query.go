@@ -246,7 +246,7 @@ func parseQuery(s string) (*query, error) {
 // cannot hold free-form text.
 func parseFilterString(s string) (*query, error) {
 	if utf8.RuneCountInString(s) > maxFilterLen {
-		return nil, validation("FilterString must be at most %d characters", maxFilterLen)
+		return nil, invalid("FilterString must be at most %d characters", maxFilterLen)
 	}
 
 	q, err := parseQuery(s)
@@ -259,7 +259,7 @@ func parseFilterString(s string) (*query, error) {
 	}
 
 	if len(q.keywords) > 0 {
-		return nil, validation("FilterString supports only filters, not free-form text: %q", q.keywords[0].text)
+		return nil, invalid("FilterString supports only filters, not free-form text: %q", q.keywords[0].text)
 	}
 
 	return q, nil
@@ -355,7 +355,7 @@ func filterBuilder(name string) buildFunc {
 
 func needValue(name string, v term) error {
 	if len(v) == 0 {
-		return validation("filter %s: has an empty value", name)
+		return invalid("filter %s: has an empty value", name)
 	}
 
 	return nil
@@ -371,7 +371,7 @@ func fieldFilter(field func(*document) string) buildFunc {
 
 func supportsFilter(name string, v term) (matcher, error) {
 	if v.String() != filterTag+"s" {
-		return nil, validation("filter %s: supports only the value tags", name)
+		return nil, invalid("filter %s: supports only the value tags", name)
 	}
 
 	return func(d *document) bool { return d.taggable }, nil
@@ -421,7 +421,7 @@ func tagFilter(name string, v term) (matcher, error) {
 	}
 
 	if eq < 1 {
-		return nil, validation("filter %s: needs <key>=<value>, all or none", name)
+		return nil, invalid("filter %s: needs <key>=<value>, all or none", name)
 	}
 
 	key, value := v[:eq].String(), v[eq+1:].pattern()

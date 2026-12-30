@@ -3,7 +3,7 @@
 // handler the same way they hit iaas.<region>.oraclecloud.com.
 //
 // The /20160918 prefix is the Core Services API version, shared with Compute
-// and Block Volume, so Matches claims only the networking collections:
+// and Block Volume, so its routes claim only the networking collections:
 //
 //	POST/GET             /20160918/vcns                      create, list
 //	GET/PUT/DELETE       /20160918/vcns/{id}                 get, update, delete
@@ -38,13 +38,11 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
-	"strconv"
 	"strings"
 
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -93,98 +91,35 @@ const (
 	actionConnect           = "connect"
 )
 
-// Error codes the handler raises itself.
-const (
-	codeInvalidParameter = "InvalidParameter"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeNotFound         = "NotAuthorizedOrNotFound"
-)
-
 // maxPathSegments is /{version}/{collection}/{id}/{sub}/{action}.
 const maxPathSegments = 5
 
-// Extras is the OCI-only surface the portable networking driver cannot
-// express: compartments, creation times, a VCN's default resources, DHCP
-// options, private IPs and OCI's replace-style updates.
-// *providers/oci/vcn.Mock satisfies it; any driver that does not is served
-// 501 for every path this handler claims.
+// Extras is everything OCI Core Networking does that the portable networking
+// driver cannot express: the optional OCI capabilities of the networking driver.
+// providers/oci/vcn implements them; a driver that does not is served 501 for
+// every path this handler claims.
 type Extras interface {
-	Scope(id string) scope.Scope
-	SetScope(id string, s scope.Scope)
-	Created(id string) string
-	Defaults(vcnID string) vcnprovider.DefaultResources
-	SetTags(id string, tags map[string]string) error
-
-	VCNCIDRs(vcnID string) []string
-	AddVCNCIDR(ctx context.Context, vcnID, cidr string) error
-	RemoveVCNCIDR(ctx context.Context, vcnID, cidr string) error
-
-	ReplaceRoutes(ctx context.Context, routeTableID string, routes []netdriver.Route) error
-	ReplaceNetworkACLRules(ctx context.Context, aclID string, rules []netdriver.NetworkACLRule) error
-
-	CreateDHCPOptions(
-		ctx context.Context, vcnID, name, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
-	DeleteDHCPOptions(ctx context.Context, id string) error
-	DescribeDHCPOptions(ctx context.Context, ids []string) ([]vcnprovider.DHCPOptions, error)
-	UpdateDHCPOptions(
-		ctx context.Context, id string, name *string, serverType string, customDNS, searchDomains []string,
-	) (*vcnprovider.DHCPOptions, error)
-
-	CreateLocalPeeringGateway(
-		ctx context.Context, vcnID string, tags map[string]string,
-	) (*vcnprovider.LocalPeeringGateway, error)
-	DeleteLocalPeeringGateway(ctx context.Context, id string) error
-	DescribeLocalPeeringGateways(ctx context.Context, ids []string) ([]vcnprovider.LocalPeeringGateway, error)
-	ConnectLocalPeeringGateways(ctx context.Context, id, peerID string) error
-
-	DescribeVNICs(ctx context.Context, ids []string) ([]vcnprovider.VNIC, error)
-	UpdateVNIC(ctx context.Context, id string, name, hostname *string, nsgIDs []string) (*vcnprovider.VNIC, error)
-	VNICsInNSG(ctx context.Context, nsgID string) ([]vcnprovider.VNIC, error)
-
-	CreatePrivateIP(ctx context.Context, vnicID, address, name, hostname string) (*vcnprovider.PrivateIP, error)
-	DeletePrivateIP(ctx context.Context, id string) error
-	DescribePrivateIPs(ctx context.Context, ids []string) ([]vcnprovider.PrivateIP, error)
-	UpdatePrivateIP(ctx context.Context, id string, name, hostname *string) (*vcnprovider.PrivateIP, error)
+	netdriver.OCINetwork
+	netdriver.OCINetworkDetails
+	netdriver.OCIVCNUpdates
+	netdriver.OCIRuleReplacer
+	netdriver.OCIDHCP
+	netdriver.OCILocalPeering
+	netdriver.OCIVNICs
 }
 
 // Handler serves OCI Core Networking against a networking driver.
 type Handler struct {
 	net    netdriver.Networking
 	extras Extras
-	work   *workrequest.Store
-	// compartmentExists reports whether a compartment OCID exists. It is nil
-	// unless SetCompartmentChecker wires it from Identity; a nil checker skips
-	// the check so handlers built without identity keep working.
-	compartmentExists func(id string) bool
 }
 
 // New returns a VCN handler. work records the asynchronous compartment moves;
 // a nil store leaves those paths unserved.
-func New(n netdriver.Networking, work *workrequest.Store) *Handler {
+func New(n netdriver.Networking) *Handler {
 	extras, _ := n.(Extras)
 
-	return &Handler{net: n, extras: extras, work: work}
-}
-
-// SetCompartmentChecker wires a compartment-existence check so a create into
-// a resource group / compartment that does not exist is rejected with
-// 404 NotAuthorizedOrNotFound, as real OCI does. When unset (nil) the check
-// is skipped, so handlers constructed without identity keep working.
-func (h *Handler) SetCompartmentChecker(fn func(id string) bool) { h.compartmentExists = fn }
-
-// requireCompartment reports whether compartmentID exists; if not it writes
-// the OCI 404 NotAuthorizedOrNotFound and returns false. A nil checker (no
-// identity wired) is a no-op that allows the request.
-func (h *Handler) requireCompartment(w http.ResponseWriter, r *http.Request, compartmentID string) bool {
-	if h.compartmentExists == nil || compartmentID == "" || h.compartmentExists(compartmentID) {
-		return true
-	}
-
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, compartmentID+" not found")
-
-	return false
+	return &Handler{net: n, extras: extras}
 }
 
 // route is a parsed Core Networking path.
@@ -195,36 +130,37 @@ type route struct {
 	Action     string
 }
 
-// Matches claims the networking collections under /20160918, and nothing else
-// sharing that prefix.
-func (*Handler) Matches(r *http.Request) bool {
-	rt, ok := parsePath(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch rt.Collection {
-	case segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
+// Routes declares the networking collections under /20160918, each with its
+// items, sub-collections and actions.
+func (*Handler) Routes() []server.Route {
+	collections := []string{
+		segVCNs, segSubnets, segNSGs, segSecurityLists, segRouteTables,
 		segInternetGateways, segNATGateways, segServiceGateways,
 		segDHCPOptions, segVNICs, segPrivateIPs, segPublicIPs, segLPGs,
-		segDRGs, segDRGAttachments, segRemotePeerings:
-		return true
+		segDRGs, segDRGAttachments, segRemotePeerings,
 	}
 
-	return false
+	routes := make([]server.Route, 0, len(collections))
+	for _, c := range collections {
+		routes = append(routes, server.Route{
+			Service: "core",
+			Match:   server.Match{Template: "/" + apiVersion + "/" + c + "/{id?}/{sub?}/{action?}"},
+		})
+	}
+
+	return server.WithCodec(ocirest.OCI, routes)
 }
 
 // ServeHTTP routes on collection, then on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parsePath(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "malformed networking path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed networking path"))
 		return
 	}
 
 	if h.extras == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"the wired networking driver does not implement OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the wired networking driver does not implement OCI compartments"))
 
 		return
 	}
@@ -278,7 +214,7 @@ func (h *Handler) serveGatewayCollection(w http.ResponseWriter, r *http.Request,
 	case segDRGs, segDRGAttachments, segRemotePeerings:
 		unemulated(w, r, rt.Collection)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown collection "+rt.Collection)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown collection "+rt.Collection))
 	}
 }
 
@@ -288,8 +224,8 @@ func (h *Handler) serveGatewayCollection(w http.ResponseWriter, r *http.Request,
 // with nothing behind them; local peering gateways carry the VCN-to-VCN
 // traffic CloudEmu does model.
 func unemulated(w http.ResponseWriter, r *http.Request, collection string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		collection+" is not emulated; use localPeeringGateways for VCN-to-VCN connectivity")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+		collection+" is not emulated; use localPeeringGateways for VCN-to-VCN connectivity"))
 }
 
 // crud is one collection's five operations.
@@ -358,43 +294,19 @@ func (h *Handler) changeCompartment(w http.ResponseWriter, r *http.Request, id s
 		return
 	}
 
-	if h.work == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
-		return
-	}
-
 	var req changeCompartmentRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
+	if err := h.extras.ChangeCompartment(r.Context(), id, req.CompartmentID); err != nil {
+		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if h.extras.Created(id) == "" {
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "resource "+id+" not found")
-		return
-	}
-
-	h.extras.SetScope(id, scope.Scope{Compartment: req.CompartmentID})
-
-	entity := ocidType(id)
-	wrID := h.work.Accept("CHANGE_"+strings.ToUpper(entity)+"_COMPARTMENT", req.CompartmentID, workrequest.Resource{
-		EntityType: entity,
-		ActionType: workrequest.ActionUpdated,
-		Identifier: id,
-	})
-
-	ocirest.SetWorkRequestID(w, wrID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
-}
-
-// place records the compartment a create call named and returns it.
-func (h *Handler) place(id, compartmentID string) {
-	h.extras.SetScope(id, scope.Scope{Compartment: compartmentID})
 }
 
 // inCompartment reports whether a resource is visible under a compartment filter.
@@ -431,33 +343,14 @@ func parsePath(urlPath string) (route, bool) {
 	return rt, true
 }
 
-// paginate applies OCI's limit and opaque page cursor, stamping the cursor for
-// the next page. The cursor is the offset the next page starts at.
-func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) []T {
-	start := 0
-
-	if token := ocirest.Page(r); token != "" {
-		if n, err := strconv.Atoi(token); err == nil && n > 0 {
-			start = n
-		}
-	}
-
-	// items[:0] rather than nil: an empty page is [] on the wire, not null.
-	if start >= len(items) {
-		return items[:0]
-	}
-
-	end := min(start+ocirest.Limit(r), len(items))
-	if end < len(items) {
-		ocirest.SetNextPage(w, strconv.Itoa(end))
-	}
-
-	return items[start:end]
+// paginate applies OCI's limit and page cursor to a listing.
+func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
+	return ocirest.Paginate(w, r, items, "is not a page token this listing issued")
 }
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, "method not allowed")
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // scopedList filters a driver listing to the caller's compartment and, when
@@ -484,5 +377,10 @@ func scopedList[T, R any](
 		out = append(out, render(&items[i]))
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, out))
+	page, ok := paginate(w, r, out)
+	if !ok {
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, page)
 }

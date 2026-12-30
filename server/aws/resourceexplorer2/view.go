@@ -16,11 +16,9 @@ func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v, err := h.svc.CreateView(r.Context(), driver.CreateViewInput{
-		Name: req.ViewName, ClientToken: req.ClientToken, Scope: req.Scope,
-		FilterString:       req.Filters.FilterString,
-		IncludedProperties: propertyNames(req.IncludedProperties),
-		Tags:               req.Tags,
+	v, err := h.rx.CreateView(r.Context(), driver.ViewInput{
+		Name: req.ViewName, QueryString: req.Filters.FilterString, Included: propertyNames(req.IncludedProperties), Tags: req.Tags,
+		Options: &driver.ViewOptions{ClientToken: req.ClientToken, Scope: req.Scope},
 	})
 	reply(w, viewResponse{View: toView(v)}, err)
 }
@@ -31,7 +29,7 @@ func (h *Handler) getView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	v, err := h.svc.GetView(r.Context(), req.ViewArn)
+	v, err := h.rx.GetView(r.Context(), req.ViewArn)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -52,7 +50,7 @@ func (h *Handler) batchGetView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	views, failed, err := h.svc.BatchGetView(r.Context(), req.ViewArns)
+	views, failed, err := h.rx.BatchGetView(r.Context(), req.ViewArns)
 
 	body := struct {
 		Views  []*viewWire `json:"Views"`
@@ -76,7 +74,7 @@ func (h *Handler) listViews(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	arns, next, err := h.svc.ListViews(r.Context(), req.page())
+	arns, next, err := h.viewsPage(r.Context(), req.page())
 	reply(w, viewList{Views: nonNil(arns), NextToken: next}, err)
 }
 
@@ -86,93 +84,39 @@ func (h *Handler) updateView(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := driver.UpdateViewInput{ARN: req.ViewArn}
+	var in driver.ViewUpdate
 	if req.Filters != nil {
-		in.FilterString = &req.Filters.FilterString
+		in.QueryString = &req.Filters.FilterString
 	}
 
 	if req.IncludedProperties != nil {
 		names := propertyNames(*req.IncludedProperties)
-		in.IncludedProperties = &names
+		in.Included = &names
 	}
 
-	v, err := h.svc.UpdateView(r.Context(), in)
+	v, err := h.rx.UpdateView(r.Context(), req.ViewArn, in)
 	reply(w, viewResponse{View: toView(v)}, err)
 }
 
 func (h *Handler) deleteView(w http.ResponseWriter, r *http.Request) {
 	var req viewArnRequest
 	if decode(w, r, &req) {
-		reply(w, req, h.svc.DeleteView(r.Context(), req.ViewArn))
+		reply(w, req, h.rx.DeleteView(r.Context(), req.ViewArn))
 	}
 }
 
 func (h *Handler) associateDefaultView(w http.ResponseWriter, r *http.Request) {
 	var req viewArnRequest
 	if decode(w, r, &req) {
-		reply(w, req, h.svc.AssociateDefaultView(r.Context(), req.ViewArn))
+		reply(w, req, h.rx.AssociateDefaultView(r.Context(), req.ViewArn))
 	}
 }
 
 func (h *Handler) disassociateDefaultView(w http.ResponseWriter, r *http.Request) {
-	reply(w, struct{}{}, h.svc.DisassociateDefaultView(r.Context()))
+	reply(w, struct{}{}, h.rx.DisassociateDefaultView(r.Context()))
 }
 
 func (h *Handler) getDefaultView(w http.ResponseWriter, r *http.Request) {
-	arn, err := h.svc.GetDefaultView(r.Context())
+	arn, err := h.rx.GetDefaultView(r.Context())
 	reply(w, viewArnRequest{ViewArn: arn}, err)
-}
-
-// getServiceView and getManagedView have no success path: no emulated service
-// creates such views.
-func (h *Handler) getServiceView(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ServiceViewArn string `json:"ServiceViewArn"`
-	}
-
-	if decode(w, r, &req) {
-		_, err := h.svc.GetServiceView(r.Context(), req.ServiceViewArn)
-		reply(w, struct{}{}, err)
-	}
-}
-
-func (h *Handler) getManagedView(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		ManagedViewArn string `json:"ManagedViewArn"`
-	}
-
-	if decode(w, r, &req) {
-		_, err := h.svc.GetManagedView(r.Context(), req.ManagedViewArn)
-		reply(w, struct{}{}, err)
-	}
-}
-
-func (h *Handler) listServiceViews(w http.ResponseWriter, r *http.Request) {
-	var req pageRequest
-	if !decode(w, r, &req) {
-		return
-	}
-
-	arns, next, err := h.svc.ListServiceViews(r.Context(), req.page())
-	reply(w, struct {
-		ServiceViews []string `json:"ServiceViews"`
-		NextToken    string   `json:"NextToken,omitempty"`
-	}{nonNil(arns), next}, err)
-}
-
-func (h *Handler) listManagedViews(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		pageRequest
-		ServicePrincipal *string `json:"ServicePrincipal"`
-	}
-
-	if !decode(w, r, &req) {
-		return
-	}
-
-	arns, next, err := h.svc.ListManagedViews(r.Context(), req.ServicePrincipal, req.page())
-	reply(w, struct {
-		ManagedViews []string `json:"ManagedViews"`
-		NextToken    string   `json:"NextToken,omitempty"`
-	}{nonNil(arns), next}, err)
 }

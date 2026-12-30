@@ -28,6 +28,12 @@ func newE2E(t *testing.T) *httptest.Server {
 		t.Fatalf("CreateFunction: %v", err)
 	}
 
+	if _, err := cloud.Lambda.CreateFunction(context.Background(), sdrv.FunctionConfig{
+		Name: "untyped", Runtime: "go1.x", Handler: "main",
+	}); err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
 	// The handler receives the proxy event and returns a proxy response whose
 	// body echoes the event's path, proving the whole request reached Lambda.
 	cloud.Lambda.RegisterHandler("hello", func(_ context.Context, payload []byte) ([]byte, error) {
@@ -46,6 +52,15 @@ func newE2E(t *testing.T) *httptest.Server {
 		})
 
 		return resp, nil
+	})
+
+	cloud.Lambda.RegisterHandler("untyped", func(_ context.Context, payload []byte) ([]byte, error) {
+		var event struct {
+			Body string `json:"body"`
+		}
+		_ = json.Unmarshal(payload, &event)
+
+		return json.Marshal(map[string]any{"statusCode": 200, "body": event.Body})
 	})
 
 	srv := httptest.NewServer(awsserver.NewFromProvider(cloud))
@@ -89,6 +104,13 @@ const lambdaURI = "arn:aws:apigateway:us-east-1:lambda:path/2015-03-31/functions
 func buildProxyAPI(t *testing.T, base string) string {
 	t.Helper()
 
+	return buildProxyAPITo(t, base, lambdaURI)
+}
+
+// buildProxyAPITo is buildProxyAPI with an integration to uri.
+func buildProxyAPITo(t *testing.T, base, uri string) string {
+	t.Helper()
+
 	api := doJSON(t, http.MethodPost, base+"/restapis", `{"name":"petstore"}`)
 	apiID, _ := api["id"].(string)
 	rootID, _ := api["rootResourceId"].(string)
@@ -104,11 +126,33 @@ func buildProxyAPI(t *testing.T, base string) string {
 		`{"authorizationType":"NONE"}`)
 
 	doJSON(t, http.MethodPut, base+"/restapis/"+apiID+"/resources/"+resID+"/methods/ANY/integration",
-		`{"type":"AWS_PROXY","httpMethod":"POST","uri":"`+lambdaURI+`"}`)
+		`{"type":"AWS_PROXY","httpMethod":"POST","uri":"`+uri+`"}`)
 
 	doJSON(t, http.MethodPost, base+"/restapis/"+apiID+"/deployments", `{"stageName":"prod"}`)
 
 	return apiID
+}
+
+// TestE2E_UntypedResponseIsJSON: a response whose integration names no
+// Content-Type is JSON, so a body that repeats the request is never sniffed as
+// HTML.
+func TestE2E_UntypedResponseIsJSON(t *testing.T) {
+	srv := newE2E(t)
+	apiID := buildProxyAPITo(t, srv.URL, strings.Replace(lambdaURI, ":hello/", ":untyped/", 1))
+
+	const page = "<html><script>alert(1)</script></html>"
+
+	resp, err := http.Post(srv.URL+"/restapis/"+apiID+"/prod/_user_request_/x", "text/plain", strings.NewReader(page)) //nolint:noctx // test
+	if err != nil {
+		t.Fatalf("POST data plane: %v", err)
+	}
+
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if ct := resp.Header.Get("Content-Type"); string(body) != page || ct != "application/json" {
+		t.Errorf("body = %q, Content-Type = %q; want the body as application/json", body, ct)
+	}
 }
 
 // TestE2E_RequestReachesLambdaAndReturnsResponse is the headline flow: build a

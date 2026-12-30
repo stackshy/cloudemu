@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
@@ -11,11 +13,11 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	mustInstance(t, src, "i", 2, 0)
+	mustInstance(t, src, "main", 2, 0)
 
-	dbName := instName("i") + "/databases/orders"
+	dbName := instName("main") + "/databases/orders"
 	if _, _, err := src.CreateDatabase(ctx, spdriver.CreateDatabaseConfig{
-		Parent:          instName("i"),
+		Parent:          instName("main"),
 		Name:            dbName,
 		ExtraStatements: []string{"CREATE TABLE t (id INT64) PRIMARY KEY(id)"},
 	}); err != nil {
@@ -26,7 +28,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("UpdateDatabaseDdl: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -38,7 +40,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	// Identity is preserved: the instance resolves under its original name with
 	// its derived capacity.
-	inst, err := dst.GetInstance(ctx, instName("i"))
+	inst, err := dst.GetInstance(ctx, instName("main"))
 	if err != nil {
 		t.Fatalf("GetInstance after restore: %v", err)
 	}
@@ -54,7 +56,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}
 
 	// A fresh operation after restore must not collide with the restored ids.
-	if _, op, err := dst.UpdateInstance(ctx, instName("i"), spdriver.UpdateInstanceConfig{
+	if _, op, err := dst.UpdateInstance(ctx, instName("main"), spdriver.UpdateInstanceConfig{
 		NodeCount: 3, FieldMask: []string{"nodecount"},
 	}); err != nil || op == nil {
 		t.Fatalf("UpdateInstance after restore: %v op=%+v", err, op)

@@ -79,7 +79,7 @@ func updateTargets(input *driver.UpdateItemInput) ([]string, error) {
 
 	input.Actions = actions
 
-	if input.AttributeUpdates {
+	if input.AttributeUpdates != nil {
 		if err := expressActions(input); err != nil {
 			return nil, err
 		}

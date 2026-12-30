@@ -10,16 +10,14 @@ func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cur, ok := m.tags.Get(arn)
-	if !ok {
-		cur = map[string]string{}
-	}
+	m.tags.SetIfAbsent(arn, tagMap{})
+	_, _ = m.tags.Mutate(arn, func(cur *tagMap) error {
+		for k, v := range tags {
+			(*cur)[k] = v
+		}
 
-	for k, v := range tags {
-		cur[k] = v
-	}
-
-	m.tags.Set(arn, cur)
+		return nil
+	})
 
 	return nil
 }
@@ -28,16 +26,13 @@ func (m *Mock) UntagResource(_ context.Context, arn string, keys []string) error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cur, ok := m.tags.Get(arn)
-	if !ok {
+	_, _ = m.tags.Mutate(arn, func(cur *tagMap) error {
+		for _, k := range keys {
+			delete(*cur, k)
+		}
+
 		return nil
-	}
-
-	for _, k := range keys {
-		delete(cur, k)
-	}
-
-	m.tags.Set(arn, cur)
+	})
 
 	return nil
 }

@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"testing"
 
@@ -58,11 +59,12 @@ func TestResourceExplorerAcrossRegions(t *testing.T) {
 	assert.ElementsMatch(t, []string{mrEast, mrWest}, tables(east))
 	assert.Equal(t, []string{mrWest}, tables(west))
 
-	snap, err := app.snapshot()
+	snap, err := bundleOf(app)
 	require.NoError(t, err)
 
 	restored, fresh := newMultiRegionApp(t)
-	require.NoError(t, restored.restore(snap))
+	_, err = restored.restore(bytes.NewReader(snap))
+	require.NoError(t, err)
 
 	restoredWest := mrExplorer(fresh.URL, mrWest)
 	got, err := restoredWest.GetIndex(ctx, &rex.GetIndexInput{})

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -22,7 +23,7 @@ const (
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	p := azureprovider.New()
+	p := azureprovider.New(config.WithAzureSubscriptions(subID))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, "rg1")

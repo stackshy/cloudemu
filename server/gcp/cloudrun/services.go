@@ -195,7 +195,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -216,7 +216,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 // validateOnly reports whether the request carries validateOnly=true.
@@ -273,7 +273,7 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -299,20 +299,13 @@ func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath)
 // real Cloud Run's Revisions.Delete (whose operation resolves to the removed
 // Revision, as the GAPIC DeleteRevisionOperation.Wait expects).
 func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.GetRevision(r.Context(), p.subName)
+	rev, err := h.cr.DeleteRevisionWithOptions(r.Context(), p.subName, deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if !validateOnly(r) {
-		if err := h.cr.DeleteRevision(r.Context(), p.subName); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
-	h.writeDoneOp(w, p, asResponse(toRevisionResource(rev, p), revisionTypeURL))
+	writeDoneOp(w, r, toRevisionResource(rev, p), revisionTypeURL)
 }
 
 // serviceConfigFromWire maps a wire Service body onto a driver.ServiceConfig.

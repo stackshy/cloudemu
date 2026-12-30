@@ -8,6 +8,7 @@ import (
 	_ "time/tzdata"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/cron"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
 
@@ -19,6 +20,13 @@ const scheduleInvalidMessage = "Schedule or time zone is invalid."
 // when it next fires.
 type fireSchedule interface {
 	nextFire(after time.Time, loc *time.Location) (time.Time, bool)
+}
+
+// cronSchedule is a unix-cron fireSchedule.
+type cronSchedule struct{ *cron.Schedule }
+
+func (c cronSchedule) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
+	return c.Next(after, loc)
 }
 
 // parseSchedule parses a job's schedule and time zone. An empty time zone means
@@ -34,8 +42,8 @@ func parseSchedule(expr, tz string) (fireSchedule, *time.Location, error) {
 		return nil, loc, nil
 	}
 
-	if c, ok := parseCron(expr); ok {
-		return c, loc, nil
+	if c, ok := cron.Parse(expr); ok {
+		return cronSchedule{c}, loc, nil
 	}
 
 	if g, ok := parseGroc(expr); ok {

@@ -8,99 +8,11 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// imageSKUSpec is one sku of a marketplace offer with its published versions.
-type imageSKUSpec struct {
-	name     string
-	osType   string
-	hyperV   string
-	versions []string
-}
-
-// imageOfferSpec is one marketplace offer.
-type imageOfferSpec struct {
-	publisher string
-	offer     string
-	skus      []imageSKUSpec
-}
-
-const (
-	osLinux   = "Linux"
-	osWindows = "Windows"
-	hvGen1    = "V1"
-	hvGen2    = "V2"
-
-	// imageArtifactType is the only artifact type the catalog serves.
-	imageArtifactType = "vmimage"
-)
-
-const (
-	pubCanonical = "Canonical"
-	pubWindows   = "MicrosoftWindowsServer"
-	pubRedHat    = "RedHat"
-	pubDebian    = "Debian"
-)
-
-// Published version lists, shared by the gen1/gen2 skus of one offer.
-//
-//nolint:gochecknoglobals // static lookup table
-var (
-	verJammy    = []string{"22.04.202310260", "22.04.202312060", "22.04.202403010"}
-	verFocal    = []string{"20.04.202310260", "20.04.202401160", "20.04.202403010"}
-	verNoble    = []string{"24.04.202404230", "24.04.202406140"}
-	verBionic   = []string{"18.04.202204290", "18.04.202401161"}
-	verWin2016  = []string{"14393.6614.240104", "14393.6796.240308"}
-	verWin2019  = []string{"17763.5329.240104", "17763.5576.240308"}
-	verWin2022  = []string{"20348.2227.231109", "20348.2322.240104"}
-	verRHEL8    = []string{"8.9.2024020707", "8.10.2024061413"}
-	verRHEL9    = []string{"9.3.2024020707", "9.4.2024061413"}
-	verRHEL93   = []string{"9.3.2023111617", "9.3.2024012200"}
-	verDebian11 = []string{"0.20231004.1523", "0.20240211.1654"}
-	verDebian12 = []string{"0.20240325.1700", "0.20240717.1811"}
-)
-
-// imageCatalog is the static marketplace image catalog: the common Canonical,
-// MicrosoftWindowsServer, RedHat and Debian offers.
-//
-//nolint:gochecknoglobals // static lookup table
-var imageCatalog = []imageOfferSpec{
-	{pubCanonical, "0001-com-ubuntu-server-jammy", []imageSKUSpec{
-		{"22_04-lts", osLinux, hvGen1, verJammy},
-		{"22_04-lts-gen2", osLinux, hvGen2, verJammy},
-	}},
-	{pubCanonical, "0001-com-ubuntu-server-focal", []imageSKUSpec{
-		{"20_04-lts", osLinux, hvGen1, verFocal},
-		{"20_04-lts-gen2", osLinux, hvGen2, verFocal},
-	}},
-	{pubCanonical, "ubuntu-24_04-lts", []imageSKUSpec{
-		{"server", osLinux, hvGen2, verNoble},
-		{"server-gen1", osLinux, hvGen1, verNoble},
-	}},
-	{pubCanonical, "UbuntuServer", []imageSKUSpec{
-		{"18.04-LTS", osLinux, hvGen1, verBionic},
-	}},
-	{pubWindows, "WindowsServer", []imageSKUSpec{
-		{"2016-Datacenter", osWindows, hvGen1, verWin2016},
-		{"2019-Datacenter", osWindows, hvGen1, verWin2019},
-		{"2022-datacenter", osWindows, hvGen1, verWin2022},
-		{"2022-datacenter-g2", osWindows, hvGen2, verWin2022},
-		{"2022-datacenter-azure-edition", osWindows, hvGen2, verWin2022},
-	}},
-	{pubRedHat, "RHEL", []imageSKUSpec{
-		{"8-lvm-gen2", osLinux, hvGen2, verRHEL8},
-		{"9-lvm-gen2", osLinux, hvGen2, verRHEL9},
-		{"9_3", osLinux, hvGen1, verRHEL93},
-	}},
-	{pubDebian, "debian-11", []imageSKUSpec{
-		{"11", osLinux, hvGen1, verDebian11},
-		{"11-gen2", osLinux, hvGen2, verDebian11},
-	}},
-	{pubDebian, "debian-12", []imageSKUSpec{
-		{"12", osLinux, hvGen1, verDebian12},
-		{"12-gen2", osLinux, hvGen2, verDebian12},
-	}},
-}
+// imageArtifactType is the only artifact type the catalog serves.
+const imageArtifactType = "vmimage"
 
 // imageResource mirrors armcompute.VirtualMachineImageResource.
 type imageResource struct {
@@ -131,21 +43,27 @@ type osDiskImage struct {
 // serveImageCatalog answers GET .../locations/{l}/publishers[...]: the
 // publisher, offer, sku and version listings plus a pinned version's detail.
 // segs are the path segments that follow "locations/{l}/publishers".
-func serveImageCatalog(w http.ResponseWriter, r *http.Request, subscription, location string, segs []string) {
+func (h *Handler) serveImageCatalog(w http.ResponseWriter, r *http.Request, subscription, location string, segs []string) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
-	c := imageCtx{subscription: subscription, location: location}
+	images, ok := h.compute.(computedriver.AzurePlatformImages)
+	if !ok {
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+		return
+	}
+
+	c := imageCtx{images: images, subscription: subscription, location: location}
 
 	// segs: [] | {pub} ... artifacttypes/vmimage/offers[/{o}[/skus[/{s}[/versions[/{v}]]]]]
 	switch {
 	case len(segs) == 0:
-		c.writePublishers(w)
+		c.writePublishers(w, r)
 	case len(segs) < minOfferSegs || !strings.EqualFold(segs[1], "artifacttypes") || !strings.EqualFold(segs[2], imageArtifactType) ||
 		!strings.EqualFold(segs[3], "offers"):
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "unknown image catalog path "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown image catalog path "+r.URL.Path))
 	default:
 		c.serveOfferPath(w, r, segs[0], segs[minOfferSegs:])
 	}
@@ -164,6 +82,7 @@ const (
 )
 
 type imageCtx struct {
+	images       computedriver.AzurePlatformImages
 	subscription string
 	location     string
 }
@@ -172,18 +91,16 @@ func (c imageCtx) id(parts ...string) string {
 	return "/Subscriptions/" + c.subscription + "/Providers/Microsoft.Compute/Locations/" + c.location + "/" + strings.Join(parts, "/")
 }
 
-func (c imageCtx) writePublishers(w http.ResponseWriter) {
-	seen := map[string]bool{}
-	out := []imageResource{}
+func (c imageCtx) writePublishers(w http.ResponseWriter, r *http.Request) {
+	publishers, err := c.images.ListPlatformImagePublishers(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
-	for i := range imageCatalog {
-		p := imageCatalog[i].publisher
-		if seen[p] {
-			continue
-		}
+	out := make([]imageResource, 0, len(publishers))
 
-		seen[p] = true
-
+	for _, p := range publishers {
 		out = append(out, imageResource{Name: p, Location: c.location, ID: c.id("Publishers", p)})
 	}
 
@@ -191,89 +108,94 @@ func (c imageCtx) writePublishers(w http.ResponseWriter) {
 }
 
 func (c imageCtx) serveOfferPath(w http.ResponseWriter, r *http.Request, publisher string, rest []string) {
-	pub, ok := publisherName(publisher)
-	if !ok {
-		writeCatalogNotFound(w, "publisher", publisher)
-		return
-	}
-
 	if len(rest) == 0 {
-		c.writeOffers(w, pub)
+		c.writeOffers(w, r, publisher)
 		return
 	}
 
-	spec, ok := findOffer(pub, rest[0])
-	if !ok {
-		writeCatalogNotFound(w, "offer", rest[0])
+	if len(rest) > pathSKUs && strings.EqualFold(rest[1], "skus") {
+		c.serveSKUPath(w, r, publisher, rest[0], rest[pathSKUStart:])
 		return
 	}
+
+	spec, err := c.images.GetPlatformImageOffer(r.Context(), publisher, rest[0])
 
 	switch {
+	case err != nil:
+		azurearm.WriteCErr(w, err)
 	case len(rest) == pathOffer:
-		writeCatalogNotFound(w, "offer path", rest[0])
+		writeNoCatalogPath(w, "offer path", rest[0])
 	case !strings.EqualFold(rest[1], "skus"):
-		writeCatalogNotFound(w, "path", strings.Join(rest, "/"))
-	case len(rest) == pathSKUs:
-		c.writeSKUs(w, spec)
+		writeNoCatalogPath(w, "path", strings.Join(rest, "/"))
 	default:
-		c.serveSKUPath(w, r, spec, rest[pathSKUStart:])
+		c.writeSKUs(w, spec)
 	}
 }
 
-func (c imageCtx) serveSKUPath(w http.ResponseWriter, r *http.Request, spec *imageOfferSpec, rest []string) {
-	sku, ok := findSKU(spec, rest[0])
-	if !ok {
-		writeCatalogNotFound(w, "sku", rest[0])
+func (c imageCtx) serveSKUPath(w http.ResponseWriter, r *http.Request, publisher, offer string, rest []string) {
+	if len(rest) > pathVersions && strings.EqualFold(rest[1], "versions") {
+		c.writeVersion(w, r, publisher, offer, rest)
 		return
 	}
 
+	sku, err := c.images.GetPlatformImageSKU(r.Context(), publisher, offer, rest[0])
+
 	switch {
+	case err != nil:
+		azurearm.WriteCErr(w, err)
 	case len(rest) == pathSKU:
-		writeCatalogNotFound(w, "sku path", rest[0])
+		writeNoCatalogPath(w, "sku path", rest[0])
 	case !strings.EqualFold(rest[1], "versions"):
-		writeCatalogNotFound(w, "path", strings.Join(rest, "/"))
-	case len(rest) == pathVersions:
-		c.writeVersions(w, r, spec, sku)
+		writeNoCatalogPath(w, "path", strings.Join(rest, "/"))
 	default:
-		c.writeVersion(w, spec, sku, rest[2])
+		c.writeVersions(w, r, sku)
 	}
 }
 
-func (c imageCtx) writeOffers(w http.ResponseWriter, pub string) {
-	out := []imageResource{}
+// writeNoCatalogPath answers a URL below a catalog entry that names no
+// operation.
+func writeNoCatalogPath(w http.ResponseWriter, what, name string) {
+	azurearm.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "The platform image %s '%s' was not found.", what, name))
+}
 
-	for i := range imageCatalog {
-		if imageCatalog[i].publisher == pub {
-			o := imageCatalog[i].offer
-			out = append(out, imageResource{Name: o, Location: c.location,
-				ID: c.id("Publishers", pub, "ArtifactTypes", "VMImage", "Offers", o)})
-		}
+func (c imageCtx) writeOffers(w http.ResponseWriter, r *http.Request, publisher string) {
+	offers, err := c.images.ListPlatformImageOffers(r.Context(), publisher)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	out := make([]imageResource, 0, len(offers))
+
+	for i := range offers {
+		o := &offers[i]
+		out = append(out, imageResource{Name: o.Offer, Location: c.location,
+			ID: c.id("Publishers", o.Publisher, "ArtifactTypes", "VMImage", "Offers", o.Offer)})
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-func (c imageCtx) writeSKUs(w http.ResponseWriter, spec *imageOfferSpec) {
-	out := make([]imageResource, 0, len(spec.skus))
+func (c imageCtx) writeSKUs(w http.ResponseWriter, spec *computedriver.AzureImageOffer) {
+	out := make([]imageResource, 0, len(spec.SKUs))
 
-	for i := range spec.skus {
-		s := spec.skus[i].name
+	for i := range spec.SKUs {
+		s := spec.SKUs[i].Name
 		out = append(out, imageResource{Name: s, Location: c.location,
-			ID: c.id("Publishers", spec.publisher, "ArtifactTypes", "VMImage", "Offers", spec.offer, "Skus", s)})
+			ID: c.id("Publishers", spec.Publisher, "ArtifactTypes", "VMImage", "Offers", spec.Offer, "Skus", s)})
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-func (c imageCtx) versionID(spec *imageOfferSpec, sku *imageSKUSpec, v string) string {
-	return c.id("Publishers", spec.publisher, "ArtifactTypes", "VMImage", "Offers", spec.offer, "Skus", sku.name, "Versions", v)
+func (c imageCtx) versionID(sku *computedriver.AzureImageSKU, v string) string {
+	return c.id("Publishers", sku.Publisher, "ArtifactTypes", "VMImage", "Offers", sku.Offer, "Skus", sku.Name, "Versions", v)
 }
 
 // writeVersions lists a sku's versions ascending by name, honoring the OData
 // $orderby ("name desc") and $top the CLI and Terraform use to resolve "latest".
-func (c imageCtx) writeVersions(w http.ResponseWriter, r *http.Request, spec *imageOfferSpec, sku *imageSKUSpec) {
-	versions := make([]string, len(sku.versions))
-	copy(versions, sku.versions)
+func (c imageCtx) writeVersions(w http.ResponseWriter, r *http.Request, sku *computedriver.AzureImageSKU) {
+	versions := sku.Versions
 	sort.Strings(versions)
 
 	if strings.EqualFold(strings.Join(strings.Fields(r.URL.Query().Get("$orderby")), " "), "name desc") {
@@ -289,62 +211,27 @@ func (c imageCtx) writeVersions(w http.ResponseWriter, r *http.Request, spec *im
 	out := make([]imageResource, 0, len(versions))
 
 	for _, v := range versions {
-		out = append(out, imageResource{Name: v, Location: c.location, ID: c.versionID(spec, sku, v)})
+		out = append(out, imageResource{Name: v, Location: c.location, ID: c.versionID(sku, v)})
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-func (c imageCtx) writeVersion(w http.ResponseWriter, spec *imageOfferSpec, sku *imageSKUSpec, version string) {
-	for _, v := range sku.versions {
-		if v == version {
-			azurearm.WriteJSON(w, http.StatusOK, imageDetail{
-				Name: v, Location: c.location, ID: c.versionID(spec, sku, v),
-				Properties: imageProperties{
-					Architecture: "x64", HyperVGeneration: sku.hyperV,
-					OSDiskImage: osDiskImage{OperatingSystem: sku.osType}, DataDiskImages: []any{},
-				},
-			})
+// writeVersion answers {s}/versions/{v}, the segments path holds.
+func (c imageCtx) writeVersion(w http.ResponseWriter, r *http.Request, publisher, offer string, path []string) {
+	version := path[pathVersions]
 
-			return
-		}
+	sku, err := c.images.GetPlatformImageVersion(r.Context(), publisher, offer, path[0], version)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
-	writeCatalogNotFound(w, "version", version)
-}
-
-func publisherName(name string) (string, bool) {
-	for i := range imageCatalog {
-		if strings.EqualFold(imageCatalog[i].publisher, name) {
-			return imageCatalog[i].publisher, true
-		}
-	}
-
-	return "", false
-}
-
-func findOffer(publisher, offer string) (*imageOfferSpec, bool) {
-	for i := range imageCatalog {
-		if imageCatalog[i].publisher == publisher && strings.EqualFold(imageCatalog[i].offer, offer) {
-			return &imageCatalog[i], true
-		}
-	}
-
-	return nil, false
-}
-
-func findSKU(spec *imageOfferSpec, name string) (*imageSKUSpec, bool) {
-	for i := range spec.skus {
-		if strings.EqualFold(spec.skus[i].name, name) {
-			return &spec.skus[i], true
-		}
-	}
-
-	return nil, false
-}
-
-// writeCatalogNotFound answers an unknown catalog entry the way real Compute
-// does: 404 with a not-found code naming the missing part.
-func writeCatalogNotFound(w http.ResponseWriter, what, name string) {
-	azurearm.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "The platform image %s '%s' was not found.", what, name))
+	azurearm.WriteJSON(w, http.StatusOK, imageDetail{
+		Name: version, Location: c.location, ID: c.versionID(sku, version),
+		Properties: imageProperties{
+			Architecture: "x64", HyperVGeneration: sku.HyperVGeneration,
+			OSDiskImage: osDiskImage{OperatingSystem: sku.OSType}, DataDiskImages: []any{},
+		},
+	})
 }

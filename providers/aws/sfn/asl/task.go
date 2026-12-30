@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -140,7 +141,7 @@ func (it *interp) invokeLambdaTask(ctx context.Context, st *State, funcRef strin
 		err     error
 	}
 
-	lr, expired := callWithTimeout(ctx, it.taskTimeout, func(c context.Context) lambdaResult {
+	lr, expired := lifecycle.CallWithTimeout(ctx, it.taskTimeout, func(c context.Context) lambdaResult {
 		o, f, e := it.invokeLambda(c, funcRef, payload)
 		return lambdaResult{o, f, e}
 	})

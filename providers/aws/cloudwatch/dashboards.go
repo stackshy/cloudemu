@@ -25,12 +25,13 @@ type storedDashboard struct {
 // valid JSON document, matching the real CloudWatch DashboardInvalidInputError
 // validation; an existing dashboard with the same name is replaced.
 func (m *Mock) PutDashboard(_ context.Context, name, body string) error {
-	if name == "" {
-		return errors.Newf(errors.InvalidArgument, "dashboard name is required")
+	var doc map[string]any
+	if err := json.Unmarshal([]byte(body), &doc); err != nil || doc == nil {
+		return refuse(reasonParameterInput, "The field DashboardBody must be a valid JSON object")
 	}
 
-	if !json.Valid([]byte(body)) {
-		return errors.Newf(errors.InvalidArgument, "the dashboard body for %q is not valid JSON", name)
+	if name == "" {
+		return errors.Newf(errors.InvalidArgument, "dashboard name is required")
 	}
 
 	d := &storedDashboard{

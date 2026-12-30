@@ -393,12 +393,18 @@ func TestCosmosWriteDivergences(t *testing.T) {
 		t.Errorf("rev=%v want 2 (stale-etag replace must not apply)", got["rev"])
 	}
 
-	// DIVERGENCE: PATCH is not routed by the handler → 405 (real Cosmos
-	// supports partial document updates).
+	// PATCH applies a partial update (see patch_sdk_test.go for the full
+	// operation set).
 	patch := azcosmos.PatchOperations{}
 	patch.AppendSet("/name", "Patched")
-	_, patchErr := cc.PatchItem(ctx, pk, "u1", patch, nil)
-	wantRespErr(t, patchErr, 405, "PatchItem (unrouted PATCH)")
+
+	if _, patchErr := cc.PatchItem(ctx, pk, "u1", patch, nil); patchErr != nil {
+		t.Fatalf("PatchItem: %v", patchErr)
+	}
+
+	if got := readDoc(ctx, t, cc, "team-a", "u1"); got["name"] != "Patched" {
+		t.Errorf("name=%v want Patched", got["name"])
+	}
 
 	// Deleting a document that does not exist is a 404, matching real Cosmos.
 	_, missErr := cc.DeleteItem(ctx, pk, "never-existed", nil)
@@ -522,7 +528,7 @@ func TestCosmosQueryAndPagination(t *testing.T) {
 			expected[id] = false
 		}
 
-		createDoc(ctx, t, cc, part, map[string]any{"id": id, "pk": id, "part": part, "n": i})
+		createDoc(ctx, t, cc, id, map[string]any{"id": id, "pk": id, "part": part, "n": i})
 	}
 
 	// The WHERE clause is honored: exactly the 15 part-a documents come back.
@@ -616,7 +622,7 @@ func TestCosmosUnicode(t *testing.T) {
 // injectable fake clock. TTL configuration is driver-only (no Cosmos HTTP
 // endpoint), so the config calls go through provider.CosmosDB directly, while
 // document writes/reads flow through the real SDK: expiry is SDK-visible as
-// a 404. Also pins BatchGetItems skipping the TTL check (documented).
+// a 404, and a batch get leaves the document out.
 func TestCosmosTTL(t *testing.T) {
 	ctx := context.Background()
 	start := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
@@ -663,16 +669,15 @@ func TestCosmosTTL(t *testing.T) {
 	_, err = cc.ReadItem(ctx, azcosmos.NewPartitionKeyString("s1"), "s1", nil)
 	wantRespErr(t, err, 404, "ReadItem expired session")
 
-	// Documented quirk: BatchGetItems does NOT check TTL, so the expired s2
-	// (never point-read since expiry) is still returned by a batch get. The key
-	// carries the full (pk, id) identity the container uses.
+	// A batch get leaves the expired s2 out too. The key carries the full
+	// (pk, id) identity the container uses.
 	batch, err := drv.BatchGetItems(ctx, drvTable, []map[string]any{{"pk": "s2", "id": "s2"}})
 	if err != nil {
 		t.Fatalf("BatchGetItems: %v", err)
 	}
 
-	if len(batch) != 1 || batch[0]["user"] != "bob" {
-		t.Errorf("BatchGetItems on expired item=%v want the (unreaped) bob session", batch)
+	if len(batch) != 0 {
+		t.Errorf("BatchGetItems returned the expired item %v", batch)
 	}
 
 	// A query/scan through the SDK filters the expired document out.
@@ -692,7 +697,7 @@ func TestCosmosTTL(t *testing.T) {
 		t.Errorf("query after expiry returned %d items, want 0", live)
 	}
 
-	// And the point read reaps it.
+	// And so does the point read.
 	_, err = cc.ReadItem(ctx, azcosmos.NewPartitionKeyString("s2"), "s2", nil)
 	wantRespErr(t, err, 404, "ReadItem expired s2")
 }

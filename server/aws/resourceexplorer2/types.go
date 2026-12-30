@@ -195,16 +195,16 @@ func toView(v *driver.View) *viewWire {
 		return nil
 	}
 
-	props := make([]includedProperty, 0, len(v.IncludedProperties))
-	for _, name := range v.IncludedProperties {
+	props := make([]includedProperty, 0, len(v.Included))
+	for _, name := range v.Included {
 		props = append(props, includedProperty{Name: name})
 	}
 
 	return &viewWire{
 		ViewArn: v.ARN, ViewName: v.Name, Owner: v.Owner, Scope: v.Scope,
-		Filters:            searchFilter{FilterString: v.FilterString},
+		Filters:            searchFilter{FilterString: v.QueryString},
 		IncludedProperties: props,
-		LastUpdatedAt:      timestamp(v.LastUpdatedAt),
+		LastUpdatedAt:      timestamp(v.UpdatedAt),
 	}
 }
 

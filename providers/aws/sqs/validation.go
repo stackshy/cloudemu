@@ -18,7 +18,9 @@ const (
 	minReceiveMessages    = 1
 	batchCodeInvalidParam = "InvalidParameterValue"
 	batchCodeInternal     = "InternalError"
+	batchCodeBadHandle    = "ReceiptHandleIsInvalid"
 	attrTypeBinary        = "Binary"
+	attrTypeString        = "String"
 )
 
 // A queue name is 1 to 80 characters of [A-Za-z0-9_-]. A FIFO name has the
@@ -112,7 +114,7 @@ func validateMessageDelay(fifo bool, delay int) error {
 // validMessageAttributeType reports whether base is a DataType prefix SQS
 // accepts. A custom label may follow after a dot, as in "String.json".
 func validMessageAttributeType(base string) bool {
-	return base == "String" || base == "Number" || base == attrTypeBinary
+	return base == attrTypeString || base == "Number" || base == attrTypeBinary
 }
 
 // validateMessageAttributes checks each typed attribute's DataType and that it
