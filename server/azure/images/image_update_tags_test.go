@@ -188,6 +188,65 @@ func TestSDKImageUpdateTagsIgnoresReserved(t *testing.T) {
 	}
 }
 
+// TestSDKImageUpdateTagsOmittedPreserves verifies a PATCH without a tags field
+// leaves existing user tags intact on both the PATCH response and subsequent GET.
+func TestSDKImageUpdateTagsOmittedPreserves(t *testing.T) {
+	ctx := context.Background()
+	imgClient := newImagesClient(t, ctx)
+
+	poller, err := imgClient.BeginUpdate(ctx, "rg-1", "img-tags",
+		armcompute.ImageUpdate{
+			Properties: &armcompute.ImageProperties{
+				HyperVGeneration: to.Ptr(armcompute.HyperVGenerationTypesV1),
+			},
+		}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate: %v", err)
+	}
+
+	updated, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+	if err != nil {
+		t.Fatalf("update poll: %v", err)
+	}
+
+	wantTags := map[string]string{"env": "dev", "owner": "alice"}
+	assertTags(t, updated.Tags, wantTags)
+
+	got, err := imgClient.Get(ctx, "rg-1", "img-tags", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	assertTags(t, got.Tags, wantTags)
+}
+
+// TestSDKImageUpdateTagsEmptyClears verifies a PATCH with an explicit empty tags
+// map ({}) clears all user tags while keeping the image addressable.
+func TestSDKImageUpdateTagsEmptyClears(t *testing.T) {
+	ctx := context.Background()
+	imgClient := newImagesClient(t, ctx)
+
+	poller, err := imgClient.BeginUpdate(ctx, "rg-1", "img-tags",
+		armcompute.ImageUpdate{Tags: map[string]*string{}}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate: %v", err)
+	}
+
+	updated, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+	if err != nil {
+		t.Fatalf("update poll: %v", err)
+	}
+
+	assertTags(t, updated.Tags, map[string]string{})
+
+	got, err := imgClient.Get(ctx, "rg-1", "img-tags", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	assertTags(t, got.Tags, map[string]string{})
+}
+
 // TestSDKImageUpdateTagsMissing verifies a PATCH on a missing image is a 404.
 func TestSDKImageUpdateTagsMissing(t *testing.T) {
 	ctx := context.Background()
