@@ -279,7 +279,8 @@ func finalStatuses() []driver.Status {
 
 // ResolveRequest ends the review of an open request with a final status.
 // StatusApproved applies the desired value. It is how a Go caller decides the
-// outcome of a request, typically with the ManualReview delay.
+// outcome of a request, typically with the ManualReview delay, and no operation
+// of the API.
 func (m *Mock) ResolveRequest(ctx context.Context, id string, status driver.Status) (*driver.ChangeRequest, error) {
 	if err := validate(requestID(id)); err != nil {
 		return nil, err
@@ -449,7 +450,8 @@ func (m *Mock) historyPage(
 func (m *Mock) history(
 	ctx context.Context, in *driver.HistoryInput,
 ) (reqs []driver.ChangeRequest, positions []int64, err error) {
-	if err = validate(optional(serviceCode(in.ServiceCode)), optional(quotaCode(in.QuotaCode))); err != nil {
+	err = validate(optional(serviceCode(in.ServiceCode)), optional(quotaCode(in.QuotaCode)))
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -458,7 +460,8 @@ func (m *Mock) history(
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err = m.knownService(in.ServiceCode); err != nil {
+	err = m.knownService(in.ServiceCode)
+	if err != nil {
 		return nil, nil, err
 	}
 

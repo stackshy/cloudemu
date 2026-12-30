@@ -28440,18 +28440,6 @@
         "doc": "UntagResource removes tags from a quota. A key it does not have is"
       }
     ],
-    "optionalCapabilities": [
-      {
-        "name": "RequestReviewer",
-        "doc": "RequestReviewer is an OPTIONAL capability, discovered by type assertion: it",
-        "operations": [
-          {
-            "name": "ResolveRequest",
-            "doc": "ResolveRequest ends the review of an open request with a final status."
-          }
-        ]
-      }
-    ],
     "providers": {
       "aws": "ServiceQuotas"
     }

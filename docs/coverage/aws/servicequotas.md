@@ -31,16 +31,6 @@ This page lists what CloudEmu can do for ServiceQuotas on AWS. In Go, it is the 
 - `TagResource`: TagResource adds tags to an applied quota or replaces their values. A
 - `UntagResource`: UntagResource removes tags from a quota. A key it does not have is
 
-## Optional capabilities
-
-Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
-
-### RequestReviewer
-
-RequestReviewer is an OPTIONAL capability, discovered by type assertion: it
-
-- `ResolveRequest`: ResolveRequest ends the review of an open request with a final status.
-
 ## Not in scope
 
 - Quotas are reported, not enforced: reaching one never blocks a create in another service.

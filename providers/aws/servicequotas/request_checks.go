@@ -133,8 +133,10 @@ func level(field, v string) constraint {
 }
 
 func requestStatus(v driver.Status) constraint {
-	allowed := []string{string(driver.StatusPending), string(driver.StatusCaseOpened)}
-	for _, s := range finalStatuses() {
+	statuses := slices.Concat([]driver.Status{driver.StatusPending, driver.StatusCaseOpened}, finalStatuses())
+	allowed := make([]string, 0, len(statuses))
+
+	for _, s := range statuses {
 		allowed = append(allowed, string(s))
 	}
 
@@ -163,7 +165,7 @@ func desiredValue(v *float64) constraint {
 }
 
 func tagKey(i int, key string) constraint {
-	c := constraint{field: fmt.Sprintf("tags.%d.member.key", i+1), value: quoted(key)}
+	c := constraint{field: fmt.Sprintf("%s.%d.member.key", memberTags, i+1), value: quoted(key)}
 
 	switch {
 	case key == "":
@@ -176,7 +178,7 @@ func tagKey(i int, key string) constraint {
 }
 
 func tagValue(i int, value *string) constraint {
-	c := constraint{field: fmt.Sprintf("tags.%d.member.value", i+1), value: null}
+	c := constraint{field: fmt.Sprintf("%s.%d.member.value", memberTags, i+1), value: null}
 
 	if value == nil {
 		c.failure = failNull

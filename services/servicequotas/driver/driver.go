@@ -157,15 +157,6 @@ type ServiceQuotas interface {
 		ctx context.Context, in *ListTemplateRequestsInput) (reqs []TemplateRequest, next string, err error)
 }
 
-// RequestReviewer is an OPTIONAL capability, discovered by type assertion: it
-// decides an increase request the way AWS Support does. It is no operation of
-// the API.
-type RequestReviewer interface {
-	// ResolveRequest ends the review of an open request with a final status.
-	// StatusApproved applies the desired value.
-	ResolveRequest(ctx context.Context, requestID string, status Status) (*ChangeRequest, error)
-}
-
 // Quota is one limit of a service.
 type Quota struct {
 	ARN          string  `json:"arn,omitempty"`

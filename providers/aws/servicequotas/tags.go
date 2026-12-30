@@ -16,6 +16,9 @@ const (
 	maxTags = 50
 
 	reservedTagPrefix = "aws:"
+
+	memberTags    = "tags"
+	memberTagKeys = "tagKeys"
 )
 
 // keyFromARN returns the quotaKey of a quota ARN of this account and Region.
@@ -119,7 +122,7 @@ func (m *Mock) TagResource(ctx context.Context, resourceARN string, tags []drive
 // tagMap checks tags and returns them as a map.
 func tagMap(tags []driver.Tag) (map[string]string, error) {
 	if len(tags) == 0 {
-		return nil, validate(constraint{field: "tags", value: quoted("[]"), failure: failEmpty})
+		return nil, validate(constraint{field: memberTags, value: quoted("[]"), failure: failEmpty})
 	}
 
 	out := make(map[string]string, len(tags))
@@ -148,7 +151,7 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, tagKeys []st
 	}
 
 	if tagKeys == nil {
-		return validate(constraint{field: "tagKeys", value: null, failure: failNull})
+		return validate(constraint{field: memberTagKeys, value: null, failure: failNull})
 	}
 
 	m.mu.Lock()

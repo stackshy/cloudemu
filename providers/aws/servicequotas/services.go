@@ -33,7 +33,8 @@ func (m *Mock) services() []driver.Service {
 	builtIn := serviceNames()
 	names := maps.Clone(builtIn)
 
-	for _, q := range m.custom {
+	for k := range m.custom {
+		q := m.custom[k]
 		if _, ok := builtIn[q.ServiceCode]; ok {
 			continue
 		}
@@ -62,8 +63,8 @@ func (m *Mock) knownService(code string) error {
 		return nil
 	}
 
-	for _, q := range m.custom {
-		if q.ServiceCode == code {
+	for k := range m.custom {
+		if m.custom[k].ServiceCode == code {
 			return nil
 		}
 	}

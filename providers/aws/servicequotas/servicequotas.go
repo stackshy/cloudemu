@@ -23,9 +23,8 @@ import (
 const arnService = "servicequotas"
 
 var (
-	_ driver.ServiceQuotas   = (*Mock)(nil)
-	_ driver.RequestReviewer = (*Mock)(nil)
-	_ config.Tickable        = (*Mock)(nil)
+	_ driver.ServiceQuotas = (*Mock)(nil)
+	_ config.Tickable      = (*Mock)(nil)
 )
 
 // Mock is the Service Quotas state of one region.
@@ -72,8 +71,6 @@ func (m *Mock) SetQuota(q *driver.Quota) {
 		stored.Value = stored.DefaultValue
 	}
 
-	m.settle(context.Background())
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -89,8 +86,6 @@ func (m *Mock) SetQuotaValue(serviceCode, quotaCode string, value float64) error
 	if err := validate(desiredValue(&value)); err != nil {
 		return err
 	}
-
-	m.settle(context.Background())
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -246,7 +241,8 @@ func (m *Mock) ListAWSDefaultServiceQuotasPage(
 ) (quotas []driver.Quota, next string, err error) {
 	in = orZero(in)
 
-	if err = validate(serviceCode(in.ServiceCode), pageSize(&in.Page)); err != nil {
+	err = validate(serviceCode(in.ServiceCode), pageSize(&in.Page))
+	if err != nil {
 		return nil, "", err
 	}
 
@@ -286,13 +282,14 @@ func (m *Mock) listQuotas(ctx context.Context, in *driver.ListQuotasInput) ([]dr
 
 	var out []driver.Quota
 
-	for _, q := range m.accountQuotas(in.ServiceCode, in.QuotaCode) {
+	account := m.accountQuotas(in.ServiceCode, in.QuotaCode)
+	for i := range account {
 		if in.AppliedAtLevel != driver.LevelResource {
-			out = append(out, q)
+			out = append(out, account[i])
 		}
 
 		if in.AppliedAtLevel == driver.LevelResource || in.AppliedAtLevel == driver.LevelAll {
-			out = append(out, m.resourceValues(&q)...)
+			out = append(out, m.resourceValues(&account[i])...)
 		}
 	}
 

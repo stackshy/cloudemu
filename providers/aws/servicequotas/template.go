@@ -199,7 +199,8 @@ func (m *Mock) ListServiceQuotaIncreaseRequestsInTemplate(
 		return nil, "", err
 	}
 
-	if err = m.templateAvailable(); err != nil {
+	err = m.templateAvailable()
+	if err != nil {
 		return nil, "", err
 	}
 
