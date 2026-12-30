@@ -50,6 +50,7 @@ providers/azure/databricks DeleteStorageCredential | FailedPrecondition |  | 409
 providers/azure/databricks DeleteWorkspaceObject | FailedPrecondition | DIRECTORY_NOT_EMPTY | 409 Conflict | directory is not empty: %s
 providers/azure/databricks notEmpty | FailedPrecondition |  | 409 Conflict | %s '%s' is not empty.
 providers/azure/datafactory CreateOrUpdateFactory | FailedPrecondition |  | 409 Conflict | cannot change location of existing factory %q from %q to %q
+providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | dns zone %q already exists
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q
 providers/azure/dns deleteRecordLocked | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
