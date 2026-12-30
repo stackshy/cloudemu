@@ -57,6 +57,25 @@ func TestFilterLanguage(t *testing.T) {
 	}
 }
 
+func TestExactTypes(t *testing.T) {
+	tests := []struct {
+		filter string
+		want   string
+	}{
+		{`metric.type="custom.googleapis.com/a"`, "custom.googleapis.com/a"},
+		{`(metric.type="custom.googleapis.com/a") AND metric.labels.x="1"`, "custom.googleapis.com/a"},
+		{`metric.type="custom.googleapis.com/a" AND (metric.labels.x="1" OR metric.labels.x="2")`, "custom.googleapis.com/a"},
+		{`metric.type="custom.googleapis.com/a" OR metric.type="custom.googleapis.com/b"`, ""},
+		{`metric.type=one_of("custom.googleapis.com/a", "custom.googleapis.com/b")`, "custom.googleapis.com/a,custom.googleapis.com/b"},
+	}
+
+	for _, tc := range tests {
+		filter, err := parseFilter(tc.filter)
+		requireNoError(t, err)
+		assertEqual(t, tc.want, strings.Join(exactTypes(filter), ","))
+	}
+}
+
 func requireNoError(t *testing.T, err error) {
 	t.Helper()
 
