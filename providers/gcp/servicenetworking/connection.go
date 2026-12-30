@@ -1,6 +1,7 @@
 package servicenetworking
 
 import (
+	"cmp"
 	"context"
 	"regexp"
 	"slices"
@@ -23,12 +24,8 @@ func (m *Mock) Connect(_ context.Context, cfg driver.ConnectionConfig) (*driver.
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid parent %q: name one service", cfg.Service)
 	}
 
-	network, err := networkName(cfg.Network)
+	network, err := validateConnection(cfg)
 	if err != nil {
-		return nil, err
-	}
-
-	if err = validateRanges(cfg.ReservedPeeringRanges); err != nil {
 		return nil, err
 	}
 
@@ -53,6 +50,7 @@ func (m *Mock) Connect(_ context.Context, cfg driver.ConnectionConfig) (*driver.
 		}
 
 		c = existing
+
 		break
 	}
 
@@ -65,33 +63,40 @@ func (m *Mock) Connect(_ context.Context, cfg driver.ConnectionConfig) (*driver.
 //
 //cloudemu:operation lro
 func (m *Mock) UpdateConnection(_ context.Context, cfg driver.ConnectionConfig) (*driver.Connection, error) {
-	network, err := networkName(cfg.Network)
+	network, err := validateConnection(cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	if err = validateRanges(cfg.ReservedPeeringRanges); err != nil {
-		return nil, err
-	}
+	opts := cmp.Or(cfg.Update, &driver.UpdateOptions{})
 
-	setRanges, err := maskCoversRanges(cfg.UpdateMask)
+	setRanges, err := maskCoversRanges(opts.UpdateMask)
 	if err != nil {
 		return nil, err
 	}
 
 	key := connectionKey(network, "services/"+cfg.Service)
 
+	if !matchesPeering(opts.Peering) {
+		return nil, missingConnection(cfg.Service, opts.Peering, network)
+	}
+
+	if !setRanges {
+		c, ok := m.connections.Get(key)
+		if !ok {
+			return nil, missingConnection(cfg.Service, opts.Peering, network)
+		}
+
+		out := c.Clone()
+
+		return &out, nil
+	}
+
 	var out driver.Connection
 
 	found, err := m.connections.Mutate(key, func(c *driver.Connection) error {
-		if !matchesPeering(cfg.Peering) {
-			return missingConnection(cfg.Service, cfg.Peering, network)
-		}
-
-		if setRanges {
-			if updateErr := updateRanges(c, cfg); updateErr != nil {
-				return updateErr
-			}
+		if updateErr := updateRanges(c, cfg.ReservedPeeringRanges, opts.Force); updateErr != nil {
+			return updateErr
 		}
 
 		out = c.Clone()
@@ -103,16 +108,16 @@ func (m *Mock) UpdateConnection(_ context.Context, cfg driver.ConnectionConfig) 
 	}
 
 	if !found {
-		return nil, missingConnection(cfg.Service, cfg.Peering, network)
+		return nil, missingConnection(cfg.Service, opts.Peering, network)
 	}
 
 	return &out, nil
 }
 
-func updateRanges(c *driver.Connection, cfg driver.ConnectionConfig) error {
-	if !cfg.Force {
+func updateRanges(c *driver.Connection, ranges []string, force bool) error {
+	if !force {
 		removed := slices.DeleteFunc(c.ReservedPeeringRanges, func(r string) bool {
-			return slices.Contains(cfg.ReservedPeeringRanges, r)
+			return slices.Contains(ranges, r)
 		})
 		if len(removed) != 0 {
 			return cerrors.Newf(cerrors.FailedPrecondition,
@@ -120,7 +125,7 @@ func updateRanges(c *driver.Connection, cfg driver.ConnectionConfig) error {
 		}
 	}
 
-	c.ReservedPeeringRanges = slices.Clone(cfg.ReservedPeeringRanges)
+	c.ReservedPeeringRanges = slices.Clone(ranges)
 
 	return nil
 }
@@ -220,12 +225,17 @@ func networkName(network string) (string, error) {
 	return match[1], nil
 }
 
-func validateRanges(ranges []string) error {
-	if slices.Contains(ranges, "") {
-		return cerrors.New(cerrors.InvalidArgument, "reservedPeeringRanges must not contain an empty range name")
+func validateConnection(cfg driver.ConnectionConfig) (string, error) {
+	network, err := networkName(cfg.Network)
+	if err != nil {
+		return "", err
 	}
 
-	return nil
+	if slices.Contains(cfg.ReservedPeeringRanges, "") {
+		return "", cerrors.New(cerrors.InvalidArgument, "reservedPeeringRanges must not contain an empty range name")
+	}
+
+	return network, nil
 }
 
 // maskCoversRanges reports whether an update mask selects the ranges, the only

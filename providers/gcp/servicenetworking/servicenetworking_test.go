@@ -66,7 +66,7 @@ func TestConnectionLifecycle(t *testing.T) {
 	}
 
 	if _, err := m.UpdateConnection(t.Context(), driver.ConnectionConfig{
-		Service: testService, Network: testNetwork, ReservedPeeringRanges: []string{"r2", "r3"}, Force: true,
+		Service: testService, Network: testNetwork, ReservedPeeringRanges: []string{"r2", "r3"}, Update: &driver.UpdateOptions{Force: true},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -112,13 +112,12 @@ func TestConnectionRulesThroughDriver(t *testing.T) {
 		t.Fatalf("replace on create = %v, want failed precondition", err)
 	}
 
-	cfg.UpdateMask = []string{"unknown"}
+	cfg.Update = &driver.UpdateOptions{UpdateMask: []string{"unknown"}}
 	if _, err := api.UpdateConnection(ctx, cfg); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("unknown mask = %v, want invalid argument", err)
 	}
 
-	cfg.UpdateMask = []string{"network"}
-	cfg.Force = true
+	cfg.Update = &driver.UpdateOptions{UpdateMask: []string{"network"}, Force: true}
 
 	got, err := api.UpdateConnection(ctx, cfg)
 	if err != nil || !slices.Equal(got.ReservedPeeringRanges, []string{"r1"}) {
@@ -299,7 +298,7 @@ func TestNetworkSelfLink(t *testing.T) {
 	}
 
 	cfg.Network = "https://compute.googleapis.com/compute/v1/" + testNetwork
-	cfg.Force = true
+	cfg.Update = &driver.UpdateOptions{Force: true}
 	if _, err := m.UpdateConnection(ctx, cfg); err != nil {
 		t.Fatal(err)
 	}

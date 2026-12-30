@@ -50,8 +50,13 @@ type ConnectionConfig struct {
 	Network               string
 	ReservedPeeringRanges []string
 
-	// UpdateConnection takes the peering from the connection name.
-	// An empty mask updates all fields. Dropping a range requires Force.
+	// Update is ignored by Connect. A nil value uses the zero options.
+	Update *UpdateOptions
+}
+
+// UpdateOptions names the peering and fields to update. An empty mask
+// updates all fields. Dropping a range requires Force.
+type UpdateOptions struct {
 	Peering    string
 	UpdateMask []string
 	Force      bool

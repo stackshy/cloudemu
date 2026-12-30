@@ -61,8 +61,9 @@ func (h *Handler) patch(w http.ResponseWriter, r *http.Request, service, peering
 	}
 
 	conn, err := h.sn.UpdateConnection(r.Context(), driver.ConnectionConfig{
-		Service: service, Peering: peering, Network: cmp.Or(body.Network, query.Get("network")),
-		ReservedPeeringRanges: body.ranges(), UpdateMask: mask, Force: force,
+		Service: service, Network: cmp.Or(body.Network, query.Get("network")),
+		ReservedPeeringRanges: body.ranges(),
+		Update:                &driver.UpdateOptions{Peering: peering, UpdateMask: mask, Force: force},
 	})
 	writeConnection(w, r, conn, err)
 }
