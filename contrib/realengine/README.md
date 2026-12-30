@@ -6,15 +6,19 @@ This is a Go module of its own, so your project gets these dependencies only if 
 
 ## Use it
 
-Make the engines and pass them to the cloud:
+```bash
+go get github.com/stackshy/cloudemu/contrib/realengine
+```
+
+Make the engines and pass them to the cloud. Run `go mod tidy` once your code has the imports:
 
 ```go
 import (
     cloudemu "github.com/stackshy/cloudemu/v2"
     "github.com/stackshy/cloudemu/v2/config"
-    "github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
-    "github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
-    "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
+    "github.com/stackshy/cloudemu/contrib/realengine/functions"
+    "github.com/stackshy/cloudemu/contrib/realengine/postgres"
+    "github.com/stackshy/cloudemu/contrib/realengine/redis"
 )
 
 db := postgres.New(0)
@@ -57,4 +61,4 @@ Upload a `.zip` with the handler file at its top level, and name the handler `fi
 
 ## Tests
 
-Run `go test ./...` in this directory. The tests create resources with the AWS SDK and then use them with real clients. The function tests are skipped if you don't have `python3` or `node`.
+Run `go test ./...` in this directory. The tests create resources with the AWS SDK and then use them with real clients. The function tests need `python3` and `node`, and fail without them.

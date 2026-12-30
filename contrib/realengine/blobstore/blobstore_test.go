@@ -13,7 +13,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/blobstore"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/blobstore"
 )
 
 func put(t *testing.T, s *blobstore.Store, ref config.StorageRef, body string) error {

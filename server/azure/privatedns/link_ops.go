@@ -45,26 +45,24 @@ func (h *Handler) getLink(w http.ResponseWriter, r *http.Request, rp *azurearm.R
 }
 
 // updateLinkTags handles PATCH on a link (VirtualNetworkLinks.Update). Tags are
-// REPLACED wholesale; registrationEnabled and the virtualNetwork reference are
-// left untouched. A request with tags omitted is a no-op on tags.
+// REPLACED wholesale when supplied and registrationEnabled is updated when
+// named; every other field is left untouched.
 func (h *Handler) updateLinkTags(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body linkJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	stored, err := h.pdns.GetVirtualNetworkLink(r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	upd := pddriver.VirtualNetworkLinkUpdate{
+		Tags: body.Tags,
 	}
 
-	if body.Tags != nil {
-		stored.Tags = body.Tags
+	if body.Properties != nil {
+		upd.RegistrationEnabled = body.Properties.RegistrationEnabled
 	}
 
-	updated, _, err := h.pdns.CreateOrUpdateVirtualNetworkLink(
-		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, *stored)
+	updated, err := h.pdns.UpdateVirtualNetworkLink(
+		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, upd)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

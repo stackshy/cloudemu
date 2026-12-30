@@ -2,6 +2,7 @@ package azure
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -43,7 +44,12 @@ func typeOfPath(urlPath string) (namespace, typ string) {
 		return providerResources, ""
 	}
 
-	own, segs := cutContainer(strings.Split(strings.Trim(urlPath, "/"), "/"))
+	segs := pathSegments(urlPath)
+	if len(segs) == 0 {
+		return providerResources, ""
+	}
+
+	own, segs := cutContainer(segs)
 	namespace, types := innermostType(segs)
 
 	switch {
@@ -60,6 +66,12 @@ func typeOfPath(urlPath string) (namespace, typ string) {
 	}
 
 	return namespace, strings.Join(types, "/")
+}
+
+// pathSegments splits urlPath into its non-empty segments, so a double slash
+// counts as one separator as it does in the router.
+func pathSegments(urlPath string) []string {
+	return slices.DeleteFunc(strings.Split(strings.Trim(urlPath, "/"), "/"), func(s string) bool { return s == "" })
 }
 
 // cutContainer cuts the subscription and the resource group off a path. own is
@@ -88,7 +100,7 @@ func cutContainer(segs []string) (own string, rest []string) {
 func isMovePath(urlPath string) bool {
 	const actionLen = 5 // subscriptions/{id}/resourceGroups/{name}/{action}
 
-	segs := strings.Split(strings.Trim(urlPath, "/"), "/")
+	segs := pathSegments(urlPath)
 
 	return len(segs) == actionLen && strings.EqualFold(segs[2], "resourceGroups") &&
 		(strings.EqualFold(segs[4], "moveResources") || strings.EqualFold(segs[4], "validateMoveResources"))

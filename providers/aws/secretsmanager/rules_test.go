@@ -40,6 +40,7 @@ func TestRequestRules(t *testing.T) {
 			return err
 		}},
 		{Name: "password length", Message: "PasswordLength must be between 1 and 4096", Call: password(driver.PasswordConfig{Length: 4097})},
+		{Name: "password length negative", Message: "PasswordLength must be between 1 and 4096", Call: password(driver.PasswordConfig{Length: -5})},
 		{Name: "password too short", Message: "PasswordLength too short to include one of each required character type",
 			Call: password(driver.PasswordConfig{Length: 2, RequireEachIncludedType: true})},
 		{Name: "password characters", Message: "no characters available to generate password", Call: password(driver.PasswordConfig{

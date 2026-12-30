@@ -12,9 +12,11 @@ import (
 )
 
 const (
-	testedRun = `go run ./internal/ciselect -tested "$HEAD_SHA"`
-	// testedIf never holds in the merge queue, nor on a pull request to development.
-	testedIf         = "github.event_name == 'push' || github.event_name == 'pull_request' && github.base_ref == 'master'"
+	testedRun = `go run ./internal/ciselect -tested "$HEAD_SHA" -before "$BEFORE_SHA"`
+	// testedIf never holds in the merge queue, which asks in the selection, at night,
+	// nor on a pull request to development.
+	testedIf         = "github.event_name == 'push' || github.event.schedule == '" + afternoon + "' || github.event_name == 'pull_request' && github.base_ref == 'master'"
+	pushGroup        = "${{ github.event_name == 'push' && github.sha || '' }}"
 	releaseFilesStep = "a release that tests the files of its head"
 	treeRaceShards   = 10
 )
@@ -22,7 +24,7 @@ const (
 // checksOfEveryRun are the jobs that run on every event but the queue's own
 // exceptions: the classifier, the checks of the whole tree and the gates.
 func checksOfEveryRun() []string {
-	return []string{changesJobName, checksJobName, formatJobName, lintJobName, "Test", realUserGateName, terraformGateName}
+	return []string{changesJobName, checksJobName, formatJobName, "Test", realUserGateName, terraformGateName}
 }
 
 // cacheJobs are the jobs that save a cache of development. They run on every
@@ -35,8 +37,9 @@ func cacheJobs() []string {
 // change landed: the step of the classifier job that asks for the green run of the
 // same files. Without such a run every job runs, on a push to development, a pull
 // request to master and a push to master. With one, a push to development runs the
-// jobs that save its caches, a pull request to master races the whole tree, and a
-// push to master runs the checks of the whole tree alone.
+// guards and the jobs that save its caches, a pull request to master races the whole tree, and a
+// push to master and the full run of the afternoon do the checks of the whole tree
+// alone.
 func TestGuardReuseNeedsAGreenFullRun(t *testing.T) {
 	t.Parallel()
 
@@ -58,7 +61,7 @@ func checkReuse(t *testing.T, wf ciWorkflow, selection string) []string {
 	}
 
 	if st := j.Steps[i]; st.ID != "tested" || strings.TrimSpace(st.Run) != testedRun || st.If != testedIf || truthy(st.ContinueOnError) ||
-		st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha || github.sha }}" {
+		st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha || github.sha }}" || st.Env["BEFORE_SHA"] != "${{ github.event.before }}" {
 		out = append(out, fmt.Sprintf("the step must run %q if %s on the head of the pull request or the pushed commit, got %+v", testedRun, testedIf, st))
 	}
 
@@ -70,6 +73,11 @@ func checkReuse(t *testing.T, wf ciWorkflow, selection string) []string {
 		return st.Name == releaseFilesStep && st.If == "steps.tested.outputs.same == 'true'" && strings.HasPrefix(st.Run, "echo ")
 	}) {
 		out = append(out, fmt.Sprintf("the step %q must run only when the files are the same", releaseFilesStep))
+	}
+
+	if !strings.HasSuffix(wf.Concurrency["group"], pushGroup) {
+		out = append(out, fmt.Sprintf("each push needs a group of its own, ending in %s, or the next one stops a run that tests what no other does, got %q",
+			pushGroup, wf.Concurrency["group"]))
 	}
 
 	for _, c := range reuseCases() {
@@ -90,7 +98,7 @@ func reuseCases() []reuseCase {
 	var out []reuseCase
 
 	for _, green := range []bool{false, true} {
-		jobs := map[string][]string{"development": cacheJobs(), "release": {raceJobName}, "master": {}}
+		jobs := map[string][]string{"development": append(cacheJobs(), testLegName), "release": {raceJobName, lintJobName}, "master": {lintJobName}, "schedule": {}}
 		if !green {
 			jobs = map[string][]string{}
 		}
@@ -100,6 +108,7 @@ func reuseCases() []reuseCase {
 			reuseCase{event: "push", ref: "refs/heads/development", green: green, jobs: jobs["development"]},
 			reuseCase{event: "pull_request", base: "master", green: green, jobs: jobs["release"]},
 			reuseCase{event: "push", ref: "refs/heads/master", green: green, jobs: jobs["master"]},
+			reuseCase{event: "schedule", ref: "refs/heads/development", green: green, jobs: jobs["schedule"]},
 		)
 	}
 
@@ -156,9 +165,9 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 
 	output := filepath.Join(t.TempDir(), "output")
 
-	r := stepRun{script: shellQuote(selection) + ` -tested "$HEAD_SHA"`, dir: dir, tools: map[string]string{"gh": fakeRuns(wf, c.green, head)},
-		env: map[string]string{"HEAD_SHA": asked, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": "", "GITHUB_REPOSITORY": "o/r",
-			"GITHUB_EVENT_NAME": c.event, "GITHUB_REF": c.ref, "GITHUB_BASE_REF": c.base}}.run(t)
+	r := stepRun{script: shellQuote(selection) + ` -tested "$HEAD_SHA" -before "$BEFORE_SHA"`, dir: dir, tools: map[string]string{"gh": fakeRuns(wf, c.green, head)},
+		env: map[string]string{"HEAD_SHA": asked, "BEFORE_SHA": base, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": "", "GITHUB_REPOSITORY": "o/r",
+			"GITHUB_RUN_ID": "99", "GITHUB_EVENT_NAME": c.event, "GITHUB_REF": c.ref, "GITHUB_BASE_REF": c.base}}.run(t)
 	if r.code != 0 {
 		t.Fatalf("ciselect -tested: %s", r.output)
 	}
@@ -262,6 +271,18 @@ func jobRuns(j ciJob) []string {
 	return out
 }
 
+// TestPushGroupCatches proves the guard on pushes that stop each other.
+func TestPushGroupCatches(t *testing.T) {
+	t.Parallel()
+
+	wf := readCI(t, filepath.Join(repo(t).root, ciFile))
+	wf.Concurrency["group"] = strings.TrimSuffix(wf.Concurrency["group"], pushGroup)
+
+	if p := checkReuse(t, wf, buildSelection(t)); len(p) != 1 || !strings.Contains(p[0], "a group of its own") {
+		t.Fatalf("problems = %v, want one about the group", p)
+	}
+}
+
 // checkCachesSaved wants every job that saves a cache of development among those
 // a tested push still runs.
 func checkCachesSaved(wf ciWorkflow) []string {
@@ -307,9 +328,9 @@ func TestReuseNeedsAGreenFullRunCatches(t *testing.T) {
 		"release-step-always": {changesJobName, func(j *ciJob) {
 			editRunSteps(j, "this run tests exactly", func(st *ciStep) { st.If = "" })
 		}, "only when the files are the same"},
-		"release-without-race": {raceJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "program", "root", 1) },
+		"release-without-race": {raceJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.race", "outputs.root", 1) },
 			"runs " + raceJobName + ": false, want true"},
-		"lint-cache-left-out": {lintJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.lint", "outputs.root", 1) },
+		"lint-cache-left-out": {lintJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.lint", "outputs.race", 1) },
 			"runs " + lintJobName + ": false, want true"},
 		"saves-a-cache": {testLegName, func(j *ciJob) { j.Steps = append(j.Steps, ciStep{Uses: "actions/cache/save@v4"}) }, "add it to cacheJobs"},
 		"renamed-job":   {"Compat matrix", func(j *ciJob) { j.Name = "Compat" }, "with a green full run: true"},

@@ -214,3 +214,35 @@ func (a *API) ListVirtualNetworkLinks(ctx context.Context, rg string, zone strin
 			return a.Mock.ListVirtualNetworkLinks(ctx, rg, zone)
 		})
 }
+
+func (a *API) UpdateRecordSet(ctx context.Context, rg string, zone string, recordType string, name string, upd driver.RecordSetUpdate) (*driver.RecordSet, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRecordSet(ctx, rg, zone, recordType, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "privatedns", Native: a.native, Operation: "UpdateRecordSet", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "zone": zone, "recordType": recordType, "name": name, "upd": upd}
+		},
+		func(ctx context.Context) (*driver.RecordSet, error) {
+			return a.Mock.UpdateRecordSet(ctx, rg, zone, recordType, name, upd)
+		})
+}
+
+func (a *API) UpdateVirtualNetworkLink(ctx context.Context, rg string, zone string, name string, upd driver.VirtualNetworkLinkUpdate) (*driver.VirtualNetworkLink, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateVirtualNetworkLink(ctx, rg, zone, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "privatedns", Native: a.native, Operation: "UpdateVirtualNetworkLink", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "zone": zone, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.VirtualNetworkLink, error) {
+			return a.Mock.UpdateVirtualNetworkLink(ctx, rg, zone, name, upd)
+		})
+}
