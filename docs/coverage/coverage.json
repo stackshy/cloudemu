@@ -6920,6 +6920,24 @@
         ]
       },
       {
+        "name": "AzureVMExtensionImages",
+        "doc": "AzureVMExtensionImages is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "GetExtensionImageVersion",
+            "doc": "GetExtensionImageVersion returns the image of one version."
+          },
+          {
+            "name": "ListExtensionImageTypes",
+            "doc": "ListExtensionImageTypes returns the extension types a publisher offers,"
+          },
+          {
+            "name": "ListExtensionImageVersions",
+            "doc": "ListExtensionImageVersions returns the published versions of one"
+          }
+        ]
+      },
+      {
         "name": "AzureVMExtensions",
         "doc": "AzureVMExtensions is an optional Azure-only capability for VM extensions.",
         "operations": [

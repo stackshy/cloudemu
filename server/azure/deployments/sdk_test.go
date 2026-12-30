@@ -823,3 +823,50 @@ func TestReferenceToLaterResourceIsAnImplicitDependency(t *testing.T) {
 		t.Errorf("vnet = %+v, %v, want its blob tag filled from the storage account", got.Tags, err)
 	}
 }
+
+const providersTemplate = `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "resources": [],
+  "outputs": {
+    "computeApiVersion": {"type": "string", "value": "[providers('Microsoft.Compute','virtualMachineScaleSets').apiVersions[0]]"},
+    "computeNamespace": {"type": "string", "value": "[providers('Microsoft.Compute').namespace]"},
+    "computeTypeCount": {"type": "int", "value": "[length(providers('Microsoft.Compute').resourceTypes)]"}
+  }
+}`
+
+func TestDeployProvidersFunction(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "providers", incremental(providersTemplate, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	apiVersion := outs["computeApiVersion"].(map[string]any)["value"].(string) //nolint:errcheck,forcetypeassert // test
+	if !strings.HasPrefix(apiVersion, "20") {
+		t.Errorf("computeApiVersion = %q, want a dated api-version", apiVersion)
+	}
+
+	if got := outs["computeNamespace"].(map[string]any)["value"]; got != "Microsoft.Compute" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeNamespace = %v", got)
+	}
+
+	if got, _ := outs["computeTypeCount"].(map[string]any)["value"].(float64); got < 1 { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeTypeCount = %v, want at least one type", got)
+	}
+
+	if _, err = e.deploy(t, "providers-bad", incremental(`{
+      "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+      "contentVersion": "1.0.0.0",
+      "resources": [],
+      "outputs": {"x": {"type": "string", "value": "[providers('Microsoft.Nope','things').apiVersions[0]]"}}
+    }`, nil)); err == nil {
+		t.Error("providers() for an unknown namespace should fail the deployment")
+	}
+}
