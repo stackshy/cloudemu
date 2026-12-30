@@ -28340,28 +28340,8 @@
     "interface": "ServiceQuotas",
     "operations": [
       {
-        "name": "AssociateServiceQuotaTemplate",
-        "doc": "AssociateServiceQuotaTemplate turns the quota request template on for new"
-      },
-      {
-        "name": "CreateSupportCase",
-        "doc": "CreateSupportCase opens a support case for a pending request, which is"
-      },
-      {
-        "name": "DeleteServiceQuotaIncreaseRequestFromTemplate",
-        "doc": "DeleteServiceQuotaIncreaseRequestFromTemplate removes one increase."
-      },
-      {
-        "name": "DisassociateServiceQuotaTemplate",
-        "doc": "DisassociateServiceQuotaTemplate turns the template off and keeps its"
-      },
-      {
         "name": "GetAWSDefaultServiceQuota",
         "doc": "GetAWSDefaultServiceQuota returns a quota with its AWS default value."
-      },
-      {
-        "name": "GetAssociationForServiceQuotaTemplate",
-        "doc": "GetAssociationForServiceQuotaTemplate returns TemplateAssociated or"
       },
       {
         "name": "GetRequestedServiceQuotaChange",
@@ -28372,72 +28352,142 @@
         "doc": "GetServiceQuota returns a quota with the value applied to the account."
       },
       {
-        "name": "GetServiceQuotaForContext",
-        "doc": "GetServiceQuotaForContext is GetServiceQuota for one resource. A resource"
-      },
-      {
-        "name": "GetServiceQuotaIncreaseRequestFromTemplate",
-        "doc": "GetServiceQuotaIncreaseRequestFromTemplate returns one increase."
-      },
-      {
         "name": "ListAWSDefaultServiceQuotas",
         "doc": "ListAWSDefaultServiceQuotas is ListServiceQuotas with the AWS default"
-      },
-      {
-        "name": "ListAWSDefaultServiceQuotasPage",
-        "doc": "ListAWSDefaultServiceQuotasPage is one page of a service's quotas with the"
       },
       {
         "name": "ListRequestedServiceQuotaChangeHistory",
         "doc": "ListRequestedServiceQuotaChangeHistory returns the requests, newest"
       },
       {
-        "name": "ListRequestedServiceQuotaChangeHistoryByQuota",
-        "doc": "ListRequestedServiceQuotaChangeHistoryByQuota returns one page of the"
-      },
-      {
-        "name": "ListRequestedServiceQuotaChangeHistoryPage",
-        "doc": "ListRequestedServiceQuotaChangeHistoryPage returns one page of the"
-      },
-      {
-        "name": "ListServiceQuotaIncreaseRequestsInTemplate",
-        "doc": "ListServiceQuotaIncreaseRequestsInTemplate returns one page of the"
-      },
-      {
         "name": "ListServiceQuotas",
         "doc": "ListServiceQuotas returns a service's quotas with their applied values,"
       },
       {
-        "name": "ListServiceQuotasPage",
-        "doc": "ListServiceQuotasPage returns one page of a service's applied quotas,"
-      },
-      {
-        "name": "ListServices",
-        "doc": "ListServices returns the services integrated with Service Quotas, ordered"
-      },
-      {
-        "name": "ListTagsForResource",
-        "doc": "ListTagsForResource returns the tags of the quota with this ARN, ordered"
-      },
-      {
-        "name": "PutServiceQuotaIncreaseRequestIntoTemplate",
-        "doc": "PutServiceQuotaIncreaseRequestIntoTemplate adds an increase to the"
-      },
-      {
         "name": "RequestServiceQuotaIncrease",
         "doc": "RequestServiceQuotaIncrease records a request to raise a quota. The"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "ContextGetter",
+        "doc": "ContextGetter is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "GetServiceQuotaForContext",
+            "doc": "GetServiceQuotaForContext is GetServiceQuota for one resource. A resource"
+          }
+        ]
       },
       {
-        "name": "RequestServiceQuotaIncreaseWithOptions",
-        "doc": "RequestServiceQuotaIncreaseWithOptions is RequestServiceQuotaIncrease with"
+        "name": "HistoryPager",
+        "doc": "HistoryPager is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListRequestedServiceQuotaChangeHistoryByQuota",
+            "doc": "ListRequestedServiceQuotaChangeHistoryByQuota returns one page of the"
+          },
+          {
+            "name": "ListRequestedServiceQuotaChangeHistoryPage",
+            "doc": "ListRequestedServiceQuotaChangeHistoryPage returns one page of the"
+          }
+        ]
       },
       {
-        "name": "TagResource",
-        "doc": "TagResource adds tags to an applied quota or replaces their values. A"
+        "name": "IncreaseRequester",
+        "doc": "IncreaseRequester is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "RequestServiceQuotaIncreaseWithOptions",
+            "doc": "RequestServiceQuotaIncreaseWithOptions is RequestServiceQuotaIncrease with"
+          }
+        ]
       },
       {
-        "name": "UntagResource",
-        "doc": "UntagResource removes tags from a quota. A key it does not have is"
+        "name": "QuotaPager",
+        "doc": "QuotaPager is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListAWSDefaultServiceQuotasPage",
+            "doc": "ListAWSDefaultServiceQuotasPage is one page of a service's quotas with the"
+          },
+          {
+            "name": "ListServiceQuotasPage",
+            "doc": "ListServiceQuotasPage returns one page of a service's applied quotas,"
+          }
+        ]
+      },
+      {
+        "name": "RequestTemplate",
+        "doc": "RequestTemplate is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "AssociateServiceQuotaTemplate",
+            "doc": "AssociateServiceQuotaTemplate turns the quota request template on for new"
+          },
+          {
+            "name": "DeleteServiceQuotaIncreaseRequestFromTemplate",
+            "doc": "DeleteServiceQuotaIncreaseRequestFromTemplate removes one increase."
+          },
+          {
+            "name": "DisassociateServiceQuotaTemplate",
+            "doc": "DisassociateServiceQuotaTemplate turns the template off and keeps its"
+          },
+          {
+            "name": "GetAssociationForServiceQuotaTemplate",
+            "doc": "GetAssociationForServiceQuotaTemplate returns TemplateAssociated or"
+          },
+          {
+            "name": "GetServiceQuotaIncreaseRequestFromTemplate",
+            "doc": "GetServiceQuotaIncreaseRequestFromTemplate returns one increase."
+          },
+          {
+            "name": "ListServiceQuotaIncreaseRequestsInTemplate",
+            "doc": "ListServiceQuotaIncreaseRequestsInTemplate returns one page of the"
+          },
+          {
+            "name": "PutServiceQuotaIncreaseRequestIntoTemplate",
+            "doc": "PutServiceQuotaIncreaseRequestIntoTemplate adds an increase to the"
+          }
+        ]
+      },
+      {
+        "name": "ServiceLister",
+        "doc": "ServiceLister is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ListServices",
+            "doc": "ListServices returns the services integrated with Service Quotas, ordered"
+          }
+        ]
+      },
+      {
+        "name": "SupportCaseCreator",
+        "doc": "SupportCaseCreator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "CreateSupportCase",
+            "doc": "CreateSupportCase opens a support case for a pending request, which is"
+          }
+        ]
+      },
+      {
+        "name": "Tagger",
+        "doc": "Tagger is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListTagsForResource",
+            "doc": "ListTagsForResource returns the tags of the quota with this ARN, ordered"
+          },
+          {
+            "name": "TagResource",
+            "doc": "TagResource adds tags to an applied quota or replaces their values. A"
+          },
+          {
+            "name": "UntagResource",
+            "doc": "UntagResource removes tags from a quota. A key it does not have is"
+          }
+        ]
       }
     ],
     "providers": {

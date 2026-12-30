@@ -7,7 +7,12 @@ import (
 )
 
 func (h *Handler) listServices(ctx context.Context, in *listServicesInput) (any, error) {
-	services, next, err := h.sq.ListServices(ctx, &driver.ListServicesInput{Page: in.page()})
+	lister, err := capability[driver.ServiceLister](h, "ListServices")
+	if err != nil {
+		return nil, err
+	}
+
+	services, next, err := lister.ListServices(ctx, &driver.ListServicesInput{Page: in.page()})
 	if err != nil {
 		return nil, err
 	}
@@ -19,7 +24,7 @@ func (h *Handler) listServices(ctx context.Context, in *listServicesInput) (any,
 }
 
 func (h *Handler) getServiceQuota(ctx context.Context, in *getServiceQuotaInput) (any, error) {
-	q, err := h.sq.GetServiceQuotaForContext(ctx, &driver.GetQuotaInput{
+	q, err := h.appliedQuota(ctx, &driver.GetQuotaInput{
 		ServiceCode: in.ServiceCode, QuotaCode: in.QuotaCode, ContextID: in.ContextID,
 	})
 	if err != nil {
@@ -39,7 +44,7 @@ func (h *Handler) getDefaultServiceQuota(ctx context.Context, in *getServiceQuot
 }
 
 func (h *Handler) listServiceQuotas(ctx context.Context, in *listServiceQuotasInput) (any, error) {
-	quotas, next, err := h.sq.ListServiceQuotasPage(ctx, &driver.ListQuotasInput{
+	quotas, next, err := h.quotasPage(ctx, &driver.ListQuotasInput{
 		ServiceCode: in.ServiceCode, QuotaCode: in.QuotaCode, AppliedAtLevel: in.QuotaAppliedAtLevel, Page: in.page(),
 	})
 	if err != nil {
@@ -50,7 +55,7 @@ func (h *Handler) listServiceQuotas(ctx context.Context, in *listServiceQuotasIn
 }
 
 func (h *Handler) listDefaultServiceQuotas(ctx context.Context, in *listServiceQuotasInput) (any, error) {
-	quotas, next, err := h.sq.ListAWSDefaultServiceQuotasPage(ctx, &driver.ListQuotasInput{ServiceCode: in.ServiceCode, Page: in.page()})
+	quotas, next, err := h.defaultQuotasPage(ctx, &driver.ListQuotasInput{ServiceCode: in.ServiceCode, Page: in.page()})
 	if err != nil {
 		return nil, err
 	}

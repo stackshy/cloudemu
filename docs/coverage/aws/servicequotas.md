@@ -3,31 +3,75 @@
 
 This page lists what CloudEmu can do for ServiceQuotas on AWS. In Go, it is the interface `driver.ServiceQuotas` of the `servicequotas` service. See also [all AWS services](./README.md).
 
-## Operations (25)
+## Operations (7)
 
-- `AssociateServiceQuotaTemplate`: AssociateServiceQuotaTemplate turns the quota request template on for new
-- `CreateSupportCase`: CreateSupportCase opens a support case for a pending request, which is
-- `DeleteServiceQuotaIncreaseRequestFromTemplate`: DeleteServiceQuotaIncreaseRequestFromTemplate removes one increase.
-- `DisassociateServiceQuotaTemplate`: DisassociateServiceQuotaTemplate turns the template off and keeps its
 - `GetAWSDefaultServiceQuota`: GetAWSDefaultServiceQuota returns a quota with its AWS default value.
-- `GetAssociationForServiceQuotaTemplate`: GetAssociationForServiceQuotaTemplate returns TemplateAssociated or
 - `GetRequestedServiceQuotaChange`: GetRequestedServiceQuotaChange returns one request by its id.
 - `GetServiceQuota`: GetServiceQuota returns a quota with the value applied to the account.
-- `GetServiceQuotaForContext`: GetServiceQuotaForContext is GetServiceQuota for one resource. A resource
-- `GetServiceQuotaIncreaseRequestFromTemplate`: GetServiceQuotaIncreaseRequestFromTemplate returns one increase.
 - `ListAWSDefaultServiceQuotas`: ListAWSDefaultServiceQuotas is ListServiceQuotas with the AWS default
-- `ListAWSDefaultServiceQuotasPage`: ListAWSDefaultServiceQuotasPage is one page of a service's quotas with the
 - `ListRequestedServiceQuotaChangeHistory`: ListRequestedServiceQuotaChangeHistory returns the requests, newest
+- `ListServiceQuotas`: ListServiceQuotas returns a service's quotas with their applied values,
+- `RequestServiceQuotaIncrease`: RequestServiceQuotaIncrease records a request to raise a quota. The
+
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### ContextGetter
+
+ContextGetter is an OPTIONAL capability, discovered by type assertion: it
+
+- `GetServiceQuotaForContext`: GetServiceQuotaForContext is GetServiceQuota for one resource. A resource
+
+### HistoryPager
+
+HistoryPager is an OPTIONAL capability, discovered by type assertion: the
+
 - `ListRequestedServiceQuotaChangeHistoryByQuota`: ListRequestedServiceQuotaChangeHistoryByQuota returns one page of the
 - `ListRequestedServiceQuotaChangeHistoryPage`: ListRequestedServiceQuotaChangeHistoryPage returns one page of the
-- `ListServiceQuotaIncreaseRequestsInTemplate`: ListServiceQuotaIncreaseRequestsInTemplate returns one page of the
-- `ListServiceQuotas`: ListServiceQuotas returns a service's quotas with their applied values,
-- `ListServiceQuotasPage`: ListServiceQuotasPage returns one page of a service's applied quotas,
-- `ListServices`: ListServices returns the services integrated with Service Quotas, ordered
-- `ListTagsForResource`: ListTagsForResource returns the tags of the quota with this ARN, ordered
-- `PutServiceQuotaIncreaseRequestIntoTemplate`: PutServiceQuotaIncreaseRequestIntoTemplate adds an increase to the
-- `RequestServiceQuotaIncrease`: RequestServiceQuotaIncrease records a request to raise a quota. The
+
+### IncreaseRequester
+
+IncreaseRequester is an OPTIONAL capability, discovered by type assertion: it
+
 - `RequestServiceQuotaIncreaseWithOptions`: RequestServiceQuotaIncreaseWithOptions is RequestServiceQuotaIncrease with
+
+### QuotaPager
+
+QuotaPager is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListAWSDefaultServiceQuotasPage`: ListAWSDefaultServiceQuotasPage is one page of a service's quotas with the
+- `ListServiceQuotasPage`: ListServiceQuotasPage returns one page of a service's applied quotas,
+
+### RequestTemplate
+
+RequestTemplate is an OPTIONAL capability, discovered by type assertion: the
+
+- `AssociateServiceQuotaTemplate`: AssociateServiceQuotaTemplate turns the quota request template on for new
+- `DeleteServiceQuotaIncreaseRequestFromTemplate`: DeleteServiceQuotaIncreaseRequestFromTemplate removes one increase.
+- `DisassociateServiceQuotaTemplate`: DisassociateServiceQuotaTemplate turns the template off and keeps its
+- `GetAssociationForServiceQuotaTemplate`: GetAssociationForServiceQuotaTemplate returns TemplateAssociated or
+- `GetServiceQuotaIncreaseRequestFromTemplate`: GetServiceQuotaIncreaseRequestFromTemplate returns one increase.
+- `ListServiceQuotaIncreaseRequestsInTemplate`: ListServiceQuotaIncreaseRequestsInTemplate returns one page of the
+- `PutServiceQuotaIncreaseRequestIntoTemplate`: PutServiceQuotaIncreaseRequestIntoTemplate adds an increase to the
+
+### ServiceLister
+
+ServiceLister is an OPTIONAL capability, discovered by type assertion: it
+
+- `ListServices`: ListServices returns the services integrated with Service Quotas, ordered
+
+### SupportCaseCreator
+
+SupportCaseCreator is an OPTIONAL capability, discovered by type assertion: it
+
+- `CreateSupportCase`: CreateSupportCase opens a support case for a pending request, which is
+
+### Tagger
+
+Tagger is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListTagsForResource`: ListTagsForResource returns the tags of the quota with this ARN, ordered
 - `TagResource`: TagResource adds tags to an applied quota or replaces their values. A
 - `UntagResource`: UntagResource removes tags from a quota. A key it does not have is
 

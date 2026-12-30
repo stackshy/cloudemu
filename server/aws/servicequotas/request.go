@@ -26,7 +26,7 @@ func (h *Handler) callerARN(r *http.Request) string {
 }
 
 func (h *Handler) doRequestIncrease(ctx context.Context, in *requestIncreaseInput, callerARN string) (any, error) {
-	cr, err := h.sq.RequestServiceQuotaIncreaseWithOptions(ctx, &driver.IncreaseInput{
+	cr, err := h.increase(ctx, &driver.IncreaseInput{
 		ServiceCode:   in.ServiceCode,
 		QuotaCode:     in.QuotaCode,
 		DesiredValue:  in.DesiredValue,
@@ -42,7 +42,12 @@ func (h *Handler) doRequestIncrease(ctx context.Context, in *requestIncreaseInpu
 }
 
 func (h *Handler) createSupportCase(ctx context.Context, in *requestIDInput) (any, error) {
-	if _, err := h.sq.CreateSupportCase(ctx, in.RequestID); err != nil {
+	cases, err := capability[driver.SupportCaseCreator](h, "CreateSupportCase")
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := cases.CreateSupportCase(ctx, in.RequestID); err != nil {
 		return nil, err
 	}
 
@@ -59,11 +64,11 @@ func (h *Handler) getRequestedChange(ctx context.Context, in *requestIDInput) (a
 }
 
 func (h *Handler) listHistory(ctx context.Context, in *listHistoryInput) (any, error) {
-	return historyOutput(h.sq.ListRequestedServiceQuotaChangeHistoryPage(ctx, in.filter()))
+	return historyOutput(h.historyPage(ctx, in.filter()))
 }
 
 func (h *Handler) listHistoryByQuota(ctx context.Context, in *listHistoryInput) (any, error) {
-	return historyOutput(h.sq.ListRequestedServiceQuotaChangeHistoryByQuota(ctx, in.filter()))
+	return historyOutput(h.quotaHistoryPage(ctx, in.filter()))
 }
 
 func (in *listHistoryInput) filter() *driver.HistoryInput {

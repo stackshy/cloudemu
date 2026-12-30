@@ -172,7 +172,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `serverless`: AWS [Lambda](./aws/lambda.md), Azure [Functions](./azure/functions.md), GCP [CloudFunctions](./gcp/cloudfunctions.md) (27 operations)
 - `servicedirectory`: GCP [ServiceDirectory](./gcp/servicedirectory.md) (15 operations)
 - `servicenetworking`: GCP [ServiceNetworking](./gcp/servicenetworking.md) (4 operations)
-- `servicequotas`: AWS [ServiceQuotas](./aws/servicequotas.md) (25 operations)
+- `servicequotas`: AWS [ServiceQuotas](./aws/servicequotas.md) (7 operations)
 - `serviceusage`: GCP [ServiceUsage](./gcp/serviceusage.md) (6 operations)
 - `sesv2`: AWS [SESV2](./aws/sesv2.md) (113 operations)
 - `sfn`: AWS [SFN](./aws/sfn.md) (37 operations)

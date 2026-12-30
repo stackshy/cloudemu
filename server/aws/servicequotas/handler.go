@@ -93,6 +93,22 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Service Quotas operation: "+r.Header.Get("X-Amz-Target")))
 }
 
+// capability returns the driver as the optional interface T, which operation
+// needs.
+func capability[T any](h *Handler, operation string) (T, error) {
+	c, ok := h.sq.(T)
+	if !ok {
+		return c, unsupported(operation)
+	}
+
+	return c, nil
+}
+
+// unsupported is the answer to what the driver has no method for.
+func unsupported(what string) error {
+	return cerrors.Newf(cerrors.Unimplemented, "this driver does not support %s", what)
+}
+
 // route adapts an operation that needs only its decoded input to an
 // http.HandlerFunc: it decodes the request, runs call, and writes the output or
 // the mapped error.

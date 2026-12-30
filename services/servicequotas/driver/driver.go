@@ -76,7 +76,7 @@ type ServiceQuotas interface {
 	GetAWSDefaultServiceQuota(ctx context.Context, serviceCode, quotaCode string) (*Quota, error)
 	// ListServiceQuotas returns a service's quotas with their applied values,
 	// ordered by code, or the quotas of every service when serviceCode is empty.
-	// ListServiceQuotasPage has the filters and pages of the API operation.
+	// QuotaPager has the filters and pages of the API operation.
 	ListServiceQuotas(ctx context.Context, serviceCode string) ([]Quota, error)
 	// ListAWSDefaultServiceQuotas is ListServiceQuotas with the AWS default
 	// values.
@@ -90,32 +90,59 @@ type ServiceQuotas interface {
 	GetRequestedServiceQuotaChange(ctx context.Context, requestID string) (*ChangeRequest, error)
 	// ListRequestedServiceQuotaChangeHistory returns the requests, newest
 	// first, of one service and quota; an empty code takes every one. Requests
-	// for one resource are left out: ask for them with
-	// ListRequestedServiceQuotaChangeHistoryPage.
+	// for one resource are left out: ask for them with HistoryPager.
 	ListRequestedServiceQuotaChangeHistory(ctx context.Context, serviceCode, quotaCode string) ([]ChangeRequest, error)
+}
 
+// ServiceLister is an OPTIONAL capability, discovered by type assertion: it
+// lists the services integrated with Service Quotas.
+type ServiceLister interface {
 	// ListServices returns the services integrated with Service Quotas, ordered
 	// by code. A service can be without quotas.
 	ListServices(ctx context.Context, in *ListServicesInput) (services []Service, next string, err error)
+}
+
+// ContextGetter is an OPTIONAL capability, discovered by type assertion: it
+// reads the value a quota has for one resource.
+type ContextGetter interface {
 	// GetServiceQuotaForContext is GetServiceQuota for one resource. A resource
 	// without a value of its own gets the account-level one.
 	GetServiceQuotaForContext(ctx context.Context, in *GetQuotaInput) (*Quota, error)
+}
+
+// QuotaPager is an OPTIONAL capability, discovered by type assertion: the
+// quota lists with the filters and pages of the API operations.
+type QuotaPager interface {
 	// ListServiceQuotasPage returns one page of a service's applied quotas,
 	// ordered by code, the account-level value before the ones of resources.
 	ListServiceQuotasPage(ctx context.Context, in *ListQuotasInput) (quotas []Quota, next string, err error)
 	// ListAWSDefaultServiceQuotasPage is one page of a service's quotas with the
 	// AWS default values. It reads the service code and the page of in.
 	ListAWSDefaultServiceQuotasPage(ctx context.Context, in *ListQuotasInput) (quotas []Quota, next string, err error)
+}
 
+// IncreaseRequester is an OPTIONAL capability, discovered by type assertion: it
+// requests an increase with every member of the API operation.
+type IncreaseRequester interface {
 	// RequestServiceQuotaIncreaseWithOptions is RequestServiceQuotaIncrease with
 	// every member of the API operation. The answer is the request as recorded,
 	// PENDING; its review ends after the review delay of the region. A second
 	// open request for the same quota is AlreadyExists.
 	RequestServiceQuotaIncreaseWithOptions(ctx context.Context, in *IncreaseInput) (*ChangeRequest, error)
+}
+
+// SupportCaseCreator is an OPTIONAL capability, discovered by type assertion: it
+// opens a support case for an increase request.
+type SupportCaseCreator interface {
 	// CreateSupportCase opens a support case for a pending request, which is
 	// then CASE_OPENED. A request with a case is AlreadyExists, a decided one
 	// FailedPrecondition.
 	CreateSupportCase(ctx context.Context, requestID string) (*ChangeRequest, error)
+}
+
+// HistoryPager is an OPTIONAL capability, discovered by type assertion: the
+// request history with the filters and pages of the API operations.
+type HistoryPager interface {
 	// ListRequestedServiceQuotaChangeHistoryPage returns one page of the
 	// requests, newest first. An empty service code takes every service; the
 	// quota code of in is not read.
@@ -123,7 +150,11 @@ type ServiceQuotas interface {
 	// ListRequestedServiceQuotaChangeHistoryByQuota returns one page of the
 	// requests for one quota, newest first.
 	ListRequestedServiceQuotaChangeHistoryByQuota(ctx context.Context, in *HistoryInput) (reqs []ChangeRequest, next string, err error)
+}
 
+// Tagger is an OPTIONAL capability, discovered by type assertion: the
+// tags on applied quotas.
+type Tagger interface {
 	// ListTagsForResource returns the tags of the quota with this ARN, ordered
 	// by key.
 	ListTagsForResource(ctx context.Context, resourceARN string) ([]Tag, error)
@@ -133,7 +164,11 @@ type ServiceQuotas interface {
 	// UntagResource removes tags from a quota. A key it does not have is
 	// ignored.
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
+}
 
+// RequestTemplate is an OPTIONAL capability, discovered by type assertion: the
+// quota request template of an organization.
+type RequestTemplate interface {
 	// AssociateServiceQuotaTemplate turns the quota request template on for new
 	// accounts. The template operations work in us-east-1 only and fail with
 	// ReasonTemplateRegionNotValid elsewhere.

@@ -23,8 +23,16 @@ import (
 const arnService = "servicequotas"
 
 var (
-	_ driver.ServiceQuotas = (*Mock)(nil)
-	_ config.Tickable      = (*Mock)(nil)
+	_ driver.ServiceQuotas      = (*Mock)(nil)
+	_ driver.ServiceLister      = (*Mock)(nil)
+	_ driver.ContextGetter      = (*Mock)(nil)
+	_ driver.QuotaPager         = (*Mock)(nil)
+	_ driver.IncreaseRequester  = (*Mock)(nil)
+	_ driver.SupportCaseCreator = (*Mock)(nil)
+	_ driver.HistoryPager       = (*Mock)(nil)
+	_ driver.Tagger             = (*Mock)(nil)
+	_ driver.RequestTemplate    = (*Mock)(nil)
+	_ config.Tickable           = (*Mock)(nil)
 )
 
 // Mock is the Service Quotas state of one region.

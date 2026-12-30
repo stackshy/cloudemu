@@ -7,7 +7,12 @@ import (
 )
 
 func (h *Handler) listTags(ctx context.Context, in *resourceInput) (any, error) {
-	tags, err := h.sq.ListTagsForResource(ctx, in.ResourceARN)
+	tagger, err := capability[driver.Tagger](h, "ListTagsForResource")
+	if err != nil {
+		return nil, err
+	}
+
+	tags, err := tagger.ListTagsForResource(ctx, in.ResourceARN)
 	if err != nil {
 		return nil, err
 	}
@@ -16,8 +21,13 @@ func (h *Handler) listTags(ctx context.Context, in *resourceInput) (any, error) 
 }
 
 func (h *Handler) tagResource(ctx context.Context, in *tagResourceInput) (any, error) {
+	tagger, err := capability[driver.Tagger](h, "TagResource")
+	if err != nil {
+		return nil, err
+	}
+
 	tags := convert(in.Tags, func(t *tag) driver.Tag { return driver.Tag(*t) })
-	if err := h.sq.TagResource(ctx, in.ResourceARN, tags); err != nil {
+	if err := tagger.TagResource(ctx, in.ResourceARN, tags); err != nil {
 		return nil, err
 	}
 
@@ -25,7 +35,12 @@ func (h *Handler) tagResource(ctx context.Context, in *tagResourceInput) (any, e
 }
 
 func (h *Handler) untagResource(ctx context.Context, in *untagResourceInput) (any, error) {
-	if err := h.sq.UntagResource(ctx, in.ResourceARN, in.TagKeys); err != nil {
+	tagger, err := capability[driver.Tagger](h, "UntagResource")
+	if err != nil {
+		return nil, err
+	}
+
+	if err := tagger.UntagResource(ctx, in.ResourceARN, in.TagKeys); err != nil {
 		return nil, err
 	}
 

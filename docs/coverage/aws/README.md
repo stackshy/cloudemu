@@ -74,7 +74,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [SavingsPlans](./savingsplans.md): 10 operations
 - [Scheduler](./scheduler.md): 12 operations
 - [SecretsManager](./secretsmanager.md): 7 operations
-- [ServiceQuotas](./servicequotas.md): 25 operations
+- [ServiceQuotas](./servicequotas.md): 7 operations
 - [TimestreamWrite](./timestreamwrite.md): 18 operations
 - [Transfer](./transfer.md): 26 operations
 - [VPC](./vpc.md): 57 operations

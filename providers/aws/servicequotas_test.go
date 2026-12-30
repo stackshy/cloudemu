@@ -3,6 +3,7 @@ package aws_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -161,5 +162,73 @@ func TestServiceQuotasSnapshotted(t *testing.T) {
 	q, err := dst.ServiceQuotas.GetServiceQuota(ctx, "ec2", ec2StandardQuota)
 	if err != nil || q.Value != 10 {
 		t.Fatalf("restored value = %v (%v), want 10", q.Value, err)
+	}
+}
+
+// opNames records the operation of each Service Quotas call an interceptor
+// such as the recorder or a chaos rule sees.
+type opNames struct{ seen []string }
+
+func (o *opNames) Intercept(ctx context.Context, c *config.Call, next func(context.Context) error) error {
+	if c.Op.Service == "servicequotas" {
+		o.seen = append(o.seen, c.Op.Operation)
+	}
+
+	return next(ctx)
+}
+
+// TestServiceQuotasOptionalInterfacesAreIntercepted proves the wired service has
+// every optional interface, and that their calls go through the chain under the
+// name of the AWS operation.
+func TestServiceQuotasOptionalInterfacesAreIntercepted(t *testing.T) {
+	ctx := t.Context()
+	ops := &opNames{}
+
+	var sq driver.ServiceQuotas = aws.New(config.WithInterceptors(ops)).ServiceQuotas
+
+	full, ok := sq.(interface {
+		driver.ServiceLister
+		driver.ContextGetter
+		driver.QuotaPager
+		driver.IncreaseRequester
+		driver.SupportCaseCreator
+		driver.HistoryPager
+		driver.Tagger
+		driver.RequestTemplate
+	})
+	if !ok {
+		t.Fatalf("%T lacks an optional interface", sq)
+	}
+
+	desired := 64.0
+
+	_, err := full.RequestServiceQuotaIncreaseWithOptions(ctx,
+		&driver.IncreaseInput{ServiceCode: "ec2", QuotaCode: ec2StandardQuota, DesiredValue: &desired})
+	if err != nil {
+		t.Fatalf("RequestServiceQuotaIncreaseWithOptions: %v", err)
+	}
+
+	if _, err = full.GetServiceQuotaForContext(ctx, &driver.GetQuotaInput{ServiceCode: "ec2", QuotaCode: ec2StandardQuota}); err != nil {
+		t.Fatalf("GetServiceQuotaForContext: %v", err)
+	}
+
+	if _, _, err = full.ListServiceQuotasPage(ctx, &driver.ListQuotasInput{ServiceCode: "ec2"}); err != nil {
+		t.Fatalf("ListServiceQuotasPage: %v", err)
+	}
+
+	if _, _, err = full.ListAWSDefaultServiceQuotasPage(ctx, &driver.ListQuotasInput{ServiceCode: "ec2"}); err != nil {
+		t.Fatalf("ListAWSDefaultServiceQuotasPage: %v", err)
+	}
+
+	if _, _, err = full.ListRequestedServiceQuotaChangeHistoryPage(ctx, &driver.HistoryInput{}); err != nil {
+		t.Fatalf("ListRequestedServiceQuotaChangeHistoryPage: %v", err)
+	}
+
+	want := []string{
+		"RequestServiceQuotaIncrease", "GetServiceQuota", "ListServiceQuotas", "ListAWSDefaultServiceQuotas",
+		"ListRequestedServiceQuotaChangeHistory",
+	}
+	if !slices.Equal(ops.seen, want) {
+		t.Fatalf("operations = %v, want %v", ops.seen, want)
 	}
 }
