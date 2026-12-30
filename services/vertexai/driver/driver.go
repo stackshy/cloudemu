@@ -35,6 +35,8 @@ const (
 
 // VertexAI is the interface that Vertex AI implementations must satisfy. It is
 // composed of one segment per resource family so the surface stays navigable.
+//
+//cloudemu:primary
 type VertexAI interface {
 	datasetsAPI
 	modelsAPI

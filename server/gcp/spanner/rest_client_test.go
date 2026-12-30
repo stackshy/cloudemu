@@ -18,6 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	spannerprovider "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -60,7 +61,8 @@ func TestRESTProtoClient(t *testing.T) {
 	ctx := context.Background()
 	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(clock), config.WithProjectID(project))
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Spanner: spannerprovider.New(opts)}))
+	store := spannerprovider.New(opts, operations.New(opts.Clock, operations.Limits{}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Spanner: store}))
 	t.Cleanup(ts.Close)
 
 	svc, err := sp.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())

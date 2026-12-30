@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const testPattern = `{"source":["my.app"]}`
+
 func newTestMock() (*Mock, *config.FakeClock) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
@@ -32,7 +34,7 @@ func createTestRule(t *testing.T, m *Mock, busName, ruleName string) {
 
 	_, err := m.PutRule(context.Background(), &driver.RuleConfig{
 		Name:     ruleName,
-		EventBus: busName,
+		EventBus: busName, EventPattern: testPattern,
 	})
 	require.NoError(t, err)
 }
@@ -205,7 +207,7 @@ func TestPutRule(t *testing.T) {
 	}{
 		{
 			name: "success on default bus",
-			cfg:  driver.RuleConfig{Name: "my-rule"},
+			cfg:  driver.RuleConfig{Name: "my-rule", EventPattern: testPattern},
 		},
 		{
 			name: "success with description and pattern",
@@ -217,16 +219,16 @@ func TestPutRule(t *testing.T) {
 		},
 		{
 			name:      "empty name",
-			cfg:       driver.RuleConfig{},
+			cfg:       driver.RuleConfig{EventPattern: testPattern},
 			expectErr: true,
 		},
 		{
 			name: "disabled rule",
-			cfg:  driver.RuleConfig{Name: "disabled-rule", State: "DISABLED"},
+			cfg:  driver.RuleConfig{Name: "disabled-rule", State: "DISABLED", EventPattern: testPattern},
 		},
 		{
 			name:      "bus not found",
-			cfg:       driver.RuleConfig{Name: "orphan-rule", EventBus: "nonexistent"},
+			cfg:       driver.RuleConfig{Name: "orphan-rule", EventBus: "nonexistent", EventPattern: testPattern},
 			expectErr: true,
 		},
 	}
@@ -384,7 +386,7 @@ func TestEnableDisableRule(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "toggle-rule"})
+	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "toggle-rule", EventPattern: testPattern})
 	require.NoError(t, err)
 
 	t.Run("disable rule", func(t *testing.T) {
@@ -713,7 +715,7 @@ func TestMatchedRules(t *testing.T) {
 
 	_, err = m.PutRule(ctx, &driver.RuleConfig{
 		Name:         "catch-all-rule",
-		EventPattern: "",
+		EventPattern: `{"source":[{"exists":true}]}`,
 	})
 	require.NoError(t, err)
 

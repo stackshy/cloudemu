@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // fakeDocker writes an executable script standing in for the docker CLI.
@@ -15,7 +17,7 @@ func fakeDocker(t *testing.T, body string) string {
 	t.Helper()
 
 	if runtime.GOOS == "windows" {
-		t.Skip("shell-script fake docker CLI needs a POSIX shell")
+		servetest.ToolUnusable(t, "sh", "the fake docker CLI is a shell script")
 	}
 
 	path := filepath.Join(t.TempDir(), "docker")

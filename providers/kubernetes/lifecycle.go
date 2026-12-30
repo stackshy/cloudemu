@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"context"
 	"sort"
 	"time"
 
@@ -58,11 +59,12 @@ func (s *ClusterState) initPendingPodLocked(pod *corev1.Pod) {
 
 // Tick advances every staged Pod whose next transition is due. Tests call it
 // explicitly after advancing a FakeClock; the serve ticker calls it on the real
-// clock. A no-op when progression is off. Safe for external callers. It returns
-// true when at least one Pod actually advanced a stage this tick, so the serve
-// ticker (which bypasses the HTTP dirty seam) can mark persistence state dirty
-// only on a real change rather than on every idle tick.
-func (s *ClusterState) Tick() bool {
+// clock, with a ctx that carries the tick's write scope. A no-op when
+// progression is off. Safe for external callers. It returns true when at least
+// one Pod actually advanced a stage this tick, so the serve ticker (which
+// bypasses the HTTP dirty seam) can mark persistence state dirty only on a real
+// change rather than on every idle tick.
+func (s *ClusterState) Tick(_ context.Context) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

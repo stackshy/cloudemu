@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/dns/armdns"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -62,7 +63,7 @@ func newDNSClientsWithStatus(t *testing.T) (*armdns.ZonesClient, *armdns.RecordS
 		},
 	}
 
-	cf, err := armdns.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armdns.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("armdns.NewClientFactory: %v", err)
 	}

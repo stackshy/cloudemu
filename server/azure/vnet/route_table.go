@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // RouteTable operations (RouteTablesClient / azurerm_route_table). Mirrors the
@@ -48,14 +49,14 @@ func (h *Handler) routeRouteTable(w http.ResponseWriter, r *http.Request, rp azu
 	case http.MethodDelete:
 		h.deleteRouteTable(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -67,7 +68,7 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp az
 
 	azRoutes := toAzureRoutes(req.Properties.Routes)
 	for i := range azRoutes {
-		if verr := validateAzureRoute(azRoutes[i]); verr != nil {
+		if verr := azRoutes[i].Validate(); verr != nil {
 			azurearm.WriteCErr(w, verr)
 			return
 		}
@@ -79,21 +80,16 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureRouteTableMetadata(r.Context(), info.ID, netdriver.AzureRouteTableMetadata{
-			Location:                   loc,
+			Location:                   req.Location,
 			Routes:                     azRoutes,
 			Tags:                       req.Tags,
 			DisableBgpRoutePropagation: req.Properties.DisableBgpRoutePropagation,
 		})
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "routetable-create-"+rp.ResourceName, h.routeTableResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.routeTableResponse(r.Context(), info, rp))
 }
 
 // upsertRouteTable reuses an existing route table of the same name (idempotent
@@ -111,7 +107,7 @@ func (h *Handler) upsertRouteTable(ctx context.Context, rg, name string) (*netdr
 	if len(vpcs) > 0 {
 		anchor = vpcs[0].ID
 	} else {
-		v, vErr := h.net.CreateVPC(ctx, netdriver.VPCConfig{
+		v, vErr := h.net.CreateVPC(opdriver.WithoutSlot(ctx), netdriver.VPCConfig{
 			CIDRBlock: "10.0.0.0/16",
 			Tags:      map[string]string{armSyntheticAnchorTag: "true"},
 		})
@@ -181,20 +177,8 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	// Real ARM refuses to delete a route table still associated with any subnet,
-	// answering 400 InUseRouteTableCannotBeDeleted; disassociate the subnet first.
-	//
-	// As with the NSG guard, the subnet reference scan and the route-table delete
-	// touch two independent memstores whose locks cannot span both, so the
-	// check-then-delete is not atomic. The gap mirrors real ARM's consistency
-	// window and closing it would need a cross-store lock the emulator does not
-	// model, so it is accepted here.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeRouteTable, rp.ResourceName)
-
-	if refs := h.routeTableAssociatedSubnets(r.Context(), id); len(refs) > 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseRouteTableCannotBeDeleted",
-			inUseMessage("Route table", rp.ResourceName, refs))
-
+	if err := h.net.DeleteRouteTable(r.Context(), info.ID); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -202,64 +186,7 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, rp az
 		meta.DeleteAzureRouteTableMetadata(r.Context(), info.ID)
 	}
 
-	if err := h.net.DeleteRouteTable(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAcceptedAsync(w, r, rp.Subscription, "routetable-delete-"+rp.ResourceName, nil)
-}
-
-// findRouteTableInGroup resolves a route table by both its ARM name and resource
-// group; see findNSGInGroup for the rg semantics.
-func (h *Handler) findRouteTableInGroup(ctx context.Context, rg, name string) (*netdriver.RouteTable, error) {
-	infos, err := h.net.DescribeRouteTables(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armRouteTableTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armRouteTableRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "routeTable %s not found", name)
-}
-
-// purgeRouteTables deletes every route table (with its metadata) in the resource
-// group, returning the first delete error encountered.
-//
-//nolint:dupl // mirrors purgeNSGs over a distinct resource type and store by design
-func (h *Handler) purgeRouteTables(ctx context.Context, resourceGroup string) error {
-	rts, err := h.net.DescribeRouteTables(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range rts {
-		if !strings.EqualFold(tagOr(rts[i].Tags, armRouteTableRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if meta, ok := h.azureMeta(); ok {
-			meta.DeleteAzureRouteTableMetadata(ctx, rts[i].ID)
-		}
-
-		if derr := h.net.DeleteRouteTable(ctx, rts[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
+	writeAcceptedAsync(w, r, nil)
 }
 
 // Response shaping.
@@ -278,9 +205,7 @@ func (h *Handler) routeTableResponse(ctx context.Context, info *netdriver.RouteT
 
 	if meta, ok := h.azureMeta(); ok {
 		if md, found := meta.GetAzureRouteTableMetadata(ctx, info.ID); found {
-			if md.Location != "" {
-				location = md.Location
-			}
+			location = md.Location
 
 			routes = fromAzureRoutes(id, md.Routes)
 			tags = md.Tags

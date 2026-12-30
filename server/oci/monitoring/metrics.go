@@ -1,18 +1,12 @@
 package monitoring
 
 import (
-	"fmt"
 	"net/http"
 	"time"
 
-	monprovider "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
-
-// maxMetricDataEntries is the number of metricData objects real OCI accepts in
-// one PostMetricData call.
-const maxMetricDataEntries = 50
 
 // postMetricData ingests a batch of metric data, each entry naming its own
 // compartment.
@@ -23,33 +17,17 @@ func (h *Handler) postMetricData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(req.MetricData) == 0 {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "metricData is required")
-		return
-	}
-
-	if len(req.MetricData) > maxMetricDataEntries {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			fmt.Sprintf("metricData holds %d entries, more than the %d one request accepts",
-				len(req.MetricData), maxMetricDataEntries))
-
-		return
-	}
-
+	entries := make([]mondriver.OCIMetricData, 0, len(req.MetricData))
 	for i := range req.MetricData {
 		entry := &req.MetricData[i]
+		entries = append(entries, mondriver.OCIMetricData{
+			CompartmentID: entry.CompartmentID, ResourceGroup: entry.ResourceGroup, Data: toData(entry),
+		})
+	}
 
-		if entry.CompartmentID == "" {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"compartmentId is required on every metricData entry")
-
-			return
-		}
-
-		if err := h.mon.PostMetricData(r.Context(), entry.CompartmentID, entry.ResourceGroup, toData(entry)); err != nil {
-			ocirest.WriteDriverError(w, r, err)
-			return
-		}
+	if err := h.mon.PostOCIMetricData(r.Context(), entries); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, postMetricDataResponse{FailedMetrics: []metricDataDetails{}})
@@ -68,7 +46,7 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	metrics, err := h.mon.ListOCIMetrics(r.Context(), compartmentID, monprovider.OCIMetricFilter{
+	metrics, err := h.mon.ListOCIMetrics(r.Context(), compartmentID, mondriver.OCIMetricFilter{
 		Namespace:     req.Namespace,
 		ResourceGroup: req.ResourceGroup,
 		Name:          req.Name,
@@ -109,12 +87,7 @@ func (h *Handler) summarizeMetricsData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Query == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "query is required")
-		return
-	}
-
-	metrics, err := h.mon.SummarizeOCIMetrics(r.Context(), compartmentID, monprovider.OCIMetricQuery{
+	metrics, err := h.mon.SummarizeOCIMetrics(r.Context(), compartmentID, mondriver.OCIMetricQuery{
 		Namespace:     req.Namespace,
 		ResourceGroup: req.ResourceGroup,
 		Query:         req.Query,
@@ -153,7 +126,7 @@ func toData(entry *metricDataDetails) []mondriver.MetricDatum {
 	return out
 }
 
-func toMetricData(m *monprovider.OCIMetric) metricData {
+func toMetricData(m *mondriver.OCIMetric) metricData {
 	points := make([]aggregatedDatapoint, 0, len(m.Timestamps))
 
 	for i, ts := range m.Timestamps {

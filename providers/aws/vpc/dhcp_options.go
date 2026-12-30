@@ -17,7 +17,7 @@ func (m *Mock) CreateDHCPOptions(_ context.Context, cfg driver.DHCPOptionsConfig
 	}
 	m.dhcpOptions.Set(opt.ID, opt)
 
-	out := cloneDHCPOptions(opt)
+	out := *opt.Clone()
 
 	return &out, nil
 }
@@ -95,10 +95,4 @@ func cloneDHCPConfig(in map[string][]string) map[string][]string {
 	return out
 }
 
-func cloneDHCPOptions(d *driver.DHCPOptions) driver.DHCPOptions {
-	out := *d
-	out.Configuration = cloneDHCPConfig(d.Configuration)
-	out.Tags = copyTags(d.Tags)
-
-	return out
-}
+func cloneDHCPOptions(x *driver.DHCPOptions) driver.DHCPOptions { return *x.Clone() }

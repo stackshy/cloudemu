@@ -1,11 +1,11 @@
 package bedrockagentruntime
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -15,12 +15,6 @@ const (
 	tokenParam     = "X-Cloudemu-Content" //nolint:gosec // G101: a query parameter name, not a credential.
 	presignExpires = "900"
 )
-
-// contentReader serves the content behind a GetDocumentContent token. The AWS
-// mock implements it; it is not an API operation.
-type contentReader interface {
-	ReadDocumentContent(ctx context.Context, token string) (body []byte, mimeType string, err error)
-}
 
 // serveDocumentContent handles GetDocumentContent: it returns a presigned URL
 // on this server that serves the document's content for 15 minutes.
@@ -59,9 +53,9 @@ func serveDocumentContent(h *Handler, w http.ResponseWriter, r *http.Request, se
 
 // serveDocumentDownload serves the content behind a presigned URL.
 func serveDocumentDownload(h *Handler, w http.ResponseWriter, r *http.Request, _ []string) {
-	reader, ok := h.runtime.(contentReader)
+	reader, ok := h.runtime.(driver.DocumentContentReader)
 	if !ok {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "document content is not available")
+		writeErr(w, cerrors.New(cerrors.NotFound, "document content is not available"))
 
 		return
 	}

@@ -12,3 +12,13 @@ type GeoPoint struct {
 	Latitude  float64 `json:"latitude"`
 	Longitude float64 `json:"longitude"`
 }
+
+// Keys an item carries next to the document's own fields: its id (the key of
+// the collection's table) and its commit times. A Firestore field name never
+// holds a NUL byte, so none of them can collide with a user field, not even one
+// literally named "id".
+const (
+	KeyID         = "\x00id"
+	KeyCreateTime = "\x00createTime"
+	KeyUpdateTime = "\x00updateTime"
+)

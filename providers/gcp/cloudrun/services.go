@@ -1,9 +1,11 @@
 package cloudrun
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +28,7 @@ const (
 // CreateService stores a service spec, materializes its first revision, and
 // returns the reconciled service serving traffic at a stable URL.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	name := lastSegment(cfg.Name)
@@ -49,14 +52,15 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 	}
 
 	now := m.opts.Clock.Now()
+	region := cmp.Or(cfg.Location, regionOfName(cfg.Name))
 	svc := &driver.Service{
 		Name:       name,
 		UID:        newID(uidBytes),
 		Generation: 1,
 		CreateTime: now,
-		Location:   regionOrDefault(cfg.Location),
+		Location:   regionOrDefault(region),
 
-		LocationDefaulted: cfg.Location == "",
+		LocationDefaulted: region == "",
 		Project:           cfg.Project,
 	}
 	applyServiceConfig(svc, cfg)
@@ -75,7 +79,7 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 	}
 
 	if cfg.ValidateOnly {
-		return cloneService(svc), nil
+		return svc.Clone(), nil
 	}
 
 	m.revisions.Set(rev.Name, rev)
@@ -83,7 +87,7 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 
 	m.services.Set(name, svc)
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // GetService returns a service by id or fully qualified name.
@@ -92,11 +96,11 @@ func (m *Mock) GetService(_ context.Context, name string) (*driver.Service, erro
 	defer m.mu.Unlock()
 
 	svc, ok := m.services.Get(lastSegment(name))
-	if !ok {
+	if !ok || !inRegion(name, svc.Location) {
 		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", lastSegment(name))
 	}
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // ListServices returns every stored service, sorted by id.
@@ -108,7 +112,7 @@ func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 	out := make([]driver.Service, 0, len(svcs))
 
 	for _, s := range svcs {
-		out = append(out, *cloneService(s))
+		out = append(out, *s.Clone())
 	}
 
 	return out, nil
@@ -117,6 +121,7 @@ func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 // UpdateService applies an in-place update, materializes a new revision, bumps
 // the generation, and returns the reconciled service.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	name := lastSegment(cfg.Name)
@@ -128,7 +133,7 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	defer m.mu.Unlock()
 
 	svc, ok := m.services.Get(name)
-	if !ok {
+	if !ok || !inRegion(cfg.Name, svc.Location) {
 		if cfg.AllowMissing {
 			if err := validateServiceID(name, cfg.Annotations); err != nil {
 				return nil, err
@@ -150,7 +155,7 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 // updateServiceLocked applies cfg to a copy of stored, so a rejected or
 // validate-only update persists nothing.
 func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceConfig) (*driver.Service, error) {
-	svc := cloneService(stored)
+	svc := stored.Clone()
 
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
 	before := snapshotTemplate(svc)
@@ -186,7 +191,7 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 
 	m.services.Set(svc.Name, svc)
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // keepFunctionAnnotation carries the system-managed annotation that ties a
@@ -317,6 +322,8 @@ func (m *Mock) DeleteService(ctx context.Context, name string) error {
 
 // DeleteServiceWithOptions is DeleteService with an etag precondition and
 // validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteServiceWithOptions(
 	_ context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Service, error) {
@@ -325,7 +332,7 @@ func (m *Mock) DeleteServiceWithOptions(
 	m.mu.Lock()
 
 	svc, ok := m.services.Get(id)
-	if !ok {
+	if !ok || !inRegion(name, svc.Location) {
 		m.mu.Unlock()
 
 		return nil, notFound("service", id)
@@ -337,7 +344,7 @@ func (m *Mock) DeleteServiceWithOptions(
 		return nil, err
 	}
 
-	removed := cloneService(svc)
+	removed := svc.Clone()
 
 	if opts.ValidateOnly {
 		m.mu.Unlock()
@@ -374,7 +381,7 @@ func (m *Mock) ListRevisions(_ context.Context, serviceName string) ([]driver.Re
 	}
 
 	return collectByParent(m.revisions.SortedValues(), id,
-		func(r *driver.Revision) string { return r.Service }, cloneRevision), nil
+		func(r *driver.Revision) string { return r.Service }, (*driver.Revision).Clone), nil
 }
 
 // GetRevision returns a revision by id or fully qualified name.
@@ -383,11 +390,19 @@ func (m *Mock) GetRevision(_ context.Context, name string) (*driver.Revision, er
 	defer m.mu.Unlock()
 
 	rev, ok := m.revisions.Get(lastSegment(name))
-	if !ok {
+	if !ok || !m.revisionInRegion(name, rev) {
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", lastSegment(name))
 	}
 
-	return cloneRevision(rev), nil
+	return rev.Clone(), nil
+}
+
+// revisionInRegion is inRegion for a revision, which is where its service is. The
+// caller holds mu.
+func (m *Mock) revisionInRegion(name string, rev *driver.Revision) bool {
+	svc, ok := m.services.Get(rev.Service)
+
+	return !ok || inRegion(name, svc.Location)
 }
 
 // DeleteRevision removes a single revision of a service. Real Cloud Run
@@ -396,15 +411,31 @@ func (m *Mock) GetRevision(_ context.Context, name string) (*driver.Revision, er
 // of those would leave the service's own revision/traffic pointers dangling
 // at a revision that no longer exists. See
 // https://docs.cloud.google.com/run/docs/managing/revisions.
-func (m *Mock) DeleteRevision(_ context.Context, name string) error {
+func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
+	_, err := m.DeleteRevisionWithOptions(ctx, name, driver.DeleteOptions{})
+
+	return err
+}
+
+// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
+// validateOnly.
+//
+//cloudemu:operation lro
+func (m *Mock) DeleteRevisionWithOptions(
+	_ context.Context, name string, opts driver.DeleteOptions,
+) (*driver.Revision, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rev, ok := m.revisions.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
+	if !ok || !m.revisionInRegion(name, rev) {
+		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
+	}
+
+	if err := checkEtag(opts.Etag, rev.Etag); err != nil {
+		return nil, err
 	}
 
 	if svc, ok := m.services.Get(rev.Service); ok {
@@ -417,13 +448,15 @@ func (m *Mock) DeleteRevision(_ context.Context, name string) error {
 		}
 
 		if err := checkRevisionDeletable(svc, id, siblings); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	m.revisions.Delete(id)
+	if !opts.ValidateOnly {
+		m.revisions.Delete(id)
+	}
 
-	return nil
+	return rev.Clone(), nil
 }
 
 // checkRevisionDeletable returns a FailedPrecondition error naming why id
@@ -481,7 +514,7 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.SessionAffinity = cfg.SessionAffinity
 	svc.VPCAccess = cloneVPCAccess(cfg.VPCAccess)
 	svc.Scaling = cloneScaling(cfg.Scaling)
-	svc.Traffic = cloneTraffic(cfg.Traffic)
+	svc.Traffic = slices.Clone(cfg.Traffic)
 	svc.Labels = cloneMap(cfg.Labels)
 	svc.Annotations = cloneMap(cfg.Annotations)
 	svc.TemplateLabels = cloneMap(cfg.TemplateLabels)
@@ -546,7 +579,7 @@ func mergeServiceLevel(svc *driver.Service, cfg *driver.ServiceConfig, mask fiel
 	}
 
 	if mask.has("traffic") {
-		svc.Traffic = cloneTraffic(cfg.Traffic)
+		svc.Traffic = slices.Clone(cfg.Traffic)
 	}
 }
 
@@ -767,48 +800,6 @@ func taggedURI(serviceURL, tag string) string {
 	}
 
 	return serviceURL
-}
-
-func cloneService(s *driver.Service) *driver.Service {
-	cp := *s
-	cp.Containers = cloneContainers(s.Containers)
-	cp.Labels = cloneMap(s.Labels)
-	cp.Annotations = cloneMap(s.Annotations)
-	cp.TemplateLabels = cloneMap(s.TemplateLabels)
-	cp.TemplateAnnotations = cloneMap(s.TemplateAnnotations)
-	cp.Conditions = append([]driver.Condition(nil), s.Conditions...)
-	cp.Traffic = cloneTraffic(s.Traffic)
-	cp.TrafficStatuses = cloneTraffic(s.TrafficStatuses)
-	cp.VPCAccess = cloneVPCAccess(s.VPCAccess)
-	cp.Scaling = cloneScaling(s.Scaling)
-	cp.CustomAudiences = append([]string(nil), s.CustomAudiences...)
-
-	if s.TerminalCondition != nil {
-		tc := *s.TerminalCondition
-		cp.TerminalCondition = &tc
-	}
-
-	return &cp
-}
-
-func cloneRevision(r *driver.Revision) *driver.Revision {
-	cp := *r
-	cp.Containers = cloneContainers(r.Containers)
-	cp.Conditions = append([]driver.Condition(nil), r.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(r.VPCAccess)
-	cp.Scaling = cloneScaling(r.Scaling)
-	cp.Labels = cloneMap(r.Labels)
-	cp.Annotations = cloneMap(r.Annotations)
-
-	return &cp
-}
-
-func cloneTraffic(in []driver.TrafficTarget) []driver.TrafficTarget {
-	if in == nil {
-		return nil
-	}
-
-	return append([]driver.TrafficTarget(nil), in...)
 }
 
 func cloneScaling(in *driver.ServiceScaling) *driver.ServiceScaling {

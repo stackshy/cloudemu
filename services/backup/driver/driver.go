@@ -217,6 +217,8 @@ type CreateSelectionInput struct {
 }
 
 // Backup is the AWS Backup control-plane surface.
+//
+//cloudemu:primary
 type Backup interface {
 	// Vaults.
 	CreateBackupVault(ctx context.Context, in *CreateVaultInput) (*Vault, error)

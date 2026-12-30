@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -52,11 +53,16 @@ type Mock struct {
 	mu   sync.Mutex
 	jobs *memstore.Store[*driver.Job]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Scheduler mock with the given options.
 func New(opts *config.Options) *Mock {
-	return &Mock{jobs: memstore.New[*driver.Job](), opts: opts}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, jobs: memstore.New[*driver.Job](counted), opts: opts}
 }
 
 // CreateJob stores a new job, ENABLED, with retry/attemptDeadline defaults.
@@ -65,6 +71,14 @@ func New(opts *config.Options) *Mock {
 func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
+	}
+
+	if err := validateTargets(&cfg); err != nil {
+		return nil, err
+	}
+
+	if strings.HasSuffix(cfg.Name, "/jobs/") {
+		return nil, gcperr.MissingID("jobs")
 	}
 
 	m.mu.Lock()
@@ -125,6 +139,10 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the driver interface.
 func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) (*driver.Job, error) {
+	if err := validateMethods(&cfg); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -137,6 +155,7 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 		return nil, err
 	}
 
+	job = job.Clone()
 	applyMask(job, cfg, mask)
 	job.UserUpdateTime = m.opts.Clock.Now()
 	applyDefaults(job)
@@ -180,6 +199,7 @@ func (m *Mock) setState(_ context.Context, name, state string) (*driver.Job, err
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
 	job.State = state
 	m.jobs.Set(name, job)
 
@@ -197,6 +217,8 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
+
 	// Firing is out of scope, so the forced attempt is recorded as having
 	// succeeded: an OK google.rpc.Status, which renders as {} on the wire.
 	job.LastAttemptTime = m.opts.Clock.Now()
@@ -210,7 +232,7 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 // scheduleTime computed from the clock: the next time the job's schedule fires.
 // It is derived on read rather than stored, so it always reflects "now".
 func (m *Mock) view(j *driver.Job) *driver.Job {
-	cp := cloneJob(j)
+	cp := j.Clone()
 	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
 
 	return cp
@@ -246,6 +268,7 @@ func applyDefaults(j *driver.Job) {
 		j.AttemptDeadline = defaultAttemptDeadline
 	}
 
+	defaultMethods(j)
 	injectSystemHeaders(j)
 
 	// Only fill retry defaults when the job actually carries a retry policy.
@@ -318,10 +341,10 @@ func jobFromConfig(cfg driver.JobConfig) *driver.Job {
 		Description:         cfg.Description,
 		Schedule:            cfg.Schedule,
 		TimeZone:            cfg.TimeZone,
-		HTTPTarget:          cloneHTTPTarget(cfg.HTTPTarget),
-		PubsubTarget:        clonePubsubTarget(cfg.PubsubTarget),
-		AppEngineHTTPTarget: cloneAppEngineTarget(cfg.AppEngineHTTPTarget),
-		RetryConfig:         cloneRetryConfig(cfg.RetryConfig),
+		HTTPTarget:          cfg.HTTPTarget.Clone(),
+		PubsubTarget:        cfg.PubsubTarget.Clone(),
+		AppEngineHTTPTarget: cfg.AppEngineHTTPTarget.Clone(),
+		RetryConfig:         cfg.RetryConfig.Clone(),
 		AttemptDeadline:     cfg.AttemptDeadline,
 	}
 }

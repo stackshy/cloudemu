@@ -7,7 +7,11 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -23,8 +27,8 @@ const (
 
 // RegistrationHandler serves the Notification Hubs data-plane registration REST
 // API (Atom over {namespace}.servicebus.windows.net/{hub}/registrations). The
-// namespace is the leftmost Host label and the hub is the first path segment,
-// matching how a device SDK addresses a hub. State lives on the notification
+// namespace is the one the scope stage read from the host and the hub is the
+// first path segment, matching how a device SDK addresses a hub. State lives on the notification
 // driver's AzureNotificationHubs optional capability.
 type RegistrationHandler struct {
 	notif notifdriver.Notification
@@ -35,23 +39,19 @@ func NewRegistrationHandler(n notifdriver.Notification) *RegistrationHandler {
 	return &RegistrationHandler{notif: n}
 }
 
-// Matches claims servicebus.windows.net registration data-plane requests.
-func (*RegistrationHandler) Matches(r *http.Request) bool {
-	if !strings.Contains(hostOnly(r.Host), sbHostSuffix) {
-		return false
-	}
-
+// isRegistrationPath reports whether r addresses the registrations of a hub.
+func isRegistrationPath(r *http.Request) bool {
 	seg := regSegments(r.URL.Path)
 
 	return len(seg) >= 2 && (eq(seg[1], segRegistrations) || eq(seg[1], segRegistrationIDs))
 }
 
-func hostOnly(host string) string {
-	if i := strings.IndexByte(host, ':'); i >= 0 {
-		return host[:i]
-	}
-
-	return host
+// Routes declares the registration paths on a Service Bus host.
+func (*RegistrationHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{{
+		Service: providerName, DataPlane: scope.DataPlaneNotificationHubs,
+		Match: server.Match{Hosts: []string{"*" + sbHostSuffix}}, Owns: isRegistrationPath,
+	}})
 }
 
 func regSegments(path string) []string {
@@ -67,8 +67,9 @@ func (h *RegistrationHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 	}
 
 	seg := regSegments(r.URL.Path)
-	host := hostOnly(r.Host)
-	namespace, _, _ := strings.Cut(host, ".")
+	req, _ := scope.FromContext(r.Context())
+	namespace := req.DataPlane.Key
+	host := namespace + "." + sbHostSuffix
 	hub := seg[0]
 	key := hubKey(namespace, hub)
 
@@ -108,7 +109,7 @@ func (*RegistrationHandler) createRegistrationID(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id := "reg-" + strings.ReplaceAll(time.Now().Format("150405.000000"), ".", "")
+	id := idgen.GenerateID("reg-")
 	loc := "https://" + host + "/" + seg[0] + "/" + segRegistrationIDs + "/" + id + "?api-version=2015-01"
 	w.Header().Set("Location", loc)
 	w.WriteHeader(http.StatusCreated)
@@ -258,23 +259,19 @@ func splitTags(s string) []string {
 // read-only ETag and RegistrationId prepended to the stored description body.
 func registrationEntryXML(c *regContext, reg *notifdriver.AzureRegistration) string {
 	self := "https://" + c.host + "/" + c.hub + "/" + segRegistrations + "/" + reg.RegistrationID
-	platform := reg.Platform
-	if platform == "" {
-		platform = "GcmRegistrationDescription"
-	}
 
 	var b strings.Builder
 
 	b.WriteString(`<entry xmlns="http://www.w3.org/2005/Atom">`)
 	b.WriteString("<id>" + self + "</id>")
 	b.WriteString(`<title type="text">` + "/" + c.hub + "/" + segRegistrations + "/" + reg.RegistrationID + "</title>")
-	b.WriteString("<updated>" + time.Now().UTC().Format(time.RFC3339) + "</updated>")
+	b.WriteString("<updated>" + reg.Updated.UTC().Format(time.RFC3339) + "</updated>")
 	b.WriteString(`<content type="application/xml">`)
-	b.WriteString("<" + platform + ` xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="` + connectNS + `">`)
+	b.WriteString("<" + reg.Platform + ` xmlns:i="http://www.w3.org/2001/XMLSchema-instance" xmlns="` + connectNS + `">`)
 	b.WriteString("<ETag>" + reg.ETag + "</ETag>")
 	b.WriteString("<RegistrationId>" + reg.RegistrationID + "</RegistrationId>")
 	b.WriteString(reg.Body)
-	b.WriteString("</" + platform + ">")
+	b.WriteString("</" + reg.Platform + ">")
 	b.WriteString("</content></entry>")
 
 	return b.String()

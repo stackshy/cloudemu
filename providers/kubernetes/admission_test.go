@@ -6,7 +6,10 @@
 package kubernetes_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -17,7 +20,9 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/stackshy/cloudemu/v2/internal/outbound"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const admissionDenyMessage = "pods are not allowed in this test cluster"
@@ -99,16 +104,38 @@ func testPodBody(t *testing.T, name string) []byte {
 	})
 }
 
+// trusting is an outbound.Client that trusts the certificate of a test server.
+type trusting struct{ http *http.Client }
+
+func (c trusting) Do(ctx context.Context, r outbound.Request) (outbound.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bytes.NewReader(r.Body))
+	if err != nil {
+		return outbound.Response{}, err
+	}
+
+	req.Header = http.Header(r.Header)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return outbound.Response{}, err
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+
+	return outbound.Response{Status: resp.StatusCode, Body: body, BodyErr: err}, nil
+}
+
 func TestAdmission_ValidatingWebhookDeniesCreate(t *testing.T) {
 	webhook, calls := newDenyingWebhook(t)
 
 	api := kubernetes.NewAPIServer()
 	api.SetAdmissionEnabled(true)
-	api.SetAdmissionHTTPClient(webhook.Client())
+	api.SetAdmissionHTTPClient(trusting{webhook.Client()})
 
 	uid, _ := api.RegisterCluster()
 
-	server := httptest.NewServer(api)
+	server := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(server.Close)
 
 	base := server.URL + "/k8s/" + uid
@@ -148,7 +175,7 @@ func TestAdmission_DisabledByDefaultSkipsWebhook(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
 
-	server := httptest.NewServer(api)
+	server := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(server.Close)
 
 	base := server.URL + "/k8s/" + uid

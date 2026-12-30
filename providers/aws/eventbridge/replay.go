@@ -118,7 +118,7 @@ func (m *Mock) StartReplay(ctx context.Context, cfg *driver.ReplayConfig) (*driv
 
 	replay := driver.Replay{
 		Name:            cfg.Name,
-		ARN:             idgen.AWSARN("events", m.opts.Region, m.opts.AccountID, "replay/"+cfg.Name),
+		ARN:             idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, "replay/"+cfg.Name),
 		Description:     cfg.Description,
 		State:           replayStateStarting,
 		EventSourceARN:  cfg.EventSourceARN,

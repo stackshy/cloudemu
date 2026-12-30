@@ -1,18 +1,18 @@
 package sqlvirtualmachine
 
-import "github.com/stackshy/cloudemu/v2/providers/azure/sqlvirtualmachine"
+import "github.com/stackshy/cloudemu/v2/services/sqlvirtualmachine/driver"
 
 // armResource is the ARM wire representation of a SQL virtual machine, shared by
 // the PUT request body and every response. The properties block is the provider
 // record's Properties type verbatim; it already carries the exact ARM JSON tags,
 // so the writable request shape and the read-back response shape stay in sync.
 type armResource struct {
-	ID         string                        `json:"id,omitempty"`
-	Name       string                        `json:"name,omitempty"`
-	Type       string                        `json:"type,omitempty"`
-	Location   string                        `json:"location,omitempty"`
-	Tags       map[string]string             `json:"tags,omitempty"`
-	Properties *sqlvirtualmachine.Properties `json:"properties,omitempty"`
+	ID         string             `json:"id,omitempty"`
+	Name       string             `json:"name,omitempty"`
+	Type       string             `json:"type,omitempty"`
+	Location   string             `json:"location,omitempty"`
+	Tags       map[string]string  `json:"tags,omitempty"`
+	Properties *driver.Properties `json:"properties,omitempty"`
 }
 
 // updateRequest is the ARM PATCH body (armsqlvirtualmachine SQLVirtualMachineUpdate).
@@ -28,7 +28,7 @@ type listResponse struct {
 }
 
 // toResponse projects a stored record onto its ARM wire representation.
-func toResponse(rec *sqlvirtualmachine.Record) armResource {
+func toResponse(rec *driver.Record) armResource {
 	props := rec.Properties
 
 	return armResource{

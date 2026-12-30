@@ -22,21 +22,20 @@ func (m *Mock) AddTagsToStream(_ context.Context, name, arn string, tags map[str
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
 
-	if gateErr := m.requireActive(sd); gateErr != nil {
-		return gateErr
-	}
+		merged, err := mergeTags(cur.tags, tags)
+		if err != nil {
+			return err
+		}
 
-	merged, err := mergeTags(sd.tags, tags)
-	if err != nil {
-		return err
-	}
+		cur.tags = merged
 
-	sd.tags = merged
-
-	return nil
+		return nil
+	})
 }
 
 // RemoveTagsFromStream removes stream tags by key. The stream must be ACTIVE.
@@ -46,18 +45,17 @@ func (m *Mock) RemoveTagsFromStream(_ context.Context, name, arn string, keys []
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	if err := m.requireActive(sd); err != nil {
-		return err
-	}
+		for _, k := range keys {
+			delete(cur.tags, k)
+		}
 
-	for _, k := range keys {
-		delete(sd.tags, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // mergeTags returns existing overlaid with add, rejecting a result that holds
@@ -87,9 +85,6 @@ func (m *Mock) ListTagsForStream(
 	if err != nil {
 		return nil, false, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	keys := make([]string, 0, len(sd.tags))
 	for k := range sd.tags {
@@ -135,7 +130,8 @@ func (m *Mock) resolveTagTarget(resourceARN string) (*streamData, string, error)
 }
 
 // tagsOf returns the tag map of the stream (consumer == "") or the named
-// consumer, or an error when that consumer is gone. Caller holds sd.mu.
+// consumer, or an error when that consumer is gone. sd is a copy being edited
+// or a stored value only read.
 func (sd *streamData) tagsOf(consumer string) (map[string]string, error) {
 	if consumer == "" {
 		return sd.tags, nil
@@ -156,36 +152,35 @@ func (m *Mock) TagResource(_ context.Context, resourceARN string, tags map[strin
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
 
-	if gateErr := m.requireActive(sd); gateErr != nil {
-		return gateErr
-	}
+		current, err := cur.tagsOf(consumer)
+		if err != nil {
+			return err
+		}
 
-	current, err := sd.tagsOf(consumer)
-	if err != nil {
-		return err
-	}
+		merged, err := mergeTags(current, tags)
+		if err != nil {
+			return err
+		}
 
-	merged, err := mergeTags(current, tags)
-	if err != nil {
-		return err
-	}
+		if consumer == "" {
+			cur.tags = merged
 
-	if consumer == "" {
-		sd.tags = merged
+			return nil
+		}
+
+		if cur.consumerTags == nil {
+			cur.consumerTags = map[string]map[string]string{}
+		}
+
+		cur.consumerTags[consumer] = merged
 
 		return nil
-	}
-
-	if sd.consumerTags == nil {
-		sd.consumerTags = map[string]map[string]string{}
-	}
-
-	sd.consumerTags[consumer] = merged
-
-	return nil
+	})
 }
 
 // UntagResource removes tags addressed by stream ARN or consumer ARN.
@@ -195,23 +190,22 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, keys []strin
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if gateErr := m.requireActive(cur); gateErr != nil {
+			return gateErr
+		}
 
-	if gateErr := m.requireActive(sd); gateErr != nil {
-		return gateErr
-	}
+		current, err := cur.tagsOf(consumer)
+		if err != nil {
+			return err
+		}
 
-	current, err := sd.tagsOf(consumer)
-	if err != nil {
-		return err
-	}
+		for _, k := range keys {
+			delete(current, k)
+		}
 
-	for _, k := range keys {
-		delete(current, k)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // ListTagsForResource returns tags addressed by stream ARN or consumer ARN.
@@ -220,9 +214,6 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceARN string) (map[s
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	current, err := sd.tagsOf(consumer)
 	if err != nil {
@@ -252,17 +243,30 @@ func (m *Mock) setEnhancedMonitoring(name, arn string, metrics []string, enable 
 		return nil, nil, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	err = m.edit(sd, func(cur *streamData) error {
+		if aerr := m.requireActive(cur); aerr != nil {
+			return aerr
+		}
 
-	if err := m.requireActive(sd); err != nil {
+		before, after = applyEnhancedMonitoring(cur.desc.EnhancedMonitoring, metrics, enable)
+		cur.desc.EnhancedMonitoring = after
+
+		return nil
+	})
+	if err != nil {
 		return nil, nil, err
 	}
 
-	before = append([]string(nil), sd.desc.EnhancedMonitoring...)
+	return before, after, nil
+}
+
+// applyEnhancedMonitoring returns the shard-level metrics before and after
+// enabling or disabling metrics on current.
+func applyEnhancedMonitoring(current, metrics []string, enable bool) (before, after []string) {
+	before = append([]string(nil), current...)
 
 	set := map[string]bool{}
-	for _, mm := range sd.desc.EnhancedMonitoring {
+	for _, mm := range current {
 		set[mm] = true
 	}
 
@@ -284,7 +288,6 @@ func (m *Mock) setEnhancedMonitoring(name, arn string, metrics []string, enable 
 	}
 
 	sort.Strings(after)
-	sd.desc.EnhancedMonitoring = after
 
-	return before, after, nil
+	return before, after
 }

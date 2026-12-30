@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // crSnapshot is the full serialized state of the Cloud Run mock. Every store
 // holds a fully-exported driver value type (Job, Execution, Service, Revision),
@@ -28,10 +28,13 @@ type crSnapshot struct {
 	EngineHandles json.RawMessage `json:"engineHandles,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every job, execution, service, and revision as JSON.
-// includeAssets is unused: Cloud Run holds container references, not object
+// IncludeBodies is unused: Cloud Run holds container references, not object
 // bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -57,14 +60,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every job, execution, service, and revision under its original
 // id, so parent references (execution->job, revision->service) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap crSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudrun: parse snapshot: %w", err)
 	}
 
@@ -90,6 +93,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		if err := l.fn(l.src); err != nil {
 			return fmt.Errorf("cloudrun: restore store: %w", err)
 		}
+	}
+
+	return nil
+}
+
+// ReconcileEngines drops the container handles a restore brought back: the
+// engine is empty, and a stale handle could name a new container. Nothing runs
+// again. An execution is stored once it ran to completion, and a second run
+// would repeat what the job did.
+func (m *Mock) ReconcileEngines(context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, job := range m.engineHandles.Keys() {
+		m.engineHandles.Delete(job)
 	}
 
 	return nil

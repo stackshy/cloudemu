@@ -4,6 +4,7 @@ aws/iam
 aws/ocm
 aws/route53
 aws/savingsplans
+aws/sts
 aws@<region>/acm
 aws@<region>/aoss
 aws@<region>/apigateway
@@ -61,6 +62,7 @@ aws@<region>/s3
 aws@<region>/sagemaker
 aws@<region>/scheduler
 aws@<region>/secretsmanager
+aws@<region>/servicequotas
 aws@<region>/sesv2
 aws@<region>/sfn
 aws@<region>/sns
@@ -97,15 +99,16 @@ azure/digitaltwins
 azure/dns
 azure/elasticsan
 azure/eventgrid
+azure/eventhub
 azure/firewall
 azure/frontdoor
 azure/functions
-azure/handlerstate
 azure/healthcareapis
 azure/iam
 azure/insights
 azure/iothub
 azure/keyvault
+azure/kusto
 azure/lb
 azure/loadtesting
 azure/loganalytics
@@ -119,6 +122,7 @@ azure/mongocluster
 azure/monitor
 azure/mysqlflex
 azure/notificationhubs
+azure/operations
 azure/postgresflex
 azure/predefinedtags
 azure/privatedns
@@ -136,9 +140,13 @@ azure/signalr
 azure/sql
 azure/sqlvirtualmachine
 azure/streamanalytics
+azure/subscriptions
+azure/synapse
+azure/tablestorage
 azure/virtualmachines
 azure/vnet
 azure/webpubsub
+bodies
 gcp/accesscontextmanager
 gcp/alloydb
 gcp/apigateway
@@ -182,6 +190,8 @@ gcp/managedkafka
 gcp/memorystore
 gcp/metastore
 gcp/networkconnectivity
+gcp/oauth
+gcp/operations
 gcp/privateca
 gcp/pubsub
 gcp/resourceiam
@@ -191,12 +201,14 @@ gcp/secretmanager
 gcp/securesourcemanager
 gcp/servicedirectory
 gcp/servicenetworking
+gcp/serviceusage
 gcp/spanner
 gcp/vertexai
 gcp/vpc
 gcp/vpcaccess
 gcp/workflows
-kubernetes
+kubernetes/dataplane
+kubernetes/pki
 oci/compute
 oci/identity
 oci/logging
@@ -204,5 +216,6 @@ oci/monitoring
 oci/nosql
 oci/notifications
 oci/objectstorage
+oci/operations
 oci/vault
 oci/vcn

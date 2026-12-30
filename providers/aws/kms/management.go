@@ -66,9 +66,7 @@ func (m *Mock) CreateGrant(_ context.Context, in driver.CreateGrantInput) (strin
 		return "", "", errors.Newf(errors.Internal, "generate grant token: %v", err)
 	}
 
-	kd.mu.RLock()
 	keyID := kd.meta.KeyID
-	kd.mu.RUnlock()
 
 	m.grants.Set(grantID, &driver.Grant{
 		GrantID:           grantID,
@@ -225,9 +223,6 @@ func (m *Mock) GetKeyRotationStatus(_ context.Context, keyID string) (*driver.Ro
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	st := &driver.RotationStatus{
 		KeyID:                 kd.meta.KeyID,
 		Enabled:               kd.rotationEnabled,
@@ -253,9 +248,6 @@ func (m *Mock) ListKeyRotations(_ context.Context, keyID string) ([]driver.Rotat
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	return append([]driver.RotationEvent(nil), kd.rotations...), nil
 }
@@ -302,9 +294,6 @@ func (m *Mock) GetKeyPolicy(_ context.Context, keyID, policyName string) (string
 		return "", err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	doc, ok := kd.policies[name]
 	if !ok {
 		return "", errors.Newf(errors.NotFound, "policy %q not found", name)
@@ -341,9 +330,6 @@ func (m *Mock) ListKeyPolicies(_ context.Context, keyID string) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	out := make([]string, 0, len(kd.policies))
 	for name := range kd.policies {

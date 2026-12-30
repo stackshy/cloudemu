@@ -321,6 +321,8 @@ type GetByPathInput struct {
 
 // ParameterStore is the interface SSM Parameter Store provider implementations
 // must satisfy.
+//
+//cloudemu:primary
 type ParameterStore interface {
 	PutParameter(ctx context.Context, cfg PutConfig) (version int64, tier string, err error)
 	GetParameter(ctx context.Context, name string, withDecryption bool) (*Parameter, error)
@@ -358,4 +360,15 @@ type ServiceSettings interface {
 	GetServiceSetting(ctx context.Context, settingID string) (*ServiceSetting, error)
 	UpdateServiceSetting(ctx context.Context, settingID, value string) error
 	ResetServiceSetting(ctx context.Context, settingID string) (*ServiceSetting, error)
+}
+
+// ParameterTags is an OPTIONAL capability, discovered by type assertion: the
+// tags of a parameter. Documents holds those of a document.
+type ParameterTags interface {
+	TagParameter(ctx context.Context, name string, tags map[string]string) error
+	UntagParameter(ctx context.Context, name string, keys []string) error
+	ListParameterTags(ctx context.Context, name string) (map[string]string, error)
+	// CheckTagResourceType returns nil for a resource type whose tags the
+	// driver holds, and the answer to a tag request for any other type.
+	CheckTagResourceType(ctx context.Context, resourceType string) error
 }

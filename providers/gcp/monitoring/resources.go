@@ -50,24 +50,22 @@ type resource struct {
 
 // GCPCreate validates doc, assigns its name and stores it.
 func (m *Mock) GCPCreate(ctx context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error) {
-	out, fire, err := m.createUnderLock(ctx, kind, parent, id, cloneDoc(doc))
+	out, fires, err := m.createUnderLock(kind, parent, id, cloneDoc(doc))
 
 	// A new policy may fire at once. Deliver after gcpMu is released.
-	m.deliver([]*incidentFire{fire})
+	m.deliver(ctx, fires)
 
 	return out, err
 }
 
-func (m *Mock) createUnderLock(
-	ctx context.Context, kind, parent, id string, doc map[string]any,
-) (map[string]any, *incidentFire, error) {
+func (m *Mock) createUnderLock(kind, parent, id string, doc map[string]any) (map[string]any, []*incidentFire, error) {
 	m.gcpMu.Lock()
 	defer m.gcpMu.Unlock()
 
 	var (
-		out  map[string]any
-		fire *incidentFire
-		err  error
+		out   map[string]any
+		fires []*incidentFire
+		err   error
 	)
 
 	switch kind {
@@ -76,15 +74,13 @@ func (m *Mock) createUnderLock(
 	case driver.GCPMetricDescriptors:
 		out, err = m.createDescriptorLocked(parent, doc)
 	default:
-		out, fire, err = m.createResourceLocked(ctx, kind, parent, id, doc)
+		out, fires, err = m.createResourceLocked(kind, parent, id, doc)
 	}
 
-	return out, fire, err
+	return out, fires, err
 }
 
-func (m *Mock) createResourceLocked(
-	ctx context.Context, kind, parent, id string, doc map[string]any,
-) (map[string]any, *incidentFire, error) {
+func (m *Mock) createResourceLocked(kind, parent, id string, doc map[string]any) (map[string]any, []*incidentFire, error) {
 	if kind == driver.GCPServiceObjectives && !m.resources.Has(parent) {
 		return nil, nil, notFound("Service", parent)
 	}
@@ -112,18 +108,15 @@ func (m *Mock) createResourceLocked(
 	doc[fieldName] = name
 	m.stampLocked(kind, parent, doc)
 
-	var fire *incidentFire
-
-	if kind == driver.GCPAlertPolicies {
-		var err error
-		if fire, err = m.createPolicyAlarm(ctx, id, doc); err != nil {
-			return nil, nil, err
-		}
-	}
-
 	m.resources.Set(name, &resource{Kind: kind, Parent: parent, Seq: seq, Doc: doc})
 
-	return cloneDoc(doc), fire, nil
+	if kind != driver.GCPAlertPolicies {
+		return cloneDoc(doc), nil, nil
+	}
+
+	fires, err := m.putAlarm(readPolicy(doc).alarmConfig(doc), name)
+
+	return cloneDoc(doc), fires, err
 }
 
 // assignedID is the server-chosen id. Uptime check ids lead with the display
@@ -201,6 +194,28 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	return out, nil
 }
 
+// GCPListOrder returns the order of creation of the resources under parent.
+func (m *Mock) GCPListOrder(_ context.Context, kind, parent string) (map[string]uint64, error) {
+	out := map[string]uint64{}
+
+	switch kind {
+	case driver.GCPMonitoredResourceDescriptors, driver.GCPChannelDescriptors,
+		driver.GCPNotificationChannels, driver.GCPMetricDescriptors:
+		return out, nil
+	}
+
+	m.gcpMu.Lock()
+	defer m.gcpMu.Unlock()
+
+	for name, r := range m.resources.All() {
+		if r.Kind == kind && r.Parent == parent {
+			out[name] = r.Seq
+		}
+	}
+
+	return out, nil
+}
+
 // GCPUpdate applies doc to the named resource under the update mask.
 func (m *Mock) GCPUpdate(
 	ctx context.Context, kind, name string, doc map[string]any, mask []string,
@@ -235,14 +250,15 @@ func (m *Mock) GCPUpdate(
 	if kind == driver.GCPAlertPolicies {
 		nameConditions(next)
 		next["mutationRecord"] = m.record(r.Parent)
-
-		if err := m.SetAlarmActions(ctx, lastSegment(name), strList(next, "notificationChannels")); err != nil &&
-			!cerrors.IsNotFound(err) {
-			return nil, err
-		}
 	}
 
-	m.resources.Set(name, &resource{Kind: kind, Parent: r.Parent, Seq: r.Seq, Doc: next})
+	updated := &resource{Kind: kind, Parent: r.Parent, Seq: r.Seq, Doc: next}
+
+	if kind == driver.GCPAlertPolicies {
+		m.setPolicy(name, updated)
+	} else {
+		m.resources.Set(name, updated)
+	}
 
 	return cloneDoc(next), nil
 }

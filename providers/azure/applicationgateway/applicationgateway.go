@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
@@ -19,15 +20,23 @@ var _ driver.AzureApplicationGateways = (*Mock)(nil)
 
 // Mock is an in-memory Azure Application Gateway store.
 type Mock struct {
+	containers.Reporter
+
 	gws  *memstore.Store[driver.AzureAppGateway]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Application Gateway mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		gws:  memstore.New[driver.AzureAppGateway](),
-		opts: opts,
+		writes: writes,
+		gws:    memstore.New[driver.AzureAppGateway](counted),
+		opts:   opts,
 	}
 }
 
@@ -82,6 +91,25 @@ func (m *Mock) GetAzureApplicationGateway(_ context.Context, rg, name string) (*
 	return &out, nil
 }
 
+// GetAzureApplicationGatewayChild returns one child of a nested collection.
+func (m *Mock) GetAzureApplicationGatewayChild(
+	ctx context.Context, rg, name, collection, child string,
+) (*driver.AzureAppGatewayChild, error) {
+	gw, err := m.GetAzureApplicationGateway(ctx, rg, name)
+	if err != nil {
+		return nil, err
+	}
+
+	children := gw.Collections[collection]
+	for i := range children {
+		if strings.EqualFold(children[i].Name, child) {
+			return &children[i], nil
+		}
+	}
+
+	return nil, cerrors.NewReasonf(cerrors.NotFound, driver.ReasonChildNotFound, "%s %s not found", collection, child)
+}
+
 // SetAzureApplicationGatewayOperationalState records a stop or start action.
 func (m *Mock) SetAzureApplicationGatewayOperationalState(
 	_ context.Context, rg, name, state string,
@@ -107,7 +135,9 @@ func (m *Mock) SetAzureApplicationGatewayOperationalState(
 }
 
 // DeleteAzureApplicationGateway removes the stored gateway.
-func (m *Mock) DeleteAzureApplicationGateway(_ context.Context, rg, name string) error {
+func (m *Mock) DeleteAzureApplicationGateway(ctx context.Context, rg, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/applicationGateways", name)
+
 	if !m.gws.Delete(gwKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "application gateway %q not found", name)
 	}

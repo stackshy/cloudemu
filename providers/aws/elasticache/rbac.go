@@ -8,7 +8,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -153,8 +152,23 @@ func resolveAuth(cfg *cachedriver.UserConfig) (authType string, count int, err e
 	}
 }
 
+// checkAuthType refuses an unknown AuthenticationMode.Type. "" means the request
+// names none. The passwords themselves select the password mode.
+func checkAuthType(authType string) error {
+	switch authType {
+	case "", authPassword, authIAM, authNoPasswordMode:
+		return nil
+	default:
+		return invalidValue("Invalid value for AuthenticationMode.Type: %s", authType)
+	}
+}
+
 // CreateUser creates an RBAC user.
-func (m *Mock) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+	if err := checkAuthType(cfg.AuthType); err != nil {
+		return nil, err
+	}
+
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -183,17 +197,17 @@ func (m *Mock) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*ca
 	defer m.mu.Unlock()
 
 	if m.users.Has(id) {
-		return nil, newFault(cerrors.AlreadyExists, FaultUserAlreadyExists, "user %q already exists", id)
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultUserAlreadyExists, "user %q already exists", id)
 	}
 
 	if m.users.Len() >= maxUsers {
-		return nil, newFault(cerrors.ResourceExhausted, FaultUserQuotaExceeded, "the user quota (%d) is exceeded", maxUsers)
+		return nil, newFault(cerrors.ResourceExhausted, cachedriver.FaultUserQuotaExceeded, "the user quota (%d) is exceeded", maxUsers)
 	}
 
 	u := cachedriver.User{
 		ID: id, Name: cfg.Name, Engine: engine, AccessString: cfg.AccessString, Status: statusActive,
 		AuthType: authType, PasswordCount: count, MinimumEngineVersion: minRBACEngineVersion,
-		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "user", id),
+		ARN: m.rbacARN(m.opts.Region, "user", id),
 	}
 
 	m.users.Set(id, u)
@@ -251,16 +265,20 @@ func (m *Mock) DescribeUsers(_ context.Context, id, engine string) ([]cachedrive
 	return out, nil
 }
 
-func userNotFound(id string) *Fault {
-	return newFault(cerrors.NotFound, FaultUserNotFound, "user %q not found", id)
+func userNotFound(id string) *cerrors.Error {
+	return newFault(cerrors.NotFound, cachedriver.FaultUserNotFound, "user %q not found", id)
 }
 
-func userGroupNotFound(id string) *Fault {
-	return newFault(cerrors.NotFound, FaultUserGroupNotFound, "user group %q not found", id)
+func userGroupNotFound(id string) *cerrors.Error {
+	return newFault(cerrors.NotFound, cachedriver.FaultUserGroupNotFound, "user group %q not found", id)
 }
 
 // ModifyUser changes a user's access string or credentials.
 func (m *Mock) ModifyUser(_ context.Context, ch *cachedriver.UserChange) (*cachedriver.User, error) {
+	if err := checkAuthType(ch.AuthType); err != nil {
+		return nil, err
+	}
+
 	if ch.AccessString != nil && ch.AppendAccessString != nil {
 		return nil, invalidCombination("AccessString cannot be combined with AppendAccessString")
 	}
@@ -378,7 +396,7 @@ func (m *Mock) DeleteUser(_ context.Context, id string) (*cachedriver.User, erro
 
 	for i := range groups {
 		if slices.Contains(groups[i].UserIDs, id) && u.Name == defaultUserName {
-			return nil, newFault(cerrors.FailedPrecondition, FaultDefaultUserAssociated,
+			return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultDefaultUserAssociated,
 				"user %q is the default user of user group %q", id, groups[i].ID)
 		}
 	}
@@ -417,7 +435,8 @@ func (m *Mock) checkGroupUsers(engine string, ids []string) error {
 		}
 
 		if names[u.Name] {
-			return newFault(cerrors.InvalidArgument, FaultDuplicateUserName, "user group members must have unique names; %q repeats", u.Name)
+			return newFault(cerrors.InvalidArgument, cachedriver.FaultDuplicateUserName,
+				"user group members must have unique names; %q repeats", u.Name)
 		}
 
 		names[u.Name] = true
@@ -428,7 +447,7 @@ func (m *Mock) checkGroupUsers(engine string, ids []string) error {
 	}
 
 	if defaults == 0 {
-		return newFault(cerrors.InvalidArgument, FaultDefaultUserRequired,
+		return newFault(cerrors.InvalidArgument, cachedriver.FaultDefaultUserRequired,
 			"a user group requires a user named %q", defaultUserName)
 	}
 
@@ -446,7 +465,7 @@ func lowerAll(in []string) []string {
 }
 
 // CreateUserGroup creates an RBAC user group.
-func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
+func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -463,11 +482,12 @@ func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupCon
 	defer m.mu.Unlock()
 
 	if m.userGroups.Has(id) {
-		return nil, newFault(cerrors.AlreadyExists, FaultUserGroupAlreadyExists, "user group %q already exists", id)
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultUserGroupAlreadyExists, "user group %q already exists", id)
 	}
 
 	if m.userGroups.Len() >= maxUserGroups {
-		return nil, newFault(cerrors.ResourceExhausted, FaultUserGroupQuotaExceeded, "the user group quota (%d) is exceeded", maxUserGroups)
+		return nil, newFault(cerrors.ResourceExhausted, cachedriver.FaultUserGroupQuotaExceeded,
+			"the user group quota (%d) is exceeded", maxUserGroups)
 	}
 
 	if cerr := m.checkGroupUsers(engine, ids); cerr != nil {
@@ -476,7 +496,7 @@ func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupCon
 
 	g := cachedriver.UserGroup{
 		ID: id, Engine: engine, Status: statusActive, UserIDs: ids, MinimumEngineVersion: minRBACEngineVersion,
-		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "usergroup", id),
+		ARN: m.rbacARN(m.opts.Region, "usergroup", id),
 	}
 	m.userGroups.Set(id, g)
 	m.seedTags(g.ARN, cfg.Tags)
@@ -580,7 +600,7 @@ func (m *Mock) DeleteUserGroup(_ context.Context, id string) (*cachedriver.UserG
 
 	view := m.groupView(&g)
 	if len(view.ReplicationGroups) > 0 || len(view.ServerlessCaches) > 0 {
-		return nil, newFault(cerrors.FailedPrecondition, FaultInvalidUserGroupState,
+		return nil, newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidUserGroupState,
 			"user group %q is associated with a replication group or serverless cache", id)
 	}
 
@@ -638,7 +658,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 		return nil, err
 	}
 
-	rg = cloneReplicationGroup(&rg)
+	rg = rg.Clone()
 	add, remove = lowerAll(add), lowerAll(remove)
 
 	if uerr := m.requireUserGroups(add, rg.Engine, rg.TransitEncryptionEnabled); uerr != nil {
@@ -661,7 +681,7 @@ func (m *Mock) ModifyReplicationGroupUserGroups(
 
 	m.replicationGroups.Set(id, rg)
 
-	out := cloneReplicationGroup(&rg)
+	out := rg.Clone()
 	out.Status = m.settleRGStatus(id, out.Status)
 
 	return &out, nil

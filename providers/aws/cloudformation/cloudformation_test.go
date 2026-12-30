@@ -8,6 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -324,7 +326,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err := m.CreateStack(ctx, &cfn.CreateStackInput{StackName: "demo", TemplateBody: twoResourceTemplate})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newTestMock(store)

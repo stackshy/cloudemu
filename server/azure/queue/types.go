@@ -96,13 +96,6 @@ func (m metadataXML) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(xml.EndElement{Name: start.Name})
 }
 
-// errorXML is the Azure Storage error envelope.
-type errorXML struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
-}
-
 // queryParamRangeErrorXML is the Azure Storage error envelope for an
 // out-of-range query parameter. It extends the base error with the offending
 // parameter's name and value plus the permitted bounds, matching the body real

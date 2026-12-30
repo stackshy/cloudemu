@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- wire types: runs ---
@@ -129,7 +131,7 @@ func (h *DataPlaneHandler) getRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	run, err := h.dp.GetRun(r.Context(), id)
+	run, err := h.dp.GetRun(r.Context(), scope.DataPlaneID(r.Context()), id)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -145,7 +147,7 @@ func (h *DataPlaneHandler) listRuns(w http.ResponseWriter, r *http.Request) {
 		jobID, _ = strconv.ParseInt(v, 10, 64)
 	}
 
-	runs, err := h.dp.ListRuns(r.Context(), jobID)
+	runs, err := h.dp.ListRuns(r.Context(), scope.DataPlaneID(r.Context()), jobID)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -166,7 +168,7 @@ func (h *DataPlaneHandler) cancelRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.CancelRun(r.Context(), in.RunID); err != nil {
+	if err := h.dp.CancelRun(r.Context(), scope.DataPlaneID(r.Context()), in.RunID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -181,7 +183,7 @@ func (h *DataPlaneHandler) getRunOutput(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	out, err := h.dp.GetRunOutput(r.Context(), id)
+	out, err := h.dp.GetRunOutput(r.Context(), scope.DataPlaneID(r.Context()), id)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -212,7 +214,7 @@ func (h *DataPlaneHandler) createPolicy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	policy, err := h.dp.CreateClusterPolicy(r.Context(), policyConfig(&in))
+	policy, err := h.dp.CreateClusterPolicy(r.Context(), scope.DataPlaneID(r.Context()), policyConfig(&in))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -223,7 +225,7 @@ func (h *DataPlaneHandler) createPolicy(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *DataPlaneHandler) getPolicy(w http.ResponseWriter, r *http.Request) {
-	policy, err := h.dp.GetClusterPolicy(r.Context(), r.URL.Query().Get("policy_id"))
+	policy, err := h.dp.GetClusterPolicy(r.Context(), scope.DataPlaneID(r.Context()), r.URL.Query().Get("policy_id"))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -239,7 +241,7 @@ func (h *DataPlaneHandler) editPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.dp.EditClusterPolicy(r.Context(), in.PolicyID, policyConfig(&in)); err != nil {
+	if err := h.dp.EditClusterPolicy(r.Context(), scope.DataPlaneID(r.Context()), in.PolicyID, policyConfig(&in)); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -254,7 +256,7 @@ func (h *DataPlaneHandler) deletePolicy(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := h.dp.DeleteClusterPolicy(r.Context(), in.PolicyID); err != nil {
+	if err := h.dp.DeleteClusterPolicy(r.Context(), scope.DataPlaneID(r.Context()), in.PolicyID); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -264,7 +266,7 @@ func (h *DataPlaneHandler) deletePolicy(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *DataPlaneHandler) listPolicies(w http.ResponseWriter, r *http.Request) {
-	policies, err := h.dp.ListClusterPolicies(r.Context())
+	policies, err := h.dp.ListClusterPolicies(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -296,7 +298,7 @@ func (h *DataPlaneHandler) installLibraries(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.dp.InstallLibraries(r.Context(), in.ClusterID, toDriverLibs(in.Libraries)); err != nil {
+	if err := h.dp.InstallLibraries(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID, toDriverLibs(in.Libraries)); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -311,7 +313,7 @@ func (h *DataPlaneHandler) uninstallLibraries(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if err := h.dp.UninstallLibraries(r.Context(), in.ClusterID, toDriverLibs(in.Libraries)); err != nil {
+	if err := h.dp.UninstallLibraries(r.Context(), scope.DataPlaneID(r.Context()), in.ClusterID, toDriverLibs(in.Libraries)); err != nil {
 		dpWriteErr(w, err)
 
 		return
@@ -323,7 +325,7 @@ func (h *DataPlaneHandler) uninstallLibraries(w http.ResponseWriter, r *http.Req
 func (h *DataPlaneHandler) clusterStatus(w http.ResponseWriter, r *http.Request) {
 	clusterID := r.URL.Query().Get("cluster_id")
 
-	statuses, err := h.dp.ClusterLibraryStatuses(r.Context(), clusterID)
+	statuses, err := h.dp.ClusterLibraryStatuses(r.Context(), scope.DataPlaneID(r.Context()), clusterID)
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -334,7 +336,7 @@ func (h *DataPlaneHandler) clusterStatus(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *DataPlaneHandler) allClusterStatuses(w http.ResponseWriter, r *http.Request) {
-	all, err := h.dp.AllClusterLibraryStatuses(r.Context())
+	all, err := h.dp.AllClusterLibraryStatuses(r.Context(), scope.DataPlaneID(r.Context()))
 	if err != nil {
 		dpWriteErr(w, err)
 
@@ -443,7 +445,7 @@ func toLibraryJSON(l *dbxdriver.LibrarySpec) libraryJSON {
 func int64Query(w http.ResponseWriter, r *http.Request, name string) (int64, bool) {
 	v, err := strconv.ParseInt(r.URL.Query().Get(name), 10, 64)
 	if err != nil {
-		dpError(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "invalid "+name)
+		dpWriteErr(w, cerrors.New(cerrors.InvalidArgument, "invalid "+name))
 
 		return 0, false
 	}

@@ -177,3 +177,30 @@ func TestGetDeleteMarkerVersionErrors(t *testing.T) {
 		t.Fatal("GetObjectVersion of a delete marker should error, got nil")
 	}
 }
+
+// A key with no history is listed as its "null" version, so deleting that
+// version must remove the object (#2102).
+func TestDeleteNullVersionWithoutHistory(t *testing.T) {
+	for _, status := range []string{"", "Suspended", "Enabled"} {
+		m := newTestMock()
+		ctx := context.Background()
+
+		if err := m.CreateBucket(ctx, "b"); err != nil {
+			t.Fatalf("CreateBucket: %v", err)
+		}
+		if err := m.PutObject(ctx, "b", "k", []byte("v"), "", nil); err != nil {
+			t.Fatalf("PutObject: %v", err)
+		}
+		if status != "" {
+			if err := m.SetVersioningStatus(ctx, "b", status); err != nil {
+				t.Fatalf("SetVersioningStatus %s: %v", status, err)
+			}
+		}
+		if _, _, err := m.DeleteObjectVersion(ctx, "b", "k", nullVersionID); err != nil {
+			t.Fatalf("%q: DeleteObjectVersion: %v", status, err)
+		}
+		if _, err := m.HeadObject(ctx, "b", "k"); err == nil {
+			t.Fatalf("%q: object is still there", status)
+		}
+	}
+}

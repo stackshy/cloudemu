@@ -1,0 +1,24 @@
+# setup a storage account
+PUT https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# a diagnostic settings category
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettingsCategories/transaction?api-version=2021-05-01-preview
+
+# a missing diagnostic settings category
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettingsCategories/Nope?api-version=2021-05-01-preview
+
+# an action group without a location
+PUT rg:microsoft.insights/actionGroups/ag?api-version=2023-01-01
+{"properties":{"groupShortName":"ag","enabled":true}}
+
+# get the action group
+GET rg:microsoft.insights/actionGroups/ag?api-version=2023-01-01
+
+# an action group with a location
+PUT rg:microsoft.insights/actionGroups/ag2?api-version=2023-01-01
+{"location":"eastus","properties":{"groupShortName":"ag","enabled":true}}
+
+# a diagnostic setting of a missing resource
+PUT rg:Microsoft.Storage/storageAccounts/ghost/providers/microsoft.insights/diagnosticSettings/d?api-version=2021-05-01-preview
+{"properties":{"workspaceId":"/x"}}

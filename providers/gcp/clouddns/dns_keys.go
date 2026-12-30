@@ -157,3 +157,19 @@ func (m *Mock) ListDNSKeys(_ context.Context, zoneID string, digestTypes []strin
 		},
 	}, nil
 }
+
+// GetDNSKey returns one of the DNSSEC keys of a zone.
+func (m *Mock) GetDNSKey(ctx context.Context, zoneID, id string, digestTypes []string) (*driver.DNSKey, error) {
+	keys, err := m.ListDNSKeys(ctx, zoneID, digestTypes)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range keys {
+		if keys[i].ID == id {
+			return &keys[i], nil
+		}
+	}
+
+	return nil, cerrors.New(cerrors.NotFound, "The 'parameters.dnsKeyId' resource named '"+id+"' does not exist.")
+}

@@ -1,11 +1,15 @@
 package rds
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -36,6 +40,7 @@ type rdsSnapshot struct {
 	ClusterCreds    map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
 	GroupTags       map[string]map[string]string       `json:"groupTags,omitempty"`
 	RootPasswords   map[string]string                  `json:"rootPasswords,omitempty"`
+	EngineDBNames   map[string]string                  `json:"engineDbNames,omitempty"`
 	PendingModSched map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
 	PendingMaint    map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
 	Events          []eventRecord                      `json:"events,omitempty"`
@@ -48,17 +53,21 @@ type clusterCredSnapshot struct {
 	Pass string `json:"pass,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. RDS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. RDS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap rdsSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	m.snapshotScalarState(&snap)
+	// The maps are captured by reference, so mu is held until they are encoded.
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	return json.Marshal(snap)
+	m.snapshotScalarStateLocked(&snap)
+
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *rdsSnapshot) error {
@@ -92,11 +101,8 @@ func (m *Mock) snapshotStores(snap *rdsSnapshot) error {
 	return nil
 }
 
-// snapshotScalarState captures the mu-guarded maps that live beside the stores.
-func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
+// snapshotScalarStateLocked captures the mu-guarded maps that live beside the stores.
+func (m *Mock) snapshotScalarStateLocked(snap *rdsSnapshot) {
 	if len(m.clusterCreds) > 0 {
 		creds := make(map[string]clusterCredSnapshot, len(m.clusterCreds))
 		for id, c := range m.clusterCreds {
@@ -108,6 +114,7 @@ func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
 
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
+	snap.EngineDBNames = m.engineDBNames
 
 	m.snapshotPendingStateLocked(snap)
 
@@ -145,9 +152,9 @@ func (m *Mock) snapshotPendingStateLocked(snap *rdsSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every
 // instance/cluster/snapshot id (and the id-string cross-references records hold)
 // is preserved, so a restore is transparent to clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap rdsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("rds: parse snapshot: %w", err)
 	}
 
@@ -215,6 +222,10 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 		m.rootPasswords = snap.RootPasswords
 	}
 
+	if snap.EngineDBNames != nil {
+		m.engineDBNames = snap.EngineDBNames
+	}
+
 	m.restorePendingStateLocked(snap)
 
 	if snap.Events != nil {
@@ -250,68 +261,95 @@ func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
 	} else {
 		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
 	}
-
-	m.rebuildMissingPendingModScheduleLocked()
 }
 
-func (m *Mock) rebuildMissingPendingModScheduleLocked() {
-	m.rebuildInstancePendingModScheduleLocked()
-	m.rebuildClusterPendingModScheduleLocked()
+// ReconcileEngines gives every instance an empty real database with the master
+// password it had. The members of an Aurora cluster share the one of the
+// cluster, and a read replica uses the one of its source.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return errors.Join(
+		reconcile.Each("DB cluster", m.clusters.Keys(), func(id string) error { return m.reconcileCluster(ctx, id) }),
+		reconcile.Each("DB instance", m.instances.Keys(), func(id string) error { return m.reconcileInstance(ctx, id) }),
+	)
 }
 
-func (m *Mock) rebuildInstancePendingModScheduleLocked() {
-	allInst := m.instances.All()
-	for id := range allInst {
-		inst := allInst[id]
-		if inst.PendingModifiedValues == nil {
-			continue
-		}
+func (m *Mock) reconcileCluster(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, clusterOp(id))
+	defer release()
 
-		if m.normalizeLegacyPendingMod(&inst) {
-			m.instances.Set(id, inst)
-		}
+	m.mu.RLock()
+	cluster, ok := m.clusters.Get(id)
+	creds := m.clusterCreds[id]
+	m.mu.RUnlock()
 
-		if inst.PendingModifiedValues == nil || inst.PendingModifiedValues.IsEmpty() {
-			continue
-		}
-
-		if m.pendingModSchedule[inst.ARN] == nil {
-			m.schedulePendingModLocked(inst.ARN, inst.ID, maintKindInstance, inst.PreferredMaintenanceWindow, false)
-		}
+	if !ok || !m.sourceEngineBacked(cluster.Engine) {
+		return nil
 	}
+
+	shared := rdsdriver.Instance{ID: id, Engine: cluster.Engine, DBName: id, MasterUsername: creds.user}
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &shared, creds.pass); err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cluster, ok = m.clusters.Get(id); !ok {
+		return nil
+	}
+
+	cluster.Endpoint, cluster.ReaderEndpoint, cluster.Port = shared.Endpoint, shared.Endpoint, shared.Port
+	m.clusters.Set(id, cluster)
+
+	for _, member := range cluster.Members {
+		m.moveInstanceLocked(member, shared.Endpoint, shared.Port)
+	}
+
+	return nil
 }
 
-// normalizeLegacyPendingMod drops a BackupRetentionPeriod=0 artifact decoded
-// from old-release snapshots (plain int without omitempty; old code never
-// deferred 0) when the row has no pendingModSchedule entry.
-func (m *Mock) normalizeLegacyPendingMod(inst *rdsdriver.Instance) bool {
-	if m.pendingModSchedule[inst.ARN] != nil {
-		return false
+func (m *Mock) reconcileInstance(ctx context.Context, id string) error {
+	release := m.engineOps.HoldKeys(ctx, instanceOp(id))
+	defer release()
+
+	m.mu.RLock()
+	inst, ok := m.instances.Get(id)
+	password := m.rootPasswords[id]
+	inst.DBName = cmp.Or(m.engineDBNames[id], inst.DBName)
+	m.mu.RUnlock()
+
+	if !ok || inst.ClusterID != "" || inst.ReadReplicaSource != "" || !m.sourceEngineBacked(inst.Engine) {
+		return nil
 	}
 
-	pmv := inst.PendingModifiedValues
-	if pmv.BackupRetentionPeriod == nil || *pmv.BackupRetentionPeriod != 0 {
-		return false
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return err
 	}
 
-	pmv.BackupRetentionPeriod = nil
-	if pmv.IsEmpty() {
-		inst.PendingModifiedValues = nil
-	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	return true
+	m.moveInstanceLocked(id, inst.Endpoint, inst.Port)
+
+	return nil
 }
 
-func (m *Mock) rebuildClusterPendingModScheduleLocked() {
-	allClusters := m.clusters.All()
-	for id := range allClusters {
-		cl := allClusters[id]
-		if cl.PendingModifiedValues == nil || cl.PendingModifiedValues.IsEmpty() {
-			continue
-		}
+// moveInstanceLocked points an instance and its read replicas at the real
+// database behind them. The caller holds m.mu.
+func (m *Mock) moveInstanceLocked(id, endpoint string, port int) {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return
+	}
 
-		if m.pendingModSchedule[cl.ARN] == nil {
-			m.schedulePendingModLocked(cl.ARN, cl.ID, maintKindCluster, cl.PreferredMaintenanceWindow, false)
-		}
+	inst.Endpoint, inst.Port = endpoint, port
+	m.instances.Set(id, inst)
+
+	for _, replica := range inst.ReadReplicaTargets {
+		m.moveInstanceLocked(replica, endpoint, port)
 	}
 }

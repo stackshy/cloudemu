@@ -175,9 +175,6 @@ func (m *Mock) Encrypt(_ context.Context, in driver.EncryptInput) (*driver.Encry
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
@@ -295,9 +292,6 @@ func (m *Mock) decryptWrapped(in driver.DecryptInput) (out *driver.DecryptOutput
 		}
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, true, uerr
 	}
@@ -322,9 +316,6 @@ func (m *Mock) decryptRawAsymmetric(in driver.DecryptInput) (*driver.DecryptOutp
 	if err != nil {
 		return nil, err
 	}
-
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
 
 	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
@@ -451,9 +442,7 @@ func (m *Mock) GenerateDataKey(ctx context.Context, in driver.GenerateDataKeyInp
 	// GenerateDataKey is only valid on symmetric keys; real KMS rejects it on
 	// asymmetric keys with InvalidKeyUsageException.
 	if kd, kerr := m.getKey(in.KeyID); kerr == nil {
-		kd.mu.RLock()
 		asym := kd.privKey != nil
-		kd.mu.RUnlock()
 
 		if asym {
 			return nil, driver.ErrInvalidKeyUsage

@@ -56,13 +56,12 @@ func New(opts *config.Options) *Mock {
 
 // CreateQueue stores a new queue, RUNNING, with rateLimits/retryConfig defaults.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Queue, error) {
-	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "queue name is required")
-	}
-
-	if err := validateQueueID(cfg.Name); err != nil {
+	name, err := newQueueName(&cfg)
+	if err != nil {
 		return nil, err
 	}
+
+	cfg.Name = name
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -88,7 +87,7 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 
 	m.queues.Set(cfg.Name, q)
 
-	return cloneQueue(q), nil
+	return q.Clone(), nil
 }
 
 // GetQueue returns a queue by its full resource name.
@@ -101,7 +100,7 @@ func (m *Mock) GetQueue(_ context.Context, name string) (*driver.Queue, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
 	}
 
-	return cloneQueue(q), nil
+	return q.Clone(), nil
 }
 
 // ListQueues returns every queue under parent (projects/{p}/locations/{l}), in
@@ -117,7 +116,7 @@ func (m *Mock) ListQueues(_ context.Context, parent string) ([]driver.Queue, err
 
 	for _, q := range all {
 		if strings.HasPrefix(q.Name, prefix) {
-			out = append(out, *cloneQueue(q))
+			out = append(out, *q.Clone())
 		}
 	}
 
@@ -134,7 +133,7 @@ func (m *Mock) PatchQueue(_ context.Context, cfg driver.QueueConfig, mask []stri
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", cfg.Name)
 	}
 
-	q = cloneQueue(q)
+	q = q.Clone()
 	applyMask(q, cfg, mask)
 	applyDefaults(q)
 
@@ -144,7 +143,7 @@ func (m *Mock) PatchQueue(_ context.Context, cfg driver.QueueConfig, mask []stri
 
 	m.queues.Set(cfg.Name, q)
 
-	return cloneQueue(q), nil
+	return q.Clone(), nil
 }
 
 // DeleteQueue removes a queue by its full resource name.
@@ -183,10 +182,11 @@ func (m *Mock) setState(_ context.Context, name, state string) (*driver.Queue, e
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
 	}
 
+	q = q.Clone()
 	q.State = state
 	m.queues.Set(name, q)
 
-	return cloneQueue(q), nil
+	return q.Clone(), nil
 }
 
 // PurgeQueue purges a queue's tasks. Tasks are out of scope, so it only records
@@ -200,9 +200,10 @@ func (m *Mock) PurgeQueue(_ context.Context, name string) (*driver.Queue, error)
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", name)
 	}
 
+	q = q.Clone()
 	q.PurgeTime = m.opts.Clock.Now()
 	m.dropQueueTasks(name)
 	m.queues.Set(name, q)
 
-	return cloneQueue(q), nil
+	return q.Clone(), nil
 }
