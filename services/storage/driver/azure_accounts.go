@@ -137,6 +137,8 @@ type AzureStorageAccounts interface {
 	CheckStorageAccountName(name string) error
 	// CheckStorageAccountSKU refuses a missing or unknown SKU name.
 	CheckStorageAccountSKU(sku string) error
+	// CheckStorageAccountProperties refuses an access tier or minimum TLS version Azure does not define.
+	CheckStorageAccountProperties(accessTier, minTLS string) error
 	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
 	// signature that misses a parameter.
 	CheckAccountSAS(req *AzureSASRequest) error

@@ -520,6 +520,13 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
+	if body.Properties != nil {
+		if err := h.accounts.CheckStorageAccountProperties(body.Properties.AccessTier, body.Properties.MinimumTLSVersion); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
 	// Create-or-update: the same name in the same resource group re-applies the
 	// account's attributes. A name owned elsewhere fails like real Azure, where
 	// account names are globally unique.
@@ -598,6 +605,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 
 	if body.SKU != nil && body.SKU.Name != "" {
 		if err := h.accounts.CheckStorageAccountSKU(body.SKU.Name); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
+	if body.Properties != nil {
+		if err := h.accounts.CheckStorageAccountProperties(body.Properties.AccessTier, body.Properties.MinimumTLSVersion); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}

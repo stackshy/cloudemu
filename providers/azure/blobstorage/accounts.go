@@ -458,6 +458,26 @@ func (*Mock) CheckStorageAccountSKU(sku string) error {
 	return nil
 }
 
+// CheckStorageAccountProperties refuses an access tier or minimum TLS version
+// that Azure does not define. An empty value is left unchanged.
+//
+//cloudemu:nointercept a check of the account create and update; no Azure operation
+func (*Mock) CheckStorageAccountProperties(accessTier, minTLS string) error {
+	if accessTier != "" && !validAccessTiers[accessTier] {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidAccessTier", accessTier+" is not a valid access tier.")
+	}
+
+	if minTLS != "" && !validMinTLSVersions[minTLS] {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidMinimumTlsVersion", minTLS+" is not a valid minimum TLS version.")
+	}
+
+	return nil
+}
+
+var validAccessTiers = map[string]bool{"Hot": true, "Cool": true, "Cold": true, "Premium": true}
+
+var validMinTLSVersions = map[string]bool{"TLS1_0": true, "TLS1_1": true, "TLS1_2": true}
+
 // CheckContainerResource refuses an illegal container name on the ARM plane.
 //
 //cloudemu:nointercept a check of the container create; no Azure operation
