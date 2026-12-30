@@ -16,7 +16,9 @@ func TestPlatformImages(t *testing.T) {
 
 	publishers, err := m.ListPlatformImagePublishers(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, []string{"Canonical", "MicrosoftWindowsServer", "RedHat", "Debian"}, publishers)
+	assert.Equal(t, []string{"Canonical", "MicrosoftWindowsServer", "RedHat", "Debian"}, publishers[:4])
+	assert.Contains(t, publishers, "Microsoft.Azure.Extensions", "the extension publishers are listed too")
+	assert.Contains(t, publishers, "Microsoft.Compute")
 
 	offers, err := m.ListPlatformImageOffers(ctx, "canonical")
 	require.NoError(t, err)
