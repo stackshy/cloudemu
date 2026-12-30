@@ -18,10 +18,6 @@ const (
 	// private endpoint connection: Private Link auto-approves here rather than
 	// leaving it Pending for an out-of-band approval workflow.
 	connectionStatusApproved = "Approved"
-
-	// plsAliasHashLen is how many hash characters the synthesized private link
-	// service alias carries (real Azure aliases embed a short opaque token).
-	plsAliasHashLen = 12
 )
 
 // ARM JSON shapes: privateEndpoints.
@@ -514,7 +510,7 @@ func privateLinkServiceResponseFrom(pls netdriver.AzurePrivateLinkService, rp az
 
 	props := privateLinkServiceResponseProps{
 		ProvisioningState:                    provisioningSucceeded,
-		Alias:                                rp.ResourceName + "." + shortEtag(id) + "." + pls.Location + ".azure.privatelinkservice",
+		Alias:                                pls.Alias,
 		LoadBalancerFrontendIPConfigurations: refsOf(pls.LoadBalancerFrontendIDs),
 		IPConfigurations:                     fromRecordPLSIPConfigs(pls.IPConfigurations),
 		EnableProxyProtocol:                  pls.EnableProxyProtocol,
@@ -561,17 +557,6 @@ func fromRecordPLSIPConfigs(in []netdriver.AzurePrivateLinkServiceIPConfiguratio
 	}
 
 	return out
-}
-
-// shortEtag reuses etagOf's hash to synthesize the stable alias segment real
-// Azure assigns a private link service.
-func shortEtag(id string) string {
-	e := etagOf(id)
-	if len(e) > plsAliasHashLen {
-		return e[:plsAliasHashLen]
-	}
-
-	return e
 }
 
 // refsOf wraps a slice of ids back into armIDRefs.
