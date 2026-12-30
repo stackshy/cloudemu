@@ -197,3 +197,18 @@ func (a *API) ListProfiles(ctx context.Context, rg string) ([]driver.AzureFrontD
 		func() map[string]any { return map[string]any{"rg": rg} },
 		func(ctx context.Context) ([]driver.AzureFrontDoorProfile, error) { return a.Mock.ListProfiles(ctx, rg) })
 }
+
+func (a *API) UpdateProfile(ctx context.Context, rg string, name string, upd driver.AzureFrontDoorProfileUpdate) (*driver.AzureFrontDoorProfile, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateProfile(ctx, rg, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "UpdateProfile", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.AzureFrontDoorProfile, error) {
+			return a.Mock.UpdateProfile(ctx, rg, name, upd)
+		})
+}

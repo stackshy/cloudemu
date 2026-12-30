@@ -36,7 +36,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [EventGrid](./eventgrid.md): 16 operations
 - [EventHub](./eventhub.md): 22 operations
 - [Firewall](./firewall.md): 12 operations
-- [FrontDoor](./frontdoor.md): 12 operations
+- [FrontDoor](./frontdoor.md): 13 operations
 - [Functions](./functions.md): 27 operations
 - [HealthcareApis](./healthcareapis.md): 13 operations
 - [IAM](./iam.md): 40 operations
