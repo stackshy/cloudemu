@@ -199,6 +199,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		Mode:           props.Mode,
 		Tags:           group.Tags,
 		Reader:         h.reader(r),
+		Providers:      h.providerLookup(),
 		Start:          h.now(),
 	}, params)
 	if err != nil {
@@ -211,6 +212,28 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 	}
 
 	return &prepared{req: req, template: tpl, session: sess, plan: plan, location: location}, nil
+}
+
+// providerLookup adapts the provider catalog to the template's providers()
+// function. It returns nil when no catalog is installed.
+func (h *Handler) providerLookup() template.ProviderLookup {
+	if h.catalog == nil {
+		return nil
+	}
+
+	return func(namespace string) (template.Provider, bool) {
+		p, ok := h.catalog.GetProvider(namespace)
+		if !ok {
+			return template.Provider{}, false
+		}
+
+		out := template.Provider{Namespace: p.Namespace, Types: make([]template.ProviderType, 0, len(p.ResourceTypes))}
+		for _, t := range p.ResourceTypes {
+			out.Types = append(out.Types, template.ProviderType{Name: t.Name, Locations: t.Locations, APIVersions: t.APIVersions})
+		}
+
+		return out, true
+	}
 }
 
 // invalidTemplate wraps a template failure in the InvalidTemplateDeployment

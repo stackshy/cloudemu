@@ -4,7 +4,7 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 ## Your first pull request
 
-1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) and leave a comment, so nobody else starts on it. Each one tells you which file to change and how to see the problem.
+1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. Each one tells you which file to change and how to see the problem.
 
 2. Fork the repository, then:
 
@@ -21,7 +21,7 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 5. Open the pull request against `development`. Say what you changed and why.
 
-6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, runs every test on it together with the changes before it, and merges it when they pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
+6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 
@@ -113,6 +113,27 @@ If you change the release configuration, try it first:
 ```sh
 go run github.com/goreleaser/goreleaser/v2@latest check
 go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=publish
+```
+
+### Go modules in contrib
+
+`contrib/testcontainers`, `contrib/realengine` and `contrib/dockerengine` are Go modules that people install with `go get`. Each has its own version and its own tag, for example `contrib/realengine/v0.1.0`. A tag starting with `v` does nothing for them.
+
+In this repository they always use the CloudEmu next to them. People who install one get the CloudEmu version in its `go.mod` instead, so that release must have everything the module uses. If it doesn't, release CloudEmu first and then raise the version.
+
+Try the commit before you tag it, because a tag can't be taken back:
+
+```sh
+cd "$(mktemp -d)" && go mod init example.com/try
+go get github.com/stackshy/cloudemu/contrib/realengine/...@<commit>
+go build github.com/stackshy/cloudemu/contrib/realengine/...
+```
+
+If that builds, push the tag:
+
+```sh
+git tag contrib/realengine/v0.1.0 <commit>
+git push origin contrib/realengine/v0.1.0
 ```
 
 ## License
