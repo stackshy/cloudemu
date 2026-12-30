@@ -1,6 +1,7 @@
 package keyvault
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -17,8 +18,9 @@ func notInResourceGroup(name string, in scope.Scope) error {
 	return errors.Newf(errors.NotFound, "vault %s not found in resource group %s", name, in.ResourceGroup)
 }
 
-// checkVaultPut refuses an invalid vault name, and a name that is in use in
-// another resource group: names are global and a vault never moves.
+// checkVaultPut refuses an invalid vault name, a name that is in use in
+// another resource group, since names are global and a vault never moves, and
+// another soft delete retention than the existing vault has.
 func (m *Mock) checkVaultPut(cfg *driver.KVVaultConfig) error {
 	if !validVaultName(cfg.Name) {
 		return errors.NewReasonf(errors.InvalidArgument, "VaultNameNotValid",
@@ -26,9 +28,28 @@ func (m *Mock) checkVaultPut(cfg *driver.KVVaultConfig) error {
 				"start with a letter, end with a letter or digit and have no consecutive hyphens.", cfg.Name)
 	}
 
-	if existing, ok := m.armVaults.Get(cfg.Name); ok && !inResourceGroup(existing, cfg.Scope) {
+	existing, ok := m.armVaults.Get(cfg.Name)
+	if !ok {
+		return nil
+	}
+
+	if !inResourceGroup(existing, cfg.Scope) {
 		return errors.NewReasonf(errors.FailedPrecondition, "Conflict", "vault %s already exists in another resource group", cfg.Name)
 	}
+
+	return keepSoftDeleteRetention(&existing.Properties, &cfg.Properties)
+}
+
+// keepSoftDeleteRetention refuses to change the soft delete retention, which is
+// set when the vault is created. An update that names none keeps the stored one.
+func keepSoftDeleteRetention(stored, update *driver.KVVaultProperties) error {
+	days := cmp.Or(stored.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionDays)
+	if cmp.Or(update.SoftDeleteRetentionInDays, days) != days {
+		return errors.NewReason(errors.InvalidArgument, "BadRequest",
+			"The property \"softDeleteRetentionInDays\" has been set already and it can't be modified.")
+	}
+
+	update.SoftDeleteRetentionInDays = days
 
 	return nil
 }
