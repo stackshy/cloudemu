@@ -11,12 +11,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mysql/armmysqlflexibleservers"
 	_ "github.com/go-sql-driver/mysql"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/mysql"
 )
 
 // TestAzureMySQLFlexE2E runs the real-user flow against Azure Database for MySQL

@@ -23,7 +23,7 @@ A test case, or row, is named `<cloud>/<service>/<resource>`, for example `aws/s
 
 CI splits the tests into five legs that run side by side: `aws`, `aws-state`, `azure`, `gcp` and `other`. The name of the row picks the leg. `aws-state` holds the AWS state rows, which take the longest. OCI, Kubernetes, OpenShift and tests that use several clouds go to `other`. If the name does not say it, pass `servetest.WithLeg`.
 
-Skip a test only through `servetest`, for example with `RequireTool` or `SkipInShort`. A plain `t.Skip` fails CI, because nobody would notice that the test no longer runs.
+Skip a test only through `servetest`, for example with `RequireTool` or `SkipInShort`. A plain `t.Skip` fails CI, because nobody would notice that the test no longer runs. The modules in `contrib/` that people install can't use `servetest`, so their tests fail when something is missing.
 
 ## Saving and restoring
 

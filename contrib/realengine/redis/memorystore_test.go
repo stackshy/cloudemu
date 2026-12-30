@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/redis/go-redis/v9"
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	redisapi "google.golang.org/api/redis/v1"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	redisengine "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	redisengine "github.com/stackshy/cloudemu/contrib/realengine/redis"
 )
 
 // TestGCPMemorystoreRedisE2E runs the real-user flow against GCP Memorystore for

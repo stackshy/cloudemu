@@ -26,7 +26,8 @@ const (
 	rowsRoot   = "rows"
 	rowsDir    = "internal/servetest/runcheck/" + rowsRoot // from the repository root
 	rowsExt    = ".txt"
-	modulePath = "github.com/stackshy/cloudemu/v2/"
+	repoPath   = "github.com/stackshy/cloudemu/"
+	modulePath = repoPath + "v2/"
 
 	artifactSuffix = "-json"
 	artifactNight  = "realuser-nightly-"
@@ -59,8 +60,15 @@ func inheritedSteps() map[string]string {
 const inheritedPackage = "cmd/cloudemu:"
 
 // rowName is how a row is listed: its package directory and its test.
+// The contrib modules people install have no v2 in their path
+// (TestGuardContribModulesInstall).
 func rowName(k testKey) string {
-	return strings.TrimPrefix(k.pkg, modulePath) + ":" + k.test
+	dir, ok := strings.CutPrefix(k.pkg, modulePath)
+	if !ok {
+		dir = strings.TrimPrefix(k.pkg, repoPath)
+	}
+
+	return dir + ":" + k.test
 }
 
 // rowsPath is the list of key, a <step>/<leg>, in rowLists.
