@@ -219,6 +219,7 @@ type CognitiveServices interface {
 
 	// Private-endpoint connections (accounts/privateEndpointConnections).
 	PutPrivateEndpointConnection(ctx context.Context, resourceGroup, account, name, status string) (*PrivateEndpointConnection, error)
+	PutPrivateEndpointConnectionWithDescription(ctx context.Context, resourceGroup, account, name, status, description string) (*PrivateEndpointConnection, error)
 	GetPrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) (*PrivateEndpointConnection, error)
 	DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) error
 	ListPrivateEndpointConnections(ctx context.Context, resourceGroup, account string) ([]PrivateEndpointConnection, error)

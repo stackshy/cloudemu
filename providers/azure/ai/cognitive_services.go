@@ -311,7 +311,13 @@ func (m *Mock) ListCommitmentPlans(_ context.Context, resourceGroup, account str
 // --- Private-endpoint connections ---
 
 func (m *Mock) PutPrivateEndpointConnection(
-	_ context.Context, resourceGroup, account, name, status string,
+	ctx context.Context, resourceGroup, account, name, status string,
+) (*driver.PrivateEndpointConnection, error) {
+	return m.PutPrivateEndpointConnectionWithDescription(ctx, resourceGroup, account, name, status, "")
+}
+
+func (m *Mock) PutPrivateEndpointConnectionWithDescription(
+	_ context.Context, resourceGroup, account, name, status, description string,
 ) (*driver.PrivateEndpointConnection, error) {
 	if err := m.requireAccount(resourceGroup, account); err != nil {
 		return nil, err
@@ -325,6 +331,7 @@ func (m *Mock) PutPrivateEndpointConnection(
 		ID:                m.subResourceID(resourceGroup, account, "privateEndpointConnections", name),
 		Name:              name,
 		Status:            status,
+		Description:       description,
 		ProvisioningState: driver.StateSucceeded,
 	}
 	m.privateEndpoints.Set(childKey(resourceGroup, account, "privateEndpointConnections", name), c)
