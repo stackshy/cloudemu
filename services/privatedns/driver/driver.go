@@ -98,6 +98,10 @@ type RecordSetUpdate struct {
 // does not exist.
 const ReasonInvalidReference = "InvalidResourceReference"
 
+// ReasonLinkConflict is the ARM code of a link that the other links of its
+// virtual network do not allow.
+const ReasonLinkConflict = "BadRequest"
+
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
 // addressing; a zone Delete cascades to its links and records. CreateOrUpdate is
@@ -121,7 +125,8 @@ type PrivateDNS interface {
 	ListPrivateZones(ctx context.Context, rg string) ([]PrivateZone, error)
 
 	// CreateOrUpdateVirtualNetworkLink stores link as a full replace under an
-	// existing zone, reporting whether it did not previously exist.
+	// existing zone, reporting whether it did not previously exist. It refuses a
+	// second link of a network to the zone, and a second registration zone.
 	CreateOrUpdateVirtualNetworkLink(
 		ctx context.Context, rg, zone, name string, link VirtualNetworkLink,
 	) (stored *VirtualNetworkLink, created bool, err error)
