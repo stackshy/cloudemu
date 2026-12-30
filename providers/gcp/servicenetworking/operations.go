@@ -25,6 +25,11 @@ func (m *Mock) updateConnectionOperation(_ context.Context, _ driver.ConnectionC
 }
 
 func (m *Mock) deleteConnectionOperation(_ context.Context, network string) (opdriver.Start, bool) {
+	// The interceptor supplies the original argument, which may be a self link.
+	if name, err := networkName(network); err == nil {
+		network = name
+	}
+
 	return m.operation(verbDelete, network, nil), true
 }
 

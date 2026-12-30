@@ -244,3 +244,80 @@ func TestConcurrentConnections(t *testing.T) {
 		t.Errorf("left = %+v, want none", got)
 	}
 }
+
+func TestInvalidNetworkNames(t *testing.T) {
+	m := newMock()
+	ctx := t.Context()
+
+	for _, network := range []string{
+		"garbage", "projects//global/networks/vpc", "projects/p/global/networks/",
+		"projects/p/regions/us/networks/n", testNetwork + "/extra", "prefix/" + testNetwork,
+		"https://www.googleapis.com/compute/v1/projects/p/global/subnetworks/a",
+	} {
+		cfg := driver.ConnectionConfig{Service: testService, Network: network}
+		if _, err := m.Connect(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("create %q = %v, want invalid argument", network, err)
+		}
+
+		if _, err := m.UpdateConnection(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("update %q = %v, want invalid argument", network, err)
+		}
+
+		if _, err := m.ListConnections(ctx, network); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("list %q = %v, want invalid argument", network, err)
+		}
+
+		if err := m.DeleteServiceConnection(ctx, testService, "-", network); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("delete %q = %v, want invalid argument", network, err)
+		}
+
+		if err := m.DeleteConnection(ctx, network); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("network-only delete %q = %v, want invalid argument", network, err)
+		}
+	}
+
+	if got := list(t, m, driver.AllNetworks); len(got) != 0 {
+		t.Fatalf("invalid connections were stored: %+v", got)
+	}
+}
+
+func TestNetworkSelfLink(t *testing.T) {
+	ctx := t.Context()
+	m := newMock()
+	const link = "https://www.googleapis.com/compute/v1/" + testNetwork
+	cfg := driver.ConnectionConfig{Service: testService, Network: link, ReservedPeeringRanges: []string{"r1"}}
+
+	c, err := m.Connect(ctx, cfg)
+	if err != nil || c.Network != testNetwork {
+		t.Fatalf("create by URL = %+v, %v, want network %s", c, err, testNetwork)
+	}
+
+	cfg.Network = testNetwork
+	cfg.ReservedPeeringRanges = []string{"r2"}
+	if _, err := m.Connect(ctx, cfg); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("reconnect by name = %v, want failed precondition", err)
+	}
+
+	cfg.Network = "https://compute.googleapis.com/compute/v1/" + testNetwork
+	cfg.Force = true
+	if _, err := m.UpdateConnection(ctx, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := list(t, m, link); len(got) != 1 || !slices.Equal(got[0].ReservedPeeringRanges, []string{"r2"}) {
+		t.Fatalf("list by URL = %+v, want updated ranges", got)
+	}
+
+	if err := m.DeleteConnection(ctx, link); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := list(t, m, driver.AllNetworks); len(got) != 0 {
+		t.Fatalf("after delete by URL = %+v, want no connections", got)
+	}
+
+	op, ok := m.deleteServiceConnectionOperation(ctx, testService, "-", link)
+	if !ok || op.Target != testNetwork || op.Parent != "projects/p" {
+		t.Fatalf("delete operation = %+v, want the network name and its project", op)
+	}
+}

@@ -358,3 +358,34 @@ func TestPatchFollowsMaskAndForce(t *testing.T) {
 		}
 	})
 }
+
+func TestNetworkNamesAndURLs(t *testing.T) {
+	url, c := newAPI(t)
+	base := url + "/v1/" + parent + "/connections"
+	const link = "https://www.googleapis.com/compute/v1/" + testNetwork
+
+	code, body := send(t, http.MethodPost, base, `{"network":"garbage"}`)
+	wantError(t, code, body, http.StatusBadRequest, "INVALID_ARGUMENT", "projects/{project}/global/networks/{network}")
+
+	create(t, c, parent, testNetwork, "r1")
+	create(t, c, parent, link, "r1")
+	if got := list(t, c, parent, "-"); len(got) != 1 || got[0].Network != testNetwork {
+		t.Fatalf("connections after reconnect by URL = %+v, want one canonical network", got)
+	}
+
+	if _, err := c.Patch(parent+connID, &servicenetworking.Connection{
+		Network: link, ReservedPeeringRanges: []string{"r1", "r2"},
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	wantRanges(t, c, parent, testNetwork, "r1", "r2")
+
+	if _, err := c.DeleteConnection(parent+connID, &servicenetworking.DeleteConnectionRequest{ConsumerNetwork: link}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := list(t, c, parent, "-"); len(got) != 0 {
+		t.Fatalf("after delete by URL = %+v, want no connections", got)
+	}
+}

@@ -2,6 +2,7 @@ package servicenetworking
 
 import (
 	"context"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -22,16 +23,17 @@ func (m *Mock) Connect(_ context.Context, cfg driver.ConnectionConfig) (*driver.
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid parent %q: name one service", cfg.Service)
 	}
 
-	if err := validateNetwork(cfg.Network); err != nil {
+	network, err := networkName(cfg.Network)
+	if err != nil {
 		return nil, err
 	}
 
-	if err := validateRanges(cfg.ReservedPeeringRanges); err != nil {
+	if err = validateRanges(cfg.ReservedPeeringRanges); err != nil {
 		return nil, err
 	}
 
 	c := driver.Connection{
-		Network:               cfg.Network,
+		Network:               network,
 		Peering:               driver.PeeringName,
 		Service:               "services/" + cfg.Service,
 		ReservedPeeringRanges: slices.Clone(cfg.ReservedPeeringRanges),
@@ -63,11 +65,12 @@ func (m *Mock) Connect(_ context.Context, cfg driver.ConnectionConfig) (*driver.
 //
 //cloudemu:operation lro
 func (m *Mock) UpdateConnection(_ context.Context, cfg driver.ConnectionConfig) (*driver.Connection, error) {
-	if err := validateNetwork(cfg.Network); err != nil {
+	network, err := networkName(cfg.Network)
+	if err != nil {
 		return nil, err
 	}
 
-	if err := validateRanges(cfg.ReservedPeeringRanges); err != nil {
+	if err = validateRanges(cfg.ReservedPeeringRanges); err != nil {
 		return nil, err
 	}
 
@@ -76,18 +79,18 @@ func (m *Mock) UpdateConnection(_ context.Context, cfg driver.ConnectionConfig) 
 		return nil, err
 	}
 
-	key := connectionKey(cfg.Network, "services/"+cfg.Service)
+	key := connectionKey(network, "services/"+cfg.Service)
 
 	var out driver.Connection
 
 	found, err := m.connections.Mutate(key, func(c *driver.Connection) error {
 		if !matchesPeering(cfg.Peering) {
-			return missingConnection(cfg.Service, cfg.Peering, cfg.Network)
+			return missingConnection(cfg.Service, cfg.Peering, network)
 		}
 
 		if setRanges {
-			if err := updateRanges(c, cfg); err != nil {
-				return err
+			if updateErr := updateRanges(c, cfg); updateErr != nil {
+				return updateErr
 			}
 		}
 
@@ -100,7 +103,7 @@ func (m *Mock) UpdateConnection(_ context.Context, cfg driver.ConnectionConfig) 
 	}
 
 	if !found {
-		return nil, missingConnection(cfg.Service, cfg.Peering, cfg.Network)
+		return nil, missingConnection(cfg.Service, cfg.Peering, network)
 	}
 
 	return &out, nil
@@ -126,12 +129,13 @@ func updateRanges(c *driver.Connection, cfg driver.ConnectionConfig) error {
 //
 //cloudemu:operation lro
 func (m *Mock) DeleteConnection(_ context.Context, network string) error {
-	if err := validateNetwork(network); err != nil {
+	network, err := networkName(network)
+	if err != nil {
 		return err
 	}
 
 	found := false
-	_, err := m.connections.DeleteWhere(func(_ string, c driver.Connection) (bool, error) {
+	_, err = m.connections.DeleteWhere(func(_ string, c driver.Connection) (bool, error) {
 		if c.Network != network {
 			return false, nil
 		}
@@ -152,7 +156,8 @@ func (m *Mock) DeleteConnection(_ context.Context, network string) error {
 //
 //cloudemu:operation lro
 func (m *Mock) DeleteServiceConnection(_ context.Context, service, peering, network string) error {
-	if err := validateNetwork(network); err != nil {
+	network, err := networkName(network)
+	if err != nil {
 		return err
 	}
 
@@ -180,7 +185,10 @@ func (m *Mock) ListConnections(ctx context.Context, network string) ([]driver.Co
 // ListServiceConnections returns independent copies in network and service order.
 func (m *Mock) ListServiceConnections(_ context.Context, service, network string) ([]driver.Connection, error) {
 	if network != driver.AllNetworks && network != "" {
-		if err := validateNetwork(network); err != nil {
+		var err error
+
+		network, err = networkName(network)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -197,13 +205,19 @@ func (m *Mock) ListServiceConnections(_ context.Context, service, network string
 	return out, nil
 }
 
-func validateNetwork(network string) error {
-	if network == "" || network == driver.AllNetworks {
-		return cerrors.New(cerrors.InvalidArgument,
+// Compute self links and short names identify the same consumer network.
+var networkPattern = regexp.MustCompile(
+	`^(?:https?://(?:www|compute)\.googleapis\.com/compute/(?:v1|beta|alpha)/|//compute\.googleapis\.com/)?` +
+		`(projects/[a-zA-Z0-9][a-zA-Z0-9.:-]*/global/networks/[a-zA-Z0-9][a-zA-Z0-9-]*)$`)
+
+func networkName(network string) (string, error) {
+	match := networkPattern.FindStringSubmatch(network)
+	if match == nil {
+		return "", cerrors.New(cerrors.InvalidArgument,
 			"network is required, in the format projects/{project}/global/networks/{network}")
 	}
 
-	return nil
+	return match[1], nil
 }
 
 func validateRanges(ranges []string) error {
