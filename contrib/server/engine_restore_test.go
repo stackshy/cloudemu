@@ -17,10 +17,9 @@ import (
 	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-
+	"github.com/stackshy/cloudemu/contrib/realengine/functions"
+	realpostgres "github.com/stackshy/cloudemu/contrib/realengine/postgres"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/functions"
-	realpostgres "github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/persist/persisttest"

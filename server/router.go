@@ -638,6 +638,11 @@ func queryMatches(want map[string]string, q url.Values) bool {
 // the path with namespace and types: each type segment follows the name of
 // the one before it.
 func armMatches(namespace string, types, segs []string) bool {
+	// Azure counts an empty segment such as the double slash in
+	// .../providers/Microsoft.Compute//availabilitySets/x as one separator, so
+	// empty segments do not take part in the type names.
+	segs = slices.DeleteFunc(slices.Clone(segs), func(s string) bool { return s == "" })
+
 	for i := len(segs) - 2; i >= 0; i-- {
 		if !strings.EqualFold(segs[i], "providers") {
 			continue

@@ -77,9 +77,10 @@ const (
 	// identityNone is the managed-identity type that clears the identity block;
 	// emulatorTenantID is the single Azure AD directory every emulated resource
 	// reports (shared with the ACR/AKS/VM handlers).
-	// Depths of the path tail after …/storageAccounts/{name}: blobServices and
-	// blobServices/default are the service properties, then the container
-	// collection and a single container.
+	// Depths of the path tail after …/storageAccounts/{name}: blobServices lists
+	// blob services, blobServices/default is the service properties, then the
+	// container collection and a single container.
+	blobServiceListDepth  = 1
 	blobServicePropsDepth = 2
 	containerListDepth    = 3
 	containerItemDepth    = 4
@@ -276,6 +277,7 @@ func (h *Handler) subResourceRoutes() map[string]func(http.ResponseWriter, *http
 
 // serveBlobServiceRoute serves the blobServices sub-resource tree:
 //
+//	…/blobServices                             : list blob services
 //	…/blobServices/default                     : blob service properties
 //	…/blobServices/default/containers          : container list
 //	…/blobServices/default/containers/{name}   : one container
@@ -289,7 +291,9 @@ func (h *Handler) serveBlobServiceRoute(w http.ResponseWriter, r *http.Request, 
 	tail := accountTail(r.URL.Path)
 
 	switch {
-	case len(tail) <= blobServicePropsDepth:
+	case len(tail) <= blobServiceListDepth:
+		h.listBlobServices(w, r, rp)
+	case len(tail) == blobServicePropsDepth:
 		h.serveBlobService(w, r, rp)
 	case strings.EqualFold(tail[2], "containers") && len(tail) == containerListDepth:
 		h.serveContainerCollection(w, r, rp)

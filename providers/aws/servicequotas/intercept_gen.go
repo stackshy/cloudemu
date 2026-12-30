@@ -26,107 +26,370 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) GetAWSDefaultServiceQuota(ctx context.Context, serviceCode string, quotaCode string) (*driver.Quota, error) {
+func (a *API) AssociateServiceQuotaTemplate(ctx context.Context) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetAWSDefaultServiceQuota(ctx, serviceCode, quotaCode)
+		return a.Mock.AssociateServiceQuotaTemplate(ctx)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "AssociateServiceQuotaTemplate", CanFail: true},
+		nil,
+		func(ctx context.Context) error { return a.Mock.AssociateServiceQuotaTemplate(ctx) })
+}
+
+func (a *API) CreateSupportCase(ctx context.Context, id string) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateSupportCase(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "CreateSupportCase", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.ChangeRequest, error) { return a.Mock.CreateSupportCase(ctx, id) })
+}
+
+func (a *API) DeleteServiceQuotaIncreaseRequestFromTemplate(ctx context.Context, key driver.TemplateKey) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteServiceQuotaIncreaseRequestFromTemplate(ctx, key)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "DeleteServiceQuotaIncreaseRequestFromTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"key": key} },
+		func(ctx context.Context) error { return a.Mock.DeleteServiceQuotaIncreaseRequestFromTemplate(ctx, key) })
+}
+
+func (a *API) DisassociateServiceQuotaTemplate(ctx context.Context) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DisassociateServiceQuotaTemplate(ctx)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "DisassociateServiceQuotaTemplate", CanFail: true},
+		nil,
+		func(ctx context.Context) error { return a.Mock.DisassociateServiceQuotaTemplate(ctx) })
+}
+
+func (a *API) GetAWSDefaultServiceQuota(ctx context.Context, arg1 string, arg2 string) (*driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAWSDefaultServiceQuota(ctx, arg1, arg2)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetAWSDefaultServiceQuota", CanFail: true},
-		func() map[string]any { return map[string]any{"serviceCode": serviceCode, "quotaCode": quotaCode} },
+		func() map[string]any { return map[string]any{"serviceCode": arg1, "quotaCode": arg2} },
 		func(ctx context.Context) (*driver.Quota, error) {
-			return a.Mock.GetAWSDefaultServiceQuota(ctx, serviceCode, quotaCode)
+			return a.Mock.GetAWSDefaultServiceQuota(ctx, arg1, arg2)
 		})
 }
 
-func (a *API) GetRequestedServiceQuotaChange(ctx context.Context, requestID string) (*driver.ChangeRequest, error) {
+func (a *API) GetAssociationForServiceQuotaTemplate(ctx context.Context) (string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetRequestedServiceQuotaChange(ctx, requestID)
+		return a.Mock.GetAssociationForServiceQuotaTemplate(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetAssociationForServiceQuotaTemplate", CanFail: true},
+		nil,
+		func(ctx context.Context) (string, error) { return a.Mock.GetAssociationForServiceQuotaTemplate(ctx) })
+}
+
+func (a *API) GetRequestedServiceQuotaChange(ctx context.Context, id string) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRequestedServiceQuotaChange(ctx, id)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetRequestedServiceQuotaChange", CanFail: true},
-		func() map[string]any { return map[string]any{"requestID": requestID} },
+		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.ChangeRequest, error) {
-			return a.Mock.GetRequestedServiceQuotaChange(ctx, requestID)
+			return a.Mock.GetRequestedServiceQuotaChange(ctx, id)
 		})
 }
 
-func (a *API) GetServiceQuota(ctx context.Context, serviceCode string, quotaCode string) (*driver.Quota, error) {
+func (a *API) GetServiceQuota(ctx context.Context, arg1 string, arg2 string) (*driver.Quota, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetServiceQuota(ctx, serviceCode, quotaCode)
+		return a.Mock.GetServiceQuota(ctx, arg1, arg2)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetServiceQuota", CanFail: true},
-		func() map[string]any { return map[string]any{"serviceCode": serviceCode, "quotaCode": quotaCode} },
-		func(ctx context.Context) (*driver.Quota, error) {
-			return a.Mock.GetServiceQuota(ctx, serviceCode, quotaCode)
-		})
+		func() map[string]any { return map[string]any{"serviceCode": arg1, "quotaCode": arg2} },
+		func(ctx context.Context) (*driver.Quota, error) { return a.Mock.GetServiceQuota(ctx, arg1, arg2) })
 }
 
-func (a *API) ListAWSDefaultServiceQuotas(ctx context.Context, serviceCode string) ([]driver.Quota, error) {
+func (a *API) GetServiceQuotaForContext(ctx context.Context, in *driver.GetQuotaInput) (*driver.Quota, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListAWSDefaultServiceQuotas(ctx, serviceCode)
+		return a.Mock.GetServiceQuotaForContext(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetServiceQuota", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Quota, error) { return a.Mock.GetServiceQuotaForContext(ctx, in) })
+}
+
+func (a *API) GetServiceQuotaIncreaseRequestFromTemplate(ctx context.Context, key driver.TemplateKey) (*driver.TemplateRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetServiceQuotaIncreaseRequestFromTemplate(ctx, key)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "GetServiceQuotaIncreaseRequestFromTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"key": key} },
+		func(ctx context.Context) (*driver.TemplateRequest, error) {
+			return a.Mock.GetServiceQuotaIncreaseRequestFromTemplate(ctx, key)
+		})
+}
+
+func (a *API) ListAWSDefaultServiceQuotas(ctx context.Context, arg1 string) ([]driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAWSDefaultServiceQuotas(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListAWSDefaultServiceQuotas", CanFail: true},
-		func() map[string]any { return map[string]any{"serviceCode": serviceCode} },
+		func() map[string]any { return map[string]any{"serviceCode": arg1} },
 		func(ctx context.Context) ([]driver.Quota, error) {
-			return a.Mock.ListAWSDefaultServiceQuotas(ctx, serviceCode)
+			return a.Mock.ListAWSDefaultServiceQuotas(ctx, arg1)
 		})
 }
 
-func (a *API) ListRequestedServiceQuotaChangeHistory(ctx context.Context, serviceCode string, quotaCode string) ([]driver.ChangeRequest, error) {
+func (a *API) ListAWSDefaultServiceQuotasPage(ctx context.Context, in *driver.ListQuotasInput) ([]driver.Quota, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListRequestedServiceQuotaChangeHistory(ctx, serviceCode, quotaCode)
+		return a.Mock.ListAWSDefaultServiceQuotasPage(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListAWSDefaultServiceQuotas", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Quota, string, error) {
+			return a.Mock.ListAWSDefaultServiceQuotasPage(ctx, in)
+		})
+}
+
+func (a *API) ListRequestedServiceQuotaChangeHistory(ctx context.Context, arg1 string, arg2 string) ([]driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRequestedServiceQuotaChangeHistory(ctx, arg1, arg2)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListRequestedServiceQuotaChangeHistory", CanFail: true},
-		func() map[string]any { return map[string]any{"serviceCode": serviceCode, "quotaCode": quotaCode} },
+		func() map[string]any { return map[string]any{"serviceCode": arg1, "quotaCode": arg2} },
 		func(ctx context.Context) ([]driver.ChangeRequest, error) {
-			return a.Mock.ListRequestedServiceQuotaChangeHistory(ctx, serviceCode, quotaCode)
+			return a.Mock.ListRequestedServiceQuotaChangeHistory(ctx, arg1, arg2)
 		})
 }
 
-func (a *API) ListServiceQuotas(ctx context.Context, serviceCode string) ([]driver.Quota, error) {
+func (a *API) ListRequestedServiceQuotaChangeHistoryByQuota(ctx context.Context, in *driver.HistoryInput) ([]driver.ChangeRequest, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListServiceQuotas(ctx, serviceCode)
+		return a.Mock.ListRequestedServiceQuotaChangeHistoryByQuota(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListRequestedServiceQuotaChangeHistoryByQuota", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.ChangeRequest, string, error) {
+			return a.Mock.ListRequestedServiceQuotaChangeHistoryByQuota(ctx, in)
+		})
+}
+
+func (a *API) ListRequestedServiceQuotaChangeHistoryPage(ctx context.Context, in *driver.HistoryInput) ([]driver.ChangeRequest, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRequestedServiceQuotaChangeHistoryPage(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListRequestedServiceQuotaChangeHistory", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.ChangeRequest, string, error) {
+			return a.Mock.ListRequestedServiceQuotaChangeHistoryPage(ctx, in)
+		})
+}
+
+func (a *API) ListServiceQuotaIncreaseRequestsInTemplate(ctx context.Context, in *driver.ListTemplateRequestsInput) ([]driver.TemplateRequest, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceQuotaIncreaseRequestsInTemplate(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListServiceQuotaIncreaseRequestsInTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.TemplateRequest, string, error) {
+			return a.Mock.ListServiceQuotaIncreaseRequestsInTemplate(ctx, in)
+		})
+}
+
+func (a *API) ListServiceQuotas(ctx context.Context, arg1 string) ([]driver.Quota, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceQuotas(ctx, arg1)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListServiceQuotas", CanFail: true},
-		func() map[string]any { return map[string]any{"serviceCode": serviceCode} },
-		func(ctx context.Context) ([]driver.Quota, error) { return a.Mock.ListServiceQuotas(ctx, serviceCode) })
+		func() map[string]any { return map[string]any{"serviceCode": arg1} },
+		func(ctx context.Context) ([]driver.Quota, error) { return a.Mock.ListServiceQuotas(ctx, arg1) })
 }
 
-func (a *API) RequestServiceQuotaIncrease(ctx context.Context, serviceCode string, quotaCode string, desired float64) (*driver.ChangeRequest, error) {
+func (a *API) ListServiceQuotasPage(ctx context.Context, in *driver.ListQuotasInput) ([]driver.Quota, string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.RequestServiceQuotaIncrease(ctx, serviceCode, quotaCode, desired)
+		return a.Mock.ListServiceQuotasPage(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListServiceQuotas", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Quota, string, error) {
+			return a.Mock.ListServiceQuotasPage(ctx, in)
+		})
+}
+
+func (a *API) ListServices(ctx context.Context, in *driver.ListServicesInput) ([]driver.Service, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServices(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListServices", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Service, string, error) { return a.Mock.ListServices(ctx, in) })
+}
+
+func (a *API) ListTagsForResource(ctx context.Context, arg1 string) ([]driver.Tag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTagsForResource(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ListTagsForResource", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceARN": arg1} },
+		func(ctx context.Context) ([]driver.Tag, error) { return a.Mock.ListTagsForResource(ctx, arg1) })
+}
+
+func (a *API) PutServiceQuotaIncreaseRequestIntoTemplate(ctx context.Context, in *driver.PutTemplateRequestInput) (*driver.TemplateRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutServiceQuotaIncreaseRequestIntoTemplate(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "PutServiceQuotaIncreaseRequestIntoTemplate", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.TemplateRequest, error) {
+			return a.Mock.PutServiceQuotaIncreaseRequestIntoTemplate(ctx, in)
+		})
+}
+
+func (a *API) RequestServiceQuotaIncrease(ctx context.Context, arg1 string, arg2 string, desired float64) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RequestServiceQuotaIncrease(ctx, arg1, arg2, desired)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "RequestServiceQuotaIncrease", CanFail: true},
 		func() map[string]any {
-			return map[string]any{"serviceCode": serviceCode, "quotaCode": quotaCode, "desired": desired}
+			return map[string]any{"serviceCode": arg1, "quotaCode": arg2, "desired": desired}
 		},
 		func(ctx context.Context) (*driver.ChangeRequest, error) {
-			return a.Mock.RequestServiceQuotaIncrease(ctx, serviceCode, quotaCode, desired)
+			return a.Mock.RequestServiceQuotaIncrease(ctx, arg1, arg2, desired)
 		})
+}
+
+func (a *API) RequestServiceQuotaIncreaseWithOptions(ctx context.Context, in *driver.IncreaseInput) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RequestServiceQuotaIncreaseWithOptions(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "RequestServiceQuotaIncrease", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.ChangeRequest, error) {
+			return a.Mock.RequestServiceQuotaIncreaseWithOptions(ctx, in)
+		})
+}
+
+func (a *API) ResolveRequest(ctx context.Context, id string, status driver.Status) (*driver.ChangeRequest, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ResolveRequest(ctx, id, status)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "ResolveRequest", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "status": status} },
+		func(ctx context.Context) (*driver.ChangeRequest, error) {
+			return a.Mock.ResolveRequest(ctx, id, status)
+		})
+}
+
+func (a *API) TagResource(ctx context.Context, arg1 string, tags []driver.Tag) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.TagResource(ctx, arg1, tags)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "TagResource", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceARN": arg1, "tags": tags} },
+		func(ctx context.Context) error { return a.Mock.TagResource(ctx, arg1, tags) })
+}
+
+func (a *API) UntagResource(ctx context.Context, arg1 string, tagKeys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UntagResource(ctx, arg1, tagKeys)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "servicequotas", Native: a.native, Operation: "UntagResource", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceARN": arg1, "tagKeys": tagKeys} },
+		func(ctx context.Context) error { return a.Mock.UntagResource(ctx, arg1, tagKeys) })
 }

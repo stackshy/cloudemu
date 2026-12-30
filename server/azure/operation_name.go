@@ -36,7 +36,7 @@ type armTarget struct {
 // parseTarget reads the target of an ARM request. ok is false for a path that
 // is not under a subscription.
 func parseTarget(method, urlPath string) (t armTarget, ok bool) {
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	parts := pathSegments(urlPath)
 	if len(parts) < pairLen || !strings.EqualFold(parts[0], "subscriptions") || parts[1] == "" {
 		return armTarget{}, false
 	}

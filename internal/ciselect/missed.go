@@ -16,7 +16,7 @@ import (
 
 const (
 	// maxMerges is how many merges a report looks at, the newest first: about
-	// those of 3 busy hours.
+	// those of a busy day.
 	maxMerges = 45
 	// maxGreen is how many green runs of an event it looks at for a full one.
 	maxGreen = 50
@@ -27,7 +27,9 @@ const (
 	testJob   = "Test"
 	raceJob   = "Race"
 	compatJob = "Compat matrix"
-	lintJob   = "Lint"
+	// compileJob compiles the contrib modules without their tests.
+	compileJob = "Contrib compile"
+	lintJob    = "Lint"
 
 	releaseJob   = "Release builds"
 	realUserJob  = "Real-user"
@@ -168,8 +170,9 @@ func failed(j job) bool {
 	return false
 }
 
-// failLine is the line go test ends a failed package with.
-var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu/v2(\S*)\s`)
+// failLine is the line go test ends a failed package with. The contrib modules
+// people install have no v2 in their path.
+var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu(?:/v2)?(/\S*)?\s`)
 
 func failedPackages(log string) []string {
 	var out []string
@@ -276,7 +279,7 @@ func planOf(ctx context.Context, root, commit string) (plan, error) {
 	}
 	defer remove()
 
-	p, _, err := planFor(ctx, dir, commit+"~1", commit)
+	p, _, err := planFor(ctx, dir, commit+"~1", commit, nil)
 
 	return p, err
 }
@@ -390,9 +393,11 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 
 	switch kind {
 	case releaseJob:
-		out = len(p.Small) > 0
+		out = !p.Release
 	case compatJob:
 		out = !p.Compat
+	case compileJob:
+		out = !p.Compile
 	case contribJob:
 		out = !slices.Contains(p.Contrib, name)
 	case terraformJob:
@@ -406,9 +411,8 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	return out
 }
 
-// packagesLeftOut are the red packages a code change did not test. Race runs
-// its fixed lists on every one, but for those of a cloud the change does not
-// reach.
+// packagesLeftOut are the red packages a code change did not test. Race also ran
+// its fixed lists when the change was one of raceCore.
 func (p *plan) packagesLeftOut(kind string, r red) []string {
 	var out []string
 
@@ -417,8 +421,7 @@ func (p *plan) packagesLeftOut(kind string, r red) []string {
 		ran := slices.Contains(p.Tests, dir)
 
 		if kind == raceJob {
-			c := cloudOf(dir)
-			ran = slices.Contains(p.Raced, dir) || len(p.Small) == 0 && (ran || c == "" || slices.Contains(p.Clouds, c))
+			ran = p.Subset || slices.Contains(p.Raced, dir)
 		}
 
 		if !ran {

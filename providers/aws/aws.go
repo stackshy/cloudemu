@@ -718,6 +718,10 @@ func wirePostBuildServices(o *config.Options, chain *intercept.Chain, p *Provide
 	p.Backup.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	p.Backup.SetSNS(backupTopics{p.SNS.Mock})
 	wireBackup(p)
+
+	// Service Quotas records request status changes in CloudTrail, and puts them
+	// on the default EventBridge bus while a trail is logging.
+	p.ServiceQuotas.SetTrail(p.CloudTrail.Mock)
 }
 
 // wireLifecycleEvents points each service's native lifecycle events at the
@@ -739,6 +743,7 @@ func wireLifecycleEvents(p *Provider) {
 	p.SageMaker.SetEventPublisher(p.EventBridge.Mock)
 	p.Batch.SetEventPublisher(p.EventBridge.Mock)
 	p.CodeArtifact.SetEventPublisher(p.EventBridge.Mock)
+	p.ServiceQuotas.SetEventPublisher(p.EventBridge.Mock)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's

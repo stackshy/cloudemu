@@ -259,11 +259,13 @@ These rules hold in every cloud. Tests check them on each pull request.
 
 **Only providers keep data.** Create a bucket and the S3 provider remembers it. The server, the handlers and the interceptors remember nothing. That's why a reset can empty everything and a snapshot can save everything.
 
-**Handlers only translate.** Checks, default values and "not found" belong in the provider. Go code never passes through a handler, so a rule in there would be missing for half of our users. Some older handlers still have rules in them. Please don't copy those.
+**Handlers only translate.** Checks, default values and "not found" belong in the provider. Go code never passes through a handler, so a rule in there would be missing for half of our users. Some older handlers still have rules in them. Please don't copy those. [Is it a rule or the format?](#is-it-a-rule-or-the-format) helps when you aren't sure.
 
 **Providers don't know HTTP.** They return an error such as `NotFound`, and the handler turns it into the 404 of its cloud.
 
 **Every call takes the same way.** A handler reaches a service through its driver, never through the provider. The interceptors run once for each call.
+
+**One request is one operation.** The handler makes one driver call, and that call does all of it or nothing. If a handler deletes the old route and then adds the new one, a mistake in the second step leaves the user without a route.
 
 **No silent surprises.** A request we don't support gets a "not implemented" error in the format of its cloud. It never ends up in some other operation.
 
@@ -287,6 +289,32 @@ If a test tells you that you broke a rule, change your code. If you think the ru
 - It should happen on every call of every service: **an interceptor**.
 - Every service of a cloud should refuse something in the same way: **the gates**.
 - One service should react to another: **the provider**, and **the factory** connects the two.
+
+## Is it a rule or the format?
+
+This is the mistake we see most. Ask yourself: if a Go program calls the provider directly, does it get the same answer? If not, the code is in the wrong layer.
+
+These are about the format, so they stay in the handler:
+
+- The JSON is broken, or a number is not a number.
+- A part of the path is missing, or a page token can't be read.
+- Nobody knows this operation.
+
+These are rules, so they belong in the provider:
+
+- A name is missing, too long or has a wrong character.
+- The caller left something out and the cloud fills it in.
+- The thing doesn't exist, exists already, is still in use or is in the wrong state.
+- Two things are wrong, and one error has to come first.
+- A new resource gets its id, its key or its time.
+
+Watch out for a few that look right:
+
+- **A check beside the operation.** If the provider has a `ValidateQueue` and only the handler calls it, Go code still skips it. `CreateQueue` itself has to check.
+- **Look first, then change.** A handler that reads a queue, checks its state and then updates it leaves a gap: another request can come in between. The provider does all of it under its lock.
+- **A default on the way out.** If the provider returns nothing and the handler writes `STANDARD`, Go code sees nothing.
+- **A setting hidden in a tag.** Sooner or later it shows up in somebody's list of tags. Give it a field in the driver.
+- **A rule of one cloud in a shared driver.** What Google refuses may be a fine name on AWS. The rule goes into Google's provider.
 
 ## Add an operation
 

@@ -1,6 +1,7 @@
-// Command ciselect prints what CI has to run for a pull request, and for a small
-// change in the merge queue: the packages to test and the legs of the other jobs
-// that the change can break.
+// Command ciselect prints what CI has to run for a pull request and in the merge
+// queue: the packages to test and the legs of the other jobs that the change can
+// break. In the queue it leaves out what the green run of the pull request did
+// and nothing that landed later can break.
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
 //	go run ./internal/ciselect -missed <run>
@@ -28,17 +29,23 @@ import (
 	"strings"
 )
 
-// Each Test shard gets up to shardPackages packages. maxShards is the matrix of
-// a full run.
+// Each Test shard gets up to shardPackages packages, each Race shard up to
+// racePackages. maxShards is the matrix of a full run, raceShards the most a
+// change gets that is not wide.
 const (
 	shardPackages = 60
 	maxShards     = 8
+	racePackages  = 10
+	raceShards    = 4
+	// everyPlatform is the leg of Release builds that type-checks the CLI for all
+	// of them. A run without an answer compiles it for each one.
+	everyPlatform = "every platform"
 	outputMode    = 0o600
 )
 
 var (
 	errEmpty = errors.New("the change selects no test package: the selection is broken")
-	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit>")
+	errUsage = errors.New("usage: ciselect -base <commit> -head <commit>, -missed <run>, or -tested <commit> -before <commit>")
 )
 
 func main() {
@@ -53,6 +60,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	base := fs.String("base", "", "the commit the pull request starts from")
 	head := fs.String("head", "", "the head of the pull request, checked out here")
 	tested := fs.String("tested", "", "the commit of a push or the head of a release: leave out what a green run already did")
+	before := fs.String("before", "", "with -tested, the commit the branch was at before the push")
 	missed := fs.String("missed", "", "a red run of development: name what the merged pull requests had left out")
 
 	if err := fs.Parse(args); err != nil {
@@ -64,7 +72,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 	}
 
 	if *tested != "" {
-		return reportTested(ctx, out, *tested)
+		return reportTested(ctx, out, *tested, *before)
 	}
 
 	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
@@ -78,7 +86,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return reportMissed(ctx, out, root, *missed)
 	}
 
-	p, total, err := planFor(ctx, root, *base, *head)
+	var since *sincePull
+	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent {
+		since = queuedPull(ctx, out, root, *base, *head)
+	}
+
+	p, total, err := planFor(ctx, root, *base, *head, since)
 	if err != nil {
 		return err
 	}
@@ -88,7 +101,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // print writes the plan to the log, the summary of the run and its outputs.
 func (p *plan) print(out io.Writer, total int) error {
-	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent && !p.lands() {
+	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent && p.Why != "" {
 		return p.printAll(out)
 	}
 
@@ -106,20 +119,18 @@ func (p *plan) print(out io.Writer, total int) error {
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
 }
 
-// lands reports whether the merge queue may run the plan alone: that of a small
-// change, or of one that builds no program.
-func (p *plan) lands() bool {
-	return p.Why == "" && (len(p.Small) > 0 || p.Text || !p.Code)
-}
-
 // printAll says why the merge queue leaves nothing out. It writes no output:
 // without an answer every job runs, with every leg.
 func (p *plan) printAll(out io.Writer) error {
-	text := "The change is shared, so the merge queue runs every test: " + cmp.Or(p.Why, p.Shared, "the services are not known") + "."
+	text := "The merge queue runs every job with every leg: " + p.Why + "."
 	fmt.Fprintln(out, text)
 
 	return appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), "### What this run checks\n\n"+text+"\n")
 }
+
+// lint reports whether Lint runs: not on text, and in the queue only when Go code
+// landed since the green run.
+func (p *plan) lint() bool { return !p.Text && (p.Proven == "" || p.Relint) }
 
 // oneOf reports whether exactly one is true.
 func oneOf(modes ...bool) bool {
@@ -134,8 +145,9 @@ func oneOf(modes ...bool) bool {
 	return n == 1
 }
 
-// planFor returns the plan of base...head and how many packages have tests.
-func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
+// planFor returns the plan of base...head and how many packages have tests. since
+// is what the merge queue knows about the run of the pull request, nil for nothing.
+func planFor(ctx context.Context, root, base, head string, since *sincePull) (plan, int, error) {
 	start, err := git(ctx, root, "merge-base", base, head)
 	if err != nil {
 		return plan{}, 0, err
@@ -176,6 +188,12 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 	}
 
 	p.narrow(changes, graphs, s)
+	p.fixturesOnly(changes, s)
+
+	if since != nil {
+		landed := choose(since.landed, graphs, contrib)
+		p.prove(since, &landed)
+	}
 
 	return p, len(graphs[1].tests), nil
 }
@@ -183,6 +201,9 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 // mutationTests are the packages of the root module with tests that prove a
 // guard on broken copies of what it guards.
 func mutationTests() []string { return []string{serveDir, guards} }
+
+// provingTests is the -skip pattern of those tests.
+const provingTests = "Catches$"
 
 // skipMutations is the -skip pattern of those tests, for a change of neither
 // the guards nor the CI: they take longer than the guards, and only such a
@@ -195,7 +216,7 @@ func skipMutations(changes []change) string {
 		return ""
 	}
 
-	return "Catches$"
+	return provingTests
 }
 
 // checkout puts a commit into a directory of its own.
@@ -364,21 +385,18 @@ func (p *plan) outputs() string {
 		shards = min(maxShards, max(1, (len(p.Tests)+shardPackages-1)/shardPackages))
 	}
 
-	numbers := make([]int, shards)
-	for i := range numbers {
-		numbers[i] = i + 1
+	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers(shards)))
+
+	// More directories than the classifier gives few shards keep its answer, as
+	// does the fixed list.
+	if p.Race && !p.Subset && len(p.Raced) <= raceShards*racePackages {
+		fmt.Fprintf(&b, "race_shards=%s\n", asJSON(numbers(max(1, (len(p.Raced)+racePackages-1)/racePackages))))
 	}
 
-	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers))
-
-	small := len(p.Small) > 0
-	if small {
-		fmt.Fprint(&b, "race_shards=[1]\n")
-	}
-
-	fmt.Fprintf(&b, "race_subset=%t\n", !small)
-	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", !p.Text, p.binary())
-	fmt.Fprintf(&b, "release=%t\ncompat=%t\n", !p.Text && !small, !p.Text && p.Compat)
+	fmt.Fprintf(&b, "race=%t\nrace_subset=%t\n", p.Race, p.Subset)
+	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", p.lint(), p.binary())
+	fmt.Fprintf(&b, "release=%t\nrelease_targets=[%q]\n", p.Release, everyPlatform)
+	fmt.Fprintf(&b, "compat=%t\ncontrib_compile=%t\n", p.Compat, p.Compile)
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
 	fmt.Fprintf(&b, "image=%t\nimage_legs=%s\n", len(p.ImageLegs) > 0, asJSON(orEmpty(p.ImageLegs)))
 	fmt.Fprintf(&b, "terraform_legs=%s\n", asJSON(orEmpty(p.Terraform)))
@@ -389,6 +407,16 @@ func (p *plan) outputs() string {
 	}
 
 	return b.String()
+}
+
+// numbers are the shards 1 to n.
+func numbers(n int) []int {
+	out := make([]int, n)
+	for i := range out {
+		out[i] = i + 1
+	}
+
+	return out
 }
 
 func paths(dirs []string) []string {
