@@ -38,6 +38,7 @@ type ciJob struct {
 	Env             map[string]string `yaml:"env"`
 	Outputs         map[string]string `yaml:"outputs"`
 	Permissions     map[string]string `yaml:"permissions"`
+	Concurrency     map[string]string `yaml:"concurrency"`
 	Strategy        struct {
 		Matrix map[string]any `yaml:"matrix"`
 	} `yaml:"strategy"`

@@ -28,8 +28,11 @@ jobs:
       )
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    concurrency: # one after the other, so two people can't take the same issue
-      group: welcome-${{ github.event.pull_request.number || github.event.issue.number }}
+    # One after the other: two people can't take the same issue, and one person
+    # can't pass the limit with several comments at once. The others wait.
+    concurrency:
+      group: welcome
+      queue: max
     permissions:
       contents: read # the script
       issues: write # comment and assign
