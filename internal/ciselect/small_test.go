@@ -54,6 +54,8 @@ func TestSmall(t *testing.T) {
 		"go-mod":            {[]string{"providers/aws/sns/sns.go", "go.mod"}, nil},
 		"unknown":           {[]string{"providers/aws/sns/sns.go", "somewhere/new.txt"}, nil},
 		"guard":             {[]string{"providers/aws/sns/sns.go", "internal/archguard/packages_test.go"}, nil},
+		"guard-list":        {[]string{"providers/aws/sns/sns.go", "internal/archguard/testdata/driver_api.golden"}, []string{"aws/sns"}},
+		"only-a-guard-list": {[]string{"internal/archguard/testdata/driver_api.golden"}, nil},
 		"row-list":          {[]string{"providers/aws/sns/sns.go", "internal/servetest/runcheck/rows/terraform/gcp.txt"}, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -94,6 +96,10 @@ func checkSmall(t *testing.T, p *plan, shared []string) {
 				t.Errorf("%s is not tested: %v", layer+name, p.Tests)
 			}
 		}
+	}
+
+	if !slices.Contains(p.Tests, "persist") {
+		t.Errorf("a small change does not test persist, which reads a list of the guards: %v", p.Tests)
 	}
 
 	if !slices.Contains(p.Tests, guards) || slices.ContainsFunc(slowReaders(), func(r string) bool { return slices.Contains(p.Tests, r) }) {

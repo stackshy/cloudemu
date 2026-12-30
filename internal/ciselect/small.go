@@ -17,6 +17,11 @@ const maxServices = 3
 // serve or write the generated pages, which the Checks job does too.
 func slowReaders() []string { return []string{serveDir, coverage, harness} }
 
+// guardLists are the lists of the guards, such as the golden file of the driver
+// interfaces, which most changes of a service extend. Only the guards and a test
+// of persist read them, and a small change runs both.
+const guardLists = guards + "/testdata"
+
 // narrow cuts the plan down to the services of a small change: every code file
 // belongs to the packages of at most maxServices services, and nothing else of
 // the repository is built on them but the provider, the server and the handlers
@@ -69,7 +74,7 @@ func (s *services) named(dir string) bool { return under(dir, "services") || s.c
 // or why it is shared.
 func (s *services) touched(changes []change, graphs []*graph) (of, dirs []string, why string) {
 	for _, c := range changes {
-		if c.reading() || c.alwaysChecked() {
+		if c.reading() || c.alwaysChecked() || under(c.file, guardLists) {
 			continue
 		}
 
