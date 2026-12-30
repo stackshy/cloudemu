@@ -835,6 +835,83 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	require.Error(t, e2.Restore(ctx, snapshot.Segment{State: []byte("{")}))
 }
 
+// TestPlainListsHoldEveryPage compares the lists without pages with those that
+// have them.
+func TestPlainListsHoldEveryPage(t *testing.T) {
+	ctx := context.Background()
+	reg := resourceexplorer2.NewRegistry()
+	e := newRegion(reg, east)
+	newRegion(reg, west)
+
+	for i := range 51 {
+		_, err := e.CreateView(ctx, driver.ViewInput{Name: fmt.Sprintf("v-%02d", i)})
+		require.NoError(t, err)
+	}
+
+	arns, err := e.ListViews(ctx)
+	require.NoError(t, err)
+	assert.Len(t, arns, 51)
+
+	page, next, err := e.ListViewsPage(ctx, driver.Page{})
+	require.NoError(t, err)
+	assert.Equal(t, arns[:50], page)
+
+	page, next, err = e.ListViewsPage(ctx, driver.Page{NextToken: next})
+	require.NoError(t, err)
+	assert.Equal(t, arns[50:], page)
+	assert.Empty(t, next)
+
+	all, err := e.ListIndexes(ctx)
+	require.NoError(t, err)
+	require.Len(t, all, 2)
+	assert.Equal(t, []string{east, west}, []string{all[0].Region, all[1].Region})
+
+	one, _, err := e.ListIndexesPage(ctx, driver.ListIndexesInput{Regions: []string{west}})
+	require.NoError(t, err)
+	assert.Equal(t, all[1:], one)
+}
+
+// TestRestoreReplacesSetUpRegions checks that a region a setup task reached, and
+// that has no mock of its own, comes back with the region that ran the task and
+// goes away when that one is restored to something else.
+func TestRestoreReplacesSetUpRegions(t *testing.T) {
+	ctx := context.Background()
+	m := newRegion(nil, east)
+
+	empty, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	_, err = m.CreateResourceExplorerSetup(ctx, driver.CreateSetupInput{
+		Regions: []string{west}, AggregatorRegions: []string{west}, ViewName: "main",
+	})
+	require.NoError(t, err)
+
+	want, err := m.ListIndexes(ctx)
+	require.NoError(t, err)
+	require.Len(t, want, 2)
+
+	full, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	reg := resourceexplorer2.NewRegistry()
+	r := newRegion(reg, east)
+	require.NoError(t, r.Restore(ctx, full))
+
+	got, err := r.ListIndexes(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, want, got)
+
+	require.NoError(t, r.Restore(ctx, empty))
+	got, err = r.ListIndexes(ctx)
+	require.NoError(t, err)
+	assert.Len(t, got, 1)
+
+	require.NoError(t, r.Restore(ctx, full))
+	arns, err := newRegion(reg, west).ListViews(ctx)
+	require.NoError(t, err)
+	assert.Len(t, arns, 1, "a region that starts later finds its views")
+}
+
 func TestConcurrentUse(t *testing.T) {
 	ctx := context.Background()
 	reg := resourceexplorer2.NewRegistry()

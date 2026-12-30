@@ -105,14 +105,12 @@ func (m *Mock) CreateView(_ context.Context, in driver.ViewInput) (*driver.View,
 	m.reg.mu.Lock()
 	defer m.reg.mu.Unlock()
 
-	if token != "" {
-		if prior := m.viewWithToken(token); prior != nil {
-			if !sameRequest(prior.Request, &want) {
-				return nil, cerrors.New(cerrors.AlreadyExists, "ClientToken was already used with different parameters")
-			}
-
-			return m.observeView(prior), nil
+	if prior := m.viewWithToken(token); prior != nil {
+		if !sameRequest(prior.Request, &want) {
+			return nil, cerrors.New(cerrors.AlreadyExists, "ClientToken was already used with different parameters")
 		}
+
+		return m.observeView(prior), nil
 	}
 
 	if v := m.reg.viewNamed(m.region, in.Name); v != nil {
@@ -128,9 +126,13 @@ func (m *Mock) CreateView(_ context.Context, in driver.ViewInput) (*driver.View,
 	return m.observeView(rec), nil
 }
 
-// viewWithToken returns the region's view created with token, or nil. The
-// caller holds the lock.
+// viewWithToken returns the region's view created with token, or nil. An empty
+// token finds none. The caller holds the lock.
 func (m *Mock) viewWithToken(token string) *viewRecord {
+	if token == "" {
+		return nil
+	}
+
 	for _, v := range m.state().Views {
 		if v.ClientToken == token {
 			return v
