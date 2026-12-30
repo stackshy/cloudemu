@@ -171,7 +171,8 @@ func TestSDKRouteDisableBgpPropagation(t *testing.T) {
 
 // TestSDKRouteNextHopTypeValidation guards the nextHopType validation on the
 // standalone route path: an unknown next-hop type is rejected, and a
-// nextHopIpAddress is only permitted when the type is VirtualAppliance.
+// nextHopIpAddress is required when the type is VirtualAppliance and refused
+// for the others.
 func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
@@ -213,6 +214,13 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 				AddressPrefix:    to.Ptr("10.0.0.0/16"),
 				NextHopType:      to.Ptr(armnetwork.RouteNextHopTypeInternet),
 				NextHopIPAddress: to.Ptr("10.0.0.4"),
+			},
+		},
+		{
+			name: "virtual-appliance-without-ip",
+			props: &armnetwork.RoutePropertiesFormat{
+				AddressPrefix: to.Ptr("10.1.0.0/16"),
+				NextHopType:   to.Ptr(armnetwork.RouteNextHopTypeVirtualAppliance),
 			},
 		},
 	} {
