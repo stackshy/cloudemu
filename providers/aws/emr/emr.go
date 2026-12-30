@@ -2,6 +2,7 @@
 package emr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"sync"
@@ -76,17 +77,12 @@ type Mock struct {
 	lastSample map[string]time.Time
 }
 
-// New returns an empty EMR backend. A nil clock falls back to the real clock.
+// New returns an empty EMR backend.
 func New(opts *config.Options) *Mock {
-	accountID, region, clock := opts.AccountID, opts.Region, opts.Clock
-	if clock == nil {
-		clock = config.RealClock{}
-	}
-
 	return &Mock{
-		clock:      clock,
-		accountID:  accountID,
-		region:     region,
+		clock:      opts.Clock,
+		accountID:  opts.AccountID,
+		region:     opts.Region,
 		clusters:   memstore.New[*driver.Cluster](),
 		groups:     memstore.New[*driver.InstanceGroup](),
 		secConfig:  memstore.New[*driver.SecurityConfig](),
@@ -109,7 +105,7 @@ func isTerminal(state string) bool {
 
 // RunJobFlow creates a driver.Cluster in WAITING and returns it. Steps carried in the
 // request execute instantly. Bad input is rejected before an id is used.
-func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
+func (s *Mock) RunJobFlow(_ context.Context, in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 	if in == nil {
 		return nil, validationErrorf("1 validation error detected: Value null at 'name' failed to satisfy constraint: " +
 			"Member must not be null")
@@ -141,6 +137,7 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 		VisibleToAll:             derefBool(in.VisibleToAllUsers, true),
 		UnhealthyNodeReplacement: derefBool(in.UnhealthyNodeReplacement, false),
 		StepConcurrency:          1,
+		Configurations:           copyConfigurations(in.Configurations),
 	}
 
 	if in.StepConcurrencyLevel != nil {
@@ -215,7 +212,7 @@ func (s *Mock) newStep(sc driver.StepConfig, now time.Time) *driver.Step {
 }
 
 // AddJobFlowSteps appends steps to a live driver.Cluster and returns their ids.
-func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]string, error) {
+func (s *Mock) AddJobFlowSteps(_ context.Context, clusterID string, steps []driver.StepConfig) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -246,7 +243,7 @@ func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]s
 // PENDING/RUNNING driver.Step is canceled (request SUBMITTED); a driver.Step already in a
 // terminal state (steps run instantly, so COMPLETED) reports FAILED with a
 // not-cancelable reason, matching real EMR.
-func (s *Mock) CancelSteps(clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
+func (s *Mock) CancelSteps(_ context.Context, clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -288,7 +285,7 @@ func cancelStep(c *driver.Cluster, id string) driver.CancelStepsInfo {
 
 // TerminateJobFlows moves each named live driver.Cluster to TERMINATED. Unknown or
 // already-terminated ids are ignored, matching TerminateJobFlows' idempotency.
-func (s *Mock) TerminateJobFlows(ids []string) error {
+func (s *Mock) TerminateJobFlows(_ context.Context, ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -320,7 +317,7 @@ func (s *Mock) TerminateJobFlows(ids []string) error {
 }
 
 // DescribeCluster returns a copy of a driver.Cluster.
-func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
+func (s *Mock) DescribeCluster(_ context.Context, id string) (*driver.Cluster, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -334,7 +331,7 @@ func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
 
 // ListClusters returns driver.Cluster summaries newest-first, filtered by state and
 // creation window.
-func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
+func (s *Mock) ListClusters(_ context.Context, f driver.ClusterFilter) ([]*driver.Cluster, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -351,12 +348,12 @@ func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
 		}
 	}
 
-	return out
+	return out, nil
 }
 
 // ListSteps returns driver.Step summaries for a driver.Cluster newest-first, filtered by state
 // and id.
-func (s *Mock) ListSteps(clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
+func (s *Mock) ListSteps(_ context.Context, clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -378,7 +375,7 @@ func (s *Mock) ListSteps(clusterID string, f driver.StepFilter) ([]*driver.Step,
 }
 
 // DescribeStep returns a copy of a single driver.Step on a driver.Cluster.
-func (s *Mock) DescribeStep(clusterID, stepID string) (*driver.Step, error) {
+func (s *Mock) DescribeStep(_ context.Context, clusterID, stepID string) (*driver.Step, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -422,21 +419,21 @@ func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 }
 
 // SetTerminationProtection sets TerminationProtected on every live cluster in ids.
-func (s *Mock) SetTerminationProtection(ids []string, protected bool) error {
+func (s *Mock) SetTerminationProtection(_ context.Context, ids []string, protected bool) error {
 	return s.setClusterFlag(ids, func(c *driver.Cluster) {
 		c.TerminationProtected = protected
 	})
 }
 
 // SetVisibleToAllUsers sets VisibleToAll on every live cluster in ids.
-func (s *Mock) SetVisibleToAllUsers(ids []string, visible bool) error {
+func (s *Mock) SetVisibleToAllUsers(_ context.Context, ids []string, visible bool) error {
 	return s.setClusterFlag(ids, func(c *driver.Cluster) {
 		c.VisibleToAll = visible
 	})
 }
 
 // SetKeepJobFlowAliveWhenNoSteps sets KeepAlive (and AutoTerminate) on every live cluster in ids.
-func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(ids []string, keepAlive bool) error {
+func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(_ context.Context, ids []string, keepAlive bool) error {
 	return s.setClusterFlag(ids, func(c *driver.Cluster) {
 		c.KeepAlive = keepAlive
 		c.AutoTerminate = !keepAlive
@@ -444,7 +441,7 @@ func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(ids []string, keepAlive bool) erro
 }
 
 // SetUnhealthyNodeReplacement sets UnhealthyNodeReplacement on every live cluster in ids.
-func (s *Mock) SetUnhealthyNodeReplacement(ids []string, replace bool) error {
+func (s *Mock) SetUnhealthyNodeReplacement(_ context.Context, ids []string, replace bool) error {
 	return s.setClusterFlag(ids, func(c *driver.Cluster) {
 		c.UnhealthyNodeReplacement = replace
 	})

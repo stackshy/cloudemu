@@ -7,8 +7,8 @@ import (
 	"regexp"
 	"strings"
 
-	sqsprov "github.com/stackshy/cloudemu/v2/providers/aws/sqs"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // queueRef says where an operation names its queue.
@@ -169,7 +169,7 @@ func iamQueueRequest(r *http.Request) (req queueRequest, decoded bool) {
 func requestQueue(ref queueRef, req *queueRequest) string {
 	switch ref {
 	case refQueueURL:
-		_, _, name, _ := sqsprov.SplitQueueURL(req.QueueURL)
+		_, _, name, _ := driver.SplitQueueURL(req.QueueURL)
 
 		return name
 	case refQueueName:

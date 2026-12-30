@@ -100,6 +100,8 @@ type EndpointConfig struct {
 
 // ServiceDirectory is the control-plane interface a provider implements. Every
 // method is synchronous; deleting a parent cascades to its descendants.
+//
+//cloudemu:primary
 type ServiceDirectory interface {
 	CreateNamespace(ctx context.Context, cfg *NamespaceConfig) (*Namespace, error)
 	GetNamespace(ctx context.Context, project, location, id string) (*Namespace, error)

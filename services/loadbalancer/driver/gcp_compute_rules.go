@@ -38,3 +38,11 @@ type GCPNetworkEndpointStore interface {
 	DetachGCPNetworkEndpoints(ctx context.Context, scope, group string, endpoints []map[string]any) error
 	ListGCPNetworkEndpoints(ctx context.Context, scope, group string) ([]map[string]any, error)
 }
+
+// GCPSSLPolicyCatalog is an OPTIONAL, type-asserted capability implemented only
+// by the GCP load-balancer provider.
+type GCPSSLPolicyCatalog interface {
+	// ListSSLPolicyFeatures returns the cipher suites a custom SSL policy may list
+	// (compute.sslPolicies.listAvailableFeatures).
+	ListSSLPolicyFeatures(ctx context.Context) ([]string, error)
+}

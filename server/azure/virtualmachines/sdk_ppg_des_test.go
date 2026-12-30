@@ -14,6 +14,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -24,7 +26,7 @@ const ppgSub = "sub-1"
 func newPlacementServer(t *testing.T) (*httptest.Server, *azureprovider.Provider) {
 	t.Helper()
 
-	p := cloudemu.NewAzure()
+	p := cloudemu.NewAzure(config.WithAzureSubscriptions(ppgSub))
 	ts := httptest.NewTLSServer(azureserver.NewFromProvider(p))
 	t.Cleanup(ts.Close)
 
@@ -51,7 +53,7 @@ func TestSDKProximityPlacementGroupLifecycle(t *testing.T) {
 	ts, _ := newPlacementServer(t)
 	ctx := context.Background()
 
-	client, err := armcompute.NewProximityPlacementGroupsClient(ppgSub, fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewProximityPlacementGroupsClient(ppgSub, sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,8 +179,8 @@ func TestSDKProximityPlacementGroupMembership(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	ppgs, _ := armcompute.NewProximityPlacementGroupsClient(ppgSub, fakeCred{}, opts)
-	sets, _ := armcompute.NewAvailabilitySetsClient(ppgSub, fakeCred{}, opts)
+	ppgs, _ := armcompute.NewProximityPlacementGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	sets, _ := armcompute.NewAvailabilitySetsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 	vms := newSDKClient(t, ts)
 
 	ppg, err := ppgs.CreateOrUpdate(ctx, "rg-1", "ppg-1", armcompute.ProximityPlacementGroup{Location: to.Ptr("eastus")}, nil)
@@ -193,7 +195,7 @@ func TestSDKProximityPlacementGroupMembership(t *testing.T) {
 
 	missing := strings.Replace(*ppg.ID, "ppg-1", "nope", 1)
 
-	nics, err := armnetwork.NewInterfacesClient(ppgSub, fakeCred{}, opts)
+	nics, err := armnetwork.NewInterfacesClient(ppgSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +301,7 @@ func TestSDKDiskEncryptionSetLifecycle(t *testing.T) {
 	ts, p := newPlacementServer(t)
 	ctx := context.Background()
 
-	client, err := armcompute.NewDiskEncryptionSetsClient(ppgSub, fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewDiskEncryptionSetsClient(ppgSub, sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +423,7 @@ func TestSDKDiskEncryptionSetKeyValidation(t *testing.T) {
 	ts, p := newPlacementServer(t)
 	ctx := context.Background()
 
-	client, err := armcompute.NewDiskEncryptionSetsClient(ppgSub, fakeCred{}, sdkClientOptions(ts))
+	client, err := armcompute.NewDiskEncryptionSetsClient(ppgSub, sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -511,8 +513,8 @@ func TestPlacementResourcesDieWithResourceGroup(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	ppgs, _ := armcompute.NewProximityPlacementGroupsClient(ppgSub, fakeCred{}, opts)
-	dess, _ := armcompute.NewDiskEncryptionSetsClient(ppgSub, fakeCred{}, opts)
+	ppgs, _ := armcompute.NewProximityPlacementGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	dess, _ := armcompute.NewDiskEncryptionSetsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	if _, err := ppgs.CreateOrUpdate(ctx, "rg-1", "ppg-1", armcompute.ProximityPlacementGroup{Location: to.Ptr("eastus")}, nil); err != nil {
 		t.Fatal(err)

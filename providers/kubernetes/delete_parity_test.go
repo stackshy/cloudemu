@@ -24,6 +24,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	k8sapi "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 type delFixture struct {
@@ -41,7 +42,7 @@ func newDelFixture(t *testing.T) delFixture {
 	api.SetClock(clock)
 
 	uid, _ := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 
 	base := ts.URL + "/k8s/" + uid
@@ -416,7 +417,7 @@ func TestPodGracePeriod(t *testing.T) {
 	f.clock.Advance(4 * time.Second)
 	get("p")
 	f.clock.Advance(time.Second)
-	assert.True(t, f.api.TickAll())
+	assert.True(t, f.api.TickAll(context.Background()))
 
 	_, err := pods.Get(ctx, "p", metav1.GetOptions{})
 	assert.True(t, apierrors.IsNotFound(err))

@@ -162,7 +162,7 @@ func (m *Mock) destinationEnvelope(
 			"requestId":              newRequestID(),
 			"functionArn":            qualifiedARN(fd.info.ARN, executedVersion),
 			"condition":              condition,
-			"approximateInvokeCount": approximateInvokeCount(fd, input.Qualifier),
+			"approximateInvokeCount": approximateInvokeCount(fd, input.Qualifier, success),
 		},
 		"requestPayload":  json.RawMessage(eventBody(input.Payload)),
 		"responseContext": respCtx,
@@ -201,10 +201,14 @@ func responsePayload(out *driver.InvokeOutput, success bool) []byte {
 	return body
 }
 
-// approximateInvokeCount is the total number of attempts Lambda reports it made
-// before routing to the destination: the configured retry attempts plus the
-// initial invocation.
-func approximateInvokeCount(fd *funcData, qualifier string) int {
+// approximateInvokeCount is the number of attempts Lambda reports it made: one
+// for a success, since a handler runs once here, and the first try plus every
+// configured retry for a failure.
+func approximateInvokeCount(fd *funcData, qualifier string, success bool) int {
+	if success {
+		return 1
+	}
+
 	cfg := lookupEventInvokeConfig(fd, qualifier)
 
 	retries := defaultMaxRetryAttempts

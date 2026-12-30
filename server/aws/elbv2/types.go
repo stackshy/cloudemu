@@ -432,18 +432,13 @@ func zoneNameForSubnet(azs map[string]string, s string) string {
 
 // toTargetGroupXML converts a driver TargetGroupInfo to its XML representation.
 func toTargetGroupXML(tg *lbdriver.TargetGroupInfo) targetGroupXML {
-	targetType := tg.TargetType
-	if targetType == "" {
-		targetType = "instance"
-	}
-
 	out := targetGroupXML{
 		TargetGroupArn:      tg.ARN,
 		TargetGroupName:     tg.Name,
 		Protocol:            tg.Protocol,
 		Port:                tg.Port,
 		VpcID:               tg.VPCID,
-		TargetType:          targetType,
+		TargetType:          tg.TargetType,
 		HealthCheckProtocol: tg.HealthCheck.Protocol,
 		HealthCheckPort:     tg.HealthCheck.Port,
 		HealthCheckPath:     tg.HealthPath,
@@ -451,7 +446,7 @@ func toTargetGroupXML(tg *lbdriver.TargetGroupInfo) targetGroupXML {
 		// target type always has them enabled (real ELBv2 never lets them be
 		// turned off). The provider leaves a lambda group's HealthCheck protocol
 		// and port empty, so those are omitted for it too.
-		HealthCheckEnabled:         targetType != "lambda",
+		HealthCheckEnabled:         tg.TargetType != "lambda",
 		HealthCheckIntervalSeconds: tg.HealthCheck.IntervalSeconds,
 		HealthCheckTimeoutSeconds:  tg.HealthCheck.TimeoutSeconds,
 		HealthyThresholdCount:      tg.HealthCheck.HealthyThreshold,

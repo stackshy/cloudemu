@@ -115,6 +115,8 @@ var (
 	// ErrInvalidArgument means a request field is missing or holds an unsupported
 	// value (HTTP 400). It is wrapped with the offending field.
 	ErrInvalidArgument = errors.New("invalid argument")
+	// ErrMalformedXML means a config is not the XML the operation expects.
+	ErrMalformedXML = errors.New("the XML you provided was not well-formed")
 )
 
 // Allowed OriginAccessControlConfig values.
@@ -261,6 +263,8 @@ type CreateInvalidationInput struct {
 // CloudFront is the interface a CloudFront backend implements. It carries the
 // distribution control plane, a synchronous invalidation surface, and the
 // resource-tagging operations Terraform reads on every refresh.
+//
+//cloudemu:primary
 type CloudFront interface {
 	// Distributions.
 	CreateDistribution(ctx context.Context, in *CreateDistributionInput) (*Distribution, error)

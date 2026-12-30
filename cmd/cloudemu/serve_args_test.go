@@ -12,3 +12,14 @@ func TestServeRejectsUnexpectedArgument(t *testing.T) {
 		t.Fatalf("runServe err = %v, want an unexpected argument error", err)
 	}
 }
+
+// TestHelpIsNoError: -h prints the usage, so the command exits with 0.
+func TestHelpIsNoError(t *testing.T) {
+	for name, run := range map[string]func([]string) error{"serve": runServe, "env": runEnv, "doctor": runDoctor} {
+		for _, arg := range []string{"-h", "--help"} {
+			if err := run([]string{arg}); err != nil {
+				t.Errorf("%s %s = %v, want no error", name, arg, err)
+			}
+		}
+	}
+}

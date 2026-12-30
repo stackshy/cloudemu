@@ -5,20 +5,10 @@ import (
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
-	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
-// serveTagging runs a tagging operation on the distribution its Resource ARN
-// names. An ARN that is not a distribution ARN of this account names no
-// resource here: the driver resolves a distribution by the id at the end of
-// any ARN, so without this check an ARN of another account would act on this
-// account's distribution of the same id.
+// serveTagging runs a tagging operation on the resource its ARN names.
 func (h *Handler) serveTagging(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	if (a.id == "" && a.function == "") || (h.accountID != "" && a.resourceAccount != h.accountID) {
-		writeErr(w, cfdriver.ErrNoSuchResource)
-		return
-	}
-
 	switch op {
 	case opTagResource:
 		h.tagResource(w, r, a.resource)

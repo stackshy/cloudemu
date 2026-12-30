@@ -12,12 +12,12 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awskendra "github.com/aws/aws-sdk-go-v2/service/kendra"
 	kendratypes "github.com/aws/aws-sdk-go-v2/service/kendra/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	cfg "github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -32,13 +32,7 @@ func clientFor(t *testing.T, opts ...cfg.Option) *awskendra.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	c, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	c := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awskendra.NewFromConfig(c, func(o *awskendra.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }
@@ -551,7 +545,7 @@ func TestFaqWithoutFileFormatOmitsTheField(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	c, err := awsconfig.LoadDefaultConfig(ctx, awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", "test", "test", "").Credentials))
 	requireNoErr(t, "config", err)
 
 	client := awskendra.NewFromConfig(c, func(o *awskendra.Options) { o.BaseEndpoint = aws.String(ts.URL) })

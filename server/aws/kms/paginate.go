@@ -77,7 +77,7 @@ func decodeMarker(marker string, fault markerFault) (int, error) {
 		return 0, cerrors.New(cerrors.InvalidArgument, "invalid Marker")
 	}
 
-	return 0, kmsdriver.NewAPIError(kmsdriver.ExInvalidMarker, cerrors.InvalidArgument,
+	return 0, cerrors.NewReasonf(cerrors.InvalidArgument, kmsdriver.ExInvalidMarker,
 		"The request was rejected because the marker that specifies where pagination should next begin is not valid.")
 }
 

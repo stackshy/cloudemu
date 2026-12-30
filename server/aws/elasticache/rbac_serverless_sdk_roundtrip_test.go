@@ -375,3 +375,21 @@ func TestSDKServerlessSnapshots(t *testing.T) {
 	_, err = client.DeleteServerlessCacheSnapshot(ctx, &awselasticache.DeleteServerlessCacheSnapshotInput{ServerlessCacheSnapshotName: aws.String("s2")})
 	requireCode(t, err, "ServerlessCacheSnapshotNotFoundFault")
 }
+
+func TestSDKUnknownAuthenticationMode(t *testing.T) {
+	client := newSDKClient(t)
+	mode := &ectypes.AuthenticationMode{Type: "magic"}
+
+	_, err := client.CreateUser(context.Background(), &awselasticache.CreateUserInput{
+		UserId: aws.String("u1"), UserName: aws.String("u1"), Engine: aws.String("redis"),
+		AccessString: aws.String("on ~* +@all"), AuthenticationMode: mode,
+	})
+
+	var invalid *ectypes.InvalidParameterValueException
+	require.ErrorAs(t, err, &invalid)
+
+	_, err = client.ModifyUser(context.Background(), &awselasticache.ModifyUserInput{
+		UserId: aws.String("default"), AuthenticationMode: mode,
+	})
+	require.ErrorAs(t, err, &invalid)
+}

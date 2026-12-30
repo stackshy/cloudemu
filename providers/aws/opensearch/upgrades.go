@@ -67,10 +67,15 @@ func (m *Mock) UpgradeDomain(_ context.Context, name, targetVersion string, perf
 	}
 
 	if perform {
-		dd.mu.Lock()
-		dd.status.EngineVersion = targetVersion
-		dd.config.EngineVersion = targetVersion
-		dd.mu.Unlock()
+		err = m.editDomain(dd, func(dd *domainData) error {
+			dd.status.EngineVersion = targetVersion
+			dd.config.EngineVersion = targetVersion
+
+			return nil
+		})
+		if err != nil {
+			return "", err
+		}
 	}
 
 	return idgen.GenerateID("upgrade-"), nil
@@ -96,10 +101,8 @@ func (m *Mock) GetUpgradeHistory(_ context.Context, name string, _ driver.Page) 
 		return nil, "", err
 	}
 
-	dd.mu.RLock()
 	version := dd.status.EngineVersion
 	created := dd.status.CreatedAt
-	dd.mu.RUnlock()
 
 	return []driver.UpgradeHistory{{
 		UpgradeName:   "Upgrade to " + version,

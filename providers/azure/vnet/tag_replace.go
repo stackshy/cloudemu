@@ -11,9 +11,8 @@ import (
 // does not merge). Each method swaps in a FRESH struct with a fresh copy of the
 // supplied map under the store's lock (copy-on-write): the shared stored
 // pointer is never mutated in place, so a reader holding a prior snapshot is
-// unaffected. It returns NotFound when the resource is absent. The wire
-// handler folds any wire-internal cloudemu: anchor tags into the map it passes,
-// so those survive.
+// unaffected. It returns NotFound when the resource is absent. These replace
+// the anchor tags too; ReplaceTags (tags.go) keeps them.
 
 // ReplaceVPCTags sets the virtual network's tags wholesale.
 func (m *Mock) ReplaceVPCTags(_ context.Context, id string, tags map[string]string) error {

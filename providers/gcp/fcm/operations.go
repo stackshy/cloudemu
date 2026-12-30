@@ -10,10 +10,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
+var _ driver.GCPMessages = (*Mock)(nil)
+
 const (
-	// deviceTopic stores the messages that name no topic: those addressed to a
+	// directTopic stores the messages that name no topic: those addressed to a
 	// fid, a token or a condition.
-	deviceTopic = "_fcm_token_target"
+	directTopic = "_fcm_token_target"
 
 	// dryRunMessageID is the message id FCM answers a validate_only send with.
 	dryRunMessageID = "fake_message_id"
@@ -30,9 +32,58 @@ const (
 	blanks = " \t\r\n"
 )
 
+// CheckMessageTarget implements driver.GCPMessages.
+func (*Mock) CheckMessageTarget(_ context.Context, token, topic, condition string) error {
+	return checkTarget(&driver.GCPMessage{Token: token, Topic: topic, Condition: condition})
+}
+
+// SendMessage implements driver.GCPMessages.
+//
+//cloudemu:name Publish
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) SendMessage(ctx context.Context, input driver.GCPMessage) (*driver.PublishOutput, error) {
+	if err := checkMessage(&input); err != nil {
+		return nil, err
+	}
+
+	if input.ValidateOnly {
+		return &driver.PublishOutput{MessageID: dryRunMessageID}, nil
+	}
+
+	topic, err := m.ensureTopic(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.Publish(ctx, driver.PublishInput{
+		TopicID: topic, Subject: input.Title, Message: messageText(&input), Attributes: input.Data,
+	})
+}
+
+// messageText is the stored text of a message. One without a notification has
+// none, and Publish takes no empty text.
+func messageText(msg *driver.GCPMessage) string {
+	switch {
+	case msg.Body != "":
+		return msg.Body
+	case len(msg.Data) > 0:
+		return "data"
+	}
+
+	return "message"
+}
+
 // checkMessage refuses a message FCM refuses.
-func checkMessage(msg *driver.FCMMessage) error {
+func checkMessage(msg *driver.GCPMessage) error {
+	if msg.MessageMissing {
+		return errors.New(errors.InvalidArgument, "message is required")
+	}
+
 	if err := checkTarget(msg); err != nil {
+		return err
+	}
+
+	if err := checkDataKeys("message.data", msg.Data); err != nil {
 		return err
 	}
 
@@ -51,7 +102,7 @@ func checkMessage(msg *driver.FCMMessage) error {
 }
 
 // checkTarget enforces that a message names exactly one target.
-func checkTarget(msg *driver.FCMMessage) error {
+func checkTarget(msg *driver.GCPMessage) error {
 	var set []string
 
 	for _, target := range []struct{ field, value string }{
@@ -67,11 +118,12 @@ func checkTarget(msg *driver.FCMMessage) error {
 
 	switch len(set) {
 	case 0:
-		return errors.New(errors.InvalidArgument, "exactly one of fid, token, topic, condition is required")
+		return errors.NewReason(errors.InvalidArgument, "INVALID_ARGUMENT",
+			"exactly one of fid, token, topic, condition is required")
 	case 1:
 		return nil
 	default:
-		return errors.Newf(errors.InvalidArgument,
+		return errors.NewReasonf(errors.InvalidArgument, "INVALID_ARGUMENT",
 			"exactly one of fid, token, topic, condition may be set, got %s", strings.Join(set, ", "))
 	}
 }
@@ -126,10 +178,10 @@ func notTopicChar(r rune) bool {
 }
 
 // ensureTopic returns the topic that stores msg, created if it does not exist.
-func (m *Mock) ensureTopic(ctx context.Context, msg *driver.FCMMessage) (string, error) {
+func (m *Mock) ensureTopic(ctx context.Context, msg *driver.GCPMessage) (string, error) {
 	name := msg.Topic
 	if name == "" {
-		name = deviceTopic
+		name = directTopic
 	}
 
 	if m.topics.Has(name) {

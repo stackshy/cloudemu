@@ -8,27 +8,28 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // privatecaSnapshot is the full serialized state of the Certificate Authority
-// Service mock. Every store holds fully-exported pcadriver value types keyed by
-// their full GCP resource name, so each round-trips through the generic memstore
-// helper: no field promotion is needed. opSeq is the operation-name counter,
-// captured beside the stores so restored operation ids do not collide with fresh
-// ones. The wired deps (m.opts) and the RWMutex are intentionally not serialized.
+// Service mock. Every store holds fully-exported pcadriver value types keyed
+// by their full GCP resource name, so each round-trips through the generic
+// memstore helper: no field promotion is needed. The operations are records of
+// providers/operations. The wired deps (m.opts) and the RWMutex are
+// intentionally not serialized.
 type privatecaSnapshot struct {
 	Pools        json.RawMessage `json:"pools,omitempty"`
 	Authorities  json.RawMessage `json:"authorities,omitempty"`
 	Templates    json.RawMessage `json:"templates,omitempty"`
 	Certificates json.RawMessage `json:"certificates,omitempty"`
-	Operations   json.RawMessage `json:"operations,omitempty"`
-	OpSeq        uint64          `json:"opSeq,omitempty"`
 }
 
-// Snapshot captures every CA pool, certificate authority, certificate template,
-// certificate, and operation as JSON. includeAssets is unused: CA Service admin
-// is control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every CA pool, certificate authority, certificate template
+// and certificate as JSON. IncludeBodies is unused: CA Service admin is
+// control-plane only and holds no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -42,7 +43,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Authorities, m.authorities.Snapshot},
 		{&snap.Templates, m.templates.Snapshot},
 		{&snap.Certificates, m.certificates.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -54,16 +54,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	snap.OpSeq = m.opSeq.Load()
-
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
-// Restore rebuilds every CA pool, certificate authority, certificate template,
-// certificate, and operation under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// Restore rebuilds every CA pool, certificate authority, certificate template
+// and certificate under its original resource name.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap privatecaSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("privateca: parse snapshot: %w", err)
 	}
 
@@ -78,7 +76,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Authorities, m.authorities.LoadSnapshot},
 		{snap.Templates, m.templates.LoadSnapshot},
 		{snap.Certificates, m.certificates.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -90,8 +87,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			return fmt.Errorf("privateca: restore store: %w", err)
 		}
 	}
-
-	m.opSeq.Store(snap.OpSeq)
 
 	return nil
 }

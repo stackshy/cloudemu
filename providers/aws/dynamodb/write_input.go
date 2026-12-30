@@ -41,11 +41,22 @@ func preparePuts(cfg *driver.TableConfig, items []map[string]any) ([]map[string]
 	return out, nil
 }
 
-// prepareCondition validates a condition's ExpressionAttributeValues.
+// prepareCondition validates a condition's ExpressionAttributeValues, after it
+// turns a legacy Expected map into an expression.
 func prepareCondition(cond driver.Condition) (driver.Condition, error) {
+	if err := checkParameterMix(false, cond.Expected != nil, false, cond.Expression != ""); err != nil {
+		return cond, err
+	}
+
 	normalize := normalizeExprValues
-	if cond.Legacy {
+
+	// An invalid value of an Expected map is reported without a placeholder.
+	if cond.Expected != nil {
 		normalize = normalizeItem
+
+		if err := expressExpected(&cond); err != nil {
+			return cond, err
+		}
 	}
 
 	values, err := normalize(cond.Values)

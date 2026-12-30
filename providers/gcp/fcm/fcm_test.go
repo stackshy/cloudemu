@@ -513,27 +513,27 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
 }
 
-// TestPublishFCMMessage: the typed Go library sends to an FCM target the same
+// TestSendMessageValidateOnly: the typed Go library sends to an FCM target the same
 // way messages:send does, creating the topic on first use.
-func TestPublishFCMMessage(t *testing.T) {
+func TestSendMessageValidateOnly(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	out, err := m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news", ValidateOnly: true}})
+	out, err := m.SendMessage(ctx, driver.GCPMessage{Topic: "news", ValidateOnly: true})
 	require.NoError(t, err)
 	assert.Equal(t, dryRunMessageID, out.MessageID)
 
 	_, err = m.GetTopic(ctx, "news")
 	require.True(t, errors.IsNotFound(err), "a dry run creates no topic")
 
-	out, err = m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news"}})
+	out, err = m.SendMessage(ctx, driver.GCPMessage{Topic: "news"})
 	require.NoError(t, err)
 	assert.NotEqual(t, dryRunMessageID, out.MessageID)
 
 	_, err = m.GetTopic(ctx, "news")
 	require.NoError(t, err)
 
-	_, err = m.Publish(ctx, driver.PublishInput{FCM: &driver.FCMMessage{FID: "f", Token: "t"}})
+	_, err = m.SendMessage(ctx, driver.GCPMessage{FID: "f", Token: "t"})
 	require.True(t, errors.IsInvalidArgument(err), "two targets: %v", err)
 }
 
@@ -551,7 +551,7 @@ func TestConcurrentFirstSends(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, err := m.Publish(context.Background(), driver.PublishInput{FCM: &driver.FCMMessage{Topic: "news"}})
+			_, err := m.SendMessage(context.Background(), driver.GCPMessage{Topic: "news"})
 			assert.NoError(t, err)
 		}()
 	}
@@ -561,4 +561,43 @@ func TestConcurrentFirstSends(t *testing.T) {
 	td, ok := m.topics.Get("news")
 	require.True(t, ok)
 	assert.Len(t, td.messages, sends)
+}
+
+func TestCheckMessageTarget(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.CheckMessageTarget(t.Context(), "", "topic", ""))
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", ""), "is required")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "token", "topic", ""), "may be set")
+}
+
+func TestSendMessage(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		msg         driver.GCPMessage
+		topic, text string
+	}{
+		{driver.GCPMessage{Topic: "news", Title: "t", Body: "hello"}, "news", "hello"},
+		{driver.GCPMessage{Topic: "news", Data: map[string]string{"k": "v"}}, "news", "data"},
+		{driver.GCPMessage{FID: "installation"}, directTopic, "message"},
+		{driver.GCPMessage{Token: "device"}, directTopic, "message"},
+		{driver.GCPMessage{Condition: "'a' in topics"}, directTopic, "message"},
+	} {
+		out, err := m.SendMessage(ctx, tc.msg)
+		require.NoError(t, err)
+
+		td, ok := m.topics.Get(tc.topic)
+		require.True(t, ok)
+
+		last := td.messages[len(td.messages)-1]
+		assert.Equal(t, out.MessageID, last.ID)
+		assert.Equal(t, tc.text, last.Message)
+		assert.Equal(t, tc.msg.Title, last.Subject)
+	}
+
+	_, err := m.SendMessage(ctx, driver.GCPMessage{Token: "device", Topic: "other"})
+	require.ErrorContains(t, err, "may be set")
+	assert.False(t, m.topics.Has("other"))
 }

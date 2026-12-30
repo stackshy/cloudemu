@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 )
@@ -70,7 +71,7 @@ func (*Handler) decodeScheduleRequest(w http.ResponseWriter, r *http.Request) (d
 
 	spec, err := scheduleSpecFrom(req.MonitoringScheduleName, req.MonitoringScheduleConfig, req.Tags)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverError(w, cerrors.NewReason(cerrors.InvalidArgument, codeSerialization, err.Error()))
 
 		return driver.MonitoringScheduleSpec{}, false
 	}
@@ -351,7 +352,7 @@ func (h *Handler) createMonitoringDef(w http.ResponseWriter, r *http.Request, ki
 
 	b, _ := json.Marshal(raw)
 	if err := json.Unmarshal(b, &req); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		writeDriverError(w, cerrors.NewReason(cerrors.InvalidArgument, codeSerialization, err.Error()))
 
 		return
 	}

@@ -6,16 +6,16 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dnsSnapshot is the full serialized state of the Cloud DNS mock: every store
 // keyed by its resource identity (managed zone ids, record keys, health check
 // ids). Zone values carry their nested state (DNSSEC config, visibility
 // networks), so they round-trip with the zone. The driver-typed stores dump
-// through the generic memstore helper, which preserves each key unchanged.
+// through the generic memstore helper, which preserves each key unchanged. The
+// managed zone operations are records of providers/operations.
 type dnsSnapshot struct {
 	Zones        json.RawMessage `json:"zones,omitempty"`
 	Records      json.RawMessage `json:"records,omitempty"`
@@ -24,13 +24,18 @@ type dnsSnapshot struct {
 	Policies         json.RawMessage `json:"policies,omitempty"`
 	ResponsePolicies json.RawMessage `json:"responsePolicies,omitempty"`
 	Rules            json.RawMessage `json:"responsePolicyRules,omitempty"`
-	ZoneOps          json.RawMessage `json:"zoneOperations,omitempty"`
 	Changes          json.RawMessage `json:"changes,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Cloud DNS holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.recMu.RLock()
+	defer m.recMu.RUnlock()
+
 	var snap dnsSnapshot
 
 	dumps := []struct {
@@ -43,7 +48,6 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Policies, m.policies.Snapshot},
 		{&snap.ResponsePolicies, m.responsePolicies.Snapshot},
 		{&snap.Rules, m.rules.Snapshot},
-		{&snap.ZoneOps, m.zoneOps.Snapshot},
 		{&snap.Changes, m.changes.Snapshot},
 	}
 
@@ -56,17 +60,20 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original identities: managed zone
 // ids, record keys, health check ids, and their nested cross-references
 // (DNSSEC config, visibility networks) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dnsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("clouddns: parse snapshot: %w", err)
 	}
+
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
 
 	loads := []struct {
 		src json.RawMessage
@@ -78,7 +85,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Policies, m.policies.LoadSnapshot},
 		{snap.ResponsePolicies, m.responsePolicies.LoadSnapshot},
 		{snap.Rules, m.rules.LoadSnapshot},
-		{snap.ZoneOps, m.zoneOps.LoadSnapshot},
 		{snap.Changes, m.changes.LoadSnapshot},
 	}
 
@@ -92,21 +98,5 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	m.backfillDNSNames()
-
 	return nil
-}
-
-// backfillDNSNames sets DNSName on zones restored from a snapshot that only
-// kept it as a tag.
-func (m *Mock) backfillDNSNames() {
-	for id := range m.zones.All() {
-		m.zones.Update(id, func(z driver.ZoneInfo) driver.ZoneInfo {
-			if z.DNSName == "" {
-				z.DNSName = z.Tags[driver.GCPDNSNameTag]
-			}
-
-			return z
-		})
-	}
 }

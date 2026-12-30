@@ -1,0 +1,6 @@
+# https://docs.aws.amazon.com/AWSEC2/latest/APIReference/errors-overview.html
+status: 400
+Content-Type: text/xml
+
+<?xml version="1.0" encoding="UTF-8"?>
+<Response><Errors><Error><Code>InvalidVpcID.NotFound</Code><Message>vpc &#34;vpc-nope&#34; not found</Message></Error></Errors><RequestID>{reqid}</RequestID></Response>

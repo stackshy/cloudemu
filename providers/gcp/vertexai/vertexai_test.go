@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -16,7 +17,7 @@ func newTestMock() *Mock {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	opts := config.NewOptions(config.WithClock(fc), config.WithProjectID("proj"))
 
-	return New(opts)
+	return New(opts, operations.New(opts.Clock, operations.Limits{}))
 }
 
 func TestModelUploadAndGet(t *testing.T) {

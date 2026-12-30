@@ -6,8 +6,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/container"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/container"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // runResult carries the outcome of an asynchronous engine Run.
@@ -22,9 +23,7 @@ type runResult struct {
 // and that both containers stay observable afterwards (main exited, sidecar
 // still running).
 func TestRunToCompletionWithSidecarDoesNotHang(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })

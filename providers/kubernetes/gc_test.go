@@ -20,7 +20,10 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	k8sapi "github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func (f delFixture) configMap(t *testing.T, name string, finalizers []string, owners ...metav1.OwnerReference) *corev1.ConfigMap {
@@ -209,13 +212,13 @@ func TestOwnerGC_AfterRestore(t *testing.T) {
 	owner := f.configMap(t, "owner", nil)
 	f.configMap(t, "owned", nil, ownerOf("v1", "ConfigMap", owner))
 
-	data, err := f.api.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, f.api, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored := k8sapi.NewAPIServer()
 	require.NoError(t, restored.Restore(ctx, data))
 
-	ts := httptest.NewServer(restored)
+	ts := httptest.NewServer(k8sserver.New(restored))
 	t.Cleanup(ts.Close)
 
 	g := newDelFixture(t)
@@ -230,13 +233,14 @@ func TestOwnerGC_AfterRestore(t *testing.T) {
 func createConfigMaps(tb testing.TB, api *k8sapi.APIServer, path, prefix string, n int) time.Duration {
 	tb.Helper()
 
+	h := k8sserver.New(api)
 	start := time.Now()
 
 	for i := range n {
 		body := `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + prefix + strconv.Itoa(i) + `"}}`
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		rec := httptest.NewRecorder()
-		api.ServeHTTP(rec, req)
+		h.ServeHTTP(rec, req)
 		require.Equal(tb, http.StatusCreated, rec.Code, rec.Body.String())
 	}
 

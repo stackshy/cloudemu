@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -15,20 +14,6 @@ const (
 	logDeliveryPrefix = "LogDeliveryConfigurations.LogDeliveryConfigurationRequest"
 	formFalse         = "false"
 )
-
-// rgSettingsModifier is the AWS-only call that changes a replication group's
-// snapshot and log delivery settings. The portable driver doesn't carry it.
-type rgSettingsModifier interface {
-	ModifyReplicationGroupSettings(
-		ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
-	) (*cachedriver.ReplicationGroup, error)
-}
-
-// rgSecurityGroupChecker validates security group ids up front, so a modify
-// with an unknown one is rejected before any of its changes are applied.
-type rgSecurityGroupChecker interface {
-	CheckSecurityGroups(ctx context.Context, ids []string) error
-}
 
 type logDeliveryXML struct {
 	LogType            string            `xml:"LogType"`
@@ -61,7 +46,8 @@ func parseRGSettings(form url.Values, cfg *cachedriver.ReplicationGroupConfig) e
 
 	cfg.AtRestEncryptionEnabled = form.Get("AtRestEncryptionEnabled") == formTrue
 	cfg.TransitEncryptionEnabled = form.Get("TransitEncryptionEnabled") == formTrue
-	cfg.AuthTokenEnabled = form.Get("AuthToken") != ""
+	cfg.AuthToken = form.Get("AuthToken")
+	cfg.AuthTokenEnabled = cfg.AuthToken != ""
 	cfg.KmsKeyID = form.Get("KmsKeyId")
 	cfg.SnapshotWindow = form.Get("SnapshotWindow")
 	cfg.LogDelivery = parseLogDelivery(form)
@@ -69,7 +55,7 @@ func parseRGSettings(form url.Values, cfg *cachedriver.ReplicationGroupConfig) e
 	return nil
 }
 
-// parseRGSettingsChange reads the snapshot and log delivery fields of a
+// parseRGSettingsChange reads the snapshot, log delivery and AUTH fields of a
 // ModifyReplicationGroup request. ok is false when the request changes none.
 func parseRGSettingsChange(form url.Values) (cachedriver.ReplicationGroupSettings, bool, error) {
 	var s cachedriver.ReplicationGroupSettings
@@ -86,11 +72,18 @@ func parseRGSettingsChange(form url.Values) (cachedriver.ReplicationGroupSetting
 		s.SnapshotWindow = &w
 	}
 
+	s.AuthTokenUpdateStrategy = form.Get("AuthTokenUpdateStrategy")
+
+	if form.Has("AuthToken") || s.AuthTokenUpdateStrategy != "" {
+		token := form.Get("AuthToken")
+		s.AuthToken = &token
+	}
+
 	s.LogDelivery = parseLogDelivery(form)
 	s.SecurityGroupIDs = awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId")
 
 	return s, s.SnapshotRetentionLimit != nil || s.SnapshotWindow != nil || len(s.LogDelivery) > 0 ||
-		len(s.SecurityGroupIDs) > 0, nil
+		len(s.SecurityGroupIDs) > 0 || s.AuthToken != nil, nil
 }
 
 func parseOptionalInt(form url.Values, key string) (*int, error) {
@@ -160,7 +153,7 @@ func toLogDeliveryXML(in []cachedriver.LogDeliveryConfiguration) []logDeliveryXM
 func (h *Handler) modifyRGSettings(
 	w http.ResponseWriter, r *http.Request, id string, change cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, bool) {
-	mod, supported := h.cache.(rgSettingsModifier)
+	mod, supported := h.cache.(cachedriver.ReplicationGroupSettingsModifier)
 	if !supported {
 		writeUnsupported(w, "replication group snapshot and log delivery settings")
 		return nil, false

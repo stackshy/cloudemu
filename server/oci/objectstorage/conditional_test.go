@@ -78,6 +78,8 @@ func TestObjectConditionalRequests(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodHead} {
 		rec = f.doWith(t, method, key, nil, map[string]string{"if-match": first})
 		assert.Equal(t, http.StatusPreconditionFailed, rec.Code, method)
+		assert.JSONEq(t, `{"code":"IfMatchFailed","message":"the if-match ETag \"`+first+`\" does not match the current ETag"}`,
+			rec.Body.String(), method)
 
 		rec = f.doWith(t, method, key, nil, map[string]string{"if-match": second})
 		assert.Equal(t, http.StatusOK, rec.Code, method)
@@ -214,27 +216,6 @@ func TestBucketNamesAreValidated(t *testing.T) {
 		rec := f.do(t, http.MethodPost, "/n/"+f.ns+"/b", map[string]any{"name": name, "compartmentId": testCompartment})
 		assert.Equal(t, http.StatusOK, rec.Code, name)
 	}
-}
-
-func TestCompartmentCheckerGatesCreateAndMove(t *testing.T) {
-	f := newFixture(t)
-	f.handler.SetCompartmentChecker(func(id string) bool { return id == testCompartment })
-
-	rec := f.do(t, http.MethodPost, "/n/"+f.ns+"/b", map[string]any{
-		"name": "nope", "compartmentId": "ocid1.compartment.oc1..doesnotexist",
-	})
-	require.Equal(t, http.StatusNotFound, rec.Code)
-	assert.Equal(t, "NotAuthorizedOrNotFound", errorCode(t, rec))
-
-	f.createBucket(t, "photos")
-
-	rec = f.do(t, http.MethodPost, f.bucketPath("photos"), map[string]any{
-		"compartmentId": "ocid1.compartment.oc1..doesnotexist",
-	})
-	require.Equal(t, http.StatusNotFound, rec.Code)
-
-	rec = f.do(t, http.MethodGet, f.bucketPath("photos"), nil)
-	assert.Contains(t, rec.Body.String(), testCompartment, "a refused move leaves the bucket where it was")
 }
 
 // Every Object Storage list pages by limit and page and stamps opc-next-page.

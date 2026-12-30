@@ -8,7 +8,7 @@
 // FCM v1 is a message-*send* API, not a topic/subscription control plane. Its
 // single documented method is:
 //
-//	POST /v1/projects/{project}/messages:send   →  Notification.Publish
+//	POST /v1/projects/{project}/messages:send   →  GCPMessages.SendMessage
 //
 // FCM has no CreateTopic / Subscribe / ListTopics equivalents. An app
 // publishes to a topic string (e.g. "weather") and devices subscribe to topics
@@ -16,16 +16,17 @@
 // handler therefore implements ONLY messages:send. It does not fabricate topic
 // or subscription CRUD that the real FCM API does not expose.
 //
-// The driver holds the rules of a message: it checks the target, creates the
-// topic named in the message on first send (FCM accepts a send to a topic no
-// device subscribed to) and stores fid-, token- and condition-addressed
-// messages under one internal topic.
+// The provider creates the topic of a message on the first send, as FCM accepts
+// a topic that no device has subscribed to.
 package fcm
 
 import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -70,26 +71,32 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches claims /v1/projects/{p}/messages:send, disjoint from the other
+// claims accepts /v1/projects/{p}/messages:send, disjoint from the other
 // /v1/projects/ GCP handlers (Firestore's databases/…, PubSub's
 // topics|subscriptions/…, IAM's serviceAccounts|roles/…), which never use the
-// messages:send suffix. Registered before Firestore's permissive /v1/projects/
-// prefix match.
-func (*Handler) Matches(r *http.Request) bool {
+// messages:send suffix.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the send method.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("fcm", h.claims,
+		pathPrefix+"{project}/"+messagesSend,
+	))
 }
 
 // ServeHTTP handles the single supported method: POST messages:send.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized FCM path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized FCM path"))
 		return
 	}
 
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported FCM operation")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported FCM operation"))
 		return
 	}
 

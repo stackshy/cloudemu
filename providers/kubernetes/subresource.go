@@ -2,136 +2,134 @@ package kubernetes
 
 import (
 	"encoding/json"
-	"io"
-	"net/http"
 
 	appsv1 "k8s.io/api/apps/v1"
 	autoscalingv1 "k8s.io/api/autoscaling/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// serveSubresource dispatches subresource requests for the typed handlers
-// (registry-backed kinds serve their own subresources in serveRegistry). Only
-// the typed Deployment exposes /scale and /status; anything else is a 404,
-// matching a real apiserver's response for a nonexistent subresource.
-func (s *ClusterState) serveSubresource(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup == "" && route.Resource == resourcePods {
-		s.servePodSubresource(w, r, route)
+// Subresources every kind may have.
+const (
+	subresourceStatus = "status"
+	subresourceScale  = "scale"
+)
 
-		return
+// Pod subresources. log answers synthetic output and portforward a typed
+// "not implemented".
+const (
+	subresourcePodLog         = "log"
+	subresourcePodExec        = "exec"
+	subresourcePodAttach      = "attach"
+	subresourcePodPortForward = "portforward"
+)
+
+// doTypedSubresource serves the subresources of the typed kinds
+// (registry-backed kinds serve theirs through the generic handler). Pods
+// serve log, eviction and the streaming ones; the typed Deployment serves
+// /scale and /status. Anything else is a 404, matching a real apiserver's
+// response for a nonexistent subresource.
+func (s *ClusterState) doTypedSubresource(req *Request) (*Result, error) {
+	if req.Group == "" && req.Resource == resourcePods {
+		return s.doPodSubresource(req)
 	}
 
-	if route.APIGroup == apiGroupApps && route.Resource == resourceDeployments {
-		switch route.Subresource {
+	if req.Group == apiGroupApps && req.Resource == resourceDeployments {
+		switch req.Subresource {
 		case subresourceScale:
-			s.deploymentScale(w, r, route.Namespace, route.Name)
-
-			return
+			return s.deploymentScale(req, req.Namespace, req.Name)
 		case subresourceStatus:
-			s.deploymentStatus(w, r, route.Namespace, route.Name)
-
-			return
+			return s.deploymentStatus(req, req.Namespace, req.Name)
 		}
 	}
 
-	writeNotFound(w, "k8s api: subresource not implemented: "+route.Resource+"/"+route.Name+"/"+route.Subresource)
+	return nil, notFound("subresource not implemented: " + req.Resource + "/" + req.Name + "/" + req.Subresource)
 }
 
-func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) deploymentScale(req *Request, namespace, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, http.StatusOK, deploymentScaleObject(dep))
-	case http.MethodPut, http.MethodPatch:
-		replicas, done := s.readScaleReplicas(w, r, dep)
-		if done {
-			return
+	switch req.Verb {
+	case VerbGet, VerbList:
+		return &Result{Object: deploymentScaleObject(dep)}, nil
+	case VerbUpdate, VerbPatch:
+		replicas, err := scaleReplicasOf(req, dep)
+		if err != nil {
+			return nil, err
 		}
 
-		if isDryRun(r) {
+		if req.dryRun() {
 			out := dep.DeepCopy()
 			out.Spec.Replicas = &replicas
-			writeJSON(w, http.StatusOK, deploymentScaleObject(out))
 
-			return
+			return &Result{Object: deploymentScaleObject(out)}, nil
 		}
 
 		dep.Spec.Replicas = &replicas
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.reconcileDeploymentLocked(dep)
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, deploymentScaleObject(dep))
+
+		return &Result{Object: deploymentScaleObject(dep)}, nil
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployments/scale: method not allowed: "+r.Method)
+		return nil, methodNotAllowed("deployments/scale: method not allowed: " + req.method())
 	}
 }
 
-func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) deploymentStatus(req *Request, namespace, name string) (*Result, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	dep, ok := s.deployments[deploymentKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: deployment not found: "+deploymentKey(namespace, name))
-
-		return
+		return nil, objectNotFound(apiGroupApps, resourceDeployments, name)
 	}
 
-	switch r.Method {
-	case http.MethodGet:
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
-	case http.MethodPut:
+	var status appsv1.DeploymentStatus
+
+	switch req.Verb {
+	case VerbGet, VerbList:
+		return &Result{Object: dep.DeepCopy()}, nil
+	case VerbUpdate:
 		var in appsv1.Deployment
-		if !readJSON(w, r, &in) {
-			return
+		if err := decodeObject(req.Body, &in); err != nil {
+			return nil, err
 		}
 
-		if rejectURLMismatch(w, in.Name, in.Namespace, name, namespace) {
-			return
+		if err := urlMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+			return nil, err
 		}
 
-		if isDryRun(r) {
-			dep = dep.DeepCopy()
-			dep.Status = in.Status
-			writeJSON(w, http.StatusOK, dep)
-
-			return
+		status = in.Status
+	case VerbPatch:
+		patched, err := patchTyped(req, dep)
+		if err != nil {
+			return nil, err
 		}
 
-		dep.Status = in.Status
-		dep.ResourceVersion = s.nextClusterRVLocked()
-		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
-	case http.MethodPatch:
-		patched, pok := applyJSONPatch(w, r, dep)
-		if !pok {
-			return
-		}
-		// Only the status stanza is persisted through /status.
-		if isDryRun(r) {
-			dep = dep.DeepCopy()
-			dep.Status = patched.Status
-			writeJSON(w, http.StatusOK, dep)
-
-			return
-		}
-
-		dep.Status = patched.Status
-		dep.ResourceVersion = s.nextClusterRVLocked()
-		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
-		writeJSON(w, http.StatusOK, dep.DeepCopy())
+		status = patched.Status
 	default:
-		writeMethodNotAllowed(w, "k8s api: deployments/status: method not allowed: "+r.Method)
+		return nil, methodNotAllowed("deployments/status: method not allowed: " + req.method())
 	}
+
+	// Only the status stanza is persisted through /status.
+	if req.dryRun() {
+		out := dep.DeepCopy()
+		out.Status = status
+
+		return &Result{Object: out}, nil
+	}
+
+	dep.Status = status
+	dep.ResourceVersion = s.nextClusterRVLocked()
+	s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
+
+	return &Result{Object: dep.DeepCopy()}, nil
 }
 
 // deploymentScaleObject projects a Deployment onto the autoscaling/v1 Scale
@@ -155,51 +153,39 @@ func deploymentScaleObject(dep *appsv1.Deployment) *autoscalingv1.Scale {
 	}
 }
 
-// readScaleReplicas parses the desired replica count from a PUT (full Scale) or
-// a PATCH (merged onto the current Scale). The bool is true when a wire error
-// was already written.
-func (*ClusterState) readScaleReplicas(w http.ResponseWriter, r *http.Request, dep *appsv1.Deployment) (int32, bool) {
-	if r.Method == http.MethodPut {
+// scaleReplicasOf parses the desired replica count from an update (a full
+// Scale) or a patch (merged onto the current Scale).
+func scaleReplicasOf(req *Request, dep *appsv1.Deployment) (int32, error) {
+	if req.Verb == VerbUpdate {
 		var in autoscalingv1.Scale
-		if !readJSON(w, r, &in) {
-			return 0, true
+		if err := decodeObject(req.Body, &in); err != nil {
+			return 0, err
 		}
 
-		if rejectURLMismatch(w, in.Name, in.Namespace, dep.Name, dep.Namespace) {
-			return 0, true
+		if err := urlMismatch(in.Name, in.Namespace, dep.Name, dep.Namespace); err != nil {
+			return 0, err
 		}
 
-		return in.Spec.Replicas, false
-	}
-
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeBadRequest(w, "k8s api: read scale patch: "+err.Error())
-
-		return 0, true
+		return in.Spec.Replicas, nil
 	}
 
 	cur, err := json.Marshal(deploymentScaleObject(dep))
 	if err != nil {
-		writeBadRequest(w, "k8s api: marshal scale: "+err.Error())
-
-		return 0, true
+		return 0, badRequest("marshal scale: " + err.Error())
 	}
 
 	// Route through the shared patch dispatcher so the typed /scale honors
 	// merge, strategic-merge, and JSONPatch: the same set the registry /scale
 	// accepts (the two scale paths must not diverge).
-	merged, ok := applyPatchBytes(w, r.Header.Get("Content-Type"), cur, body, &autoscalingv1.Scale{})
-	if !ok {
-		return 0, true
+	merged, err := applyPatchBytes(req.PatchType, cur, req.Body, &autoscalingv1.Scale{})
+	if err != nil {
+		return 0, err
 	}
 
 	var scale autoscalingv1.Scale
 	if err := json.Unmarshal(merged, &scale); err != nil {
-		writeBadRequest(w, "k8s api: decode patched scale: "+err.Error())
-
-		return 0, true
+		return 0, badRequest("decode patched scale: " + err.Error())
 	}
 
-	return scale.Spec.Replicas, false
+	return scale.Spec.Replicas, nil
 }

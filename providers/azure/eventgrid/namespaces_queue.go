@@ -1,12 +1,14 @@
 package eventgrid
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 const (
@@ -15,14 +17,10 @@ const (
 	defaultReceiveLockSeconds = 60
 	defaultMaxDeliveryCount   = 10
 
-	// SettleAcknowledge removes received events from the queue.
-	SettleAcknowledge = "acknowledge"
-	// SettleRelease makes received events available again.
-	SettleRelease = "release"
-	// SettleReject removes received events (dead-lettering is not modeled).
-	SettleReject = "reject"
-	// SettleRenewLock extends the lock on received events.
-	SettleRenewLock = "renewLock"
+	// maxReceiveEvents is the most events one receive call may ask for.
+	maxReceiveEvents = 100
+
+	reasonBadRequest = "BadRequest"
 )
 
 // QueuedEvent is one CloudEvent waiting in a namespace subscription's queue.
@@ -33,19 +31,6 @@ type QueuedEvent struct {
 	DeliveryCount int       `json:",omitempty"`
 	LockedUntil   time.Time `json:",omitzero"`
 	AvailableAt   time.Time `json:",omitzero"`
-}
-
-// ReceivedEvent is an event handed to a receiver under a lock.
-type ReceivedEvent struct {
-	Event         json.RawMessage
-	LockToken     string
-	DeliveryCount int
-}
-
-// PublishedCloudEvent is a CloudEvent posted to a namespace topic.
-type PublishedCloudEvent struct {
-	Raw  json.RawMessage
-	Type string
 }
 
 // queueSettings are the parts of a namespace subscription's properties that
@@ -116,17 +101,17 @@ func (s *namespaceStore) namespaceByNameLocked(name string) (*Namespace, bool) {
 }
 
 // NamespaceKeysByName returns the keys of the namespace a data-plane host names.
-func (m *Mock) NamespaceKeysByName(name string) (key1, key2 string, err error) {
+func (m *Mock) NamespaceKeysByName(_ context.Context, name string) (*driver.EventGridKeys, error) {
 	s := m.namespaces
 	s.mu.RLock()
-	ns, ok := s.namespaceByNameLocked(name)
-	s.mu.RUnlock()
+	defer s.mu.RUnlock()
 
+	ns, ok := s.namespaceByNameLocked(name)
 	if !ok {
-		return "", "", errors.Newf(errors.NotFound, "namespace %q not found", name)
+		return nil, errors.Newf(errors.NotFound, "namespace %q not found", name)
 	}
 
-	return m.NamespaceKeys(ns.Subscription, ns.ResourceGroup, ns.Name)
+	return ns.keys(), nil
 }
 
 func (s *namespaceStore) dataTopicLocked(nsName, topic string) (*NamespaceTopic, error) {
@@ -159,7 +144,7 @@ func (s *namespaceStore) dataSubscriptionLocked(nsName, topic, name string) (*Na
 
 // PublishToNamespaceTopic queues each event on every subscription of the topic
 // whose filter accepts its type.
-func (m *Mock) PublishToNamespaceTopic(nsName, topic string, events []PublishedCloudEvent) error {
+func (m *Mock) PublishToNamespaceTopic(_ context.Context, nsName, topic string, events []driver.EventGridPublishedEvent) error {
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -185,7 +170,12 @@ func (m *Mock) PublishToNamespaceTopic(nsName, topic string, events []PublishedC
 // ReceiveFromNamespaceSubscription locks and returns up to maxEvents available
 // events. An event whose lock expired is available again; one received more
 // than maxDeliveryCount times is dropped.
-func (m *Mock) ReceiveFromNamespaceSubscription(nsName, topic, name string, maxEvents int) ([]ReceivedEvent, error) {
+func (m *Mock) ReceiveFromNamespaceSubscription(_ context.Context, nsName, topic, name string,
+	maxEvents int) ([]driver.EventGridReceivedEvent, error) {
+	if maxEvents < 1 || maxEvents > maxReceiveEvents {
+		return nil, errors.NewReason(errors.InvalidArgument, reasonBadRequest, "maxEvents must be between 1 and 100.")
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -199,7 +189,7 @@ func (m *Mock) ReceiveFromNamespaceSubscription(nsName, topic, name string, maxE
 	now := m.opts.Clock.Now()
 	kept := es.Queue[:0]
 
-	var out []ReceivedEvent
+	var out []driver.EventGridReceivedEvent
 
 	for _, q := range es.Queue {
 		if len(out) < maxEvents && q.available(now) {
@@ -210,7 +200,7 @@ func (m *Mock) ReceiveFromNamespaceSubscription(nsName, topic, name string, maxE
 			q.DeliveryCount++
 			q.LockToken = idgen.UUID()
 			q.LockedUntil = now.Add(settings.lock)
-			out = append(out, ReceivedEvent{Event: q.Event, LockToken: q.LockToken, DeliveryCount: q.DeliveryCount})
+			out = append(out, driver.EventGridReceivedEvent{Event: q.Event, LockToken: q.LockToken, DeliveryCount: q.DeliveryCount})
 		}
 
 		kept = append(kept, q)
@@ -233,9 +223,13 @@ func (q *QueuedEvent) available(now time.Time) bool {
 // lock tokens: acknowledge and reject remove them, release makes them available
 // again after delay, renewLock extends the lock. A token with no live lock is
 // returned in failed.
-func (m *Mock) SettleNamespaceEvents(nsName, topic, name, action string, tokens []string,
+func (m *Mock) SettleNamespaceEvents(_ context.Context, nsName, topic, name, action string, tokens []string,
 	delay time.Duration,
 ) (succeeded, failed []string, err error) {
+	if len(tokens) == 0 {
+		return nil, nil, errors.NewReason(errors.InvalidArgument, reasonBadRequest, "lockTokens must contain at least one token.")
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -276,9 +270,9 @@ func applySettle(queue []*QueuedEvent, i int, action string, now time.Time, dela
 	q := queue[i]
 
 	switch action {
-	case SettleRelease:
+	case driver.EventGridSettleRelease:
 		q.LockToken, q.LockedUntil, q.AvailableAt = "", time.Time{}, now.Add(delay)
-	case SettleRenewLock:
+	case driver.EventGridSettleRenewLock:
 		q.LockedUntil = now.Add(lock)
 	default:
 		return append(queue[:i], queue[i+1:]...)

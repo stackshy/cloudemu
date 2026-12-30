@@ -6,6 +6,9 @@ import (
 	"go/parser"
 	"go/token"
 	"path/filepath"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 // driversStructName is the driver-bundle struct every server/<cloud>/<cloud>.go
@@ -68,27 +71,58 @@ func registeredServices(root, prov string) (map[string]bool, error) {
 		return nil, err
 	}
 
-	aliases := importAliases(file)
+	aliases := driverscan.ImportAliases(file)
 	used := usedDriversFields(file)
 
 	out := map[string]bool{}
 
-	for _, field := range structFields(file, driversStructName) {
-		if !used[field.name] {
+	for _, field := range driverscan.StructFields(file, driversStructName) {
+		if !used[field.Name] {
 			continue
 		}
 
-		pkgPath, ok := aliases[field.pkgAlias]
+		pkgPath, ok := aliases[field.PkgAlias]
 		if !ok {
 			continue
 		}
 
-		if svcName, ok := driverServiceName(pkgPath); ok {
+		if svcName, ok := driverscan.DriverServiceName(pkgPath); ok {
 			out[svcName] = true
+			continue
+		}
+
+		if err := addBackendServices(out, root, pkgPath); err != nil {
+			return nil, err
 		}
 	}
 
 	return out, nil
+}
+
+// addBackendServices adds the services of the driver interfaces a handler
+// package embeds in its Backend interface, for a Drivers field of that type.
+func addBackendServices(out map[string]bool, root, pkgPath string) error {
+	rel, ok := strings.CutPrefix(pkgPath, driverscan.ModulePath+"/server/")
+	if !ok {
+		return nil
+	}
+
+	files, err := driverscan.ParseDir(token.NewFileSet(), filepath.Join(root, "server", rel), 0)
+	if err != nil {
+		return err
+	}
+
+	for _, file := range files {
+		aliases := driverscan.ImportAliases(file)
+
+		for _, alias := range driverscan.EmbeddedPackages(file, "Backend") {
+			if svcName, ok := driverscan.DriverServiceName(aliases[alias]); ok {
+				out[svcName] = true
+			}
+		}
+	}
+
+	return nil
 }
 
 // usedDriversFields returns the field names referenced as `<param>.Field` in
@@ -143,7 +177,7 @@ func factoryFuncs(file *ast.File) []*ast.FuncDecl {
 		ast.Inspect(fn.Body, func(n ast.Node) bool {
 			if call, ok := n.(*ast.CallExpr); ok {
 				if callee, isIdent := call.Fun.(*ast.Ident); isIdent && passesIdent(call, param) {
-					visit(findFunc(file, callee.Name))
+					visit(driverscan.FindFunc(file, callee.Name))
 				}
 			}
 
@@ -151,7 +185,7 @@ func factoryFuncs(file *ast.File) []*ast.FuncDecl {
 		})
 	}
 
-	visit(findFunc(file, "New"))
+	visit(driverscan.FindFunc(file, "New"))
 
 	return out
 }
@@ -165,19 +199,6 @@ func passesIdent(call *ast.CallExpr, name string) bool {
 	}
 
 	return false
-}
-
-// findFunc returns the top-level, non-method function declaration named
-// name, or nil.
-func findFunc(file *ast.File, name string) *ast.FuncDecl {
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if ok && fn.Recv == nil && fn.Name.Name == name {
-			return fn
-		}
-	}
-
-	return nil
 }
 
 // driversParamName returns the name of fn's by-value `Drivers` parameter, or

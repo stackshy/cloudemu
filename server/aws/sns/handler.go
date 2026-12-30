@@ -5,10 +5,8 @@
 //
 // SNS shares the AWS query wire shape with EC2, RDS, Redshift, IAM, and
 // ElastiCache (POST + form-encoded body, XML response). To keep dispatch
-// unambiguous, this handler's Matches predicate parses the form body once and
-// only claims requests whose Action is one of the known SNS operations. The
-// EC2 handler is the catch-all for all other query-protocol actions, so this
-// handler MUST register before EC2.
+// unambiguous, this handler's route parses the form body once and only claims
+// requests whose Action is one of the known SNS operations.
 //
 // Coverage (query protocol):
 //
@@ -18,17 +16,17 @@
 //	ListTopics                    Notification.ListTopics
 //	Subscribe                     Notification.Subscribe
 //	Unsubscribe                   Notification.Unsubscribe
-//	ConfirmSubscription           snsExtras.ConfirmSubscription
-//	GetSubscriptionAttributes     snsExtras.GetSubscription
-//	SetSubscriptionAttributes     snsExtras.SetSubscriptionAttribute
+//	ConfirmSubscription           SNSTopics.ConfirmSubscription
+//	GetSubscriptionAttributes     SNSTopics.GetSubscription
+//	SetSubscriptionAttributes     SNSTopics.SetSubscriptionAttribute
 //	ListSubscriptions             Notification.ListSubscriptions across all topics
 //	ListSubscriptionsByTopic      Notification.ListSubscriptions for one topic
 //	Publish                       Notification.Publish
 //	PublishBatch                  Notification.Publish per entry
-//	AddPermission                 snsExtras.AddTopicPermission
-//	RemovePermission              snsExtras.RemoveTopicPermission
-//	PutDataProtectionPolicy       snsExtras.PutDataProtectionPolicy
-//	GetDataProtectionPolicy       snsExtras.GetDataProtectionPolicy
+//	AddPermission                 SNSTopics.AddTopicPermission
+//	RemovePermission              SNSTopics.RemoveTopicPermission
+//	PutDataProtectionPolicy       SNSTopics.PutDataProtectionPolicy
+//	GetDataProtectionPolicy       SNSTopics.GetDataProtectionPolicy
 //
 // Two GET requests are also served, both addressed by the links http(s)
 // subscribers receive: the SubscribeURL (GET /?Action=ConfirmSubscription&...)
@@ -36,22 +34,17 @@
 package sns
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 // Namespace is the XML namespace for AWS SNS responses.
 const Namespace = "http://sns.amazonaws.com/doc/2010-03-31/"
-
-const (
-	formContentType  = "application/x-www-form-urlencoded"
-	maxFormBodyBytes = 1 << 20
-)
 
 // SNS attribute-value literals and the pending subscription state.
 const (
@@ -62,7 +55,7 @@ const (
 
 // snsActions maps every Action this handler serves to where the request
 // names the topic it is authorized on, as listed under "Actions defined by
-// Amazon SNS". Matches uses it to decide whether to claim a request. Disjoint
+// Amazon SNS". The route uses it to decide whether to claim a request. Disjoint
 // from RDS / Redshift / IAM / EC2 / ElastiCache action sets.
 //
 //nolint:gochecknoglobals,goconst // static lookup table of the operation names the dispatch switch lists
@@ -91,35 +84,8 @@ var snsActions = map[string]topicRef{
 }
 
 // actionListTagsForResource is the generic tag-read verb SNS shares with other
-// query-protocol services; it's scope-gated in Matches.
+// query-protocol services; it's scope-gated in the route.
 const actionListTagsForResource = "ListTagsForResource"
-
-// topicTagger is the AWS-specific topic-tagging surface. It's not part of the
-// portable Notification driver (Azure Notification Hubs and GCP FCM also
-// implement it), so the handler type-asserts for it.
-//
-// ListTagsForResource collides with RDS in the shared query protocol (RDS
-// registers first), so both handlers claim it only for their own SigV4
-// credential scope; see Matches.
-type topicTagger interface {
-	TagTopic(ctx context.Context, topicName string, tags map[string]string) error
-	UntagTopic(ctx context.Context, topicName string, keys []string) error
-}
-
-// snsExtras is the AWS-only surface (subscription attributes, confirmation, and
-// topic access-policy permissions) that isn't part of the portable Notification
-// driver, since Azure Notification Hubs and GCP FCM don't model it. The AWS SNS mock
-// implements it; handlers type-assert for it and return NotSupported otherwise.
-type snsExtras interface {
-	GetSubscription(ctx context.Context, subscriptionARN string) (*notifdriver.SubscriptionInfo, error)
-	SetSubscriptionAttribute(ctx context.Context, subscriptionARN, name, value string) error
-	ConfirmSubscription(ctx context.Context, topicName, token string) (*notifdriver.SubscriptionInfo, error)
-	AddTopicPermission(ctx context.Context, topicName, label string, accountIDs, actions []string) error
-	RemoveTopicPermission(ctx context.Context, topicName, label string) error
-	PutDataProtectionPolicy(ctx context.Context, topicName, policy string) error
-	GetDataProtectionPolicy(ctx context.Context, topicName string) (string, error)
-	SigningCertificatePEM() ([]byte, error)
-}
 
 // Handler serves SNS query-protocol requests against a notification driver.
 type Handler struct {
@@ -131,50 +97,39 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches returns true if the request looks like an AWS SNS query-protocol call
-// (POST + form-encoded body whose Action is one of the known SNS operations).
-// Calling ParseForm here caches the parsed form on the request so ServeHTTP can
-// use it without re-reading the body.
-func (*Handler) Matches(r *http.Request) bool {
-	if r.Header.Get("X-Amz-Target") != "" {
-		return false
+// Routes declares SNS's query calls and the signing certificate, which a
+// subscriber fetches unsigned. The SubscribeURL and UnsubscribeURL of a
+// message are query calls that name only their action.
+func (*Handler) Routes() []server.Route {
+	routes := server.QueryRoutes(server.QueryAPI{SigningName: serviceName, Version: "2010-03-31"}, claimsAction)
+	for i := range routes {
+		routes[i].Public = isConfirmLink
 	}
 
-	if r.Method == http.MethodGet {
-		return matchesSubscriberLink(r)
-	}
-
-	if r.Method != http.MethodPost {
-		return false
-	}
-
-	if !strings.HasPrefix(r.Header.Get("Content-Type"), formContentType) {
-		return false
-	}
-
-	r.Body = http.MaxBytesReader(nil, r.Body, maxFormBodyBytes)
-	if err := r.ParseForm(); err != nil {
-		return false
-	}
-
-	action := r.Form.Get("Action")
-
-	_, ok := snsActions[action]
-	if !ok {
-		return false
-	}
-
-	// ListTagsForResource is a generic tag verb SNS shares with RDS on the same
-	// query wire (RDS registers first). Claim it only when the SigV4 credential
-	// scope names "sns"; otherwise let it fall through.
-	if action == actionListTagsForResource {
-		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "sns"
-	}
-
-	return true
+	return server.WithCodec(awsquery.Query(Namespace, errorTable()), append(routes, server.Route{
+		Service: serviceName, Match: server.Match{Template: "/{cert}", Methods: []string{http.MethodGet}}, Owns: isSigningCertRequest,
+		Public: server.Always,
+	}))
 }
 
-// ServeHTTP dispatches on Action. The form has already been parsed by Matches.
+// serviceName is the SigV4 signing name of SNS.
+const serviceName = "sns"
+
+// isSigningCertRequest reports whether r asks for the signing certificate.
+func isSigningCertRequest(r *http.Request) bool {
+	return isSigningCertPath(r.URL.Path)
+}
+
+// claimsAction reports whether a query call that names no service, only
+// action, is SNS's.
+func claimsAction(action string) bool {
+	_, served := snsActions[action]
+
+	// RDS and ElastiCache have the tag verb too.
+	return served && action != actionListTagsForResource
+}
+
+// ServeHTTP dispatches on Action. The query normalizer has parsed the form.
 //
 //nolint:gocyclo // flat dispatch switch over the SNS action set
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -229,26 +184,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case actionListTagsForResource:
 		h.listTagsForResource(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown SNS action: "+action)
-	}
-}
-
-// writeErr maps cloudemu errors to SNS XML error responses. SNS uses a small
-// set of error codes; the SDK maps NotFound → NotFoundException and
-// InvalidParameter → InvalidParameterException.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusNotFound, "NotFound", msg)
-	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalError", msg)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown SNS action: "+action))
 	}
 }
 

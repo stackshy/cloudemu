@@ -13,6 +13,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -66,7 +68,7 @@ func TestRepositoryCreationTemplateValidationAndLimits(t *testing.T) {
 	}
 
 	_, err := m.CreateRepositoryCreationTemplate(ctx, &driver.RepositoryCreationTemplate{Prefix: "extra", AppliedFor: []string{appliedForReplication}})
-	assert.Equal(t, excLimitExceeded, ecrException(err))
+	assert.Equal(t, excLimitExceeded, cerrors.ReasonOf(err))
 }
 
 func TestRepositoryCreationTemplateMatching(t *testing.T) {
@@ -93,7 +95,7 @@ func TestRepositoryCreationTemplateMatching(t *testing.T) {
 	assert.Equal(t, mutableTag, repo.ImageTagMutability, "teamwork/ is not under the team/ prefix")
 
 	_, err = m.CreateRepositoryFromTemplate(ctx, "x/y", appliedForPullThrough)
-	assert.Equal(t, excRepositoryNotFound, ecrException(err), "no template applies to pull through")
+	assert.Equal(t, excRepositoryNotFound, cerrors.ReasonOf(err), "no template applies to pull through")
 
 	// Creating again returns the existing repository rather than failing.
 	again, err := m.CreateRepositoryFromTemplate(ctx, "team/api", appliedForCreateOnPush)
@@ -112,7 +114,7 @@ func TestRepositoryCreationTemplatePersistsAndAppliesPolicies(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 
 	restored, _ := newTestMock()
@@ -140,7 +142,7 @@ func TestImageScanFindingsMatchCounts(t *testing.T) {
 
 	_, err := m.ImageScanFindings(ctx, "fnd", "v1")
 	require.Error(t, err, "no scan yet")
-	assert.Equal(t, excScanNotFound, ecrException(err))
+	assert.Equal(t, excScanNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.StartImageScan(ctx, "fnd", "v1")
 	require.NoError(t, err)
@@ -197,14 +199,14 @@ func TestScanAndPreviewSettleWithClock(t *testing.T) {
 
 	_, _, _, err = m.GetLifecyclePolicyPreview(ctx, "scn")
 	require.Error(t, err)
-	assert.Equal(t, "LifecyclePolicyPreviewNotFoundException", ecrException(err))
+	assert.Equal(t, "LifecyclePolicyPreviewNotFoundException", cerrors.ReasonOf(err))
 
 	_, status, err := m.StartLifecyclePolicyPreview(ctx, "scn", nil)
 	require.NoError(t, err)
 	assert.Equal(t, scanStatusInProgress, status)
 
 	_, _, err = m.StartLifecyclePolicyPreview(ctx, "scn", nil)
-	assert.Equal(t, "LifecyclePolicyPreviewInProgressException", ecrException(err))
+	assert.Equal(t, "LifecyclePolicyPreviewInProgressException", cerrors.ReasonOf(err))
 
 	_, _, status, err = m.GetLifecyclePolicyPreview(ctx, "scn")
 	require.NoError(t, err)
@@ -220,7 +222,7 @@ func TestScanAndPreviewSettleWithClock(t *testing.T) {
 	require.NoError(t, m.DeleteRepository(ctx, "scn", true))
 	createTestRepo(t, m, "scn")
 	_, _, _, err = m.GetLifecyclePolicyPreview(ctx, "scn")
-	assert.Equal(t, "LifecyclePolicyPreviewNotFoundException", ecrException(err))
+	assert.Equal(t, "LifecyclePolicyPreviewNotFoundException", cerrors.ReasonOf(err))
 }
 
 func TestRecordPullOnGetImage(t *testing.T) {
@@ -310,7 +312,7 @@ func TestConcurrentStartLifecyclePolicyPreviewAllowsOne(t *testing.T) {
 			switch {
 			case err == nil:
 				ok.Add(1)
-			case ecrException(err) == "LifecyclePolicyPreviewInProgressException":
+			case cerrors.ReasonOf(err) == "LifecyclePolicyPreviewInProgressException":
 				blocked.Add(1)
 			}
 		}()
@@ -336,7 +338,7 @@ func TestSnapshotPersistsPreviewsAndReplacesTemplates(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, want)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	// The target holds a template the snapshot does not have; restore replaces it.

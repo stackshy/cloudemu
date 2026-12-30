@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -37,24 +39,16 @@ type tableSnapshot struct {
 	Tags          map[string]string         `json:"tags,omitempty"`
 }
 
-// Snapshot captures every container's full state as JSON. includeAssets is
+// Snapshot captures every container's full state as JSON. IncludeBodies is
 // unused: Cosmos items are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	snap := cosmosSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables)), Meta: m.meta.snapshot()}
 
 	for name, td := range m.tables {
-		snap.Tables[name] = &tableSnapshot{
-			Config:        td.config,
-			Items:         td.items.All(),
-			TTLConfig:     td.ttlConfig,
-			StreamConfig:  td.streamConfig,
-			StreamRecords: td.streamRecords,
-			SeqCounter:    td.seqCounter.Load(),
-			Tags:          td.tags,
-		}
+		snap.Tables[name] = td.snapshot()
 	}
 
 	if len(m.accountAttrs) > 0 {
@@ -62,15 +56,35 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		maps.Copy(snap.AccountAttrs, m.accountAttrs)
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
+}
+
+// snapshot copies the container between two writes. The caller holds Mock.mu.
+func (td *tableData) snapshot() *tableSnapshot {
+	td.mu.RLock()
+	defer td.mu.RUnlock()
+
+	// Writers edit the table's fields in place, and replace items and stream
+	// records whole.
+	cfg, _ := memstore.CloneTree(td.config).(driver.TableConfig)
+
+	return &tableSnapshot{
+		Config:        cfg,
+		Items:         td.items.All(),
+		TTLConfig:     td.ttlConfig,
+		StreamConfig:  td.streamConfig,
+		StreamRecords: slices.Clip(td.streamRecords),
+		SeqCounter:    td.seqCounter.Load(),
+		Tags:          maps.Clone(td.tags),
+	}
 }
 
 // Restore rebuilds every container under its original name and item keys,
 // retyping item numbers back into expr.Number so exact decimals survive the
 // round-trip.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cosmosSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cosmosdb: parse snapshot: %w", err)
 	}
 
@@ -80,7 +94,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	for name, ts := range snap.Tables {
 		td := &tableData{
 			config:        ts.Config,
-			items:         memstore.New[map[string]any](),
+			items:         itemindex.NewItems[map[string]any](itemindex.Views(&ts.Config)),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
 			streamRecords: ts.StreamRecords,

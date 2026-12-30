@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: the live services and their child
 // resources keyed by the (lowercased) service resource id, and the
@@ -19,10 +19,13 @@ type snapshotState struct {
 	Deleted  json.RawMessage `json:"deleted,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every API Management service, its child resources and the
-// soft-deleted services. includeAssets is unused: these resources hold no bulk
+// soft-deleted services. IncludeBodies is unused: these resources hold no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -41,7 +44,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("apimanagement: snapshot deleted services: %w", err)
 	}
 
-	data, err := json.Marshal(snapshotState{Services: services, Children: children, Deleted: deleted})
+	data, err := snapshot.Encoded(snapshotState{Services: services, Children: children, Deleted: deleted})
 	if err != nil {
 		return nil, fmt.Errorf("apimanagement: marshal snapshot: %w", err)
 	}
@@ -50,19 +53,17 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every service, child resource and soft-deleted service under
-// its original key. Each restored service's properties block is re-materialized,
-// so a snapshot written before the provider owned the computed fields comes
-// back with them.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+// its original key.
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var state snapshotState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if err := json.Unmarshal(seg.State, &state); err != nil {
 		return fmt.Errorf("apimanagement: unmarshal snapshot: %w", err)
 	}
 
@@ -84,10 +85,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		if err := l.load(l.raw); err != nil {
 			return fmt.Errorf("apimanagement: restore %s: %w", l.name, err)
 		}
-	}
-
-	for _, s := range m.services.All() {
-		s.materializeProperties()
 	}
 
 	return nil

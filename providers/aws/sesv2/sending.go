@@ -75,9 +75,6 @@ func (m *Mock) checkFromIdentity(from string) error {
 }
 
 func verifiedForSending(d *identityData) error {
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	if !d.id.VerifiedForSendingStatus {
 		return messageRejected("Email address is not verified: %s", d.id.Name)
 	}
@@ -88,10 +85,7 @@ func verifiedForSending(d *identityData) error {
 // messageRejected builds a MessageRejected-tagged error: real SES v2's
 // rejection path when the sending identity isn't a verified identity.
 func messageRejected(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExMessageRejected,
-		Err:       cerrors.Newf(cerrors.InvalidArgument, format, args...),
-	}
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExMessageRejected, format, args...)
 }
 
 // SendBulkEmail sends one templated message per entry, validating the shared

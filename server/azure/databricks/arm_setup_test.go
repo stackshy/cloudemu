@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -85,7 +86,7 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 func seedWorkspace(t *testing.T, opts *arm.ClientOptions, rg, name string) armdatabricks.Workspace {
 	t.Helper()
 
-	client, err := armdatabricks.NewWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armdatabricks.NewWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new workspaces client: %v", err)
 	}

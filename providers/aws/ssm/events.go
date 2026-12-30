@@ -36,9 +36,6 @@ func (m *Mock) SetEventPublisher(p awsevents.Publisher) {
 // typeAndDescription reads the parameter's current (latest-version) type and
 // its description under the parameter's read lock.
 func (pd *paramData) typeAndDescription() (typ, description string) {
-	pd.mu.RLock()
-	defer pd.mu.RUnlock()
-
 	if v, ok := pd.versionByNumber(pd.latest); ok {
 		typ = v.typ
 	}

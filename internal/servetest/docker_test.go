@@ -15,6 +15,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 // requireImage skips a Docker-only self-test in binary mode.
@@ -300,9 +302,13 @@ func TestDockerHostUserOwnsBindMounts(t *testing.T) {
 
 	inst.WaitSaved(since)
 
-	b, err := os.ReadFile(inst.StateFile)
-	if err != nil || !strings.Contains(string(b), "hostuser-bucket") {
-		t.Fatalf("read the state file as the host user: %v (holds the bucket: %v)", err, strings.Contains(string(b), "hostuser-bucket"))
+	saved, err := persisttest.ReadState(inst.StateFile)
+	if err != nil {
+		t.Fatalf("read the state as the host user: %v", err)
+	}
+
+	if !strings.Contains(string(saved.Providers["aws@us-east-1"]["s3"]), "hostuser-bucket") {
+		t.Fatal("the saved state misses the bucket")
 	}
 
 	if runtime.GOOS != "linux" {

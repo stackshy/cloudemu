@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -37,17 +39,13 @@ func isTableACL(r *http.Request, path string) bool {
 func (h *Handler) tableACL(w http.ResponseWriter, r *http.Request, account, table string) {
 	settings, ok := h.accounts.(storagedriver.AccountServiceSettings)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "table ACLs are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "table ACLs are not supported"))
 		return
 	}
 
-	if !h.tableExists(r, tableKey(account, table)) {
-		writeError(w, http.StatusNotFound, "TableNotFound", "The table specified does not exist.")
+	if err := h.ts.CheckTableACL(r.Context(), tableKey(account, table)); err != nil {
+		writeErr(w, err)
 		return
-	}
-
-	if account == "" {
-		account = storagedriver.AzureDefaultStorageAccount
 	}
 
 	kind := storagedriver.AzureTableACLKind(table)
@@ -64,7 +62,7 @@ func (h *Handler) tableACL(w http.ResponseWriter, r *http.Request, account, tabl
 	case http.MethodPut:
 		putTableACL(w, r, settings, account, kind)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -73,7 +71,8 @@ func putTableACL(w http.ResponseWriter, r *http.Request,
 ) {
 	var in signedIdentifiersXML
 	if err := xml.NewDecoder(r.Body).Decode(&in); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidXmlDocument", "XML specified is not syntactically valid.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument,
+			"XML specified is not syntactically valid."))
 		return
 	}
 
@@ -101,10 +100,7 @@ func (h *Handler) dropTableACL(r *http.Request, key string) {
 		return
 	}
 
-	account, table := storagedriver.SplitAzureContainerKey(key)
-	if account == "" {
-		account = storagedriver.AzureDefaultStorageAccount
-	}
+	account, table := storagedriver.AzureOwner(key)
 
 	_, _ = settings.DeleteAccountSetting(r.Context(), account, storagedriver.AzureTableACLKind(table))
 }
@@ -126,19 +122,4 @@ func writeACL(w http.ResponseWriter, ids []storagedriver.SignedIdentifier) {
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(xml.Header))
 	_, _ = w.Write(body)
-}
-
-func (h *Handler) tableExists(r *http.Request, key string) bool {
-	names, err := h.ts.ListTables(r.Context())
-	if err != nil {
-		return false
-	}
-
-	for _, n := range names {
-		if n == key {
-			return true
-		}
-	}
-
-	return false
 }

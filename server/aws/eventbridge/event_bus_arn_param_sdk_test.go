@@ -11,7 +11,7 @@ import (
 
 // TestSDKEventBridgeBusARNAcceptedByDescribeEventBus verifies that
 // DescribeEventBus's Name parameter accepts the bus's ARN, not just its bare
-// name (busNameOrDefault in server/aws/eventbridge/types.go).
+// name (busName in server/aws/eventbridge/types.go).
 func TestSDKEventBridgeBusARNAcceptedByDescribeEventBus(t *testing.T) {
 	client := newEventBridgeClient(t)
 	ctx := context.Background()

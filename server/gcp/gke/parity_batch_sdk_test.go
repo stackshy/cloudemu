@@ -36,7 +36,7 @@ func newBatchEnv(t *testing.T) *batchEnv {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	svc, err := container.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
@@ -353,7 +353,7 @@ func TestSDKGKENodePoolAdvancedFields(t *testing.T) {
 // per zone, each sized to the node count, and that zones leaving drop their MIG.
 func TestSDKGKEMultiZoneInstanceGroups(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()

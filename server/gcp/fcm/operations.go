@@ -3,6 +3,7 @@ package fcm
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -18,7 +19,7 @@ type sendMessageRequest struct {
 }
 
 type fcmMessage struct {
-	Fid          string            `json:"fid,omitempty"`
+	FID          string            `json:"fid,omitempty"`
 	Topic        string            `json:"topic,omitempty"`
 	Token        string            `json:"token,omitempty"`
 	Condition    string            `json:"condition,omitempty"`
@@ -42,20 +43,20 @@ type messageResponse struct {
 	Name string `json:"name"`
 }
 
-// sendMessage maps messages:send to Notification.Publish. The driver checks the
-// message, creates the target topic on first send and handles a dry run.
+// sendMessage maps messages:send to GCPMessages.SendMessage.
 func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) {
 	var body sendMessageRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	if body.Message == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "message is required")
+	x, ok := h.notif.(notifdriver.GCPMessages)
+	if !ok {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the notification driver does not send FCM messages"))
 		return
 	}
 
-	out, err := h.notif.Publish(r.Context(), publishInput(&body))
+	out, err := x.SendMessage(r.Context(), body.driverMessage())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -66,28 +67,27 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	})
 }
 
-// publishInput translates a messages:send body to the driver's input.
-func publishInput(body *sendMessageRequest) notifdriver.PublishInput {
+func (body *sendMessageRequest) driverMessage() notifdriver.GCPMessage {
 	msg := body.Message
-
-	in := notifdriver.PublishInput{
-		Attributes: msg.Data,
-		FCM: &notifdriver.FCMMessage{
-			FID:          msg.Fid,
-			Token:        msg.Token,
-			Topic:        msg.Topic,
-			Condition:    msg.Condition,
-			ValidateOnly: body.ValidateOnly || body.ValidateOnlyProto,
-		},
+	if msg == nil {
+		return notifdriver.GCPMessage{MessageMissing: true}
 	}
 
-	if msg.Notification != nil {
-		in.Subject = msg.Notification.Title
-		in.Message = msg.Notification.Body
+	in := notifdriver.GCPMessage{
+		FID:          msg.FID,
+		Token:        msg.Token,
+		Topic:        msg.Topic,
+		Condition:    msg.Condition,
+		Data:         msg.Data,
+		ValidateOnly: body.ValidateOnly || body.ValidateOnlyProto,
+	}
+
+	if n := msg.Notification; n != nil {
+		in.Title, in.Body = n.Title, n.Body
 	}
 
 	if msg.Android != nil {
-		in.FCM.AndroidData = msg.Android.Data
+		in.AndroidData = msg.Android.Data
 	}
 
 	return in

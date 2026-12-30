@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
 var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_golden.txt rows without an expected-after value")
@@ -61,14 +61,19 @@ func goldenSeed(t *testing.T, srv *server.Server) {
 	}
 }
 
-// goldenServer builds the GCP server the way serve does: with the shared
-// Kubernetes data plane and an admin token.
-func goldenServer() *server.Server {
-	d := gcpserver.DriversFrom(cloudemu.NewGCP())
+// goldenDrivers returns the GCP drivers the way serve wires them: with the
+// shared Kubernetes data plane and an admin token.
+func goldenDrivers() gcpserver.Drivers {
+	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))
 	d.K8sAPI = kubernetes.NewAPIServer()
 	d.AdminToken = "routing-golden-admin-token"
 
-	return gcpserver.New(d)
+	return d
+}
+
+// goldenServer builds the GCP server the way serve does.
+func goldenServer() *server.Server {
+	return gcpserver.New(goldenDrivers())
 }
 
 // TestRoutingGolden pins which handler type the GCP server picks for each
@@ -78,7 +83,8 @@ func TestRoutingGolden(t *testing.T) {
 	seeded := goldenServer()
 	goldenSeed(t, seeded)
 
-	servers := map[string]*server.Server{"empty": goldenServer(), "seeded": seeded}
+	empty := goldenServer()
+	servers := map[string]*server.Server{"empty": empty, "seeded": seeded, "grpc": empty}
 
 	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		srv, ok := servers[row.Section]
@@ -86,10 +92,21 @@ func TestRoutingGolden(t *testing.T) {
 			t.Fatalf("%s: unknown scenario %q", row.Name(), row.Section)
 		}
 
-		req, _ := sharedpath.Rewrite(nil, row.Request())
+		r := row.Request()
+		if row.Section == "grpc" {
+			service, method, _ := strings.Cut(strings.TrimPrefix(row.Target, "/"), "/")
+			r = r.WithContext(server.WithGRPCCall(r.Context(), server.GRPCCall{Service: service, Method: method}))
+		}
 
-		return fmt.Sprintf("%T", srv.Match(req))
+		return winner(srv, r)
 	})
 
-	servetest.CheckRoutingCoverage(t, rows, seeded.Handlers())
+	servetest.CheckRoutingCoverage(t, rows, gcpserver.Handlers(goldenDrivers()))
+}
+
+// winner is the type of the handler srv routes r to.
+func winner(srv *server.Server, r *http.Request) string {
+	_, _, h := srv.Resolve(r)
+
+	return fmt.Sprintf("%T", h)
 }

@@ -3,25 +3,37 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/atomicfile"
 	"github.com/stackshy/cloudemu/v2/persist"
 )
 
 const (
+	// jsonContentType is the content type of a JSON request body.
+	jsonContentType = "application/json"
+
 	snapshotsDirName = "snapshots"
 	snapHTTPTimeout  = 30 * time.Second
+	// snapStreamTimeout is for a whole save or load. Their size has no limit.
+	snapStreamTimeout = 10 * time.Minute
+	// maxSnapAnswer bounds how much of a refusal is read and printed.
+	maxSnapAnswer = 1 << 20
+
+	// snapSaveTries is how often save asks a server whose writers are busy, and
+	// snapSaveWait the wait between two tries, the Retry-After of the server.
+	snapSaveTries = 4
+	snapSaveWait  = time.Second
 )
 
 var snapNameRE = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
@@ -37,6 +49,7 @@ var (
 	errSnapAdminOff   = errors.New("the server's control plane is disabled (started with --admin=false)")
 	errSnapDaemonDown = errors.New("cloudemu is not running (snapshot save/load need a running server)")
 	errSnapServer     = errors.New("snapshot request failed")
+	errSnapBusy       = fmt.Errorf("%w: the server was busy", errSnapServer)
 )
 
 func snapshotsDir(dir string) string        { return filepath.Join(dir, snapshotsDirName) }
@@ -118,37 +131,43 @@ func snapshotSave(dir, name string, force bool) error {
 		return err
 	}
 
-	body, err := snapshotRequest(api, http.MethodGet, nil)
+	meta, err := downloadSnapshot(api, name, path)
+
+	for try := 1; errors.Is(err, errSnapBusy) && try < snapSaveTries; try++ {
+		time.Sleep(snapSaveWait)
+
+		meta, err = downloadSnapshot(api, name, path)
+	}
+
 	if err != nil {
 		return err
 	}
 
-	var snap persist.Snapshot
-	if err := json.Unmarshal(body, &snap); err != nil {
-		return fmt.Errorf("parse snapshot from server: %w", err)
-	}
-
-	providers := make([]string, 0, len(snap.Providers))
-	for p := range snap.Providers {
-		providers = append(providers, p)
-	}
-
-	sort.Strings(providers)
-
-	snap.Meta = &persist.Meta{
-		Name:            name,
-		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
-		CloudemuVersion: version,
-		Providers:       providers,
-	}
-
-	if err := snap.WriteFile(path); err != nil {
-		return err
-	}
-
-	fmt.Printf("saved snapshot %q (providers: %s)\n", name, strings.Join(providers, ", "))
+	fmt.Printf("saved snapshot %q (providers: %s)\n", name, strings.Join(meta.Providers, ", "))
 
 	return nil
+}
+
+// downloadSnapshot saves the server's state as the file path while it arrives.
+// The file is there only when the server sent a whole bundle.
+func downloadSnapshot(api adminAPI, name, path string) (meta persist.Meta, err error) {
+	from := "snapshot?" + url.Values{"name": {name}}.Encode()
+
+	err = api.stream(snapStreamTimeout, http.MethodGet, from, nil, "", func(resp *http.Response) error {
+		if stErr := snapshotStatus(resp); stErr != nil {
+			return stErr
+		}
+
+		return atomicfile.Write(path, func(w io.Writer) (fillErr error) {
+			if meta, fillErr = persist.VerifyBundle(io.TeeReader(resp.Body, w)); fillErr != nil {
+				return fmt.Errorf("snapshot from server: %w", fillErr)
+			}
+
+			return nil
+		})
+	})
+
+	return meta, err
 }
 
 func snapshotLoad(dir, name string) error {
@@ -156,7 +175,7 @@ func snapshotLoad(dir, name string) error {
 		return errSnapName
 	}
 
-	body, err := os.ReadFile(snapshotFilePath(dir, name))
+	file, err := os.Open(snapshotFilePath(dir, name))
 	if errors.Is(err, os.ErrNotExist) {
 		return errSnapNotFound
 	}
@@ -165,16 +184,37 @@ func snapshotLoad(dir, name string) error {
 		return err
 	}
 
+	defer file.Close()
+
 	api, err := newAdminAPI(dir)
 	if err != nil {
 		return err
 	}
 
-	if _, err := snapshotRequest(api, http.MethodPost, body); err != nil {
+	var loaded struct {
+		Warnings []string `json:"warnings"`
+	}
+
+	err = api.stream(snapStreamTimeout, http.MethodPost, "snapshot", file, jsonContentType, func(resp *http.Response) error {
+		if stErr := snapshotStatus(resp); stErr != nil {
+			return stErr
+		}
+
+		if decErr := json.NewDecoder(resp.Body).Decode(&loaded); decErr != nil {
+			return fmt.Errorf("answer from server: %w", decErr)
+		}
+
+		return nil
+	})
+	if err != nil {
 		return err
 	}
 
 	fmt.Printf("loaded snapshot %q\n", name)
+
+	for _, w := range loaded.Warnings {
+		fmt.Fprintln(os.Stderr, "warning:", w)
+	}
 
 	return nil
 }
@@ -248,9 +288,6 @@ func snapshotRow(dir string, e os.DirEntry, info os.FileInfo) (name, created, pr
 	providers = "-"
 
 	meta := readSnapshotMeta(filepath.Join(dir, e.Name()))
-	if meta == nil {
-		return name, created, providers
-	}
 
 	if meta.Name != "" {
 		name = meta.Name
@@ -267,43 +304,52 @@ func snapshotRow(dir string, e os.DirEntry, info os.FileInfo) (name, created, pr
 	return name, created, providers
 }
 
-// readSnapshotMeta returns the Meta header of a snapshot file, or nil if the
-// file can't be read or parsed.
-func readSnapshotMeta(path string) *persist.Meta {
-	b, err := os.ReadFile(path)
+// readSnapshotMeta returns the meta at the start of a snapshot file, or an
+// empty one when there is none.
+func readSnapshotMeta(path string) persist.Meta {
+	f, err := os.Open(path)
 	if err != nil {
-		return nil
+		return persist.Meta{}
+	}
+	defer f.Close()
+
+	meta, err := persist.ReadBundleMeta(f)
+	if err != nil {
+		return persist.Meta{}
 	}
 
-	var s persist.Snapshot
-	if err := json.Unmarshal(b, &s); err != nil {
-		return nil
-	}
-
-	return s.Meta
+	return meta
 }
 
-// snapshotRequest calls the daemon's /_cloudemu/snapshot endpoint. For GET body
-// is nil and the response bytes are returned; for POST body is the snapshot.
-func snapshotRequest(api adminAPI, method string, body []byte) ([]byte, error) {
-	var (
-		reader io.Reader
-		ct     string
-	)
+// snapshotStatus returns the error of an answer that is not 200.
+func snapshotStatus(resp *http.Response) error {
+	cause := errSnapServer
 
-	if body != nil {
-		reader = bytes.NewReader(body)
-		ct = "application/json"
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return nil
+	case http.StatusServiceUnavailable:
+		cause = errSnapBusy
 	}
 
-	status, rb, err := api.do(method, "snapshot", reader, ct)
+	answer, err := io.ReadAll(io.LimitReader(resp.Body, maxSnapAnswer))
 	if err != nil {
-		return nil, err
+		return fmt.Errorf("%w: %s: %w", cause, resp.Status, err)
 	}
 
-	if status != http.StatusOK {
-		return nil, fmt.Errorf("%w: %d %s: %s", errSnapServer, status, http.StatusText(status), strings.TrimSpace(string(rb)))
+	return fmt.Errorf("%w: %s: %s", cause, resp.Status, serverFailures(answer))
+}
+
+// serverFailures is the readable form of a refused snapshot request: one line
+// per part that did not load when the server lists them, else the answer.
+func serverFailures(answer []byte) string {
+	var refused struct {
+		Failures []string `json:"failures"`
 	}
 
-	return rb, nil
+	if err := json.Unmarshal(answer, &refused); err != nil || len(refused.Failures) == 0 {
+		return strings.TrimSpace(string(answer))
+	}
+
+	return "the snapshot does not load and nothing was changed:\n  " + strings.Join(refused.Failures, "\n  ")
 }

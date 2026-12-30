@@ -27,6 +27,7 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -47,7 +48,7 @@ func newCertEnv(t *testing.T) *certEnv {
 func (e *certEnv) certs(t *testing.T, vault string) *azcertificates.Client {
 	t.Helper()
 
-	c, err := azcertificates.NewClient(e.ts.URL+"/"+vault, fakeCred{}, &azcertificates.ClientOptions{
+	c, err := azcertificates.NewClient(e.ts.URL+"/"+vault, sdkconfig.AzureCredential(), &azcertificates.ClientOptions{
 		ClientOptions:                        azcore.ClientOptions{Transport: e.ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 		DisableChallengeResourceVerification: true,
 	})
@@ -61,7 +62,7 @@ func (e *certEnv) certs(t *testing.T, vault string) *azcertificates.Client {
 func (e *certEnv) secrets(t *testing.T, vault string) *azsecrets.Client {
 	t.Helper()
 
-	c, err := azsecrets.NewClient(e.ts.URL+"/"+vault, fakeCred{}, &azsecrets.ClientOptions{
+	c, err := azsecrets.NewClient(e.ts.URL+"/"+vault, sdkconfig.AzureCredential(), &azsecrets.ClientOptions{
 		ClientOptions:                        azcore.ClientOptions{Transport: e.ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 		DisableChallengeResourceVerification: true,
 	})
