@@ -107,7 +107,7 @@ The merge queue tests the commit that will land, which also has the changes that
 
 Twice a day, at 03:00 and 15:00 UTC, everything runs on `development`. That covers what the pull requests and the queue left out. When it is red, the job "Missed by the selection" names the merges that had left the red tests out.
 
-After that nothing runs twice. A push to `development` that came through the queue runs the guards and saves the caches. When a pull request was merged by hand after a green run, the push also runs what the changes merged since that run can have broken. A pull request that changes `go.mod`, a Dockerfile, `ci.yml` or the selection is no proof of itself, so everything runs on that push. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
+After that nothing runs twice. A push to `development` that came through the queue runs the guards, and saves the caches when no run did that in the last two hours. When a pull request was merged by hand after a green run, the push also runs what the changes merged since that run can have broken. A pull request that changes `go.mod`, a Dockerfile, `ci.yml` or the selection is no proof of itself, so everything runs on that push. A release, the pull request from `development` to `master`, adds the whole tree with `-race`. If there is no green run of exactly these files, everything runs again.
 
 CI builds the binary and the image once. Each leg has two jobs: one runs its rows on the binary as soon as that is built, the other runs them on the image.
 

@@ -28,7 +28,7 @@ func checksOfEveryRun() []string {
 }
 
 // cacheJobs are the jobs that save a cache of development. They run on every
-// push to it, tested or not.
+// push to it, tested or not, unless a run did it a short time ago.
 func cacheJobs() []string {
 	return []string{goCacheJobName, lintJobName, imageJobName, enginesJobName, terraformLegName, "Contrib (server)"}
 }
@@ -37,7 +37,7 @@ func cacheJobs() []string {
 // change landed: the step of the classifier job that asks for the green run of the
 // same files. Without such a run every job runs, on a push to development, a pull
 // request to master and a push to master. With one, a push to development runs the
-// guards and the jobs that save its caches, a pull request to master races the whole tree, and a
+// guards and, unless a run before it just did, the jobs that save its caches, a pull request to master races the whole tree, and a
 // push to master and the full run of the afternoon do the checks of the whole tree
 // alone.
 func TestGuardReuseNeedsAGreenFullRun(t *testing.T) {
@@ -91,6 +91,7 @@ func checkReuse(t *testing.T, wf ciWorkflow, selection string) []string {
 type reuseCase struct {
 	event, ref, base string
 	green            bool
+	cached           bool     // a push a moment ago saves the caches
 	jobs             []string // that run beside checksOfEveryRun, nil for every job
 }
 
@@ -98,7 +99,8 @@ func reuseCases() []reuseCase {
 	var out []reuseCase
 
 	for _, green := range []bool{false, true} {
-		jobs := map[string][]string{"development": append(cacheJobs(), testLegName), "release": {raceJobName, lintJobName}, "master": {lintJobName}, "schedule": {}}
+		jobs := map[string][]string{"development": append(cacheJobs(), testLegName), "release": {raceJobName, lintJobName}, "master": {lintJobName},
+			"schedule": {goCacheJobName}}
 		if !green {
 			jobs = map[string][]string{}
 		}
@@ -112,7 +114,9 @@ func reuseCases() []reuseCase {
 		)
 	}
 
-	return out
+	return append(out,
+		reuseCase{event: "push", ref: "refs/heads/development", green: true, cached: true, jobs: []string{testLegName}},
+		reuseCase{event: "push", ref: "refs/heads/development", cached: true})
 }
 
 // check runs the classifier and the step with an API that knows a green run, or
@@ -165,7 +169,7 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 
 	output := filepath.Join(t.TempDir(), "output")
 
-	r := stepRun{script: shellQuote(selection) + ` -tested "$HEAD_SHA" -before "$BEFORE_SHA"`, dir: dir, tools: map[string]string{"gh": fakeRuns(wf, c.green, head)},
+	r := stepRun{script: shellQuote(selection) + ` -tested "$HEAD_SHA" -before "$BEFORE_SHA"`, dir: dir, tools: map[string]string{"gh": fakeRuns(wf, c.green, c.cached, head)},
 		env: map[string]string{"HEAD_SHA": asked, "BEFORE_SHA": base, "GITHUB_OUTPUT": output, "GITHUB_STEP_SUMMARY": "", "GITHUB_REPOSITORY": "o/r",
 			"GITHUB_RUN_ID": "99", "GITHUB_EVENT_NAME": c.event, "GITHUB_REF": c.ref, "GITHUB_BASE_REF": c.base}}.run(t)
 	if r.code != 0 {
@@ -184,12 +188,18 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 
 	for name, runs := range on {
 		// These have conditions of their own, which name no classifier output.
-		if name == nightlyJobName || name == missedJobName || name == goCacheJobName {
+		if name == nightlyJobName || name == missedJobName {
+			continue
+		}
+
+		// Its condition also names development.
+		if name == goCacheJobName && c.ref != "refs/heads/development" {
 			continue
 		}
 
 		if want := c.jobs == nil || slices.Contains(c.jobs, name) || slices.Contains(checksOfEveryRun(), name); runs != want {
-			out = append(out, fmt.Sprintf("a %s of %s%s with a green full run: %v, runs %s: %v, want %v", c.event, c.ref, c.base, c.green, name, runs, want))
+			out = append(out, fmt.Sprintf("a %s of %s%s with a green full run: %v, runs %s: %v, want %v (new caches: %v)",
+				c.event, c.ref, c.base, c.green, name, runs, want, c.cached))
 		}
 	}
 
@@ -197,10 +207,23 @@ func (c reuseCase) check(t *testing.T, wf ciWorkflow, selection string) []string
 }
 
 // fakeRuns is a gh that knows a green run of the queue and of the release pull
-// request on commit, with every job of the workflow, or no run at all.
-func fakeRuns(wf ciWorkflow, green bool, commit string) string {
+// request on commit, with every job of the workflow, or no run at all. With cached
+// it also knows a push before this one that still saves the caches.
+func fakeRuns(wf ciWorkflow, green, cached bool, commit string) string {
+	saves := `{"workflow_runs":[]}`
+	if cached {
+		saves = `{"workflow_runs":[{"id":5,"run_number":5,"head_sha":"abc","head_branch":"development","event":"push","status":"in_progress",` +
+			`"created_at":"2026-01-02T03:00:00Z","head_repository":{"full_name":"o/r"}}]}`
+	}
+
+	saving := `case "$2" in
+  */runs/5/jobs?*) echo '{"jobs":[{"name":"Go cache (gobuild)","status":"in_progress","conclusion":null}]}'; exit ;;
+  *event=push*) echo ` + shellQuote(saves) + `; exit ;;
+  */runs/99) echo '{"id":99,"created_at":"2026-01-02T04:00:00Z"}'; exit ;;
+esac
+`
 	if !green {
-		return `echo '{"workflow_runs":[]}'`
+		return saving + `echo '{"workflow_runs":[]}'`
 	}
 
 	run := func(id int, event, branch string) string {
@@ -224,7 +247,7 @@ func fakeRuns(wf ciWorkflow, green bool, commit string) string {
 		}
 	}
 
-	return `case "$2" in
+	return saving + `case "$2" in
   */jobs?*) echo ` + shellQuote(`{"jobs":[`+strings.Join(jobs, ",")+`]}`) + ` ;;
   *event=merge_group*) echo ` + shellQuote(`{"workflow_runs":[`+queue+`]}`) + ` ;;
   *event=pull_request*) echo ` + shellQuote(`{"workflow_runs":[`+pull+`]}`) + ` ;;
@@ -332,6 +355,8 @@ func TestReuseNeedsAGreenFullRunCatches(t *testing.T) {
 			"runs " + raceJobName + ": false, want true"},
 		"lint-cache-left-out": {lintJobName, func(j *ciJob) { j.If = strings.Replace(j.If, "outputs.lint", "outputs.race", 1) },
 			"runs " + lintJobName + ": false, want true"},
+		"caches-each-time": {changesJobName, func(j *ciJob) { delete(j.Outputs, "caches") },
+			"with a green full run: true, runs " + goCacheJobName + ": true, want false (new caches: true)"},
 		"saves-a-cache": {testLegName, func(j *ciJob) { j.Steps = append(j.Steps, ciStep{Uses: "actions/cache/save@v4"}) }, "add it to cacheJobs"},
 		"renamed-job":   {"Compat matrix", func(j *ciJob) { j.Name = "Compat" }, "with a green full run: true"},
 	} {

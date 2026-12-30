@@ -2,17 +2,16 @@ name: Security
 
 # Security scanning, separate from CI so it runs in parallel and is easy to
 # read. Each scanner is its own cached job. CodeQL and the dependency review run
-# on PRs, where GitHub shows their findings. The two scanners that only report run
-# once per PR, in the merge queue. All but the review run on push to master and
-# weekly (so newly-disclosed CVEs are caught even without a push).
+# on PRs, where GitHub shows their findings. All but the review run on push to
+# master and once a day on development, so newly-disclosed CVEs are caught even
+# without a push. The two scanners that only report run nowhere else: they cannot
+# stop a merge, and in the merge queue they took machines from the tests.
 on:
   pull_request:
-  merge_group:
-    types: [checks_requested]
   push:
     branches: [master]
   schedule:
-    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+    - cron: "0 20 * * *"
 
 permissions:
   contents: read
@@ -75,7 +74,6 @@ jobs:
   codeql:
     name: CodeQL (SAST)
     runs-on: ubuntu-latest
-    if: github.event_name != 'merge_group'
     permissions:
       contents: read
       security-events: write

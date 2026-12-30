@@ -313,12 +313,85 @@ func TestLandingOfAPage(t *testing.T) {
 
 	got := map[string]string{}
 
-	for line := range strings.Lines(strings.Join(p.landing(), "\n")) {
+	for line := range strings.Lines(strings.Join(p.landing(true), "\n")) {
 		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
 		got[k] = v
 	}
 
 	if got["root"] != "true" || got["binary"] != "false" || !slices.Contains(strings.Fields(got["tests"]), "./"+guards) {
 		t.Errorf("root=%s, binary=%s and tests=%s, want the guards without Build", got["root"], got["binary"], got["tests"])
+	}
+}
+
+// TestCached: a push saves the caches of development unless a run of it that
+// started before this one, and not long ago, does so or did.
+func TestCached(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	run := func(change func(r *fakeRun)) []fakeRun {
+		r := knownRun(pushRunID, pushEvent, development, []ciJob{{Name: cacheLeg, Status: completed, Conclusion: success}})
+		r.Created = now.Add(-time.Hour)
+		change(&r)
+
+		return []fakeRun{r}
+	}
+	own := knownRun(ownRunID, pushEvent, development, nil)
+	own.Created = now
+
+	leg := func(status, conclusion string) []fakeRun {
+		return run(func(r *fakeRun) { r.jobs = []ciJob{{Name: cacheLeg, Status: status, Conclusion: conclusion}} })
+	}
+
+	for name, tc := range map[string]struct {
+		runs []fakeRun
+		down string
+		lost bool // GitHub gives no time for this run
+		want bool
+	}{
+		"saved":        {runs: run(func(*fakeRun) {}), want: true},
+		"at-night":     {runs: run(func(r *fakeRun) { r.Event = nightEvent }), want: true},
+		"red-run":      {runs: run(func(r *fakeRun) { r.Conclusion = "failure" }), want: true},
+		"saving":       {runs: leg("in_progress", ""), want: true},
+		"waiting":      {runs: leg("queued", ""), want: true},
+		"left-out":     {runs: leg(completed, skipped)},
+		"failed":       {runs: leg(completed, "failure")},
+		"not-yet":      {runs: run(func(r *fakeRun) { r.jobs = nil })},
+		"old":          {runs: run(func(r *fakeRun) { r.Created = now.Add(-cachesAge) })},
+		"after-this":   {runs: run(func(r *fakeRun) { r.ID = ownRunID + 1 })},
+		"itself":       {runs: run(func(r *fakeRun) { r.ID = ownRunID })},
+		"other-branch": {runs: run(func(r *fakeRun) { r.Branch = "fix" })},
+		"of-a-fork":    {runs: run(func(r *fakeRun) { r.Repo.Name = "x/r" })},
+		"none":         {},
+		"api-down":     {runs: run(func(*fakeRun) {}), down: "workflows"},
+		"own-no-time":  {runs: run(func(*fakeRun) {}), lost: true},
+		"own-run-down": {runs: run(func(*fakeRun) {}), down: "runs/99"},
+		"jobs-down":    {runs: run(func(*fakeRun) {}), down: "jobs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := own
+			if tc.lost {
+				own.Created = time.Time{}
+			}
+
+			polls := 0
+			h := history{repo: "o/r", self: ownRunID, get: answers(t, append(tc.runs, own), tc.down, &polls)}
+
+			got := h.cached(t.Context())
+			if got != tc.want {
+				t.Fatalf("cached = %v, want %v", got, tc.want)
+			}
+
+			p := plan{Code: true, Tests: []string{guards}, Proven: "The merge queue"}
+			out := strings.Join(p.landing(got), "\n")
+
+			for _, job := range []string{"lint", "image_build", "contrib_server", "contrib_terraform"} {
+				if last := out[strings.LastIndex(out, job+"="):]; strings.HasPrefix(last, job+"=true") == tc.want {
+					t.Errorf("cached: %v, and the outputs end with %q", got, last)
+				}
+			}
+
+			if strings.Contains(out, "caches=false") != tc.want {
+				t.Errorf("cached: %v, and the outputs are %q", got, out)
+			}
+		})
 	}
 }
