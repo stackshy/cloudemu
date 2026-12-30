@@ -14,7 +14,7 @@ import (
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" database/sql driver
 	"github.com/stackshy/cloudemu/v2/config"
 
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dockerx"
 )
 
 const (

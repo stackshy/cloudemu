@@ -11,6 +11,8 @@ import (
 const redLog = "2026-12-28T21:00:00Z ok  \tgithub.com/stackshy/cloudemu/v2/persist\t1.0s\n" +
 	"2026-12-28T21:00:01Z FAIL\tgithub.com/stackshy/cloudemu/v2/server/gcp/gcs\t2.0s\n" +
 	"2026-12-28T21:00:02Z FAIL\tgithub.com/stackshy/cloudemu/v2/providers/aws/s3 [build failed]\n" +
+	"2026-12-28T21:00:02Z FAIL\tgithub.com/stackshy/cloudemu/v2/contrib/server\t3.0s\n" +
+	"2026-12-28T21:00:02Z FAIL\tgithub.com/stackshy/cloudemu/contrib/realengine/redis\t3.0s\n" +
 	"2026-12-28T21:00:03Z FAIL\n"
 
 // TestRedJobs reads the red jobs of a run without its gates.
@@ -29,7 +31,8 @@ func TestRedJobs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(reds) != 2 || reds[1].name != "Real-user (gcp)" || !slices.Equal(reds[0].packages, []string{"providers/aws/s3", "server/gcp/gcs"}) {
+	if len(reds) != 2 || reds[1].name != "Real-user (gcp)" || !slices.Equal(reds[0].packages,
+		[]string{"contrib/realengine/redis", "contrib/server", "providers/aws/s3", "server/gcp/gcs"}) {
 		t.Fatalf("red jobs = %+v", reds)
 	}
 }

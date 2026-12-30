@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/redis/go-redis/v9"
-
 	"github.com/stackshy/cloudemu/v2/config"
-	redisengine "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
+
+	redisengine "github.com/stackshy/cloudemu/contrib/realengine/redis"
 )
 
 // TestRedisProvisionRoundTrip provisions a cache through the engine, connects to
