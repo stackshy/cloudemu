@@ -10,6 +10,8 @@ type MLWorkspaceConfig struct {
 	Kind          string // Default | Hub | Project | FeatureStore
 	FriendlyName  string
 	Description   string
+	SKUName       string // Basic when empty
+	SKUTier       string // the SKU name when empty
 	Tags          map[string]string
 }
 
@@ -19,6 +21,8 @@ type MLWorkspaceUpdate struct {
 	Tags         *map[string]string // nil = no change; non-nil = merge into existing tags
 	FriendlyName *string            // nil = no change
 	Description  *string            // nil = no change
+	SKUName      *string            // nil = no change
+	SKUTier      *string            // nil = no change
 }
 
 // MLWorkspace is a Microsoft.MachineLearningServices/workspaces resource.
@@ -30,6 +34,8 @@ type MLWorkspace struct {
 	Kind              string
 	FriendlyName      string
 	Description       string
+	SKUName           string
+	SKUTier           string
 	DiscoveryURL      string
 	ProvisioningState string
 	Tags              map[string]string
