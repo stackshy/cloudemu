@@ -94,7 +94,7 @@ A pull request has to pass five checks: Test, Real-user (Docker), Contrib (terra
 
 A pull request runs what its change is likely to break, so you get an answer fast:
 
-- One to three services changed: their tests, the packages that import them, their rows on the binary, the race detector on the changed packages, and every guard.
+- One to three services changed: their tests, the packages that import them, their rows on the binary, the race detector on the changed packages, and every guard. The lists in `internal/archguard/testdata` that you extend along the way do not count as something shared.
 - Something shared changed, such as `internal/memstore`, a provider factory or the driver interface of many services: every test built from it, every row on the binary for the clouds it reaches, the race detector on the changed packages, and a compile of every contrib module that is built on it.
 - Only text or one contrib module changed: the tests that read it, or the job of the module, and the guards.
 - `go.mod`, a Dockerfile, `ci.yml` or the selection itself changed: every test and every module, with one Terraform leg and one leg on the image.
