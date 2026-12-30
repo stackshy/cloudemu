@@ -284,8 +284,11 @@ func (m *Mock) indexPage(in *driver.ListIndexesInput) (indexes []driver.Index, n
 		return nil, "", invalid("Regions can have at most %d items", maxIndexRegions)
 	}
 
-	return paginate(m.indexes(in.Regions, in.Type), in.Page, maxIndexPage)
+	return paginate(m.indexes(in.Regions, in.Type), byRegion, in.Page, maxIndexPage)
 }
+
+// byRegion is the position of an index in a list.
+func byRegion(idx driver.Index) []string { return []string{idx.Region} } //nolint:gocritic // paginate hands over values
 
 // indexes returns the indexes in regions of type typ. No regions and an empty
 // type take every one.
@@ -317,7 +320,7 @@ func (*Mock) ListIndexesForMembers(
 		return nil, "", invalid("AccountIdList must have 1 to %d items", maxMemberAccounts)
 	}
 
-	if _, _, err := paginate[driver.Index](nil, in.Page, maxMemberIndexPage); err != nil {
+	if _, _, err := paginate(nil, byRegion, in.Page, maxMemberIndexPage); err != nil {
 		return nil, "", err
 	}
 

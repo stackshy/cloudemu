@@ -251,7 +251,7 @@ func (m *Mock) ListViews(_ context.Context) ([]string, error) {
 
 // ListViewsPage returns one page of ListViews.
 func (m *Mock) ListViewsPage(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
-	return paginate(m.viewARNs(), page, maxViewPage)
+	return paginate(m.viewARNs(), byName, page, maxViewPage)
 }
 
 func (m *Mock) viewARNs() []string {

@@ -82,15 +82,13 @@ type Mock struct {
 	inventory Inventory // guarded by reg.mu
 }
 
-// New returns the Resource Explorer of opts' region over reg, with its LOCAL
-// index already made: real Resource Explorer needs an index before Search
-// works, and SDK clients expect one without calling CreateIndex. A nil reg
-// gives the mock an account of its own.
-func New(opts *config.Options, reg *Registry) *Mock {
-	if reg == nil {
-		reg = NewRegistry()
-	}
+// New returns the Resource Explorer of opts' region in an account of its own,
+// with its LOCAL index already made: real Resource Explorer needs an index
+// before Search works, and SDK clients expect one without calling CreateIndex.
+func New(opts *config.Options) *Mock { return NewInRegistry(opts, NewRegistry()) }
 
+// NewInRegistry is New for a region of the account whose state reg holds.
+func NewInRegistry(opts *config.Options, reg *Registry) *Mock {
 	m := &Mock{opts: opts, accountID: opts.AccountID, region: opts.Region, reg: reg}
 
 	reg.mu.Lock()
@@ -208,9 +206,13 @@ func checkLen(param string, v *string, limit int) error {
 	return nil
 }
 
-// paginate returns one page of items, which must be in a stable order. limit is
-// both the largest MaxResults the operation accepts and its default.
-func paginate[T any](items []T, page driver.Page, limit int32) (out []T, nextToken string, err error) {
+// paginate returns one page of items in the order of their positions, which pos
+// returns. A page starts after the last item of the one before, so an item that
+// was deleted in between does not shift the rest. It sorts items in place. limit
+// is both the largest MaxResults the operation accepts and its default.
+func paginate[T any](
+	items []T, pos func(T) []string, page driver.Page, limit int32,
+) (out []T, nextToken string, err error) {
 	size := limit
 
 	if page.MaxResults != nil {
@@ -224,13 +226,16 @@ func paginate[T any](items []T, page driver.Page, limit int32) (out []T, nextTok
 		return nil, "", invalid("NextToken must be at most %d characters", maxTokenLen)
 	}
 
-	p, err := pagination.Paginate(items, page.NextToken, int(size))
+	out, nextToken, err = pagination.SortedPage(items, pos, pagination.Ascending, page.NextToken, int(size))
 	if err != nil {
 		return nil, "", invalid("NextToken is not valid")
 	}
 
-	return p.Items, p.NextPageToken, nil
+	return out, nextToken, nil
 }
+
+// byName is the position of an item that is its own name.
+func byName(name string) []string { return []string{name} }
 
 // clonePtr returns a pointer to a copy of v.
 func clonePtr[T interface{ Clone() T }](v T) *T {

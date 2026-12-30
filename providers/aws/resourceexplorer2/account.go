@@ -42,7 +42,7 @@ func (*Mock) GetServiceView(_ context.Context, arn string) (*driver.View, error)
 
 // ListServiceViews always returns an empty list.
 func (*Mock) ListServiceViews(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
-	return paginate[string](nil, page, maxViewPage)
+	return paginate(nil, byName, page, maxViewPage)
 }
 
 // GetManagedView always reports not found.
@@ -62,10 +62,10 @@ func (*Mock) ListManagedViews(
 		return nil, "", err
 	}
 
-	return paginate[string](nil, in.Page, maxViewPage)
+	return paginate(nil, byName, in.Page, maxViewPage)
 }
 
 // ListStreamingAccessForServices always returns an empty list.
 func (*Mock) ListStreamingAccessForServices(_ context.Context, page driver.Page) (services []string, nextToken string, err error) {
-	return paginate[string](nil, page, maxViewPage)
+	return paginate(nil, byName, page, maxViewPage)
 }

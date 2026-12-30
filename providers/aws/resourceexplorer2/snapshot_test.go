@@ -13,7 +13,7 @@ import (
 )
 
 func newTestMock(clock config.Clock) *Mock {
-	return New(config.NewOptions(config.WithClock(clock), config.WithRegion("us-east-1"), config.WithAccountID("123456789012")), nil)
+	return New(config.NewOptions(config.WithClock(clock), config.WithRegion("us-east-1"), config.WithAccountID("123456789012")))
 }
 
 // TestResourceExplorerSnapshot proves views, the region's index with its tags

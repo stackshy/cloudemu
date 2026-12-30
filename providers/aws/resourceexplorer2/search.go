@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
@@ -27,9 +28,9 @@ type searchScope struct {
 	viewARN  string
 	filter   *query
 	withTags bool
-	// indexedAt is when the index last changed; it dates resources that carry
-	// no creation time.
-	indexedAt time.Time
+	// at is the time of the search; it dates resources that carry no creation
+	// time.
+	at time.Time
 	// covers reports whether the index holds resources of a Region.
 	covers func(region string) bool
 }
@@ -38,6 +39,11 @@ type searchScope struct {
 type hit struct {
 	driver.Resource
 	score int
+}
+
+// position orders hits best match first, then by ARN.
+func (h hit) position() []string { //nolint:gocritic // paginate hands over values
+	return []string{pagination.IntPosition(int64(-h.score)), h.ARN}
 }
 
 // Search returns the resources that match both the view and the query, best
@@ -66,7 +72,7 @@ func (m *Mock) Search(ctx context.Context, in driver.SearchInput) (*driver.Searc
 		hits = hits[:maxResults]
 	}
 
-	page, next, err := paginate(hits, in.Page, maxResults)
+	page, next, err := paginate(hits, hit.position, in.Page, maxResults)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +95,7 @@ func (m *Mock) ListResources(ctx context.Context, in driver.ListResourcesInput) 
 		return nil, err
 	}
 
-	page, next, err := paginate(hits, in.Page, maxResults)
+	page, next, err := paginate(hits, hit.position, in.Page, maxResults)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +154,7 @@ func (m *Mock) scope(viewARN string) (*searchScope, error) {
 			"Resource Explorer is turned off in Region %s: it has no index", m.region)
 	}
 
-	out.indexedAt = st.Index.CreatedAt
+	out.at = m.now()
 	out.covers = m.coverage(st.Index)
 
 	return out, nil
@@ -201,8 +207,9 @@ func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *sear
 		return nil, nil, invalid("the query filters on tags, but the view does not include the tags property: %s", scope.viewARN)
 	}
 
-	// With tags in view, AWS reads a filter that is not valid as free text.
-	if q.malformed != nil && !scope.withTags {
+	// With tags in view, AWS reads a filter that is not valid as free text,
+	// unless the query also has a tag filter.
+	if q.malformed != nil && (!scope.withTags || q.hasTagFilter) {
 		return nil, nil, q.malformed
 	}
 
@@ -228,7 +235,7 @@ func (m *Mock) rank(found []resourcediscovery.Resource, scope *searchScope, q *q
 	var hits []hit
 
 	for i := range found {
-		res := m.resource(&found[i], scope.indexedAt)
+		res := m.resource(&found[i], scope.at)
 		if seen[res.ARN] || (res.Region != regionGlobal && !scope.covers(res.Region)) {
 			continue
 		}
@@ -291,7 +298,7 @@ func newDocument(res *driver.Resource) *document {
 }
 
 // resource converts an inventory row to the form Resource Explorer reports.
-func (m *Mock) resource(r *resourcediscovery.Resource, indexedAt time.Time) driver.Resource {
+func (m *Mock) resource(r *resourcediscovery.Resource, at time.Time) driver.Resource {
 	service, resourceType := awsType(r)
 	out := driver.Resource{
 		ARN: r.ARN, OwningAccountID: m.accountID, Region: r.Region,
@@ -305,7 +312,7 @@ func (m *Mock) resource(r *resourcediscovery.Resource, indexedAt time.Time) driv
 	}
 
 	if out.LastReportedAt.IsZero() {
-		out.LastReportedAt = indexedAt
+		out.LastReportedAt = at
 	}
 
 	if isGlobalService(service) {

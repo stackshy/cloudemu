@@ -70,6 +70,8 @@ type query struct {
 	keywords []keyword
 	// usesTags is set when a filter needs the view to include tags.
 	usesTags bool
+	// hasTagFilter is set by the filters AWS calls tag filters.
+	hasTagFilter bool
 	// malformed is the error of the first filter without a usable value. Such a
 	// filter is also in keywords, for the searches that read it as free text.
 	malformed error
@@ -307,6 +309,8 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 	}
 
 	q.filters = append(q.filters, f)
+
+	q.hasTagFilter = q.hasTagFilter || isTagFilter(name)
 
 	// tagExtPrefix covers tag.key, tag.value and the tag.<key> extension.
 	if name == filterTag || name == filterApp || strings.HasPrefix(name, tagExtPrefix) {

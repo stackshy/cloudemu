@@ -138,5 +138,5 @@ func (*Mock) ListSupportedResourceTypes(
 		all[i] = driver.SupportedResourceType{Service: service, ResourceType: name}
 	}
 
-	return paginate(all, page, maxTypesPage)
+	return paginate(all, func(t driver.SupportedResourceType) []string { return []string{t.ResourceType} }, page, maxTypesPage)
 }

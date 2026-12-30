@@ -42,7 +42,12 @@ func (failingInventory) List(context.Context, resourcediscovery.Query) ([]resour
 
 func newRegion(reg *resourceexplorer2.Registry, region string, opts ...config.Option) *resourceexplorer2.Mock {
 	opts = append([]config.Option{config.WithRegion(region), config.WithAccountID(acct)}, opts...)
-	m := resourceexplorer2.New(config.NewOptions(opts...), reg)
+
+	if reg == nil {
+		reg = resourceexplorer2.NewRegistry()
+	}
+
+	m := resourceexplorer2.NewInRegistry(config.NewOptions(opts...), reg)
 	m.SetInventory(fixtures())
 
 	return m
@@ -214,6 +219,12 @@ func TestSearchReadsMalformedFilterAsText(t *testing.T) {
 		out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr("billing-data " + q)})
 		require.NoError(t, err, q)
 		assert.Contains(t, short(out.Resources), "bucket", "the rest of the query still applies")
+	}
+
+	// A query with a tag filter gets the error, in either order.
+	for _, q := range []string{"tag.key:env service:", "service: tag.value:prod", "tag:all region:us-east-1,"} {
+		_, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr(q)})
+		assertException(t, err, exValidation)
 	}
 
 	out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr("service:")})
@@ -869,6 +880,118 @@ func TestPlainListsHoldEveryPage(t *testing.T) {
 	one, _, err := e.ListIndexesPage(ctx, driver.ListIndexesInput{Regions: []string{west}})
 	require.NoError(t, err)
 	assert.Equal(t, all[1:], one)
+}
+
+// TestPagesKeepTheirPlace deletes what each page lists before it asks for the
+// next one, as a cleanup script does.
+func TestPagesKeepTheirPlace(t *testing.T) {
+	ctx := context.Background()
+	two := int32(2)
+
+	t.Run("views", func(t *testing.T) {
+		m := newRegion(nil, east)
+
+		for i := range 60 {
+			_, err := m.CreateView(ctx, driver.ViewInput{Name: fmt.Sprintf("v-%02d", i)})
+			require.NoError(t, err)
+		}
+
+		page, next, err := m.ListViewsPage(ctx, driver.Page{})
+		require.NoError(t, err)
+
+		for _, arn := range page {
+			require.NoError(t, m.DeleteView(ctx, arn))
+		}
+
+		page, next, err = m.ListViewsPage(ctx, driver.Page{NextToken: next})
+		require.NoError(t, err)
+		assert.Len(t, page, 10)
+		assert.Empty(t, next)
+	})
+
+	t.Run("indexes", func(t *testing.T) {
+		reg := resourceexplorer2.NewRegistry()
+		regions := map[string]*resourceexplorer2.Mock{}
+
+		for _, name := range []string{"eu-west-1", east, west} {
+			regions[name] = newRegion(reg, name)
+		}
+
+		page := driver.Page{MaxResults: &two}
+		first, next, err := regions[east].ListIndexesPage(ctx, driver.ListIndexesInput{Page: page})
+		require.NoError(t, err)
+		require.Len(t, first, 2)
+
+		_, _, err = regions[first[0].Region].DeleteIndex(ctx, first[0].ARN)
+		require.NoError(t, err)
+
+		page.NextToken = next
+		rest, _, err := regions[east].ListIndexesPage(ctx, driver.ListIndexesInput{Page: page})
+		require.NoError(t, err)
+		require.Len(t, rest, 1)
+		assert.Equal(t, west, rest[0].Region)
+	})
+
+	// The keyword matches the buckets with a tag twice, so they rank first.
+	buckets := func() inventory {
+		var inv inventory
+
+		for i := range 6 {
+			row := resourcediscovery.Resource{Service: "storage", Type: "Bucket", ARN: fmt.Sprintf("arn:aws:s3:::logs-%d", i), Region: east}
+			if i%2 == 1 {
+				row.Tags = map[string]string{"kind": "extra"}
+			}
+
+			inv = append(inv, row)
+		}
+
+		return inv
+	}
+
+	lists := map[string]func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error){
+		"search": func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error) {
+			return m.Search(ctx, driver.SearchInput{Page: page, QueryString: ptr("logs extra")})
+		},
+		"resources": func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error) {
+			return m.ListResources(ctx, driver.ListResourcesInput{Page: page})
+		},
+	}
+	for name, list := range lists {
+		t.Run(name, func(t *testing.T) {
+			m, left := newRegion(nil, east), buckets()
+			page := driver.Page{MaxResults: &two}
+
+			for range 3 {
+				m.SetInventory(left)
+
+				out, err := list(m, page)
+				require.NoError(t, err)
+				require.Len(t, out.Resources, 2)
+
+				for i := range out.Resources {
+					left = slices.DeleteFunc(slices.Clone(left), func(r resourcediscovery.Resource) bool { return r.ARN == out.Resources[i].ARN })
+				}
+
+				page.NextToken = out.NextToken
+			}
+
+			assert.Empty(t, left)
+			assert.Empty(t, page.NextToken)
+		})
+	}
+}
+
+// TestUndatedResourcesCarryTheSearchTime checks that a resource without a
+// creation time is not reported before it can have existed.
+func TestUndatedResourcesCarryTheSearchTime(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := newRegion(nil, east, config.WithClock(clock))
+	clock.Advance(time.Hour)
+
+	out, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr("service:s3")})
+	require.NoError(t, err)
+	require.Len(t, out.Resources, 1)
+	assert.Equal(t, clock.Now().UTC(), out.Resources[0].LastReportedAt)
 }
 
 // TestRestoreReplacesSetUpRegions checks that a region a setup task reached, and

@@ -230,7 +230,8 @@ func (m *Mock) GetResourceExplorerSetup(
 		return nil, "", cerrors.Newf(cerrors.NotFound, "setup task not found: %s", in.TaskID)
 	}
 
-	items, next, err := paginate(task.Regions, in.Page, maxSetupPage)
+	items, next, err := paginate(slices.Clone(task.Regions),
+		func(st driver.RegionStatus) []string { return []string{st.Region} }, in.Page, maxSetupPage)
 	if err != nil {
 		return nil, "", err
 	}

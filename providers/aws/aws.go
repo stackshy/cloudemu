@@ -467,7 +467,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		CloudFront:          g.CloudFront,
 		SavingsPlans:        g.SavingsPlans,
 		STS:                 g.STS,
-		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.New(o, g.ResourceExplorer), chain, "resourceexplorer2"),
+		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.NewInRegistry(o, g.ResourceExplorer), chain, "resourceexplorer2"),
 		OCM:                 g.OCM,
 		AccountID:           o.AccountID,
 		Region:              o.Region,
