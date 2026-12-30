@@ -1429,6 +1429,9 @@ services/compute/driver.AzureVMController.PatchInstance(context.Context, string,
 services/compute/driver.AzureVMController.PowerOff(context.Context, string) error
 services/compute/driver.AzureVMController.UpdateInstance(context.Context, string, InstanceConfig) error
 services/compute/driver.AzureVMDeleter.DeleteInstances(context.Context, []string) error
+services/compute/driver.AzureVMExtensionImages.GetExtensionImageVersion(context.Context, string, string, string) (*AzureExtensionImage, error)
+services/compute/driver.AzureVMExtensionImages.ListExtensionImageTypes(context.Context, string) ([]AzureExtensionImage, error)
+services/compute/driver.AzureVMExtensionImages.ListExtensionImageVersions(context.Context, string, string) ([]AzureExtensionImageVersion, error)
 services/compute/driver.AzureVMExtensions.DeleteVMExtension(context.Context, string, string) error
 services/compute/driver.AzureVMExtensions.GetVMExtension(context.Context, string, string) (*AzureVMExtension, error)
 services/compute/driver.AzureVMExtensions.ListVMExtensions(context.Context, string) ([]AzureVMExtension, error)
@@ -4878,6 +4881,8 @@ services/privatedns/driver.PrivateDNS.ListPrivateZones(context.Context, string) 
 services/privatedns/driver.PrivateDNS.ListRecordSets(context.Context, string, string) ([]RecordSet, error)
 services/privatedns/driver.PrivateDNS.ListRecordSetsByType(context.Context, string, string, string) ([]RecordSet, error)
 services/privatedns/driver.PrivateDNS.ListVirtualNetworkLinks(context.Context, string, string) ([]VirtualNetworkLink, error)
+services/privatedns/driver.PrivateDNS.UpdateRecordSet(context.Context, string, string, string, string, RecordSetUpdate) (*RecordSet, error)
+services/privatedns/driver.PrivateDNS.UpdateVirtualNetworkLink(context.Context, string, string, string, VirtualNetworkLinkUpdate) (*VirtualNetworkLink, error)
 services/purview/driver.Purview.CreateOrUpdate(context.Context, string, string, string, string, *Input) (Account, bool, error)
 services/purview/driver.Purview.Delete(context.Context, string, string, string) (bool, error)
 services/purview/driver.Purview.Get(context.Context, string, string, string) (Account, error)

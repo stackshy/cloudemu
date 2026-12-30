@@ -37,8 +37,7 @@ type jsonStep struct {
 	goTest string // the go test line
 }
 
-// selectedSkip is how a job leaves out what a pull request of single services
-// does not touch. SKIP is empty in every other run, and an empty pattern skips
+// selectedSkip is how a job leaves out what a pull request does not touch. SKIP is empty in every other run, and an empty pattern skips
 // nothing.
 const selectedSkip = ` -skip "$SKIP"`
 
@@ -331,7 +330,7 @@ var (
 		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && needs\.changes\.outputs\.[a-z_]+ != 'false' \}\}$`),
 		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(needs\.changes\.outputs\.[a-z_]+ != 'false'` +
 			`( \|\| needs\.changes\.outputs\.[a-z_]+ != 'false')+\) \}\}$`),
-		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(github\.event_name == 'schedule' \|\| ` +
+		regexp.MustCompile(`^\$\{\{ !cancelled\(\) && \(github\.event\.schedule == '0 3 \* \* \*' \|\| ` +
 			`github\.event_name == 'workflow_dispatch'\) \}\}$`),
 	}
 	// execFlag matches go test -exec: go test -exec true runs no test.

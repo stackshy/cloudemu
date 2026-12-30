@@ -13,12 +13,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/compute"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // TestComputeAzureVMBootDiagnosticsE2E runs the exact flow a real user runs against

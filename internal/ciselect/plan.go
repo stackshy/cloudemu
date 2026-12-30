@@ -14,8 +14,15 @@ import (
 // guards holds the architecture guards, which read the whole repository.
 const guards = "internal/archguard"
 
-// coverage writes and checks the generated pages.
-const coverage = "internal/coveragegen"
+// coverage writes and checks the generated pages, coverageFile is the one the
+// compat matrix reads.
+const (
+	coverage     = "internal/coveragegen"
+	coverageFile = "docs/coverage/coverage.json"
+)
+
+// serverkit holds the listeners and the background work of the server.
+const serverkit = "server/serverkit"
 
 // harness holds the real-user harness.
 const harness = "internal/servetest"
@@ -46,7 +53,6 @@ const (
 const (
 	k8sLeg         = "k8s"
 	awsServeLeg    = "aws-serve-1"
-	azureLeg       = "azure-1"
 	terraform      = "terraform"
 	testcontainers = "testcontainers"
 	// serverDir is the module contrib/server, and the wire layer of the tree.
@@ -61,19 +67,21 @@ func contribModules() []string {
 }
 
 // everything are the files whose change runs everything: the module files, the
-// workflows, the images, this selection and the two files the test harness reads
-// for whatever package calls it.
+// images, ci.yml and this selection. ci.yml calls no file of .github/scripts
+// (TestScriptsAreNotCI), so a script is read only by the guards.
 func everything(file string) bool {
 	switch path.Base(file) {
 	case "go.mod", "go.sum", "go.work", "Dockerfile", ".dockerignore", "Makefile", ".golangci.yml", ".goreleaser.yaml":
 		return true
 	}
 
-	if file == servetest.RulesDoc || file == servetest.CatchAllFile {
-		return true
-	}
+	return file == ".github/workflows/ci.yml" || under(file, "internal/ciselect")
+}
 
-	return file == ".github/workflows/ci.yml" || under(file, ".github/scripts") || under(file, "internal/ciselect")
+// harnessReads reports a file the harness reads for whatever package calls it. A
+// change of it counts as one of the harness.
+func harnessReads(file string) bool {
+	return file == servetest.RulesDoc || file == servetest.CatchAllFile
 }
 
 // readers are the packages with a test that reads the repository while it runs,
@@ -84,7 +92,7 @@ func readers() []string {
 	return []string{
 		serveDir, guards, "internal/clonegen", coverage, "internal/gcpenumgen",
 		"internal/interceptgen", harness, harness + "/runcheck", "persist", "server/aws", "server/gcp",
-		"server/serverkit", "server/wire/azurearm", "server/wire/gcpenum", "server/wire/gcprest",
+		serverkit, "server/wire/azurearm", "server/wire/gcpenum", "server/wire/gcprest",
 	}
 }
 
@@ -101,7 +109,7 @@ type change struct {
 
 // plan is what CI runs for a change.
 type plan struct {
-	// Why is set when everything runs, and says why.
+	// Why is set when the change can break anything, and says why.
 	Why string
 	// Code is false when no job of the root module has work.
 	Code bool
@@ -118,11 +126,22 @@ type plan struct {
 	Contrib []string
 	// ImageLegs are the Real-user legs that run on the images too.
 	ImageLegs []string
-	// Compat is true when the compat matrix can change.
-	Compat bool
+	// Compat is true when the compat matrix or what it is made of changed, Release
+	// when code of the CLI did, which has to type-check on every platform, Compile
+	// when code did that the contrib modules are built on.
+	Compat, Release, Compile bool
 	// Small names the services of a small change, whose Tests, legs and rows are
-	// the ones of these services. Raced are the packages it races.
-	Small, Raced []string
+	// the ones of these services.
+	Small []string
+	// Raced are the packages the Race job tests for the change, Race says whether
+	// it has work, which it also has for a contrib module. Subset adds its fixed list.
+	Raced        []string
+	Race, Subset bool
+	// Proven names the green run of the pull request, in the merge queue. What
+	// that run did and nothing that landed later can break is left out.
+	Proven string
+	// Relint says that Go code landed after that run, so Lint runs again.
+	Relint bool
 	// Shared says why a change is not small.
 	Shared string
 	// The -skip patterns of the Test shards, of the Real-user and of the
@@ -132,7 +151,7 @@ type plan struct {
 
 func terraformLegs() []string {
 	return []string{
-		"aws-inprocess-1", "aws-inprocess-2", awsServeLeg, "aws-serve-2", azureLeg, "azure-2", gcp, k8sLeg, oci,
+		"aws-inprocess-1", "aws-inprocess-2", awsServeLeg, "aws-serve-2", "azure-1", "azure-2", gcp, k8sLeg, oci,
 	}
 }
 
@@ -146,35 +165,13 @@ func realUserLegs() []string {
 }
 
 // all is the plan of a change that can break any job: every test, every module
-// and every leg on the binary. The rest of the legs that take long is a smoke
-// test, and the merge queue runs them all.
+// and every leg on the binary. Of Terraform and of the images, whose legs take
+// long, one leg runs.
 func all(why string) plan {
-	tf, image := smoke(clouds())
-
 	return plan{
-		Why: why, Code: true, Clouds: clouds(), Legs: realUserLegs(), Terraform: tf, ImageLegs: image,
-		Contrib: contribModules(), Compat: true,
-	}
-}
-
-// smoke is one Terraform leg and one leg on the image of a change that reaches
-// the clouds, so the usual breaks show before the merge queue.
-func smoke(reached []string) (tf, image []string) {
-	if len(reached) == 0 {
-		return nil, nil
-	}
-
-	switch reached[0] {
-	case aws:
-		return []string{awsServeLeg}, []string{string(servetest.LegAWS)}
-	case azure:
-		return []string{azureLeg}, []string{string(servetest.LegAzure)}
-	case gcp:
-		return []string{gcp}, []string{string(servetest.LegGCP)}
-	case oci:
-		return []string{oci}, []string{string(servetest.LegOther)}
-	default:
-		return []string{k8sLeg}, []string{string(servetest.LegOther)}
+		Why: why, Code: true, Clouds: clouds(), Legs: realUserLegs(),
+		Terraform: []string{awsServeLeg}, ImageLegs: []string{string(servetest.LegAWS)},
+		Contrib: contribModules(), Compat: true, Release: true, Compile: true, Race: true, Subset: true,
 	}
 }
 
@@ -205,6 +202,7 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 	}
 
 	p := hit.plan(graphs)
+	p.race(changes, graphs)
 	p.Text = textOnly(changes)
 
 	return p
@@ -218,7 +216,7 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 // (TestGeneratorsReadKnownPages). In doubt it is false.
 func textOnly(changes []change) bool {
 	return len(changes) > 0 && !slices.ContainsFunc(changes, func(c change) bool {
-		return !c.edited || c.embed || !page(c.file) || everything(c.file) || generatedOrInput(c.file)
+		return !c.edited || c.embed || !page(c.file) || everything(c.file) || harnessReads(c.file) || generatedOrInput(c.file)
 	})
 }
 
@@ -241,14 +239,14 @@ func chooseByName(changes []change) (plan, bool) {
 
 	text := textOnly(changes)
 
-	return plan{Tests: documentReaders(), Text: text, Compat: !text}, documents
+	return plan{Tests: documentReaders(), Text: text}, documents
 }
 
 // reading reports a page that only tests can read: one outside the code, or
 // one in a package that nothing embeds. A page of a contrib module with a docker
 // run line stays with its module, whose image it documents.
 func (c *change) reading() bool {
-	if c.embed {
+	if c.embed || harnessReads(c.file) {
 		return false
 	}
 
@@ -285,6 +283,10 @@ func page(file string) bool {
 type hits struct {
 	code    bool
 	docker  bool
+	compat  bool
+	release bool
+	compile bool
+	image   []string
 	tests   map[string]bool
 	clouds  map[string]bool
 	contrib map[string]bool
@@ -313,14 +315,36 @@ func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) strin
 	}
 
 	h.code = true
+	h.compat = h.compat || compatInput(file)
+	h.release = h.release || under(file, "internal/platformcheck")
 
 	if c.alwaysChecked() {
 		return ""
 	}
 
+	if h.rows(file) {
+		return ""
+	}
+
+	h.modulesOn(file, graphs, contrib)
+
+	if !h.place(file, graphs) && (c.embed || !page(file)) {
+		return file + " belongs to no package"
+	}
+
+	return ""
+}
+
+// place adds what is built from a file at the base and at the head, and reports
+// whether it belongs to a package.
+func (h *hits) place(file string, graphs []*graph) bool {
 	placed := false
 
 	for _, g := range graphs {
+		if harnessReads(file) {
+			h.reach(file, harness, g)
+		}
+
 		if dir, ok := g.owner(file); ok {
 			placed = true
 
@@ -328,11 +352,54 @@ func (h *hits) add(c change, graphs []*graph, contrib map[string][]*graph) strin
 		}
 	}
 
-	if !placed && (c.embed || !page(file)) {
-		return file + " belongs to no package"
+	return placed
+}
+
+// modulesOn marks a change of code that a contrib module is built on: a renamed
+// symbol breaks the module without a change of it.
+func (h *hits) modulesOn(file string, graphs []*graph, contrib map[string][]*graph) {
+	if h.compile || ownTest(file) || !strings.HasSuffix(file, ".go") {
+		return
 	}
 
-	return ""
+	for _, g := range graphs {
+		dir, ok := g.owner(file)
+		if !ok {
+			continue
+		}
+
+		for _, gs := range contrib {
+			h.compile = h.compile || slices.ContainsFunc(gs, func(m *graph) bool { return m.uses(dir) })
+		}
+	}
+}
+
+// compatInput reports a file the compat matrix is made of: its page, its tests,
+// its generator, and the coverage it is merged with.
+func compatInput(file string) bool {
+	return file == coverageFile || under(file, "docs/compat") || under(file, "compat") || under(file, "internal/compatgen")
+}
+
+// rows adds the job that reads a list of rows, and reports whether the file is
+// one. The tests of the lists themselves run on every code change (readers).
+func (h *hits) rows(file string) bool {
+	list, ok := strings.CutPrefix(file, harness+"/runcheck/rows/")
+	step, leg, _ := strings.Cut(strings.TrimSuffix(list, ".txt"), "/")
+	module := strings.TrimPrefix(step, "contrib-")
+
+	switch {
+	case !ok:
+		return false
+	case slices.Contains(contribModules(), module):
+		h.contrib[module] = true
+	case (step == "realuser-image" || step == "realuser-terraform") && slices.Contains(realUserLegs(), leg):
+		h.image = append(h.image, leg)
+	case strings.HasPrefix(step, "nightly-"):
+	default:
+		h.every()
+	}
+
+	return true
 }
 
 // reach adds what one graph builds from a file of the package dir.
@@ -350,6 +417,10 @@ func (h *hits) reach(file, dir string, g *graph) {
 		}
 	}
 
+	// Any file may call what one platform does not have, with or without a build
+	// tag, and the check for all of them takes a minute.
+	h.release = h.release || strings.HasSuffix(file, ".go") && g.users[dir][serveDir]
+
 	// Every contrib job runs this program, which no module imports.
 	if under(dir, harness+"/runcheck") {
 		for _, m := range contribModules() {
@@ -361,7 +432,7 @@ func (h *hits) reach(file, dir string, g *graph) {
 }
 
 // modules adds the contrib modules built from the package dir of one of them.
-// A change of the root module, which each is built on, leaves them to the queue.
+// A change of the root module, which each is built on, leaves them to the full run.
 func (h *hits) modules(dir string, contrib map[string][]*graph) {
 	for m, gs := range contrib {
 		h.contrib[m] = h.contrib[m] || slices.ContainsFunc(gs, func(g *graph) bool { return g.uses(dir) })
@@ -488,8 +559,7 @@ func (h *hits) plan(graphs []*graph) plan {
 		}
 	}
 
-	p.Compat = h.code
-	p.Terraform, p.ImageLegs = smoke(p.Clouds)
+	p.Compat, p.Release, p.Compile = h.compat, h.release, h.compile
 
 	switch {
 	case len(h.clouds) > 0:
@@ -501,18 +571,52 @@ func (h *hits) plan(graphs []*graph) plan {
 	// The documented docker run commands need the images, and the engines image is
 	// built from these modules.
 	if h.docker || h.contrib[serverDir] || h.contrib["realengine"] || h.contrib["dockerengine"] {
-		p.ImageLegs = sorted(append(p.ImageLegs, string(servetest.LegOther)))
+		h.image = append(h.image, string(servetest.LegOther))
 	}
 
-	// A change of the Terraform module is tested by its own rows.
+	p.ImageLegs = sorted(h.image)
+
 	if h.contrib[terraform] {
 		p.Terraform = terraformLegs()
 	}
 
-	h.contrib[terraform] = len(p.Terraform) > 0
 	p.Contrib = slices.DeleteFunc(contribModules(), func(m string) bool { return !h.contrib[m] })
 
 	return p
+}
+
+// raceCore are the packages the locks, the shared stores and the background work
+// of every service are made of. A change of one also races the fixed list of
+// concurrent tests.
+func raceCore() []string {
+	return []string{"internal/memstore", "internal/lifecycle", "features/intercept", serverkit}
+}
+
+// race picks what the Race job tests: the packages with a changed Go file, as
+// its script does, and for one without tests those whose tests import it.
+func (p *plan) race(changes []change, graphs []*graph) {
+	head := graphs[len(graphs)-1]
+
+	for _, c := range changes {
+		if !strings.HasSuffix(c.file, ".go") || strings.Contains(c.file, "/testdata/") {
+			continue
+		}
+
+		p.Race = true
+
+		dir := path.Dir(c.file)
+
+		p.Subset = p.Subset || !ownTest(c.file) && slices.Contains(raceCore(), dir)
+
+		switch {
+		case head.tests[dir] != nil:
+			p.Raced = append(p.Raced, dir)
+		case head.packages[dir]:
+			p.Raced = append(p.Raced, slices.Collect(maps.Keys(head.testers[dir]))...)
+		}
+	}
+
+	p.Raced = sorted(p.Raced)
 }
 
 // selected are the reached packages that still have tests, and on a code change
@@ -538,7 +642,7 @@ func (h *hits) legs() []string {
 	return slices.DeleteFunc(realUserLegs(), func(l string) bool { return !on[l] })
 }
 
-// summary is what the run shows: what it leaves to the merge queue and why.
+// summary is what the run shows: what it leaves to a later run and why.
 func (p *plan) summary(total int) string {
 	var b strings.Builder
 
@@ -561,10 +665,14 @@ func (p *plan) summary(total int) string {
 
 	b.WriteString(p.legSummary())
 
+	if p.Proven != "" {
+		fmt.Fprintf(&b, "- %s was green on this change. Only what landed after it can have broken runs again.\n", p.Proven)
+	}
+
 	return b.String()
 }
 
-// legSummary lists the legs that run and those left to the merge queue.
+// legSummary lists the legs that run and those left to the full run.
 func (p *plan) legSummary() string {
 	var b strings.Builder
 
@@ -580,7 +688,7 @@ func (p *plan) legSummary() string {
 		if off := slices.DeleteFunc(slices.Clone(l.every), func(s string) bool { return slices.Contains(l.on, s) }); len(off) == 0 {
 			fmt.Fprintf(&b, "- %s: all\n", l.name)
 		} else {
-			fmt.Fprintf(&b, "- %s: %s. Left to the merge queue: %s\n", l.name, orNone(l.on), orNone(off))
+			fmt.Fprintf(&b, "- %s: %s. Left to the full run on development, twice a day: %s\n", l.name, orNone(l.on), orNone(off))
 		}
 	}
 
@@ -598,7 +706,7 @@ func (p *plan) textSummary() string {
 
 // codeJobs are the jobs that only build, lint or race the code.
 func codeJobs() []string {
-	return []string{raceJob, releaseJob, compatJob, lintJob}
+	return []string{raceJob, releaseJob, compatJob, compileJob, lintJob}
 }
 
 // textLeavesOut names the jobs a change of only text does not run.

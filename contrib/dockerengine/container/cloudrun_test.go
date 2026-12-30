@@ -6,14 +6,14 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	run "google.golang.org/api/run/v2"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/container"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/container"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // TestCloudRunJobE2E runs the exact flow a real user runs against GCP Cloud Run

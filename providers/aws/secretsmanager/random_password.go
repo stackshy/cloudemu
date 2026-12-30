@@ -69,14 +69,15 @@ func (*Mock) GetRandomPassword(_ context.Context, cfg driver.PasswordConfig) (st
 	}
 
 	length := cfg.Length
-	if length <= 0 {
+	if length == 0 {
 		length = defaultPasswordLength
 	}
 
-	// Real GetRandomPassword caps PasswordLength at 4096 (ValidationException
-	// beyond it); enforce the same bound so an oversized length can't drive an
-	// unbounded allocation.
-	if length > maxPasswordLength {
+	// Real GetRandomPassword bounds PasswordLength to 1-4096
+	// (ValidationException outside it); enforce the same bounds so an
+	// oversized length can't drive an unbounded allocation and an explicit
+	// negative length isn't silently treated as unset.
+	if length < 0 || length > maxPasswordLength {
 		return "", errors.Newf(errors.InvalidArgument,
 			"PasswordLength must be between 1 and %d", maxPasswordLength)
 	}

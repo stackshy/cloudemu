@@ -9,12 +9,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/redis/armredis/v3"
 	"github.com/redis/go-redis/v9"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	redisengine "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	redisengine "github.com/stackshy/cloudemu/contrib/realengine/redis"
 )
 
 // TestAzureCacheRedisE2E runs the real-user flow against Azure Cache for Redis:

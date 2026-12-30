@@ -3,7 +3,7 @@
 Start CloudEmu in a container from a Go test, and stop it when the test is over. It uses [Testcontainers for Go](https://golang.testcontainers.org/), so you need Docker.
 
 ```bash
-go get github.com/stackshy/cloudemu/v2/contrib/testcontainers
+go get github.com/stackshy/cloudemu/contrib/testcontainers
 ```
 
 ```go
@@ -11,7 +11,7 @@ import (
     "context"
     "testing"
 
-    cloudemu "github.com/stackshy/cloudemu/v2/contrib/testcontainers"
+    cloudemu "github.com/stackshy/cloudemu/contrib/testcontainers"
 )
 
 func TestMyApp(t *testing.T) {

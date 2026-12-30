@@ -6,11 +6,17 @@ You need a running Docker. What works without it, such as Postgres and Redis, is
 
 ## Use it
 
+```bash
+go get github.com/stackshy/cloudemu/contrib/dockerengine
+```
+
+Run `go mod tidy` once your code has the imports:
+
 ```go
 import (
     cloudemu "github.com/stackshy/cloudemu/v2"
     "github.com/stackshy/cloudemu/v2/config"
-    "github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
+    "github.com/stackshy/cloudemu/contrib/dockerengine/mysql"
 )
 
 db := mysql.New(0)
@@ -49,4 +55,4 @@ The image exists only for amd64. On Apple Silicon it runs in emulation. `WithFun
 
 ## Tests
 
-Run `go test ./...` in this directory. The tests start real containers and are skipped if Docker isn't running.
+Run `go test ./...` in this directory. The tests start real containers, so they need Docker and fail without it.
