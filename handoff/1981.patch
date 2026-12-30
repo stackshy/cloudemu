@@ -1,0 +1,433 @@
+From 8fbf0f186f6742bf157b31cdd9436b00fb5b4394 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 10:57:43 +0000
+Subject: [PATCH] fix(aws-opensearch): do not walk all remembered deletes on
+ each delete
+
+Expired deletes are dropped only when their number has doubled since the last sweep, so a large _delete_by_query no longer holds the cluster lock for seconds.
+
+Also: a document that is not UTF-8 is refused, an _mget item with an unsupported key gets a 501, and an update or delete from Go needs a document ID.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011B6CWSKJFFphP2cgkvr9XQ
+---
+ internal/searchengine/requests.go             | 107 ++++++++++++++----
+ .../aws/opensearch/searchcluster/cluster.go   |   5 +-
+ .../opensearch/searchcluster/cluster_test.go  |  48 ++++++++
+ .../aws/opensearch/searchcluster/documents.go |  37 ++++--
+ .../aws/opensearch/searchcluster/snapshot.go  |   5 +-
+ server/aws/opensearch/dataplane_docs_test.go  |  20 ++++
+ 6 files changed, 190 insertions(+), 32 deletions(-)
+
+diff --git a/internal/searchengine/requests.go b/internal/searchengine/requests.go
+index 20e2aeca836eb3a70c497acebb35c5223c4425b1..4639f3eb02c258a7c9956a0f0d710c830b4ff1aa 100644
+--- a/internal/searchengine/requests.go
++++ b/internal/searchengine/requests.go
+@@ -3,9 +3,11 @@ package searchengine
+ import (
+ 	"bytes"
+ 	"encoding/json"
++	"errors"
+ 	"reflect"
+ 	"strconv"
+ 	"strings"
++	"unicode/utf8"
+ 
+ 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
+ )
+@@ -22,8 +24,11 @@ func CompactSource(source []byte) json.RawMessage {
+ 	return buf.Bytes()
+ }
+ 
+-// maxIDBytes is the longest document ID.
+-const maxIDBytes = 512
++const (
++	// maxIDBytes is the longest document ID.
++	maxIDBytes = 512
++	idMissing  = "id is missing"
++)
+ 
+ // ValidateDocumentID checks the length of a document ID.
+ func ValidateDocumentID(id string) error {
+@@ -35,13 +40,22 @@ func ValidateDocumentID(id string) error {
+ 	return nil
+ }
+ 
++// RequireDocumentID refuses a write that needs an ID and has none.
++func RequireDocumentID(id string) error {
++	if id == "" {
++		return badRequest(typeValidation, "Validation Failed: 1: %s;", idMissing)
++	}
++
++	return nil
++}
++
+ // ParseSource reads a document, which is a JSON object.
+ func ParseSource(source []byte) (map[string]any, error) {
+ 	if len(bytes.TrimSpace(source)) == 0 {
+ 		return nil, badRequest(typeValidation, "Validation Failed: 1: source is missing;")
+ 	}
+ 
+-	v, err := Decode(source)
++	v, err := decodeDocument(source)
+ 
+ 	src, ok := v.(map[string]any)
+ 	if err != nil || !ok {
+@@ -57,6 +71,19 @@ func ParseSource(source []byte) (map[string]any, error) {
+ 	return src, nil
+ }
+ 
++// errNotUTF8 reports a document that is not UTF-8 text.
++var errNotUTF8 = errors.New("Invalid UTF-8 in the document") //nolint:staticcheck // shown to the client as is
++
++// decodeDocument is Decode for what is stored: Decode replaces bytes that are
++// not UTF-8, and a document must not change on the way in.
++func decodeDocument(source []byte) (any, error) {
++	if !utf8.Valid(source) {
++		return nil, errNotUTF8
++	}
++
++	return Decode(source)
++}
++
+ // UpdateRequest is the body of a partial update.
+ type UpdateRequest struct {
+ 	doc, upsert map[string]any
+@@ -66,6 +93,10 @@ type UpdateRequest struct {
+ 
+ // ParseUpdate reads the body of a partial update.
+ func ParseUpdate(body []byte) (*UpdateRequest, error) {
++	if !utf8.Valid(body) {
++		return nil, parsing("Failed to parse the request body: %s", errNotUTF8)
++	}
++
+ 	req, err := DecodeObject(body)
+ 	if err != nil {
+ 		return nil, err
+@@ -215,7 +246,7 @@ func (a *BulkAction) validate(problems []string) []string {
+ 	}
+ 
+ 	if a.ID == "" && (a.Op == OpDelete || a.Op == OpUpdate) {
+-		add("id is missing")
++		add(idMissing)
+ 	}
+ 
+ 	return problems
+@@ -288,13 +319,46 @@ func (a *BulkAction) meta(k string, v any, num int) error {
+ const (
+ 	keyDocs = "docs"
+ 	keyIDs  = "ids"
++
++	multiGetUnreadable = "Failed to parse the multi get request body"
+ )
+ 
+ // multiGetDoc is one document a multi-get asks for.
+ type multiGetDoc struct {
+-	Index  string          `json:"_index"`
+-	ID     json.RawMessage `json:"_id"`
+-	Source json.RawMessage `json:"_source"`
++	Index  string
++	ID     json.RawMessage
++	Source json.RawMessage
++}
++
++// parseMultiGetDoc reads one item of "docs". A key that is not supported is
++// refused, not left out without a word.
++func parseMultiGetDoc(keys map[string]json.RawMessage, defaultIndex string) (multiGetDoc, error) {
++	var d multiGetDoc
++
++	for k, v := range keys {
++		switch k {
++		case metaIndex:
++			if json.Unmarshal(v, &d.Index) != nil {
++				return d, parsing(multiGetUnreadable)
++			}
++		case fieldID:
++			d.ID = v
++		case keySource:
++			d.Source = v
++		case "_type":
++			if t := scalarID(v); t != docType {
++				return d, driver.Unsupported("the mapping type [%s]", t)
++			}
++		default:
++			return d, driver.Unsupported("[%s] in a document of a multi get request", k)
++		}
++	}
++
++	if d.Index == "" {
++		d.Index = defaultIndex
++	}
++
++	return d, nil
+ }
+ 
+ // ParseMultiGet reads {"docs": [...]} or {"ids": [...]} into the documents it
+@@ -331,12 +395,12 @@ func parseMultiGet(defaultIndex string, body []byte) ([]multiGetDoc, error) {
+ 	var keys map[string]json.RawMessage
+ 
+ 	var req struct {
+-		Docs []multiGetDoc     `json:"docs"`
+-		IDs  []json.RawMessage `json:"ids"`
++		Docs []map[string]json.RawMessage `json:"docs"`
++		IDs  []json.RawMessage            `json:"ids"`
+ 	}
+ 
+ 	if json.Unmarshal(body, &keys) != nil || json.Unmarshal(body, &req) != nil {
+-		return nil, parsing("Failed to parse the multi get request body")
++		return nil, parsing(multiGetUnreadable)
+ 	}
+ 
+ 	for k := range keys {
+@@ -345,21 +409,26 @@ func parseMultiGet(defaultIndex string, body []byte) ([]multiGetDoc, error) {
+ 		}
+ 	}
+ 
+-	for _, id := range req.IDs {
+-		req.Docs = append(req.Docs, multiGetDoc{ID: id})
++	docs := make([]multiGetDoc, 0, len(req.Docs)+len(req.IDs))
++
++	for _, item := range req.Docs {
++		d, err := parseMultiGetDoc(item, defaultIndex)
++		if err != nil {
++			return nil, err
++		}
++
++		docs = append(docs, d)
+ 	}
+ 
+-	if len(req.Docs) == 0 {
+-		return nil, badRequest(typeValidation, "Validation Failed: 1: no documents to get;")
++	for _, id := range req.IDs {
++		docs = append(docs, multiGetDoc{Index: defaultIndex, ID: id})
+ 	}
+ 
+-	for i := range req.Docs {
+-		if req.Docs[i].Index == "" {
+-			req.Docs[i].Index = defaultIndex
+-		}
++	if len(docs) == 0 {
++		return nil, badRequest(typeValidation, "Validation Failed: 1: no documents to get;")
+ 	}
+ 
+-	return req.Docs, nil
++	return docs, nil
+ }
+ 
+ // scalarID reads an ID given as a JSON string or number.
+diff --git a/providers/aws/opensearch/searchcluster/cluster.go b/providers/aws/opensearch/searchcluster/cluster.go
+index ca0ff4c090a17314a03cdf7ce42bfca322af38e3..0ef5cc32d61b97ec6c1e79db0f112950ccb010ea 100644
+--- a/providers/aws/opensearch/searchcluster/cluster.go
++++ b/providers/aws/opensearch/searchcluster/cluster.go
+@@ -64,7 +64,10 @@ type index struct {
+ 	created   time.Time
+ 	createdBy int // internal version id of the engine that created it
+ 	deleted   map[string]tombstone
+-	nextSeq   int64
++	// sweepAt is the number of tombstones that starts the next sweep of the
++	// expired ones.
++	sweepAt int
++	nextSeq int64
+ 	// remapSeq is the sequence number at the last explicit mapping change.
+ 	// Documents before it are not indexed under the fields it added.
+ 	remapSeq int64
+diff --git a/providers/aws/opensearch/searchcluster/cluster_test.go b/providers/aws/opensearch/searchcluster/cluster_test.go
+index f64a49cf6f50cde981b169e1d367be0a356880ea..bcf730b30dfaa4f03911a123303da9ae4552eea4 100644
+--- a/providers/aws/opensearch/searchcluster/cluster_test.go
++++ b/providers/aws/opensearch/searchcluster/cluster_test.go
+@@ -5,6 +5,7 @@ import (
+ 	"fmt"
+ 	"reflect"
+ 	"slices"
++	"strconv"
+ 	"strings"
+ 	"sync"
+ 	"testing"
+@@ -331,6 +332,53 @@ func TestDocumentLifecycle(t *testing.T) {
+ 	}
+ }
+ 
++// TestWritesNeedAnID checks the writes that do not generate a document ID.
++func TestWritesNeedAnID(t *testing.T) {
++	c, _ := newTestCluster(t)
++	mustIndex(t, c, "i", `{}`)
++
++	_, err := c.UpdateDocument("i", "", []byte(`{"doc":{"k":1},"doc_as_upsert":true}`), WriteOptions{})
++	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
++	_, err = c.DeleteDocument("i", "", WriteOptions{})
++	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
++
++	if n := len(c.indexes["i"].Docs); n != 0 {
++		t.Fatalf("%d documents stored, want none", n)
++	}
++}
++
++// TestTombstoneSweep checks that many deletes in a row do not each look at every
++// remembered delete, and that the expired ones still go.
++func TestTombstoneSweep(t *testing.T) {
++	c, clock := newTestCluster(t)
++	mustIndex(t, c, "i", `{}`)
++
++	x := c.indexes["i"]
++	sweeps, last := 0, 0
++
++	for i := range 40 * minSweep {
++		x.remove(strconv.Itoa(i), clock.Now())
++
++		if x.sweepAt != last {
++			sweeps, last = sweeps+1, x.sweepAt
++		}
++	}
++
++	if len(x.deleted) != 40*minSweep || sweeps > 6 {
++		t.Fatalf("%d tombstones after %d sweeps, want all of them and at most 6", len(x.deleted), sweeps)
++	}
++
++	clock.Advance(tombstoneTTL)
++
++	for i := len(x.deleted); i <= x.sweepAt; i++ {
++		x.remove("late-"+strconv.Itoa(i), clock.Now())
++	}
++
++	if _, ok := x.deleted["0"]; ok {
++		t.Fatal("an expired tombstone is still there")
++	}
++}
++
+ func TestDynamicMapping(t *testing.T) {
+ 	c, _ := newTestCluster(t)
+ 	put(t, c, "i", "1", `{"s":"x","l":1,"f":1.5,"b":true,"d":"2024-01-01","d2":"2024/01/01","o":{"k":"v"},"none":null,"e":[],"text":"12-34"}`)
+diff --git a/providers/aws/opensearch/searchcluster/documents.go b/providers/aws/opensearch/searchcluster/documents.go
+index a9b60185c09e8e5546b2f67acc1bc03df59146c7..97181911d4dfab728ee66a5626f1e8c0f7588191 100644
+--- a/providers/aws/opensearch/searchcluster/documents.go
++++ b/providers/aws/opensearch/searchcluster/documents.go
+@@ -13,8 +13,8 @@ const (
+ 	// tombstoneTTL is index.gc_deletes: how long a deleted document's version is
+ 	// remembered.
+ 	tombstoneTTL = 60 * time.Second
+-	// maxTombstones triggers a sweep of the expired ones.
+-	maxTombstones = 1000
++	// minSweep is the fewest tombstones that start a sweep of the expired ones.
++	minSweep = 1000
+ )
+ 
+ // WriteOptions are the conditions of a document write.
+@@ -192,6 +192,10 @@ func (c *Cluster) GetSource(name, id string, filter driver.SourceFilter) (json.R
+ // DeleteDocument deletes a document. Deleting a missing one returns the
+ // "not_found" result, not an error.
+ func (c *Cluster) DeleteDocument(name, id string, o WriteOptions) (*driver.WriteResult, error) {
++	if err := searchengine.RequireDocumentID(id); err != nil {
++		return nil, err
++	}
++
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
+@@ -226,22 +230,35 @@ func (x *index) remove(id string, now time.Time) int64 {
+ 
+ 	delete(x.Docs, id)
+ 
+-	if len(x.deleted) >= maxTombstones {
+-		for k, t := range x.deleted {
+-			if now.Sub(t.at) >= tombstoneTTL {
+-				delete(x.deleted, k)
+-			}
+-		}
+-	}
+-
++	x.sweep(now)
+ 	x.deleted[id] = tombstone{version: version, at: now}
+ 
+ 	return version
+ }
+ 
++// sweep drops the expired tombstones once their number has doubled since the
++// last sweep, so many deletes in a row do not each walk through all of them.
++func (x *index) sweep(now time.Time) {
++	if len(x.deleted) < max(x.sweepAt, minSweep) {
++		return
++	}
++
++	for id, t := range x.deleted {
++		if now.Sub(t.at) >= tombstoneTTL {
++			delete(x.deleted, id)
++		}
++	}
++
++	x.sweepAt = 2 * len(x.deleted)
++}
++
+ // UpdateDocument merges a partial document into a stored one, or stores the
+ // upsert document when it is missing.
+ func (c *Cluster) UpdateDocument(name, id string, body []byte, o WriteOptions) (*driver.WriteResult, error) {
++	if err := searchengine.RequireDocumentID(id); err != nil {
++		return nil, err
++	}
++
+ 	c.mu.Lock()
+ 	defer c.mu.Unlock()
+ 
+diff --git a/providers/aws/opensearch/searchcluster/snapshot.go b/providers/aws/opensearch/searchcluster/snapshot.go
+index 18d3f9c3380acdc065802328ca1dca9e7a5ec680..d2950d807d114f4d954d51d5203381361aac1a0c 100644
+--- a/providers/aws/opensearch/searchcluster/snapshot.go
++++ b/providers/aws/opensearch/searchcluster/snapshot.go
+@@ -30,6 +30,7 @@ type indexSnapshot struct {
+ 	RemapSeq  int64                        `json:"remapSeq,omitempty"`
+ 	Docs      []docSnapshot                `json:"docs,omitempty"`
+ 	Deleted   map[string]tombstoneSnapshot `json:"deleted,omitempty"`
++	SweepAt   int                          `json:"sweepAt,omitempty"`
+ }
+ 
+ type docSnapshot struct {
+@@ -69,7 +70,7 @@ func (x *index) snapshot() *indexSnapshot {
+ 	s := &indexSnapshot{
+ 		Name: x.Name, UUID: x.UUID, Created: x.created, CreatedBy: x.createdBy,
+ 		Settings: x.Settings, Mapping: x.Mapping, NextSeq: x.nextSeq, RemapSeq: x.remapSeq,
+-		Deleted: make(map[string]tombstoneSnapshot, len(x.deleted)),
++		Deleted: make(map[string]tombstoneSnapshot, len(x.deleted)), SweepAt: x.sweepAt,
+ 	}
+ 
+ 	for _, id := range slices.Sorted(maps.Keys(x.Docs)) {
+@@ -154,7 +155,7 @@ func (s *indexSnapshot) restore() (*index, error) {
+ 			Docs: make(map[string]*searchengine.Document, len(s.Docs)),
+ 		},
+ 		created: s.Created, createdBy: s.CreatedBy, nextSeq: s.NextSeq, remapSeq: s.RemapSeq,
+-		deleted: make(map[string]tombstone, len(s.Deleted)),
++		deleted: make(map[string]tombstone, len(s.Deleted)), sweepAt: s.SweepAt,
+ 	}
+ 
+ 	if x.Settings == nil {
+diff --git a/server/aws/opensearch/dataplane_docs_test.go b/server/aws/opensearch/dataplane_docs_test.go
+index 2b084e00b3fe17cf7be47a6921a08324808b8fb8..01810d43e332effaeb6ff1957773a7846b24220f 100644
+--- a/server/aws/opensearch/dataplane_docs_test.go
++++ b/server/aws/opensearch/dataplane_docs_test.go
+@@ -27,6 +27,26 @@ func TestDataPlaneMultiGet(t *testing.T) {
+ 	d.want("POST", "/_mget", `{"docs":[{"_id":"1"}]}`, 400, invalid, "index and id are required")
+ 	d.want("POST", "/_mget", "", 400, "parsing_exception")
+ 	d.want("POST", "/books/_mget", `{"ids":["1"],"x":1}`, 501, "unsupported_operation_exception")
++	d.want("POST", "/books/_mget", `{"docs":[{"_index":"","_id":"1","_type":"_doc"}]}`, 200, `"found":true`)
++
++	for _, key := range []string{"routing", "stored_fields"} {
++		d.want("POST", "/books/_mget", `{"docs":[{"_id":"1"},{"_id":"1","`+key+`":"x"}]}`, 501, "unsupported_operation_exception", key)
++	}
++}
++
++// TestDataPlaneRefusesInvalidUTF8 checks that no write stores a document that
++// is not UTF-8 text.
++func TestDataPlaneRefusesInvalidUTF8(t *testing.T) {
++	d := newDataPlane(t)
++	d.want("PUT", "/i/_doc/1", `{"t":"café é"}`, 201)
++
++	const bad = "{\"t\":\"\xff\xfe <a&b>\"}"
++
++	d.want("PUT", "/i/_doc/2", bad, 400, "mapper_parsing_exception", "json_parse_exception", "Invalid UTF-8")
++	d.want("POST", "/i/_update/1", `{"doc":`+bad+`}`, 400, "Invalid UTF-8")
++	d.want("POST", "/i/_bulk", `{"index":{"_id":"3"}}`+"\n"+bad+"\n", 200, `"errors":true`, `"status":400`, "Invalid UTF-8")
++	d.want("GET", "/i/_doc/2", "", 404)
++	d.want("GET", "/i/_doc/3", "", 404)
+ }
+ 
+ func TestDataPlaneBulkItems(t *testing.T) {
+-- 
+2.43.0
+

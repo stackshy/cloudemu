@@ -1,0 +1,484 @@
+From 9732316d01c49df76c79b15547cbb8827f335a19 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Wed, 30 Dec 2026 10:57:43 +0000
+Subject: [PATCH] fix(aws-resourceexplorer2): continue a page after its last
+ entry
+
+The page token was a position, so a page left out entries when something was deleted after the page before. Lists and searches now page with pagination.SortedPage.
+
+Also: a resource without a creation time reports the time of the search, a malformed filter is an error when the query also has a tag filter, and New takes only the options again (NewInRegistry shares the state of an account).
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_011B6CWSKJFFphP2cgkvr9XQ
+---
+ providers/aws/aws.go                          |   2 +-
+ providers/aws/resourceexplorer2/account.go    |   6 +-
+ providers/aws/resourceexplorer2/index.go      |   7 +-
+ providers/aws/resourceexplorer2/query.go      |   4 +
+ .../resourceexplorer2/resourceexplorer2.go    |  31 +++--
+ .../resourceexplorer2_test.go                 | 125 +++++++++++++++++-
+ providers/aws/resourceexplorer2/search.go     |  29 ++--
+ providers/aws/resourceexplorer2/setup.go      |   3 +-
+ .../aws/resourceexplorer2/snapshot_test.go    |   2 +-
+ providers/aws/resourceexplorer2/types.go      |   2 +-
+ providers/aws/resourceexplorer2/view.go       |   2 +-
+ 11 files changed, 178 insertions(+), 35 deletions(-)
+
+diff --git a/providers/aws/aws.go b/providers/aws/aws.go
+index 89076f6c968b5e2ecc0b2ec990961df934b6f638..3871baf3a2e5ca9fc58e197e185dc4c28755c09b 100644
+--- a/providers/aws/aws.go
++++ b/providers/aws/aws.go
+@@ -467,7 +467,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
+ 		CloudFront:          g.CloudFront,
+ 		SavingsPlans:        g.SavingsPlans,
+ 		STS:                 g.STS,
+-		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.New(o, g.ResourceExplorer), chain, "resourceexplorer2"),
++		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.NewInRegistry(o, g.ResourceExplorer), chain, "resourceexplorer2"),
+ 		OCM:                 g.OCM,
+ 		AccountID:           o.AccountID,
+ 		Region:              o.Region,
+diff --git a/providers/aws/resourceexplorer2/account.go b/providers/aws/resourceexplorer2/account.go
+index a29e6029023bf30161f0a6f380fc9b7bf8c5c34d..a822fec30c55c828b01cc18cba8f96ac942505f3 100644
+--- a/providers/aws/resourceexplorer2/account.go
++++ b/providers/aws/resourceexplorer2/account.go
+@@ -42,7 +42,7 @@ func (*Mock) GetServiceView(_ context.Context, arn string) (*driver.View, error)
+ 
+ // ListServiceViews always returns an empty list.
+ func (*Mock) ListServiceViews(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
+-	return paginate[string](nil, page, maxViewPage)
++	return paginate(nil, byName, page, maxViewPage)
+ }
+ 
+ // GetManagedView always reports not found.
+@@ -62,10 +62,10 @@ func (*Mock) ListManagedViews(
+ 		return nil, "", err
+ 	}
+ 
+-	return paginate[string](nil, in.Page, maxViewPage)
++	return paginate(nil, byName, in.Page, maxViewPage)
+ }
+ 
+ // ListStreamingAccessForServices always returns an empty list.
+ func (*Mock) ListStreamingAccessForServices(_ context.Context, page driver.Page) (services []string, nextToken string, err error) {
+-	return paginate[string](nil, page, maxViewPage)
++	return paginate(nil, byName, page, maxViewPage)
+ }
+diff --git a/providers/aws/resourceexplorer2/index.go b/providers/aws/resourceexplorer2/index.go
+index c9d9652cf11521dd997a380a2a4050830a681a83..5742d480b5d547ba1040c46157fb544643808b8a 100644
+--- a/providers/aws/resourceexplorer2/index.go
++++ b/providers/aws/resourceexplorer2/index.go
+@@ -284,9 +284,12 @@ func (m *Mock) indexPage(in *driver.ListIndexesInput) (indexes []driver.Index, n
+ 		return nil, "", invalid("Regions can have at most %d items", maxIndexRegions)
+ 	}
+ 
+-	return paginate(m.indexes(in.Regions, in.Type), in.Page, maxIndexPage)
++	return paginate(m.indexes(in.Regions, in.Type), byRegion, in.Page, maxIndexPage)
+ }
+ 
++// byRegion is the position of an index in a list.
++func byRegion(idx driver.Index) []string { return []string{idx.Region} } //nolint:gocritic // paginate hands over values
++
+ // indexes returns the indexes in regions of type typ. No regions and an empty
+ // type take every one.
+ func (m *Mock) indexes(regions []string, typ string) []driver.Index {
+@@ -317,7 +320,7 @@ func (*Mock) ListIndexesForMembers(
+ 		return nil, "", invalid("AccountIdList must have 1 to %d items", maxMemberAccounts)
+ 	}
+ 
+-	if _, _, err := paginate[driver.Index](nil, in.Page, maxMemberIndexPage); err != nil {
++	if _, _, err := paginate(nil, byRegion, in.Page, maxMemberIndexPage); err != nil {
+ 		return nil, "", err
+ 	}
+ 
+diff --git a/providers/aws/resourceexplorer2/query.go b/providers/aws/resourceexplorer2/query.go
+index d86df1da80020a1425ff2d8b12ab3c6b00749ae2..6d7e6c180712c7d4b09fec3b0e4ac00b3e5c1e8a 100644
+--- a/providers/aws/resourceexplorer2/query.go
++++ b/providers/aws/resourceexplorer2/query.go
+@@ -70,6 +70,8 @@ type query struct {
+ 	keywords []keyword
+ 	// usesTags is set when a filter needs the view to include tags.
+ 	usesTags bool
++	// hasTagFilter is set by the filters AWS calls tag filters.
++	hasTagFilter bool
+ 	// malformed is the error of the first filter without a usable value. Such a
+ 	// filter is also in keywords, for the searches that read it as free text.
+ 	malformed error
+@@ -308,6 +310,8 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
+ 
+ 	q.filters = append(q.filters, f)
+ 
++	q.hasTagFilter = q.hasTagFilter || isTagFilter(name)
++
+ 	// tagExtPrefix covers tag.key, tag.value and the tag.<key> extension.
+ 	if name == filterTag || name == filterApp || strings.HasPrefix(name, tagExtPrefix) {
+ 		q.usesTags = true
+diff --git a/providers/aws/resourceexplorer2/resourceexplorer2.go b/providers/aws/resourceexplorer2/resourceexplorer2.go
+index 874e841a293848a2cd4d09aa4b3345080cb0f475..57156e13c84e92b460d11682c56ce011003c695d 100644
+--- a/providers/aws/resourceexplorer2/resourceexplorer2.go
++++ b/providers/aws/resourceexplorer2/resourceexplorer2.go
+@@ -82,15 +82,13 @@ type Mock struct {
+ 	inventory Inventory // guarded by reg.mu
+ }
+ 
+-// New returns the Resource Explorer of opts' region over reg, with its LOCAL
+-// index already made: real Resource Explorer needs an index before Search
+-// works, and SDK clients expect one without calling CreateIndex. A nil reg
+-// gives the mock an account of its own.
+-func New(opts *config.Options, reg *Registry) *Mock {
+-	if reg == nil {
+-		reg = NewRegistry()
+-	}
++// New returns the Resource Explorer of opts' region in an account of its own,
++// with its LOCAL index already made: real Resource Explorer needs an index
++// before Search works, and SDK clients expect one without calling CreateIndex.
++func New(opts *config.Options) *Mock { return NewInRegistry(opts, NewRegistry()) }
+ 
++// NewInRegistry is New for a region of the account whose state reg holds.
++func NewInRegistry(opts *config.Options, reg *Registry) *Mock {
+ 	m := &Mock{opts: opts, accountID: opts.AccountID, region: opts.Region, reg: reg}
+ 
+ 	reg.mu.Lock()
+@@ -208,9 +206,13 @@ func checkLen(param string, v *string, limit int) error {
+ 	return nil
+ }
+ 
+-// paginate returns one page of items, which must be in a stable order. limit is
+-// both the largest MaxResults the operation accepts and its default.
+-func paginate[T any](items []T, page driver.Page, limit int32) (out []T, nextToken string, err error) {
++// paginate returns one page of items in the order of their positions, which pos
++// returns. A page starts after the last item of the one before, so an item that
++// was deleted in between does not shift the rest. It sorts items in place. limit
++// is both the largest MaxResults the operation accepts and its default.
++func paginate[T any](
++	items []T, pos func(T) []string, page driver.Page, limit int32,
++) (out []T, nextToken string, err error) {
+ 	size := limit
+ 
+ 	if page.MaxResults != nil {
+@@ -224,14 +226,17 @@ func paginate[T any](items []T, page driver.Page, limit int32) (out []T, nextTok
+ 		return nil, "", invalid("NextToken must be at most %d characters", maxTokenLen)
+ 	}
+ 
+-	p, err := pagination.Paginate(items, page.NextToken, int(size))
++	out, nextToken, err = pagination.SortedPage(items, pos, pagination.Ascending, page.NextToken, int(size))
+ 	if err != nil {
+ 		return nil, "", invalid("NextToken is not valid")
+ 	}
+ 
+-	return p.Items, p.NextPageToken, nil
++	return out, nextToken, nil
+ }
+ 
++// byName is the position of an item that is its own name.
++func byName(name string) []string { return []string{name} }
++
+ // clonePtr returns a pointer to a copy of v.
+ func clonePtr[T interface{ Clone() T }](v T) *T {
+ 	c := v.Clone()
+diff --git a/providers/aws/resourceexplorer2/resourceexplorer2_test.go b/providers/aws/resourceexplorer2/resourceexplorer2_test.go
+index d7d3f232d37e53a322c801a184c1c84b96c63c31..216832fd35370d9eddaa9270750cad055a12b2ab 100644
+--- a/providers/aws/resourceexplorer2/resourceexplorer2_test.go
++++ b/providers/aws/resourceexplorer2/resourceexplorer2_test.go
+@@ -42,7 +42,12 @@ func (failingInventory) List(context.Context, resourcediscovery.Query) ([]resour
+ 
+ func newRegion(reg *resourceexplorer2.Registry, region string, opts ...config.Option) *resourceexplorer2.Mock {
+ 	opts = append([]config.Option{config.WithRegion(region), config.WithAccountID(acct)}, opts...)
+-	m := resourceexplorer2.New(config.NewOptions(opts...), reg)
++
++	if reg == nil {
++		reg = resourceexplorer2.NewRegistry()
++	}
++
++	m := resourceexplorer2.NewInRegistry(config.NewOptions(opts...), reg)
+ 	m.SetInventory(fixtures())
+ 
+ 	return m
+@@ -216,6 +221,12 @@ func TestSearchReadsMalformedFilterAsText(t *testing.T) {
+ 		assert.Contains(t, short(out.Resources), "bucket", "the rest of the query still applies")
+ 	}
+ 
++	// A query with a tag filter gets the error, in either order.
++	for _, q := range []string{"tag.key:env service:", "service: tag.value:prod", "tag:all region:us-east-1,"} {
++		_, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr(q)})
++		assertException(t, err, exValidation)
++	}
++
+ 	out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, QueryString: ptr("service:")})
+ 	require.NoError(t, err)
+ 	assert.Empty(t, out.Resources)
+@@ -871,6 +882,118 @@ func TestPlainListsHoldEveryPage(t *testing.T) {
+ 	assert.Equal(t, all[1:], one)
+ }
+ 
++// TestPagesKeepTheirPlace deletes what each page lists before it asks for the
++// next one, as a cleanup script does.
++func TestPagesKeepTheirPlace(t *testing.T) {
++	ctx := context.Background()
++	two := int32(2)
++
++	t.Run("views", func(t *testing.T) {
++		m := newRegion(nil, east)
++
++		for i := range 60 {
++			_, err := m.CreateView(ctx, driver.ViewInput{Name: fmt.Sprintf("v-%02d", i)})
++			require.NoError(t, err)
++		}
++
++		page, next, err := m.ListViewsPage(ctx, driver.Page{})
++		require.NoError(t, err)
++
++		for _, arn := range page {
++			require.NoError(t, m.DeleteView(ctx, arn))
++		}
++
++		page, next, err = m.ListViewsPage(ctx, driver.Page{NextToken: next})
++		require.NoError(t, err)
++		assert.Len(t, page, 10)
++		assert.Empty(t, next)
++	})
++
++	t.Run("indexes", func(t *testing.T) {
++		reg := resourceexplorer2.NewRegistry()
++		regions := map[string]*resourceexplorer2.Mock{}
++
++		for _, name := range []string{"eu-west-1", east, west} {
++			regions[name] = newRegion(reg, name)
++		}
++
++		page := driver.Page{MaxResults: &two}
++		first, next, err := regions[east].ListIndexesPage(ctx, driver.ListIndexesInput{Page: page})
++		require.NoError(t, err)
++		require.Len(t, first, 2)
++
++		_, _, err = regions[first[0].Region].DeleteIndex(ctx, first[0].ARN)
++		require.NoError(t, err)
++
++		page.NextToken = next
++		rest, _, err := regions[east].ListIndexesPage(ctx, driver.ListIndexesInput{Page: page})
++		require.NoError(t, err)
++		require.Len(t, rest, 1)
++		assert.Equal(t, west, rest[0].Region)
++	})
++
++	// The keyword matches the buckets with a tag twice, so they rank first.
++	buckets := func() inventory {
++		var inv inventory
++
++		for i := range 6 {
++			row := resourcediscovery.Resource{Service: "storage", Type: "Bucket", ARN: fmt.Sprintf("arn:aws:s3:::logs-%d", i), Region: east}
++			if i%2 == 1 {
++				row.Tags = map[string]string{"kind": "extra"}
++			}
++
++			inv = append(inv, row)
++		}
++
++		return inv
++	}
++
++	lists := map[string]func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error){
++		"search": func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error) {
++			return m.Search(ctx, driver.SearchInput{Page: page, QueryString: ptr("logs extra")})
++		},
++		"resources": func(m *resourceexplorer2.Mock, page driver.Page) (*driver.SearchOutput, error) {
++			return m.ListResources(ctx, driver.ListResourcesInput{Page: page})
++		},
++	}
++	for name, list := range lists {
++		t.Run(name, func(t *testing.T) {
++			m, left := newRegion(nil, east), buckets()
++			page := driver.Page{MaxResults: &two}
++
++			for range 3 {
++				m.SetInventory(left)
++
++				out, err := list(m, page)
++				require.NoError(t, err)
++				require.Len(t, out.Resources, 2)
++
++				for i := range out.Resources {
++					left = slices.DeleteFunc(slices.Clone(left), func(r resourcediscovery.Resource) bool { return r.ARN == out.Resources[i].ARN })
++				}
++
++				page.NextToken = out.NextToken
++			}
++
++			assert.Empty(t, left)
++			assert.Empty(t, page.NextToken)
++		})
++	}
++}
++
++// TestUndatedResourcesCarryTheSearchTime checks that a resource without a
++// creation time is not reported before it can have existed.
++func TestUndatedResourcesCarryTheSearchTime(t *testing.T) {
++	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
++	m := newRegion(nil, east, config.WithClock(clock))
++	clock.Advance(time.Hour)
++
++	out, err := m.Search(context.Background(), driver.SearchInput{QueryString: ptr("service:s3")})
++	require.NoError(t, err)
++	require.Len(t, out.Resources, 1)
++	assert.Equal(t, clock.Now().UTC(), out.Resources[0].LastReportedAt)
++}
++
+ // TestRestoreReplacesSetUpRegions checks that a region a setup task reached, and
+ // that has no mock of its own, comes back with the region that ran the task and
+ // goes away when that one is restored to something else.
+diff --git a/providers/aws/resourceexplorer2/search.go b/providers/aws/resourceexplorer2/search.go
+index 32707d1dff9775d0a03f2d5e1e41f42b311cc795..be9df97415f2311655586fa9a0e856ce16936c61 100644
+--- a/providers/aws/resourceexplorer2/search.go
++++ b/providers/aws/resourceexplorer2/search.go
+@@ -10,6 +10,7 @@ import (
+ 	"unicode/utf8"
+ 
+ 	cerrors "github.com/stackshy/cloudemu/v2/errors"
++	"github.com/stackshy/cloudemu/v2/internal/pagination"
+ 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+ 	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
+ )
+@@ -27,9 +28,9 @@ type searchScope struct {
+ 	viewARN  string
+ 	filter   *query
+ 	withTags bool
+-	// indexedAt is when the index last changed; it dates resources that carry
+-	// no creation time.
+-	indexedAt time.Time
++	// at is the time of the search; it dates resources that carry no creation
++	// time.
++	at time.Time
+ 	// covers reports whether the index holds resources of a Region.
+ 	covers func(region string) bool
+ }
+@@ -40,6 +41,11 @@ type hit struct {
+ 	score int
+ }
+ 
++// position orders hits best match first, then by ARN.
++func (h hit) position() []string { //nolint:gocritic // paginate hands over values
++	return []string{pagination.IntPosition(int64(-h.score)), h.ARN}
++}
++
+ // Search returns the resources that match both the view and the query, best
+ // match first. At most 1,000 resources are returned over all pages.
+ func (m *Mock) Search(ctx context.Context, in driver.SearchInput) (*driver.SearchOutput, error) {
+@@ -66,7 +72,7 @@ func (m *Mock) Search(ctx context.Context, in driver.SearchInput) (*driver.Searc
+ 		hits = hits[:maxResults]
+ 	}
+ 
+-	page, next, err := paginate(hits, in.Page, maxResults)
++	page, next, err := paginate(hits, hit.position, in.Page, maxResults)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -89,7 +95,7 @@ func (m *Mock) ListResources(ctx context.Context, in driver.ListResourcesInput)
+ 		return nil, err
+ 	}
+ 
+-	page, next, err := paginate(hits, in.Page, maxResults)
++	page, next, err := paginate(hits, hit.position, in.Page, maxResults)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -148,7 +154,7 @@ func (m *Mock) scope(viewARN string) (*searchScope, error) {
+ 			"Resource Explorer is turned off in Region %s: it has no index", m.region)
+ 	}
+ 
+-	out.indexedAt = st.Index.CreatedAt
++	out.at = m.now()
+ 	out.covers = m.coverage(st.Index)
+ 
+ 	return out, nil
+@@ -201,8 +207,9 @@ func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *sear
+ 		return nil, nil, invalid("the query filters on tags, but the view does not include the tags property: %s", scope.viewARN)
+ 	}
+ 
+-	// With tags in view, AWS reads a filter that is not valid as free text.
+-	if q.malformed != nil && !scope.withTags {
++	// With tags in view, AWS reads a filter that is not valid as free text,
++	// unless the query also has a tag filter.
++	if q.malformed != nil && (!scope.withTags || q.hasTagFilter) {
+ 		return nil, nil, q.malformed
+ 	}
+ 
+@@ -228,7 +235,7 @@ func (m *Mock) rank(found []resourcediscovery.Resource, scope *searchScope, q *q
+ 	var hits []hit
+ 
+ 	for i := range found {
+-		res := m.resource(&found[i], scope.indexedAt)
++		res := m.resource(&found[i], scope.at)
+ 		if seen[res.ARN] || (res.Region != regionGlobal && !scope.covers(res.Region)) {
+ 			continue
+ 		}
+@@ -291,7 +298,7 @@ func newDocument(res *driver.Resource) *document {
+ }
+ 
+ // resource converts an inventory row to the form Resource Explorer reports.
+-func (m *Mock) resource(r *resourcediscovery.Resource, indexedAt time.Time) driver.Resource {
++func (m *Mock) resource(r *resourcediscovery.Resource, at time.Time) driver.Resource {
+ 	service, resourceType := awsType(r)
+ 	out := driver.Resource{
+ 		ARN: r.ARN, OwningAccountID: m.accountID, Region: r.Region,
+@@ -305,7 +312,7 @@ func (m *Mock) resource(r *resourcediscovery.Resource, indexedAt time.Time) driv
+ 	}
+ 
+ 	if out.LastReportedAt.IsZero() {
+-		out.LastReportedAt = indexedAt
++		out.LastReportedAt = at
+ 	}
+ 
+ 	if isGlobalService(service) {
+diff --git a/providers/aws/resourceexplorer2/setup.go b/providers/aws/resourceexplorer2/setup.go
+index c765bac832b328bde14aa58cbc2f44779fced83c..2f21a2ef420445cef67eae5eeee61821a80f4ee8 100644
+--- a/providers/aws/resourceexplorer2/setup.go
++++ b/providers/aws/resourceexplorer2/setup.go
+@@ -230,7 +230,8 @@ func (m *Mock) GetResourceExplorerSetup(
+ 		return nil, "", cerrors.Newf(cerrors.NotFound, "setup task not found: %s", in.TaskID)
+ 	}
+ 
+-	items, next, err := paginate(task.Regions, in.Page, maxSetupPage)
++	items, next, err := paginate(slices.Clone(task.Regions),
++		func(st driver.RegionStatus) []string { return []string{st.Region} }, in.Page, maxSetupPage)
+ 	if err != nil {
+ 		return nil, "", err
+ 	}
+diff --git a/providers/aws/resourceexplorer2/snapshot_test.go b/providers/aws/resourceexplorer2/snapshot_test.go
+index 12718da6ccd958b0b44e60c971570e27806ae653..645bf8f80637023f91ff7898ea29e74851389092 100644
+--- a/providers/aws/resourceexplorer2/snapshot_test.go
++++ b/providers/aws/resourceexplorer2/snapshot_test.go
+@@ -13,7 +13,7 @@ import (
+ )
+ 
+ func newTestMock(clock config.Clock) *Mock {
+-	return New(config.NewOptions(config.WithClock(clock), config.WithRegion("us-east-1"), config.WithAccountID("123456789012")), nil)
++	return New(config.NewOptions(config.WithClock(clock), config.WithRegion("us-east-1"), config.WithAccountID("123456789012")))
+ }
+ 
+ // TestResourceExplorerSnapshot proves views, the region's index with its tags
+diff --git a/providers/aws/resourceexplorer2/types.go b/providers/aws/resourceexplorer2/types.go
+index b11c42e753862bdd23b0f94011fd6c15bc495e2b..00807f7861a8a51076d119ea243ff604c76d8594 100644
+--- a/providers/aws/resourceexplorer2/types.go
++++ b/providers/aws/resourceexplorer2/types.go
+@@ -138,5 +138,5 @@ func (*Mock) ListSupportedResourceTypes(
+ 		all[i] = driver.SupportedResourceType{Service: service, ResourceType: name}
+ 	}
+ 
+-	return paginate(all, page, maxTypesPage)
++	return paginate(all, func(t driver.SupportedResourceType) []string { return []string{t.ResourceType} }, page, maxTypesPage)
+ }
+diff --git a/providers/aws/resourceexplorer2/view.go b/providers/aws/resourceexplorer2/view.go
+index a1a07c95263dfc8d7c0d9b1848e4d375864d6723..3ca3be35b2fbe1df3b987ca2fcb57a464ea11731 100644
+--- a/providers/aws/resourceexplorer2/view.go
++++ b/providers/aws/resourceexplorer2/view.go
+@@ -251,7 +251,7 @@ func (m *Mock) ListViews(_ context.Context) ([]string, error) {
+ 
+ // ListViewsPage returns one page of ListViews.
+ func (m *Mock) ListViewsPage(_ context.Context, page driver.Page) (arns []string, nextToken string, err error) {
+-	return paginate(m.viewARNs(), page, maxViewPage)
++	return paginate(m.viewARNs(), byName, page, maxViewPage)
+ }
+ 
+ func (m *Mock) viewARNs() []string {
+-- 
+2.43.0
+
