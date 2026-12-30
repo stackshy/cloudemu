@@ -13,7 +13,8 @@ import (
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtaddr"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtaddr"
 )
 
 // The ports of caches that other hosts reach.

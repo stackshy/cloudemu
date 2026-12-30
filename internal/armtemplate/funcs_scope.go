@@ -27,6 +27,7 @@ func addScope(t map[string]fn) {
 		return resourceID(c, "subscriptionResourceId", a, true)
 	})
 	t["reference"] = eager("reference", 1, triple, fnReference)
+	t["providers"] = eager("providers", 1, pair, fnProviders)
 	t["copyindex"] = eager("copyIndex", 0, pair, fnCopyIndex)
 	t["uniquestring"] = eager("uniqueString", 1, varargs, func(_ *Context, a []any) (any, error) {
 		return uniqueString(a), nil
@@ -289,6 +290,57 @@ func fnReference(c *Context, a []any) (any, error) {
 	}
 
 	return props, nil
+}
+
+// fnProviders implements providers(providerNamespace, [resourceType]).
+//
+// With one argument it returns {namespace, resourceTypes: [...]}; with two it
+// returns the one resource type {resourceType, locations, apiVersions}.
+func fnProviders(c *Context, a []any) (any, error) {
+	if c.env.Providers == nil {
+		return nil, fnError("providers", "resource provider information is not available")
+	}
+
+	namespace := toStr(a[0])
+
+	provider, ok := c.env.Providers(namespace)
+	if !ok {
+		return nil, fnError("providers", "the resource provider namespace "+Quote(namespace)+" was not found")
+	}
+
+	if len(a) == 1 {
+		types := make([]any, 0, len(provider.Types))
+		for _, t := range provider.Types {
+			types = append(types, providerResource(t))
+		}
+
+		return map[string]any{"namespace": provider.Namespace, "resourceTypes": types}, nil
+	}
+
+	wanted := toStr(a[1])
+
+	for _, t := range provider.Types {
+		if strings.EqualFold(t.Name, wanted) {
+			return providerResource(t), nil
+		}
+	}
+
+	return nil, fnError("providers", "the resource type "+Quote(wanted)+" was not found in the namespace "+Quote(provider.Namespace))
+}
+
+// providerResource formats one resource type as providers() returns it.
+func providerResource(t ProviderType) map[string]any {
+	locations := make([]any, 0, len(t.Locations))
+	for _, l := range t.Locations {
+		locations = append(locations, l)
+	}
+
+	versions := make([]any, 0, len(t.APIVersions))
+	for _, v := range t.APIVersions {
+		versions = append(versions, v)
+	}
+
+	return map[string]any{"resourceType": t.Name, "locations": locations, "apiVersions": versions}
 }
 
 // resolveReference turns the first argument of reference() into a resource id

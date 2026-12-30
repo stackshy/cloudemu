@@ -1,22 +1,14 @@
 package iam
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
-
-// userTagManager is the AWS-specific user-tagging surface, asserted against the
-// provider (not part of the portable IAM driver).
-type userTagManager interface {
-	TagUser(ctx context.Context, userName string, tags map[string]string) error
-	UntagUser(ctx context.Context, userName string, keys []string) error
-	ListUserTags(ctx context.Context, userName string) (map[string]string, error)
-}
 
 type tagUserResponse struct {
 	XMLName  xml.Name         `xml:"TagUserResponse"`
@@ -37,8 +29,8 @@ type listUserTagsResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) userTags() (userTagManager, bool) {
-	m, ok := h.iam.(userTagManager)
+func (h *Handler) userTags() (iamdriver.UserTagger, bool) {
+	m, ok := h.iam.(iamdriver.UserTagger)
 
 	return m, ok
 }

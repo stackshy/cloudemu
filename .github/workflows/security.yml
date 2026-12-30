@@ -1,10 +1,14 @@
 name: Security
 
 # Security scanning, separate from CI so it runs in parallel and is easy to
-# read. Each scanner is its own cached job. Runs on PRs, on push to master, and
+# read. Each scanner is its own cached job. CodeQL and the dependency review run
+# on PRs, where GitHub shows their findings. The two scanners that only report run
+# once per PR, in the merge queue. All but the review run on push to master and
 # weekly (so newly-disclosed CVEs are caught even without a push).
 on:
   pull_request:
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [master]
   schedule:
@@ -21,6 +25,7 @@ jobs:
   govulncheck:
     name: Vulnerabilities (govulncheck)
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
     # Advisory to start: flags known CVEs in dependencies the code reaches.
     # Flip to blocking once the baseline is confirmed clean.
     continue-on-error: true
@@ -45,6 +50,7 @@ jobs:
   gosec:
     name: SAST (gosec)
     runs-on: ubuntu-latest
+    if: github.event_name != 'pull_request'
     # Advisory to start: static security analysis (hardcoded creds, weak crypto,
     # unsafe patterns). Reports without blocking until the baseline is triaged.
     continue-on-error: true
@@ -69,6 +75,7 @@ jobs:
   codeql:
     name: CodeQL (SAST)
     runs-on: ubuntu-latest
+    if: github.event_name != 'merge_group'
     permissions:
       contents: read
       security-events: write

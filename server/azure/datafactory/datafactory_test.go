@@ -129,8 +129,8 @@ func TestCreateGetRoundTrip(t *testing.T) {
 		},
 	})
 
-	if status != http.StatusCreated {
-		t.Fatalf("PUT status = %d, want 201", status)
+	if status != http.StatusOK {
+		t.Fatalf("PUT status = %d, want 200", status)
 	}
 
 	if created["type"] != "Microsoft.DataFactory/factories" {
@@ -212,7 +212,11 @@ func TestUpdateViaPut(t *testing.T) {
 	ts := newServer(t)
 	url := factoryURL(ts, "rg1", "adf1")
 
-	first, _ := do(t, ts, http.MethodPut, url, map[string]any{"location": "East US"})
+	first, status := do(t, ts, http.MethodPut, url, map[string]any{"location": "East US"})
+	if status != http.StatusOK {
+		t.Fatalf("create PUT status = %d, want 200", status)
+	}
+
 	firstCreate := props(t, first)["createTime"]
 
 	updated, status := do(t, ts, http.MethodPut, url, map[string]any{

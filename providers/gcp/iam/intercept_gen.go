@@ -819,6 +819,19 @@ func (a *API) UndeleteRole(ctx context.Context, name string) (*driver.RoleInfo, 
 		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.UndeleteRole(ctx, name) })
 }
 
+func (a *API) UndeleteRoleAt(ctx context.Context, name string, rev int) (*driver.RoleInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UndeleteRoleAt(ctx, name, rev)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "UndeleteRole", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "rev": rev} },
+		func(ctx context.Context) (*driver.RoleInfo, error) { return a.Mock.UndeleteRoleAt(ctx, name, rev) })
+}
+
 func (a *API) UndeleteUser(ctx context.Context, nameOrID string) (*driver.UserInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

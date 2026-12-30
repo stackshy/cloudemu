@@ -8,8 +8,8 @@ import (
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-func (h *Handler) pullThroughMgr(w http.ResponseWriter) (pullThroughManager, bool) {
-	mgr, ok := h.registry.(pullThroughManager)
+func (h *Handler) pullThroughMgr(w http.ResponseWriter) (crdriver.PullThroughCacheRules, bool) {
+	mgr, ok := h.registry.(crdriver.PullThroughCacheRules)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "pull through cache rules not supported"))
 	}

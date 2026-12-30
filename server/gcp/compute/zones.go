@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -162,7 +161,7 @@ func listZones(w http.ResponseWriter, r *http.Request, project string) {
 // path; names outside the catalog are 404, as in the real API.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+func (h *Handler) serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
@@ -171,28 +170,24 @@ func serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.Resou
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		spec, ok := computedriver.FindGCPRegion(rp.ScopeName)
-		if !ok {
-			scopeNotFound(w, rp)
+		region, err := h.gce.GetRegionGCP(r.Context(), rp.ScopeName)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(spec, rp.Project, host))
+		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(*region, rp.Project, host))
 
 		return
 	}
 
-	if !computedriver.KnownGCPZone(rp.ScopeName) {
-		scopeNotFound(w, rp)
+	zone, err := h.gce.GetZoneGCP(r.Context(), rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func scopeNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
-	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "The resource 'projects/"+rp.Project+"/"+rp.Scope+"/"+rp.ScopeName+"' was not found"))
+	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(zone.Name, rp.Project, host))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {

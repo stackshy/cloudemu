@@ -43,12 +43,6 @@ func (h *Handler) describeVpcAttribute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if len(vpcs) == 0 {
-		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeVpcNotFound, "The vpc ID '"+id+"' does not exist"))
-
-		return
-	}
-
 	resp := describeVpcAttributeResponseXML{
 		Xmlns:     awsquery.Namespace,
 		RequestID: awsquery.RequestID,

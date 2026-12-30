@@ -81,7 +81,7 @@ func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 	body, err := h.routes.get(r.Context(), rp.Project, gcprest.ScopeGlobal, rp.ResourceName)
 	if err != nil {
 		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found && cerrors.IsNotFound(err) {
-			gcprest.WriteJSON(w, http.StatusOK, sr.body)
+			gcprest.WriteJSON(w, http.StatusOK, sr)
 			return
 		}
 
@@ -118,8 +118,8 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if err := h.routes.delete(r.Context(), rp.Project, gcprest.ScopeGlobal, rp.ResourceName); err != nil {
-		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
-			h.deleteSystemRoute(w, r, rp, sr)
+		if _, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
+			h.deleteSystemRoute(w, r, rp)
 			return
 		}
 

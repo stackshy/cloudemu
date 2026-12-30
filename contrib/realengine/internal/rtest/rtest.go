@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,16 @@ func CreateResourceGroup(t *testing.T, ts *httptest.Server, sub, rg string) {
 
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
 		t.Fatalf("create resource group %s: status %d", rg, resp.StatusCode)
+	}
+}
+
+// RequireTool fails the test on a host without the program name. It does not
+// skip: a skipped test looks like one that passed.
+func RequireTool(t *testing.T, name string) {
+	t.Helper()
+
+	if _, err := exec.LookPath(name); err != nil {
+		t.Fatalf("this test needs %s: %v", name, err)
 	}
 }
 

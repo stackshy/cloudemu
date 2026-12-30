@@ -57,7 +57,7 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 
 	// Keep a minimal cross-cloud LB record so resource discovery still sees the
 	// load balancer; its rich shape lives in the native store.
-	h.syncGenericLB(r.Context(), rp.ResourceName, &body)
+	h.syncGenericLB(r.Context(), rp.ResourceGroup, rp.ResourceName, &body)
 
 	azurearm.WriteJSON(w, http.StatusOK, toLBJSON(rp, stored))
 }
@@ -139,7 +139,7 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	if lb, found := h.findGenericLB(r.Context(), rp.ResourceName); found {
+	if lb, found := h.findGenericLB(r.Context(), rp.ResourceGroup, rp.ResourceName); found {
 		_ = h.lb.DeleteLoadBalancer(r.Context(), lb.ARN)
 	}
 
@@ -588,28 +588,34 @@ func outboundRulesJSON(lbID string, in []lbdriver.AzureLBOutboundRule) []outboun
 
 // syncGenericLB ensures a minimal cross-cloud LB record exists for name so
 // resource discovery can still enumerate the load balancer.
-func (h *Handler) syncGenericLB(ctx context.Context, name string, body *loadBalancerJSON) {
-	if _, ok := h.findGenericLB(ctx, name); ok {
+func (h *Handler) syncGenericLB(ctx context.Context, resourceGroup, name string, body *loadBalancerJSON) {
+	if _, ok := h.findGenericLB(ctx, resourceGroup, name); ok {
 		return
 	}
 
 	_, _ = h.lb.CreateLoadBalancer(ctx, lbdriver.LBConfig{
-		Name:   name,
-		Type:   "network",
-		Scheme: schemeFromBody(body),
-		Tags:   stripInternalTags(body.Tags),
+		Name:          name,
+		ResourceGroup: resourceGroup,
+		Type:          "network",
+		Scheme:        schemeFromBody(body),
+		Tags:          stripInternalTags(body.Tags),
 	})
 }
 
-// findGenericLB resolves the cross-cloud LB record by its user-assigned name.
-func (h *Handler) findGenericLB(ctx context.Context, name string) (*lbdriver.LBInfo, bool) {
+// findGenericLB resolves the cross-cloud LB record by its resource group and
+// user-assigned name. The resource group is read from the record's ARM id.
+func (h *Handler) findGenericLB(ctx context.Context, resourceGroup, name string) (*lbdriver.LBInfo, bool) {
 	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
 	if err != nil {
 		return nil, false
 	}
 
 	for i := range lbs {
-		if strings.EqualFold(lbs[i].Name, name) {
+		if !strings.EqualFold(lbs[i].Name, name) {
+			continue
+		}
+
+		if rp, ok := azurearm.ParsePath(lbs[i].ARN); ok && strings.EqualFold(rp.ResourceGroup, resourceGroup) {
 			return &lbs[i], true
 		}
 	}

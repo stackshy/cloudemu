@@ -258,7 +258,7 @@ func TestFailedPreconditionReason(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	stale := &driver.GCPInstanceUpdate{Precondition: func(*driver.Instance) bool { return false }}
+	stale := &driver.GCPInstanceUpdate{Interface: &driver.GCPInterfaceRef{Name: driver.GCPInterfaceName, Fingerprint: "stale"}}
 
 	for _, tt := range []struct {
 		name string

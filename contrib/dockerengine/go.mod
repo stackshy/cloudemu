@@ -1,4 +1,4 @@
-module github.com/stackshy/cloudemu/v2/contrib/dockerengine
+module github.com/stackshy/cloudemu/contrib/dockerengine
 
 go 1.25.0
 
@@ -18,7 +18,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.89.1
 	github.com/aws/aws-sdk-go-v2/service/rds v1.124.4
 	github.com/go-sql-driver/mysql v1.10.0
-	github.com/stackshy/cloudemu/v2 v2.0.0-00010101000000-000000000000
+	github.com/stackshy/cloudemu/v2 v2.17.0
 	google.golang.org/api v0.293.0
 )
 

@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 const (
@@ -21,13 +22,9 @@ const (
 type auditor struct {
 	logs           logdriver.GCPAuditSink
 	defaultProject string
-	// buckets resolves the project of a Cloud Storage bucket; nil when the
+	// bucketProject resolves the project of a Cloud Storage bucket; nil when the
 	// storage backend cannot.
-	buckets bucketProjects
-}
-
-type bucketProjects interface {
-	BucketProject(ctx context.Context, name string) (string, error)
+	bucketProject func(ctx context.Context, bucket string) (string, error)
 }
 
 // newAuditor returns the audit stage over d's Cloud Logging, or one that
@@ -35,7 +32,10 @@ type bucketProjects interface {
 func newAuditor(d *Drivers) *auditor {
 	a := &auditor{defaultProject: d.ProjectID}
 	a.logs, _ = d.CloudLogging.(logdriver.GCPAuditSink)
-	a.buckets, _ = d.Storage.(bucketProjects)
+
+	if buckets, ok := d.Storage.(storagedriver.GCSBucketOwner); ok {
+		a.bucketProject = buckets.BucketProject
+	}
 
 	return a
 }

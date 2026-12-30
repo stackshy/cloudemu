@@ -648,7 +648,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 		ID:                  numericID(lb.ID),
 		Name:                name,
 		IPAddress:           forwardingRuleIP(lb),
-		IPProtocol:          tagOrDefault(lb.Tags, frProtocolTag, "TCP"),
+		IPProtocol:          lb.Tags[frProtocolTag],
 		PortRange:           lb.Tags[frPortRangeTag],
 		Target:              lb.Tags[frTargetTag],
 		Description:         lb.Tags[frDescriptionTag],
@@ -665,7 +665,7 @@ func (h *Handler) toForwardingRuleResponse(ctx context.Context, lb *lbdriver.LBI
 	// A linked listener (a rule referencing a backend service) supersedes the
 	// round-tripped protocol/portRange and adds the backendService self-link.
 	if listeners, err := h.lb.DescribeListeners(ctx, lb.ARN); err == nil && len(listeners) > 0 {
-		out.IPProtocol = protocolOrDefault(listeners[0].Protocol)
+		out.IPProtocol = listeners[0].Protocol
 		// An allPorts or ports[] rule has no portRange; never report "0".
 		if listeners[0].Port > 0 && !usesPortList(lb.Tags) {
 			out.PortRange = strconv.Itoa(listeners[0].Port)
@@ -732,15 +732,6 @@ func schemeToGCP(scheme string) string {
 	}
 
 	return "EXTERNAL"
-}
-
-// protocolOrDefault normalizes a stored listener protocol, defaulting to TCP.
-func protocolOrDefault(p string) string {
-	if p == "" {
-		return "TCP"
-	}
-
-	return p
 }
 
 // fnvHash is a 64-bit FNV-1a hash used to derive stable synthetic identity
@@ -896,15 +887,6 @@ func forwardingRuleScheme(lb *lbdriver.LBInfo) string {
 	}
 
 	return schemeToGCP(lb.Scheme)
-}
-
-// tagOrDefault returns tags[key], or def when absent/empty.
-func tagOrDefault(tags map[string]string, key, def string) string {
-	if v := tags[key]; v != "" {
-		return v
-	}
-
-	return def
 }
 
 func hostOf(r *http.Request) string {

@@ -8,11 +8,36 @@ name: CI
 # Pipeline-time controls (see #837):
 #   * Test is split into a package-sharded matrix; a "Test" gate job
 #     aggregates the shards so the required-check name is preserved.
-#   * Race runs a fast subset and the load rows on a race-built serve on PRs,
-#     and the full `-race ./...` tree nightly and on manual dispatch.
-#   * Nightly and on manual dispatch, "Real-user nightly" adds the large scale
-#     sizes, every round-trip mode on the image and the load rows on a
-#     race-built serve. The owner dispatches it on a branch head before merge.
+#   * A PR runs Build, Lint, Format, Checks, the tests of what its change can
+#     break, the rows on the binary of the clouds it touches, and -race on the
+#     packages it changes. The guards run on every PR. Terraform, the images and
+#     Compat matrix run only for a change of exactly these: a fixture, a
+#     Dockerfile, the compat tests. A contrib module runs when it changed, and is
+#     only compiled when code that it can name did. The CLI is type-checked for
+#     every platform.
+#     go.mod, a Dockerfile and this file run everything (internal/ciselect/plan.go).
+#   * The merge queue (merge_group) tests the commit that will land. It asks for
+#     the green run of the pull request on the same head, and repeats of it only
+#     what the commits that landed in between can have broken, with Build and the
+#     guards. Without such a run it repeats all of it (internal/ciselect/queue.go).
+#     A change of what runs everything has every leg there, not a sample.
+#     What it compares with is the commit it merges onto,
+#     github.event.merge_group.base_sha; github.base_ref is empty there.
+#   * A push to development does not repeat the queue, nor the pull request when
+#     that was merged by hand after a green run of its head: the guards, the jobs
+#     that save caches and what landed in between can have broken run. A change of
+#     go.mod, a Dockerfile, this file or the selection is no proof of itself, so
+#     everything runs. No push stops the run of another.
+#   * Everything runs twice a day on development, at 03:00 and 15:00 UTC, and
+#     before a release. The night run adds the whole tree with -race, the large
+#     scale sizes, every round-trip mode on the image and the load rows on a
+#     race-built serve (Real-user nightly). The run of 15:00 has nothing to do when
+#     a run that left nothing out was green on the same commit. When one is red,
+#     "Missed by the selection" names the merges that had left the red tests out.
+#     The night run also starts by hand, for example on a branch head before merge.
+#   * A release, a PR to master, runs everything. With the files of a commit whose
+#     full run was green, it adds only the whole tree with -race and the load
+#     rows, and its merge repeats nothing.
 #   * A PR runs only the jobs its change can break: Detect changes decides, and
 #     the others skip at the JOB level via `if:`, which GitHub reports as a
 #     successful check, so required checks are not left pending. The skip is
@@ -21,18 +46,23 @@ name: CI
 #     only counts a skip as a pass on a classifier that succeeded).
 #   * A PR that changes only text no program is built from, such as
 #     docs/services.md, runs the tests that read pages, but not Race, Release
-#     builds, Compat matrix, Generate and Lint, and Build only when a leg runs
+#     builds, Compat matrix, Contrib compile and Lint, and Build only when a leg runs
 #     the binary. internal/ciselect decides it (textOnly): no Go file in a
 #     directory above the text embeds files, and no generator reads it.
 on:
   pull_request:
     # edited: a new base branch changes what Ratchets and Lint compare with.
     types: [opened, synchronize, reopened, edited]
+  # The merge queue of development: tests the commit that will land.
+  merge_group:
+    types: [checks_requested]
   push:
     branches: [master, development]
   schedule:
-    # Nightly at 03:00 UTC: the whole-tree race detector and Real-user nightly.
+    # The full run, twice a day. The one at night adds the whole-tree race
+    # detector and Real-user nightly.
     - cron: "0 3 * * *"
+    - cron: "0 15 * * *"
   # The same nightly run on demand, for example on a branch head before merge.
   workflow_dispatch:
 
@@ -47,48 +77,67 @@ env:
 
 concurrency:
   # A newer push replaces the running one. The event keeps a push from stopping
-  # the night run, which has the same ref.
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  # A new title or description is an edit too: it waits instead of stopping the run.
-  cancel-in-progress: ${{ github.event.action != 'edited' || github.event.changes.base.ref.from != '' }}
+  # the night run, which has the same ref, and the schedule keeps the run of
+  # 15:00 from waiting for it. Each push to development or master has a group of its
+  # own: one that has to run everything would else be stopped by the next, which
+  # looks at its own commit only.
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ github.event.schedule }}${{ github.event_name == 'push' && github.sha || '' }}
+  # A new title or description is an edit too: it waits instead of stopping the
+  # run. So does a scheduled run: on a busy day none would end otherwise.
+  cancel-in-progress: ${{ github.event_name != 'schedule' && (github.event.action != 'edited' || github.event.changes.base.ref.from != '') }}
 
 jobs:
   # Classifies the change so heavy jobs only run when they can be affected.
-  #   root    : anything but a change of only contrib/testcontainers
-  #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
-  #   code    : root OR any contrib (kept for existing gates)
-  # What of the root jobs runs is decided by the selection below, for a page
-  # too: tests read pages, and a list of them here would go stale. Workflow,
-  # go.mod/go.sum or Makefile changes force everything. A testdata/** file and
-  # contrib/server, contrib/realengine and contrib/dockerengine, which build the
-  # engines image, count as root. So does contrib/terraform: the archguard guards
-  # scan it and the Real-user legs run its fixtures on the image.
+  # This step says that every job can be affected, and the selection below leaves
+  # out what the change cannot break (internal/ciselect). A list of files here
+  # would go stale, and a change it takes out would run no guard.
   # TestGuardChangesClassifier runs this script on sample diffs. push/schedule
   # always run the full pipeline. If this job fails, outputs are empty and every
   # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read # the runs of a commit that was tested before
     outputs:
       code: ${{ steps.classify.outputs.code }}
-      root: ${{ steps.classify.outputs.root }}
-      contrib_testcontainers: ${{ steps.select.outputs.contrib_testcontainers || steps.classify.outputs.contrib_testcontainers }}
-      contrib_realengine: ${{ steps.select.outputs.contrib_realengine || steps.classify.outputs.contrib_realengine }}
-      contrib_dockerengine: ${{ steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
-      contrib_server: ${{ steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
-      contrib_terraform: ${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
-      race_shards: ${{ steps.classify.outputs.race_shards }}
-      realuser: ${{ steps.select.outputs.realuser || steps.classify.outputs.root }}
+      root: ${{ steps.tested.outputs.root || steps.classify.outputs.root }}
+      contrib_testcontainers: ${{ steps.tested.outputs.contrib_testcontainers || steps.select.outputs.contrib_testcontainers || steps.classify.outputs.contrib_testcontainers }}
+      contrib_realengine: ${{ steps.tested.outputs.contrib_realengine || steps.select.outputs.contrib_realengine || steps.classify.outputs.contrib_realengine }}
+      contrib_dockerengine: ${{ steps.tested.outputs.contrib_dockerengine || steps.select.outputs.contrib_dockerengine || steps.classify.outputs.contrib_dockerengine }}
+      contrib_server: ${{ steps.tested.outputs.contrib_server || steps.select.outputs.contrib_server || steps.classify.outputs.contrib_server }}
+      contrib_terraform: ${{ steps.tested.outputs.contrib_terraform || steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}
+      race_shards: ${{ steps.tested.outputs.race_shards || steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}
+      realuser: ${{ steps.tested.outputs.realuser || steps.select.outputs.realuser || steps.classify.outputs.root }}
       # program is false when only text changed that no program is built from,
-      # binary when no job needs the result of Build either.
-      program: ${{ steps.select.outputs.program || steps.classify.outputs.root }}
-      binary: ${{ steps.select.outputs.binary || steps.classify.outputs.root }}
+      # binary when no job needs the result of Build either. In the merge queue
+      # program is also false after a green run of the pull request, which linted it.
+      program: ${{ steps.tested.outputs.program || steps.select.outputs.program || steps.classify.outputs.root }}
+      binary: ${{ steps.tested.outputs.binary || steps.select.outputs.binary || steps.classify.outputs.root }}
+      # race, release, compat and image are false when the change leaves the Race
+      # job, the Release builds, the Compat matrix or the image legs to the full run.
+      race: ${{ steps.tested.outputs.race || steps.select.outputs.race || steps.classify.outputs.root }}
+      release: ${{ steps.tested.outputs.release || steps.select.outputs.release || steps.classify.outputs.root }}
+      release_targets: ${{ steps.tested.outputs.release_targets || steps.select.outputs.release_targets }}
+      contrib_compile: ${{ steps.tested.outputs.contrib_compile || steps.select.outputs.contrib_compile || steps.classify.outputs.root }}
+      compat: ${{ steps.tested.outputs.compat || steps.select.outputs.compat || steps.classify.outputs.root }}
+      image: ${{ steps.tested.outputs.image || steps.select.outputs.image || steps.classify.outputs.root }}
+      # Lint and the image builds save caches of development, so they also run on
+      # a push that has nothing left to test.
+      lint: ${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}
+      image_build: ${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}
       # Empty when everything runs.
-      tests: ${{ steps.select.outputs.tests }}
-      clouds: ${{ steps.select.outputs.clouds }}
-      shards: ${{ steps.select.outputs.shards }}
-      legs: ${{ steps.select.outputs.legs }}
-      terraform_legs: ${{ steps.select.outputs.terraform_legs }}
+      tests: ${{ steps.tested.outputs.tests || steps.select.outputs.tests }}
+      clouds: ${{ steps.tested.outputs.clouds || steps.select.outputs.clouds }}
+      shards: ${{ steps.tested.outputs.shards || steps.select.outputs.shards }}
+      legs: ${{ steps.tested.outputs.legs || steps.select.outputs.legs }}
+      image_legs: ${{ steps.tested.outputs.image_legs || steps.select.outputs.image_legs }}
+      terraform_legs: ${{ steps.tested.outputs.terraform_legs || steps.select.outputs.terraform_legs }}
+      race_subset: ${{ steps.tested.outputs.race_subset || steps.select.outputs.race_subset }}
+      skip_tests: ${{ steps.tested.outputs.skip_tests || steps.select.outputs.skip_tests }}
+      skip_rows: ${{ steps.tested.outputs.skip_rows || steps.select.outputs.skip_rows }}
+      skip_fixtures: ${{ steps.tested.outputs.skip_fixtures || steps.select.outputs.skip_fixtures }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -96,8 +145,9 @@ jobs:
       - id: classify
         env:
           BASE_REF: ${{ github.base_ref }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          AFTERNOON: ${{ github.event.schedule == '0 15 * * *' }}
         run: |
           set -euo pipefail
           mods="testcontainers realengine dockerengine server terraform"
@@ -111,50 +161,43 @@ jobs:
             done
           }
           # The shards of the Race job: 4 run its fixed subset and a small
-          # change; the whole tree and a change across many directories need 8.
-          few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8]'
+          # change; the whole tree and a change across many directories need 10.
+          few='[1, 2, 3, 4]'; many='[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]'
           race_shards() { echo "race_shards=$1" >> "$GITHUB_OUTPUT"; echo "race_shards=$1"; }
+          # few shards race a small change, many one across many directories.
+          race_shards_of() { # race_shards_of <changed files>
+            godirs="$(echo "$1" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
+            if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
+          }
+          # The merge queue: everything runs that the selection below does not
+          # leave out.
+          if [ "${{ github.event_name }}" = merge_group ]; then
+            files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
+            race_shards_of "$files"
+            # shellcheck disable=SC2086
+            emit true true $mods; exit 0
+          fi
           # A pull request to master is a release: everything runs.
           if [ "${{ github.event_name }}" != "pull_request" ] || [ "${BASE_REF:-}" = master ]; then
-            case "${{ github.event_name }}" in
-              pull_request|schedule|workflow_dispatch) race_shards "$many" ;;
-              *) race_shards "$few" ;;
+            case "${{ github.event_name }}${AFTERNOON:-}" in
+              scheduletrue) race_shards "$few" ;;
+              pull_request*|schedule*|workflow_dispatch*) race_shards "$many" ;;
+              # A push races what it changes. Without a base the Race job is red.
+              *) if files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"; then race_shards_of "$files"; else race_shards "$few"; fi ;;
             esac
             echo "${{ github.event_name }} ${BASE_REF:-} → run full pipeline"
             # shellcheck disable=SC2086
             emit true true $mods; exit 0
           fi
+          # The commit of development this run tests the change on.
+          echo "onto=$(git rev-parse --verify --quiet HEAD^1)" >> "$GITHUB_OUTPUT"
           files="$(git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA")"
           echo "changed files:"; echo "$files"
-          godirs="$(echo "$files" | awk '/\.go$/ && !/\/testdata\// { sub("/?[^/]*$", ""); if (!($0 in seen)) n++; seen[$0] = 1 } END { print n + 0 }')"
-          if [ "$godirs" -gt 40 ]; then race_shards "$many"; else race_shards "$few"; fi
-          root=false; all=false; touched=""
-          while IFS= read -r f; do
-            [ -z "$f" ] && continue
-            case "$f" in
-              *.md) root=true ;;                                         # the next step decides what a page can break
-              */testdata/*) root=true ;;                                # test inputs, of contrib/testcontainers too
-              .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
-              contrib/server/*|contrib/realengine/*|contrib/dockerengine/*) root=true ;;  # build the engines image
-              contrib/terraform/*) root=true ;;                          # scanned by archguard, run on the image
-              contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"
-                           case " $mods " in *" $m "*) touched="$touched $m" ;; *) root=true ;; esac ;;
-              *) root=true ;;
-            esac
-          done <<EOF
-          $files
-          EOF
-          if [ "$all" = true ] || [ "$root" = true ]; then
-            # shellcheck disable=SC2086
-            emit true true $mods; exit 0
-          fi
-          code=false; [ -n "$touched" ] && code=true
-          echo "root=false code=$code contrib:$touched"
-          # shellcheck disable=SC2086 # word-splitting the module list is intended
-          emit false "$code" $touched
-      # What of the root jobs a pull request to development can break, by the
-      # import graph (internal/ciselect). Every other run, a pull request to
-      # master included, runs everything. A failure here turns the gates red.
+          race_shards_of "$files"
+          # Which jobs run is decided by the selection below, for every change: the
+          # guards run on each one.
+          # shellcheck disable=SC2086
+          emit true true $mods
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -166,12 +209,42 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             gomod-${{ runner.os }}-
+      # A push that landed through the merge queue, a release and its merge need
+      # not repeat what a green run already did on the same files. The step asks
+      # GitHub for that run: every job of it green and none left out. In doubt,
+      # and in every run before the queue is on, it writes nothing and everything
+      # runs (internal/ciselect/tested.go). The run of 15:00 asks too, the
+      # night run never does, and the merge queue asks in the step below.
+      - id: tested
+        name: look for a green run of these files
+        if: github.event_name == 'push' || github.event.schedule == '0 15 * * *' || github.event_name == 'pull_request' && github.base_ref == 'master'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        run: go run ./internal/ciselect -tested "$HEAD_SHA" -before "$BEFORE_SHA"
+      # The push to master looks for this step: the race detector of this run saw
+      # the files that land.
+      - name: a release that tests the files of its head
+        if: steps.tested.outputs.same == 'true'
+        run: echo "this run tests exactly the files of the head of the pull request"
+      # The merge queue reads the name of this step in the green run of the pull
+      # request: only what landed after that commit can have broken the change since.
+      - name: tested onto ${{ steps.classify.outputs.onto }}
+        if: github.event_name == 'pull_request' && steps.classify.outputs.onto != ''
+        run: echo "the queue compares with this commit"
+      # What of the root jobs a pull request to development can break, by the
+      # import graph (internal/ciselect), and what of that the merge queue has to
+      # repeat. Every other run, a pull request to master included, runs
+      # everything. So does a run in which this step fails: it leaves no answer, and
+      # the gates count no skip.
       - id: select
         name: pick what the change can break
-        if: github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'
+        if: (github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref != 'master') && steps.classify.outputs.root == 'true'
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          GH_TOKEN: ${{ github.token }} # the queue asks for the run of the pull request
         run: go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"
 
   build-vet:
@@ -224,6 +297,9 @@ jobs:
     name: Go cache (${{ matrix.cache }})
     runs-on: ubuntu-latest
     if: ${{ github.ref == 'refs/heads/development' }}
+    permissions:
+      contents: read
+      actions: write # delete the caches the new ones replace
     strategy:
       fail-fast: false
       matrix:
@@ -231,8 +307,10 @@ jobs:
         include:
           - cache: gobuild
             flags: ""
+            replaces: gobuild lint image-go
           - cache: gorace
             flags: "-race"
+            replaces: gorace
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -298,19 +376,44 @@ jobs:
         with:
           path: ~/go/pkg/mod
           key: ${{ steps.gomod.outputs.cache-primary-key }}
+      # Each of these has a new key per commit and the jobs restore the newest.
+      # The older ones filled the 10 GB, and GitHub then drops what was not used
+      # for longest, such as Docker layers. A cache that stays by mistake costs
+      # only room, so a failure here does not fail the job.
+      - name: delete the caches that were replaced
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPLACES: ${{ matrix.replaces }}
+        run: |
+          caches="repos/$GITHUB_REPOSITORY/actions/caches"
+          for name in $REPLACES; do
+            if ! old="$(gh api "$caches?ref=refs/heads/development&key=$name-$RUNNER_OS-&sort=created_at&direction=desc&per_page=100" \
+              --jq '.actions_caches[1:][].id')"; then
+              echo "the $name caches cannot be listed"
+              continue
+            fi
+            for id in $old; do
+              if gh api -X DELETE "$caches/$id" > /dev/null; then echo "deleted $name cache $id"; else echo "$name cache $id stays"; fi
+            done
+          done
 
   # Every binary a release ships builds here: the goos and goarch lists of
   # .goreleaser.yaml, which hold the platforms of the images too. Its own job,
   # because the Real-user and Terraform jobs wait for Build. A pull request
   # type-checks the CLI and all it imports for each platform instead, which
-  # finds the same breaks in a fraction of the time: compiling takes 5 minutes
-  # per platform. The push to development after the merge compiles them all, and
-  # so does a pull request to master and the push there, before a release.
+  # finds the same breaks in a fraction of the time. Compiling takes 5 minutes
+  # per platform, so only a run that leaves nothing out has a leg for each one: the
+  # full run, a release, and the merge queue after a change of what can change any
+  # job.
   release-builds:
-    name: Release builds
+    name: Release builds (${{ matrix.target }})
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.release != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.changes.outputs.release_targets || '["linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64", "windows/amd64", "windows/arm64"]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -324,38 +427,87 @@ jobs:
           key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
             gomod-${{ runner.os }}-
-      - name: build the CLI for every released platform
+      - name: build the CLI for a released platform
         env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.base_ref }}
+          TARGET: ${{ matrix.target }}
         run: |
-          targets="linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64"
-          if [ "$EVENT" = pull_request ] && [ "$BASE" != master ]; then
-            # shellcheck disable=SC2086 # word-splitting the platform list is intended
-            go run ./internal/platformcheck ./cmd/cloudemu $targets
+          if [ "$TARGET" = "every platform" ]; then
+            go run ./internal/platformcheck ./cmd/cloudemu linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64
             exit
           fi
-          for target in $targets; do
-            echo "== $target"
-            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/cloudemu
+          CGO_ENABLED=0 GOOS="${TARGET%/*}" GOARCH="${TARGET#*/}" go build -o /dev/null ./cmd/cloudemu
+
+  # A shared change can rename what the contrib modules call. Their own jobs run
+  # when a module changes, this one compiles all of them, with their tests, when the
+  # code they are built on does. It takes the place of five jobs with slow tests.
+  contrib-compile:
+    name: Contrib compile
+    runs-on: ubuntu-latest
+    needs: changes
+    # Fail-safe: run unless the classifier said 'false' for the output below. If
+    # it failed, the output is empty and the job RUNS.
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_compile != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+          cache: false
+      - name: Go module cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-
+      - name: Go build cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-${{ runner.os }}-${{ github.sha }}
+          restore-keys: |
+            gobuild-${{ runner.os }}-
+      - name: build & vet every module
+        run: |
+          failed=""
+          for mod in contrib/*/go.mod; do
+            dir="$(dirname "$mod")"
+            echo "== $dir"
+            if ! go -C "$dir" build ./... || ! go -C "$dir" vet ./...; then failed="$failed $dir"; fi
           done
+          if [ -n "$failed" ]; then
+            echo "::error::these modules do not compile with the change:$failed"
+            exit 1
+          fi
 
   # The Docker image, built once per run from the root Dockerfile and passed
-  # to the Real-user legs and Contrib (testcontainers) as an artifact, and the
-  # engines image from contrib/server/Dockerfile for every Real-user leg.
+  # to the Real-user legs and Contrib (testcontainers) as an artifact.
   image:
     name: Docker image
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && (needs.changes.outputs.realuser != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
+    if: ${{ !cancelled() && (needs.changes.outputs.image_build != 'false' || needs.changes.outputs.contrib_testcontainers != 'false') }}
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       # The Dockerfile's go-build and module cache mounts live inside
       # buildkit; cache-dance moves them in from the runner cache and, on
-      # development, back out after the build.
+      # development, back out when the job ends. A step would save them too early:
+      # actions/cache saves at its own end, which comes after the one of
+      # cache-dance because its step is the earlier one.
+      - name: image Go cache
+        if: ${{ github.ref == 'refs/heads/development' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+            image-go-${{ runner.os }}-
       - name: restore image Go cache
-        id: imagecache
+        if: ${{ github.ref != 'refs/heads/development' }}
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -384,9 +536,34 @@ jobs:
           name: cloudemu-image
           path: ${{ runner.temp }}/cloudemu-image.tar.gz
           retention-days: 1
-      # The engines image (contrib/server/Dockerfile) for the engines rows of
-      # every Real-user leg and the documented docker run rows. It reuses the
-      # go-build and module cache mounts the root build just filled.
+
+  # The engines image (contrib/server/Dockerfile) for the engines rows of every
+  # Real-user leg and the documented docker run rows. A job of its own, so the
+  # legs wait for the longer of the two builds and not for both.
+  engines-image:
+    name: Engines image
+    runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.image_build != 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      # The Go cache the Docker image job saves: most of the code is the same.
+      - name: restore image Go cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            go-build-cache
+            go-mod-cache
+          key: image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
+          restore-keys: |
+            image-go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}-
+            image-go-${{ runner.os }}-
+      - uses: reproducible-containers/buildkit-cache-dance@v3
+        with:
+          cache-map: |
+            {"go-build-cache": "/root/.cache/go-build", "go-mod-cache": "/go/pkg/mod"}
+          skip-extraction: true
       - name: build the engines image
         uses: docker/build-push-action@v6
         with:
@@ -403,14 +580,6 @@ jobs:
           name: cloudemu-engines-image
           path: ${{ runner.temp }}/cloudemu-engines-image.tar.gz
           retention-days: 1
-      - name: save image Go cache
-        if: ${{ always() && github.ref == 'refs/heads/development' }}
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            go-build-cache
-            go-mod-cache
-          key: ${{ steps.imagecache.outputs.cache-primary-key }}
 
   contrib-testcontainers:
     name: Contrib (testcontainers)
@@ -466,8 +635,12 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/testcontainers
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-image
@@ -559,8 +732,12 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/realengine
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: go test
         working-directory: contrib/realengine
         run: |
@@ -645,8 +822,12 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/dockerengine
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: go test
         working-directory: contrib/dockerengine
         run: |
@@ -770,8 +951,12 @@ jobs:
       - name: golangci-lint run (new code)
         working-directory: contrib/server
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: save embedded Postgres cache
         if: ${{ github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -784,12 +969,13 @@ jobs:
   # --persist restart, destroy and import of the destroyed objects, on the
   # in-process server and on cloudemu serve. The leg's rows come from
   # CLOUDEMU_TF_LEG; TestGuardEveryFixtureRuns keeps every fixture in a leg.
-  # The aws rows run in two legs, one per backend (aws-inprocess, aws-serve),
-  # so each finishes well inside the timeout. Like a Real-user mode step,
+  # The aws rows run once per backend (aws-inprocess, aws-serve), and those legs
+  # and azure in two halves (internal/servetest/rowset), so no leg takes much
+  # longer than the others. Like a Real-user mode step,
   # runcheck fails the step on a skip other than a test of another leg and
   # unless exactly the TestTerraformLifecycle steps that
-  # internal/servetest/runcheck/rows/terraform/<leg>.txt names ran; the module's
-  # guard and unit tests do not count.
+  # internal/servetest/runcheck/rows/terraform/<leg>.txt names for the half ran;
+  # the module's guard and unit tests do not count.
   terraform:
     name: Terraform (${{ matrix.leg }})
     runs-on: ubuntu-latest
@@ -803,7 +989,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(needs.changes.outputs.terraform_legs || '["aws-inprocess", "aws-serve", "azure", "gcp", "k8s", "oci"]') }}
+        leg: ${{ fromJSON(needs.changes.outputs.terraform_legs || '["aws-inprocess-1", "aws-inprocess-2", "aws-serve-1", "aws-serve-2", "azure-1", "azure-2", "gcp", "k8s", "oci"]') }}
     env:
       CLOUDEMU_REQUIRE_TOOLS: tofu
       CLOUDEMU_TF_LEG: ${{ matrix.leg }}
@@ -861,11 +1047,15 @@ jobs:
           go vet ./...
       - name: terraform lifecycle
         working-directory: contrib/terraform
+        env:
+          # The other fixtures, when a pull request changes only some of them. Empty
+          # in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_fixtures }}
         run: |
           set -o pipefail
           # Rows run 4 at a time; each has its own server and work directory.
-          go test -count=1 -json -parallel 4 -timeout 40m ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
-          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "terraform/$CLOUDEMU_TF_LEG" "$RUNNER_TEMP/terraform.json"
+          go test -count=1 -json -parallel 4 -timeout 40m -skip "$SKIP" ./... | tee "$RUNNER_TEMP/terraform.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -skip "$SKIP" -rows "terraform/$CLOUDEMU_TF_LEG" "$RUNNER_TEMP/terraform.json"
       # go test -json keeps the log short; on a failure, print the output of
       # each failed test and any build error, so the log shows what broke.
       - name: show the failed tests
@@ -907,8 +1097,12 @@ jobs:
         if: matrix.leg == 'gcp'
         working-directory: contrib/terraform
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: save provider plugin cache
         if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -954,7 +1148,7 @@ jobs:
         # that sets them; TestGuardShardsCoverEveryPackage runs the step's
         # script for every shard and wants each package in exactly one.
         # A pull request gets as many as the packages it can break need.
-        shard: ${{ fromJSON(needs.changes.outputs.shards || '[1, 2, 3, 4, 5, 6]') }}
+        shard: ${{ fromJSON(needs.changes.outputs.shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -981,6 +1175,9 @@ jobs:
         env:
           CLOUDEMU_SERVE: guards
           TESTS: ${{ needs.changes.outputs.tests || './...' }}
+          # The tests that prove the guards on broken copies, when a pull request
+          # changes neither the guards nor the CI. Empty in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_tests }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -1005,13 +1202,15 @@ jobs:
           # -vet=all runs every check of go vet on what the test build compiles. A
           # go vet of its own compiled most of it a second time, without coverage.
           # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
-          go test -count=1 -vet=all -ldflags=-w -coverprofile=coverage.out $pkgs
+          go test -count=1 -vet=all -ldflags=-w -coverprofile=coverage.out -skip "$SKIP" $pkgs
       - name: upload coverage (shard ${{ matrix.shard }}/${{ strategy.job-total }})
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         uses: codecov/codecov-action@v5
         with:
           files: coverage.out
           flags: shard-${{ matrix.shard }}
+          # The queue tests the commit that lands on development.
+          override_branch: ${{ github.event_name == 'merge_group' && 'development' || '' }}
           # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
           use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
           fail_ci_if_error: false
@@ -1020,7 +1219,7 @@ jobs:
   # sharding. Branch protection should require "Test", not the per-shard
   # "Test (n/m)" names. The ruleset requires only Test, Real-user (Docker),
   # Contrib (terraform), Lint and Format, so this gate also
-  # reports on Build, Release builds, Race, Tidy, Generate, Compat matrix, Structure, Ratchets
+  # reports on Build, Release builds, Race, Checks, Compat matrix, Contrib compile
   # and the contrib module jobs (server, realengine, dockerengine,
   # testcontainers): a red one turns "Test" red. The gate fails closed: a
   # skipped job passes only when the classifier succeeded and said 'false' for
@@ -1032,8 +1231,7 @@ jobs:
   test-gate:
     name: Test
     runs-on: ubuntu-latest
-    needs: [changes, test, build-vet, release-builds, race, tidy, generate, compat, structure, ratchets,
-      contrib-server, contrib-realengine, contrib-dockerengine, contrib-testcontainers]
+    needs: [changes, test, build-vet, release-builds, race, checks, compat, contrib-compile, contrib-server, contrib-realengine, contrib-dockerengine, contrib-testcontainers]
     # !cancelled() instead of always(): a run superseded by a newer push
     # (cancel-in-progress) skips the gate instead of reporting a red Test.
     if: ${{ !cancelled() }}
@@ -1045,8 +1243,8 @@ jobs:
           echo "packages the change can break: ${TESTS:-all}. The summary of Detect changes says why."
           changes_result="${{ needs.changes.result }}"
           changes_root="${{ needs.changes.outputs.root }}"
-          changes_program="${{ needs.changes.outputs.program }}"
-          echo "changes.result=$changes_result changes.root=$changes_root changes.program=$changes_program"
+          changes_race="${{ needs.changes.outputs.race }}"
+          echo "changes.result=$changes_result changes.root=$changes_root changes.race=$changes_race"
           failed=""
           # passed <job> <result> <output>: success, or skipped when the
           # classifier succeeded and the output the job skips on is 'false'.
@@ -1058,13 +1256,11 @@ jobs:
           }
           passed test "${{ needs.test.result }}" "$changes_root"
           passed build-vet "${{ needs.build-vet.result }}" "${{ needs.changes.outputs.binary }}"
-          passed release-builds "${{ needs.release-builds.result }}" "$changes_program"
-          passed race "${{ needs.race.result }}" "$changes_program"
-          passed tidy "${{ needs.tidy.result }}" "$changes_root"
-          passed generate "${{ needs.generate.result }}" "$changes_program"
-          passed compat "${{ needs.compat.result }}" "$changes_program"
-          passed structure "${{ needs.structure.result }}" "$changes_root"
-          passed ratchets "${{ needs.ratchets.result }}" "$changes_root"
+          passed release-builds "${{ needs.release-builds.result }}" "${{ needs.changes.outputs.release }}"
+          passed race "${{ needs.race.result }}" "$changes_race"
+          passed checks "${{ needs.checks.result }}" "$changes_root"
+          passed compat "${{ needs.compat.result }}" "${{ needs.changes.outputs.compat }}"
+          passed contrib-compile "${{ needs.contrib-compile.result }}" "${{ needs.changes.outputs.contrib_compile }}"
           passed contrib-server "${{ needs.contrib-server.result }}" "${{ needs.changes.outputs.contrib_server }}"
           passed contrib-realengine "${{ needs.contrib-realengine.result }}" "${{ needs.changes.outputs.contrib_realengine }}"
           passed contrib-dockerengine "${{ needs.contrib-dockerengine.result }}" "${{ needs.changes.outputs.contrib_dockerengine }}"
@@ -1128,10 +1324,13 @@ jobs:
       - name: binary mode
         env:
           CLOUDEMU_REQUIRE_TOOLS: aws,kubectl,az,gcloud
+          # The state rows of the services a small pull request does not touch.
+          # Empty in every other run.
+          SKIP: ${{ needs.changes.outputs.skip_rows }}
         run: |
           set -o pipefail
-          go test -count=1 -json -timeout 20m ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
-          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
+          go test -count=1 -json -timeout 20m -skip "$SKIP" ./cmd/cloudemu ./internal/servetest | tee "$RUNNER_TEMP/binary.json" > /dev/null
+          go -C "$GITHUB_WORKSPACE" run ./internal/servetest/runcheck -skip "$SKIP" -rows "realuser-binary/$CLOUDEMU_LEG" "$RUNNER_TEMP/binary.json"
       # The engine rows of contrib/server (RDS on embedded Postgres through
       # the real AWS SDK), in the other leg only. They start the contrib/server
       # app in process, not this leg's binary or image; docs/contributing/testing.md
@@ -1196,13 +1395,13 @@ jobs:
   realuser-image:
     name: Real-user image (${{ matrix.leg }})
     runs-on: ubuntu-latest
-    needs: [changes, build-vet, image]
-    if: ${{ !cancelled() && needs.changes.outputs.realuser != 'false' }}
+    needs: [changes, build-vet, image, engines-image]
+    if: ${{ !cancelled() && needs.changes.outputs.image != 'false' }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        leg: ${{ fromJSON(needs.changes.outputs.legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
+        leg: ${{ fromJSON(needs.changes.outputs.image_legs || '["aws", "aws-state", "azure", "gcp", "other"]') }}
     env:
       CLOUDEMU_LEG: ${{ matrix.leg }}
       CLOUDEMU_HEAVY: "1"
@@ -1323,18 +1522,21 @@ jobs:
       - name: legs result
         env:
           LEGS: ${{ needs.changes.outputs.legs }}
+          IMAGE_LEGS: ${{ needs.changes.outputs.image_legs }}
         run: |
-          echo "legs the change can break: ${LEGS:-all}. The summary of Detect changes says what was left out and why."
-          echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }}"
+          echo "legs the change can break: ${LEGS:-all}, on the image ${IMAGE_LEGS:-all}. The summary of Detect changes says what was left out and why."
+          echo "changes.result=${{ needs.changes.result }} changes.realuser=${{ needs.changes.outputs.realuser }} changes.image=${{ needs.changes.outputs.image }}"
           failed=""
-          for legs in "binary ${{ needs.realuser.result }}" "image ${{ needs.realuser-image.result }}"; do
-            echo "$legs"
-            case "$legs" in
-              *" success") ;;
-              *" skipped") [ "${{ needs.changes.result }} ${{ needs.changes.outputs.realuser }}" = "success false" ] || failed="$failed ${legs% *}" ;;
-              *) failed="$failed ${legs% *}" ;;
-            esac
-          done
+          # passed <legs> <result> <output>: success, or skipped when the
+          # classifier succeeded and the output the legs skip on is 'false'.
+          passed() {
+            echo "$1.result=$2 output=$3"
+            [ "$2" = success ] && return 0
+            [ "$2" = skipped ] && [ "${{ needs.changes.result }}" = success ] && [ "$3" = false ] && return 0
+            failed="$failed $1"
+          }
+          passed binary "${{ needs.realuser.result }}" "${{ needs.changes.outputs.realuser }}"
+          passed image "${{ needs.realuser-image.result }}" "${{ needs.changes.outputs.image }}"
           if [ -n "$failed" ]; then
             echo "Real-user gate FAILED:$failed legs: one failed, the classifier failed, or they were skipped unexpectedly"
             exit 1
@@ -1348,8 +1550,8 @@ jobs:
   realuser-nightly:
     name: Real-user nightly (${{ matrix.leg }})
     runs-on: ubuntu-latest
-    needs: [build-vet, image]
-    if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    needs: [build-vet, image, engines-image]
+    if: ${{ !cancelled() && (github.event.schedule == '0 3 * * *' || github.event_name == 'workflow_dispatch') }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
@@ -1449,19 +1651,19 @@ jobs:
     needs: changes
     # Fail-safe: run unless the classifier said 'false' for the output below. If
     # it failed, the output is empty and the job RUNS.
-    # Text cannot change what the race detector finds: of the packages raced here
-    # only the guards read it, each test into memory of its own, and the Test
-    # job runs them (TestRaceReadersAreKnown).
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    # A change without Go code cannot change what the race detector finds: of the
+    # packages raced here only the guards read text, each test into memory of its
+    # own, and the Test job runs them (TestRaceReadersAreKnown).
+    if: ${{ !cancelled() && needs.changes.outputs.race != 'false' }}
     strategy:
       fail-fast: false
       matrix:
         # The full tree built with -race fills a runner's disk ("No space left
         # on device"), so it is split as in the Test job. The run step takes its
         # shard and the count from the strategy; TestGuardRaceOnChangedPackages
-        # runs the step for every shard. The classifier picks 4 or 8 shards by
-        # what has to run; without its answer all 8 start.
-        shard: ${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8]') }}
+        # runs the step for every shard. The classifier picks 4 or 10 shards by
+        # what has to run, the selection fewer; without an answer all 10 start.
+        shard: ${{ fromJSON(needs.changes.outputs.race_shards || '[1, 2, 3, 4, 5, 6, 7, 8, 9, 10]') }}
     steps:
       # The preinstalled SDKs this job does not use take the disk it needs.
       - name: free disk space
@@ -1503,7 +1705,8 @@ jobs:
       # On PRs: every package the PR changes (a .go file in its directory;
       # -race on changed packages), in the root module and in each
       # contrib module, whose packages race without the tofu lifecycle rows
-      # (Contrib (terraform) runs those), plus a fast race
+      # (Contrib (terraform) runs those). A change of the shared stores, locks or
+      # workers (raceCore in internal/ciselect) and the run of 15:00 add a fast race
       # signal over the concurrency-heavy Bedrock packages (guardrail versions,
       # evaluation-job stop, etc.), the real-user harness (internal/servetest),
       # the static guards, the interceptor chain (features/intercept) and the
@@ -1514,14 +1717,16 @@ jobs:
       # written in place (memstore.Mutate/Update/Cell, never Get+Set), which
       # keeps the tree race-clean; -race is 2-10x slower, hence the timeout.
       # As in the Test job, serve starts only for guards and harness
-      # self-tests. The load rows are the exception: on PRs they run here on a
+      # self-tests. The load rows are the exception: with the fast subset they run here on a
       # serve the harness builds with -race, nightly in Real-user nightly.
       - name: race (changed packages and a fast subset on PRs, full tree nightly and to master)
         env:
           BASE_REF: ${{ github.base_ref }}
           CLOUDEMU_SERVE: guards
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BASE_SHA: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || github.event.pull_request.base.sha || github.event.before }}
           CLOUDS: ${{ needs.changes.outputs.clouds }}
+          SUBSET: ${{ needs.changes.outputs.race_subset }}
+          AFTERNOON: ${{ github.event.schedule == '0 15 * * *' }}
         run: |
           set -euo pipefail
           shard=$(( ${{ strategy.job-index }} + 1 ))
@@ -1533,11 +1738,17 @@ jobs:
               BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
               { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }'
           }
-          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${BASE_REF:-}" = master ]; then
+          load_rows() {
+            echo "load rows on a race-built serve"
+            CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
+          }
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${AFTERNOON:-}" != true ] || [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${BASE_REF:-}" = master ]; then
             tree="$(go list ./... | mine)"
             echo "nightly or to master: full-tree race detector, shard $shard/$total: $(echo "$tree" | wc -l | tr -d ' ') packages"
             # shellcheck disable=SC2086 # word-splitting the package list is intended
             go test -race -count=1 -timeout 40m $tree
+            # The night run has the load rows in Real-user nightly, a release here.
+            if [ "${BASE_REF:-}" = master ] && [ "$shard" = "$total" ]; then load_rows; fi
             exit 0
           fi
           # reached is true when the change can break the cloud.
@@ -1545,6 +1756,10 @@ jobs:
           # turn is true for one shard in turn: each command below runs in one shard.
           n=0
           turn() { n=$((n + 1)); [ $(((n - 1) % total + 1)) = "$shard" ]; }
+          if [ -z "${BASE_SHA:-}" ] && [ "${{ github.event_name }}" != schedule ]; then
+            echo "::error::no base commit, so the changed packages are not known"
+            exit 1
+          fi
           if [ -n "${BASE_SHA:-}" ]; then
             # The root-module directories with a changed .go file, kept when
             # they still hold a package with tests.
@@ -1587,6 +1802,10 @@ jobs:
               go -C "contrib/$m" test -race -count=1 -timeout 40m -skip '^TestTerraformLifecycle$' $mpkgs
             done
           fi
+          if [ "${SUBSET:-}" = false ]; then
+            echo "the change is not of the shared stores or workers: the fixed subset runs twice a day"
+            exit 0
+          fi
           if turn; then
             echo "PR: fast race subset (Bedrock, real-user harness, guards, persistence, memstore, pagination, metric store, CloudWatch, Azure Monitor and Cloud Monitoring, Azure VMs, GCP compute, background workers, interceptor chain and chaos)"
             go test -race -count=1 ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/... ./internal/servetest ./internal/archguard ./internal/memstore ./internal/pagination ./internal/monitoring/metricstore ./providers/aws/cloudwatch ./providers/azure/monitor ./providers/gcp/monitoring ./providers/azure/virtualmachines ./providers/gcp/compute ./providers/oci/monitoring ./server/azure/virtualmachines ./server/gcp/compute
@@ -1628,18 +1847,22 @@ jobs:
             go test -race -count=1 -run 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse' ./server/serverkit
           fi
           if turn; then
-            echo "PR: load rows on a race-built serve"
-            CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1 go test -race -count=1 -timeout 20m -run '^TestServeLoad$' ./cmd/cloudemu
+            load_rows
           fi
       - name: disk space left
         if: ${{ always() }}
         run: df -h /
 
-  tidy:
-    name: Tidy
+  # The short checks of the whole tree in one job: each needs a minute, and as
+  # four jobs they took four of the machines every pull request shares. Each step
+  # runs after a red one too, so one run shows every finding.
+  checks:
+    name: Checks
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the ratchets compare with the base branch
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
@@ -1664,29 +1887,42 @@ jobs:
             git diff
             exit 1
           fi
-
-  # docs/coverage and the other generated files come from go generate:
-  # a driver change without a regenerated tree fails here.
-  generate:
-    name: Generate
-    runs-on: ubuntu-latest
-    needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25"
-          cache: false
-      - name: Go module cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            gomod-${{ runner.os }}-
+      # TestGuardStructure: no cloud-prefixed directory under providers/<cloud>
+      # or server/<cloud> (aws, azure, gcp, oci, openshift), only the listed
+      # directories under providers/ and server/, the contract's top-level
+      # list, nothing at a moved package path, no misc, common, e2e_ or audit_
+      # file, and a same-named wire file for each provider file; the last two
+      # are drift ratchets that only shrink (docs/architecture.md,
+      # internal/archguard/RULES.md).
+      - name: naming & layout convention (docs/architecture.md)
+        if: ${{ !cancelled() }}
+        run: go test -count=1 -run TestGuardStructure ./internal/archguard
+      # What the checks cover only grows, compared with the base
+      # branch. The ratchet files only shrink: no line is added and no site
+      # count rises, except for a moved or renamed site, so a new violation cannot
+      # pass by adding its own line. No guard, lint check, proven compat cell or
+      # row minimum goes away, so a pull request cannot drop the check that would
+      # stop it.
+      # The merge queue compares with the commit it merges onto. Its branch has a
+      # name of its own, so a comparison with that would pass everything. Without
+      # that commit the name does not resolve and the job is red.
+      # A dispatch run on a branch compares with development, like the pull request
+      # it will become. So does a release, a pull request to master: development
+      # approved its lines already, and master still has the lists of the last
+      # release. Push, schedule and dispatch runs on development and master
+      # compare the branch with itself.
+      - name: ratchets only shrink, checks only grow
+        if: ${{ !cancelled() }}
+        env:
+          CLOUDEMU_RATCHET_BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name) }}
+        run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardDeferralsOwnerApproved|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
+      # docs/coverage and the other generated files come from go generate: a
+      # driver change without a regenerated tree fails here. It is last, because
+      # it writes to the tree, and starts without what a red tidy changed.
       - name: generated files are up to date
+        if: ${{ !cancelled() }}
         run: |
+          git checkout -q -- .
           go generate ./...
           changed="$(git status --porcelain)"
           if [ -n "$changed" ]; then
@@ -1702,10 +1938,10 @@ jobs:
     needs: changes
     # Fail-safe: run unless the classifier said 'false' for the output below. If
     # it failed, the output is empty and the job RUNS.
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.compat != 'false' }}
     # Runs the in-process SDK-compat suite and regenerates docs/compat/ from the
     # results + docs/coverage/coverage.json, then drift-checks it (same pattern
-    # as Tidy). A red cell fails the suite; a stale matrix fails the diff.
+    # as go mod tidy in Checks). A red cell fails the suite; a stale matrix fails the diff.
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -1738,32 +1974,6 @@ jobs:
             exit 1
           fi
 
-  structure:
-    name: Structure
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25"
-          cache: false
-      - name: Go module cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            gomod-${{ runner.os }}-
-      # TestGuardStructure: no cloud-prefixed directory under providers/<cloud>
-      # or server/<cloud> (aws, azure, gcp, oci, openshift), only the listed
-      # directories under providers/ and server/, the contract's top-level
-      # list, nothing at a moved package path, no misc, common, e2e_ or audit_
-      # file, and a same-named wire file for each provider file; the last two
-      # are drift ratchets that only shrink (docs/architecture.md,
-      # internal/archguard/RULES.md).
-      - name: naming & layout convention (docs/architecture.md)
-        run: go test -count=1 -run TestGuardStructure ./internal/archguard
-
   format:
     name: Format
     runs-on: ubuntu-latest
@@ -1782,45 +1992,11 @@ jobs:
           fi
           test -z "$unformatted"
 
-  # What the checks cover only grows, compared with the base
-  # branch. The ratchet files only shrink: no line is added and no site
-  # count rises, except for a moved or renamed site, so a new violation cannot
-  # pass by adding its own line. No guard, lint check, proven compat cell or
-  # row minimum goes away, so a pull request cannot drop the check that would
-  # stop it.
-  # A dispatch run on a branch compares with development, like the pull request
-  # it will become. So does a release, a pull request to master: development
-  # approved its lines already, and master still has the lists of the last
-  # release. Push, schedule and dispatch runs on development and master
-  # compare the branch with itself.
-  ratchets:
-    name: Ratchets
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0 # the base branch to compare with
-      - uses: actions/setup-go@v5
-        with:
-          go-version: "1.25"
-          cache: false
-      - name: Go module cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/go/pkg/mod
-          key: gomod-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
-          restore-keys: |
-            gomod-${{ runner.os }}-
-      - name: ratchets only shrink, checks only grow
-        env:
-          CLOUDEMU_RATCHET_BASE: origin/${{ github.base_ref == 'master' && 'development' || github.base_ref || (github.event_name == 'workflow_dispatch' && github.ref_name != 'master' && 'development') || github.ref_name }}
-        run: go test -count=1 -run '^(TestGuardCompatCellsOnlyGrow|TestGuardDeferralsOwnerApproved|TestGuardGuardsOnlyGrow|TestGuardLintConfigOnlyGrows|TestGuardRatchetsOnlyShrink|TestGuardRowFloorsOnlyRise)$' ./internal/archguard
-
   lint:
     name: Lint
     runs-on: ubuntu-latest
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.program != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.lint != 'false' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1868,8 +2044,12 @@ jobs:
           exit 1
       - name: golangci-lint run (new code)
         env:
-          BASE_REF: ${{ github.base_ref == 'master' && 'development' || github.base_ref }}
-        run: '"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="origin/${BASE_REF:-development}" ./...'
+          BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
+        run: |
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       # --new-from-rev shows only findings on changed lines, and the line that
       # leaves a function without a caller is not the line of the function.
       - name: golangci-lint run (dead code, whole module)
@@ -1888,10 +2068,10 @@ jobs:
     name: Missed by the selection
     runs-on: ubuntu-latest
     needs:
-      [changes, build-vet, go-cache, release-builds, image, contrib-testcontainers, contrib-realengine,
-       contrib-dockerengine, contrib-server, terraform, contrib-terraform, test, test-gate, realuser,
-       realuser-image, realuser-gate, realuser-nightly, race, tidy, generate, compat,
-       structure, format, ratchets, lint]
+      [changes, build-vet, go-cache, release-builds, image, engines-image, contrib-testcontainers,
+       contrib-realengine, contrib-dockerengine, contrib-server, terraform, contrib-terraform, test, test-gate, realuser,
+       realuser-image, realuser-gate, realuser-nightly, race, checks, compat, contrib-compile,
+       format, lint]
     if: ${{ !cancelled() && github.event_name != 'pull_request' && github.ref == 'refs/heads/development' && (contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')) }}
     permissions:
       contents: read

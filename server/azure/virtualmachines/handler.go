@@ -24,6 +24,7 @@ package virtualmachines
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -128,7 +129,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rp.ResourceType == resourceTypeLocations {
-		serveLocation(w, r, rp)
+		h.serveLocation(w, r, rp)
 		return
 	}
 
@@ -177,20 +178,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the per-location vmSizes listing and the marketplace VM image catalog.
 //
 //nolint:gocritic // rp is a request-scoped value
-func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+func (h *Handler) serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
-		serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
+		h.serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
 }
 
-// catalogSegments returns the path segments following ".../publishers".
+// catalogSegments returns the path segments following ".../publishers",
+// without empty segments (Azure counts "//" as one separator).
 func catalogSegments(urlPath string) []string {
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	parts := slices.DeleteFunc(strings.Split(strings.Trim(urlPath, "/"), "/"), func(p string) bool { return p == "" })
 
 	for i, p := range parts {
 		if strings.EqualFold(p, "publishers") {

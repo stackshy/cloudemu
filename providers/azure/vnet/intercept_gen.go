@@ -164,6 +164,21 @@ func (a *API) AttachNetworkInterface(ctx context.Context, resourceGroup string, 
 		func(ctx context.Context) error { return a.Mock.AttachNetworkInterface(ctx, resourceGroup, name, vmID) })
 }
 
+func (a *API) CheckAzureIPAddress(ctx context.Context, vnetName string, ipAddress string) (driver.AzureIPAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckAzureIPAddress(ctx, vnetName, ipAddress)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckAzureIPAddress", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetName": vnetName, "ipAddress": ipAddress} },
+		func(ctx context.Context) (driver.AzureIPAvailability, error) {
+			return a.Mock.CheckAzureIPAddress(ctx, vnetName, ipAddress)
+		})
+}
+
 func (a *API) CheckSubnetRanges(ctx context.Context, vpcID string, name string, prefixes []string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1011,6 +1026,51 @@ func (a *API) DisassociateRouteTable(ctx context.Context, associationID string) 
 		func(ctx context.Context) error { return a.Mock.DisassociateRouteTable(ctx, associationID) })
 }
 
+func (a *API) FindAzureApplicationSecurityGroup(ctx context.Context, resourceGroup string, name string) (driver.AzureApplicationSecurityGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureApplicationSecurityGroup(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureApplicationSecurityGroup", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzureApplicationSecurityGroup, error) {
+			return a.Mock.FindAzureApplicationSecurityGroup(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureDefaultNSGRule(ctx context.Context, nsgID string, name string) (*driver.AzureNSGRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureDefaultNSGRule(ctx, nsgID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureDefaultNSGRule", CanFail: true},
+		func() map[string]any { return map[string]any{"nsgID": nsgID, "name": name} },
+		func(ctx context.Context) (*driver.AzureNSGRule, error) {
+			return a.Mock.FindAzureDefaultNSGRule(ctx, nsgID, name)
+		})
+}
+
+func (a *API) FindAzureLocalNetworkGateway(ctx context.Context, resourceGroup string, name string) (driver.AzureLocalNetworkGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureLocalNetworkGateway(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureLocalNetworkGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzureLocalNetworkGateway, error) {
+			return a.Mock.FindAzureLocalNetworkGateway(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) FindAzureNATGateway(ctx context.Context, resourceGroup string, name string) (*driver.NATGateway, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1023,6 +1083,21 @@ func (a *API) FindAzureNATGateway(ctx context.Context, resourceGroup string, nam
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) (*driver.NATGateway, error) {
 			return a.Mock.FindAzureNATGateway(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureNICIPConfig(ctx context.Context, resourceGroup string, nic string, name string) (*driver.AzureNIC, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNICIPConfig(ctx, resourceGroup, nic, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetNetworkInterface", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "nic": nic, "name": name} },
+		func(ctx context.Context) (*driver.AzureNIC, error) {
+			return a.Mock.FindAzureNICIPConfig(ctx, resourceGroup, nic, name)
 		})
 }
 
@@ -1041,6 +1116,51 @@ func (a *API) FindAzureNSG(ctx context.Context, resourceGroup string, name strin
 		})
 }
 
+func (a *API) FindAzureNSGRule(ctx context.Context, nsgID string, name string) (*driver.AzureNSGRule, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureNSGRule(ctx, nsgID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureNSGMetadata", CanFail: true},
+		func() map[string]any { return map[string]any{"nsgID": nsgID, "name": name} },
+		func(ctx context.Context) (*driver.AzureNSGRule, error) {
+			return a.Mock.FindAzureNSGRule(ctx, nsgID, name)
+		})
+}
+
+func (a *API) FindAzurePrivateEndpoint(ctx context.Context, resourceGroup string, name string) (driver.AzurePrivateEndpoint, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzurePrivateEndpoint(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzurePrivateEndpoint", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzurePrivateEndpoint, error) {
+			return a.Mock.FindAzurePrivateEndpoint(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzurePrivateLinkService(ctx context.Context, resourceGroup string, name string) (driver.AzurePrivateLinkService, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzurePrivateLinkService(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzurePrivateLinkService", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzurePrivateLinkService, error) {
+			return a.Mock.FindAzurePrivateLinkService(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) FindAzurePublicIP(ctx context.Context, resourceGroup string, name string) (*driver.ElasticIP, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1053,6 +1173,36 @@ func (a *API) FindAzurePublicIP(ctx context.Context, resourceGroup string, name 
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) (*driver.ElasticIP, error) {
 			return a.Mock.FindAzurePublicIP(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzurePublicIPPrefix(ctx context.Context, resourceGroup string, name string) (driver.AzurePublicIPPrefix, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzurePublicIPPrefix(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzurePublicIPPrefix", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzurePublicIPPrefix, error) {
+			return a.Mock.FindAzurePublicIPPrefix(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureRoute(ctx context.Context, routeTableID string, name string) (*driver.AzureRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureRoute(ctx, routeTableID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureRouteTableMetadata", CanFail: true},
+		func() map[string]any { return map[string]any{"routeTableID": routeTableID, "name": name} },
+		func(ctx context.Context) (*driver.AzureRoute, error) {
+			return a.Mock.FindAzureRoute(ctx, routeTableID, name)
 		})
 }
 
@@ -1098,6 +1248,51 @@ func (a *API) FindAzureVNet(ctx context.Context, resourceGroup string, name stri
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) (*driver.VPCInfo, error) {
 			return a.Mock.FindAzureVNet(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureVNetPeering(ctx context.Context, vnetID string, name string) (*driver.AzureVNetPeering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVNetPeering(ctx, vnetID, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureVNetPeering", CanFail: true},
+		func() map[string]any { return map[string]any{"vnetID": vnetID, "name": name} },
+		func(ctx context.Context) (*driver.AzureVNetPeering, error) {
+			return a.Mock.FindAzureVNetPeering(ctx, vnetID, name)
+		})
+}
+
+func (a *API) FindAzureVirtualNetworkGateway(ctx context.Context, resourceGroup string, name string) (driver.AzureVirtualNetworkGateway, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVirtualNetworkGateway(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureVirtualNetworkGateway", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzureVirtualNetworkGateway, error) {
+			return a.Mock.FindAzureVirtualNetworkGateway(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) FindAzureVirtualNetworkGatewayConnection(ctx context.Context, resourceGroup string, name string) (driver.AzureVirtualNetworkGatewayConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "GetAzureVirtualNetworkGatewayConnection", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (driver.AzureVirtualNetworkGatewayConnection, error) {
+			return a.Mock.FindAzureVirtualNetworkGatewayConnection(ctx, resourceGroup, name)
 		})
 }
 

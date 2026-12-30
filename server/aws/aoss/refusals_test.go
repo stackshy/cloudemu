@@ -41,3 +41,25 @@ func TestPolicyDocumentRefusals(t *testing.T) {
 		}
 	}
 }
+
+// TestEffectivePolicyTypeRefusal pins that an unknown policy type is refused
+// before the number of resources is.
+func TestEffectivePolicyTypeRefusal(t *testing.T) {
+	h := aosssrv.New(aossprov.New(config.NewOptions()))
+
+	for body, want := range map[string]string{
+		`{"resourceIdentifiers":[` + strings.Repeat(`{"resource":"index/a/b","type":"retention"},`, 200) + `{"type":"gone"}]}`: `{"Message":"invalid policy type: \"gone\"","__type":"ValidationException"}`,
+		`{}`: `{"Message":"resourceIdentifiers must contain between 1 and 100 items","__type":"ValidationException"}`,
+	} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+		r.Header.Set("X-Amz-Target", "OpenSearchServerless.BatchGetEffectiveLifecyclePolicy")
+		r.Header.Set("Content-Type", "application/x-amz-json-1.0")
+
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+
+		if got := strings.TrimSpace(w.Body.String()); w.Code != http.StatusBadRequest || got != want {
+			t.Errorf("answer = %d %s, want 400 %s", w.Code, got, want)
+		}
+	}
+}

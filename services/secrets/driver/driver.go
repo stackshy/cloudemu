@@ -36,6 +36,9 @@ type SecretConfig struct {
 	// Replication is the GCP Secret Manager replication policy (automatic or
 	// user-managed). Required by GCP's secrets.create; ignored by AWS/Azure.
 	Replication *GCPReplication
+	// RequireReplication refuses a create without a Replication, as GCP does for
+	// a global secret. A regional one has none.
+	RequireReplication bool
 	// Annotations is GCP Secret Manager custom metadata, distinct from labels.
 	// Ignored by AWS/Azure.
 	Annotations map[string]string

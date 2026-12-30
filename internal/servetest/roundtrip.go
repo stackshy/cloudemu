@@ -13,12 +13,13 @@ import (
 	"maps"
 	"net/http"
 	"os"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 // ErrNotFound is what a row's Read returns, wrapped or not, once its resource
@@ -100,11 +101,11 @@ const roundTripAdminToken = "servetest-admin-token"
 // starts one instance with every listener those rows need, creates and reads
 // every row, makes one round trip, then reads each row again and compares,
 // through Expect with the row's gap for the mode. It creates only the rows the
-// -run pattern selects.
+// -run pattern selects and -skip leaves in.
 func Run(t *testing.T, cases []Case, modes ...Mode) {
 	t.Helper()
 
-	r, err := newRunner(t.Name(), cases, modes, runPattern())
+	r, err := newRunner(t.Name(), cases, modes, patterns())
 	if err != nil {
 		t.Fatalf("servetest: %v", err)
 	}
@@ -123,7 +124,7 @@ func RunOn(t *testing.T, kind string, cases []Case, modes ...Mode) {
 
 	dockerImage(t, kind)
 
-	r, err := newRunner(t.Name(), cases, modes, runPattern())
+	r, err := newRunner(t.Name(), cases, modes, patterns())
 	if err != nil {
 		t.Fatalf("servetest: %v", err)
 	}
@@ -149,7 +150,8 @@ type runner struct {
 	prefix []string // the test's own name elements
 	cases  []Case
 	modes  []Mode
-	sel    selector
+	sel    rowset.Pattern // the rows of -run, empty for all
+	left   rowset.Pattern // the rows of -skip
 	start  func(t *testing.T, m Mode, g *group) stand
 	// parallel runs the modes side by side: each mode starts servers of its
 	// own, with their own ports and home, so no mode sees another one's state.
@@ -172,7 +174,7 @@ type row struct {
 	err   error // create, first read or reset hygiene
 }
 
-func newRunner(testName string, cases []Case, modes []Mode, pattern string) (*runner, error) {
+func newRunner(testName string, cases []Case, modes []Mode, only selection) (*runner, error) {
 	if err := validateCases(cases); err != nil {
 		return nil, err
 	}
@@ -184,9 +186,14 @@ func newRunner(testName string, cases []Case, modes []Mode, pattern string) (*ru
 	modes = slices.Clone(modes)
 	slices.Sort(modes)
 
-	sel, err := newSelector(pattern)
+	sel, err := rowset.Compile(only.run)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("servetest: -run: %w", err)
+	}
+
+	left, err := rowset.Compile(only.skip)
+	if err != nil {
+		return nil, fmt.Errorf("servetest: -skip: %w", err)
 	}
 
 	return &runner{
@@ -194,6 +201,7 @@ func newRunner(testName string, cases []Case, modes []Mode, pattern string) (*ru
 		cases:  cases,
 		modes:  slices.Compact(modes),
 		sel:    sel,
+		left:   left,
 		start: func(t *testing.T, m Mode, g *group) stand {
 			t.Helper()
 
@@ -362,14 +370,16 @@ func (r *runner) plan(m Mode) (groups []*group, otherLeg []Case) {
 	return groups, otherLeg
 }
 
-// wants reports whether row c runs in mode m: its Modes allow m and the -run
-// pattern selects the cell.
+// wants reports whether row c runs in mode m: its Modes allow m, the -run
+// pattern selects the cell and -skip does not leave it out.
 func (r *runner) wants(m Mode, c *Case) bool {
 	if len(c.Modes) > 0 && !slices.Contains(c.Modes, m) {
 		return false
 	}
 
-	return r.sel.selects(r.cellPath(m, c.Name))
+	path := r.cellPath(m, c.Name)
+
+	return r.sel.Selects(path) && !r.left.LeavesOut(path)
 }
 
 func (g *group) add(c *Case, clouds []Cloud) {
@@ -786,119 +796,21 @@ func waitSaved(path string, since time.Time, timeout time.Duration) error {
 		errRoundTrip, path, since.Format(time.RFC3339Nano), timeout)
 }
 
-// runPattern returns the -test.run pattern of this test binary.
-func runPattern() string {
-	if f := flag.Lookup("test.run"); f != nil {
-		return f.Value.String()
+// selection holds a -run and a -skip pattern.
+type selection struct{ run, skip string }
+
+// patterns returns the ones of this test binary.
+func patterns() selection {
+	var s selection
+
+	for name, to := range map[string]*string{"test.run": &s.run, "test.skip": &s.skip} {
+		if f := flag.Lookup(name); f != nil {
+			*to = f.Value.String()
+		}
 	}
 
-	return ""
+	return s
 }
-
-// selector matches a cell path the way go test matches -run: alternatives at
-// the top level split on '|', path elements on '/', neither inside (...) or
-// [...]; each element is an unanchored regexp for one level of the name; a
-// path shorter than the pattern still selects (its subtests may match).
-type selector [][]*regexp.Regexp
-
-func newSelector(pattern string) (selector, error) {
-	if pattern == "" {
-		return nil, nil
-	}
-
-	var sel selector
-
-	for _, alt := range splitTop(pattern, '|') {
-		var elems []*regexp.Regexp
-
-		for _, e := range splitTop(alt, '/') {
-			re, err := regexp.Compile(strings.ReplaceAll(e, " ", "_"))
-			if err != nil {
-				return nil, fmt.Errorf("servetest: -run pattern %q: %w", pattern, err)
-			}
-
-			elems = append(elems, re)
-		}
-
-		sel = append(sel, elems)
-	}
-
-	return sel, nil
-}
-
-func (s selector) selects(path []string) bool {
-	if len(s) == 0 {
-		return true
-	}
-
-	for _, alt := range s {
-		if matchPath(alt, path) {
-			return true
-		}
-	}
-
-	return false
-}
-
-func matchPath(elems []*regexp.Regexp, path []string) bool {
-	for i, name := range path {
-		if i >= len(elems) {
-			break
-		}
-
-		if !elems[i].MatchString(name) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// splitTop splits s on sep where sep is not inside (...) or [...] and not
-// escaped, like the testing package's own split of -run.
-func splitTop(s string, sep byte) []string {
-	var (
-		out   []string
-		n     nesting
-		start int
-	)
-
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '\\':
-			i++
-		case c == sep && n.top():
-			out = append(out, s[start:i])
-			start = i + 1
-		default:
-			n.step(c)
-		}
-	}
-
-	return append(out, s[start:])
-}
-
-// nesting tracks the brackets and parentheses splitTop is inside.
-type nesting struct{ brackets, parens int }
-
-func (n *nesting) step(c byte) {
-	switch c {
-	case '[':
-		n.brackets++
-	case ']':
-		n.brackets = max(n.brackets-1, 0)
-	case '(':
-		if n.brackets == 0 {
-			n.parens++
-		}
-	case ')':
-		if n.brackets == 0 {
-			n.parens--
-		}
-	}
-}
-
-func (n nesting) top() bool { return n.brackets == 0 && n.parens == 0 }
 
 // SnapshotChanges starts the instances Run starts for the rows of leg in
 // admin-restore mode, runs every Create, and returns the snapshot keys whose
@@ -917,7 +829,7 @@ func SnapshotChanges(t *testing.T, cases []Case, leg Leg) map[string]bool {
 		all[i].Modes = nil
 	}
 
-	r, err := newRunner(t.Name(), all, []Mode{ModeAdminRestore}, "")
+	r, err := newRunner(t.Name(), all, []Mode{ModeAdminRestore}, selection{})
 	if err != nil {
 		t.Fatal(err)
 	}

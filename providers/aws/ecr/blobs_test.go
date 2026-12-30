@@ -9,13 +9,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
 
 func layerDigest(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
@@ -142,11 +143,11 @@ func TestBlobStoreAndMount(t *testing.T) {
 	_, err = m.StatBlob(ctx, "nope", d)
 	requireException(t, err, excRepositoryNotFound)
 
-	missing, err := m.MissingBlobs(ctx, "dst", []string{d, "sha256:zz"})
+	missing, err := m.missingBlobs("dst", []string{d, "sha256:zz"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{d, "sha256:zz"}, missing)
 
-	_, err = m.MissingBlobs(ctx, "nope", []string{d})
+	_, err = m.missingBlobs("nope", []string{d})
 	requireException(t, err, excRepositoryNotFound)
 
 	_, err = m.MountBlob(ctx, "dst", "src", "sha256:zz")
@@ -160,7 +161,7 @@ func TestBlobStoreAndMount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(data)), size)
 
-	missing, err = m.MissingBlobs(ctx, "dst", []string{d})
+	missing, err = m.missingBlobs("dst", []string{d})
 	require.NoError(t, err)
 	assert.Empty(t, missing)
 
@@ -560,13 +561,13 @@ func TestDeleteImageReleasesUnreferencedBlobs(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteImage(ctx, "app", "also-v1"))
 
-	missing, err := m.MissingBlobs(ctx, "app", []string{layerDigest(onlyOld), layerDigest(oldCfg)})
+	missing, err := m.missingBlobs("app", []string{layerDigest(onlyOld), layerDigest(oldCfg)})
 	require.NoError(t, err)
 	assert.Empty(t, missing, "a tag delete that leaves the image keeps its blobs")
 
 	require.NoError(t, m.DeleteImage(ctx, "app", oldDigest))
 
-	missing, err = m.MissingBlobs(ctx, "app", []string{
+	missing, err = m.missingBlobs("app", []string{
 		layerDigest(onlyOld), layerDigest(oldCfg), layerDigest(shared), layerDigest(onlyNew),
 		layerDigest(newCfg), layerDigest(pending),
 	})

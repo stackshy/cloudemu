@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"io/fs"
 	"maps"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 // rowsOf returns the counted rows that passed in a go test -json file.
@@ -28,6 +31,19 @@ func rowsOf(t *testing.T, file, counted string) []string {
 	}
 
 	return passedRows(final, counted)
+}
+
+// TestRowName: a row is listed by its directory, whichever path its module has.
+func TestRowName(t *testing.T) {
+	for pkg, want := range map[string]string{
+		"github.com/stackshy/cloudemu/v2/cmd/cloudemu":              "cmd/cloudemu:TestA",
+		"github.com/stackshy/cloudemu/v2/contrib/server":            "contrib/server:TestA",
+		"github.com/stackshy/cloudemu/contrib/realengine/functions": "contrib/realengine/functions:TestA",
+	} {
+		if got := rowName(testKey{pkg: pkg, test: "TestA"}); got != want {
+			t.Errorf("%s: %q, want %q", pkg, got, want)
+		}
+	}
 }
 
 // TestCheckFileComparesRows proves a step passes only with exactly its listed
@@ -68,7 +84,7 @@ func TestCheckFileComparesRows(t *testing.T) {
 
 			var out, errOut bytes.Buffer
 
-			if code := checkFile(file, tc.key, 2, tc.listed, &out, &errOut); code != tc.code {
+			if code := checkFile(file, wanted{name: tc.key, key: tc.key, minimum: 2, rows: tc.listed}, &out, &errOut); code != tc.code {
 				t.Errorf("exit %d, want %d: %s%s", code, tc.code, out.String(), errOut.String())
 			}
 
@@ -144,6 +160,143 @@ func TestNightlyRunsRealUserRows(t *testing.T) {
 	}
 }
 
+// TestHalvesHoldEveryRow wants the two halves of a Terraform leg to ask for
+// each row of the leg once.
+func TestHalvesHoldEveryRow(t *testing.T) {
+	floors, err := parseRows(rowsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, key := range []string{"terraform/aws-serve", "terraform/aws-inprocess", "terraform/azure"} {
+		whole, err := wantedRows(rowLists, floors, key, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var rows []string
+
+		for _, h := range rowset.Halves() {
+			half, err := wantedRows(rowLists, floors, fmt.Sprintf("%s-%d", key, h), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if half.minimum != len(half.rows) || half.key != key {
+				t.Errorf("half %d of %s wants at least %d of %d rows of %s", h, key, half.minimum, len(half.rows), half.key)
+			}
+
+			rows = append(rows, half.rows...)
+		}
+
+		if slices.Sort(rows); !slices.Equal(rows, whole.rows) {
+			t.Errorf("the halves of %s ask for %d rows, the leg has %d", key, len(rows), len(whole.rows))
+		}
+	}
+
+	for _, key := range []string{"terraform/oci-1", "terraform/mars-1", "terraform/aws-serve-3"} {
+		if got, err := wantedRows(rowLists, floors, key, nil); err == nil {
+			t.Errorf("%s asks for %d rows, want an error", key, len(got.rows))
+		}
+	}
+}
+
+// TestSkippedRowsAreNotAsked wants a run with -skip to need each row the
+// pattern leaves in, and a pattern that leaves none to be an error.
+func TestSkippedRowsAreNotAsked(t *testing.T) {
+	floors, err := parseRows(rowsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		skip string
+		kept func(row string) bool // nil: an error
+	}{
+		"terraform/aws-serve": {"^TestTerraformLifecycle$/^(core-services|networking)$", func(row string) bool {
+			return !strings.Contains(row, "/core-services/") && !strings.Contains(row, "/networking/")
+		}},
+		"realuser-binary/aws-state": {"^TestServeStateRoundTrip$/.*/^aws$/^(s3)$", func(row string) bool {
+			return !strings.Contains(row, "TestServeStateRoundTrip/") || !strings.Contains(row, "/aws/s3/")
+		}},
+		"terraform/oci": {"^TestTerraformLifecycle$", nil},
+	} {
+		left, err := rowset.Compile(tc.skip)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		whole, err := listedRows(rowLists, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got, err := wantedRows(rowLists, floors, name, left)
+		if tc.kept == nil {
+			if err == nil {
+				t.Errorf("%s with every row left out asks for %d rows, want an error", name, len(got.rows))
+			}
+
+			continue
+		}
+
+		want := slices.DeleteFunc(slices.Clone(whole), func(r string) bool { return !tc.kept(r) })
+		if err != nil || !slices.Equal(got.rows, want) || got.minimum != len(want) || len(want) == len(whole) {
+			t.Errorf("%s asks for %d rows and at least %d, want %d of %d (%v)", name, len(got.rows), got.minimum, len(want), len(whole), err)
+		}
+	}
+}
+
+// TestListedParentIsNotCounted wants a run with -skip to pass when the list
+// names a test next to its subtests: the test must run, but only its subtests
+// count toward the minimum. A lost subtest still fails.
+func TestListedParentIsNotCounted(t *testing.T) {
+	const key = "realuser-binary/gcp"
+
+	lists := fstest.MapFS{"rows/" + key + ".txt": {Data: []byte(
+		"p:TestCLI/CL5\np:TestCLI/CL5-b\np:TestCLI/CL5/disk/a\np:TestCLI/CL5/ls\np:TestState/s3\n")}}
+
+	pass := func(name string) [3]string { return [3]string{"pass", name, ""} }
+	ran := [][3]string{pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI/CL5/disk/a"), pass("TestCLI/CL5/disk"), pass("TestCLI")}
+
+	for name, tc := range map[string]struct {
+		skip    string
+		run     string
+		minimum int
+		code    int
+		want    string // in the output
+	}{
+		"all ran": {"^TestState$", jsonRun(append(slices.Clone(ran), pass("TestCLI/CL5/ls"))...), 3, exitOK,
+			"3 rows passed (4 listed, minimum 3)"},
+		"subtest lost": {"^TestState$", jsonRun(ran...), 3, exitProblems, "missing row: p:TestCLI/CL5/ls"},
+		"subtests left out": {"^TestState$|^TestCLI$/^CL5$/.", jsonRun(pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI")), 2, exitOK,
+			"2 rows passed (2 listed, minimum 2)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			left, err := rowset.Compile(tc.skip)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			want, err := wantedRows(lists, map[string]int{key: 1}, key, left)
+			if err != nil || want.minimum != tc.minimum {
+				t.Fatalf("wants at least %d of %q, want %d (%v)", want.minimum, want.rows, tc.minimum, err)
+			}
+
+			file := filepath.Join(t.TempDir(), "run.json")
+			if err := os.WriteFile(file, []byte(tc.run), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut bytes.Buffer
+
+			if code := checkFile(file, want, &out, &errOut); code != tc.code || !strings.Contains(out.String(), tc.want) {
+				t.Errorf("exit %d, want %d and %q: %s%s", code, tc.code, tc.want, out.String(), errOut.String())
+			}
+		})
+	}
+}
+
 func TestRowsKey(t *testing.T) {
 	for in, want := range map[string]string{
 		"realuser-aws-json/binary.json":                   "realuser-binary/aws",
@@ -152,6 +305,7 @@ func TestRowsKey(t *testing.T) {
 		"realuser-image-other-json/terraform.json":        "realuser-terraform/other",
 		"realuser-nightly-gcp-json/nightly-image.json":    "nightly-image/gcp",
 		"terraform-aws-inprocess-json/terraform.json":     "terraform/aws-inprocess",
+		"terraform-aws-serve-2-json/terraform.json":       "terraform/aws-serve",
 		"contrib-testcontainers-json/testcontainers.json": "contrib-testcontainers/all",
 		"cloudemu-image/image.json":                       "",
 	} {

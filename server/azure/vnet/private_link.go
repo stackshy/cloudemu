@@ -277,10 +277,9 @@ func toRecordConnections(in []peConnection) []netdriver.AzurePrivateLinkServiceC
 func (*Handler) getPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateLink,
 ) {
-	pe, ok := svc.GetAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "private endpoint "+rp.ResourceName+" not found"))
-
+	pe, err := svc.FindAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -474,10 +473,9 @@ func toRecordPLSIPConfigs(in []plsIPConfig) []netdriver.AzurePrivateLinkServiceI
 func (*Handler) getPrivateLinkService(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateLink,
 ) {
-	pls, ok := svc.GetAzurePrivateLinkService(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "private link service "+rp.ResourceName+" not found"))
-
+	pls, err := svc.FindAzurePrivateLinkService(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

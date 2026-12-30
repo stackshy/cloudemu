@@ -6,6 +6,7 @@ package privatedns
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -274,6 +275,38 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 	return &out, nil
 }
 
+// UpdateVirtualNetworkLink applies a partial update (tags and/or
+// registrationEnabled) to an existing link in one atomic step.
+func (m *Mock) UpdateVirtualNetworkLink(
+	_ context.Context, rg, zone, name string, upd driver.VirtualNetworkLinkUpdate,
+) (*driver.VirtualNetworkLink, error) {
+	var out driver.VirtualNetworkLink
+
+	found, err := m.links.Mutate(linkKey(rg, zone, name), func(l *driver.VirtualNetworkLink) error {
+		if upd.Tags != nil {
+			l.Tags = maps.Clone(upd.Tags)
+		}
+
+		if upd.RegistrationEnabled != nil {
+			v := *upd.RegistrationEnabled
+			l.RegistrationEnabled = &v
+		}
+
+		out = l.Clone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
+	}
+
+	return &out, nil
+}
+
 // DeleteVirtualNetworkLink removes the stored link.
 func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
@@ -343,6 +376,51 @@ func (m *Mock) GetRecordSet(_ context.Context, rg, zone, recordType, name string
 	}
 
 	out := rs.Clone()
+
+	return &out, nil
+}
+
+// UpdateRecordSet applies a partial update (ttl and/or record properties) to an
+// existing record set in one atomic step.
+func (m *Mock) UpdateRecordSet(
+	_ context.Context, rg, zone, recordType, name string, upd driver.RecordSetUpdate,
+) (*driver.RecordSet, error) {
+	var out driver.RecordSet
+
+	found, err := m.records.Mutate(recordKey(rg, zone, recordType, name), func(rs *driver.RecordSet) error {
+		if len(upd.RecordData) > 0 {
+			if verr := validateAddresses(recordType, upd.RecordData); verr != nil {
+				return verr
+			}
+
+			data := maps.Clone(rs.RecordData)
+			if data == nil {
+				data = make(map[string]any, len(upd.RecordData))
+			}
+
+			for k, v := range upd.RecordData {
+				data[k] = memstore.CloneTree(v)
+			}
+
+			rs.RecordData = data
+		}
+
+		if upd.TTL != nil {
+			v := *upd.TTL
+			rs.TTL = &v
+		}
+
+		out = rs.Clone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "record set %q not found", name)
+	}
 
 	return &out, nil
 }

@@ -77,9 +77,10 @@ const (
 	// identityNone is the managed-identity type that clears the identity block;
 	// emulatorTenantID is the single Azure AD directory every emulated resource
 	// reports (shared with the ACR/AKS/VM handlers).
-	// Depths of the path tail after …/storageAccounts/{name}: blobServices and
-	// blobServices/default are the service properties, then the container
-	// collection and a single container.
+	// Depths of the path tail after …/storageAccounts/{name}: blobServices lists
+	// blob services, blobServices/default is the service properties, then the
+	// container collection and a single container.
+	blobServiceListDepth  = 1
 	blobServicePropsDepth = 2
 	containerListDepth    = 3
 	containerItemDepth    = 4
@@ -89,26 +90,13 @@ const (
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 )
 
-// attrBackend is the optional storage-account attribute capability. The Azure
-// blob mock implements it; S3/GCS buckets don't (their ARM control plane is not
-// served here anyway).
-type attrBackend interface {
-	SetBucketAttributes(name string, attrs storagedriver.AccountAttributes)
-	BucketAttributes(ctx context.Context, bucket string) (storagedriver.AccountAttributes, error)
-	// UpdateBucketAttributes atomically applies fn to the stored attributes,
-	// backing the PATCH (AccountsClient.Update) partial-update handler.
-	UpdateBucketAttributes(
-		ctx context.Context, bucket string, fn func(storagedriver.AccountAttributes) storagedriver.AccountAttributes,
-	) (storagedriver.AccountAttributes, error)
-}
-
 // Handler serves Microsoft.Storage/storageAccounts ARM requests against a
 // storage bucket driver.
 type Handler struct {
 	bucket     storagedriver.Bucket
 	accounts   storagedriver.AzureStorageAccounts    // nil when the driver doesn't model accounts
 	containers containerBackend                      // nil when the driver doesn't expose container properties
-	attrs      attrBackend                           // nil when the driver doesn't expose account attributes
+	attrs      storagedriver.AzureAccountAttributes  // nil when the driver doesn't expose account attributes
 	keys       storagedriver.StorageAccountKeys      // nil when the driver doesn't expose access keys
 	blobSvc    storagedriver.BlobServiceConfig       // nil when the driver doesn't expose blob service properties
 	encryption storagedriver.AccountEncryptionConfig // nil when the driver doesn't expose account encryption
@@ -128,7 +116,7 @@ func New(b storagedriver.Bucket) *Handler {
 		h.containers = c
 	}
 
-	if a, ok := b.(attrBackend); ok {
+	if a, ok := b.(storagedriver.AzureAccountAttributes); ok {
 		h.attrs = a
 	}
 
@@ -289,6 +277,7 @@ func (h *Handler) subResourceRoutes() map[string]func(http.ResponseWriter, *http
 
 // serveBlobServiceRoute serves the blobServices sub-resource tree:
 //
+//	…/blobServices                             : list blob services
 //	…/blobServices/default                     : blob service properties
 //	…/blobServices/default/containers          : container list
 //	…/blobServices/default/containers/{name}   : one container
@@ -302,7 +291,9 @@ func (h *Handler) serveBlobServiceRoute(w http.ResponseWriter, r *http.Request, 
 	tail := accountTail(r.URL.Path)
 
 	switch {
-	case len(tail) <= blobServicePropsDepth:
+	case len(tail) <= blobServiceListDepth:
+		h.listBlobServices(w, r, rp)
+	case len(tail) == blobServicePropsDepth:
 		h.serveBlobService(w, r, rp)
 	case strings.EqualFold(tail[2], "containers") && len(tail) == containerListDepth:
 		h.serveContainerCollection(w, r, rp)
@@ -592,7 +583,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 // update serves PATCH …/storageAccounts/{name} (AccountsClient.Update),
 // applying a non-destructive partial update: only the fields present in the
 // request body (tags/sku/kind/accessTier/encryption) change, everything else
-// on the account is preserved. The mutation runs through attrBackend's atomic
+// on the account is preserved. The mutation runs through the driver's atomic
 // UpdateBucketAttributes rather than a read-then-write pair, so a concurrent
 // PATCH never loses an update.
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
