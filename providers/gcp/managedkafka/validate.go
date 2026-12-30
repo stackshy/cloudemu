@@ -39,10 +39,6 @@ const (
 	// maxLabels is Google Cloud's limit of labels on one resource.
 	maxLabels = 64
 
-	// kafkaVersion43 is the second version a cluster can run; the first is
-	// defaultKafkaVersion.
-	kafkaVersion43 = "4.3.x"
-
 	// maxTopicIDLen is Apache Kafka's own topic-name length limit.
 	maxTopicIDLen = 249
 
@@ -185,15 +181,15 @@ func validateCluster(c *mkdriver.Cluster) error {
 	}
 }
 
-// validateKafkaVersion requires a version the service runs.
+// validateKafkaVersion requires a version the service runs. Google's docs list
+// only 3.7.x (3.7.1): https://cloud.google.com/managed-service-for-apache-kafka/docs/release-notes
 func validateKafkaVersion(version string) error {
-	switch version {
-	case defaultKafkaVersion, kafkaVersion43:
-		return nil
-	default:
+	if version != defaultKafkaVersion {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"kafka_version %q is not supported; supported values: %s, %s", version, defaultKafkaVersion, kafkaVersion43)
+			"kafka_version %q is not supported; supported values: %s", version, defaultKafkaVersion)
 	}
+
+	return nil
 }
 
 // validateKmsKey requires an optional kmsKey to be a Cloud KMS key name in the

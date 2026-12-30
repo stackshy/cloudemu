@@ -308,6 +308,7 @@ func TestClusterKeyVersionLabelRules(t *testing.T) {
 		"kms other region":    func(c *mkdriver.Cluster) { c.KmsKey = strings.Replace(kmsKey, region, "europe-west1", 1) },
 		"version":             func(c *mkdriver.Cluster) { c.KafkaVersion = "not-a-real-version" },
 		"version patch":       func(c *mkdriver.Cluster) { c.KafkaVersion = "3.7.1" },
+		"version 4.3.x":       func(c *mkdriver.Cluster) { c.KafkaVersion = "4.3.x" },
 		"label key uppercase": func(c *mkdriver.Cluster) { c.Labels = map[string]string{"BAD_KEY": "v"} },
 		"label key digit":     func(c *mkdriver.Cluster) { c.Labels = map[string]string{"1digit": "v"} },
 		"label key long":      func(c *mkdriver.Cluster) { c.Labels = map[string]string{long: "v"} },
@@ -327,7 +328,7 @@ func TestClusterKeyVersionLabelRules(t *testing.T) {
 
 	ok := cluster("ok")
 	ok.KmsKey = strings.Replace(kmsKey, "projects/p/", "projects/example.com:keys/", 1)
-	ok.KafkaVersion = "4.3.x"
+	ok.KafkaVersion = "3.7.x"
 	ok.Labels = map[string]string{"env": "", "cost_center-1": "42", long[:63]: long[:63]}
 
 	if _, _, err := m.CreateCluster(ctx, ok); err != nil {

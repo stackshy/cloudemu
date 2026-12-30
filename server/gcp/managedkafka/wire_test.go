@@ -102,7 +102,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 		t.Fatalf("operation metadata: %v", op["metadata"])
 	}
 
-	full := wireCluster + `,"kafkaVersion":"4.3.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
+	full := wireCluster + `,"kafkaVersion":"3.7.x","rebalanceConfig":{"mode":"NO_REBALANCE"},` +
 		`"tlsConfig":{"sslPrincipalMappingRules":"DEFAULT","trustConfig":{"casConfigs":[{"caPool":"projects/x/locations/y/caPools/z"}]}},` +
 		`"updateOptions":{"allowBrokerDownscaleOnClusterUpscale":true},"brokerCapacityConfig":{"diskSizeGib":"150"}}`
 
@@ -111,7 +111,7 @@ func TestWireNumericEnumsAndOptionalFields(t *testing.T) {
 	}
 
 	code, got := call(t, ts, http.MethodGet, loc+"/clusters/n2", "")
-	if code != http.StatusOK || got["kafkaVersion"] != "4.3.x" ||
+	if code != http.StatusOK || got["kafkaVersion"] != "3.7.x" ||
 		dig(got, "tlsConfig", "sslPrincipalMappingRules") != "DEFAULT" ||
 		dig(got, "updateOptions", "allowBrokerDownscaleOnClusterUpscale") != true ||
 		dig(got, "brokerCapacityConfig", "diskSizeGib") != "150" || dig(got, "rebalanceConfig", "mode") != "NO_REBALANCE" {
