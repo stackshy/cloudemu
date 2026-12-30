@@ -11,6 +11,7 @@ const (
 	keyStatus  = "status"
 	keyType    = "type"
 	metaIndex  = "_index"
+	metaType   = "_type"
 	keySource  = "_source"
 	keyOrder   = "order"
 	modeMax    = "max"

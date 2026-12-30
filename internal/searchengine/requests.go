@@ -300,7 +300,7 @@ func (a *BulkAction) meta(k string, v any, num int) error {
 		if v != nil {
 			a.ID = s
 		}
-	case "_type":
+	case metaType:
 		if s != docType {
 			return driver.Unsupported("the mapping type [%s]", s)
 		}
@@ -345,7 +345,7 @@ func parseMultiGetDoc(keys map[string]json.RawMessage, defaultIndex string) (mul
 			d.ID = v
 		case keySource:
 			d.Source = v
-		case "_type":
+		case metaType:
 			if t := scalarID(v); t != docType {
 				return d, driver.Unsupported("the mapping type [%s]", t)
 			}
