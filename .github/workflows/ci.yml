@@ -636,10 +636,11 @@ jobs:
         working-directory: contrib/testcontainers
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - uses: actions/download-artifact@v4
         with:
           name: cloudemu-image
@@ -732,10 +733,11 @@ jobs:
         working-directory: contrib/realengine
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: go test
         working-directory: contrib/realengine
         run: |
@@ -821,10 +823,11 @@ jobs:
         working-directory: contrib/dockerengine
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: go test
         working-directory: contrib/dockerengine
         run: |
@@ -949,10 +952,11 @@ jobs:
         working-directory: contrib/server
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: save embedded Postgres cache
         if: ${{ github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -1094,10 +1098,11 @@ jobs:
         working-directory: contrib/terraform
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       - name: save provider plugin cache
         if: ${{ matrix.leg == 'gcp' && github.ref == 'refs/heads/development' }}
         uses: actions/cache/save@v4
@@ -2040,10 +2045,11 @@ jobs:
       - name: golangci-lint run (new code)
         env:
           BASE: ${{ github.event_name == 'merge_group' && (github.event.merge_group.base_sha || 'merge_group-without-base_sha') || format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}
-        # golangci-lint finds nothing, and passes, when it does not know the commit.
+        # It compares with the last commit of BASE in this checkout: BASE itself
+        # moves on while the job waits. No such commit, and the step is red.
         run: |
-          git rev-parse --verify --quiet "$BASE^{commit}"
-          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...
+          base="$(git merge-base "$BASE" HEAD)"
+          "$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...
       # --new-from-rev shows only findings on changed lines, and the line that
       # leaves a function without a caller is not the line of the function.
       - name: golangci-lint run (dead code, whole module)
