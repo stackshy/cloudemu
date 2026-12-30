@@ -660,6 +660,10 @@ func (m *Mock) dropSnapshots(ctx context.Context, ctr *containerMeta, blob strin
 func (m *Mock) SetContainerAccessPolicy(
 	_ context.Context, container, publicAccess string, policies []driver.SignedIdentifier,
 ) error {
+	if len(policies) > 5 {
+		return cerrors.New(cerrors.InvalidArgument, "a container has at most five stored access policies")
+	}
+
 	return m.mutateContainer(container, func(c *containerMeta) {
 		c.publicAccess, c.accessPolicies = publicAccess, append([]driver.SignedIdentifier(nil), policies...)
 	})
