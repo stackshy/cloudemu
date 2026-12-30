@@ -1204,12 +1204,22 @@ func quotaRequestWant() servetest.Observed {
 		"request.DesiredValue": "42",
 		"request.QuotaCode":    `"L-F678F1CE"`,
 		"request.ServiceCode":  `"vpc"`,
-		"request.Status":       `"PENDING"`,
+		"request.Status":       `"APPROVED"`,
+		"quota.Value":          "42",
 	}
 }
 
 func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (servetest.Observed, error) {
-	out, err := awsServiceQuotas(e.Inst).ListRequestedServiceQuotaChangeHistory(ctx,
+	c := awsServiceQuotas(e.Inst)
+
+	applied, err := c.GetServiceQuota(ctx, &servicequotas.GetServiceQuotaInput{
+		ServiceCode: aws.String(quotaRowService), QuotaCode: aws.String(quotaRowCode),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := c.ListRequestedServiceQuotaChangeHistory(ctx,
 		&servicequotas.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: aws.String(quotaRowService)})
 	if err != nil {
 		return nil, err
@@ -1221,6 +1231,9 @@ func quotaRequestRead(ctx context.Context, e *servetest.Env, r servetest.Ref) (s
 		q := out.RequestedQuotas[i]
 		if aws.ToString(q.Id) == r["id"] && aws.ToString(q.QuotaCode) == quotaRowCode {
 			obs := servetest.Observed{}
+			if err := observe(obs, "quota", applied.Quota); err != nil {
+				return nil, err
+			}
 
 			return obs, observe(obs, "request", q)
 		}

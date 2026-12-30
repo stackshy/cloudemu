@@ -706,6 +706,9 @@ func wirePostBuildServices(o *config.Options, chain *intercept.Chain, p *Provide
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// Service Quotas records request status changes in CloudTrail, and puts them
+	// on the default EventBridge bus while a trail is logging.
+	p.ServiceQuotas.SetTrail(p.CloudTrail.Mock)
 }
 
 // wireLifecycleEvents points each service's native lifecycle events at the
@@ -727,6 +730,7 @@ func wireLifecycleEvents(p *Provider) {
 	p.SageMaker.SetEventPublisher(p.EventBridge.Mock)
 	p.Batch.SetEventPublisher(p.EventBridge.Mock)
 	p.CodeArtifact.SetEventPublisher(p.EventBridge.Mock)
+	p.ServiceQuotas.SetEventPublisher(p.EventBridge.Mock)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's
