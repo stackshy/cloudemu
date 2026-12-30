@@ -5099,17 +5099,40 @@ services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, s
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
 services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
+services/resourceexplorer2/driver.AccountServices.GetAccountLevelServiceConfiguration(context.Context) (*OrgConfiguration, error)
+services/resourceexplorer2/driver.AccountServices.GetManagedView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceIndex(context.Context) (*Index, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.ListManagedViews(context.Context, ListManagedViewsInput) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceIndexes(context.Context, ListServiceIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceViews(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListStreamingAccessForServices(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.IndexCreator.CreateIndexWithOptions(context.Context, CreateIndexInput) (*Index, error)
+services/resourceexplorer2/driver.IndexPager.ListIndexesPage(context.Context, ListIndexesInput) ([]Index, string, error)
 services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
 services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
 services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)
 services/resourceexplorer2/driver.Indexes.ListIndexes(context.Context) ([]Index, error)
+services/resourceexplorer2/driver.Indexes.ListIndexesForMembers(context.Context, ListMemberIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.Indexes.UpdateIndexType(context.Context, string, string) (*Index, error)
+services/resourceexplorer2/driver.ResourceExplorer embeds AccountServices
 services/resourceexplorer2/driver.ResourceExplorer embeds Indexes
+services/resourceexplorer2/driver.ResourceExplorer embeds Searches
+services/resourceexplorer2/driver.ResourceExplorer embeds Setups
 services/resourceexplorer2/driver.ResourceExplorer embeds Tags
 services/resourceexplorer2/driver.ResourceExplorer embeds Views
+services/resourceexplorer2/driver.Searches.ListResources(context.Context, ListResourcesInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Searches.ListSupportedResourceTypes(context.Context, Page) ([]SupportedResourceType, string, error)
+services/resourceexplorer2/driver.Searches.Search(context.Context, SearchInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Setups.CreateResourceExplorerSetup(context.Context, CreateSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.DeleteResourceExplorerSetup(context.Context, DeleteSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.GetResourceExplorerSetup(context.Context, GetSetupInput) ([]RegionStatus, string, error)
 services/resourceexplorer2/driver.Tags.ListTagsForResource(context.Context, string) (map[string]string, error)
 services/resourceexplorer2/driver.Tags.TagResource(context.Context, string, map[string]string) error
 services/resourceexplorer2/driver.Tags.UntagResource(context.Context, string, []string) error
+services/resourceexplorer2/driver.ViewPager.ListViewsPage(context.Context, Page) ([]string, string, error)
 services/resourceexplorer2/driver.Views.AssociateDefaultView(context.Context, string) error
+services/resourceexplorer2/driver.Views.BatchGetView(context.Context, []string) ([]View, []ViewError, error)
 services/resourceexplorer2/driver.Views.CreateView(context.Context, ViewInput) (*View, error)
 services/resourceexplorer2/driver.Views.DeleteView(context.Context, string) error
 services/resourceexplorer2/driver.Views.DisassociateDefaultView(context.Context) error
