@@ -27,17 +27,17 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
-func (a *API) CancelOperation(ctx context.Context, arg1 string, name string) error {
+func (a *API) CancelOperation(ctx context.Context, location string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.CancelOperation(ctx, arg1, name)
+		return a.Mock.CancelOperation(ctx, location, name)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "CancelOperation", CanFail: true},
-		func() map[string]any { return map[string]any{"arg1": arg1, "name": name} },
-		func(ctx context.Context) error { return a.Mock.CancelOperation(ctx, arg1, name) })
+		func() map[string]any { return map[string]any{"location": location, "name": name} },
+		func(ctx context.Context) error { return a.Mock.CancelOperation(ctx, location, name) })
 }
 
 func (a *API) CompleteIPRotation(ctx context.Context, location string, name string) (*gkedriver.Operation, error) {
@@ -149,17 +149,19 @@ func (a *API) GetNodePool(ctx context.Context, location string, clusterName stri
 		})
 }
 
-func (a *API) GetOperation(ctx context.Context, arg1 string, name string) (*gkedriver.Operation, error) {
+func (a *API) GetOperation(ctx context.Context, location string, name string) (*gkedriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.GetOperation(ctx, arg1, name)
+		return a.Mock.GetOperation(ctx, location, name)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "gke", Native: a.native, Operation: "GetOperation", CanFail: true},
-		func() map[string]any { return map[string]any{"arg1": arg1, "name": name} },
-		func(ctx context.Context) (*gkedriver.Operation, error) { return a.Mock.GetOperation(ctx, arg1, name) })
+		func() map[string]any { return map[string]any{"location": location, "name": name} },
+		func(ctx context.Context) (*gkedriver.Operation, error) {
+			return a.Mock.GetOperation(ctx, location, name)
+		})
 }
 
 func (a *API) ListClusters(ctx context.Context, location string) ([]gkedriver.Cluster, error) {
