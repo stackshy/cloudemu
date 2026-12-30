@@ -91,7 +91,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `eventhub`: Azure [EventHub](./azure/eventhub.md) (22 operations)
 - `filestore`: GCP [Filestore](./gcp/filestore.md) (8 operations)
 - `fis`: AWS [FIS](./aws/fis.md) (12 operations)
-- `frontdoor`: Azure [FrontDoor](./azure/frontdoor.md) (12 operations)
+- `frontdoor`: Azure [FrontDoor](./azure/frontdoor.md) (13 operations)
 - `gke`: GCP [GKE](./gcp/gke.md) (35 operations)
 - `gkebackup`: GCP [GKEBackup](./gcp/gkebackup.md) (11 operations)
 - `gkehub`: GCP [GKEHub](./gcp/gkehub.md) (16 operations)
