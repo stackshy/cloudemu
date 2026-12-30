@@ -242,12 +242,9 @@ func (m *Mock) gen2Config(name string, fn *driver.Gen2Function) driver.FunctionC
 }
 
 // mergeGen2Env puts the runtime environment over the build environment. It is
-// nil when both are empty, so an update leaves the stored one alone.
+// never nil: it always describes the whole function, so with both empty an
+// update has to clear the stored environment, which a nil map would keep.
 func mergeGen2Env(build, service map[string]string) map[string]string {
-	if len(build) == 0 && len(service) == 0 {
-		return nil
-	}
-
 	out := make(map[string]string, len(build)+len(service))
 	for k, v := range build {
 		out[k] = v
