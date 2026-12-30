@@ -673,7 +673,7 @@ func (a *API) PatchService(ctx context.Context, resourceGroup string, name strin
 		return a.Mock.PatchService(ctx, resourceGroup, name, upd)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "PatchService", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "UpdateService", CanFail: true},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name, "upd": upd} },
 		func(ctx context.Context) (*driver.Service, error) {
 			return a.Mock.PatchService(ctx, resourceGroup, name, upd)

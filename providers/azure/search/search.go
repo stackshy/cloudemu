@@ -294,11 +294,24 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, err
 	}
 
+	svc, created, err := m.upsertService(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if created {
+		m.emitMetric(ctx, "service/count", 1, map[string]string{dimSKU: svc.SKUName})
+	}
+
+	return svc, nil
+}
+
+func (m *Mock) upsertService(cfg *driver.ServiceConfig) (*driver.Service, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if err := m.checkGlobalNameUnique(cfg.ResourceGroup, cfg.Name); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	k := key(cfg.ResourceGroup, cfg.Name)
@@ -306,14 +319,14 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	partitions := max(cfg.PartitionCount, 1)
 
 	if existing, ok := m.services.Get(k); ok {
-		updated, err := updateExistingService(existing, &cfg, replicas, partitions)
+		updated, err := updateExistingService(existing, cfg, replicas, partitions)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		m.services.Set(k, updated)
 
-		return cloneService(updated), nil
+		return cloneService(updated), false, nil
 	}
 
 	hosting := cfg.HostingMode
@@ -340,9 +353,8 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		CreatedAt:         m.now(),
 	}
 	m.services.Set(k, svc)
-	m.emitMetric(ctx, "service/count", 1, map[string]string{dimSKU: svc.SKUName})
 
-	return cloneService(svc), nil
+	return cloneService(svc), true, nil
 }
 
 func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*driver.Service, error) {
@@ -436,6 +448,8 @@ func (m *Mock) UpdateService(
 
 // PatchService applies partial updates to a search service, preserving omitted
 // fields such as disableLocalAuth and identity.
+//
+//cloudemu:name UpdateService
 func (m *Mock) PatchService(
 	_ context.Context, resourceGroup, name string, upd driver.ServiceUpdate,
 ) (*driver.Service, error) {
