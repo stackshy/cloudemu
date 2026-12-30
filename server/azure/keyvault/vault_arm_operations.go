@@ -65,6 +65,10 @@ func (h *VaultARMHandler) deleteVault(w http.ResponseWriter, r *http.Request, rp
 	// Enforce the request's resource-group scope before deleting, so a vault is
 	// never removed through a path that names a different group than it lives in.
 	if _, err := h.vaults.GetVaultInScope(r.Context(), rp.ResourceName, requestScope(rp)); err != nil {
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
 		azurearm.WriteCErr(w, err)
 		return
 	}
