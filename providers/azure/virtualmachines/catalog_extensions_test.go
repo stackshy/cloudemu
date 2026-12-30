@@ -23,7 +23,7 @@ func TestExtensionImages(t *testing.T) {
 		names = append(names, img.Type)
 		assert.Equal(t, "Linux", img.OSType)
 		assert.Equal(t, "IaaS", img.ComputeRole)
-		assert.NotEmpty(t, img.HandlerSchema)
+		assert.Empty(t, img.HandlerSchema, "the gallery schema URL is not modeled")
 	}
 
 	assert.Contains(t, names, "CustomScript")
@@ -31,7 +31,11 @@ func TestExtensionImages(t *testing.T) {
 	versions, err := m.ListExtensionImageVersions(ctx, "Microsoft.Azure.Extensions", "customscript")
 	require.NoError(t, err)
 	require.NotEmpty(t, versions)
-	assert.Equal(t, versions[len(versions)-1], "2.1.10", "versions are oldest first")
+	last := versions[len(versions)-1]
+	assert.Equal(t, "2.1.10", last.Version, "versions are oldest first")
+	assert.Equal(t, "CustomScript", last.Image.Type, "the image keeps the catalog spelling")
+	assert.Equal(t, "Microsoft.Azure.Extensions", last.Image.Publisher)
+	assert.Equal(t, "Linux", last.Image.OSType)
 
 	img, err := m.GetExtensionImageVersion(ctx, "Microsoft.Azure.Extensions", "CustomScript", "2.1.10")
 	require.NoError(t, err)
@@ -40,10 +44,10 @@ func TestExtensionImages(t *testing.T) {
 	assert.True(t, img.VMScaleSetEnabled)
 
 	// A caller cannot change catalog data through a returned slice.
-	versions[0] = "changed"
+	versions[0].Version = "changed"
 	again, err := m.ListExtensionImageVersions(ctx, "Microsoft.Azure.Extensions", "CustomScript")
 	require.NoError(t, err)
-	assert.NotContains(t, again, "changed")
+	assert.Equal(t, "2.0.0", again[0].Version)
 
 	for _, c := range []struct {
 		publisher, typ, version, want string

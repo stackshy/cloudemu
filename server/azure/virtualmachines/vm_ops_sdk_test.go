@@ -424,6 +424,47 @@ func TestSDKVMExtensionImageCatalog(t *testing.T) {
 		t.Errorf("get = %+v properties %+v", img, img.Properties)
 	}
 
+	// The publisher list the az CLI reads before it asks for extension types
+	// includes the extension publishers.
+	imgClient, err := armcompute.NewVirtualMachineImagesClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	pubs, err := imgClient.ListPublishers(ctx, "eastus", nil)
+	if err != nil {
+		t.Fatalf("publishers: %v", err)
+	}
+
+	var extPublisher bool
+	for _, p := range pubs.VirtualMachineImageResourceArray {
+		if *p.Name == "Microsoft.Azure.Extensions" {
+			extPublisher = true
+		}
+	}
+
+	if !extPublisher {
+		t.Error("Microsoft.Azure.Extensions missing from the publisher list")
+	}
+
+	// A version entry carries the properties of its image and the catalog
+	// spelling of the type in its id, whatever case the request used.
+	first := versions.VirtualMachineExtensionImageArray[0]
+	if *first.Name != "2.0.0" || *first.Properties.OperatingSystem != "Linux" ||
+		!strings.Contains(*first.ID, "/Types/CustomScript/Versions/2.0.0") {
+		t.Errorf("first version = %+v, want 2.0.0 Linux with id .../Types/CustomScript/Versions/2.0.0", first)
+	}
+
+	latestOne, err := c.ListVersions(ctx, "eastus", "Microsoft.Azure.Extensions", "customscript",
+		&armcompute.VirtualMachineExtensionImagesClientListVersionsOptions{Orderby: to.Ptr("name desc"), Top: to.Ptr[int32](1)})
+	if err != nil {
+		t.Fatalf("latest version: %v", err)
+	}
+
+	if got := latestOne.VirtualMachineExtensionImageArray; len(got) != 1 || *got[0].Name != "2.1.10" {
+		t.Errorf("$orderby=name desc&$top=1 = %+v, want 2.1.10", got)
+	}
+
 	if _, err = c.ListTypes(ctx, "eastus", "Canonical", nil); respCode(err) != "ResourceNotFound" {
 		t.Errorf("unknown publisher: %v", err)
 	}
@@ -437,9 +478,42 @@ func TestSDKVMExtensionImageCatalog(t *testing.T) {
 	}
 }
 
+func doSlash(t *testing.T, ts *httptest.Server, method, url, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	b, _ := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, string(b)
+}
+
+// TestDoubleSlashAvailabilitySetGet runs against the full server, with the
+// provider catalog, locks and resource groups connected, so the api-version
+// check and the lock check see the same path as the handler.
 func TestDoubleSlashAvailabilitySetGet(t *testing.T) {
-	ts := opsServer(t)
+	cloudP := cloudemu.NewAzure()
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
+		VirtualMachines: cloudP.VirtualMachines, Operations: cloudP.Operations,
+		RPRegistration: cloudP.RPRegistration, ManagementLocks: cloudP.ManagementLocks,
+	}))
+	t.Cleanup(ts.Close)
+
 	ctx := context.Background()
+	ensureRG(t, ts, "sub-1", "rg-1")
 
 	sets, err := armcompute.NewAvailabilitySetsClient("sub-1", sdkconfig.AzureCredential(), sdkClientOptions(ts))
 	if err != nil {
@@ -450,21 +524,31 @@ func TestDoubleSlashAvailabilitySetGet(t *testing.T) {
 		t.Fatalf("create availability set: %v", err)
 	}
 
-	url := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute//availabilitySets/aset-1?api-version=2024-07-01"
+	base := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute//availabilitySets/aset-1"
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
+	status, body := doSlash(t, ts, http.MethodGet, base+"?api-version=2024-07-01", "")
+	if status != http.StatusOK || !strings.Contains(body, "aset-1") {
+		t.Fatalf("GET with double slash = %d %s, want 200 with the set", status, body)
 	}
 
-	resp, err := ts.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
+	// A read-only lock still refuses a delete whose path has a double slash:
+	// the lock check must see the resource, not answer 404 for the path.
+	lockURL := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/availabilitySets/aset-1" +
+		"/providers/Microsoft.Authorization/locks/lock-1?api-version=2020-05-01"
 
-	body, _ := io.ReadAll(resp.Body)
-	if resp.StatusCode != http.StatusOK || !strings.Contains(string(body), "aset-1") {
-		t.Fatalf("GET with double slash = %d %s, want 200 with the set", resp.StatusCode, body)
+	if status, body = doSlash(t, ts, http.MethodPut, lockURL, `{"properties":{"level":"CanNotDelete"}}`); status != http.StatusOK && status != http.StatusCreated {
+		t.Fatalf("create lock = %d %s", status, body)
+	}
+
+	if status, body = doSlash(t, ts, http.MethodDelete, base+"?api-version=2024-07-01", ""); status != http.StatusConflict || !strings.Contains(body, "ScopeLocked") {
+		t.Fatalf("DELETE with double slash under a lock = %d %s, want 409 ScopeLocked", status, body)
+	}
+
+	if status, body = doSlash(t, ts, http.MethodDelete, lockURL, ""); status != http.StatusOK && status != http.StatusNoContent {
+		t.Fatalf("delete lock = %d %s", status, body)
+	}
+
+	if status, body = doSlash(t, ts, http.MethodDelete, base+"?api-version=2024-07-01", ""); status != http.StatusOK && status != http.StatusNoContent {
+		t.Fatalf("DELETE with double slash = %d %s, want 200 or 204", status, body)
 	}
 }

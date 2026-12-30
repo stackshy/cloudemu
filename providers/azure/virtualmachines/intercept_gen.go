@@ -1460,7 +1460,7 @@ func (a *API) ListExtensionImageTypes(ctx context.Context, publisher string) ([]
 		})
 }
 
-func (a *API) ListExtensionImageVersions(ctx context.Context, publisher string, typ string) ([]string, error) {
+func (a *API) ListExtensionImageVersions(ctx context.Context, publisher string, typ string) ([]driver.AzureExtensionImageVersion, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
@@ -1470,7 +1470,7 @@ func (a *API) ListExtensionImageVersions(ctx context.Context, publisher string, 
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListExtensionImageVersions", CanFail: true},
 		func() map[string]any { return map[string]any{"publisher": publisher, "typ": typ} },
-		func(ctx context.Context) ([]string, error) {
+		func(ctx context.Context) ([]driver.AzureExtensionImageVersion, error) {
 			return a.Mock.ListExtensionImageVersions(ctx, publisher, typ)
 		})
 }

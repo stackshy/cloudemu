@@ -116,13 +116,11 @@ func extensionImageNotFound(what, name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The VM extension image %s '%s' was not found.", what, name)
 }
 
-// extensionImageOf returns a copy of the catalog entry e with the handler
-// schema URL Azure reports for an image.
+// extensionImageOf returns a copy of the catalog entry e. HandlerSchema stays
+// empty: Azure serves the schema from its own gallery, which cloudemu does not
+// model.
 func extensionImageOf(e *extensionImage) driver.AzureExtensionImage {
-	out := e.typ
-	out.HandlerSchema = "https://gallery.azure.com/artifact/20161005/" + out.Publisher + "." + out.Type + "." + out.OSType + "/manifest.json"
-
-	return out
+	return e.typ
 }
 
 // ListExtensionImageTypes implements driver.AzureVMExtensionImages.
@@ -159,13 +157,20 @@ func findExtensionImage(publisher, typ string) (*extensionImage, error) {
 }
 
 // ListExtensionImageVersions implements driver.AzureVMExtensionImages.
-func (*Mock) ListExtensionImageVersions(_ context.Context, publisher, typ string) ([]string, error) {
+func (*Mock) ListExtensionImageVersions(_ context.Context, publisher, typ string) ([]driver.AzureExtensionImageVersion, error) {
 	e, err := findExtensionImage(publisher, typ)
 	if err != nil {
 		return nil, err
 	}
 
-	return slices.Clone(e.versions), nil
+	img := extensionImageOf(e)
+	out := make([]driver.AzureExtensionImageVersion, 0, len(e.versions))
+
+	for _, v := range e.versions {
+		out = append(out, driver.AzureExtensionImageVersion{Version: v, Image: img})
+	}
+
+	return out, nil
 }
 
 // GetExtensionImageVersion implements driver.AzureVMExtensionImages.

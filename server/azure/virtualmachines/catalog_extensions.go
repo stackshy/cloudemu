@@ -2,6 +2,7 @@ package virtualmachines
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -121,6 +122,8 @@ func (c extensionCtx) writeTypes(w http.ResponseWriter, r *http.Request, publish
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
+// writeVersions lists an extension type's versions oldest first, honoring the
+// OData $orderby ("name desc") and $top the CLI uses to resolve "latest".
 func (c extensionCtx) writeVersions(w http.ResponseWriter, r *http.Request, publisher, typ string) {
 	versions, err := c.images.ListExtensionImageVersions(r.Context(), publisher, typ)
 	if err != nil {
@@ -128,19 +131,25 @@ func (c extensionCtx) writeVersions(w http.ResponseWriter, r *http.Request, publ
 		return
 	}
 
-	// The type-level properties are what Azure reports on each version entry.
-	t, err := c.typeImage(r, publisher, typ)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	if strings.EqualFold(strings.Join(strings.Fields(r.URL.Query().Get("$orderby")), " "), "name desc") {
+		for i, j := 0, len(versions)-1; i < j; i, j = i+1, j-1 {
+			versions[i], versions[j] = versions[j], versions[i]
+		}
 	}
 
-	props := extensionImagePropertiesOf(t)
+	if top, err := strconv.Atoi(r.URL.Query().Get("$top")); err == nil && top >= 0 && top < len(versions) {
+		versions = versions[:top]
+	}
+
 	out := make([]extensionImageResource, 0, len(versions))
 
-	for _, v := range versions {
+	for i := range versions {
+		v := &versions[i]
+		img := &v.Image
+
 		out = append(out, extensionImageResource{
-			Name: v, Location: c.location, ID: c.versionID(publisher, typ, v), Properties: props,
+			Name: v.Version, Location: c.location, ID: c.versionID(img.Publisher, img.Type, v.Version),
+			Properties: extensionImagePropertiesOf(img),
 		})
 	}
 
@@ -155,26 +164,7 @@ func (c extensionCtx) writeVersion(w http.ResponseWriter, r *http.Request, publi
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, extensionImageResource{
-		Name: version, Location: c.location, ID: c.versionID(publisher, typ, version),
+		Name: version, Location: c.location, ID: c.versionID(img.Publisher, img.Type, version),
 		Properties: extensionImagePropertiesOf(img),
 	})
-}
-
-// typeImage finds the type-level image of publisher and typ so a version
-// listing carries the same OS and role properties as the type entry.
-func (c extensionCtx) typeImage(r *http.Request, publisher, typ string) (*computedriver.AzureExtensionImage, error) {
-	types, err := c.images.ListExtensionImageTypes(r.Context(), publisher)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range types {
-		if strings.EqualFold(types[i].Type, typ) {
-			return &types[i], nil
-		}
-	}
-
-	// ListExtensionImageVersions already succeeded, so the type exists; this
-	// keeps the compiler's nil-safety clear.
-	return nil, cerrors.Newf(cerrors.NotFound, "The VM extension image type '%s' was not found.", typ)
 }

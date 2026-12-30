@@ -14,6 +14,13 @@ type AzureExtensionImage struct {
 	SupportsMultipleExtensions bool
 }
 
+// AzureExtensionImageVersion is one published version of an extension image,
+// with the properties of its image.
+type AzureExtensionImageVersion struct {
+	Version string
+	Image   AzureExtensionImage
+}
+
 // AzureVMExtensionImages is an OPTIONAL, type-asserted capability implemented
 // by the Azure provider only: the catalog of VM extension images
 // (artifacttypes/vmextension). Publishers and types match in any case,
@@ -23,8 +30,8 @@ type AzureVMExtensionImages interface {
 	// ordered by type name.
 	ListExtensionImageTypes(ctx context.Context, publisher string) ([]AzureExtensionImage, error)
 	// ListExtensionImageVersions returns the published versions of one
-	// extension type, oldest first.
-	ListExtensionImageVersions(ctx context.Context, publisher, typ string) ([]string, error)
+	// extension type with their properties, oldest first.
+	ListExtensionImageVersions(ctx context.Context, publisher, typ string) ([]AzureExtensionImageVersion, error)
 	// GetExtensionImageVersion returns the image of one version.
 	GetExtensionImageVersion(ctx context.Context, publisher, typ, version string) (*AzureExtensionImage, error)
 }
