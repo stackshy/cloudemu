@@ -229,14 +229,23 @@ func TestCheckGrantType(t *testing.T) {
 		"urn:ietf:params:oauth:grant-type:device_code",
 		"urn:ietf:params:oauth:grant-type:saml2-bearer",
 	} {
-		if err := issuer.CheckGrantType(gt); err != nil {
-			t.Errorf("CheckGrantType(%q) unexpected error: %v", gt, err)
+		tok, err := issuer.RequestToken(driver.AzureTokenGrant{Tenant: "t", Audience: armAudience, GrantType: gt})
+		if err != nil {
+			t.Errorf("RequestToken(%q) unexpected error: %v", gt, err)
+		}
+
+		if tok.Token == "" {
+			t.Errorf("RequestToken(%q) returned empty token", gt)
 		}
 	}
 
-	err := issuer.CheckGrantType("urn:example:unsupported")
+	tok, err := issuer.RequestToken(driver.AzureTokenGrant{Tenant: "t", Audience: armAudience, GrantType: "urn:example:unsupported"})
 	if err == nil {
-		t.Fatal("CheckGrantType(unsupported) returned nil, want error")
+		t.Fatal("RequestToken(unsupported) returned nil, want error")
+	}
+
+	if tok != (driver.AzureAccessToken{}) {
+		t.Errorf("RequestToken(unsupported) returned token %+v, want zero value", tok)
 	}
 
 	if got := cerrors.GetCode(err); got != cerrors.InvalidArgument {

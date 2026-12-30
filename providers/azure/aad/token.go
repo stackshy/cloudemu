@@ -94,11 +94,11 @@ func (i *Issuer) IssueToken(g driver.AzureTokenGrant) driver.AzureAccessToken {
 	return driver.AzureAccessToken{Token: token, Lifetime: tokenLifetime}
 }
 
-// CheckGrantType accepts the OAuth2 grant types supported by Entra ID on the
-// emulator's token endpoint; an empty grant_type remains accepted for
-// compatibility.
-func (*Issuer) CheckGrantType(grantType string) error {
-	switch grantType {
+// RequestToken checks g.GrantType against the OAuth2 grant types supported by
+// Entra ID on the emulator's token endpoint and mints a token when accepted.
+// An empty grant_type remains accepted for compatibility.
+func (i *Issuer) RequestToken(g driver.AzureTokenGrant) (driver.AzureAccessToken, error) {
+	switch g.GrantType {
 	case "",
 		"client_credentials",
 		"authorization_code",
@@ -107,9 +107,9 @@ func (*Issuer) CheckGrantType(grantType string) error {
 		"urn:ietf:params:oauth:grant-type:jwt-bearer",
 		"urn:ietf:params:oauth:grant-type:device_code",
 		"urn:ietf:params:oauth:grant-type:saml2-bearer":
-		return nil
+		return i.IssueToken(g), nil
 	default:
-		return cerrors.NewReason(cerrors.InvalidArgument, "unsupported_grant_type", "The provided grant_type is not supported.")
+		return driver.AzureAccessToken{}, cerrors.NewReason(cerrors.InvalidArgument, "unsupported_grant_type", "The provided grant_type is not supported.")
 	}
 }
 

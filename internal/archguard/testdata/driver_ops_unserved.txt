@@ -42,6 +42,7 @@ services/eventbus/driver.EventGridScopedSubscriptions.DeleteScopedSubscriptionsU
 services/eventbus/driver.EventGridScopedSubscriptions.MoveScopedSubscriptions	allow	-	the resource move calls it inside the provider
 services/gkebackup/driver.GKEBackup.GetOperation	allow	-	the shared operations poll of the GCP server answers it
 services/gkehub/driver.GKEHub.GetOperation	allow	-	the shared operations poll of the GCP server answers it
+services/iam/driver.AzureTokens.IssueToken	allow	-	the server asks with RequestToken, which refuses an unknown grant type
 services/iam/driver.GCPExtras.UpdateUser	allow	-	the server updates with PatchServiceAccount
 services/loadbalancer/driver.AzureLoadBalancers.PurgeAzureLoadBalancer	allow	-	the resource group delete calls it inside the provider
 services/loadbalancer/driver.LoadBalancer.SetTargetHealth	allow	-	a test sets the health; no cloud has a call for it

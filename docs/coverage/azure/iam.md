@@ -82,6 +82,7 @@ AzureRoleDefinitions is an optional capability: Azure RBAC role definitions.
 AzureTokens is an optional capability: Entra ID access tokens on the clock.
 
 - `IssueToken`: IssueToken mints an access token for g.
+- `RequestToken`: RequestToken checks g.GrantType and mints an access token for g,
 - `VerifyToken`: VerifyToken checks a bearer token sent to ownHost, the request's host.
 - `VerifyTokenFor`: VerifyTokenFor is VerifyToken for a service that takes only tokens for
 
