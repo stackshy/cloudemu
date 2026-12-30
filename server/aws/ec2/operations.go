@@ -451,11 +451,18 @@ func (h *Handler) terminateInstances(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	changes := stateChangesFrom(ids, prev,
+		instanceState{Code: stateCodeShuttingDown, Name: "shutting-down"})
+	for i := range changes {
+		if changes[i].PreviousState.Name == computedriver.StateTerminated {
+			changes[i].CurrentState = changes[i].PreviousState
+		}
+	}
+
 	awsquery.WriteXMLResponse(w, terminateInstancesResponse{
 		Xmlns:     awsquery.Namespace,
 		RequestID: awsquery.RequestID,
-		Changes: stateChangesFrom(ids, prev,
-			instanceState{Code: stateCodeShuttingDown, Name: "shutting-down"}),
+		Changes:   changes,
 	})
 }
 

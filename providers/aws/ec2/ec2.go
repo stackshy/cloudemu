@@ -169,6 +169,7 @@ var (
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 		emitsStateEvents:  true,
+		idempotentStates:  []string{driver.StateTerminated, driver.StateShuttingDown},
 	}
 )
 

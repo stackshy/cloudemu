@@ -282,10 +282,10 @@ func testLifecycleUnknownID(t *testing.T, d computedriver.Compute) {
 
 // testTerminate covers TerminateInstances' shared contract: a terminated
 // instance settles at StateTerminated and stays describable (none of the
-// three providers delete the record), a second Terminate on it is rejected
-// (FailedPrecondition, since none of the three define a transition out of
-// terminated), and Start/Stop/Reboot against a terminated instance are
-// likewise rejected.
+// three providers delete the record), and Start/Stop against a terminated
+// instance are rejected with FailedPrecondition. Repeat-terminate semantics
+// differ by provider (EC2 is idempotent per #2180), so each provider covers
+// that in its own tests.
 func testTerminate(t *testing.T, d computedriver.Compute) {
 	t.Helper()
 
@@ -294,10 +294,6 @@ func testTerminate(t *testing.T, d computedriver.Compute) {
 
 	requireNoError(t, d.TerminateInstances(ctx, []string{inst.ID}), "TerminateInstances")
 	assertInstanceState(t, d, inst.ID, computedriver.StateTerminated)
-
-	if err := d.TerminateInstances(ctx, []string{inst.ID}); !cerrors.IsFailedPrecondition(err) {
-		t.Errorf("TerminateInstances(already terminated): want FailedPrecondition, got %v", err)
-	}
 
 	if err := d.StartInstances(ctx, []string{inst.ID}); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("StartInstances(terminated instance): want FailedPrecondition, got %v", err)
