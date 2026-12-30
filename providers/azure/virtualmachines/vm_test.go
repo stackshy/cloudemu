@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/services/compute"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -67,7 +69,7 @@ func TestRunInstances(t *testing.T) {
 				require.Len(t, instances, tt.count)
 
 				for _, inst := range instances {
-					assert.Equal(t, compute.StateRunning, inst.State)
+					assert.Equal(t, driver.StateRunning, inst.State)
 					assert.Equal(t, "img-123", inst.ImageID)
 					assert.Equal(t, "Standard_B1s", inst.InstanceType)
 					assert.NotEmpty(t, inst.ID)
@@ -155,7 +157,7 @@ func TestStartInstances(t *testing.T) {
 
 				result, _ := m.DescribeInstances(ctx, tt.ids, nil)
 				require.Len(t, result, 1)
-				assert.Equal(t, compute.StateRunning, result[0].State)
+				assert.Equal(t, driver.StateRunning, result[0].State)
 			}
 		})
 	}
@@ -195,7 +197,7 @@ func TestStopInstances(t *testing.T) {
 
 				result, _ := m.DescribeInstances(ctx, tt.ids, nil)
 				require.Len(t, result, 1)
-				assert.Equal(t, compute.StateStopped, result[0].State)
+				assert.Equal(t, driver.StateStopped, result[0].State)
 			}
 		})
 	}
@@ -215,7 +217,7 @@ func TestRebootInstances(t *testing.T) {
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
 		require.Len(t, result, 1)
-		assert.Equal(t, compute.StateRunning, result[0].State)
+		assert.Equal(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -239,7 +241,7 @@ func TestTerminateInstances(t *testing.T) {
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
 		require.Len(t, result, 1)
-		assert.Equal(t, compute.StateTerminated, result[0].State)
+		assert.Equal(t, driver.StateTerminated, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -294,7 +296,7 @@ func TestMatchesFilters(t *testing.T) {
 	inst := &instanceData{
 		ID:           "vm-123",
 		InstanceType: "Standard_B1s",
-		State:        compute.StateRunning,
+		State:        driver.StateRunning,
 		Tags:         map[string]string{"env": "prod", "team": "backend"},
 	}
 
@@ -578,7 +580,7 @@ func TestCancelSpotRequests(t *testing.T) {
 		// Instance should be terminated
 		instances, _ := m.DescribeInstances(ctx, []string{reqs[0].InstanceID}, nil)
 		require.Len(t, instances, 1)
-		assert.Equal(t, compute.StateTerminated, instances[0].State)
+		assert.Equal(t, driver.StateTerminated, instances[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -703,7 +705,7 @@ func TestDeleteAutoScalingGroup(t *testing.T) {
 		for _, id := range asg.InstanceIDs {
 			instances, _ := m.DescribeInstances(ctx, []string{id}, nil)
 			require.Len(t, instances, 1)
-			assert.Equal(t, compute.StateTerminated, instances[0].State)
+			assert.Equal(t, driver.StateTerminated, instances[0].State)
 		}
 	})
 
@@ -1327,7 +1329,7 @@ func TestCancelSpotRequestPersistentType(t *testing.T) {
 	// Instance should still be running (not terminated)
 	instances, _ := m.DescribeInstances(ctx, []string{reqs[0].InstanceID}, nil)
 	require.Len(t, instances, 1)
-	assert.Equal(t, compute.StateRunning, instances[0].State)
+	assert.Equal(t, driver.StateRunning, instances[0].State)
 }
 
 func TestCreateAutoScalingGroupWithAvailabilityZones(t *testing.T) {
@@ -1427,6 +1429,20 @@ func TestDeleteVolume(t *testing.T) {
 		err := m.DeleteVolume(ctx, "vol-nonexistent")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
+	})
+
+	t.Run("attached", func(t *testing.T) {
+		m := newTestMock()
+
+		vms, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img", InstanceType: "Standard_B1s"}, 1)
+		require.NoError(t, err)
+
+		vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 10})
+		require.NoError(t, err)
+		require.NoError(t, m.AttachVolume(ctx, vol.ID, vms[0].ID, "0"))
+
+		assert.Equal(t, driver.AzureReasonConflictingUserInput, cerrors.ReasonOf(m.AttachVolume(ctx, vol.ID, vms[0].ID, "1")))
+		assert.Equal(t, driver.AzureReasonOperationNotAllowed, cerrors.ReasonOf(m.DeleteVolume(ctx, vol.ID)))
 	})
 }
 
@@ -1718,7 +1734,7 @@ func TestSnapshotRestoreDiskImageFields(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	blob, err := src.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -1887,31 +1903,17 @@ func (c *vmMetricsCollector) series(resourceID, metricName string) []float64 {
 	return values
 }
 
-func TestSetInstanceVPC(t *testing.T) {
+func TestAssessPatchesUsesClock(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	cfg := driver.InstanceConfig{
-		ImageID:      "img-123",
-		InstanceType: "Standard_B1s",
-		Tags:         map[string]string{"env": "test"},
-	}
+	instances, err := m.RunInstances(ctx, driver.InstanceConfig{ImageID: "img-1", InstanceType: "t2"}, 1)
+	require.NoError(t, err)
 
-	t.Run("success", func(t *testing.T) {
-		instances, err := m.RunInstances(ctx, cfg, 1)
-		require.NoError(t, err)
+	started, err := m.AssessPatches(ctx, instances[0].ID)
+	require.NoError(t, err)
+	assert.Equal(t, time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC), started)
 
-		err = m.SetInstanceVPC(instances[0].ID, "vnet-123")
-		require.NoError(t, err)
-
-		desc, err := m.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-		require.NoError(t, err)
-		assert.Equal(t, 1, len(desc))
-		assert.Equal(t, "vnet-123", desc[0].VPCID)
-	})
-
-	t.Run("instance not found", func(t *testing.T) {
-		err := m.SetInstanceVPC("i-nonexistent", "vnet-123")
-		require.Error(t, err)
-	})
+	_, err = m.AssessPatches(ctx, "missing")
+	require.Error(t, err)
 }

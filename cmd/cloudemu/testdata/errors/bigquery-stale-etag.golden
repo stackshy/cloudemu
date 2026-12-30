@@ -1,0 +1,16 @@
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 412,
+    "errors": [
+      {
+        "message": "Precondition check failed.",
+        "reason": "conditionNotMet"
+      }
+    ],
+    "message": "Precondition check failed.",
+    "status": "FAILED_PRECONDITION"
+  }
+}

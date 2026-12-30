@@ -7,43 +7,28 @@ import (
 
 // notFound builds a ResourceNotFoundException-tagged error.
 func notFound(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExResourceNotFound,
-		Err:       errors.Newf(errors.NotFound, format, args...),
-	}
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, format, args...)
 }
 
 // alreadyExists builds a ResourceAlreadyExistsException-tagged error.
 func alreadyExists(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExResourceAlreadyExists,
-		Err:       errors.Newf(errors.AlreadyExists, format, args...),
-	}
+	return errors.NewReasonf(errors.AlreadyExists, driver.ExResourceAlreadyExists, format, args...)
 }
 
 // validation builds a ValidationException-tagged error.
 func validation(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExValidation,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExValidation, format, args...)
 }
 
 // limitExceeded builds a LimitExceededException-tagged error for breaches of a
 // documented maximum (e.g. the per-domain tag cap).
 func limitExceeded(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExLimitExceeded,
-		Err:       errors.Newf(errors.ResourceExhausted, format, args...),
-	}
+	return errors.NewReasonf(errors.ResourceExhausted, driver.ExLimitExceeded, format, args...)
 }
 
 // invalidToken builds an InvalidPaginationTokenException-tagged error for a
 // corrupt or out-of-range NextToken, so the client learns its token was bad
 // instead of silently re-reading the first page.
 func invalidToken(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExInvalidPaginationToken,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidPaginationToken, format, args...)
 }

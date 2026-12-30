@@ -3,6 +3,7 @@ package vertexai
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -61,7 +62,7 @@ func (h *Handler) datasetAction(w http.ResponseWriter, r *http.Request, p *vPath
 	case "export":
 		op, err = h.svc.ExportData(r.Context(), p.name, "")
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown dataset action: "+p.action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown dataset action: "+p.action))
 
 		return
 	}
@@ -123,7 +124,7 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, location 
 		out = append(out, datasetJSON(&dss[i]))
 	}
 
-	writeJSON(w, map[string]any{"datasets": out})
+	writeJSON(w, map[string]any{datasetsColl: out})
 }
 
 func (h *Handler) patchDataset(w http.ResponseWriter, r *http.Request, name string) {

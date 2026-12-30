@@ -51,7 +51,7 @@ func (m *Mock) checkGroupParentLocked(project, name, parentName string) error {
 }
 
 // ancestorsLocked walks a group's parents, nearest first. The visited set ends
-// the walk on a cycle restored from an older snapshot.
+// the walk if the parents ever form a cycle.
 func (m *Mock) ancestorsLocked(name string) []string {
 	var out []string
 

@@ -26,11 +26,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
+	"github.com/stackshy/cloudemu/v2/internal/ec2filter"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -142,52 +142,46 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0}          //nolint:gochecknoglobals // package-level test fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StatePending,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StatePending,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "start",
 		emitsStateEvents:  true,
-		idempotentStates:  []string{compute.StateRunning, compute.StatePending},
+		idempotentStates:  []string{driver.StateRunning, driver.StatePending},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateStopping,
-		finalState:        compute.StateStopped,
+		intermediateState: driver.StateStopping,
+		finalState:        driver.StateStopped,
 		metricValues:      zeroMetricValues,
 		errVerb:           "stop",
 		emitsStateEvents:  true,
-		idempotentStates:  []string{compute.StateStopped, compute.StateStopping},
+		idempotentStates:  []string{driver.StateStopped, driver.StateStopping},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 		emitsStateEvents:  true,
 	}
 )
 
+// instanceData is a stored instance. A stored value is never written: every
+// change goes through editInstance, which stores an edited copy.
 type instanceData struct {
-	// mu guards every field below that is mutated after the instance is first
-	// published to m.instances (State, settle, Tags, InstanceType,
-	// SecurityGroups, VPCID and the ModifyInstanceAttribute-backed flags). Any
-	// path that reads or writes those fields on a stored instance MUST hold mu
-	// for the duration; memstore only makes the map lookup atomic, not the
-	// pointed-to struct (see docs/architecture.md, "Concurrency & thread
-	// safety"). The exemplar is providers/aws/sqs.queueData.mu.
-	mu           sync.Mutex
 	ID           string
 	ImageID      string
 	InstanceType string
 	// State is the readable instance state. The authoritative transition
 	// validator is m.sm (internal/statemachine, itself locked); State is the
-	// synchronized mirror rendered by Describe, and is only ever written under
-	// mu in lockstep with an m.sm transition.
+	// synchronized mirror rendered by Describe, and is only ever written in
+	// lockstep with an m.sm transition, inside the store write.
 	State          string
 	PrivateIP      string
 	PublicIP       string
@@ -201,8 +195,8 @@ type instanceData struct {
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
 	engineBacked bool
-	// disableAPITermination is the termination-protection flag set via
-	// ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
+	// disableAPITermination is the termination-protection flag set at launch or
+	// via ModifyInstanceAttribute(DisableApiTermination). When true, real EC2
 	// rejects TerminateInstances with OperationNotPermitted.
 	disableAPITermination bool
 	// sourceDestCheck mirrors the instance's source/destination check flag
@@ -249,50 +243,32 @@ type operatorData struct {
 	Principal string
 }
 
-// terminationProtected reports the DisableApiTermination flag under mu.
-func (d *instanceData) terminationProtected() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// editInstance applies fn to a copy of instance id and stores it when fn
+// succeeds.
+func (m *Mock) editInstance(id string, fn func(*instanceData) error) error {
+	found, err := m.instances.Mutate(id, func(p **instanceData) error {
+		return fn(*p)
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
 
-	return d.disableAPITermination
+	return err
 }
 
-// readState returns the instance's current lifecycle state under mu.
-func (d *instanceData) readState() string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	return d.State
-}
-
-// isEngineBacked reports whether a real compute engine backs this instance,
-// read under mu.
-func (d *instanceData) isEngineBacked() bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	return d.engineBacked
-}
-
-// clearEngineBacked drops the engine-backed flag under mu, after the backing
-// has been deprovisioned.
-func (d *instanceData) clearEngineBacked() {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
-	d.engineBacked = false
-}
+// errUnchanged ends an edit that has nothing to store.
+var errUnchanged = errors.New("ec2: unchanged")
 
 type asgData struct {
 	config   driver.AutoScalingGroup
-	policies *memstore.Store[driver.ScalingPolicy]
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of the AWS EC2 service.
 type Mock struct {
 	// reservedInstances is the region's Reserved Instance state, saved inside
 	// the EC2 snapshot.
-	reservedInstances *ReservedInstances
+	reservedInstances *reservedInstances
 
 	instances    *memstore.Store[*instanceData]
 	asgs         *memstore.Store[*asgData]
@@ -453,7 +429,7 @@ func (m *Mock) emitLifecycleMetrics(ctx context.Context, instanceID string, valu
 // New creates a new EC2 mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		reservedInstances:      NewReservedInstances(opts),
+		reservedInstances:      newReservedInstances(),
 		instances:              memstore.New[*instanceData](),
 		asgs:                   memstore.New[*asgData](),
 		spotRequests:           memstore.New[*driver.SpotInstanceRequest](),
@@ -466,7 +442,7 @@ func New(opts *config.Options) *Mock {
 		keyPairs:               memstore.New[*driver.KeyPairInfo](),
 		placementGroups:        memstore.New[*driver.PlacementGroup](),
 		iamProfileAssociations: memstore.New[*iamProfileAssociation](),
-		sm:                     statemachine.New(compute.VMTransitions()),
+		sm:                     statemachine.New(driver.VMTransitions()),
 		opts:                   opts,
 
 		managedResourceVisibility: visibilityVisible,
@@ -485,9 +461,6 @@ func (m *Mock) nextIP() string {
 // account-level managed-resource-visibility ("hidden") resolved once by the
 // caller, so this never touches m.mu (avoiding nested read locks).
 func toInstance(d *instanceData, hidden bool, now time.Time) driver.Instance {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	sg := make([]string, len(d.SecurityGroups))
 	copy(sg, d.SecurityGroups)
 
@@ -517,8 +490,8 @@ func toInstance(d *instanceData, hidden bool, now time.Time) driver.Instance {
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.settle.Observe(now, d.State),
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
 		SecurityGroups: sg, Tags: tags, LaunchTime: d.LaunchTime,
-		ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: d.monitoring,
-		Operator: operator, MetadataOptions: d.metadataOptions,
+		ReservationID: d.reservationID, KeyName: d.keyName, Monitoring: nonEmpty(d.monitoring, monitoringDisabled),
+		Operator: operator, MetadataOptions: mergeMetadataOptions(&d.metadataOptions, &driver.MetadataOptions{}),
 		IamInstanceProfile: iamProfile,
 	}
 }
@@ -544,15 +517,25 @@ func defaultMetadataOptions() driver.MetadataOptions {
 func (m *Mock) ModifyInstanceMetadataOptions(
 	_ context.Context, instanceID string, update driver.MetadataOptions,
 ) (*driver.MetadataOptions, error) {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	var result driver.MetadataOptions
+
+	err := m.editInstance(instanceID, func(inst *instanceData) error {
+		inst.metadataOptions = mergeMetadataOptions(&inst.metadataOptions, &update)
+		result = inst.metadataOptions
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
+	return &result, nil
+}
 
-	opts := inst.metadataOptions
+// mergeMetadataOptions applies the non-zero fields of update to cur (the
+// launch defaults when cur is unset) and returns the result, marked applied.
+func mergeMetadataOptions(cur, update *driver.MetadataOptions) driver.MetadataOptions {
+	opts := *cur
 	if opts.State == "" {
 		opts = defaultMetadataOptions()
 	}
@@ -578,17 +561,20 @@ func (m *Mock) ModifyInstanceMetadataOptions(
 	}
 
 	opts.State = "applied"
-	inst.metadataOptions = opts
 
-	result := opts
-
-	return &result, nil
+	return opts
 }
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	if count <= 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "count must be greater than 0")
+	}
+
+	if cfg.MinCount != 0 {
+		if err := m.CheckInstanceCounts(ctx, cfg.MinCount, count); err != nil {
+			return nil, err
+		}
 	}
 
 	// Bound the requested count so an oversized MaxCount can't drive an
@@ -609,7 +595,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 }
 
 // clientTokenLaunch is the shared result of an in-flight tokened RunInstances:
-// waiters block on done, then read ids/err (written before done is closed).
+// waiters block on done, then read ids/err (set before done is closed).
 type clientTokenLaunch struct {
 	done chan struct{}
 	ids  []string
@@ -629,7 +615,7 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 	if ids, ok := m.clientTokens[token]; ok {
 		m.mu.Unlock()
 
-		return m.renderInstancesByID(ids), nil
+		return m.relaunched(ids)
 	}
 
 	if inflight, ok := m.clientTokenInflight[token]; ok {
@@ -640,7 +626,7 @@ func (m *Mock) runInstancesIdempotent(ctx context.Context, cfg driver.InstanceCo
 			return nil, inflight.err
 		}
 
-		return m.renderInstancesByID(inflight.ids), nil
+		return m.relaunched(inflight.ids)
 	}
 
 	launch := &clientTokenLaunch{done: make(chan struct{})}
@@ -704,18 +690,14 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 	for i := 0; i < count; i++ {
 		id := idgen.GenerateID("i-")
 
-		tags := make(map[string]string, len(cfg.Tags))
-
-		for k, v := range cfg.Tags {
-			tags[k] = v
-		}
+		tags := launchTags(&cfg)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: m.allocatePrivateIP(subnetID, subnetCIDR),
+			State: driver.StatePending, PrivateIP: m.allocatePrivateIP(subnetID, subnetCIDR),
 			SubnetID: subnetID, VPCID: vpcID,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime:         m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
@@ -726,6 +708,8 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 			monitoring:         monitoringDisabled,
 			metadataOptions:    defaultMetadataOptions(),
 			iamInstanceProfile: iamProfile,
+
+			disableAPITermination: cfg.DisableAPITermination,
 		}
 
 		if cfg.Managed {
@@ -747,10 +731,10 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 			inst.engineBacked = true
 		}
 
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
-		inst.settle = settle.Pending(compute.StatePending, m.opts.Clock.Now(),
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
+		inst.settle = settle.Pending(driver.StatePending, m.opts.Clock.Now(),
 			m.opts.SettleDuration(settle.DefaultInstanceSettle))
 		// Publish only after the instance is fully initialized so a concurrent
 		// Describe can never observe a half-written State/settle.
@@ -792,7 +776,7 @@ func (m *Mock) launchInstances(ctx context.Context, cfg driver.InstanceConfig, c
 	// Managed instances stay unobservable, as with their metrics.
 	for _, inst := range created {
 		if !isManaged(inst) {
-			m.emitStateChanges(ctx, inst.ID, compute.StatePending, compute.StateRunning)
+			m.emitStateChanges(ctx, inst.ID, driver.StatePending, driver.StateRunning)
 		}
 	}
 
@@ -833,17 +817,19 @@ func (m *Mock) materializeInstanceVolumes(cfg driver.InstanceConfig, instanceID 
 			volType = defaultVolumeType
 		}
 
-		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now)
+		m.createAttachedVolume(instanceID, device, volType, size, bdm.AutoDelete, az, now, volumeTags(&cfg))
 	}
 
 	if !bootCreated {
-		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now)
+		m.createAttachedVolume(instanceID, defaultRootDeviceName, defaultVolumeType, imageRootDeviceSize, true, az, now, volumeTags(&cfg))
 	}
 }
 
 // createAttachedVolume stores a new EBS volume already in-use and attached to
 // instanceID at device, carrying the attachment-scoped DeleteOnTermination flag.
-func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int, deleteOnTermination bool, az, now string) {
+func (m *Mock) createAttachedVolume(
+	instanceID, device, volType string, size int, deleteOnTermination bool, az, now string, tags map[string]string,
+) {
 	id := fmt.Sprintf("vol-%012d", m.volCounter.Add(1))
 
 	iops, throughput := ebsPerformanceDefaults(volType, size, 0, 0)
@@ -860,6 +846,7 @@ func (m *Mock) createAttachedVolume(instanceID, device, volType string, size int
 		DeleteOnTermination: deleteOnTermination,
 		IOPS:                iops,
 		Throughput:          throughput,
+		Tags:                tags,
 	})
 }
 
@@ -877,6 +864,16 @@ func (m *Mock) renderInstancesByID(ids []string) []driver.Instance {
 	}
 
 	return out
+}
+
+// relaunched answers a retry of a tokened launch. The instances may be gone.
+func (m *Mock) relaunched(ids []string) ([]driver.Instance, error) {
+	out := m.renderInstancesByID(ids)
+	if len(out) == 0 {
+		return nil, cerrors.New(cerrors.FailedPrecondition, "driver returned zero instances")
+	}
+
+	return out, nil
 }
 
 // resolveSubnet returns the subnet a launch actually lands in, the VPC that
@@ -1057,14 +1054,14 @@ func (m *Mock) transitionInstancesDeferEvents(
 			return changedIDs, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 		}
 
-		changed, err := m.transitionOne(inst, id, *t)
+		changed, err := m.transitionOne(id, *t)
 		if err != nil {
 			return changedIDs, err
 		}
 
 		// Managed instances are hidden from Describe; keep them out of metrics
-		// and events too so a hidden instance isn't observable. Emitted outside
-		// inst.mu so a metrics callback can't deadlock against it.
+		// and events too so a hidden instance isn't observable. Emitted after
+		// the store write so a metrics callback can't deadlock against it.
 		if changed && !isManaged(inst) {
 			m.emitLifecycleMetrics(ctx, id, t.metricValues)
 			changedIDs = append(changedIDs, id)
@@ -1085,34 +1082,39 @@ func (m *Mock) emitTransitionEvents(ctx context.Context, ids []string, t *lifecy
 	}
 }
 
-// transitionOne applies one lifecycle transition to inst under its own lock,
-// keeping inst.State in lockstep with the m.sm transition. It reports whether
-// the state actually changed (false when the request was idempotent).
+// transitionOne applies one lifecycle transition to instance id in one store
+// write, keeping its State in lockstep with the m.sm transition. It reports
+// whether the state actually changed (false when the request was idempotent).
 //
 //nolint:gocritic // t is a small read-only config; copying once per call is fine.
-func (m *Mock) transitionOne(inst *instanceData, id string, t lifecycleTransition) (bool, error) {
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
+func (m *Mock) transitionOne(id string, t lifecycleTransition) (bool, error) {
+	err := m.editInstance(id, func(inst *instanceData) error {
+		// Real AWS EC2 documents Start/Stop as idempotent on the target state.
+		// Skip the state machine and return success without changing state
+		// when we're already there.
+		if isIdempotent(inst.State, t.idempotentStates) {
+			return errUnchanged
+		}
 
-	// Real AWS EC2 documents Start/Stop as idempotent on the target state. Skip
-	// the state machine and return success without changing state when we're
-	// already there.
-	if isIdempotent(inst.State, t.idempotentStates) {
+		if serr := m.sm.Transition(id, t.intermediateState); serr != nil {
+			return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, serr)
+		}
+
+		inst.State = t.intermediateState
+		_ = m.sm.Transition(id, t.finalState)
+		inst.State = t.finalState
+		// A lifecycle transition supersedes any post-launch settle window, so
+		// the instance reports its new terminal state rather than a stale
+		// "pending".
+		inst.settle = settle.Window{}
+
+		return nil
+	})
+	if errors.Is(err, errUnchanged) {
 		return false, nil
 	}
 
-	if err := m.sm.Transition(id, t.intermediateState); err != nil {
-		return false, cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
-	}
-
-	inst.State = t.intermediateState
-	_ = m.sm.Transition(id, t.finalState)
-	inst.State = t.finalState
-	// A lifecycle transition supersedes any post-launch settle window, so the
-	// instance reports its new terminal state rather than a stale "pending".
-	inst.settle = settle.Window{}
-
-	return true, nil
+	return err == nil, err
 }
 
 func isIdempotent(state string, idempotentStates []string) bool {
@@ -1137,16 +1139,23 @@ func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error 
 	return m.transitionInstances(ctx, instanceIDs, rebootTransition)
 }
 
+// TerminateInstances terminates the instances a caller names.
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	// Termination protection: real EC2 rejects the whole call with
 	// OperationNotPermitted if any target has DisableApiTermination set.
 	for _, id := range instanceIDs {
-		if inst, ok := m.instances.Get(id); ok && inst.terminationProtected() {
+		if inst, ok := m.instances.Get(id); ok && inst.disableAPITermination {
 			return cerrors.Newf(cerrors.PermissionDenied,
 				"instance %q may not be terminated: termination protection is enabled", id)
 		}
 	}
 
+	return m.terminate(ctx, instanceIDs)
+}
+
+// terminate ends instances whether or not they are protected: the protection
+// holds for TerminateInstances, not for a scale-in or a canceled spot request.
+func (m *Mock) terminate(ctx context.Context, instanceIDs []string) error {
 	// The terminated events are published only after volumes and ENIs are
 	// released below, so a subscriber reacting to "terminated" (e.g. deleting
 	// the volume or subnet) never sees them still attached.
@@ -1185,28 +1194,31 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 	// instance can't be terminated again, so this must be best-effort: continue
 	// through the whole batch and aggregate errors, otherwise one instance's
 	// Deprovision failure would strand the rest with a live backing and no API
-	// path to clean it up. The cleared flag is persisted back into the store.
+	// path to clean it up. The cleared flag is stored back.
 	engine := m.opts.ComputeEngine
 
 	var errs []error
 
 	for _, id := range instanceIDs {
 		inst, ok := m.instances.Get(id)
-		if !ok || !inst.isEngineBacked() {
+		if !ok || !inst.engineBacked {
 			continue
 		}
 
 		di := driver.Instance{ID: inst.ID}
 		// Deprovision is a potentially blocking engine call, so it runs outside
-		// inst.mu; only the flag flip is taken under the lock.
+		// the store write; only the flag flip is stored.
 		if err := computeengine.Deprovision(ctx, engine, &di); err != nil {
 			errs = append(errs, err)
 
 			continue
 		}
 
-		inst.clearEngineBacked()
-		m.instances.Set(id, inst)
+		_ = m.editInstance(id, func(cur *instanceData) error {
+			cur.engineBacked = false
+
+			return nil
+		})
 	}
 
 	return errors.Join(errs...)
@@ -1221,11 +1233,22 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	if !inst.isEngineBacked() {
+	if !inst.engineBacked {
 		return nil, nil
 	}
 
 	return computeengine.ConsoleOutput(ctx, m.opts.ComputeEngine, instanceID)
+}
+
+// ConsoleOutput is GetConsoleOutput with the output's timestamp: the read time
+// on the provider clock, since the engine output is captured on each read.
+func (m *Mock) ConsoleOutput(ctx context.Context, instanceID string) (*driver.ConsoleOutput, error) {
+	out, err := m.GetConsoleOutput(ctx, instanceID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &driver.ConsoleOutput{Output: out, Timestamp: m.opts.Clock.Now().UTC()}, nil
 }
 
 func (m *Mock) DescribeInstances(
@@ -1318,11 +1341,6 @@ func (m *Mock) visibility() string {
 }
 
 func matchesFilters(inst *instanceData, filters []driver.DescribeFilter, now time.Time) bool {
-	// Filters read mutable fields (State, settle, InstanceType, Tags), so match
-	// under the instance's own lock to stay consistent with concurrent writers.
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-
 	for _, f := range filters {
 		if matched, _ := instanceFilterMatch(inst, f, now); !matched {
 			return false
@@ -1342,7 +1360,7 @@ func validateInstanceFilters(filters []driver.DescribeFilter) error {
 
 	for _, f := range filters {
 		if _, known := instanceFilterMatch(&probe, f, time.Time{}); !known {
-			return cerrors.Newf(cerrors.InvalidArgument, "The filter '%s' is invalid", f.Name)
+			return errInvalidFilter(f.Name)
 		}
 	}
 
@@ -1355,10 +1373,15 @@ func validateInstanceFilters(filters []driver.DescribeFilter) error {
 // separately.
 func instanceFilterMatch(inst *instanceData, f driver.DescribeFilter, now time.Time) (matched, known bool) {
 	if field, ok := instanceFilterField(inst, f.Name, now); ok {
-		return containsValue(f.Values, field), true
+		return ec2filter.Match(f.Values, field), true
 	}
 
-	return matchesTagFilter(inst, f)
+	// DescribeInstances refuses a tag filter without a key.
+	if f.Name == "tag:" {
+		return false, false
+	}
+
+	return matchTagFilter(inst.Tags, f)
 }
 
 // instanceFilterField maps a scalar DescribeInstances filter name to the
@@ -1376,13 +1399,13 @@ func instanceFilterField(inst *instanceData, name string, now time.Time) (field 
 		"instance-state-name": inst.settle.Observe(now, inst.State),
 		"vpc-id":              inst.VPCID,
 		"subnet-id":           inst.SubnetID,
-		"image-id":            inst.ImageID,
+		filterImageID:         inst.ImageID,
 		"private-ip-address":  inst.PrivateIP,
 		"private-dns-name":    privateDNSNameFor(inst.PrivateIP),
 		"key-name":            inst.keyName,
 		"reservation-id":      inst.reservationID,
-		"availability-zone":   instanceZone,
-		"architecture":        instanceArchitecture,
+		filterZone:            instanceZone,
+		filterArchitecture:    instanceArchitecture,
 		"instance-lifecycle":  "",
 	}
 
@@ -1411,66 +1434,49 @@ func privateDNSNameFor(ip string) string {
 	return "ip-" + strings.ReplaceAll(ip, ".", "-") + ".ec2.internal"
 }
 
-// matchesTagFilter evaluates "tag:<key>" and "tag-key" filters, returning
-// whether inst matches and whether f was a tag filter at all (so a non-tag name
-// is reported unknown to validateInstanceFilters).
-func matchesTagFilter(inst *instanceData, f driver.DescribeFilter) (matched, known bool) {
-	switch {
-	case len(f.Name) > 4 && f.Name[:4] == "tag:":
-		tagVal, ok := inst.Tags[f.Name[4:]]
+// matchTagFilter matches the tag:<key> and tag-key filters.
+func matchTagFilter(tags map[string]string, f driver.DescribeFilter) (matched, known bool) {
+	if key, ok := strings.CutPrefix(f.Name, "tag:"); ok {
+		v, has := tags[key]
 
-		return ok && containsValue(f.Values, tagVal), true
-	case f.Name == "tag-key":
-		for k := range inst.Tags {
-			if containsValue(f.Values, k) {
-				return true, true
-			}
-		}
+		return has && ec2filter.MatchTag(f.Values, v), true
+	}
 
-		return false, true
-	default:
+	if f.Name != "tag-key" {
 		return false, false
 	}
-}
 
-func containsValue(values []string, target string) bool {
-	for _, v := range values {
-		if v == target {
-			return true
+	for k := range tags {
+		if ec2filter.MatchTag(f.Values, k) {
+			return true, true
 		}
 	}
 
-	return false
+	return false, true
 }
 
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
-
-	if inst.State != compute.StateStopped {
-		return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
-	}
-
-	if input.InstanceType != "" {
-		inst.InstanceType = input.InstanceType
-	}
-
-	if input.Tags != nil {
-		if inst.Tags == nil {
-			inst.Tags = map[string]string{}
+	return m.editInstance(instanceID, func(inst *instanceData) error {
+		if inst.State != driver.StateStopped {
+			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 		}
 
-		for k, v := range input.Tags {
-			inst.Tags[k] = v
+		if input.InstanceType != "" {
+			inst.InstanceType = input.InstanceType
 		}
-	}
 
-	return nil
+		if input.Tags != nil {
+			if inst.Tags == nil {
+				inst.Tags = map[string]string{}
+			}
+
+			for k, v := range input.Tags {
+				inst.Tags[k] = v
+			}
+		}
+
+		return nil
+	})
 }
 
 // Instance-attribute names honored by SetInstanceAttribute / GetInstanceAttribute.
@@ -1498,37 +1504,40 @@ const (
 // part of the portable Compute driver. Unlike ModifyInstance it does not
 // require the instance to be stopped.
 func (m *Mock) SetInstanceAttribute(ctx context.Context, instanceID, name, value string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	err := m.editInstance(instanceID, func(inst *instanceData) error {
+		return inst.setAttribute(name, value)
+	})
+	if err != nil {
+		return err
 	}
 
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
+	// The networking mock's primary-ENI copy of this flag is what
+	// DescribeInstances/DescribeNetworkInterfaces actually report; keep it in
+	// step so the two describe paths never disagree.
+	if name == attrSourceDestCheck && m.networking != nil {
+		_ = m.networking.SetPrimaryNetworkInterfaceSourceDestCheck(ctx, instanceID, parseBool(value))
+	}
 
+	return nil
+}
+
+// setAttribute sets the instance attribute name on d, a copy being edited.
+func (d *instanceData) setAttribute(name, value string) error {
 	switch name {
 	case attrDisableAPITermination:
-		inst.disableAPITermination = parseBool(value)
+		d.disableAPITermination = parseBool(value)
 	case attrSourceDestCheck:
-		sourceDestCheck := parseBool(value)
-		inst.sourceDestCheck = sourceDestCheck
-
-		// The networking mock's primary-ENI copy of this flag is what
-		// DescribeInstances/DescribeNetworkInterfaces actually report; keep
-		// it in step so the two describe paths never disagree.
-		if m.networking != nil {
-			_ = m.networking.SetPrimaryNetworkInterfaceSourceDestCheck(ctx, instanceID, sourceDestCheck)
-		}
+		d.sourceDestCheck = parseBool(value)
 	case attrEbsOptimized:
-		inst.ebsOptimized = parseBool(value)
+		d.ebsOptimized = parseBool(value)
 	case attrDisableAPIStop:
-		inst.disableAPIStop = parseBool(value)
+		d.disableAPIStop = parseBool(value)
 	case attrInstanceInitiatedShutdownBehavior:
-		inst.shutdownBehavior = value
+		d.shutdownBehavior = value
 	case attrUserData:
-		inst.userData = value
+		d.userData = value
 	case attrMonitoring:
-		inst.monitoring = value
+		d.monitoring = value
 	default:
 		return cerrors.Newf(cerrors.InvalidArgument, "unsupported instance attribute %q", name)
 	}
@@ -1548,19 +1557,14 @@ func parseBool(value string) bool {
 // backing ModifyInstanceAttribute(Groups) for VPC instances. It replaces the set
 // rather than merging, matching AWS's GroupId.N semantics.
 func (m *Mock) SetInstanceSecurityGroups(_ context.Context, instanceID string, groupIDs []string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
 	sg := make([]string, len(groupIDs))
 	copy(sg, groupIDs)
 
-	inst.mu.Lock()
-	inst.SecurityGroups = sg
-	inst.mu.Unlock()
+	return m.editInstance(instanceID, func(inst *instanceData) error {
+		inst.SecurityGroups = sg
 
-	return nil
+		return nil
+	})
 }
 
 // GetInstanceAttribute reads a single instance attribute, backing the AWS wire
@@ -1570,9 +1574,6 @@ func (m *Mock) GetInstanceAttribute(_ context.Context, instanceID, name string) 
 	if !ok {
 		return "", cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
-
-	inst.mu.Lock()
-	defer inst.mu.Unlock()
 
 	if v, ok := inst.boolAttribute(name); ok {
 		return strconv.FormatBool(v), nil
@@ -1586,7 +1587,7 @@ func (m *Mock) GetInstanceAttribute(_ context.Context, instanceID, name string) 
 }
 
 // boolAttribute returns the boolean instance attribute named by name and whether
-// name is a boolean attribute. Caller holds inst.mu.
+// name is a boolean attribute.
 func (d *instanceData) boolAttribute(name string) (value, ok bool) {
 	switch name {
 	case attrDisableAPITermination:
@@ -1604,7 +1605,7 @@ func (d *instanceData) boolAttribute(name string) (value, ok bool) {
 
 // stringAttribute returns the string instance attribute named by name and whether
 // name is a string attribute. instanceInitiatedShutdownBehavior defaults to
-// "stop" when unset. Caller holds inst.mu.
+// "stop" when unset.
 func (d *instanceData) stringAttribute(name string) (value string, ok bool) {
 	switch name {
 	case attrInstanceInitiatedShutdownBehavior:
@@ -1624,28 +1625,15 @@ func (d *instanceData) stringAttribute(name string) (value string, ok bool) {
 	}
 }
 
-// SetInstanceVPC sets the VPC ID on an existing instance. This is a test
-// helper since RunInstances does not automatically resolve VPC from subnet.
-func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	inst, ok := m.instances.Get(instanceID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	inst.mu.Lock()
-	inst.VPCID = vpcID
-	inst.mu.Unlock()
-
-	return nil
-}
-
 // LaunchManaged provisions a service-managed instance (Operator.Managed=true,
 // the given Principal) and returns its instance id. It lets another service
 // (e.g. ECS registering a container instance) surface a real managed EC2
 // instance, so managed-resource visibility (#300) applies to it. Satisfies the
 // ecs provider's ManagedInstanceLauncher interface.
-func (m *Mock) LaunchManaged(instanceType, principal string, tags map[string]string) (string, error) {
-	instances, err := m.RunInstances(context.Background(), driver.InstanceConfig{
+//
+//cloudemu:nointercept a step of the ECS call that registers the instance; no EC2 operation
+func (m *Mock) LaunchManaged(ctx context.Context, instanceType, principal string, tags map[string]string) (string, error) {
+	instances, err := m.RunInstances(ctx, driver.InstanceConfig{
 		InstanceType: instanceType,
 		Managed:      true,
 		Principal:    principal,
@@ -1843,7 +1831,7 @@ func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device stri
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
-	if state := inst.readState(); state != compute.StateRunning && state != compute.StateStopped {
+	if state := inst.State; state != driver.StateRunning && state != driver.StateStopped {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"instance %q is in state %q; a volume can only attach to a running or stopped instance",
 			instanceID, state)
@@ -2056,11 +2044,6 @@ func (m *Mock) DescribeSnapshots(_ context.Context, ids []string) ([]driver.Snap
 //
 //nolint:dupl,gocritic // parallel snapshot/image attribute-modify; hugeParam interface signature is fixed
 func (m *Mock) ModifySnapshotAttribute(_ context.Context, input driver.ModifySnapshotAttributeInput) error {
-	snap, ok := m.snapshots.Get(input.SnapshotID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", input.SnapshotID)
-	}
-
 	grants := make([]driver.SnapshotCreateVolumePermission, 0, len(input.Groups)+len(input.UserIDs))
 	for _, g := range input.Groups {
 		grants = append(grants, driver.SnapshotCreateVolumePermission{Group: g})
@@ -2070,12 +2053,19 @@ func (m *Mock) ModifySnapshotAttribute(_ context.Context, input driver.ModifySna
 		grants = append(grants, driver.SnapshotCreateVolumePermission{UserID: u})
 	}
 
-	if input.OperationType == operationTypeRemove {
-		snap.CreateVolumePermissions = removePermissions(snap.CreateVolumePermissions, grants)
-		return nil
-	}
+	found, _ := m.snapshots.Mutate(input.SnapshotID, func(p **driver.SnapshotInfo) error {
+		snap := *p
+		if input.OperationType == operationTypeRemove {
+			snap.CreateVolumePermissions = removePermissions(snap.CreateVolumePermissions, grants)
+		} else {
+			snap.CreateVolumePermissions = addPermissions(snap.CreateVolumePermissions, grants)
+		}
 
-	snap.CreateVolumePermissions = addPermissions(snap.CreateVolumePermissions, grants)
+		return nil
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", input.SnapshotID)
+	}
 
 	return nil
 }
@@ -2173,7 +2163,7 @@ func (m *Mock) createImage(
 
 	// Real EC2 reboots a running instance before snapshotting so its filesystem
 	// is flushed, unless NoReboot is set. A stopped instance is never rebooted.
-	if !noReboot && inst.readState() == compute.StateRunning {
+	if !noReboot && inst.State == driver.StateRunning {
 		if err := m.transitionInstances(ctx, []string{cfg.InstanceID}, rebootTransition); err != nil {
 			return nil, err
 		}
@@ -2425,11 +2415,6 @@ func (m *Mock) CopyImage(_ context.Context, input driver.CopyImageInput) (*drive
 //
 //nolint:dupl,gocritic // parallel snapshot/image attribute-modify; hugeParam interface signature is fixed
 func (m *Mock) ModifyImageAttribute(_ context.Context, input driver.ModifyImageAttributeInput) error {
-	img, ok := m.images.Get(input.ImageID)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "image %q not found", input.ImageID)
-	}
-
 	grants := make([]driver.ImageLaunchPermission, 0, len(input.Groups)+len(input.UserIDs))
 	for _, g := range input.Groups {
 		grants = append(grants, driver.ImageLaunchPermission{Group: g})
@@ -2439,12 +2424,19 @@ func (m *Mock) ModifyImageAttribute(_ context.Context, input driver.ModifyImageA
 		grants = append(grants, driver.ImageLaunchPermission{UserID: u})
 	}
 
-	if input.OperationType == operationTypeRemove {
-		img.LaunchPermissions = removePermissions(img.LaunchPermissions, grants)
-		return nil
-	}
+	found, _ := m.images.Mutate(input.ImageID, func(p **driver.ImageInfo) error {
+		img := *p
+		if input.OperationType == operationTypeRemove {
+			img.LaunchPermissions = removePermissions(img.LaunchPermissions, grants)
+		} else {
+			img.LaunchPermissions = addPermissions(img.LaunchPermissions, grants)
+		}
 
-	img.LaunchPermissions = addPermissions(img.LaunchPermissions, grants)
+		return nil
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "image %q not found", input.ImageID)
+	}
 
 	return nil
 }
@@ -2662,11 +2654,29 @@ func (m *Mock) ImportKeyPair(_ context.Context, in driver.ImportKeyPairInput) (*
 // type), matching AWS EC2 ModifyVolume. Size may only grow. Original values are
 // captured before mutation and returned alongside the requested targets.
 func (m *Mock) ModifyVolume(_ context.Context, in driver.ModifyVolumeInput) (*driver.VolumeModification, error) {
-	vol, ok := m.volumes.Get(in.VolumeID)
-	if !ok {
+	var mod *driver.VolumeModification
+
+	found, err := m.volumes.Mutate(in.VolumeID, func(p **driver.VolumeInfo) error {
+		var merr error
+
+		mod, merr = m.modifyVolume(*p, &in)
+
+		return merr
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "volume %q not found", in.VolumeID)
 	}
 
+	if err != nil {
+		return nil, err
+	}
+
+	return mod, nil
+}
+
+// modifyVolume applies in to vol, a copy being edited, and returns the
+// modification it started.
+func (m *Mock) modifyVolume(vol *driver.VolumeInfo, in *driver.ModifyVolumeInput) (*driver.VolumeModification, error) {
 	orig := *vol
 
 	targetSize := orig.Size
@@ -2860,4 +2870,30 @@ func describeResources[T any](store *memstore.Store[*T], ids []string) []T {
 	}
 
 	return result
+}
+
+// ResolveInstance returns ref when it is an EC2 instance id (i-...) this service holds.
+func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
+	if !m.instances.Has(ref) {
+		return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
+	}
+
+	return ref, nil
+}
+
+// CheckInstanceCounts implements driver.LaunchChecker.
+//
+//cloudemu:nointercept checks a request before the intercepted call; no AWS operation
+func (*Mock) CheckInstanceCounts(_ context.Context, minCount, maxCount int) error {
+	if minCount < 1 {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value '%d' for parameter minCount is invalid. minCount must be greater than 0", minCount)
+	}
+
+	if maxCount < minCount {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value '%d' for parameter maxCount is invalid. maxCount must be greater than or equal to minCount %d", maxCount, minCount)
+	}
+
+	return nil
 }

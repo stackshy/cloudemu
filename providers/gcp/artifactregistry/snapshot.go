@@ -10,7 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // artifactregistrySnapshot is the full serialized state of the GCP Artifact
 // Registry mock: every repository keyed by name, each carrying its metadata,
@@ -41,9 +41,12 @@ type imageSnapshot struct {
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
 }
 
-// Snapshot captures every repository and its images as JSON. includeAssets is
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every repository and its images as JSON. IncludeBodies is
 // unused: image records carry no bulk blob bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -58,7 +61,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Repos[name] = rs
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
@@ -86,9 +89,9 @@ func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
 
 // Restore rebuilds every repository under its original name with its images and
 // scan results intact.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap artifactregistrySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("artifactregistry: parse snapshot: %w", err)
 	}
 
@@ -96,7 +99,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	defer m.mu.Unlock()
 
 	for name, rs := range snap.Repos {
-		rd, err := restoreRepo(rs)
+		rd, err := restoreRepo(rs, memstore.WithCounter(m.writes))
 		if err != nil {
 			return err
 		}
@@ -107,11 +110,11 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-func restoreRepo(rs *repoSnapshot) (*repoData, error) {
+func restoreRepo(rs *repoSnapshot, counted memstore.Option) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
-		images:        memstore.New[*imageData](),
-		scans:         memstore.New[*driver.ScanResult](),
+		images:        memstore.New[*imageData](counted),
+		scans:         memstore.New[*driver.ScanResult](counted),
 		policy:        rs.Policy,
 		scanOnPush:    rs.ScanOnPush,
 		tagMutability: rs.TagMutability,

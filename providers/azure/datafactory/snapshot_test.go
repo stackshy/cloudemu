@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
@@ -25,7 +27,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("GetFactory: %v", err)
 	}
 
-	data, err := m.Snapshot(context.Background(), false)
+	data, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -30,11 +30,6 @@ func (h *Handler) createMembership(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.UserID == "" || body.GroupID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "userId and groupId are required")
-		return
-	}
-
 	info, err := h.identity.CreateOCIGroupMembership(r.Context(), body.UserID, body.GroupID)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)

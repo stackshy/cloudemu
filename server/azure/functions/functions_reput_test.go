@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -60,7 +61,7 @@ func TestFunctionRePUTPreservesKeysAnd200(t *testing.T) {
 func doJSON(t *testing.T, ctx context.Context, hc *http.Client, method, url, body string) int {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(ctx, method, url, strings.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, sdkconfig.WithAPIVersion(url, "2023-12-01"), strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("new request: %v", err)
 	}
@@ -81,7 +82,7 @@ func doJSON(t *testing.T, ctx context.Context, hc *http.Client, method, url, bod
 func functionDefaultKey(t *testing.T, ctx context.Context, hc *http.Client, url string) string {
 	t.Helper()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sdkconfig.WithAPIVersion(url, "2023-12-01"), nil)
 	if err != nil {
 		t.Fatalf("new listkeys request: %v", err)
 	}

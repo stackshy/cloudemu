@@ -4,27 +4,10 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
-
-// functionURLManager is the AWS-specific Lambda Function URL surface. Function
-// URLs aren't part of the portable Serverless driver, so the handler
-// type-asserts for it rather than requiring every cloud to implement it.
-type functionURLManager interface {
-	CreateFunctionURLConfig(ctx context.Context, cfg sdrv.FunctionURLConfig) (*sdrv.FunctionURLConfig, error)
-	GetFunctionURLConfig(ctx context.Context, functionName, qualifier string) (*sdrv.FunctionURLConfig, error)
-	UpdateFunctionURLConfig(ctx context.Context, cfg sdrv.FunctionURLConfig) (*sdrv.FunctionURLConfig, error)
-	DeleteFunctionURLConfig(ctx context.Context, functionName, qualifier string) error
-	ListFunctionURLConfigs(ctx context.Context, functionName string) ([]sdrv.FunctionURLConfig, error)
-}
-
-// functionURLResolver is the AWS-specific surface behind an invoke made
-// through a generated Function URL's host, rather than the control-plane path
-// every other Lambda operation uses. Asserted the same way as
-// functionURLManager.
-type functionURLResolver interface {
-	ResolveFunctionURL(ctx context.Context, host string) (*sdrv.FunctionURLConfig, error)
-}
 
 // corsJSON is the AWS Cors shape shared by the Function URL request and response.
 type corsJSON struct {
@@ -105,14 +88,14 @@ func toFunctionURLResponse(u *sdrv.FunctionURLConfig) functionURLResponse {
 // /2021-10-31/functions/{name}/url (create/get/update/delete) and
 // /2021-10-31/functions/{name}/urls (list).
 func (h *Handler) serveFunctionURL(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	mgr, ok := h.fn.(functionURLManager)
+	mgr, ok := h.fn.(sdrv.LambdaFunctionURLs)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "function urls not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "function urls not supported"))
 		return
 	}
 
 	if a.name == "" {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 		return
 	}
 
@@ -122,14 +105,14 @@ func (h *Handler) serveFunctionURL(w http.ResponseWriter, r *http.Request, op op
 	case subURLs:
 		listFunctionURLConfigs(w, r, op, mgr, a.name)
 	default:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported Lambda path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported Lambda path"))
 	}
 }
 
 // serveFunctionURLItem handles POST/GET/PUT/DELETE on .../{name}/url. All four
 // operations accept the target qualifier ("" and "$LATEST" both mean the
 // unqualified $LATEST URL) as the Qualifier query parameter, not the body.
-func serveFunctionURLItem(w http.ResponseWriter, r *http.Request, op opID, mgr functionURLManager, name, qualifier string) {
+func serveFunctionURLItem(w http.ResponseWriter, r *http.Request, op opID, mgr sdrv.LambdaFunctionURLs, name, qualifier string) {
 	switch op {
 	case opCreateFunctionURLConfig:
 		writeFunctionURL(w, r, mgr.CreateFunctionURLConfig, name, qualifier, http.StatusCreated)
@@ -151,7 +134,7 @@ func serveFunctionURLItem(w http.ResponseWriter, r *http.Request, op opID, mgr f
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -182,9 +165,9 @@ func writeFunctionURL(
 	writeJSON(w, status, toFunctionURLResponse(u))
 }
 
-func listFunctionURLConfigs(w http.ResponseWriter, r *http.Request, op opID, mgr functionURLManager, name string) {
+func listFunctionURLConfigs(w http.ResponseWriter, r *http.Request, op opID, mgr sdrv.LambdaFunctionURLs, name string) {
 	if op != opListFunctionURLConfigs {
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 

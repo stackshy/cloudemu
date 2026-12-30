@@ -18,12 +18,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
 	cwtypes "github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cwprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	cwserver "github.com/stackshy/cloudemu/v2/server/aws/cloudwatch"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -35,9 +34,9 @@ func newWidgetServer(t *testing.T, seedMetrics int) *httptest.Server {
 	p := cwprovider.New(config.NewOptions())
 	now := time.Now().UTC()
 
-	var data []mondriver.MetricDatum
-
 	for i := 0; i < seedMetrics; i++ {
+		var data []mondriver.MetricDatum
+
 		for k := 0; k < 6; k++ {
 			data = append(data, mondriver.MetricDatum{
 				Namespace: "W/App", MetricName: "Load", Value: float64(10*k + i%7),
@@ -45,10 +44,10 @@ func newWidgetServer(t *testing.T, seedMetrics int) *httptest.Server {
 				Timestamp:  now.Add(-time.Duration(k) * 10 * time.Minute),
 			})
 		}
-	}
 
-	if err := p.PutMetricData(context.Background(), data); err != nil {
-		t.Fatalf("seed: %v", err)
+		if err := p.PutMetricData(context.Background(), data); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
 	}
 
 	ts := httptest.NewServer(cwserver.New(p))
@@ -292,12 +291,7 @@ func TestWidgetImageCBORAndJSON(t *testing.T) {
 	ts := newWidgetServer(t, 1)
 	widget := widgetJSON(t, basicWidget(nil))
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
-	if err != nil {
-		t.Fatal(err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	c := awscw.NewFromConfig(cfg, func(o *awscw.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
@@ -351,9 +345,7 @@ func TestWidgetImageCBORAndJSON(t *testing.T) {
 func TestSearchCappedAt500(t *testing.T) {
 	ts := newWidgetServer(t, 520)
 
-	cfg, _ := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")))
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 	c := awscw.NewFromConfig(cfg, func(o *awscw.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 
 	now := time.Now()
@@ -373,26 +365,26 @@ func TestSearchCappedAt500(t *testing.T) {
 	}
 }
 
-type listCounter struct {
-	*cwprovider.Mock
-	lists int
-}
+// listCounter is a metric source of another namespace: a listing of all metrics
+// reads it once, and reading a metric of W/App does not.
+type listCounter struct{ lists int }
 
-func (l *listCounter) ListMetricsActive(ctx context.Context, within time.Duration) ([]mondriver.MetricIdentifier, error) {
+func (l *listCounter) Metrics(context.Context) []cwprovider.SourceMetric {
 	l.lists++
 
-	return l.Mock.ListMetricsActive(ctx, within)
+	return nil
 }
 
 // TestSearchListsMetricsOncePerRequest checks that several SEARCH expressions
 // in one request share one metric listing.
 func TestSearchListsMetricsOncePerRequest(t *testing.T) {
-	lc := &listCounter{Mock: cwprovider.New(config.NewOptions())}
-	_ = lc.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	m, lc := cwprovider.New(config.NewOptions()), &listCounter{}
+	_ = m.PutMetricData(context.Background(), []mondriver.MetricDatum{
 		{Namespace: "W/App", MetricName: "Load", Value: 1, Dimensions: map[string]string{"Host": "a"}, Timestamp: time.Now()},
 	})
+	m.SetMetricSource("W/Other", lc)
 
-	ts := httptest.NewServer(cwserver.New(lc))
+	ts := httptest.NewServer(cwserver.New(m))
 	t.Cleanup(ts.Close)
 
 	widget := `{"metrics":[[{"expression":"SEARCH('{W/App,Host}', 'Average', 60)"}],` +

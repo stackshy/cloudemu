@@ -355,7 +355,12 @@ func TestResolveRouteTarget(t *testing.T) {
 
 func TestToVpcXMLStateDefaults(t *testing.T) {
 	h := newFullHandler()
-	in := &netdriver.VPCInfo{ID: "vpc-x", CIDRBlock: "10.0.0.0/16"} // no State
+
+	// The provider sets the state.
+	in, err := h.vpc.CreateVPC(t.Context(), netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	got := h.toVpcXML(in)
 	if got.State != "available" {
@@ -374,7 +379,16 @@ func TestToSubnetXMLStateDefaults(t *testing.T) {
 	const usableIPs = 251
 
 	h := newFullHandler()
-	in := &netdriver.SubnetInfo{ID: "subnet-x", VPCID: "vpc-x", AvailableIPAddressCount: usableIPs}
+
+	vpc, err := h.vpc.CreateVPC(t.Context(), netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	in, err := h.vpc.CreateSubnet(t.Context(), netdriver.SubnetConfig{VPCID: vpc.ID, CIDRBlock: "10.0.1.0/24"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	got := h.toSubnetXML(in, "us-east-1")
 	if got.State != "available" {

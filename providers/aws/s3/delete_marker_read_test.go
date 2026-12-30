@@ -30,15 +30,15 @@ func TestGetHeadCurrentDeleteMarker(t *testing.T) {
 			_, headErr := m.HeadObject(ctx, "b", "k")
 
 			for _, err := range []error{getErr, headErr} {
-				var dm *driver.DeleteMarkerError
-				if !errors.As(err, &dm) {
-					t.Fatalf("err = %v (%T), want *driver.DeleteMarkerError", err, err)
+				dm, ok := cerrors.DetailOf[driver.DeleteMarkerDetail](err)
+				if !ok || !errors.Is(err, driver.ErrDeleteMarker) {
+					t.Fatalf("err = %v (%T), want driver.ErrDeleteMarker with its detail", err, err)
 				}
 
 				assertEqual(t, markerID, dm.VersionID)
 
 				if dm.LastModified == "" {
-					t.Fatal("DeleteMarkerError.LastModified is empty")
+					t.Fatal("DeleteMarkerDetail.LastModified is empty")
 				}
 
 				if !cerrors.IsNotFound(err) {

@@ -207,9 +207,7 @@ func (m *Mock) ListFlowExecutions(ctx context.Context, flowID, aliasID string, p
 		}
 	}
 
-	sortByTimeDesc(out, func(e driver.FlowExecution) string { return e.StartedAt + e.ARN })
-
-	return paginate(out, page, defaultListPage)
+	return newestFirst(out, func(e driver.FlowExecution) []string { return []string{e.StartedAt + e.ARN} }, page)
 }
 
 // StopFlowExecution aborts a running execution; a finished one can't be

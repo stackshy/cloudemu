@@ -4,6 +4,7 @@ import (
 	"context"
 
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // SubnetResolver is the slice of the networking mock this package needs to
@@ -26,12 +27,12 @@ func (m *Mock) SetSubnetResolver(r SubnetResolver) {
 // per-subnet detail list (id + availability zone). Every input subnet id is
 // preserved in the returned list even when the resolver can't see it, so
 // subnet_ids always round-trip; the AZ is filled in when known.
-func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (string, []Subnet) {
-	details := make([]Subnet, 0, len(subnetIDs))
+func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (string, []rdbdriver.RedshiftSubnet) {
+	details := make([]rdbdriver.RedshiftSubnet, 0, len(subnetIDs))
 
 	if m.subnetResolver == nil {
 		for _, id := range subnetIDs {
-			details = append(details, Subnet{ID: id})
+			details = append(details, rdbdriver.RedshiftSubnet{ID: id})
 		}
 
 		return "", details
@@ -40,7 +41,7 @@ func (m *Mock) resolveSubnets(ctx context.Context, subnetIDs []string) (string, 
 	azByID, vpcID := m.lookupSubnets(ctx, subnetIDs)
 
 	for _, id := range subnetIDs {
-		details = append(details, Subnet{ID: id, AvailabilityZone: azByID[id]})
+		details = append(details, rdbdriver.RedshiftSubnet{ID: id, AvailabilityZone: azByID[id]})
 	}
 
 	return vpcID, details

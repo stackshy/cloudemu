@@ -1,21 +1,19 @@
 package persist_test
 
 import (
+	"encoding/json"
 	"flag"
-	"go/ast"
-	"go/parser"
-	"go/token"
+	"maps"
 	"os"
-	"path/filepath"
-	"reflect"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 //nolint:gochecknoglobals // a test flag, read once per run.
@@ -26,8 +24,7 @@ const snapshotKeysGolden = "testdata/snapshot_keys.golden"
 // TestGuardSnapshotKeys pins the name of every section a snapshot file
 // holds, because a renamed key silently drops that data on the next restore
 // of an older file. Lines are <provider>/<service> ("aws" for the global AWS
-// services and OCM, "aws@<region>" for the regional ones) plus the top-level
-// "kubernetes" section. A change fails until the golden is rewritten with
+// services and OCM, "aws@<region>" for the regional ones). A change fails until the golden is rewritten with
 // go test -run TestGuardSnapshotKeys ./persist -update, so it shows in review.
 func TestGuardSnapshotKeys(t *testing.T) {
 	got := strings.Join(snapshotKeys(t), "\n") + "\n"
@@ -72,14 +69,14 @@ func TestGuardSnapshotKeys(t *testing.T) {
 	}
 }
 
-// snapshotKeys derives the keys the way serve writes them: the AWS global and
-// regional service maps, the OCM key serverkit adds under "aws", the Azure,
-// GCP and OCI service maps, and the top-level sections of persist.Snapshot
-// other than the header and the provider map.
+// snapshotKeys derives the keys the way serve writes them, from the snapshot
+// tags on the provider structs: the AWS global services (OCM among them) under
+// "aws" and the regional ones under "aws@<region>", as serve splits
+// them, the Azure, GCP and OCI services, the Kubernetes data plane and its CA, and the
+// top-level members of a bundle other than the header, the provider map and the
+// end marker.
 func snapshotKeys(t *testing.T) []string {
 	t.Helper()
-
-	aws := cloudemu.NewAWS()
 
 	var out []string
 
@@ -89,66 +86,49 @@ func snapshotKeys(t *testing.T) []string {
 		}
 	}
 
-	add("aws", aws.GlobalSnapshotServices())
-	add("aws@<region>", aws.RegionalSnapshotServices())
-	add("azure", cloudemu.NewAzure().SnapshotServices())
-	add("gcp", cloudemu.NewGCP().SnapshotServices())
-	add("oci", cloudemu.NewOCI().SnapshotServices())
-
-	out = append(out, "aws/"+ocmSnapshotKey(t))
-
-	st := reflect.TypeFor[persist.Snapshot]()
-	for i := range st.NumField() {
-		name, _, _ := strings.Cut(st.Field(i).Tag.Get("json"), ",")
-		if name != "schemaVersion" && name != "meta" && name != "providers" {
-			out = append(out, name)
-		}
+	global, regional, err := snapshot.Discover(cloudemu.NewAWS())
+	if err != nil {
+		t.Fatal(err)
 	}
+
+	add("aws", global)
+	add("aws@<region>", regional)
+	add("azure", snapServices(t, cloudemu.NewAzure()))
+	add("gcp", snapServices(t, cloudemu.NewGCP()))
+	add("oci", snapServices(t, cloudemu.NewOCI()))
+
+	k8s, err := kubernetes.NewTargets(true).Services()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	add("kubernetes", k8s)
+
+	out = append(out, bundleMembers(t)...)
 
 	slices.Sort(out)
 
 	return out
 }
 
-// ocmSnapshotKey reads the key serverkit stores OCM under. The constant is
-// unexported, so it is parsed from the source.
-func ocmSnapshotKey(t *testing.T) string {
+func bundleMembers(t *testing.T) []string {
 	t.Helper()
 
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join("..", "server", "serverkit", "serverkit.go"), nil, 0)
+	bundle, err := persisttest.Export(t.Context(), nil, persist.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	for _, d := range f.Decls {
-		gd, ok := d.(*ast.GenDecl)
-		if !ok || gd.Tok != token.CONST {
-			continue
-		}
-
-		for _, spec := range gd.Specs {
-			vs, ok := spec.(*ast.ValueSpec)
-			if !ok {
-				continue
-			}
-
-			for i, n := range vs.Names {
-				if n.Name != "ocmSnapshotKey" || i >= len(vs.Values) {
-					continue
-				}
-
-				if lit, ok := vs.Values[i].(*ast.BasicLit); ok {
-					if v, err := strconv.Unquote(lit.Value); err == nil {
-						return v
-					}
-				}
-			}
-		}
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(bundle, &members); err != nil {
+		t.Fatal(err)
 	}
 
-	t.Fatal("server/serverkit/serverkit.go: no string constant ocmSnapshotKey")
+	for _, k := range []string{"format", "formatVersion", "meta", "idCounter", "providers", "end"} {
+		delete(members, k)
+	}
 
-	return ""
+	return slices.Collect(maps.Keys(members))
 }
 
 func lineSet(text string) map[string]bool {

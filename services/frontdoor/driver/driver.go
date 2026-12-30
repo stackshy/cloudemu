@@ -36,10 +36,18 @@ type AzureFrontDoorProfile struct {
 	ResourceGroup string
 	Location      string
 	SKUName       string
-	Identity      map[string]any
+	Identity      map[string]any //clonegen:tree
 	Tags          map[string]string
-	OtherProps    map[string]any
+	OtherProps    map[string]any //clonegen:tree
 	ETag          string
+}
+
+// AzureFrontDoorProfileUpdate is the partial-update payload for an Azure Front
+// Door profile (ARM PATCH, Profiles.Update). Every field is optional: a nil
+// Tags map or nil pointer leaves the corresponding attribute untouched.
+type AzureFrontDoorProfileUpdate struct {
+	Tags                         map[string]string
+	OriginResponseTimeoutSeconds *int
 }
 
 // AzureFrontDoorEndpoint is the natively-stored afdEndpoints child. Location and
@@ -52,7 +60,7 @@ type AzureFrontDoorEndpoint struct {
 	Profile       string
 	Location      string
 	Tags          map[string]string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -65,7 +73,7 @@ type AzureFrontDoorOriginGroup struct {
 	Name          string
 	ResourceGroup string
 	Profile       string
-	Properties    map[string]any
+	Properties    map[string]any //clonegen:tree
 	ETag          string
 }
 
@@ -76,6 +84,8 @@ type AzureFrontDoorOriginGroup struct {
 // profile returns NotFound. An empty resourceGroup on a profile list means
 // subscription-wide. Deleting a profile cascades to its endpoints and origin
 // groups.
+//
+//cloudemu:primary
 type AzureFrontDoorProfiles interface {
 	// CreateOrUpdateProfile stores p as a full replace and reports whether it did
 	// not previously exist (created==true → HTTP 201, else 200). The returned value
@@ -85,6 +95,12 @@ type AzureFrontDoorProfiles interface {
 	) (stored *AzureFrontDoorProfile, created bool, err error)
 	// GetProfile returns the profile identified by (resourceGroup, name), or NotFound.
 	GetProfile(ctx context.Context, rg, name string) (*AzureFrontDoorProfile, error)
+	// UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
+	// to the profile identified by (rg, name), returning NotFound if it does not exist.
+	// Nil fields leave the stored values untouched. The returned value is a defensive copy.
+	UpdateProfile(
+		ctx context.Context, rg, name string, upd AzureFrontDoorProfileUpdate,
+	) (*AzureFrontDoorProfile, error)
 	// DeleteProfile removes the profile and cascades to every endpoint and origin
 	// group under it, returning NotFound if the profile does not exist.
 	DeleteProfile(ctx context.Context, rg, name string) error

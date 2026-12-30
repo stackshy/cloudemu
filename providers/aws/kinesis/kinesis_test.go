@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesis"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
@@ -196,8 +197,8 @@ func TestPutRecordRejectsOversizeData(t *testing.T) {
 		Data:         make([]byte, (1<<20)+1),
 	})
 
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExInvalidArgument {
+	apiErr, ok := err.(*cerrors.Error)
+	if !ok || apiErr.Reason != driver.ExInvalidArgument {
 		t.Fatalf("oversize record should be InvalidArgumentException, got %v", err)
 	}
 }
@@ -217,8 +218,8 @@ func TestPutRecordsRejectsTooManyRecords(t *testing.T) {
 
 	_, _, err := m.PutRecords(ctx, "s", "", entries)
 
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExInvalidArgument {
+	apiErr, ok := err.(*cerrors.Error)
+	if !ok || apiErr.Reason != driver.ExInvalidArgument {
 		t.Fatalf("501-record batch should be InvalidArgumentException, got %v", err)
 	}
 }
@@ -301,8 +302,8 @@ func TestShardIteratorExpiresAfterTTL(t *testing.T) {
 
 	_, err := m.GetRecords(ctx, it, 10)
 
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExExpiredIterator {
+	apiErr, ok := err.(*cerrors.Error)
+	if !ok || apiErr.Reason != driver.ExExpiredIterator {
 		t.Fatalf("expired iterator should be ExpiredIteratorException, got %v", err)
 	}
 }
@@ -355,8 +356,8 @@ func TestExpiredIteratorForMissingShard(t *testing.T) {
 
 	_, err := m.GetRecords(ctx, it, 10)
 
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExExpiredIterator {
+	apiErr, ok := err.(*cerrors.Error)
+	if !ok || apiErr.Reason != driver.ExExpiredIterator {
 		t.Fatalf("missing shard should be ExpiredIteratorException, got %v", err)
 	}
 }

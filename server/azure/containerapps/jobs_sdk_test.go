@@ -23,6 +23,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -36,7 +37,7 @@ const (
 func jobsClient(t *testing.T, ts *httptest.Server) *armappcontainers.JobsClient {
 	t.Helper()
 
-	c, err := armappcontainers.NewJobsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armappcontainers.NewJobsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +197,7 @@ func TestSDKJobLifecycle(t *testing.T) {
 		t.Errorf("list by subscription = %v, %v", bySub.Value, err)
 	}
 
-	graph, err := armresourcegraph.NewClientFactory(fakeCred{}, clientOpts(ts))
+	graph, err := armresourcegraph.NewClientFactory(sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,7 @@ func TestSDKJobPatch(t *testing.T) {
 
 func TestSDKJobExecutions(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 10, 30, 0, 0, time.UTC))
-	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithClock(clock))))
+	ts := httptest.NewTLSServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(subID), config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, subID, rgName)
 
@@ -273,7 +274,7 @@ func TestSDKJobExecutions(t *testing.T) {
 	stop, err := jobs.BeginStopExecution(ctx, rgName, jobName, *first.Name, nil)
 	done(t, stop, err)
 
-	api, err := armappcontainers.NewContainerAppsAPIClient(subID, fakeCred{}, clientOpts(ts))
+	api, err := armappcontainers.NewContainerAppsAPIClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -319,7 +320,7 @@ func TestSDKJobExecutions(t *testing.T) {
 		t.Fatalf("executions after the schedule fired = %+v", execs)
 	}
 
-	listClient, err := armappcontainers.NewJobsExecutionsClient(subID, fakeCred{}, clientOpts(ts))
+	listClient, err := armappcontainers.NewJobsExecutionsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -340,7 +341,7 @@ func TestSDKEnvironmentReference(t *testing.T) {
 	ctx := context.Background()
 	envs := createEnv(t, ts)
 
-	apps, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	apps, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -385,7 +386,7 @@ func TestSDKPatchKeepsTheRest(t *testing.T) {
 	ctx := context.Background()
 	envs := createEnv(t, ts)
 
-	apps, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	apps, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +440,7 @@ func createAll(t *testing.T, ts *httptest.Server) map[string]string {
 	t.Helper()
 	createEnv(t, ts)
 
-	apps, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	apps, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +482,7 @@ func TestSDKLocationCannotChange(t *testing.T) {
 	ctx := context.Background()
 	ids := createAll(t, ts)
 
-	envs, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	envs, err := armappcontainers.NewManagedEnvironmentsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

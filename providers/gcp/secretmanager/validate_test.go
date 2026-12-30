@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,5 +188,69 @@ func TestIAMMemberValidation(t *testing.T) {
 
 	for _, good := range []string{"allUsers", "serviceAccount:a@p.iam.gserviceaccount.com", "deleted:user:a@b.c?uid=1"} {
 		assert.NoError(t, set(good), good)
+	}
+}
+
+func TestRefuseReplication(t *testing.T) {
+	create := func(r *driver.GCPReplication) func() error {
+		return func() error {
+			_, err := New(config.NewOptions()).CreateSecret(t.Context(), driver.SecretConfig{Name: "s", Replication: r}, nil)
+
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{
+			Name: "neither", Reason: "invalidArgument", Message: "replication must specify automatic or userManaged",
+			Call: create(&driver.GCPReplication{}),
+		},
+		{
+			Name: "no replica", Reason: "invalidArgument", Message: "userManaged replication requires at least one replica",
+			Call: create(&driver.GCPReplication{UserManaged: []driver.GCPReplica{}}),
+		},
+	})
+}
+
+func TestCheckSecretMask(t *testing.T) {
+	m := newTestMock()
+
+	for _, mask := range []string{
+		"labels", "labels,annotations", "customerManagedEncryption", "rotation.next_rotation_time", "versionDestroyTtl",
+	} {
+		if err := m.CheckSecretMask(t.Context(), mask); err != nil {
+			t.Errorf("mask %q: unexpected error %v", mask, err)
+		}
+	}
+
+	for _, mask := range []string{"", "replication", "labels,replication", "name"} {
+		if err := m.CheckSecretMask(t.Context(), mask); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("mask %q: err = %v, want InvalidArgument", mask, err)
+		}
+	}
+}
+
+func TestGetSecretLocation(t *testing.T) {
+	m := newTestMock()
+
+	if l, err := m.GetSecretLocation(t.Context(), "us-central1"); err != nil || l.DisplayName != "Iowa" {
+		t.Errorf("location = %v, %v", l, err)
+	}
+
+	if _, err := m.GetSecretLocation(t.Context(), "none"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing location = %v, want NotFound", err)
+	}
+}
+
+func TestCreateSecretRequiresReplication(t *testing.T) {
+	m := newTestMock()
+
+	_, err := m.CreateSecret(t.Context(), driver.SecretConfig{Name: "s", RequireReplication: true}, nil)
+	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != "replication is required" {
+		t.Fatalf("create without replication = %v", err)
+	}
+
+	if _, err := m.GetSecret(t.Context(), "s"); !cerrors.IsNotFound(err) {
+		t.Fatalf("a refused create stored the secret: %v", err)
 	}
 }

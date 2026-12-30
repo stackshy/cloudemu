@@ -8,9 +8,6 @@ import (
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
-// maxDescribeExportTasks is the DescribeExportTasks limit maximum and default.
-const maxDescribeExportTasks = 50
-
 // dispatchExport handles the export task operations and StartLiveTail,
 // delegating the policy operations to dispatchPolicies.
 func (h *Handler) dispatchExport(w http.ResponseWriter, r *http.Request, op string) {
@@ -49,21 +46,9 @@ func (h *Handler) createExportTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, f := range []struct {
-		name string
-		v    *int64
-	}{{"from", req.From}, {"to", req.To}} {
-		if f.v == nil {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
-				"1 validation error detected: Value null at '"+f.name+"' failed to satisfy constraint: Member must not be null")
-
-			return
-		}
-	}
-
 	id, err := ext.CreateExportTask(r.Context(), &logdriver.CreateExportTaskInput{
 		TaskName: req.TaskName, LogGroupName: req.LogGroupName, LogStreamNamePrefix: req.LogStreamNamePrefix,
-		From: time.UnixMilli(*req.From).UTC(), To: time.UnixMilli(*req.To).UTC(),
+		From: exportTime(req.From), To: exportTime(req.To),
 		Destination: req.Destination, DestinationPrefix: req.DestinationPrefix,
 	})
 	if err != nil {
@@ -72,6 +57,16 @@ func (h *Handler) createExportTask(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]string{"taskId": id})
+}
+
+// exportTime is the time an epoch in milliseconds names, zero when the request
+// has none.
+func exportTime(ms *int64) time.Time {
+	if ms == nil {
+		return time.Time{}
+	}
+
+	return time.UnixMilli(*ms).UTC()
 }
 
 type exportTaskStatusJSON struct {
@@ -113,16 +108,8 @@ func (h *Handler) describeExportTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Limit < 0 || req.Limit > maxDescribeExportTasks {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException",
-			"1 validation error detected: Value at 'limit' failed to satisfy constraint: "+
-				"Member must have value between 1 and 50")
-
-		return
-	}
-
 	tasks, err := ext.DescribeExportTasks(r.Context(), logdriver.DescribeExportTasksInput{
-		TaskID: req.TaskID, StatusCode: req.StatusCode,
+		TaskID: req.TaskID, StatusCode: req.StatusCode, PageSize: int(req.Limit),
 	})
 	if err != nil {
 		writeErr(w, err)

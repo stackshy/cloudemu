@@ -63,10 +63,10 @@ type Schedule struct {
 	ScheduleExpressionTimezone string
 	State                      string
 	KmsKeyArn                  string
-	StartDate                  json.RawMessage
-	EndDate                    json.RawMessage
-	FlexibleTimeWindow         json.RawMessage
-	Target                     json.RawMessage
+	StartDate                  json.RawMessage `json:",omitempty"`
+	EndDate                    json.RawMessage `json:",omitempty"`
+	FlexibleTimeWindow         json.RawMessage `json:",omitempty"`
+	Target                     json.RawMessage `json:",omitempty"`
 	CreationDate               time.Time
 	LastModificationDate       time.Time
 }
@@ -120,6 +120,8 @@ type GroupFilter struct {
 
 // Scheduler is the Amazon EventBridge Scheduler control-plane surface:
 // schedules, the groups that contain them, and a group's resource tags.
+//
+//cloudemu:primary
 type Scheduler interface {
 	CreateSchedule(ctx context.Context, in *ScheduleInput) (*Schedule, error)
 	GetSchedule(ctx context.Context, group, name string) (*Schedule, error)

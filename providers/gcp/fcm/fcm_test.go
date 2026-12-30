@@ -505,3 +505,41 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
 }
+
+func TestCheckMessageTarget(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.CheckMessageTarget(t.Context(), "", "topic", ""))
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", ""), "is required")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "token", "topic", ""), "may be set")
+}
+
+func TestSendMessage(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+
+	for _, tc := range []struct {
+		msg         driver.GCPMessage
+		topic, text string
+	}{
+		{driver.GCPMessage{Topic: "news", Title: "t", Body: "hello"}, "news", "hello"},
+		{driver.GCPMessage{Topic: "news", Data: map[string]string{"k": "v"}}, "news", "data"},
+		{driver.GCPMessage{Token: "device"}, directTopic, "message"},
+		{driver.GCPMessage{Condition: "'a' in topics"}, directTopic, "message"},
+	} {
+		out, err := m.SendMessage(ctx, tc.msg)
+		require.NoError(t, err)
+
+		td, ok := m.topics.Get(tc.topic)
+		require.True(t, ok)
+
+		last := td.messages[len(td.messages)-1]
+		assert.Equal(t, out.MessageID, last.ID)
+		assert.Equal(t, tc.text, last.Message)
+		assert.Equal(t, tc.msg.Title, last.Subject)
+	}
+
+	_, err := m.SendMessage(ctx, driver.GCPMessage{Token: "device", Topic: "other"})
+	require.ErrorContains(t, err, "may be set")
+	assert.False(t, m.topics.Has("other"))
+}

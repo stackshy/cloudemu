@@ -1,0 +1,8 @@
+# https://docs.oracle.com/en-us/iaas/Content/API/References/apierrors.htm
+status: 404
+Content-Type: application/json
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "injected x17"
+}

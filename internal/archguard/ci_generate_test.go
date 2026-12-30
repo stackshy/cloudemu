@@ -2,17 +2,18 @@ package archguard
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
 
-const generateJobName = "Generate"
+const generateJobName = checksJobName
 
 // TestGuardGeneratedFilesFresh keeps docs/coverage and the other generated
-// files fresh (contract 3): the Generate job runs on every change to the
-// root module, and its step, run with a fake go generate, passes when
+// files fresh: the Checks job runs on every change, and its
+// go generate step, run with a fake go generate, passes when
 // go generate ./... changes nothing and fails when it modifies a committed
 // file or writes a new one.
 func TestGuardGeneratedFilesFresh(t *testing.T) {
@@ -35,12 +36,11 @@ func checkGenerate(t *testing.T, wf ciWorkflow) []string {
 
 	var out []string
 
-	j := wf.Jobs[id]
-	if j.If != "${{ !cancelled() && needs.changes.outputs.root != 'false' }}" || !slices.Contains(j.Needs, "changes") {
-		out = append(out, fmt.Sprintf("%q must need changes and run unless root is false, got if: %q", generateJobName, j.If))
+	j, st := runStepOf(t, wf, generateJobName, "go generate")
+	if j.If != "" || st.If != gateIf {
+		out = append(out, fmt.Sprintf("the go generate step of %q must run on every change and after a red step, got if: %q and %q",
+			generateJobName, j.If, st.If))
 	}
-
-	_, st := runStepOf(t, wf, generateJobName, "go generate")
 
 	// The fake go generate leaves the tree alone, rewrites a committed file
 	// or writes a new one, as GEN says.
@@ -52,7 +52,12 @@ func checkGenerate(t *testing.T, wf ciWorkflow) []string {
 fi`
 
 	for _, mode := range []string{"none", "modify", "add"} {
-		dir, _ := gitRepo(t, map[string]string{"docs/coverage/aws.md": "aws\n"})
+		dir, _ := gitRepo(t, map[string]string{"docs/coverage/aws.md": "aws\n", "go.mod": "module m\n"})
+
+		// A red go mod tidy before it leaves its changes.
+		if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module untidy\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 
 		r := stepRun{script: st.Run, dir: dir, env: map[string]string{"GEN": mode}, tools: map[string]string{"go": fakeGo}}.run(t)
 
@@ -82,6 +87,7 @@ func TestGeneratedFilesFreshCatches(t *testing.T) {
 	for name, tc := range map[string]struct {
 		from, to, want string
 	}{
+		"starts-untidy":    {"git checkout -q -- .\n", "", "exits 1 when go generate changes none"},
 		"report-only":      {"exit 1", "exit 0", "exits 0 when go generate changes modify"},
 		"tracked-only":     {`changed="$(git status --porcelain)"`, `changed="$(git diff --name-only)"`, "exits 0 when go generate changes add"},
 		"generate-nothing": {"go generate ./...\n", "go generate ./internal/coveragegen\n", "does not run go generate ./..."},

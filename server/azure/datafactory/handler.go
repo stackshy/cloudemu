@@ -6,10 +6,7 @@
 // resource, configured with a custom endpoint, hit this handler the same way
 // they hit management.azure.com, driving the shared datafactory driver.
 //
-// Microsoft.DataFactory is a distinct ARM provider namespace, so registration
-// order relative to the other Azure handlers is unconstrained; it must register
-// before the permissive BlobStorage fallback so a factory request is not
-// swallowed as a blob call.
+// Microsoft.DataFactory is a distinct ARM provider namespace.
 //
 // Coverage:
 //
@@ -29,9 +26,10 @@
 package datafactory
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
@@ -47,10 +45,9 @@ func New(df dfdriver.Factories) *Handler {
 	return &Handler{df: df}
 }
 
-// Matches claims ARM URLs targeting Microsoft.DataFactory/factories. The provider
-// namespace is disjoint from every other Azure handler, so registration order is
-// unconstrained; registered before the BlobStorage fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.DataFactory/factories. The
+// provider namespace is disjoint from every other Azure handler.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -59,11 +56,16 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.Provider == providerName && rp.ResourceType == factoriesType
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, factoriesType)
+}
+
 // ServeHTTP routes on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -100,35 +102,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PurgeResourceGroup deletes every factory stored under the given resource group,
-// backing the resource-group cascade delete. Best-effort: a single failure is
-// returned but does not stop the remaining teardown. The subscription is unused
-// (the emulator is single-estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	factories, err := h.df.ListFactoriesByResourceGroup(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range factories {
-		if derr := h.df.DeleteFactory(ctx, factories[i].ResourceGroup, factories[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // writeSubResourceDeferred rejects an addressable factory child resource (linked
 // services, datasets, pipelines, triggers, ...) the core control plane does not
 // model yet.
 func writeSubResourceDeferred(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-		"data factory sub-resource is not supported")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "data factory sub-resource is not supported"))
 }

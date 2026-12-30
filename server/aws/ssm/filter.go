@@ -54,13 +54,8 @@ func matchStringFilter(md *ssmdriver.ParameterMetadata, f parameterStringFilter)
 		return true
 	}
 
-	option := f.Option
-	if option == "" {
-		option = optionEquals
-	}
-
 	for _, v := range f.Values {
-		if matchValue(field, option, v) {
+		if matchValue(field, f.Option, v) {
 			return true
 		}
 	}
@@ -91,7 +86,7 @@ func matchValue(field, option, value string) bool {
 		return strings.HasPrefix(field, value)
 	case optionContains:
 		return strings.Contains(field, value)
-	default: // Equals
+	default: // Equals, also when no option is sent
 		return field == value
 	}
 }

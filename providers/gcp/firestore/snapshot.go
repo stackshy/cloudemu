@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
+	"maps"
+	"slices"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -13,80 +16,66 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// snapshotVersion marks snapshots whose documents carry value kinds and that
-// record the named databases.
+// snapshotVersion is the Version every Firestore section records. Restore does
+// not read it: persist.FormatVersion decides which layout a file holds.
 const snapshotVersion = 2
-
-// tableNameParts is the project, database and collection path of a table name.
-const tableNameParts = 3
-
-// AdminState is the admin API's resource records (databases, indexes, fields),
-// saved and restored together with the documents.
-type AdminState interface {
-	ExportState() (json.RawMessage, error)
-	ImportState(data json.RawMessage) error
-}
-
-// RegisterAdminState attaches the admin records to this store's snapshots. A
-// blob restored before registration is applied now.
-func (m *Mock) RegisterAdminState(s AdminState) {
-	m.mu.Lock()
-	m.admin = s
-	pending := m.adminBlob
-	m.mu.Unlock()
-
-	if pending != nil {
-		// A blob that cannot be applied leaves the admin records empty rather
-		// than failing server construction.
-		_ = s.ImportState(pending)
-	}
-}
 
 // firestoreSnapshot is the full serialized state of the Firestore mock: every
 // collection keyed by name, each with its config (including composite indexes),
 // documents, TTL/listener configuration, snapshot records, sequence counter,
-// and labels, plus the named databases and the admin records.
+// and labels, plus the named databases, the time of the last commit and the
+// admin records. Open transactions are not saved: a restore ends them, and
+// their commit then fails like that of an expired transaction.
 type firestoreSnapshot struct {
 	Version     int                            `json:"version,omitempty"`
 	Collections map[string]*collectionSnapshot `json:"collections,omitempty"`
 	Databases   []string                       `json:"databases,omitempty"`
-	Admin       json.RawMessage                `json:"admin,omitempty"`
+	LastCommit  time.Time                      `json:"lastCommit,omitzero"`
+	Admin       *adminSnapshot                 `json:"admin,omitempty"`
 }
 
 type collectionSnapshot struct {
-	Config    driver.TableConfig               `json:"config"`
-	Documents map[string]map[string]typedValue `json:"documents,omitempty"`
-	// Items is the untyped form older snapshots used; only read.
-	Items         map[string]json.RawMessage `json:"items,omitempty"`
-	TTLConfig     driver.TTLConfig           `json:"ttlConfig,omitempty"`
-	StreamConfig  driver.StreamConfig        `json:"streamConfig,omitempty"`
-	StreamRecords []driver.StreamRecord      `json:"streamRecords,omitempty"`
-	SeqCounter    int64                      `json:"seqCounter,omitempty"`
-	Labels        map[string]string          `json:"labels,omitempty"`
+	Config        driver.TableConfig    `json:"config"`
+	Documents     documents             `json:"documents,omitempty"`
+	TTLConfig     driver.TTLConfig      `json:"ttlConfig,omitempty"`
+	StreamConfig  driver.StreamConfig   `json:"streamConfig,omitempty"`
+	StreamRecords []driver.StreamRecord `json:"streamRecords,omitempty"`
+	SeqCounter    int64                 `json:"seqCounter,omitempty"`
+	Labels        map[string]string     `json:"labels,omitempty"`
 }
 
-// adminExport returns the admin records, or the restored blob nothing has
-// claimed yet. It takes no lock while calling into the admin API.
-func (m *Mock) adminExport() (json.RawMessage, error) {
-	m.mu.RLock()
-	admin, blob := m.admin, m.adminBlob
-	m.mu.RUnlock()
+// adminSnapshot is the admin API's resources.
+type adminSnapshot struct {
+	Databases []driver.FirestoreDatabase `json:"databases,omitempty"`
+	Indexes   []driver.FirestoreIndex    `json:"indexes,omitempty"`
+	Fields    []driver.FirestoreField    `json:"fields,omitempty"`
+}
 
-	if admin == nil {
-		return blob, nil
+func (a *adminRecords) snapshot() *adminSnapshot {
+	return &adminSnapshot{Databases: under(a.databases, ""), Indexes: under(a.indexes, ""), Fields: under(a.fields, "")}
+}
+
+func (a *adminRecords) restore(snap *adminSnapshot) {
+	if snap == nil {
+		return
 	}
 
-	return admin.ExportState()
+	for i := range snap.Databases {
+		a.databases.Set(snap.Databases[i].Name(), snap.Databases[i])
+	}
+
+	for i := range snap.Indexes {
+		a.indexes.Set(snap.Indexes[i].Name(), snap.Indexes[i])
+	}
+
+	for i := range snap.Fields {
+		a.fields.Set(snap.Fields[i].Name(), snap.Fields[i])
+	}
 }
 
-// Snapshot captures every collection's full state as JSON. includeAssets is
+// Snapshot captures every collection's full state as JSON. IncludeBodies is
 // unused: Firestore documents are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	admin, err := m.adminExport()
-	if err != nil {
-		return nil, fmt.Errorf("firestore: admin state: %w", err)
-	}
-
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -94,64 +83,52 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		Version:     snapshotVersion,
 		Collections: make(map[string]*collectionSnapshot, len(m.collections)),
 		Databases:   m.databaseList(),
-		Admin:       admin,
+		LastCommit:  m.lastCommit,
+		Admin:       m.admin.snapshot(),
 	}
 
 	for name, cd := range m.collections {
-		docs := map[string]map[string]typedValue{}
-
-		for key, item := range cd.items.All() {
-			if docs[key], err = encodeItem(item); err != nil {
-				return nil, fmt.Errorf("firestore: encode document: %w", err)
-			}
-		}
+		// Writers edit the collection's fields in place, and replace documents
+		// and records whole.
+		cfg, _ := memstore.CloneTree(cd.config).(driver.TableConfig)
 
 		snap.Collections[name] = &collectionSnapshot{
-			Config:        cd.config,
-			Documents:     docs,
+			Config:        cfg,
+			Documents:     cd.items.All(),
 			TTLConfig:     cd.ttlConfig,
 			StreamConfig:  cd.streamConfig,
-			StreamRecords: cd.streamRecords,
+			StreamRecords: slices.Clip(cd.streamRecords),
 			SeqCounter:    cd.seqCounter.Load(),
-			Labels:        cd.labels,
+			Labels:        maps.Clone(cd.labels),
 		}
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 // Restore rebuilds every collection under its original name and document keys,
 // with every value in its original type.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap firestoreSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("firestore: parse snapshot: %w", err)
 	}
 
 	collections := make(map[string]*collectionData, len(snap.Collections))
 
 	for name, cs := range snap.Collections {
-		cd, err := cs.restore()
-		if err != nil {
-			return fmt.Errorf("firestore: restore documents: %w", err)
-		}
-
-		collections[name] = cd
+		collections[name] = cs.restore()
 	}
 
-	admin := m.restoreState(&snap, collections)
-	if admin != nil && snap.Admin != nil {
-		if err := admin.ImportState(snap.Admin); err != nil {
-			return fmt.Errorf("firestore: admin state: %w", err)
-		}
-	}
+	m.restoreState(&snap, collections)
 
 	return nil
 }
 
-// restoreState installs the restored collections and databases, returning the
-// registered admin state.
-func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*collectionData) AdminState {
+// restoreState installs the restored collections, databases and admin records
+// and ends the open transactions. Commit times never go back, so the later last
+// commit stays.
+func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*collectionData) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -165,24 +142,20 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 
 	for name, cd := range collections {
 		m.collections[name] = cd
-
-		// An older snapshot did not record databases; serve every one it has
-		// documents for.
-		parts := strings.SplitN(name, tableSep, tableNameParts)
-		if snap.Version < snapshotVersion && len(parts) == tableNameParts && parts[1] != defaultDatabaseID {
-			m.databases[databaseKey(parts[0], parts[1])] = true
-		}
 	}
 
-	m.adminBlob = snap.Admin
+	if snap.LastCommit.After(m.lastCommit) {
+		m.lastCommit = snap.LastCommit
+	}
 
-	return m.admin
+	m.transactions = nil
+	m.admin.restore(snap.Admin)
 }
 
-func (cs *collectionSnapshot) restore() (*collectionData, error) {
+func (cs *collectionSnapshot) restore() *collectionData {
 	cd := &collectionData{
 		config:        cs.Config,
-		items:         memstore.New[map[string]any](),
+		items:         itemindex.NewItems[map[string]any](itemindex.Views(&cs.Config)),
 		ttlConfig:     cs.TTLConfig,
 		streamConfig:  cs.StreamConfig,
 		streamRecords: cs.StreamRecords,
@@ -190,23 +163,9 @@ func (cs *collectionSnapshot) restore() (*collectionData, error) {
 	}
 	cd.seqCounter.Store(cs.SeqCounter)
 
-	for key, raw := range cs.Items {
-		item, err := decodeLegacyItem(raw)
-		if err != nil {
-			return nil, err
-		}
-
+	for key, item := range cs.Documents {
 		cd.items.Set(key, item)
 	}
 
-	for key, doc := range cs.Documents {
-		item, err := decodeItem(doc)
-		if err != nil {
-			return nil, err
-		}
-
-		cd.items.Set(key, item)
-	}
-
-	return cd, nil
+	return cd
 }

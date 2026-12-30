@@ -96,22 +96,10 @@ func pecKey(pec *cpgdriver.PrivateEndpointConnection) string {
 }
 
 // DeletePrivateEndpointConnection removes a connection.
-func (m *Mock) DeletePrivateEndpointConnection(_ context.Context, rg, cluster, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, rg, cluster, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/privateEndpointConnections", cluster, name)
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
-		return err
-	}
-
-	key := childKey(rg, cluster, name)
-	if !m.privateEPs.Has(key) {
-		return cerrors.Newf(cerrors.NotFound, "private endpoint connection %q not found", name)
-	}
-
-	m.privateEPs.Delete(key)
-
-	return nil
+	return deleteChild(m, m.privateEPs, "private endpoint connection", rg, cluster, name)
 }
 
 // GetPrivateLinkResource returns a private-link resource (group) of a cluster.

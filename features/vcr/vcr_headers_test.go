@@ -4,7 +4,9 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/vcr"
 )
 
@@ -67,7 +69,7 @@ func TestRecordSetsSafeHeaders(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			v, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: filepath.Join(t.TempDir(), "c.json")})
+			v, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: filepath.Join(t.TempDir(), "c.json"), Clock: recordClock()})
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}
@@ -93,7 +95,7 @@ func TestRecordSetsSafeHeaders(t *testing.T) {
 func TestRecordKeepsBodyAndStatus(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "c.json")
 
-	v, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: path})
+	v, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: path, Clock: recordClock()})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -130,3 +132,5 @@ func TestRecordKeepsBodyAndStatus(t *testing.T) {
 		t.Fatalf("recorded = %d %q, want 201 %q", got.Status, got.Body, want)
 	}
 }
+
+func recordClock() *config.FakeClock { return config.NewFakeClock(time.Unix(1700000000, 0)) }

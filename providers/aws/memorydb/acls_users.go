@@ -98,7 +98,7 @@ func (m *Mock) CreateACL(_ context.Context, name string, userNames []string, tag
 
 	for _, u := range userNames {
 		if !m.users.Has(u) {
-			return nil, &mdbdriver.NotFoundError{Kind: "User", Name: u}
+			return nil, mdbdriver.NotFound("User", u)
 		}
 	}
 
@@ -147,7 +147,7 @@ func (m *Mock) UpdateACL(_ context.Context, name string, add, remove []string) (
 
 	for _, u := range add {
 		if !m.users.Has(u) {
-			return nil, &mdbdriver.NotFoundError{Kind: "User", Name: u}
+			return nil, mdbdriver.NotFound("User", u)
 		}
 	}
 

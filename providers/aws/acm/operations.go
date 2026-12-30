@@ -105,9 +105,6 @@ func (m *Mock) ExportCertificate(
 		return "", "", "", err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	// Real ACM refuses to export the private key of a public AMAZON_ISSUED
 	// certificate. Only imported and private-CA certs are exportable. The key
 	// exists server-side (we need it to serve GetCertificate), so the gate is on
@@ -190,9 +187,6 @@ func (m *Mock) resendValidationEmail(arn string, checkDomains func(*driver.Certi
 	if err != nil {
 		return err
 	}
-
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
 
 	if status := cd.settle.Observe(m.now(), cd.cert.Status); status != driver.StatusPendingValidation {
 		return invalidState("certificate %q is in state %s and is not pending validation", arn, status)

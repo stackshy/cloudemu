@@ -20,13 +20,13 @@
 package monitoring
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
-	monprovider "github.com/stackshy/cloudemu/v2/providers/oci/monitoring"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -54,55 +54,30 @@ const (
 	alarmActionParts = 3
 )
 
-// OCI error codes this handler raises itself.
-const (
-	codeNotFound         = "NotAuthorizedOrNotFound"
-	codeMethodNotAllowed = "MethodNotAllowed"
-	codeNotImplemented   = "NotImplemented"
-	codeInvalidParameter = "InvalidParameter"
-)
-
-// Extras is the OCI-only surface the portable monitoring driver cannot
-// express: every metric and alarm is scoped to a compartment, and an alarm is
-// identified by OCID and conditioned on a query string.
-// *providers/oci/monitoring.Mock satisfies it; any driver that does not is
-// served 501 for every path this handler claims.
-type Extras interface {
-	PostMetricData(ctx context.Context, compartmentID, resourceGroup string, data []mondriver.MetricDatum) error
-	ListOCIMetrics(
-		ctx context.Context, compartmentID string, filter monprovider.OCIMetricFilter,
-	) ([]monprovider.OCIMetric, error)
-	SummarizeOCIMetrics(
-		ctx context.Context, compartmentID string, query monprovider.OCIMetricQuery,
-	) ([]monprovider.OCIMetric, error)
-
-	CreateOCIAlarm(ctx context.Context, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
-	GetOCIAlarm(ctx context.Context, id string) (*monprovider.OCIAlarm, error)
-	ListOCIAlarms(ctx context.Context, compartmentID string) ([]*monprovider.OCIAlarm, error)
-	UpdateOCIAlarm(ctx context.Context, id string, spec monprovider.OCIAlarmSpec) (*monprovider.OCIAlarm, error)
-	DeleteOCIAlarm(ctx context.Context, id string) error
-	OCIAlarmHistory(ctx context.Context, id string, limit int) ([]mondriver.AlarmHistoryEntry, error)
-}
-
 // Handler serves OCI Monitoring requests.
 type Handler struct {
-	mon Extras
+	mon mondriver.OCIMonitoring
 }
 
 // New returns a Monitoring handler. A driver without OCI's compartment-scoped
 // capability answers NotImplemented.
 func New(mon mondriver.Monitoring) *Handler {
-	ocimon, _ := mon.(Extras)
+	ocimon, _ := mon.(mondriver.OCIMonitoring)
 
 	return &Handler{mon: ocimon}
 }
 
-// Matches claims /20180401/metrics and /20180401/alarms, and nothing else.
-func (*Handler) Matches(r *http.Request) bool {
-	_, _, ok := parsePath(r.URL.Path)
-
-	return ok
+// Routes declares /20180401/metrics and /20180401/alarms with everything
+// under them.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(ocirest.OCI, []server.Route{
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceMetrics + "/**"}},
+		{Service: routeService, Match: server.Match{Template: "/" + apiVersion + "/" + resourceAlarms + "/**"}},
+	})
 }
+
+// routeService is the OCI service the monitoring routes belong to.
+const routeService = "monitoring"
 
 // ServeHTTP routes a request to its operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -113,8 +88,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.mon == nil {
-		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-			"monitoring driver does not support OCI compartments")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "monitoring driver does not support OCI compartments"))
 
 		return
 	}
@@ -187,8 +161,7 @@ func (*Handler) serveAlarmAction(w http.ResponseWriter, r *http.Request, rest []
 		return
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		"alarm "+actionDimensionStates+" is not supported by this emulator")
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "alarm "+actionDimensionStates+" is not supported by this emulator"))
 }
 
 func (h *Handler) serveAlarmCollection(w http.ResponseWriter, r *http.Request) {
@@ -260,11 +233,12 @@ func pageOf(r *http.Request, total int) (start, end int, next string) {
 }
 
 func writeNotFound(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown monitoring path "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown monitoring path "+r.URL.Path))
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter, r *http.Request) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, codeMethodNotAllowed, r.Method+" is not allowed on "+r.URL.Path)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		r.Method+" is not allowed on "+r.URL.Path))
 }
 
 // timestamp renders a time the way OCI does, and omits a zero one.

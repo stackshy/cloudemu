@@ -139,10 +139,8 @@ func (m *Mock) ListAgentCollaborators(_ context.Context, agentID, version string
 		return nil, "", err
 	}
 
-	items := childrenOf(m.collaborators, versionKey(agentID, version),
+	return listStore(m.collaborators, versionKey(agentID, version)+"/", page, nil,
 		func(c *driver.AgentCollaborator) driver.AgentCollaborator { return *c })
-
-	return paginate(items, page)
 }
 
 // checkSupervisor resolves the supervisor agent and the collaborating alias.

@@ -21,6 +21,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -29,12 +31,6 @@ const (
 	testRG  = "rg-deploy"
 )
 
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 type env struct {
 	ts   *httptest.Server
 	opts *arm.ClientOptions
@@ -42,14 +38,14 @@ type env struct {
 	ctx  context.Context
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...config.Option) *env {
 	t.Helper()
 
-	provider := cloudemu.NewAzure()
+	provider := cloudemu.NewAzure(append([]config.Option{config.WithAzureSubscriptions(testSub)}, opts...)...)
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(provider)))
 	t.Cleanup(ts.Close)
 
-	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	clientOpts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
 			ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 			Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
@@ -60,14 +56,14 @@ func newEnv(t *testing.T) *env {
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	deps, err := armresources.NewDeploymentsClient(testSub, fakeCred{}, opts)
+	deps, err := armresources.NewDeploymentsClient(testSub, sdkconfig.AzureCredential(), clientOpts)
 	if err != nil {
 		t.Fatalf("deployments client: %v", err)
 	}
 
-	e := &env{ts: ts, opts: opts, deps: deps, ctx: context.Background()}
+	e := &env{ts: ts, opts: clientOpts, deps: deps, ctx: context.Background()}
 
-	rgs, err := armresources.NewResourceGroupsClient(testSub, fakeCred{}, opts)
+	rgs, err := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), clientOpts)
 	if err != nil {
 		t.Fatalf("resource groups client: %v", err)
 	}
@@ -214,7 +210,7 @@ func TestDeployStorageAndVNetWithParametersVariablesAndOutputs(t *testing.T) {
 	}
 
 	// The resources are real: read them through their own clients.
-	sa, err := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, err := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -228,7 +224,7 @@ func TestDeployStorageAndVNetWithParametersVariablesAndOutputs(t *testing.T) {
 		t.Errorf("storage account = %+v", acct.Account)
 	}
 
-	vn, err := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, err := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -313,7 +309,7 @@ func TestGetListExistenceExportAndOperations(t *testing.T) {
 
 	var ops []*armresources.DeploymentOperation
 
-	opsClient, err := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	opsClient, err := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +359,7 @@ func TestRedeployUpdatesTheDeployment(t *testing.T) {
 		t.Fatalf("redeploy state = %s", *res.Properties.ProvisioningState)
 	}
 
-	vn, err := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, err := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -417,17 +413,17 @@ func TestUnsupportedResourceTypeFailsTheDeployment(t *testing.T) {
 	}
 
 	// The independent resource deployed; the dependent one was skipped.
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = sa.GetProperties(e.ctx, testRG, "okaccount1", nil); err != nil {
 		t.Errorf("independent storage account was not created: %v", err)
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = vn.Get(e.ctx, testRG, "after", nil); err == nil {
 		t.Errorf("a resource that depends on the failed one was created")
 	}
 
-	opsClient, _ := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	opsClient, _ := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	list := opsClient.NewListPager(testRG, "bad", nil)
 
 	page, err := list.NextPage(e.ctx)
@@ -475,7 +471,7 @@ func TestDeleteRemovesTheDeploymentButNotItsResources(t *testing.T) {
 		t.Errorf("CheckExistence after delete = true")
 	}
 
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = sa.GetProperties(e.ctx, testRG, storageName, nil); err != nil {
 		t.Errorf("deleting the deployment deleted its storage account: %v", err)
 	}
@@ -554,6 +550,11 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 			props:    incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu", "sku": "Premium_ZRS"}),
 			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
 		},
+		"object as a resource name": {
+			props: incremental(`{"$schema":"s","contentVersion":"1","resources":[
+				{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[createObject('a','b')]"}]}`, nil),
+			wantCode: "InvalidTemplateDeployment", wantHTTP: http.StatusBadRequest,
+		},
 		"bad expression": {
 			props: incremental(`{"$schema":"s","contentVersion":"1","resources":[],
 				"outputs":{"o":{"type":"string","value":"[nosuchfunction()]"}}}`, nil),
@@ -621,14 +622,14 @@ func TestCopyLoopsConditionsAndNestedDeployment(t *testing.T) {
 		t.Errorf("outputResources = %d, want 3 storage accounts and the nested deployment", len(res.Properties.OutputResources))
 	}
 
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	for _, n := range []string{"loopsa1", "loopsa2", "loopsa3"} {
 		if _, err = sa.GetProperties(e.ctx, testRG, n, nil); err != nil {
 			t.Errorf("copy instance %s missing: %v", n, err)
 		}
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = vn.Get(e.ctx, testRG, "never", nil); err == nil {
 		t.Errorf("a resource whose condition is false was deployed")
 	}
@@ -758,7 +759,7 @@ func TestDeletingTheResourceGroupDropsItsDeployments(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rgs, _ := armresources.NewResourceGroupsClient(testSub, fakeCred{}, e.opts)
+	rgs, _ := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 
 	del, err := rgs.BeginDelete(e.ctx, testRG, nil)
 	if err != nil {
@@ -815,10 +816,57 @@ func TestReferenceToLaterResourceIsAnImplicitDependency(t *testing.T) {
 		t.Fatalf("deploy: %v", err)
 	}
 
-	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 
 	got, err := vn.Get(e.ctx, testRG, "tagged", nil)
 	if err != nil || !strings.Contains(*got.Tags["blob"], "sa1000x") {
 		t.Errorf("vnet = %+v, %v, want its blob tag filled from the storage account", got.Tags, err)
+	}
+}
+
+const providersTemplate = `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "resources": [],
+  "outputs": {
+    "computeApiVersion": {"type": "string", "value": "[providers('Microsoft.Compute','virtualMachineScaleSets').apiVersions[0]]"},
+    "computeNamespace": {"type": "string", "value": "[providers('Microsoft.Compute').namespace]"},
+    "computeTypeCount": {"type": "int", "value": "[length(providers('Microsoft.Compute').resourceTypes)]"}
+  }
+}`
+
+func TestDeployProvidersFunction(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "providers", incremental(providersTemplate, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	apiVersion := outs["computeApiVersion"].(map[string]any)["value"].(string) //nolint:errcheck,forcetypeassert // test
+	if !strings.HasPrefix(apiVersion, "20") {
+		t.Errorf("computeApiVersion = %q, want a dated api-version", apiVersion)
+	}
+
+	if got := outs["computeNamespace"].(map[string]any)["value"]; got != "Microsoft.Compute" { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeNamespace = %v", got)
+	}
+
+	if got, _ := outs["computeTypeCount"].(map[string]any)["value"].(float64); got < 1 { //nolint:errcheck,forcetypeassert // test
+		t.Errorf("computeTypeCount = %v, want at least one type", got)
+	}
+
+	if _, err = e.deploy(t, "providers-bad", incremental(`{
+      "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+      "contentVersion": "1.0.0.0",
+      "resources": [],
+      "outputs": {"x": {"type": "string", "value": "[providers('Microsoft.Nope','things').apiVersions[0]]"}}
+    }`, nil)); err == nil {
+		t.Error("providers() for an unknown namespace should fail the deployment")
 	}
 }

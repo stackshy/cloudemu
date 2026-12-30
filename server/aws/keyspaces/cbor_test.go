@@ -11,6 +11,7 @@ import (
 	"github.com/fxamacker/cbor/v2"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	ksprovider "github.com/stackshy/cloudemu/v2/providers/aws/keyspaces"
 	ksserver "github.com/stackshy/cloudemu/v2/server/aws/keyspaces"
 )
@@ -222,8 +223,8 @@ func TestCBORMatches(t *testing.T) {
 			req.Header.Set("Smithy-Protocol", tc.proto)
 		}
 
-		if got := h.Matches(req); got != tc.want {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.want)
+		if got := servetest.Claims(h, req); got != tc.want {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

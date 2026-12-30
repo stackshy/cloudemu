@@ -6,31 +6,37 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // UpsertAzureVNetPeering creates or replaces a single virtualNetworkPeerings
 // sub-resource by name via an atomic read-modify-write on the stored slice,
-// leaving every sibling peering on the same VNet untouched.
+// leaving every sibling peering on the same VNet untouched. The remote address
+// space is read from the remote network, whatever the caller passes.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: peering is a small value type; interface method signature cannot be changed.
-func (m *Mock) UpsertAzureVNetPeering(_ context.Context, vnetID string, peering driver.AzureVNetPeering) (driver.AzureVNetPeering, error) {
+func (m *Mock) UpsertAzureVNetPeering(
+	ctx context.Context, vnetID string, peering driver.AzureVNetPeering,
+) (driver.AzureVNetPeering, error) {
 	vpc, ok := m.vpcs.Get(vnetID)
 	if !ok {
 		return driver.AzureVNetPeering{}, cerrors.Newf(cerrors.NotFound, "virtual network %q not found", vnetID)
 	}
 
-	local := []string{vpc.CIDRBlock}
-	if meta, found := m.azureVNetMeta.Get(vnetID); found && len(meta.AddressPrefixes) > 0 {
-		local = meta.AddressPrefixes
+	remote, err := m.peeringRemote(vnetID, peering.RemoteVirtualNetworkID)
+	if err != nil {
+		return driver.AzureVNetPeering{}, err
 	}
 
+	peering.RemoteAddressSpace = m.addressSpace(ctx, remote)
+
 	// Peered VNets cannot share address space.
-	if overlap := driver.OverlappingAzurePrefixes(local, peering.RemoteAddressSpace); len(overlap) > 0 {
-		return driver.AzureVNetPeering{}, &driver.AzureRuleError{
-			Code: driver.AzureCodeVnetAddressSpacesOverlap, Prefixes: overlap,
-			Message: "virtual networks cannot be peered because their address spaces overlap: " + strings.Join(overlap, ", "),
-		}
+	if overlap := driver.OverlappingAzurePrefixes(m.addressSpace(ctx, vpc), peering.RemoteAddressSpace); len(overlap) > 0 {
+		return driver.AzureVNetPeering{}, cerrors.NewReason(cerrors.InvalidArgument, driver.AzureReasonVnetAddressSpacesOverlap,
+			"virtual networks cannot be peered because their address spaces overlap: "+strings.Join(overlap, ", ")).
+			WithDetails(driver.AzureOverlappingPrefixes{Prefixes: overlap})
 	}
 
 	// Ensure the key exists so the Update below always finds it: a VNet's
@@ -51,6 +57,30 @@ func (m *Mock) UpsertAzureVNetPeering(_ context.Context, vnetID string, peering 
 	})
 
 	return peering, nil
+}
+
+// peeringRemote returns the virtual network a peering points at, by its ARM id
+// or by the driver id a library caller holds.
+func (m *Mock) peeringRemote(vnetID, remoteID string) (*vpcData, error) {
+	if remoteID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "remoteVirtualNetwork is required")
+	}
+
+	ref, parsed := driver.ParseAzureResourceID(remoteID)
+	if (!parsed || ref.Type != typeVirtualNetworks) && !m.vpcs.Has(remoteID) {
+		return nil, cerrors.New(cerrors.InvalidArgument, "malformed remoteVirtualNetwork id")
+	}
+
+	remote, ok := m.vnetByID(remoteID)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", ref.Name)
+	}
+
+	if remote.ID == vnetID {
+		return nil, cerrors.New(cerrors.InvalidArgument, "a virtual network cannot peer with itself")
+	}
+
+	return remote, nil
 }
 
 // GetAzureVNetPeering returns one stored peering by name.
@@ -87,7 +117,11 @@ func (m *Mock) ListAzureVNetPeerings(_ context.Context, vnetID string) []driver.
 
 // DeleteAzureVNetPeering removes a single peering by name via an atomic
 // read-modify-write, leaving every sibling peering untouched.
-func (m *Mock) DeleteAzureVNetPeering(_ context.Context, vnetID, peeringName string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteAzureVNetPeering(ctx context.Context, vnetID, peeringName string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, containers.ChildID(m.vnetID(ctx, vnetID), "virtualNetworkPeerings", peeringName))
+
 	if !m.vpcs.Has(vnetID) {
 		return cerrors.Newf(cerrors.NotFound, "virtual network %q not found", vnetID)
 	}

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -24,12 +24,6 @@ const (
 	testRG  = "rg-1"
 	testSub = "sub-1"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
 // Azure requires the group to exist first (the emulator enforces this via a
@@ -130,7 +124,7 @@ func newLBServerOpts(t *testing.T) *arm.ClientOptions {
 func newLBClient(t *testing.T) *armnetwork.LoadBalancersClient {
 	t.Helper()
 
-	client, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, newLBServerOpts(t))
+	client, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), newLBServerOpts(t))
 	if err != nil {
 		t.Fatalf("armnetwork.NewLoadBalancersClient: %v", err)
 	}

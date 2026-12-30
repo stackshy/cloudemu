@@ -139,17 +139,19 @@ func TestSharedClustersCollisions(t *testing.T) {
 	}
 }
 
-// TestGKEUnknownSubresource404 (GKE-09): an unknown cluster sub-resource is not
+// TestGKEUnknownSubresource (GKE-09): an unknown cluster sub-resource is not
 // answered with the cluster body.
-func TestGKEUnknownSubresource404(t *testing.T) {
+func TestGKEUnknownSubresource(t *testing.T) {
 	ts := fullServer(t)
 
 	code, body := do(t, ts, http.MethodPost, w1aLoc+"/clusters", `{"cluster":{"name":"c1","initialNodeCount":1}}`)
 	wantCode(t, "GKE create", code, body, http.StatusOK, "")
 
 	code, body = do(t, ts, http.MethodGet, w1aLoc+"/clusters/c1/bogus", "")
-	if code != http.StatusNotFound || strings.Contains(body, "initialNodeCount") {
-		t.Fatalf("bogus sub-resource: code=%d body=%.300s, want 404 without the cluster", code, body)
+	wantCode(t, "bogus sub-resource", code, body, http.StatusNotImplemented, "UNIMPLEMENTED")
+
+	if strings.Contains(body, "initialNodeCount") {
+		t.Fatalf("bogus sub-resource answered with the cluster: %.300s", body)
 	}
 
 	code, body = do(t, ts, http.MethodGet, w1aLoc+"/clusters/c1/jwks", "")

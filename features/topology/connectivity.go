@@ -3,6 +3,7 @@ package topology
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -10,8 +11,8 @@ import (
 )
 
 // CanConnect evaluates whether two instances can communicate on the given
-// port and protocol, considering VPC membership, peering, security groups,
-// and network ACLs.
+// port and protocol, considering VPC membership, peering and the packet rules
+// the networking service has for each side.
 func (e *Engine) CanConnect(
 	ctx context.Context,
 	query ConnectivityQuery,
@@ -26,7 +27,22 @@ func (e *Engine) CanConnect(
 		return nil, err
 	}
 
-	reachable, err := e.checkVPCReachability(ctx, src.VPCID, dst.VPCID)
+	rules, ok := e.networking.(netdriver.PacketRules)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "the networking service does not say which packet rules apply")
+	}
+
+	from, err := attach(ctx, rules, src)
+	if err != nil {
+		return nil, err
+	}
+
+	to, err := attach(ctx, rules, dst)
+	if err != nil {
+		return nil, err
+	}
+
+	reachable, err := e.checkVPCReachability(ctx, &from.at, &to.at)
 	if err != nil {
 		return nil, err
 	}
@@ -36,28 +52,20 @@ func (e *Engine) CanConnect(
 			Allowed: false,
 			Reason: fmt.Sprintf(
 				"no connectivity between VPC %s and VPC %s (no active peering)",
-				src.VPCID, dst.VPCID,
+				from.at.VPCID, to.at.VPCID,
 			),
 		}, nil
 	}
 
-	sgVerdict := e.evaluateInstanceSGs(ctx, src, dst, query.Port, query.Protocol)
-	if !sgVerdict.Allowed {
-		return &ConnectivityResult{
-			Allowed:   false,
-			Reason:    sgVerdict.Reason,
-			SGVerdict: sgVerdict,
-		}, nil
+	verdict, acl := evaluate(from, to, query.Port, query.Protocol)
+
+	result := &ConnectivityResult{Allowed: verdict.Allowed, Reason: verdict.Reason, SGVerdict: verdict, ACLVerdict: acl}
+	if verdict.Allowed {
+		result.Reason = "traffic allowed"
+		result.Path = buildPath(&from.at, &to.at)
 	}
 
-	path := e.buildPath(src, dst)
-
-	return &ConnectivityResult{
-		Allowed:   true,
-		Reason:    "traffic allowed",
-		Path:      path,
-		SGVerdict: sgVerdict,
-	}, nil
+	return result, nil
 }
 
 func (e *Engine) resolveInstance(
@@ -92,9 +100,11 @@ func (e *Engine) resolveInstance(
 
 func (e *Engine) checkVPCReachability(
 	ctx context.Context,
-	srcVPCID, dstVPCID string,
+	src, dst *netdriver.Attachment,
 ) (bool, error) {
-	if srcVPCID == dstVPCID {
+	srcVPCID, dstVPCID := src.VPCID, dst.VPCID
+
+	if srcVPCID == dstVPCID || slices.Contains(src.PeeredVPCIDs, dstVPCID) {
 		return true, nil
 	}
 
@@ -119,149 +129,9 @@ func (e *Engine) checkVPCReachability(
 	return false, nil
 }
 
-func (e *Engine) evaluateInstanceSGs(
-	ctx context.Context,
-	src, dst *computedriver.Instance,
-	port int,
-	protocol string,
-) TrafficVerdict {
-	// Egress rules on the source are matched against the destination (its IP and
-	// its group memberships); ingress rules on the destination against the
-	// source. Passing the peer's security groups lets a referenced-group rule
-	// ("allow from sg-app") resolve instead of falsely reading as denied.
-	egressMatch := e.findMatchingSGRule(ctx, src.SecurityGroups, port, protocol, false,
-		ruleSource{ip: dst.PrivateIP, groupIDs: dst.SecurityGroups})
-	if egressMatch == nil {
-		return TrafficVerdict{
-			Allowed: false,
-			Reason:  fmt.Sprintf("no egress rule allows %s:%d to %s", protocol, port, dst.PrivateIP),
-		}
-	}
-
-	ingressMatch := e.findMatchingSGRule(ctx, dst.SecurityGroups, port, protocol, true,
-		ruleSource{ip: src.PrivateIP, groupIDs: src.SecurityGroups})
-	if ingressMatch == nil {
-		return TrafficVerdict{
-			Allowed: false,
-			Reason:  fmt.Sprintf("no ingress rule allows %s:%d from %s", protocol, port, src.PrivateIP),
-		}
-	}
-
-	return TrafficVerdict{
-		Allowed:      true,
-		EgressMatch:  egressMatch,
-		IngressMatch: ingressMatch,
-		Reason:       "allowed by security group rules",
-	}
-}
-
-// findMatchingSGRule looks for a rule allowing the traffic in the rule
-// collections attached to an instance. An id that is not a security group is
-// tried as a network ACL: OCI attaches its subnet's security lists to an
-// instance alongside the VNIC's network security groups, and traffic is
-// allowed when either collection permits it.
-func (e *Engine) findMatchingSGRule(
-	ctx context.Context,
-	sgIDs []string,
-	port int,
-	protocol string,
-	ingress bool,
-	src ruleSource,
-) *RuleMatch {
-	groups, err := e.networking.DescribeSecurityGroups(ctx, sgIDs)
-	if err != nil {
-		return nil
-	}
-
-	found := make(map[string]struct{}, len(groups))
-
-	for i := range groups {
-		sg := &groups[i]
-		found[sg.ID] = struct{}{}
-
-		rules := sg.EgressRules
-		if ingress {
-			rules = sg.IngressRules
-		}
-
-		match := matchRules(rules, sg.ID, port, protocol, src)
-		if match != nil {
-			return match
-		}
-	}
-
-	return e.findMatchingACLRule(ctx, unresolved(sgIDs, found), port, protocol, ingress, src)
-}
-
-// findMatchingACLRule looks for an allow rule in the network ACLs attached to
-// an instance. Only allow rules match: a deny rule does not permit traffic,
-// and the security lists this serves carry allow rules exclusively.
-func (e *Engine) findMatchingACLRule(
-	ctx context.Context,
-	aclIDs []string,
-	port int,
-	protocol string,
-	ingress bool,
-	src ruleSource,
-) *RuleMatch {
-	if len(aclIDs) == 0 {
-		return nil
-	}
-
-	acls, err := e.networking.DescribeNetworkACLs(ctx, aclIDs)
-	if err != nil {
-		return nil
-	}
-
-	for i := range acls {
-		rules := aclRulesFor(acls[i].Rules, ingress)
-
-		match := matchRules(rules, acls[i].ID, port, protocol, src)
-		if match != nil {
-			return match
-		}
-	}
-
-	return nil
-}
-
-// aclRulesFor projects one direction of an ACL's allow rules onto the shape
-// matchRules evaluates.
-func aclRulesFor(rules []netdriver.NetworkACLRule, ingress bool) []netdriver.SecurityRule {
-	out := make([]netdriver.SecurityRule, 0, len(rules))
-
-	for _, rule := range rules {
-		if rule.Egress == ingress || rule.Action != actionAllow {
-			continue
-		}
-
-		out = append(out, netdriver.SecurityRule{
-			Protocol: rule.Protocol,
-			CIDR:     rule.CIDR,
-			FromPort: rule.FromPort,
-			ToPort:   rule.ToPort,
-		})
-	}
-
-	return out
-}
-
-// unresolved returns the ids the security group lookup did not account for.
-func unresolved(ids []string, found map[string]struct{}) []string {
-	out := make([]string, 0, len(ids))
-
-	for _, id := range ids {
-		if _, ok := found[id]; !ok {
-			out = append(out, id)
-		}
-	}
-
-	return out
-}
-
-func buildPath(src, dst *computedriver.Instance) []RouteHop {
+func buildPath(src, dst *netdriver.Attachment) []RouteHop {
 	hops := []RouteHop{
-		{Type: "instance", ResourceID: src.ID, Detail: src.PrivateIP},
+		{Type: hopInstance, ResourceID: src.InstanceID, Detail: src.PrivateIP},
 		{Type: "subnet", ResourceID: src.SubnetID},
 	}
 
@@ -273,16 +143,10 @@ func buildPath(src, dst *computedriver.Instance) []RouteHop {
 
 	hops = append(hops,
 		RouteHop{Type: "subnet", ResourceID: dst.SubnetID},
-		RouteHop{Type: "instance", ResourceID: dst.ID, Detail: dst.PrivateIP},
+		RouteHop{Type: hopInstance, ResourceID: dst.InstanceID, Detail: dst.PrivateIP},
 	)
 
 	return hops
-}
-
-func (*Engine) buildPath(
-	src, dst *computedriver.Instance,
-) []RouteHop {
-	return buildPath(src, dst)
 }
 
 // findRouteTableForSubnet resolves the route table that actually governs a

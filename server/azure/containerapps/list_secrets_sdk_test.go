@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appcontainers/armappcontainers/v2"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // azurerm_container_app reads secret values through POST
@@ -15,7 +17,7 @@ func TestSDKContainerAppListSecrets(t *testing.T) {
 	ctx := context.Background()
 	envID := seedRevisionEnv(t, ctx, ts)
 
-	appClient, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	appClient, err := armappcontainers.NewContainerAppsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewContainerAppsClient: %v", err)
 	}

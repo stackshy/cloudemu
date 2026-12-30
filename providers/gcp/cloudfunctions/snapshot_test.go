@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -38,7 +40,7 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 		t.Fatalf("publish layer: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -76,5 +78,21 @@ func TestSnapshotRoundTripCloudFunctions(t *testing.T) {
 
 	if lv, err := dst.GetLayerVersion(ctx, "shared", 1); err != nil || lv.ContentSize != int64(len("layer-bytes")) {
 		t.Fatalf("restored layer version = %+v, err %v", lv, err)
+	}
+}
+
+// TestSnapshotKeepsSavedCode: a snapshot without bodies keeps the code that is
+// saved already.
+func TestSnapshotKeepsSavedCode(t *testing.T) {
+	m := newEngineMock(newFakeEngine())
+
+	if _, err := m.CreateFunction(t.Context(), driver.FunctionConfig{
+		Name: "kept", Runtime: "python312", Handler: "h", Code: []byte("zip"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := snapshottest.KeepsSaved(t.Context(), m); err != nil {
+		t.Error(err)
 	}
 }

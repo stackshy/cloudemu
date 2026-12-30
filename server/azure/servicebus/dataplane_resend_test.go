@@ -139,6 +139,14 @@ func TestHostAddressing(t *testing.T) {
 	if body := readBody(t, r); r.StatusCode != http.StatusNotFound || !strings.Contains(body, "sb://"+sbHostHeader+"/ghost") {
 		t.Fatalf("send to a missing entity = %d %s, want 404", r.StatusCode, body)
 	}
+
+	// The queue exists, but not in the namespace this host names.
+	const ghost = "ghost.servicebus.windows.net"
+
+	r = doRequest(t, srv, http.MethodPost, "/q/messages", "m", map[string]string{"Host": ghost})
+	if body := readBody(t, r); r.StatusCode != http.StatusNotFound || !strings.Contains(body, "sb://"+ghost+"/q") {
+		t.Fatalf("send through an unknown namespace host = %d %s, want 404", r.StatusCode, body)
+	}
 }
 
 // TestMissingEntityStatus checks a missing queue is 404 to a send and 410 to
