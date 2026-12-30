@@ -15,11 +15,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/blobstore"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/blobstore"
 )
 
 // newS3Client boots the AWS wire server with the given StorageEngine wired in

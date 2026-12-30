@@ -11,9 +11,8 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
-
+	realpostgres "github.com/stackshy/cloudemu/contrib/realengine/postgres"
 	"github.com/stackshy/cloudemu/v2/config"
-	realpostgres "github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 

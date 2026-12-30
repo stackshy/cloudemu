@@ -78,6 +78,7 @@ type updateServerRequest struct {
 	ServerID                      string               `json:"ServerId"`
 	EndpointType                  *string              `json:"EndpointType"`
 	EndpointDetails               *endpointDetailsJSON `json:"EndpointDetails"`
+	IdentityProviderType          *string              `json:"IdentityProviderType"`
 	IdentityProviderDetails       map[string]string    `json:"IdentityProviderDetails"`
 	LoggingRole                   *string              `json:"LoggingRole"`
 	Protocols                     []string             `json:"Protocols"`
@@ -97,6 +98,7 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request) {
 		upd := driver.ServerUpdate{
 			EndpointType:                  req.EndpointType,
 			EndpointDetails:               endpointDetailsFromWire(req.EndpointDetails),
+			IdentityProviderType:          req.IdentityProviderType,
 			IdentityProviderDetails:       req.IdentityProviderDetails,
 			LoggingRole:                   req.LoggingRole,
 			Protocols:                     req.Protocols,
