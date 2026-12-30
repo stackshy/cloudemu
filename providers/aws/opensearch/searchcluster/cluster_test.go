@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -328,6 +329,53 @@ func TestDocumentLifecycle(t *testing.T) {
 
 	if auto := put(t, c, "i", "", `{}`); len(auto.ID) != 20 {
 		t.Fatalf("generated id = %q", auto.ID)
+	}
+}
+
+// TestWritesNeedAnID checks the writes that do not generate a document ID.
+func TestWritesNeedAnID(t *testing.T) {
+	c, _ := newTestCluster(t)
+	mustIndex(t, c, "i", `{}`)
+
+	_, err := c.UpdateDocument("i", "", []byte(`{"doc":{"k":1},"doc_as_upsert":true}`), WriteOptions{})
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
+	_, err = c.DeleteDocument("i", "", WriteOptions{})
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
+
+	if n := len(c.indexes["i"].Docs); n != 0 {
+		t.Fatalf("%d documents stored, want none", n)
+	}
+}
+
+// TestTombstoneSweep checks that many deletes in a row do not each look at every
+// remembered delete, and that the expired ones still go.
+func TestTombstoneSweep(t *testing.T) {
+	c, clock := newTestCluster(t)
+	mustIndex(t, c, "i", `{}`)
+
+	x := c.indexes["i"]
+	sweeps, last := 0, 0
+
+	for i := range 40 * minSweep {
+		x.remove(strconv.Itoa(i), clock.Now())
+
+		if x.sweepAt != last {
+			sweeps, last = sweeps+1, x.sweepAt
+		}
+	}
+
+	if len(x.deleted) != 40*minSweep || sweeps > 6 {
+		t.Fatalf("%d tombstones after %d sweeps, want all of them and at most 6", len(x.deleted), sweeps)
+	}
+
+	clock.Advance(tombstoneTTL)
+
+	for i := len(x.deleted); i <= x.sweepAt; i++ {
+		x.remove("late-"+strconv.Itoa(i), clock.Now())
+	}
+
+	if _, ok := x.deleted["0"]; ok {
+		t.Fatal("an expired tombstone is still there")
 	}
 }
 

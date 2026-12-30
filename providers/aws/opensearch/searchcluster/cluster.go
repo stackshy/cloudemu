@@ -64,7 +64,10 @@ type index struct {
 	created   time.Time
 	createdBy int // internal version id of the engine that created it
 	deleted   map[string]tombstone
-	nextSeq   int64
+	// sweepAt is the number of tombstones that starts the next sweep of the
+	// expired ones.
+	sweepAt int
+	nextSeq int64
 	// remapSeq is the sequence number at the last explicit mapping change.
 	// Documents before it are not indexed under the fields it added.
 	remapSeq int64

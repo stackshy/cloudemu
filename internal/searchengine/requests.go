@@ -3,9 +3,11 @@ package searchengine
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
@@ -22,8 +24,11 @@ func CompactSource(source []byte) json.RawMessage {
 	return buf.Bytes()
 }
 
-// maxIDBytes is the longest document ID.
-const maxIDBytes = 512
+const (
+	// maxIDBytes is the longest document ID.
+	maxIDBytes = 512
+	idMissing  = "id is missing"
+)
 
 // ValidateDocumentID checks the length of a document ID.
 func ValidateDocumentID(id string) error {
@@ -35,13 +40,22 @@ func ValidateDocumentID(id string) error {
 	return nil
 }
 
+// RequireDocumentID refuses a write that needs an ID and has none.
+func RequireDocumentID(id string) error {
+	if id == "" {
+		return badRequest(typeValidation, "Validation Failed: 1: %s;", idMissing)
+	}
+
+	return nil
+}
+
 // ParseSource reads a document, which is a JSON object.
 func ParseSource(source []byte) (map[string]any, error) {
 	if len(bytes.TrimSpace(source)) == 0 {
 		return nil, badRequest(typeValidation, "Validation Failed: 1: source is missing;")
 	}
 
-	v, err := Decode(source)
+	v, err := decodeDocument(source)
 
 	src, ok := v.(map[string]any)
 	if err != nil || !ok {
@@ -57,6 +71,19 @@ func ParseSource(source []byte) (map[string]any, error) {
 	return src, nil
 }
 
+// errNotUTF8 reports a document that is not UTF-8 text.
+var errNotUTF8 = errors.New("Invalid UTF-8 in the document") //nolint:staticcheck // shown to the client as is
+
+// decodeDocument is Decode for what is stored: Decode replaces bytes that are
+// not UTF-8, and a document must not change on the way in.
+func decodeDocument(source []byte) (any, error) {
+	if !utf8.Valid(source) {
+		return nil, errNotUTF8
+	}
+
+	return Decode(source)
+}
+
 // UpdateRequest is the body of a partial update.
 type UpdateRequest struct {
 	doc, upsert map[string]any
@@ -66,6 +93,10 @@ type UpdateRequest struct {
 
 // ParseUpdate reads the body of a partial update.
 func ParseUpdate(body []byte) (*UpdateRequest, error) {
+	if !utf8.Valid(body) {
+		return nil, parsing("Failed to parse the request body: %s", errNotUTF8)
+	}
+
 	req, err := DecodeObject(body)
 	if err != nil {
 		return nil, err
@@ -215,7 +246,7 @@ func (a *BulkAction) validate(problems []string) []string {
 	}
 
 	if a.ID == "" && (a.Op == OpDelete || a.Op == OpUpdate) {
-		add("id is missing")
+		add(idMissing)
 	}
 
 	return problems
@@ -288,13 +319,46 @@ func (a *BulkAction) meta(k string, v any, num int) error {
 const (
 	keyDocs = "docs"
 	keyIDs  = "ids"
+
+	multiGetUnreadable = "Failed to parse the multi get request body"
 )
 
 // multiGetDoc is one document a multi-get asks for.
 type multiGetDoc struct {
-	Index  string          `json:"_index"`
-	ID     json.RawMessage `json:"_id"`
-	Source json.RawMessage `json:"_source"`
+	Index  string
+	ID     json.RawMessage
+	Source json.RawMessage
+}
+
+// parseMultiGetDoc reads one item of "docs". A key that is not supported is
+// refused, not left out without a word.
+func parseMultiGetDoc(keys map[string]json.RawMessage, defaultIndex string) (multiGetDoc, error) {
+	var d multiGetDoc
+
+	for k, v := range keys {
+		switch k {
+		case metaIndex:
+			if json.Unmarshal(v, &d.Index) != nil {
+				return d, parsing(multiGetUnreadable)
+			}
+		case fieldID:
+			d.ID = v
+		case keySource:
+			d.Source = v
+		case "_type":
+			if t := scalarID(v); t != docType {
+				return d, driver.Unsupported("the mapping type [%s]", t)
+			}
+		default:
+			return d, driver.Unsupported("[%s] in a document of a multi get request", k)
+		}
+	}
+
+	if d.Index == "" {
+		d.Index = defaultIndex
+	}
+
+	return d, nil
 }
 
 // ParseMultiGet reads {"docs": [...]} or {"ids": [...]} into the documents it
@@ -331,12 +395,12 @@ func parseMultiGet(defaultIndex string, body []byte) ([]multiGetDoc, error) {
 	var keys map[string]json.RawMessage
 
 	var req struct {
-		Docs []multiGetDoc     `json:"docs"`
-		IDs  []json.RawMessage `json:"ids"`
+		Docs []map[string]json.RawMessage `json:"docs"`
+		IDs  []json.RawMessage            `json:"ids"`
 	}
 
 	if json.Unmarshal(body, &keys) != nil || json.Unmarshal(body, &req) != nil {
-		return nil, parsing("Failed to parse the multi get request body")
+		return nil, parsing(multiGetUnreadable)
 	}
 
 	for k := range keys {
@@ -345,21 +409,26 @@ func parseMultiGet(defaultIndex string, body []byte) ([]multiGetDoc, error) {
 		}
 	}
 
-	for _, id := range req.IDs {
-		req.Docs = append(req.Docs, multiGetDoc{ID: id})
+	docs := make([]multiGetDoc, 0, len(req.Docs)+len(req.IDs))
+
+	for _, item := range req.Docs {
+		d, err := parseMultiGetDoc(item, defaultIndex)
+		if err != nil {
+			return nil, err
+		}
+
+		docs = append(docs, d)
 	}
 
-	if len(req.Docs) == 0 {
+	for _, id := range req.IDs {
+		docs = append(docs, multiGetDoc{Index: defaultIndex, ID: id})
+	}
+
+	if len(docs) == 0 {
 		return nil, badRequest(typeValidation, "Validation Failed: 1: no documents to get;")
 	}
 
-	for i := range req.Docs {
-		if req.Docs[i].Index == "" {
-			req.Docs[i].Index = defaultIndex
-		}
-	}
-
-	return req.Docs, nil
+	return docs, nil
 }
 
 // scalarID reads an ID given as a JSON string or number.

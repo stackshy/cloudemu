@@ -27,6 +27,26 @@ func TestDataPlaneMultiGet(t *testing.T) {
 	d.want("POST", "/_mget", `{"docs":[{"_id":"1"}]}`, 400, invalid, "index and id are required")
 	d.want("POST", "/_mget", "", 400, "parsing_exception")
 	d.want("POST", "/books/_mget", `{"ids":["1"],"x":1}`, 501, "unsupported_operation_exception")
+	d.want("POST", "/books/_mget", `{"docs":[{"_index":"","_id":"1","_type":"_doc"}]}`, 200, `"found":true`)
+
+	for _, key := range []string{"routing", "stored_fields"} {
+		d.want("POST", "/books/_mget", `{"docs":[{"_id":"1"},{"_id":"1","`+key+`":"x"}]}`, 501, "unsupported_operation_exception", key)
+	}
+}
+
+// TestDataPlaneRefusesInvalidUTF8 checks that no write stores a document that
+// is not UTF-8 text.
+func TestDataPlaneRefusesInvalidUTF8(t *testing.T) {
+	d := newDataPlane(t)
+	d.want("PUT", "/i/_doc/1", `{"t":"café é"}`, 201)
+
+	const bad = "{\"t\":\"\xff\xfe <a&b>\"}"
+
+	d.want("PUT", "/i/_doc/2", bad, 400, "mapper_parsing_exception", "json_parse_exception", "Invalid UTF-8")
+	d.want("POST", "/i/_update/1", `{"doc":`+bad+`}`, 400, "Invalid UTF-8")
+	d.want("POST", "/i/_bulk", `{"index":{"_id":"3"}}`+"\n"+bad+"\n", 200, `"errors":true`, `"status":400`, "Invalid UTF-8")
+	d.want("GET", "/i/_doc/2", "", 404)
+	d.want("GET", "/i/_doc/3", "", 404)
 }
 
 func TestDataPlaneBulkItems(t *testing.T) {

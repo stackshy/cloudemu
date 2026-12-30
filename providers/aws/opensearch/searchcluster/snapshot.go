@@ -30,6 +30,7 @@ type indexSnapshot struct {
 	RemapSeq  int64                        `json:"remapSeq,omitempty"`
 	Docs      []docSnapshot                `json:"docs,omitempty"`
 	Deleted   map[string]tombstoneSnapshot `json:"deleted,omitempty"`
+	SweepAt   int                          `json:"sweepAt,omitempty"`
 }
 
 type docSnapshot struct {
@@ -69,7 +70,7 @@ func (x *index) snapshot() *indexSnapshot {
 	s := &indexSnapshot{
 		Name: x.Name, UUID: x.UUID, Created: x.created, CreatedBy: x.createdBy,
 		Settings: x.Settings, Mapping: x.Mapping, NextSeq: x.nextSeq, RemapSeq: x.remapSeq,
-		Deleted: make(map[string]tombstoneSnapshot, len(x.deleted)),
+		Deleted: make(map[string]tombstoneSnapshot, len(x.deleted)), SweepAt: x.sweepAt,
 	}
 
 	for _, id := range slices.Sorted(maps.Keys(x.Docs)) {
@@ -154,7 +155,7 @@ func (s *indexSnapshot) restore() (*index, error) {
 			Docs: make(map[string]*searchengine.Document, len(s.Docs)),
 		},
 		created: s.Created, createdBy: s.CreatedBy, nextSeq: s.NextSeq, remapSeq: s.RemapSeq,
-		deleted: make(map[string]tombstone, len(s.Deleted)),
+		deleted: make(map[string]tombstone, len(s.Deleted)), sweepAt: s.SweepAt,
 	}
 
 	if x.Settings == nil {

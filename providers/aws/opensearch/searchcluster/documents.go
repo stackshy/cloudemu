@@ -13,8 +13,8 @@ const (
 	// tombstoneTTL is index.gc_deletes: how long a deleted document's version is
 	// remembered.
 	tombstoneTTL = 60 * time.Second
-	// maxTombstones triggers a sweep of the expired ones.
-	maxTombstones = 1000
+	// minSweep is the fewest tombstones that start a sweep of the expired ones.
+	minSweep = 1000
 )
 
 // WriteOptions are the conditions of a document write.
@@ -192,6 +192,10 @@ func (c *Cluster) GetSource(name, id string, filter driver.SourceFilter) (json.R
 // DeleteDocument deletes a document. Deleting a missing one returns the
 // "not_found" result, not an error.
 func (c *Cluster) DeleteDocument(name, id string, o WriteOptions) (*driver.WriteResult, error) {
+	if err := searchengine.RequireDocumentID(id); err != nil {
+		return nil, err
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -226,22 +230,35 @@ func (x *index) remove(id string, now time.Time) int64 {
 
 	delete(x.Docs, id)
 
-	if len(x.deleted) >= maxTombstones {
-		for k, t := range x.deleted {
-			if now.Sub(t.at) >= tombstoneTTL {
-				delete(x.deleted, k)
-			}
-		}
-	}
-
+	x.sweep(now)
 	x.deleted[id] = tombstone{version: version, at: now}
 
 	return version
 }
 
+// sweep drops the expired tombstones once their number has doubled since the
+// last sweep, so many deletes in a row do not each walk through all of them.
+func (x *index) sweep(now time.Time) {
+	if len(x.deleted) < max(x.sweepAt, minSweep) {
+		return
+	}
+
+	for id, t := range x.deleted {
+		if now.Sub(t.at) >= tombstoneTTL {
+			delete(x.deleted, id)
+		}
+	}
+
+	x.sweepAt = 2 * len(x.deleted)
+}
+
 // UpdateDocument merges a partial document into a stored one, or stores the
 // upsert document when it is missing.
 func (c *Cluster) UpdateDocument(name, id string, body []byte, o WriteOptions) (*driver.WriteResult, error) {
+	if err := searchengine.RequireDocumentID(id); err != nil {
+		return nil, err
+	}
+
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
