@@ -1,7 +1,6 @@
 package lambda
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
@@ -37,22 +36,6 @@ const (
 	// config response.
 	bodyFunctionName = "FunctionName"
 )
-
-// codeSigningManager is the AWS-only code signing surface (code signing
-// configs and their association with functions). It has no Azure Functions or
-// GCP Cloud Functions equivalent, so the handler type-asserts for it rather than
-// requiring every cloud's function provider to implement it.
-type codeSigningManager interface {
-	CreateCodeSigningConfig(ctx context.Context, cfg sdrv.CodeSigningConfig) (*sdrv.CodeSigningConfig, error)
-	GetCodeSigningConfig(ctx context.Context, arn string) (*sdrv.CodeSigningConfig, error)
-	ListCodeSigningConfigs(ctx context.Context) ([]sdrv.CodeSigningConfig, error)
-	UpdateCodeSigningConfig(ctx context.Context, arn string, upd sdrv.CodeSigningConfigUpdate) (*sdrv.CodeSigningConfig, error)
-	DeleteCodeSigningConfig(ctx context.Context, arn string) error
-	PutFunctionCodeSigningConfig(ctx context.Context, name, arn string) error
-	GetFunctionCodeSigningConfig(ctx context.Context, name string) (string, error)
-	DeleteFunctionCodeSigningConfig(ctx context.Context, name string) error
-	ListFunctionsByCodeSigningConfig(ctx context.Context, arn string) ([]string, error)
-}
 
 // codeSigningConfigEnvelope is the wire CodeSigningConfig shape.
 type codeSigningConfigEnvelope struct {
@@ -139,7 +122,7 @@ func (h *Handler) serveFunctionCodeSigningConfig(w http.ResponseWriter, r *http.
 		return
 	}
 
-	csm, ok := h.fn.(codeSigningManager)
+	csm, ok := h.fn.(sdrv.LambdaCodeSigning)
 
 	switch op {
 	case opGetFunctionCodeSigningConfig:
@@ -174,7 +157,7 @@ func (h *Handler) serveFunctionCodeSigningConfig(w http.ResponseWriter, r *http.
 
 // putFunctionCodeSigningConfig serves PutFunctionCodeSigningConfig.
 func (h *Handler) putFunctionCodeSigningConfig(
-	w http.ResponseWriter, r *http.Request, csm codeSigningManager, ok bool, name string,
+	w http.ResponseWriter, r *http.Request, csm sdrv.LambdaCodeSigning, ok bool, name string,
 ) {
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "code signing not supported"))
@@ -218,7 +201,7 @@ func (h *Handler) checkCodeSigningConfigExists(w http.ResponseWriter, r *http.Re
 		return true
 	}
 
-	csm, ok := h.fn.(codeSigningManager)
+	csm, ok := h.fn.(sdrv.LambdaCodeSigning)
 	if !ok {
 		return true
 	}
@@ -238,7 +221,7 @@ func (h *Handler) checkCodeSigningConfigExists(w http.ResponseWriter, r *http.Re
 
 // serveCodeSigningConfigs handles /2020-04-22/code-signing-configs[/{arn}[/functions]].
 func (h *Handler) serveCodeSigningConfigs(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	csm, ok := h.fn.(codeSigningManager)
+	csm, ok := h.fn.(sdrv.LambdaCodeSigning)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "code signing not supported"))
 		return
@@ -274,7 +257,7 @@ func (h *Handler) serveCodeSigningConfigs(w http.ResponseWriter, r *http.Request
 }
 
 // listCodeSigningConfigs serves ListCodeSigningConfigs, paged by Marker/MaxItems.
-func listCodeSigningConfigs(w http.ResponseWriter, r *http.Request, csm codeSigningManager) {
+func listCodeSigningConfigs(w http.ResponseWriter, r *http.Request, csm sdrv.LambdaCodeSigning) {
 	cfgs, err := csm.ListCodeSigningConfigs(r.Context())
 	if err != nil {
 		writeErr(w, err)
@@ -298,7 +281,7 @@ func listCodeSigningConfigs(w http.ResponseWriter, r *http.Request, csm codeSign
 
 // listFunctionsByCodeSigningConfig serves ListFunctionsByCodeSigningConfig,
 // paged by Marker/MaxItems.
-func listFunctionsByCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm codeSigningManager, arn string) {
+func listFunctionsByCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm sdrv.LambdaCodeSigning, arn string) {
 	arns, err := csm.ListFunctionsByCodeSigningConfig(r.Context(), arn)
 	if err != nil {
 		writeErr(w, err)
@@ -316,7 +299,7 @@ func listFunctionsByCodeSigningConfig(w http.ResponseWriter, r *http.Request, cs
 }
 
 // createCodeSigningConfig serves CreateCodeSigningConfig (HTTP 201).
-func (*Handler) createCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm codeSigningManager) {
+func (*Handler) createCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm sdrv.LambdaCodeSigning) {
 	var req codeSigningConfigRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -345,7 +328,7 @@ func (*Handler) createCodeSigningConfig(w http.ResponseWriter, r *http.Request, 
 }
 
 // updateCodeSigningConfig serves UpdateCodeSigningConfig.
-func (*Handler) updateCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm codeSigningManager, arn string) {
+func (*Handler) updateCodeSigningConfig(w http.ResponseWriter, r *http.Request, csm sdrv.LambdaCodeSigning, arn string) {
 	var req codeSigningConfigRequest
 	if !decodeJSON(w, r, &req) {
 		return
@@ -384,17 +367,10 @@ func isCodeSigningConfigARN(arn string) bool {
 	return strings.Contains(arn, codeSigningConfigARNMarker)
 }
 
-// codeSigningTagger is the AWS-only tagging surface for code signing configs.
-type codeSigningTagger interface {
-	TagCodeSigningConfig(ctx context.Context, arn string, tags map[string]string) error
-	UntagCodeSigningConfig(ctx context.Context, arn string, keys []string) error
-	ListCodeSigningConfigTags(ctx context.Context, arn string) (map[string]string, error)
-}
-
 // serveCodeSigningConfigTags handles TagResource / UntagResource / ListTags on
 // a code signing config ARN (/2017-03-31/tags/{arn}).
 func (h *Handler) serveCodeSigningConfigTags(w http.ResponseWriter, r *http.Request, op opID, arn string) {
-	tagger, ok := h.fn.(codeSigningTagger)
+	tagger, ok := h.fn.(sdrv.LambdaCodeSigningTagger)
 	if !ok {
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return

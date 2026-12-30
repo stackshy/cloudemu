@@ -126,3 +126,25 @@ type OCIMessage struct {
 	Type      string
 	Timestamp string
 }
+
+// OCINotifications is OCI Notifications where the portable driver cannot express it:
+// the state of a topic, the confirmation of a subscription, and writes that
+// check an if-match.
+type OCINotifications interface {
+	OCITopics
+	TopicDetails(id string) (OCITopicDetails, bool)
+	UpdateTopicAttributes(
+		ctx context.Context, id string, description *string, tags map[string]string, definedTags map[string]map[string]string, ifMatch string,
+	) (*TopicInfo, error)
+	DeleteTopicIfMatch(ctx context.Context, id, ifMatch string) (*TopicInfo, error)
+	CreateSubscription(ctx context.Context, spec OCISubscriptionSpec) (*OCISubscription, error)
+	GetSubscription(ctx context.Context, id string) (*OCISubscription, error)
+	ListOCISubscriptions(ctx context.Context, compartmentID, topicID string) ([]OCISubscription, error)
+	UpdateSubscription(ctx context.Context, id string, patch OCISubscriptionPatch) (*OCISubscription, error)
+	ConfirmSubscription(ctx context.Context, id, token, protocol string) (*OCIConfirmationResult, error)
+	UnsubscribeByToken(ctx context.Context, id, token, protocol string) error
+	ResendSubscriptionConfirmation(ctx context.Context, id string) (*OCISubscription, error)
+	ChangeSubscriptionCompartment(ctx context.Context, id, compartmentID, ifMatch string) error
+	DeleteSubscription(ctx context.Context, id, ifMatch string) error
+	PublishMessage(ctx context.Context, topicID string, spec OCIMessageSpec) (*OCIMessage, error)
+}

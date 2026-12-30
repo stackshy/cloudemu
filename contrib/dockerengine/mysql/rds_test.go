@@ -13,12 +13,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	_ "github.com/go-sql-driver/mysql"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/mysql"
 )
 
 // TestRDSMySQLE2E runs the exact flow a real user runs against AWS: create an RDS

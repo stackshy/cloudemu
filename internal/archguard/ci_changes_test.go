@@ -18,13 +18,11 @@ const classifierStep = "race_shards()"
 type classifyCase struct {
 	path, content string
 	root          string // the root output: true runs every root job
-	contrib       string // the contrib module flagged on its own, or ""
 }
 
 // classifyCases are the paths the guards, generators and real-user steps
-// read: each one runs the root jobs. A page does too, any page: the selection
-// after it decides which tests read it. A contrib module without root inputs
-// runs just its own job.
+// read: each one runs the root jobs. So does every other file: the guards run on
+// each pull request, and the selection after the classifier leaves the rest out.
 func classifyCases() []classifyCase {
 	cases := []classifyCase{
 		{path: "docs/compat/aws/s3.json", content: "{}", root: "true"},
@@ -47,7 +45,10 @@ func classifyCases() []classifyCase {
 		{path: "contrib/testcontainers/testdata/x.txt", content: "x", root: "true"},
 		{path: "LICENSE", content: "x", root: "true"},
 		{path: "docs/img/flow.png", content: "x", root: "true"},
-		{path: "contrib/testcontainers/module.go", content: "package testcontainers", root: "false", contrib: "testcontainers"},
+		{path: "contrib/testcontainers/module.go", content: "package testcontainers", root: "true"},
+		{path: "contrib/dockerengine/x.go", content: "package x", root: "true"},
+		{path: "contrib/realengine/x.go", content: "package x", root: "true"},
+		{path: "contrib/server/x.go", content: "package x", root: "true"},
 	}
 
 	// Every module the archguard guards scan runs them when it changes.
@@ -63,9 +64,11 @@ func classifyCases() []classifyCase {
 // and on a push, and checks its outputs: a change to generated docs, test
 // inputs, a guard-scanned module or any page runs the root jobs, and only a
 // contrib module without root inputs skips them. It also
-// runs the selection after it on the changes of selectCases and wants the jobs
-// that only build, generate, lint or race the code (codeJobs) left out for a
-// change of nothing but text that no program is built from, and for no other.
+// runs the selection after it on the changes of selectCases and wants of the jobs
+// that only build, generate, lint or race the code (codeJobs) exactly those the
+// change can break: none for a change of nothing but text that no program is built
+// from, Build and Lint for every other, Race for Go code, Compat matrix for what
+// it is made of, and all of them for a file that can change any job.
 func TestGuardChangesClassifier(t *testing.T) {
 	t.Parallel()
 
@@ -79,17 +82,17 @@ func TestGuardChangesClassifier(t *testing.T) {
 
 // selectedMatrix is a matrix the selection may shorten: its default is the
 // whole list.
-var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|shards|terraform_legs) \|\| '(\[[^']*\])'\) \}\}$`)
+var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|image_legs|shards|terraform_legs|release_targets) \|\| '(\[[^']*\])'\) \}\}$`)
 
 const (
 	selectRun = `go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"`
-	// selectIf leaves the selection out, so everything runs, on a push, every
-	// night and on a pull request to master.
-	selectIf = "github.event_name == 'pull_request' && github.base_ref != 'master' && steps.classify.outputs.root == 'true'"
+	// selectIf leaves the selection out, so everything runs, on a push, on the
+	// schedule and on a pull request to master.
+	selectIf = "(github.event_name == 'merge_group' || github.event_name == 'pull_request' && github.base_ref != 'master') && steps.classify.outputs.root == 'true'"
 )
 
 // checkSelection wants the step that picks what a pull request can break to run
-// on a pull request to development only, to fail the job when it fails, and
+// on a pull request to development and in the merge queue, to fail the job when it fails, and
 // its outputs to reach the jobs, with the classifier's answer when it did not
 // run. An output without one is empty then, which runs everything.
 func checkSelection(wf ciWorkflow) []string {
@@ -97,28 +100,36 @@ func checkSelection(wf ciWorkflow) []string {
 
 	j := wf.Jobs[jobByName(wf, changesJobName)]
 
-	i := slices.IndexFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "internal/ciselect") })
+	i := slices.IndexFunc(j.Steps, func(st ciStep) bool { return strings.Contains(st.Run, "internal/ciselect -base") })
 	if i < 0 {
-		return []string{"no step of the changes job runs internal/ciselect"}
+		return []string{"no step of the changes job runs internal/ciselect -base"}
 	}
 
 	if st := j.Steps[i]; strings.TrimSpace(st.Run) != selectRun || st.If != selectIf || truthy(st.ContinueOnError) ||
-		st.Env["BASE_SHA"] != "${{ github.event.pull_request.base.sha }}" || st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha }}" {
+		st.Env["BASE_SHA"] != queueBase+"github.event.pull_request.base.sha }}" || st.Env["HEAD_SHA"] != "${{ github.event.pull_request.head.sha || github.sha }}" {
 		out = append(out, fmt.Sprintf("the selection must run %q if %s, got %+v", selectRun, selectIf, st))
 	}
 
-	want := map[string]string{"root": "${{ steps.classify.outputs.root }}", "realuser": "${{ steps.select.outputs.realuser || steps.classify.outputs.root }}",
-		"program": "${{ steps.select.outputs.program || steps.classify.outputs.root }}", "binary": "${{ steps.select.outputs.binary || steps.classify.outputs.root }}"}
+	want := map[string]string{"root": "${{ steps.tested.outputs.root || steps.classify.outputs.root }}",
+		"lint":        "${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}",
+		"image_build": "${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}",
+		"race_shards": "${{ steps.tested.outputs.race_shards || steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}
 
-	for _, name := range []string{"tests", "clouds", "shards", "legs", "terraform_legs"} {
-		want[name] = "${{ steps.select.outputs." + name + " }}"
+	for _, name := range []string{"realuser", "race", "program", "binary", "release", "compat", "contrib_compile", "image"} {
+		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs.root }}"
+	}
+
+	for _, name := range []string{"tests", "clouds", "shards", "legs", "image_legs", "race_subset", "skip_tests", "skip_rows", "skip_fixtures",
+		"release_targets"} {
+		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " }}"
 	}
 
 	for _, name := range contribGateJobs() {
-		want[name] = "${{ steps.select.outputs." + name + " || steps.classify.outputs." + name + " }}"
+		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs." + name + " }}"
 	}
 
-	want["contrib_terraform"] = "${{ steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}"
+	want["terraform_legs"] = "${{ steps.tested.outputs.terraform_legs || steps.select.outputs.terraform_legs }}"
+	want["contrib_terraform"] = "${{ steps.tested.outputs.contrib_terraform || steps.select.outputs.contrib_terraform || steps.classify.outputs.contrib_terraform }}"
 
 	for _, name := range slices.Sorted(maps.Keys(want)) {
 		if j.Outputs[name] != want[name] {
@@ -210,7 +221,10 @@ func TestSelectionCatches(t *testing.T) {
 		"failure-ignored": {func(j *ciJob) {
 			editRunSteps(j, "ciselect", func(st *ciStep) { st.Run += " || true" })
 		}, "the selection must run"},
-		"legs-fixed":      {func(j *ciJob) { j.Outputs["legs"] = `["aws"]` }, "the output legs"},
+		"legs-fixed": {func(j *ciJob) { j.Outputs["legs"] = `["aws"]` }, "the output legs"},
+		"rows-left-out-by-default": {func(j *ciJob) {
+			j.Outputs["skip_rows"] = "${{ steps.select.outputs.skip_rows || '^TestServeStateRoundTrip$' }}"
+		}, "the output skip_rows"},
 		"skip-by-default": {func(j *ciJob) { j.Outputs["realuser"] = "${{ steps.select.outputs.realuser || 'false' }}" }, "the output realuser"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -237,14 +251,6 @@ func checkClassifier(t *testing.T, wf ciWorkflow, cases []classifyCase) []string
 
 		if got["root"] != c.root {
 			out = append(out, fmt.Sprintf("a pull request that changes %s gives root=%s, want %s", c.path, got["root"], c.root))
-		}
-
-		if c.root == "false" {
-			for _, m := range []string{"testcontainers", "realengine", "dockerengine", "server", "terraform"} {
-				if want := fmt.Sprint(m == c.contrib); got["contrib_"+m] != want {
-					out = append(out, fmt.Sprintf("a pull request that changes %s gives contrib_%s=%s, want %s", c.path, m, got["contrib_"+m], want))
-				}
-			}
 		}
 	}
 
@@ -284,7 +290,7 @@ func classify(t *testing.T, st ciStep, dir, event, base, head string) map[string
 			"github.event_name": event, "github.event.pull_request.base.sha": base, "github.event.pull_request.head.sha": head,
 		},
 		dir: dir,
-		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st)},
+		env: map[string]string{"GITHUB_OUTPUT": output, "BASE_SHA": base, "HEAD_SHA": head, "BASE_REF": baseRef(st), "AFTERNOON": afternoonOf(st)},
 	}.run(t)
 	if r.code != 0 {
 		t.Fatalf("the classifier fails: %s", r.output)
@@ -308,33 +314,53 @@ func baseRef(st ciStep) string {
 	return "development"
 }
 
-// TestChangesClassifierCatches proves the classifier guard on breaks the
-// CI proof found: a contrib/terraform-only change skipping the guards that
-// scan it, and pages or test inputs that no test ran for.
+// afternoonOf is what a caller of classify set, not the expression of ci.yml.
+func afternoonOf(st ciStep) string {
+	if v := st.Env["AFTERNOON"]; !strings.Contains(v, "{{") {
+		return v
+	}
+
+	return "false"
+}
+
+// leaveOut is a classifier that gives files matching pattern no root job, as a
+// list of files did before.
+func leaveOut(st *ciStep, pattern string) {
+	const every = "          # Which jobs run is decided"
+
+	st.Run = strings.Replace(st.Run, strings.TrimSpace(every),
+		"if ! echo \"$files\" | grep -qvE '"+pattern+"'; then emit false true testcontainers; exit 0; fi\n"+strings.TrimSpace(every), 1)
+}
+
+// TestChangesClassifierCatches proves the classifier guard on a list of files
+// that takes a change out: a contrib module, a page or a test input for which no
+// guard ran.
 func TestChangesClassifierCatches(t *testing.T) {
 	t.Parallel()
 
 	path := filepath.Join(repo(t).root, ciFile)
 
 	for name, tc := range map[string]struct {
-		from, to, want string
+		pattern, want string
+		renames       bool
 	}{
-		"terraform-only-skips-guards": {"contrib/terraform/*) root=true ;;", "contrib/terraform/*) ;;", "contrib/terraform/scanned_by_guards.go gives root=false"},
-		"test-inputs-skipped":         {"*/testdata/*) root=true ;;", "", "contrib/testcontainers/testdata/x.txt gives root=false"},
-		"renames-followed":            {"--no-renames ", "", "moves a Go file to contrib/testcontainers gives root=false"},
-		"docs-skipped":                {"*.md) root=true ;;", "docs/*) ;;\n*.md) root=true ;;", "docs/compat/aws/s3.json gives root=false"},
-		"pages-skipped":               {"*.md) root=true ;;", "*.md) ;;", "docs/services.md gives root=false"},
-		"a-list-of-pages":             {"*.md) root=true ;;", "README.md|docs/architecture.md) root=true ;;\n*.md) ;;", "docs/services.md gives root=false"},
+		"module-skips-guards":         {pattern: "^contrib/testcontainers/", want: "contrib/testcontainers/module.go gives root=false"},
+		"terraform-only-skips-guards": {pattern: "^contrib/terraform/", want: "contrib/terraform/scanned_by_guards.go gives root=false"},
+		"engines-skip-guards":         {pattern: "^contrib/(server|realengine|dockerengine)/", want: "contrib/server/x.go gives root=false"},
+		"test-inputs-skipped":         {pattern: "/testdata/", want: "contrib/testcontainers/testdata/x.txt gives root=false"},
+		"renames-followed":            {pattern: "^contrib/testcontainers/", want: "moves a Go file to contrib/testcontainers gives root=false", renames: true},
+		"docs-skipped":                {pattern: "^docs/", want: "docs/compat/aws/s3.json gives root=false"},
+		"pages-skipped":               {pattern: "\\.md$", want: "docs/services.md gives root=false"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			wf := readCI(t, path)
 			editJob(&wf, changesJobName, func(j *ciJob) {
 				editRunSteps(j, classifierStep, func(st *ciStep) {
-					if !strings.Contains(st.Run, tc.from) {
-						t.Fatalf("the classifier has no %q", tc.from)
-					}
+					leaveOut(st, tc.pattern)
 
-					st.Run = strings.Replace(st.Run, tc.from, tc.to, 1)
+					if tc.renames {
+						st.Run = strings.ReplaceAll(st.Run, "--no-renames ", "")
+					}
 				})
 			})
 

@@ -82,3 +82,22 @@ func TestSnapshotEmptyGKE(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 }
+
+// A cluster of an old snapshot has no versions and reads with the default ones.
+func TestRestoreFillsVersions(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	old := `{"clusters":{"us-central1/c1":{"Name":"c1","Location":"us-central1"}}}`
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(old)}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	list, err := m.ListClusters(ctx, "-")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListClusters = %d, %v, want 1", len(list), err)
+	}
+
+	assertEqual(t, gkedriver.StubMasterVer, list[0].MasterVersion)
+	assertEqual(t, gkedriver.StubMasterVer, list[0].NodeVersion)
+}

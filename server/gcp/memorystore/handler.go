@@ -82,6 +82,10 @@ type route struct {
 	verb     string // instance verb: "upgrade", "failover", …, or "authString"
 }
 
+// fullName is the resource name of the addressed instance. The provider refuses
+// one that is not in the project and location.
+func (rt *route) fullName() string { return instanceResourceName(rt.project, rt.location, rt.name) }
+
 // parseRoute extracts the components of a Memorystore v1 path. It recognizes
 // only the instances resource under a locations scope.
 func parseRoute(urlPath string) (route, bool) {

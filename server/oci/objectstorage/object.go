@@ -1,6 +1,7 @@
 package objectstorage
 
 import (
+	"context"
 	"crypto/md5" //nolint:gosec // OCI checks Content-MD5; not a security primitive
 	"encoding/base64"
 	"io"
@@ -105,59 +106,68 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 }
 
 func (h *Handler) getObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
-	versionID := r.URL.Query().Get("versionId")
-
-	obj, err := h.fetchObject(r, bucket, object, versionID)
-	if err != nil {
-		writeDriverError(w, r, err)
-		return
-	}
-
-	etag := obj.Info.ETag
-
-	details, detailsErr := h.extras.ObjectDetailsOf(r.Context(), bucket, object)
-	if detailsErr == nil && versionID == "" {
-		stampObjectHeaders(w, details)
-		stampObjectMD5(w, details)
-
-		etag = details.ETag
-	} else {
-		stampInfoHeaders(w, &obj.Info)
-	}
-
-	if !readPreconditionsHold(w, r, etag) {
+	read, ok := h.readObject(w, r, h.extras.GetObjectIf, bucket, object)
+	if !ok {
 		return
 	}
 
 	w.Header().Set("Accept-Ranges", "bytes")
 
 	if spec := r.Header.Get("Range"); spec != "" {
-		writeRange(w, r, spec, obj.Info.ContentType, obj.Data)
+		writeRange(w, r, spec, read.Info.ContentType, read.Data)
 		return
 	}
 
-	writeRaw(w, r, obj.Info.ContentType, obj.Data)
+	writeRaw(w, r, read.Info.ContentType, read.Data)
 }
 
-// readPreconditionsHold applies if-match and if-none-match to a read. A
-// failed if-match is 412 IfMatchFailed; a matching if-none-match is 304, as
-// HTTP and OCI's GetObject and HeadObject define it.
-func readPreconditionsHold(w http.ResponseWriter, r *http.Request, etag string) bool {
-	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" && ifMatch != "*" && ifMatch != etag {
-		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.FailedPrecondition, ocirest.ReasonIfMatchFailed,
-			"the if-match ETag "+strconv.Quote(ifMatch)+" does not match the current ETag"))
-
-		return false
+// readObject runs a get or a head with the version and the conditions of the
+// request, and stamps the object's headers. It answers a failed read and one whose
+// caller has the current version, a 304, and reports false.
+func (h *Handler) readObject(
+	w http.ResponseWriter, r *http.Request,
+	read func(ctx context.Context, bucket, key, versionID string, cond driver.OCIReadConditions) (*driver.OCIObjectRead, error),
+	bucket, object string,
+) (*driver.OCIObjectRead, bool) {
+	versionID := r.URL.Query().Get("versionId")
+	if versionID != "" && h.versioned == nil {
+		writeDriverError(w, r, errVersioningUnsupported())
+		return nil, false
 	}
 
-	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" && (ifNoneMatch == "*" || ifNoneMatch == etag) {
+	obj, err := read(r.Context(), bucket, object, versionID,
+		driver.OCIReadConditions{IfMatch: r.Header.Get("If-Match"), IfNoneMatch: r.Header.Get("If-None-Match")})
+	if err != nil {
+		// A failed if-match still says which version there is.
+		if now, ok := cerrors.DetailOf[driver.OCIObjectRead](err); ok {
+			stampReadHeaders(w, &now)
+		}
+
+		writeDriverError(w, r, err)
+
+		return nil, false
+	}
+
+	stampReadHeaders(w, obj)
+
+	if obj.NotModified {
 		stampRequestID(w, r)
 		w.WriteHeader(http.StatusNotModified)
 
-		return false
+		return nil, false
 	}
 
-	return true
+	return obj, true
+}
+
+func stampReadHeaders(w http.ResponseWriter, read *driver.OCIObjectRead) {
+	if read.Details == nil {
+		stampInfoHeaders(w, &read.Info)
+		return
+	}
+
+	stampObjectHeaders(w, read.Details)
+	stampObjectMD5(w, read.Details)
 }
 
 // writeRange answers a single byte range with 206 and Content-Range. OCI serves
@@ -246,55 +256,9 @@ func boundedRange(first, last string, size int64) (start, end int64, ok bool) {
 	return start, min(end, size-1), true
 }
 
-// fetchObject reads the current object, or a specific version when the caller
-// names one and the driver keeps history.
-func (h *Handler) fetchObject(r *http.Request, bucket, object, versionID string) (*driver.Object, error) {
-	if versionID == "" {
-		return h.store.GetObject(r.Context(), bucket, object)
-	}
-
-	if h.versioned == nil {
-		return nil, errVersioningUnsupported()
-	}
-
-	return h.versioned.GetObjectVersion(r.Context(), bucket, object, versionID)
-}
-
 func (h *Handler) headObject(w http.ResponseWriter, r *http.Request, bucket, object string) {
-	versionID := r.URL.Query().Get("versionId")
-
-	if versionID != "" {
-		if h.versioned == nil {
-			writeDriverError(w, r, errVersioningUnsupported())
-			return
-		}
-
-		info, err := h.versioned.HeadObjectVersion(r.Context(), bucket, object, versionID)
-		if err != nil {
-			writeDriverError(w, r, err)
-			return
-		}
-
-		stampInfoHeaders(w, info)
-
-		if readPreconditionsHold(w, r, info.ETag) {
-			writeHead(w, r, info.Size, info.ContentType)
-		}
-
-		return
-	}
-
-	details, err := h.extras.ObjectDetailsOf(r.Context(), bucket, object)
-	if err != nil {
-		writeDriverError(w, r, err)
-		return
-	}
-
-	stampObjectHeaders(w, details)
-	stampObjectMD5(w, details)
-
-	if readPreconditionsHold(w, r, details.ETag) {
-		writeHead(w, r, details.Size, details.ContentType)
+	if read, ok := h.readObject(w, r, h.extras.HeadObjectIf, bucket, object); ok {
+		writeHead(w, r, read.Info.Size, read.Info.ContentType)
 	}
 }
 

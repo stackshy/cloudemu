@@ -11,11 +11,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// TopicExists reports whether the topic, given by full resource name, exists.
-func (h *Handler) TopicExists(ctx context.Context, topic string) bool {
-	_, err := h.ps.GetTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic))
+// CheckTopic refuses a topic, given by full resource name, that does not exist.
+func (h *Handler) CheckTopic(ctx context.Context, topic string) error {
+	if _, err := h.ps.GetTopic(scope.WithProject(ctx, scope.FromPath(topic)), shortName(topic)); err != nil {
+		return cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", topic)
+	}
 
-	return err == nil
+	return nil
 }
 
 // CreateManagedTopic creates a topic for Eventarc.
@@ -32,8 +34,8 @@ func (h *Handler) CreateManagedTopic(ctx context.Context, topic string) error {
 
 // CreateManagedSubscription subscribes an Eventarc trigger to a topic.
 func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef, topic, trigger string) error {
-	if !h.TopicExists(ctx, topic) {
-		return cerrors.Newf(cerrors.NotFound, "Resource '%s' was not found", topic)
+	if err := h.CheckTopic(ctx, topic); err != nil {
+		return err
 	}
 
 	err := h.ps.AddTriggerSubscription(subscriptionRef, topic, trigger)

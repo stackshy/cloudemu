@@ -52,8 +52,17 @@ func clusterEndpoint(name, region, engine string, port int) string {
 	return fmt.Sprintf("%s.%s.cache.amazonaws.com:%d", name, region, port)
 }
 
-// Compile-time check that Mock implements driver.Cache.
-var _ driver.Cache = (*Mock)(nil)
+// The driver interfaces Mock implements.
+var (
+	_ driver.Cache                                  = (*Mock)(nil)
+	_ driver.CacheModifier                          = (*Mock)(nil)
+	_ driver.CacheRebooter                          = (*Mock)(nil)
+	_ driver.ReplicationGroupParameterGroupModifier = (*Mock)(nil)
+	_ driver.ReplicationGroupDescriptionModifier    = (*Mock)(nil)
+	_ driver.ReplicationGroupSettingsModifier       = (*Mock)(nil)
+	_ driver.ElastiCacheTagger                      = (*Mock)(nil)
+	_ driver.ElastiCacheParameterGroups             = (*Mock)(nil)
+)
 
 type cacheItem struct {
 	Value     []byte

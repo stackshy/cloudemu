@@ -80,6 +80,10 @@ func (m *Mock) MoveInstanceNICGCP(ctx context.Context, instanceID string, u *dri
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
+	if err := checkInterface(inst, u.Interface); err != nil {
+		return err
+	}
+
 	to, err := m.resolveMove(ctx, inst, u)
 	if err != nil {
 		return err

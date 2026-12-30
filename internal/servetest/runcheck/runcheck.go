@@ -12,7 +12,8 @@
 //     rows.txt, one line per step and leg. The Terraform steps count and list
 //     only the rows of TestTerraformLifecycle, so the guard and unit tests of
 //     contrib/terraform cannot stand in for a fixture that lost its lifecycle
-//     steps.
+//     steps. A half of a Terraform leg (terraform/aws-serve-1) has to pass
+//     each listed row of its half, and no other.
 //
 // The CI steps run it right after go test, as a plain command line:
 //
@@ -46,6 +47,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 //go:embed rows.txt
@@ -135,6 +138,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 
 	key := fs.String("rows", "", "the step and leg whose minimum applies, as in rows.txt (for example realuser-binary/aws)")
 
+	skip := fs.String("skip", "", "the -skip pattern go test ran with: the rows it leaves out are not asked for")
+
 	update := fs.String("update", "", "add the rows that passed in the CI artifacts under this directory to the row lists")
 
 	if err := fs.Parse(args); err != nil || (*key == "") == (*update == "") || (*update == "" && fs.NArg() != 1) {
@@ -160,26 +165,25 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	}
 
-	minimum, ok := floors[*key]
-	if !ok {
-		fmt.Fprintf(stderr, "runcheck: rows.txt has no minimum for %s\n", *key)
+	left, err := rowset.Compile(*skip)
+	if err != nil {
+		fmt.Fprintf(stderr, "runcheck: -skip: %v\n", err)
 
 		return exitUsage
 	}
 
-	listed, err := listedRows(rowLists, *key)
+	want, err := wantedRows(rowLists, floors, *key, left)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %v\n", err)
 
 		return exitUsage
 	}
 
-	return checkFile(fs.Arg(0), *key, minimum, listed, stdout, stderr)
+	return checkFile(fs.Arg(0), want, stdout, stderr)
 }
 
-// checkFile checks the go test -json output in file against the minimum and
-// the listed rows of key.
-func checkFile(file, key string, minimum int, listed []string, stdout, stderr io.Writer) int {
+// checkFile checks the go test -json output in file against the rows want.
+func checkFile(file string, want wanted, stdout, stderr io.Writer) int {
 	f, err := os.Open(file)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %v\n", err)
@@ -188,21 +192,21 @@ func checkFile(file, key string, minimum int, listed []string, stdout, stderr io
 	}
 	defer f.Close()
 
-	step, _, _ := strings.Cut(key, "/")
+	step, _, _ := strings.Cut(want.key, "/")
 	counted := countedTests()[step]
 
-	rep, err := check(f, minimum, counted)
+	rep, err := check(f, want.minimum, counted)
 	if err != nil {
 		fmt.Fprintf(stderr, "runcheck: %s: %v\n", file, err)
 
 		return exitUsage
 	}
 
-	missing, unlisted := compareRows(rep.final, counted, listed)
-	rep.problems = append(rep.problems, reportRows(stdout, key, missing, unlisted)...)
+	missing, unlisted := compareRows(rep.final, counted, want.rows)
+	rep.problems = append(rep.problems, reportRows(stdout, want.key, missing, unlisted)...)
 
-	summary := fmt.Sprintf("runcheck %s: %d %s passed (%d listed, minimum %d), skipped %s", key, rep.passed, rowsLabel(counted),
-		len(listed), minimum, skipSummary(rep.skipped))
+	summary := fmt.Sprintf("runcheck %s: %d %s passed (%d listed, minimum %d), skipped %s", want.name, rep.passed,
+		rowsLabel(counted), len(want.rows), want.minimum, skipSummary(rep.skipped))
 	fmt.Fprintln(stdout, summary)
 	writeStepSummary(summary)
 

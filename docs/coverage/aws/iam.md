@@ -62,11 +62,66 @@ AccessKeyResolver is an optional capability: an IAM implementation that can
 
 - `AccessKeyByID`
 
+### AccessKeyUpdater
+
+AccessKeyUpdater is an OPTIONAL capability, discovered by type assertion: it
+
+- `UpdateAccessKey`
+
+### AccountPasswordPolicies
+
+AccountPasswordPolicies is an OPTIONAL capability, discovered by type
+
+- `DeleteAccountPasswordPolicy`
+- `GetAccountPasswordPolicy`
+- `UpdateAccountPasswordPolicy`
+
+### AccountSummarizer
+
+AccountSummarizer is an OPTIONAL capability, discovered by type assertion: it
+
+- `AccountSummary`
+
+### AssumeRoleTrust
+
+AssumeRoleTrust is an OPTIONAL capability, discovered by type assertion: it
+
+- `EvaluateAssumeRoleTrust`
+
 ### ContextualAuthorizer
 
 ContextualAuthorizer is an optional capability: an IAM implementation that can
 
 - `CheckPermissionWithContext`
+
+### GroupMemberLister
+
+GroupMemberLister is an OPTIONAL capability, discovered by type assertion: it
+
+- `ListGroupMembers`
+
+### GroupPolicies
+
+GroupPolicies is an OPTIONAL capability, discovered by type assertion: the
+
+- `AttachGroupPolicy`
+- `DeleteGroupPolicy`
+- `DetachGroupPolicy`
+- `GetGroupPolicy`
+- `ListAttachedGroupPolicies`
+- `ListGroupPolicies`
+- `PutGroupPolicy`
+
+### MFADevices
+
+MFADevices is an OPTIONAL capability, discovered by type assertion: the MFA
+
+- `CreateVirtualMFADevice`
+- `DeactivateMFADevice`
+- `DeleteVirtualMFADevice`
+- `EnableMFADevice`
+- `ListMFADevices`
+- `ListVirtualMFADevices`
 
 ### PermissionEvaluator
 
@@ -75,6 +130,23 @@ PermissionEvaluator is an optional capability: an IAM implementation that
 - `EvaluatePermission`
 - `EvaluateServiceWide`
 
+### PermissionsBoundaries
+
+PermissionsBoundaries is an OPTIONAL capability, discovered by type
+
+- `DeleteRolePermissionsBoundary`
+- `DeleteUserPermissionsBoundary`
+- `PutRolePermissionsBoundary`
+- `PutUserPermissionsBoundary`
+- `RolePermissionsBoundary`
+- `UserPermissionsBoundary`
+
+### PolicyAttachmentCounter
+
+PolicyAttachmentCounter is an OPTIONAL capability, discovered by type
+
+- `PolicyAttachmentCount`
+
 ### PolicyChecks
 
 PolicyChecks is the optional AWS capability that checks policy documents and
@@ -82,17 +154,60 @@ PolicyChecks is the optional AWS capability that checks policy documents and
 - `CheckAuthorizationDetailsFilter`: CheckAuthorizationDetailsFilter checks the entity kinds a
 - `CheckPolicyDocument`: CheckPolicyDocument checks the document of a policy of that kind. An
 
+### PolicyEntityLister
+
+PolicyEntityLister is an OPTIONAL capability, discovered by type assertion:
+
+- `ListEntitiesForPolicy`
+
 ### PolicyInspector
 
 PolicyInspector is an optional capability: an IAM implementation that can
 
 - `PrincipalHasPolicies`
 
+### PolicySimulator
+
+PolicySimulator is an OPTIONAL capability, discovered by type assertion: it
+
+- `SimulateCustomPolicy`
+- `SimulatePrincipalPolicy`
+
 ### RoleBoundaryEvaluator
 
 RoleBoundaryEvaluator is an optional capability: an IAM implementation
 
 - `EvaluateRoleBoundary`
+
+### RolePolicies
+
+RolePolicies is an OPTIONAL capability, discovered by type assertion: the
+
+- `DeleteRolePolicy`
+- `GetRolePolicy`
+- `ListRolePolicies`
+- `PutRolePolicy`
+
+### RoleTagger
+
+RoleTagger is an OPTIONAL capability, discovered by type assertion: the tags
+
+- `ListRoleTags`
+- `TagRole`
+- `UntagRole`
+
+### RoleUpdater
+
+RoleUpdater is an OPTIONAL capability, discovered by type assertion: it
+
+- `UpdateAssumeRolePolicy`
+- `UpdateRole`
+
+### ServiceLinkedRoleCreator
+
+ServiceLinkedRoleCreator is an OPTIONAL capability, discovered by type
+
+- `CreateServiceLinkedRole`
 
 ### SessionPolicyEvaluator
 
@@ -105,6 +220,23 @@ SessionPolicyEvaluator is an optional capability: an IAM implementation that
 TrustEvaluator is an optional capability: an IAM implementation that
 
 - `EvaluateTrust`
+
+### UserPolicies
+
+UserPolicies is an OPTIONAL capability, discovered by type assertion: the
+
+- `DeleteUserPolicy`
+- `GetUserPolicy`
+- `ListUserPolicies`
+- `PutUserPolicy`
+
+### UserTagger
+
+UserTagger is an OPTIONAL capability, discovered by type assertion: the tags
+
+- `ListUserTags`
+- `TagUser`
+- `UntagUser`
 
 ## Not in scope
 

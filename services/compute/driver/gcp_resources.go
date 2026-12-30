@@ -32,6 +32,9 @@ type GCPResources interface {
 // GCPInstanceSettings changes one setting of an instance, each checked under
 // the lock of the instance.
 type GCPInstanceSettings interface {
+	// ReplaceInstanceGCP makes an instance what in says. A change that needs a
+	// restart is refused on a running instance unless in allows one.
+	ReplaceInstanceGCP(ctx context.Context, instanceID string, in *GCPInstanceReplacement) error
 	SetMachineTypeGCP(ctx context.Context, instanceID, machineType string) error
 	// RenameInstanceGCP renames a stopped instance whose name is current.
 	RenameInstanceGCP(ctx context.Context, instanceID, current, name string) error
@@ -138,6 +141,10 @@ type GCPAccessConfig struct {
 
 	SetPublicPtr        bool   `json:"setPublicPtr,omitempty"`
 	PublicPtrDomainName string `json:"publicPtrDomainName,omitempty"`
+
+	// Interface names the interface a change of the config is for; nil is the
+	// only one.
+	Interface *string `json:"-"`
 }
 
 // GCPScheduling is compute#scheduling. A nil AutomaticRestart is unset.

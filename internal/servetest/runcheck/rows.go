@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 // rowLists holds the names of the rows each step and leg passes, one file per
@@ -24,7 +26,8 @@ const (
 	rowsRoot   = "rows"
 	rowsDir    = "internal/servetest/runcheck/" + rowsRoot // from the repository root
 	rowsExt    = ".txt"
-	modulePath = "github.com/stackshy/cloudemu/v2/"
+	repoPath   = "github.com/stackshy/cloudemu/"
+	modulePath = repoPath + "v2/"
 
 	artifactSuffix = "-json"
 	artifactNight  = "realuser-nightly-"
@@ -39,11 +42,12 @@ const (
 )
 
 var (
-	errRowName  = errors.New("want <package>:<test>")
-	errUnsorted = errors.New("sort the lines and list each row once")
-	errNoRows   = errors.New("no row list")
-	errArtifact = errors.New("not a test output artifact of the CI workflow")
-	errNoRuns   = errors.New("no <artifact>/<file>.json file, want the directory gh run download wrote")
+	errRowName   = errors.New("want <package>:<test>")
+	errUnsorted  = errors.New("sort the lines and list each row once")
+	errNoRows    = errors.New("no row list")
+	errNoMinimum = errors.New("rows.txt has no minimum")
+	errArtifact  = errors.New("not a test output artifact of the CI workflow")
+	errNoRuns    = errors.New("no <artifact>/<file>.json file, want the directory gh run download wrote")
 )
 
 // inheritedSteps maps a nightly step to the Real-user step whose cmd/cloudemu
@@ -56,8 +60,15 @@ func inheritedSteps() map[string]string {
 const inheritedPackage = "cmd/cloudemu:"
 
 // rowName is how a row is listed: its package directory and its test.
+// The contrib modules people install have no v2 in their path
+// (TestGuardContribModulesInstall).
 func rowName(k testKey) string {
-	return strings.TrimPrefix(k.pkg, modulePath) + ":" + k.test
+	dir, ok := strings.CutPrefix(k.pkg, modulePath)
+	if !ok {
+		dir = strings.TrimPrefix(k.pkg, repoPath)
+	}
+
+	return dir + ":" + k.test
 }
 
 // rowsPath is the list of key, a <step>/<leg>, in rowLists.
@@ -84,6 +95,51 @@ func listedRows(lists fs.FS, key string) ([]string, error) {
 	slices.Sort(rows)
 
 	return slices.Compact(rows), nil
+}
+
+// wanted is what one run has to pass.
+type wanted struct {
+	name    string // as the step names it, for example terraform/aws-serve-1
+	key     string // the list, terraform/aws-serve
+	minimum int
+	rows    []string
+}
+
+// wantedRows returns the rows and the minimum of name, a key of rows.txt or a
+// half of one, without the rows the -skip pattern left leaves out. The minimum
+// counts the whole key, so a part of it has to pass every row listed for the
+// part.
+func wantedRows(lists fs.FS, floors map[string]int, name string, left rowset.Pattern) (wanted, error) {
+	key, half := rowset.CutHalf(name)
+
+	minimum, ok := floors[key]
+	if !ok {
+		return wanted{}, fmt.Errorf("%w for %s", errNoMinimum, key)
+	}
+
+	rows, err := listedRows(lists, key)
+	if err != nil || half == 0 && len(left) == 0 {
+		return wanted{name: name, key: key, minimum: minimum, rows: rows}, err
+	}
+
+	rows = slices.DeleteFunc(rows, func(r string) bool {
+		_, test, _ := strings.Cut(r, ":")
+
+		return half != 0 && !halfHolds(half, test) || left.LeavesOut(strings.Split(test, "/"))
+	})
+	if len(rows) == 0 {
+		return wanted{}, fmt.Errorf("%w for %s with that -skip", errNoRows, name)
+	}
+
+	return wanted{name: name, key: key, minimum: len(rows), rows: rows}, nil
+}
+
+// halfHolds reports whether the half of a Terraform leg runs a row.
+func halfHolds(half int, test string) bool {
+	fixture, isRow := strings.CutPrefix(test, lifecycleTest+"/")
+	fixture, _, _ = strings.Cut(fixture, "/")
+
+	return isRow && rowset.InHalf(half, fixture)
 }
 
 // ownRows reads the list of key; a key without one has no rows of its own.
@@ -239,6 +295,8 @@ func rowsKey(artifact, file string) (string, error) {
 		}
 
 		if leg, ok := strings.CutPrefix(name, artifactTF); ok {
+			leg, _ = rowset.CutHalf(leg)
+
 			return step + "/" + leg, nil
 		}
 
@@ -264,23 +322,47 @@ func updateRows(dir, root string, floors map[string]int, w io.Writer) error {
 		return fmt.Errorf("%s: %w", dir, errNoRuns)
 	}
 
-	byKey := map[string]string{}
+	byKey, err := filesByKey(files, floors)
+	if err != nil {
+		return err
+	}
+
+	for _, key := range updateOrder(byKey) {
+		for _, f := range byKey[key] {
+			if err := updateList(root, key, f, w); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+
+// filesByKey groups the artifacts by the list they belong to: the halves of a
+// Terraform leg share one.
+func filesByKey(files []string, floors map[string]int) (map[string][]string, error) {
+	byKey := map[string][]string{}
 
 	for _, f := range files {
 		key, err := rowsKey(filepath.Base(filepath.Dir(f)), filepath.Base(f))
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		if floors[key] == 0 {
-			return fmt.Errorf("%s: %w: rows.txt has no minimum for %s", f, errArtifact, key)
+			return nil, fmt.Errorf("%s: %w: rows.txt has no minimum for %s", f, errArtifact, key)
 		}
 
-		byKey[key] = f
+		byKey[key] = append(byKey[key], f)
 	}
 
-	// The nightly lists hold what the Real-user lists do not, so they are last.
-	keys := slices.SortedFunc(maps.Keys(byKey), func(a, b string) int {
+	return byKey, nil
+}
+
+// updateOrder sorts the lists. The nightly lists hold what the Real-user lists
+// do not, so they are last.
+func updateOrder(byKey map[string][]string) []string {
+	return slices.SortedFunc(maps.Keys(byKey), func(a, b string) int {
 		if na, nb := strings.HasPrefix(a, nightlyStep), strings.HasPrefix(b, nightlyStep); na != nb {
 			if na {
 				return 1
@@ -291,14 +373,6 @@ func updateRows(dir, root string, floors map[string]int, w io.Writer) error {
 
 		return strings.Compare(a, b)
 	})
-
-	for _, key := range keys {
-		if err := updateList(root, key, byKey[key], w); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // updateList adds the rows that passed in file to the list of key.

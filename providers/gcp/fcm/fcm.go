@@ -285,23 +285,3 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 
 	return &driver.PublishOutput{MessageID: msgID}, nil
 }
-
-// CheckMessageTarget implements driver.GCPMessages.
-func (*Mock) CheckMessageTarget(_ context.Context, token, topic, condition string) error {
-	targets := 0
-
-	for _, t := range []string{token, topic, condition} {
-		if t != "" {
-			targets++
-		}
-	}
-
-	switch {
-	case targets == 0:
-		return errors.NewReason(errors.InvalidArgument, "INVALID_ARGUMENT", "exactly one of token, topic, condition is required")
-	case targets > 1:
-		return errors.NewReason(errors.InvalidArgument, "INVALID_ARGUMENT", "exactly one of token, topic, condition may be set")
-	}
-
-	return nil
-}

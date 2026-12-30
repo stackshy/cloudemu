@@ -2,6 +2,7 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
@@ -88,6 +89,8 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	for k, v := range cfg.Tags {
 		tags[k] = v
 	}
+
+	fillRuleDefaults(tags)
 
 	lb := driver.LBInfo{
 		ID:      id,
@@ -294,7 +297,7 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 	li := driver.ListenerInfo{
 		ARN:            arn,
 		LBARN:          cfg.LBARN,
-		Protocol:       cfg.Protocol,
+		Protocol:       cmp.Or(cfg.Protocol, protoTCP),
 		Port:           cfg.Port,
 		TargetGroupARN: cfg.TargetGroupARN,
 	}

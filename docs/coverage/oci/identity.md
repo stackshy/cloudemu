@@ -65,6 +65,61 @@ OCICompartmentFinder lists compartments the way ListCompartments of the OCI
 
 - `FindCompartments`: FindCompartments returns the compartments filter selects. An unknown
 
+### OCICompartmentReader
+
+OCICompartmentReader reads one compartment. The server asks it for the
+
+- `GetCompartment`
+
+### OCICompartments
+
+OCICompartments is the compartment tree, the resource container of OCI.
+
+- `CreateCompartment`
+- `DeleteCompartment`
+- `FindCompartments`: FindCompartments returns the compartments filter selects. An unknown
+- `GetCompartment`
+- `UpdateCompartment`
+
+### OCIDynamicGroups
+
+OCIDynamicGroups are groups whose members a matching rule selects. The rule is
+
+- `CreateOCIDynamicGroup`
+- `DeleteOCIDynamicGroup`
+- `GetOCIDynamicGroup`
+- `ListOCIDynamicGroups`
+- `UpdateOCIDynamicGroup`
+
+### OCIIdentity
+
+OCIIdentity is the users and groups of OCI, which have OCIDs and a compartment.
+
+- `CreateOCIGroup`
+- `CreateOCIGroupMembership`
+- `CreateOCIUser`
+- `DeleteOCIGroup`
+- `DeleteOCIGroupMembership`
+- `DeleteOCIUser`
+- `GetOCIGroup`
+- `GetOCIGroupMembership`
+- `GetOCIUser`
+- `ListOCIGroupMemberships`: ListOCIGroupMemberships filters by compartment, and further by userID or
+- `ListOCIGroups`
+- `ListOCIUsers`
+- `UpdateOCIGroup`
+- `UpdateOCIUser`
+
+### OCIStatementPolicies
+
+OCIStatementPolicies are policies written as statements for a compartment
+
+- `CreateStatementPolicy`
+- `DeleteStatementPolicy`
+- `GetStatementPolicy`
+- `ListStatementPolicies`
+- `UpdateStatementPolicy`
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

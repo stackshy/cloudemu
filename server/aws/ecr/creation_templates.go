@@ -1,7 +1,6 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 	"sort"
 
@@ -10,21 +9,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// creationTemplateManager is the AWS-specific repository creation template
-// surface of the ECR provider.
-type creationTemplateManager interface {
-	CreateRepositoryCreationTemplate(
-		ctx context.Context, t *crdriver.RepositoryCreationTemplate,
-	) (crdriver.RepositoryCreationTemplate, error)
-	DescribeRepositoryCreationTemplates(
-		ctx context.Context, prefixes []string,
-	) ([]crdriver.RepositoryCreationTemplate, string, error)
-	UpdateRepositoryCreationTemplate(
-		ctx context.Context, prefix string, upd *crdriver.RepositoryCreationTemplateUpdate,
-	) (crdriver.RepositoryCreationTemplate, error)
-	DeleteRepositoryCreationTemplate(ctx context.Context, prefix string) (crdriver.RepositoryCreationTemplate, error)
-}
 
 type exclusionFilterJSON struct {
 	Filter     string `json:"filter"`
@@ -144,7 +128,7 @@ func (h *Handler) routeCreationTemplates(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *Handler) createCreationTemplate(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[creationTemplateManager](h, w, "repository creation templates not supported")
+	mgr, ok := assertMgr[crdriver.RepositoryCreationTemplates](h, w, "repository creation templates not supported")
 	if !ok {
 		return
 	}
@@ -173,7 +157,7 @@ func (h *Handler) createCreationTemplate(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) describeCreationTemplates(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[creationTemplateManager](h, w, "repository creation templates not supported")
+	mgr, ok := assertMgr[crdriver.RepositoryCreationTemplates](h, w, "repository creation templates not supported")
 	if !ok {
 		return
 	}
@@ -225,7 +209,7 @@ func (h *Handler) describeCreationTemplates(w http.ResponseWriter, r *http.Reque
 func validTemplateMaxResults(n int) bool { return n == 0 || (n >= 1 && n <= maxTemplateResults) }
 
 func (h *Handler) updateCreationTemplate(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[creationTemplateManager](h, w, "repository creation templates not supported")
+	mgr, ok := assertMgr[crdriver.RepositoryCreationTemplates](h, w, "repository creation templates not supported")
 	if !ok {
 		return
 	}
@@ -255,7 +239,7 @@ func (h *Handler) updateCreationTemplate(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) deleteCreationTemplate(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[creationTemplateManager](h, w, "repository creation templates not supported")
+	mgr, ok := assertMgr[crdriver.RepositoryCreationTemplates](h, w, "repository creation templates not supported")
 	if !ok {
 		return
 	}

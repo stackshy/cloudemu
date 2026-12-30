@@ -55,12 +55,6 @@ type setAlarmStateInput struct {
 	StateReasonData *string `cbor:"StateReasonData"`
 }
 
-// alarmStateReasonDataSetter is the AWS-local capability that stores
-// StateReasonData with the new state.
-type alarmStateReasonDataSetter interface {
-	SetAlarmStateWithData(ctx context.Context, name, state, reason, reasonData string) error
-}
-
 // setAlarmStateCore sets the state of an alarm. A nil member is one the request
 // left out, which the driver cannot tell from an empty one.
 func (h *Handler) setAlarmStateCore(ctx context.Context, in *setAlarmStateInput) error {
@@ -74,7 +68,7 @@ func (h *Handler) setAlarmStateCore(ctx context.Context, in *setAlarmStateInput)
 		}
 	}
 
-	if setter, ok := h.monitoring.(alarmStateReasonDataSetter); ok {
+	if setter, ok := h.monitoring.(mondriver.AlarmStateDataSetter); ok {
 		var data string
 		if in.StateReasonData != nil {
 			data = *in.StateReasonData

@@ -335,6 +335,10 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		}
 
 		dnssec := mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		if cfg.ReplaceDNSSEC && cfg.DNSSECConfig != nil {
+			dnssec = replaceDNSSEC(cfg.DNSSECConfig)
+		}
+
 		if err := checkDNSSECUpdate(z.DNSSECConfig, dnssec); err != nil {
 			return nil, err
 		}
