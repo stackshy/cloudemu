@@ -10,6 +10,12 @@ before:
   hooks:
     - go mod tidy
 
+# The Go modules in contrib/ have tags of their own (CONTRIBUTING.md, Releases).
+# Without this, the changelog would start at one of them, not at the last release.
+git:
+  ignore_tags:
+    - contrib/*
+
 builds:
   - id: cloudemu
     main: ./cmd/cloudemu

@@ -17,21 +17,20 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
-	"github.com/stackshy/cloudemu/v2/internal/servetest"
 
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dockerx"
 )
 
 // dockerInfoTimeout bounds the `docker info` daemon probe.
 const dockerInfoTimeout = 10 * time.Second
 
-// RequireDocker skips the test on a host without the docker CLI or a daemon that
-// answers. It skips through servetest, so runcheck fails the CI step on it.
+// RequireDocker fails the test on a host without the docker CLI or a daemon that
+// answers. It does not skip: a skipped test looks like one that passed.
 func RequireDocker(tb testing.TB) {
 	tb.Helper()
 
 	if !dockerUp() {
-		servetest.ToolUnusable(tb, dockerx.Binary, "the daemon does not answer")
+		tb.Fatalf("this test needs Docker: %s is not installed or its daemon does not answer", dockerx.Binary)
 	}
 }
 

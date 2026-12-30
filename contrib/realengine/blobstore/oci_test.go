@@ -13,8 +13,9 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/blobstore"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/blobstore"
 )
 
 const ociCompartment = "ocid1.compartment.oc1..aaaaaaaablobstore"

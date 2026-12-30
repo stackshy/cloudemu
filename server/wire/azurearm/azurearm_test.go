@@ -252,3 +252,19 @@ func TestDecodeJSONOK(t *testing.T) {
 		t.Errorf("foo=%s", out.Foo)
 	}
 }
+
+func TestParsePathDoubleSlashAsOne(t *testing.T) {
+	rp, ok := azurearm.ParsePath("/subscriptions/s/providers/Microsoft.Compute//availabilitySets/aset1")
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+
+	if rp.Provider != "Microsoft.Compute" || rp.ResourceType != "availabilitySets" || rp.ResourceName != "aset1" || rp.Depth != 1 {
+		t.Errorf("rp=%+v", rp)
+	}
+
+	rp, ok = azurearm.ParsePath("/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/locations/eastus//publishers")
+	if !ok || rp.ResourceType != "locations" || rp.ResourceName != "eastus" || rp.SubResource != "publishers" {
+		t.Errorf("rp=%+v ok=%v", rp, ok)
+	}
+}

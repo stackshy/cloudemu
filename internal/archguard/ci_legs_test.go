@@ -801,12 +801,14 @@ var lintRun = regexp.MustCompile(`golangci-lint"?\s+run\b`)
 
 // lintCommand is the one way CI runs golangci-lint: every package, every
 // finding of the lines the pull request changes, and a failing exit code. It
-// looks the base up first: golangci-lint passes when it does not know it.
+// compares with the last commit of the base that the checkout contains, like
+// mergeBase, and fails without one: golangci-lint passes when it does not know
+// the commit.
 // lintBaseRef is the base it gets in BASE: the branch of the pull request,
 // and development for a release to master, like ratchetBaseRef.
 const (
-	lintCommand = `git rev-parse --verify --quiet "$BASE^{commit}"
-"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$BASE" ./...`
+	lintCommand = `base="$(git merge-base "$BASE" HEAD)"
+"$(go env GOPATH)/bin/golangci-lint" run --timeout=20m --new-from-rev="$base" ./...`
 	lintBaseRef = queueBase + "format('origin/{0}', github.base_ref == 'master' && 'development' || github.base_ref || 'development') }}"
 	// unusedCommand finds dead code in the whole module: the changed line is
 	// the one that dropped the last caller, not the function without one.

@@ -170,8 +170,9 @@ func failed(j job) bool {
 	return false
 }
 
-// failLine is the line go test ends a failed package with.
-var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu/v2(\S*)\s`)
+// failLine is the line go test ends a failed package with. The contrib modules
+// people install have no v2 in their path.
+var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu(?:/v2)?(/\S*)?\s`)
 
 func failedPackages(log string) []string {
 	var out []string

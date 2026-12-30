@@ -3,9 +3,9 @@ module github.com/stackshy/cloudemu/v2/contrib/server
 go 1.25.0
 
 replace (
+	github.com/stackshy/cloudemu/contrib/dockerengine => ../dockerengine
+	github.com/stackshy/cloudemu/contrib/realengine => ../realengine
 	github.com/stackshy/cloudemu/v2 => ../..
-	github.com/stackshy/cloudemu/v2/contrib/dockerengine => ../dockerengine
-	github.com/stackshy/cloudemu/v2/contrib/realengine => ../realengine
 )
 
 require (
@@ -27,9 +27,9 @@ require (
 	github.com/aws/smithy-go v1.31.2
 	github.com/lib/pq v1.10.9
 	github.com/redis/go-redis/v9 v9.22.0
-	github.com/stackshy/cloudemu/v2 v2.5.0
-	github.com/stackshy/cloudemu/v2/contrib/dockerengine v0.0.0-00010101000000-000000000000
-	github.com/stackshy/cloudemu/v2/contrib/realengine v0.0.0-00010101000000-000000000000
+	github.com/stackshy/cloudemu/contrib/dockerengine v0.0.0-00010101000000-000000000000
+	github.com/stackshy/cloudemu/contrib/realengine v0.0.0-00010101000000-000000000000
+	github.com/stackshy/cloudemu/v2 v2.17.0
 	google.golang.org/api v0.293.0
 )
 

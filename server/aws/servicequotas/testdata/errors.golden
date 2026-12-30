@@ -119,6 +119,67 @@ X-Amzn-Errortype: ConcurrentModificationException
   "__type": "ConcurrentModificationException"
 }
 
+[reasons]
+## writeErr ValidationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr InvalidPaginationTokenException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidPaginationTokenException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidPaginationTokenException"
+}
+
+## writeErr TagPolicyViolationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TagPolicyViolationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TagPolicyViolationException"
+}
+
+## writeErr TooManyTagsException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TooManyTagsException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TooManyTagsException"
+}
+
+## writeErr ServiceQuotaTemplateNotInUseException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceQuotaTemplateNotInUseException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceQuotaTemplateNotInUseException"
+}
+
+## writeErr TemplatesNotAvailableInRegionException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TemplatesNotAvailableInRegionException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TemplatesNotAvailableInRegionException"
+}
+
 [pairs]
 ## awsjson.WriteError 400 IllegalArgumentException
 status: 400

@@ -12,11 +12,11 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/elasticache"
 	"github.com/redis/go-redis/v9"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	redisengine "github.com/stackshy/cloudemu/v2/contrib/realengine/redis"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	redisengine "github.com/stackshy/cloudemu/contrib/realengine/redis"
 )
 
 // TestElastiCacheRedisE2E runs the real-user flow: create an ElastiCache Redis

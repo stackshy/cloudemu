@@ -13,9 +13,10 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/azurefunctions"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/azurefunctions"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // functionAppPy is a real Python v2 (function_app.py) HTTP function. The route

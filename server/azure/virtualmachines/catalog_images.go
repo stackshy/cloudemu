@@ -57,15 +57,18 @@ func (h *Handler) serveImageCatalog(w http.ResponseWriter, r *http.Request, subs
 
 	c := imageCtx{images: images, subscription: subscription, location: location}
 
-	// segs: [] | {pub} ... artifacttypes/vmimage/offers[/{o}[/skus[/{s}[/versions[/{v}]]]]]
+	// segs: [] | {pub}/artifacttypes/{artifact}/{collection}...
 	switch {
 	case len(segs) == 0:
 		c.writePublishers(w, r)
-	case len(segs) < minOfferSegs || !strings.EqualFold(segs[1], "artifacttypes") || !strings.EqualFold(segs[2], imageArtifactType) ||
-		!strings.EqualFold(segs[3], "offers"):
+	case len(segs) < minOfferSegs || !strings.EqualFold(segs[1], "artifacttypes"):
 		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown image catalog path "+r.URL.Path))
-	default:
+	case strings.EqualFold(segs[2], imageArtifactType) && strings.EqualFold(segs[3], "offers"):
 		c.serveOfferPath(w, r, segs[0], segs[minOfferSegs:])
+	case strings.EqualFold(segs[2], extensionArtifactType) && strings.EqualFold(segs[3], "types"):
+		h.serveExtensionCatalog(w, r, subscription, location, segs[0], segs[minOfferSegs:])
+	default:
+		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown image catalog path "+r.URL.Path))
 	}
 }
 

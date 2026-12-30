@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	cloudemu "github.com/stackshy/cloudemu/v2/contrib/testcontainers"
+	cloudemu "github.com/stackshy/cloudemu/contrib/testcontainers"
 )
 
 // testImage is built once from the repo Dockerfile so the test doesn't depend

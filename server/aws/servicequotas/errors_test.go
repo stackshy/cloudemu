@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/services/servicequotas/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -38,6 +39,23 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
+
+	for _, e := range []struct {
+		reason string
+		code   cerrors.Code
+	}{
+		{driver.ReasonValidation, cerrors.InvalidArgument},
+		{driver.ReasonInvalidPageToken, cerrors.InvalidArgument},
+		{driver.ReasonTagPolicyViolation, cerrors.InvalidArgument},
+		{driver.ReasonTooManyTags, cerrors.ResourceExhausted},
+		{driver.ReasonTemplateNotInUse, cerrors.FailedPrecondition},
+		{driver.ReasonTemplateRegionNotValid, cerrors.FailedPrecondition},
+	} {
+		add(servetest.ErrorSectionReasons, "writeErr "+e.reason, func(w http.ResponseWriter, _ *http.Request) {
+			writeErr(w, cerrors.NewReason(e.code, e.reason, servetest.ErrorGoldenMessage))
+		})
+	}
+
 	pair("awsjson.WriteError 400 IllegalArgumentException", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})
