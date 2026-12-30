@@ -54,7 +54,8 @@ take() {
     return 0
   fi
 
-  taken="$(count "is:issue is:open assignee:$LOGIN")"
+  # The list of issues, not the search, which learns of an assignment too late.
+  taken="$(gh api "repos/$REPO/issues?state=open&assignee=$LOGIN&per_page=100" --jq 'map(select(.pull_request | not)) | length')"
   if [ "$taken" -ge "$max_taken" ]; then
     say "@$LOGIN, you already have $taken open issues. Please finish one of them first, so there is something left for others."
     return 0
