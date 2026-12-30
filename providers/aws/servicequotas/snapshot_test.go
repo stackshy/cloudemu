@@ -128,3 +128,39 @@ func TestServiceQuotasConcurrent(t *testing.T) {
 		t.Fatalf("%d requests have %d distinct ids, want %d", len(hist), len(ids), workers)
 	}
 }
+
+// TestRestoreQuotasAndRequestsAlone proves a segment with the two fields every
+// region with changes has, and none of the others, restores in full.
+func TestRestoreQuotasAndRequestsAlone(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newMock()
+
+	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: []byte(`{
+		"quotas":{"s3/L-DC2B2D3D":{"serviceCode":"s3","serviceName":"Amazon S3","quotaCode":"L-DC2B2D3D","quotaName":"Buckets",
+			"unit":"None","defaultValue":100,"value":250,"adjustable":true,"globalQuota":false}},
+		"requests":[{"id":"r-1","quotaArn":"arn:aws:servicequotas:us-east-1:123456789012:vpc/L-F678F1CE","serviceCode":"vpc",
+			"serviceName":"Amazon VPC","quotaCode":"L-F678F1CE","quotaName":"VPCs per Region","unit":"None","desiredValue":42,
+			"status":"PENDING","globalQuota":false,"created":"2026-01-02T03:04:05Z","lastUpdated":"2026-01-02T03:04:05Z"}]}`)}))
+
+	q, err := m.GetServiceQuota(ctx, "s3", "L-DC2B2D3D")
+	requireNoError(t, err)
+
+	if q.Value != 250 || q.DefaultValue != 100 {
+		t.Fatalf("quota = %+v, want value 250 over the default 100", q)
+	}
+
+	// The request has no review of its own, so it stays open until it is decided.
+	hist, err := m.ListRequestedServiceQuotaChangeHistory(ctx, "vpc", "")
+	requireNoError(t, err)
+
+	if len(hist) != 1 || hist[0].ID != "r-1" || hist[0].Status != driver.StatusPending {
+		t.Fatalf("history = %+v, want the pending request r-1", hist)
+	}
+
+	_, err = m.ResolveRequest(ctx, "r-1", driver.StatusApproved)
+	requireNoError(t, err)
+
+	if q, err = m.GetServiceQuota(ctx, "vpc", "L-F678F1CE"); err != nil || q.Value != 42 {
+		t.Fatalf("quota = %+v, %v, want the approved value 42", q, err)
+	}
+}
