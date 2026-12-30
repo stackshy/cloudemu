@@ -189,10 +189,15 @@ func validAssignableScope(s string) bool {
 }
 
 // GetRoleDefinition returns the role definition with the given id. Built-in
-// roles exist at every scope and come back rooted at at, as real Azure does.
+// roles exist at every scope; their ID is the same regardless of the
+// requested scope.
 func (m *Mock) GetRoleDefinition(_ context.Context, at, id string) (*driver.AzureRoleDefinition, error) {
 	def, err := m.roleDefinition(id)
-	if err == nil && def.Scope == "" {
+	if err == nil && def.Scope == "" && def.Type != customRoleType {
+		// Built-in definitions are rooted at "/" so the returned ID stays
+		// the same at every scope.
+		def.Scope = "/"
+	} else if err == nil && def.Scope == "" {
 		def.Scope = driver.CanonicalScope(at)
 	}
 
@@ -233,8 +238,8 @@ func roleDefinitionNotFound(code cerrors.Code, id string) error {
 }
 
 // ListRoleDefinitions returns the role definitions available at scope at: the
-// built-in roles, rooted at at, then the custom roles written at at or at one
-// of its ancestors ("applicable at scope and above", MS Learn:
+// built-in roles, then the custom roles written at at or at one of its
+// ancestors ("applicable at scope and above", MS Learn:
 // rest/api/authorization/role-definitions/list). A role written below at is
 // left out. The tenant root lists every role.
 func (m *Mock) ListRoleDefinitions(
@@ -244,7 +249,7 @@ func (m *Mock) ListRoleDefinitions(
 
 	out := builtinroles.List()
 	for i := range out {
-		out[i].Scope = at
+		out[i].Scope = "/"
 	}
 
 	for _, r := range m.roles.SortedValues() {
