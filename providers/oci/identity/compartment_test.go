@@ -7,8 +7,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -16,7 +20,7 @@ func TestCompartmentCRUD(t *testing.T) {
 	m := newMock(t)
 	ctx := t.Context()
 
-	created, err := m.CreateCompartment(ctx, CompartmentSpec{
+	created, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{
 		ParentID:    tenancy,
 		Name:        devName,
 		Description: "engineering",
@@ -29,7 +33,7 @@ func TestCompartmentCRUD(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, devName, got.Name)
 
-	updated, err := m.UpdateCompartment(ctx, created.ID, Update{
+	updated, err := m.UpdateCompartment(ctx, created.ID, driver.OCIUpdate{
 		Name:        "development",
 		Description: "renamed",
 	})
@@ -37,10 +41,21 @@ func TestCompartmentCRUD(t *testing.T) {
 	assert.Equal(t, "development", updated.Name)
 	assert.Equal(t, "renamed", updated.Description)
 
-	require.NoError(t, m.DeleteCompartment(ctx, created.ID))
+	deleted, err := m.DeleteCompartment(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, string(scope.StateDeleted), deleted.LifecycleState)
+	assert.Regexp(t, `^development\.\w{8}$`, deleted.Name)
 
-	_, err = m.GetCompartment(ctx, created.ID)
-	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
+	got, err = m.GetCompartment(ctx, created.ID)
+	require.NoError(t, err)
+	assert.Equal(t, deleted, got, "a deleted compartment stays readable")
+
+	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(errOf(m.DeleteCompartment(ctx, created.ID))))
+	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(errOf(m.UpdateCompartment(ctx, created.ID, driver.OCIUpdate{Name: "x"}))))
+	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(errOf(m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: created.ID,
+		Name: "x", Description: "d"}))))
+
+	newCompartment(t, m, tenancy, "development") // the name is free again
 }
 
 func TestTenancyIsTheRootCompartment(t *testing.T) {
@@ -57,7 +72,7 @@ func TestCompartmentErrors(t *testing.T) {
 	ctx := t.Context()
 	dev := newCompartment(t, m, tenancy, devName)
 
-	_, err := m.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: dev, Name: "alice"})
+	_, err := m.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: dev, Name: "alice"})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -68,7 +83,7 @@ func TestCompartmentErrors(t *testing.T) {
 		{
 			name: "missing name",
 			call: func() error {
-				_, err := m.CreateCompartment(ctx, CompartmentSpec{ParentID: tenancy})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Description: "d"})
 				return err
 			},
 			code: cerrors.InvalidArgument,
@@ -76,7 +91,7 @@ func TestCompartmentErrors(t *testing.T) {
 		{
 			name: "duplicate sibling name",
 			call: func() error {
-				_, err := m.CreateCompartment(ctx, CompartmentSpec{ParentID: tenancy, Name: devName})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: devName, Description: "d"})
 				return err
 			},
 			code: cerrors.AlreadyExists,
@@ -84,8 +99,8 @@ func TestCompartmentErrors(t *testing.T) {
 		{
 			name: "unknown parent",
 			call: func() error {
-				_, err := m.CreateCompartment(ctx, CompartmentSpec{
-					ParentID: "ocid1.compartment.oc1..missing", Name: "x",
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{
+					ParentID: "ocid1.compartment.oc1..missing", Name: "x", Description: "d",
 				})
 				return err
 			},
@@ -93,13 +108,8 @@ func TestCompartmentErrors(t *testing.T) {
 		},
 		{
 			name: "delete unknown",
-			call: func() error { return m.DeleteCompartment(ctx, "ocid1.compartment.oc1..missing") },
+			call: func() error { return errOf(m.DeleteCompartment(ctx, "ocid1.compartment.oc1..missing")) },
 			code: cerrors.NotFound,
-		},
-		{
-			name: "delete occupied",
-			call: func() error { return m.DeleteCompartment(ctx, dev) },
-			code: cerrors.FailedPrecondition,
 		},
 		{
 			name: "list unknown parent",
@@ -131,7 +141,7 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 		{
 			name: "compartment",
 			call: func(m *Mock, name string) error {
-				_, err := m.CreateCompartment(ctx, CompartmentSpec{ParentID: tenancy, Name: name})
+				_, err := m.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: tenancy, Name: name, Description: "d"})
 				return err
 			},
 		},
@@ -139,7 +149,7 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 			name: "compartment rename",
 			call: func(m *Mock, name string) error {
 				id := newCompartment(t, m, tenancy, "keep")
-				_, err := m.UpdateCompartment(ctx, id, Update{Name: name})
+				_, err := m.UpdateCompartment(ctx, id, driver.OCIUpdate{Name: name})
 
 				return err
 			},
@@ -147,14 +157,14 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 		{
 			name: "user",
 			call: func(m *Mock, name string) error {
-				_, err := m.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: tenancy, Name: name})
+				_, err := m.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: name})
 				return err
 			},
 		},
 		{
 			name: "group",
 			call: func(m *Mock, name string) error {
-				_, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: name})
+				_, err := m.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: name})
 				return err
 			},
 		},
@@ -168,7 +178,7 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 		{
 			name: "OCI dynamic group",
 			call: func(m *Mock, name string) error {
-				_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+				_, err := m.CreateOCIDynamicGroup(ctx, driver.OCIDynamicGroupSpec{
 					CompartmentID: tenancy, Name: name, MatchingRule: fleetRule,
 				})
 				return err
@@ -197,9 +207,10 @@ func TestDeleteCompartmentSeesADynamicGroup(t *testing.T) {
 		ID: "dg", Name: "fleet", Scope: scope.Scope{Compartment: dev},
 	})
 
-	err := m.DeleteCompartment(t.Context(), dev)
-	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
-	assert.Contains(t, err.Error(), "dynamic group fleet")
+	got, err := m.DeleteCompartment(t.Context(), dev)
+	require.NoError(t, err)
+	assert.Contains(t, got.DeleteFailure, "dg")
+	assert.Equal(t, lifecycleActive, got.LifecycleState)
 }
 
 func TestSameNameAllowedInDifferentParents(t *testing.T) {
@@ -289,4 +300,44 @@ func TestResolvePathWalksNames(t *testing.T) {
 
 	_, ok = m.resolvePath(tenancy, "dev:missing")
 	assert.False(t, ok)
+}
+
+// errOf keeps the error of a call whose value a test does not read.
+func errOf[T any](_ T, err error) error { return err }
+
+// TestNonEmptyCompartmentFails: the delete of a compartment that holds anything
+// is accepted, its work request fails, and the compartment is ACTIVE again.
+func TestNonEmptyCompartmentFails(t *testing.T) {
+	opts := config.NewOptions(config.WithTenancyOCID(tenancy))
+	ops := operations.New(opts.Clock, operations.Limits{})
+	api := NewAPI(New(opts), intercept.New(opts, "oci", intercept.WithOperations(ops)), "identity")
+	ctx := t.Context()
+
+	dev := newCompartment(t, api.Mock, tenancy, devName)
+
+	child, err := api.CreateCompartment(ctx, driver.OCICompartmentSpec{ParentID: dev, Name: "child", Description: "d"})
+	require.NoError(t, err)
+
+	workRequest := func() opdriver.Operation {
+		all, err := ops.ListOperations(ctx, tenancy, opdriver.Filter{Type: "DELETE_COMPARTMENT", Target: dev})
+		require.NoError(t, err)
+		require.NotEmpty(t, all)
+
+		return all[len(all)-1]
+	}
+
+	got, err := api.DeleteCompartment(ctx, dev)
+	require.NoError(t, err)
+	assert.Equal(t, lifecycleActive, got.LifecycleState)
+	assert.Equal(t, devName, got.Name)
+
+	failed := workRequest()
+	require.NotNil(t, failed.Err)
+	assert.Contains(t, failed.Err.Message, child.ID)
+
+	require.NoError(t, errOf(api.DeleteCompartment(ctx, child.ID)))
+
+	got, err = api.DeleteCompartment(ctx, dev)
+	require.NoError(t, err)
+	assert.Equal(t, string(scope.StateDeleted), got.LifecycleState, "a deleted child does not keep its parent")
 }

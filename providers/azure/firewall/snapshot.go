@@ -9,7 +9,7 @@ import (
 )
 
 // Compile-time check that Mock is persistable.
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // fwSnapshot is the full serialized state of the Azure Firewall mock. Both stores
 // hold fully-exported driver value types (generic-JSON maps included) and
@@ -21,9 +21,12 @@ type fwSnapshot struct {
 	Groups    json.RawMessage `json:"ruleCollectionGroups,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // the firewall mock holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	fw, err := m.firewalls.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("azure firewall: snapshot firewalls: %w", err)
@@ -39,14 +42,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("azure firewall: snapshot rule collection groups: %w", err)
 	}
 
-	return json.Marshal(fwSnapshot{Firewalls: fw, Policies: pol, Groups: groups})
+	return snapshot.Encoded(fwSnapshot{Firewalls: fw, Policies: pol, Groups: groups})
 }
 
 // Restore rebuilds the mock's state under the original identities: every
 // resource-group/name key round-trips unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap fwSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("azure firewall: parse snapshot: %w", err)
 	}
 

@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 // Condition keys this handler sets (Service Authorization Reference, AWS
@@ -149,7 +150,7 @@ func (c *checkSet) requestTags(tags map[string]string) {
 // codeSigningConfigTags sets the aws:ResourceTag/ condition keys from a code
 // signing config's tags.
 func (c *checkSet) codeSigningConfigTags(arn string) {
-	tagger, ok := c.h.fn.(codeSigningTagger)
+	tagger, ok := c.h.fn.(sdrv.LambdaCodeSigningTagger)
 	if !ok {
 		return
 	}
@@ -166,7 +167,7 @@ func (c *checkSet) codeSigningConfigTags(arn string) {
 
 // resourceTags sets aws:ResourceTag/* from the tags of the function name.
 func (c *checkSet) resourceTags(name string) {
-	tagger, ok := c.h.fn.(functionTagger)
+	tagger, ok := c.h.fn.(sdrv.LambdaTagger)
 	if !ok {
 		return
 	}
@@ -196,7 +197,7 @@ func (c *checkSet) layers(arns []string) {
 // layerVersionARN rebuilds a layer version ARN in this account, or "" (an
 // unknown resource) when arn is not one.
 func (c *checkSet) layerVersionARN(arn string) string {
-	name, version, ok := parseLayerARN(arn)
+	name, version, ok := sdrv.ParseLayerVersionARN(arn)
 	if !ok {
 		return ""
 	}
@@ -245,7 +246,8 @@ func onAny(c *checkSet, op opID) bool {
 }
 
 // iamRules maps every operation the handler runs to its checks. Operations
-// absent here are the error paths, reported as unknown.
+// absent here are the error paths, reported as unknown, and the layer download,
+// which the gate never checks (see PublicRequest).
 //
 // The resource is always the one dispatch acts on. Operations that read or
 // act on the version or alias the request names (GetFunction, Invoke,
@@ -617,7 +619,7 @@ func urlConfigStoredChecks(c *checkSet, op opID) bool {
 	onTarget(c, op)
 	c.set(condFunctionARN, c.target())
 
-	if mgr, ok := c.h.fn.(functionURLManager); ok {
+	if mgr, ok := c.h.fn.(sdrv.LambdaFunctionURLs); ok {
 		if cfg, err := mgr.GetFunctionURLConfig(c.r.Context(), c.args.name, c.args.qualifier); err == nil {
 			c.set(condFunctionURLAuth, cfg.AuthType)
 		}

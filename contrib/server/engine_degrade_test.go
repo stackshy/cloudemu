@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 
@@ -213,6 +214,32 @@ func TestPostgresRealWhenNotRoot(t *testing.T) {
 
 	if o := config.NewOptions(opts...); o.DatabaseEngine == nil {
 		t.Fatalf("db=postgres as non-root wired no DatabaseEngine")
+	}
+}
+
+// TestEnginesListenOnTheServerHost: the embedded Redis listens where --host
+// says, so a published container port reaches it.
+func TestEnginesListenOnTheServerHost(t *testing.T) {
+	cfg, err := parseFlags([]string{"--host", "0.0.0.0", "--cache", "redis"}, noEnv, io.Discard)
+	if err != nil {
+		t.Fatalf("parseFlags: %v", err)
+	}
+
+	opts, _, err := buildOptions(&cfg, noDocker)
+	if err != nil {
+		t.Fatalf("buildOptions: %v", err)
+	}
+
+	eng := config.NewOptions(opts...).CacheEngine
+	t.Cleanup(func() { _ = eng.(io.Closer).Close() })
+
+	res, err := eng.Provision(t.Context(), config.CacheProvisionRequest{CacheID: "c1", Engine: "redis"})
+	if err != nil {
+		t.Fatalf("Provision: %v", err)
+	}
+
+	if res.Host != "127.0.0.1" || res.Port < 6379 || res.Port > 6478 {
+		t.Errorf("endpoint = %s:%d, want 127.0.0.1 and a port from 6379", res.Host, res.Port)
 	}
 }
 

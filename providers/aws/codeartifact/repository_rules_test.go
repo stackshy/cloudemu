@@ -57,8 +57,8 @@ func TestAssociateExternalConnectionRules(t *testing.T) {
 	_, err = m.AssociateExternalConnection(ctx, "dom", "", "repo", "public:pypi")
 	e := requireAPIError(t, err, driver.ExConflict)
 
-	if e.ResourceType != driver.ResourceTypeRepository {
-		t.Fatalf("conflict resource type = %q", e.ResourceType)
+	if d := resourceDetail(e); d.ResourceType != driver.ResourceTypeRepository {
+		t.Fatalf("conflict resource type = %q", d.ResourceType)
 	}
 
 	got, err := m.DescribeRepository(ctx, "dom", "", "repo")
@@ -100,8 +100,8 @@ func TestUpstreamValidation(t *testing.T) {
 
 	e := requireAPIError(t, createRepoWithUpstreams(m, "toomany", many...), driver.ExServiceQuota)
 
-	if e.ResourceType != driver.ResourceTypeRepository {
-		t.Fatalf("quota resource type = %q", e.ResourceType)
+	if d := resourceDetail(e); d.ResourceType != driver.ResourceTypeRepository {
+		t.Fatalf("quota resource type = %q", d.ResourceType)
 	}
 
 	requireNoError(t, createRepoWithUpstreams(m, "ten", many[:10]...))

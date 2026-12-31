@@ -138,7 +138,7 @@ func (h *Handler) listResourceConfigs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, cs, resourceConfigToWire)
+	writeItems(w, r, cs, func(v driver.ResourceConfiguration) []string { return []string{v.ID} }, resourceConfigToWire)
 }
 
 // --- resource gateways ---
@@ -255,7 +255,7 @@ func (h *Handler) listResourceGateways(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeItems(w, r, gs, resourceGatewayToWire)
+	writeItems(w, r, gs, func(v driver.ResourceGateway) []string { return []string{v.ID} }, resourceGatewayToWire)
 }
 
 // --- resource endpoint associations ---

@@ -35,7 +35,7 @@ func policyKey(qualifier string) string {
 // EnforceAuth (see PolicyStatements).
 //
 //nolint:gocritic // hugeParam: stmt mirrors the policyManager interface signature.
-func (m *Mock) AddPermission(ctx context.Context, functionName, qualifier string, stmt driver.PermissionStatement) error {
+func (m *Mock) AddPermission(_ context.Context, functionName, qualifier string, stmt driver.PermissionStatement) error {
 	if stmt.StatementID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "StatementId is required")
 	}
@@ -60,38 +60,41 @@ func (m *Mock) AddPermission(ctx context.Context, functionName, qualifier string
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return m.errFunctionNotFound(ctx, functionName, "")
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	// A qualifier must name a version/alias that exists; a grant on a missing one
 	// is a ResourceNotFoundException, matching real Lambda. Routing key is nil:
 	// this only validates existence, not which weighted version traffic hits.
-	if _, err := m.resolveQualifier(ctx, &fd, qualifier, nil); err != nil {
+	if _, err := m.resolveQualifier(&fd, qualifier, nil); err != nil {
 		return err
 	}
 
-	if fd.policies == nil {
-		fd.policies = make(map[string]map[string]driver.PermissionStatement)
-	}
-
 	key := policyKey(qualifier)
-	if fd.policies[key] == nil {
-		fd.policies[key] = make(map[string]driver.PermissionStatement)
-	}
-
 	if _, exists := fd.policies[key][stmt.StatementID]; exists {
 		return cerrors.Newf(cerrors.AlreadyExists, "statement %s already exists", stmt.StatementID)
 	}
 
-	fd.policies[key][stmt.StatementID] = stmt
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		if fd.policies == nil {
+			fd.policies = make(map[string]map[string]driver.PermissionStatement)
+		}
 
-	return nil
+		if fd.policies[key] == nil {
+			fd.policies[key] = make(map[string]driver.PermissionStatement)
+		}
+
+		fd.policies[key][stmt.StatementID] = stmt
+
+		return nil
+	})
+
+	return err
 }
 
 // RemovePermission drops a statement from a function's (qualifier-scoped)
 // resource-based policy.
-func (m *Mock) RemovePermission(ctx context.Context, functionName, qualifier, statementID string) error {
+func (m *Mock) RemovePermission(_ context.Context, functionName, qualifier, statementID string) error {
 	// $LATEST has no policy of its own (AddPermission refuses it), so a
 	// $LATEST-qualified remove is refused too rather than editing the
 	// unqualified function's policy.
@@ -104,7 +107,7 @@ func (m *Mock) RemovePermission(ctx context.Context, functionName, qualifier, st
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return m.errFunctionNotFound(ctx, functionName, "")
+		return m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -112,23 +115,26 @@ func (m *Mock) RemovePermission(ctx context.Context, functionName, qualifier, st
 		return cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
 	}
 
-	delete(fd.policies[key], statementID)
-	m.funcs.Set(functionName, fd)
+	_, err := m.funcs.Mutate(functionName, func(fd *funcData) error {
+		delete(fd.policies[key], statementID)
 
-	return nil
+		return nil
+	})
+
+	return err
 }
 
 // GetPolicy returns the function's (qualifier-scoped) resource-based policy as a
 // JSON document, matching the shape the AWS SDK expects (IAM policy with Sid/
 // Principal/Action/Resource per statement). Returns NotFound when no policy
 // exists for the qualifier.
-func (m *Mock) GetPolicy(ctx context.Context, functionName, qualifier string) (string, error) {
+func (m *Mock) GetPolicy(_ context.Context, functionName, qualifier string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return "", m.errFunctionNotFound(ctx, functionName, "")
+		return "", m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)
@@ -218,13 +224,13 @@ func statementCondition(s *driver.PermissionStatement) map[string]any {
 // policy for qualifier, and the function ARN that policy applies to (the
 // qualified ARN for a version or alias). A qualifier with no policy returns no
 // statements; a missing function is NotFound.
-func (m *Mock) PolicyStatements(ctx context.Context, functionName, qualifier string) (string, []driver.PermissionStatement, error) {
+func (m *Mock) PolicyStatements(_ context.Context, functionName, qualifier string) (string, []driver.PermissionStatement, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return "", nil, m.errFunctionNotFound(ctx, functionName, "")
+		return "", nil, m.errFunctionNotFound(functionName, "")
 	}
 
 	key := policyKey(qualifier)

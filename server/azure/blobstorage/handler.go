@@ -23,16 +23,14 @@
 package blobstorage
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/xml"
-	"errors"
 	"fmt"
 	"hash/crc32"
 	"io"
-	"math"
 	"net/http"
 	"net/url"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -40,7 +38,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -101,19 +102,54 @@ func New(b storagedriver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches returns true for requests that look like Azure Blob calls. The
+// claims returns true for requests that look like Azure Blob calls. The
 // shape: path doesn't start with /subscriptions/ (that's ARM management
 // plane), and the request isn't a known REST style we delegate elsewhere.
 //
 // In practice this handler is registered as the data-plane fallback for the
-// Azure server, so Matches() is permissive.
-func (*Handler) Matches(r *http.Request) bool {
+// Azure server, so its route is permissive.
+func (*Handler) claims(r *http.Request) bool {
 	return !strings.HasPrefix(r.URL.Path, "/subscriptions/")
+}
+
+// Routes declares Blob Storage on a blob host, which names the service, and
+// as the last member of the bare-host storage group: blob takes a bare-host
+// request Table and Queue decline, except a Resource Manager path and a host
+// of another Azure service.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceBlob)}, Owns: h.claims},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: ownsBareHost},
+	})
+}
+
+// headerCopySource is the URL Copy Blob reads from.
+const headerCopySource = "X-Ms-Copy-Source"
+
+// AuthScheme is how the callers of the blob service sign in.
+const AuthScheme server.AuthScheme = "azure-blob"
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
+
+// ownsBareHost reports whether the bare-host fallback takes r: a host that is
+// no Azure service endpoint, and a path outside the subscription, provider and
+// tenant trees of Resource Manager.
+func ownsBareHost(r *http.Request) bool {
+	if azurearm.IsServiceHost(r.Host) || !azurearm.OutsideSubscriptions(r) {
+		return false
+	}
+
+	first, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/"), "/")
+
+	return !strings.EqualFold(first, "providers") && !strings.EqualFold(first, "tenants")
 }
 
 // ServeHTTP routes the request based on path shape and query params.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	account, path := h.resolveAccount(r, r.Host, r.URL.Path, r.URL.Query())
+	account, path := h.Address(r)
 	container, blob := parseBlobPath(path)
 	q := r.URL.Query()
 
@@ -124,10 +160,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
 	azurearm.SetStorageRequestIDs(w, r)
 
-	if enforceSAS(w, r, blob) {
-		return
-	}
-
 	switch {
 	case container == "" && q.Get("comp") == compList:
 		h.listContainers(w, r, account)
@@ -136,15 +168,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case container == "" && azurearm.IsStorageServiceOp(q):
 		h.serviceOp(w, r, account)
 	case container == "":
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "operation not supported on root")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "operation not supported on root"))
 	case blob == "" && q.Get("restype") == "container":
 		h.containerOp(w, r, container, q)
 	case blob == "":
-		writeError(w, http.StatusBadRequest, "InvalidUri",
-			"missing restype=container query for container-level op")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidURI,
+			"missing restype=container query for container-level op"))
 	default:
 		h.blobOp(w, r, container, blob)
 	}
+}
+
+// Address returns the account r is addressed to, "" for the default account, and
+// the path below it.
+func (h *Handler) Address(r *http.Request) (account, path string) {
+	return h.resolveAccount(r, blobHostAccount(azurearm.StorageHost(r.Host)), r.URL.Path, r.URL.Query())
 }
 
 // resolveAccount applies the path-style account peel used by azblob's
@@ -162,14 +200,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // the account in the host, so the whole path is the container and blob. The
 // host account is used only when it is an existing ARM storage account; the
 // default account "cloudemu" maps to the default namespace, and an unknown
-// account falls through to the path rules above, as before.
-func (h *Handler) resolveAccount(r *http.Request, host, path string, q url.Values) (account, rest string) {
+// account falls through to the path rules above, as before. hostAccount is empty
+// for any other host.
+func (h *Handler) resolveAccount(r *http.Request, hostAccount, path string, q url.Values) (account, rest string) {
 	accounts, ok := h.bucket.(storagedriver.AzureStorageAccounts)
 	if !ok {
 		return "", path
 	}
 
-	if acct, ok := vhostAccount(r, accounts, host); ok {
+	if acct, ok := vhostAccount(r, accounts, hostAccount); ok {
 		return acct, path
 	}
 
@@ -202,14 +241,22 @@ func (h *Handler) resolveAccount(r *http.Request, host, path string, q url.Value
 	return name, rest
 }
 
-// vhostAccount resolves the account of a virtual-host blob request. ok is
-// true when host is {account}.blob.{suffix} and the account is the default
-// account (mapped to the default namespace, "") or an existing ARM storage
-// account. Any other host, including an unknown account, leaves resolution to
-// the path rules.
-func vhostAccount(r *http.Request, accounts storagedriver.AzureStorageAccounts, host string) (string, bool) {
-	acct, svc, ok := azurearm.StorageHost(host)
-	if !ok || svc != "blob" {
+// blobHostAccount returns the account of a parsed {account}.blob.{suffix} host,
+// "" for any other host.
+func blobHostAccount(account, service string, ok bool) string {
+	if !ok || service != "blob" {
+		return ""
+	}
+
+	return account
+}
+
+// vhostAccount resolves the account acct a blob host names. ok is true when it
+// is the default account (mapped to the default namespace, "") or an existing
+// ARM storage account. No account or an unknown one leaves resolution to the
+// path rules.
+func vhostAccount(r *http.Request, accounts storagedriver.AzureStorageAccounts, acct string) (string, bool) {
+	if acct == "" {
 		return "", false
 	}
 
@@ -272,11 +319,16 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, container 
 			h.getContainerProperties(w, r, container)
 		}
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, container, blob string) {
+	if err := h.checkRecord(r, container, blob); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodPut:
 		h.putBlobOp(w, r, container, blob)
@@ -302,7 +354,7 @@ func (h *Handler) blobOp(w http.ResponseWriter, r *http.Request, container, blob
 	case http.MethodDelete:
 		h.deleteBlob(w, r, container, blob)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -320,7 +372,7 @@ func (h *Handler) putBlobOp(w http.ResponseWriter, r *http.Request, container, b
 		return
 	}
 
-	if r.Header.Get("X-Ms-Copy-Source") != "" {
+	if r.Header.Get(headerCopySource) != "" {
 		h.copyBlob(w, r, container, blob)
 		return
 	}
@@ -339,7 +391,7 @@ func (h *Handler) putBlobOp(w http.ResponseWriter, r *http.Request, container, b
 		}
 		// Fail closed rather than silently creating a block blob (which would
 		// misreport page-blob support and, on an existing blob, clobber it).
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "page blobs are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "page blobs are not supported"))
 
 		return
 	}
@@ -381,13 +433,13 @@ func (h *Handler) putBlobComp(w http.ResponseWriter, r *http.Request, container,
 			return
 		}
 
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "page blobs are not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "page blobs are not supported"))
 
 		return
 	}
 
-	writeError(w, http.StatusBadRequest, "UnsupportedQueryParameter",
-		fmt.Sprintf("the query parameter comp=%s is not supported for a blob PUT", comp))
+	writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument, azurestorage.ReasonUnsupportedQueryParameter,
+		"the query parameter comp=%s is not supported for a blob PUT", comp))
 }
 
 // dispatchBlobComp routes a PUT comp sub-operation to its handler, returning
@@ -427,15 +479,27 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 	}
 
 	q := r.URL.Query()
+	prefix := q.Get("prefix")
 	maxResults := parseMaxResults(q)
 
-	page, err := pagination.Paginate(buckets, q.Get("marker"), maxResults)
+	// Filter before paging, so maxresults and NextMarker count only matches.
+	matching := make([]storagedriver.BucketInfo, 0, len(buckets))
+
+	for i := range buckets {
+		if strings.HasPrefix(buckets[i].Name, prefix) {
+			matching = append(matching, buckets[i])
+		}
+	}
+
+	page, err := pagination.KeyedPage(matching,
+		func(b storagedriver.BucketInfo) []string { return []string{b.Name} }, pagination.Ascending, q.Get("marker"), maxResults)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "OutOfRangeInput", "invalid marker")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonOutOfRangeInput, "invalid marker"))
 		return
 	}
 
 	out := listContainersResult{
+		Prefix:     prefix,
 		Marker:     q.Get("marker"),
 		MaxResults: maxResults,
 		NextMarker: page.NextPageToken,
@@ -491,21 +555,30 @@ func (h *Handler) listedContainer(
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, container string) {
-	name := bareContainerName(container)
-	if !storagedriver.ValidAzureContainerName(name) {
-		writeNameError(w, name)
+	ext, ok := h.extensions(w)
+	if !ok {
+		return
+	}
+
+	if err := ext.CheckContainerName(container); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
-	if !validPublicAccess(publicAccess) {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "x-ms-blob-public-access must be container or blob")
+	if err := ext.CheckAccessLevel(publicAccess); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.checkPublicAccess(r, container, publicAccess); err != nil {
+		writeErr(w, err)
 		return
 	}
 
 	if err := h.bucket.CreateBucket(r.Context(), container); err != nil {
 		if cerrors.IsAlreadyExists(err) {
-			writeError(w, http.StatusConflict, "ContainerAlreadyExists", "The specified container already exists.")
+			writeErr(w, cerrors.New(cerrors.AlreadyExists, "The specified container already exists."))
 			return
 		}
 
@@ -521,8 +594,15 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 
 	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusCreated)
+}
+
+// checkPublicAccess refuses a public container when its account allows none.
+func (h *Handler) checkPublicAccess(r *http.Request, container, publicAccess string) error {
+	accounts, _ := h.bucket.(storagedriver.BucketAttributes)
+
+	return azurestorage.CheckPublicAccess(r.Context(), accounts, storagedriver.AzureAccountOf(container), publicAccess)
 }
 
 // applyCreateContainerSettings stores the metadata and public access level a
@@ -546,15 +626,15 @@ func (h *Handler) applyCreateContainerSettings(r *http.Request, container, publi
 	return nil
 }
 
-// writeNameError writes the error real Azure returns for an illegal container
-// name: OutOfRangeInput for a bad length, InvalidResourceName otherwise.
-func writeNameError(w http.ResponseWriter, name string) {
-	if !storagedriver.AzureStorageNameLengthOK(name) && !strings.HasPrefix(name, "$") {
-		writeError(w, http.StatusBadRequest, "OutOfRangeInput", "The specified resource name length is not within the permissible limits.")
-		return
+// extensions returns the Azure surface of the backend, or writes that it has
+// none.
+func (h *Handler) extensions(w http.ResponseWriter) (blobExt, bool) {
+	ext, ok := h.bucket.(blobExt)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "Blob Storage is not supported by this storage driver"))
 	}
 
-	writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+	return ext, ok
 }
 
 // containerCreatedAt looks up a container's creation time from the driver.
@@ -616,18 +696,7 @@ func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, contai
 		return
 	}
 
-	err := h.bucket.DeleteBucket(r.Context(), container)
-
-	// Real Azure deletes a container together with its blobs; the portable
-	// driver refuses non-empty deletes, so empty it here and retry.
-	if err != nil && cerrors.IsFailedPrecondition(err) {
-		if derr := h.emptyContainer(r, container); derr != nil {
-			h.writeBlobErr(w, r, container, derr)
-			return
-		}
-		err = h.bucket.DeleteBucket(r.Context(), container)
-	}
-	if err != nil {
+	if err := h.bucket.DeleteBucket(r.Context(), container); err != nil {
 		h.writeBlobErr(w, r, container, err)
 		return
 	}
@@ -635,250 +704,33 @@ func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, contai
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// emptyContainer deletes every blob in the container. A blob that vanishes
-// between list and delete (concurrent deletes) is fine; the pass budget
-// bounds the loop so a racing writer cannot spin it forever.
-func (h *Handler) emptyContainer(r *http.Request, container string) error {
-	const maxPasses = 1000
-	for range maxPasses {
-		list, err := h.bucket.ListObjects(r.Context(), container, storagedriver.ListOptions{})
-		if err != nil {
-			return err
-		}
-		if len(list.Objects) == 0 {
-			return nil
-		}
-		for i := range list.Objects {
-			err := h.bucket.DeleteObject(r.Context(), container, list.Objects[i].Key)
-			if err != nil && !cerrors.IsNotFound(err) {
-				return err
-			}
-		}
-	}
-	return cerrors.Newf(cerrors.FailedPrecondition,
-		"container %q kept receiving blobs during delete", container)
-}
-
 func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request, container string) {
-	created, ok := h.containerCreatedAt(r, container)
+	ext, ok := h.extensions(w)
 	if !ok {
-		writeError(w, http.StatusNotFound, "ContainerNotFound",
-			"container "+container+" not found")
 		return
 	}
+
+	if err := ext.CheckContainer(container); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	created, _ := h.containerCreatedAt(r, container)
 	w.Header().Set("ETag", containerETag(container, created))
-	w.Header().Set("Last-Modified", httpDate(created))
+	setIfNonEmpty(w, "Last-Modified", httpDate(created))
 
-	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
-		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
-			azurearm.WriteStorageMetadata(w, meta)
-		}
+	if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
+		azurearm.WriteStorageMetadata(w, meta)
+	}
 
-		if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
-			setIfNonEmpty(w, "X-Ms-Blob-Public-Access", access)
-		}
+	if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
+		setIfNonEmpty(w, "X-Ms-Blob-Public-Access", access)
 	}
 
 	h.writeLeaseHeaders(w, r, container, "")
 	w.Header().Set("X-Ms-Has-Immutability-Policy", "false")
 	w.Header().Set("X-Ms-Has-Legal-Hold", "false")
 	w.WriteHeader(http.StatusOK)
-}
-
-func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, container string, q url.Values) {
-	if ext, ok := h.bucket.(storagedriver.AzureVersionedBlob); ok && includesOption(q.Get("include"), "versions") {
-		h.listBlobVersions(w, r, ext, container, q)
-		return
-	}
-
-	maxResults := parseMaxResults(q)
-
-	opts := storagedriver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		MaxKeys:   maxResults,
-		PageToken: q.Get("marker"),
-	}
-
-	result, err := h.bucket.ListObjects(r.Context(), container, opts)
-	if err != nil {
-		h.writeBlobErr(w, r, container, err)
-		return
-	}
-
-	out := listBlobsResult{
-		ContainerName: bareContainerName(container),
-		Prefix:        opts.Prefix,
-		Marker:        opts.PageToken,
-		Delimiter:     opts.Delimiter,
-		NextMarker:    result.NextPageToken,
-	}
-
-	includeMetadata := includesOption(q.Get("include"), "metadata")
-	out.Blobs.Blobs = appendLiveBlobs(nil, result.Objects, includeMetadata)
-	h.fillBlobLeases(r, container, out.Blobs.Blobs)
-
-	for _, p := range result.CommonPrefixes {
-		out.Blobs.BlobPrefixes = append(out.Blobs.BlobPrefixes, blobPrefixXML{Name: p})
-	}
-
-	if ext, ok := h.bucket.(storagedriver.AzureSoftDeleteBlob); ok && includesOption(q.Get("include"), "deleted") {
-		if err := h.appendDeletedBlobs(r, ext, container, opts.Prefix, &out); err != nil {
-			h.writeBlobErr(w, r, container, err)
-			return
-		}
-	}
-
-	writeXML(w, out)
-}
-
-// appendLiveBlobs renders each listed live blob as a blobXML, attaching metadata
-// when the caller asked for include=metadata.
-func appendLiveBlobs(dst []blobXML, objects []storagedriver.ObjectInfo, includeMetadata bool) []blobXML {
-	for i := range objects {
-		obj := &objects[i]
-
-		blobType := obj.BlobType
-		if blobType == "" {
-			blobType = blobTypeBlockBlob
-		}
-
-		bx := blobXML{
-			Name: obj.Key,
-			Properties: blobPropsXML{
-				LastModified:  httpDate(obj.LastModified),
-				ETag:          fmt.Sprintf("%q", obj.ETag),
-				ContentLength: obj.Size,
-				ContentType:   obj.ContentType,
-				BlobType:      blobType,
-				AccessTier:    obj.AccessTier,
-			},
-		}
-
-		if includeMetadata && len(obj.Metadata) > 0 {
-			bx.Metadata = &metadataXML{Items: obj.Metadata}
-		}
-
-		dst = append(dst, bx)
-	}
-
-	return dst
-}
-
-// appendDeletedBlobs merges the container's soft-deleted blobs into a List Blobs
-// include=deleted response, each marked Deleted=true with its DeletedTime and
-// RemainingRetentionDays, and re-sorts the combined blob list by name so live
-// and soft-deleted blobs interleave as real Azure returns them.
-//
-// Limitation (deferred): the soft-deleted set is appended on top of the already
-// maxresults-bounded live page rather than folded into one merged, uniformly
-// paginated live+deleted stream. Real Azure paginates the combined stream and
-// carries the deleted tail forward in the continuation marker; here the marker
-// tracks only the live listing, so a page can exceed maxresults by the deleted
-// count and the deleted tail is not itself continued. This matches real behavior
-// for the common small-container case; full merged-stream pagination is future
-// work (it needs a marker scheme that encodes both stream positions).
-func (*Handler) appendDeletedBlobs(
-	r *http.Request, ext storagedriver.AzureSoftDeleteBlob, container, prefix string, out *listBlobsResult,
-) error {
-	res, err := ext.ListDeletedBlobs(r.Context(), container, storagedriver.ListOptions{Prefix: prefix})
-	if err != nil {
-		return err
-	}
-
-	deletedTrue := true
-
-	for i := range res.Blobs {
-		d := &res.Blobs[i]
-		remaining := clampRetentionDays(d.RemainingRetentionDays)
-
-		out.Blobs.Blobs = append(out.Blobs.Blobs, blobXML{
-			Name: d.Info.Key,
-			Properties: blobPropsXML{
-				LastModified:           httpDate(d.Info.LastModified),
-				ETag:                   fmt.Sprintf("%q", d.Info.ETag),
-				ContentLength:          d.Info.Size,
-				ContentType:            d.Info.ContentType,
-				BlobType:               blobTypeBlockBlob,
-				DeletedTime:            httpDate(d.DeletedTime),
-				RemainingRetentionDays: &remaining,
-			},
-			Deleted: &deletedTrue,
-		})
-	}
-
-	sort.Slice(out.Blobs.Blobs, func(i, j int) bool {
-		return out.Blobs.Blobs[i].Name < out.Blobs.Blobs[j].Name
-	})
-
-	return nil
-}
-
-// clampRetentionDays narrows a non-negative day count to the int32 the wire
-// field carries, saturating at the int32 max (a remaining-retention window can
-// never approach that, so this only exists to keep the conversion provably
-// overflow-free).
-func clampRetentionDays(days int) int32 {
-	if days < 0 {
-		return 0
-	}
-
-	if days > math.MaxInt32 {
-		return math.MaxInt32
-	}
-
-	return int32(days)
-}
-
-// listBlobVersions serves GET /{container}?restype=container&comp=list&include=versions,
-// rendering every version of the matching blobs with its VersionId and
-// IsCurrentVersion marker. Versions sort by blob name then version id, so the
-// current version (newest id) appears last within a name, matching Azure.
-func (*Handler) listBlobVersions(
-	w http.ResponseWriter, r *http.Request, ext storagedriver.AzureVersionedBlob, container string, q url.Values,
-) {
-	maxResults := parseMaxResults(q)
-
-	res, err := ext.ListBlobVersions(r.Context(), container, storagedriver.ListOptions{
-		Prefix: q.Get("prefix"), MaxKeys: maxResults, PageToken: q.Get("marker"),
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	page, err := pagination.Paginate(res.Versions, q.Get("marker"), maxResults)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "OutOfRangeInput", "invalid marker")
-		return
-	}
-
-	out := listBlobsResult{
-		ContainerName: bareContainerName(container),
-		Prefix:        q.Get("prefix"),
-		Marker:        q.Get("marker"),
-		NextMarker:    page.NextPageToken,
-	}
-
-	for i := range page.Items {
-		v := &page.Items[i]
-		isCurrent := v.IsLatest
-
-		out.Blobs.Blobs = append(out.Blobs.Blobs, blobXML{
-			Name: v.Key,
-			Properties: blobPropsXML{
-				LastModified:  httpDate(v.LastModified),
-				ETag:          fmt.Sprintf("%q", v.ETag),
-				ContentLength: v.Size,
-				ContentType:   v.ContentType,
-				BlobType:      blobTypeBlockBlob,
-			},
-			VersionID:        v.VersionID,
-			IsCurrentVersion: &isCurrent,
-		})
-	}
-
-	writeXML(w, out)
 }
 
 const defaultMaxResults = 5000
@@ -924,7 +776,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 
 	data, err := io.ReadAll(limited)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "could not read body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
 		return
 	}
 
@@ -934,10 +786,6 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 	contentType := r.Header.Get("x-ms-blob-content-type")
 	if contentType == "" {
 		contentType = r.Header.Get("Content-Type")
-	}
-
-	if contentType == "" {
-		contentType = "application/octet-stream"
 	}
 
 	metadata := extractMetadata(r.Header)
@@ -958,7 +806,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.Header().Set("ETag", fmt.Sprintf("%q", etag))
-	w.Header().Set("Last-Modified", httpDate(lastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(lastModified))
 	w.Header().Set("X-Ms-Request-Server-Encrypted", "true")
 	w.WriteHeader(http.StatusCreated)
 }
@@ -1015,145 +863,60 @@ func blobContentProps(r *http.Request) *storagedriver.BlobProperties {
 // 409 BlobAlreadyExists, every other write returns 412 (per the write-operations
 // response-code table). A mismatched If-Match always yields 412.
 func (h *Handler) conditionFailed(w http.ResponseWriter, r *http.Request, container, blob string, isCreate bool) bool {
-	c := writeConditions{
-		ifNoneMatch:       r.Header.Get("If-None-Match"),
-		ifMatch:           r.Header.Get("If-Match"),
-		ifUnmodifiedSince: r.Header.Get("If-Unmodified-Since"),
-		ifModifiedSince:   r.Header.Get("If-Modified-Since"),
-	}
+	c := conditionsOf(r)
 
-	if c.empty() {
+	if c.Empty() {
 		return false
 	}
 
-	var curETag, lastModified string
-
-	exists := false
-	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
-		exists = true
-		curETag = info.ETag
-		lastModified = info.LastModified
+	ext, ok := h.extensions(w)
+	if !ok {
+		return true
 	}
 
-	status, code := evalWriteConditions(c, curETag, lastModified, exists, isCreate)
-	if status == 0 {
+	// No blob is what a condition on a new one is judged against.
+	info, _ := h.bucket.HeadObject(r.Context(), container, blob)
+
+	err := ext.CheckWriteConditions(c, info, isCreate)
+	if err == nil {
 		return false
 	}
 
-	writeError(w, status, code, conditionMessage(status))
+	writeErr(w, err)
 
 	return true
 }
 
-// writeConditions bundles the conditional headers evaluated on a mutating
-// data-plane op: the two ETag conditions plus the two time-based conditions.
-type writeConditions struct {
-	ifNoneMatch       string
-	ifMatch           string
-	ifUnmodifiedSince string
-	ifModifiedSince   string
+// conditionsOf reads the conditional headers of a request.
+func conditionsOf(r *http.Request) *storagedriver.AzureBlobConditions {
+	return &storagedriver.AzureBlobConditions{
+		IfNoneMatch:       r.Header.Get("If-None-Match"),
+		IfMatch:           r.Header.Get("If-Match"),
+		IfUnmodifiedSince: headerTime(r, "If-Unmodified-Since"),
+		IfModifiedSince:   headerTime(r, "If-Modified-Since"),
+	}
 }
 
-func (c writeConditions) empty() bool {
-	return c.ifNoneMatch == "" && c.ifMatch == "" && c.ifUnmodifiedSince == "" && c.ifModifiedSince == ""
-}
-
-// evalWriteConditions evaluates the If-None-Match / If-Match / If-Unmodified-
-// Since / If-Modified-Since write conditions against the current blob state. It
-// returns the HTTP status and Azure error code to fail with, or (0, "") when
-// the write may proceed. ETag conditions are evaluated first (they take
-// precedence), then the time-based conditions.
-func evalWriteConditions(c writeConditions, curETag, lastModified string, exists, isCreate bool) (status int, code string) {
-	if status, code := evalWriteETagConditions(c, curETag, exists, isCreate); status != 0 {
-		return status, code
+// headerTime reads an HTTP date: nil without the header, the zero time for a
+// value that is no date.
+func headerTime(r *http.Request, name string) *time.Time {
+	raw := r.Header.Get(name)
+	if raw == "" {
+		return nil
 	}
 
-	return evalWriteTimeConditions(c, lastModified, exists)
-}
+	t, _ := http.ParseTime(strings.TrimSpace(raw))
 
-// evalWriteETagConditions evaluates the If-None-Match / If-Match write ETag
-// conditions, which take precedence over the time-based ones.
-func evalWriteETagConditions(c writeConditions, curETag string, exists, isCreate bool) (status int, code string) {
-	const conditionNotMet = "ConditionNotMet"
-
-	if c.ifNoneMatch == "*" && exists {
-		if isCreate {
-			return http.StatusConflict, "BlobAlreadyExists"
-		}
-
-		return http.StatusPreconditionFailed, conditionNotMet
-	}
-
-	if c.ifMatch != "" && (!exists || !etagMatches(c.ifMatch, curETag)) {
-		return http.StatusPreconditionFailed, conditionNotMet
-	}
-
-	if c.ifNoneMatch != "" && exists && etagMatches(c.ifNoneMatch, curETag) {
-		return http.StatusPreconditionFailed, conditionNotMet
-	}
-
-	return 0, ""
-}
-
-// evalWriteTimeConditions evaluates the If-Unmodified-Since / If-Modified-Since
-// write conditions against the blob's LastModified.
-func evalWriteTimeConditions(c writeConditions, lastModified string, exists bool) (status int, code string) {
-	const conditionNotMet = "ConditionNotMet"
-
-	if !exists {
-		return 0, ""
-	}
-
-	if c.ifUnmodifiedSince != "" && blobModifiedSince(lastModified, c.ifUnmodifiedSince) {
-		return http.StatusPreconditionFailed, conditionNotMet
-	}
-
-	if c.ifModifiedSince != "" && !blobModifiedSince(lastModified, c.ifModifiedSince) {
-		return http.StatusPreconditionFailed, conditionNotMet
-	}
-
-	return 0, ""
-}
-
-// blobModifiedSince reports whether a blob's stored LastModified (RFC3339) is
-// strictly after the HTTP-date value of a conditional header. An unparseable
-// timestamp on either side yields false so the condition does not fire.
-func blobModifiedSince(lastModified, header string) bool {
-	ht, err := http.ParseTime(strings.TrimSpace(header))
-	if err != nil {
-		return false
-	}
-
-	lm, err := time.Parse(time.RFC3339, lastModified)
-	if err != nil {
-		return false
-	}
-
-	return lm.After(ht)
-}
-
-// conditionMessage maps a conditional-failure status to its Azure message.
-func conditionMessage(status int) string {
-	if status == http.StatusConflict {
-		return "the specified blob already exists"
-	}
-
-	return "the condition specified using HTTP conditional header(s) is not met"
-}
-
-// etagMatches compares a conditional-header ETag (which may be quoted) with a
-// stored raw ETag.
-func etagMatches(header, stored string) bool {
-	return strings.Trim(header, `"`) == strings.Trim(stored, `"`)
+	return &t
 }
 
 func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.getBlobVersion(w, r, container, blob, versionID)
 		return
 	}
 
-	if snapshot := r.URL.Query().Get("snapshot"); snapshot != "" {
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
 		h.getBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
@@ -1164,7 +927,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blo
 		return
 	}
 
-	if readConditionHandled(w, r, obj.Info.ETag, obj.Info.LastModified) {
+	if h.readConditionHandled(w, r, &obj.Info) {
 		return
 	}
 
@@ -1199,8 +962,8 @@ func serveBlobContent(w http.ResponseWriter, r *http.Request, info *storagedrive
 	start, end, ok := parseByteRange(rangeHeader, total)
 	if !ok {
 		w.Header().Set("Content-Range", fmt.Sprintf("bytes */%d", total))
-		writeError(w, http.StatusRequestedRangeNotSatisfiable, "InvalidRange",
-			"the range specified is invalid for the current size of the resource")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidRange,
+			"the range specified is invalid for the current size of the resource"))
 
 		return
 	}
@@ -1279,79 +1042,33 @@ func boundedRange(startStr, endStr string, total int64) (start, end int64, ok bo
 	return start, end, true
 }
 
-// readConditionHandled evaluates the If-Match / If-None-Match read conditional
-// headers against the current blob ETag before any body is written. It returns
-// true, having written the response, when the read must short-circuit: a
-// mismatched If-Match yields 412 Precondition Failed, and an If-None-Match that
-// matches the current ETag (including the wildcard *) yields 304 Not Modified
-// with no body. Returns false to let the read proceed.
-func readConditionHandled(w http.ResponseWriter, r *http.Request, curETag, lastModified string) bool {
-	if !hasReadConditions(r) {
+// readConditionHandled answers a read whose conditional headers stop it: 412
+// for a condition that is not met, 304 without a body for a blob the client
+// already has. It returns false to let the read proceed.
+func (h *Handler) readConditionHandled(w http.ResponseWriter, r *http.Request, info *storagedriver.ObjectInfo) bool {
+	c := conditionsOf(r)
+	if c.Empty() {
 		return false
 	}
 
-	if readPreconditionFailed(r, curETag, lastModified) {
-		writeError(w, http.StatusPreconditionFailed, "ConditionNotMet", conditionMessage(http.StatusPreconditionFailed))
+	ext, ok := h.extensions(w)
+	if !ok {
 		return true
 	}
 
-	if readNotModified(r, curETag, lastModified) {
-		w.Header().Set("ETag", fmt.Sprintf("%q", curETag))
-		w.Header().Set("Last-Modified", httpDate(lastModified))
+	notModified, err := ext.CheckReadConditions(c, info)
+	if err != nil {
+		writeErr(w, err)
+		return true
+	}
+
+	if notModified {
+		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		w.WriteHeader(http.StatusNotModified)
-
-		return true
 	}
 
-	return false
-}
-
-// hasReadConditions reports whether the request carries any read conditional
-// header (the two ETag conditions or the two time-based conditions).
-func hasReadConditions(r *http.Request) bool {
-	return r.Header.Get("If-None-Match") != "" || r.Header.Get("If-Match") != "" ||
-		r.Header.Get("If-Modified-Since") != "" || r.Header.Get("If-Unmodified-Since") != ""
-}
-
-// readPreconditionFailed reports whether a read must fail 412: a mismatched
-// If-Match, or (when no If-Match is set) an If-Unmodified-Since the blob was
-// modified after. If-Match takes precedence over If-Unmodified-Since.
-func readPreconditionFailed(r *http.Request, curETag, lastModified string) bool {
-	if ifMatch := r.Header.Get("If-Match"); ifMatch != "" {
-		return !etagCondMatches(ifMatch, curETag)
-	}
-
-	if unmod := r.Header.Get("If-Unmodified-Since"); unmod != "" {
-		return blobModifiedSince(lastModified, unmod)
-	}
-
-	return false
-}
-
-// readNotModified reports whether a read must short-circuit to 304: an
-// If-None-Match that matches the current ETag, or (when no If-None-Match is set)
-// an If-Modified-Since the blob has not been modified since. If-None-Match takes
-// precedence over If-Modified-Since.
-func readNotModified(r *http.Request, curETag, lastModified string) bool {
-	if ifNoneMatch := r.Header.Get("If-None-Match"); ifNoneMatch != "" {
-		return etagCondMatches(ifNoneMatch, curETag)
-	}
-
-	if mod := r.Header.Get("If-Modified-Since"); mod != "" {
-		return !blobModifiedSince(lastModified, mod)
-	}
-
-	return false
-}
-
-// etagCondMatches reports whether a conditional-header ETag matches the stored
-// ETag. The wildcard "*" matches any existing resource.
-func etagCondMatches(header, stored string) bool {
-	if strings.TrimSpace(header) == "*" {
-		return true
-	}
-
-	return etagMatches(header, stored)
+	return notModified
 }
 
 // getBlobSnapshot serves GET /{container}/{blob}?snapshot=… reading an
@@ -1359,7 +1076,7 @@ func etagCondMatches(header, stored string) bool {
 func (h *Handler) getBlobSnapshot(w http.ResponseWriter, r *http.Request, container, blob, snapshot string) {
 	ext, ok := h.bucket.(storagedriver.AzureBlobExtensions)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "snapshots not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "snapshots not supported"))
 		return
 	}
 
@@ -1378,7 +1095,7 @@ func (h *Handler) getBlobSnapshot(w http.ResponseWriter, r *http.Request, contai
 func (h *Handler) getBlobVersion(w http.ResponseWriter, r *http.Request, container, blob, versionID string) {
 	ext, ok := h.bucket.(storagedriver.AzureVersionedBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob versioning not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob versioning not supported"))
 		return
 	}
 
@@ -1392,8 +1109,13 @@ func (h *Handler) getBlobVersion(w http.ResponseWriter, r *http.Request, contain
 }
 
 func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.headBlobVersion(w, r, container, blob, versionID)
+		return
+	}
+
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
+		h.headBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
 
@@ -1403,7 +1125,7 @@ func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	if readConditionHandled(w, r, info.ETag, info.LastModified) {
+	if h.readConditionHandled(w, r, info) {
 		return
 	}
 
@@ -1418,7 +1140,7 @@ func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, bl
 func (h *Handler) headBlobVersion(w http.ResponseWriter, r *http.Request, container, blob, versionID string) {
 	ext, ok := h.bucket.(storagedriver.AzureVersionedBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob versioning not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob versioning not supported"))
 		return
 	}
 
@@ -1435,16 +1157,11 @@ func (h *Handler) headBlobVersion(w http.ResponseWriter, r *http.Request, contai
 func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, size int64) {
 	w.Header().Set("Content-Type", info.ContentType)
 	w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-	w.Header().Set("Last-Modified", httpDate(info.LastModified))
+	setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Accept-Ranges", "bytes")
 
-	blobType := info.BlobType
-	if blobType == "" {
-		blobType = blobTypeBlockBlob
-	}
-
-	w.Header().Set("X-Ms-Blob-Type", blobType)
+	w.Header().Set("X-Ms-Blob-Type", info.BlobType)
 
 	if info.AccessTier != "" {
 		w.Header().Set("X-Ms-Access-Tier", info.AccessTier)
@@ -1477,8 +1194,13 @@ func (h *Handler) deleteBlob(w http.ResponseWriter, r *http.Request, container, 
 		return
 	}
 
-	if versionID := r.URL.Query().Get("versionid"); versionID != "" {
+	if versionID := r.URL.Query().Get(paramVersionID); versionID != "" {
 		h.deleteBlobVersion(w, r, container, blob, versionID)
+		return
+	}
+
+	if snapshot := r.URL.Query().Get(paramSnapshot); snapshot != "" {
+		h.deleteBlobSnapshot(w, r, container, blob, snapshot)
 		return
 	}
 
@@ -1518,7 +1240,7 @@ func (h *Handler) deleteBlob(w http.ResponseWriter, r *http.Request, container, 
 func (h *Handler) deleteBlobVersion(w http.ResponseWriter, r *http.Request, container, blob, versionID string) {
 	ext, ok := h.bucket.(storagedriver.AzureVersionedBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob versioning not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob versioning not supported"))
 		return
 	}
 
@@ -1535,7 +1257,7 @@ func (h *Handler) deleteBlobVersion(w http.ResponseWriter, r *http.Request, cont
 func (h *Handler) undeleteBlob(w http.ResponseWriter, r *http.Request, container, blob string) {
 	ext, ok := h.bucket.(storagedriver.AzureSoftDeleteBlob)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "blob soft delete not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "blob soft delete not supported"))
 		return
 	}
 
@@ -1560,17 +1282,9 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	src := r.Header.Get("X-Ms-Copy-Source")
-	srcBucket, srcKey := h.extractCopySource(r, src)
+	req := h.copyRequest(r, container, blob)
 
-	if srcBucket == "" || srcKey == "" {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "invalid x-ms-copy-source")
-		return
-	}
-
-	if err := h.performCopy(r, container, blob, storagedriver.CopySource{
-		Bucket: srcBucket, Key: srcKey,
-	}); err != nil {
+	if err := h.performCopy(r.Context(), req); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -1579,50 +1293,65 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 	w.Header().Set("X-Ms-Copy-Status", "success")
 	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
-		w.Header().Set("Last-Modified", httpDate(info.LastModified))
+		setIfNonEmpty(w, "Last-Modified", httpDate(info.LastModified))
 		setIfNonEmpty(w, "x-ms-version-id", info.VersionID)
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
 
-// performCopy runs the server-side copy, honoring Azure Copy Blob metadata
-// semantics: when the request supplies any x-ms-meta-* header the destination
-// takes EXACTLY that metadata (full replace, nothing inherited); with none, the
-// destination inherits the source's metadata. The override path routes through
-// the ObjectCopier capability; the inherit path uses the basic CopyObject.
-func (h *Handler) performCopy(r *http.Request, container, blob string, src storagedriver.CopySource) error {
-	override := extractMetadata(r.Header)
+// performCopy runs the server-side copy. A copy with metadata of its own, or of
+// a snapshot or version, needs the ObjectCopier capability.
+func (h *Handler) performCopy(ctx context.Context, req *storagedriver.CopyObjectRequest) error {
+	ofRecord := req.SrcSnapshot != "" || req.SrcVersionID != ""
 
-	if override != nil {
+	if req.ReplaceMetadata || ofRecord {
 		if copier, ok := h.bucket.(storagedriver.ObjectCopier); ok {
-			_, err := copier.CopyObjectV2(r.Context(), &storagedriver.CopyObjectRequest{
-				DstBucket: container, DstKey: blob, Src: src,
-				ReplaceMetadata: true, Metadata: override,
-			})
+			_, err := copier.CopyObjectV2(ctx, req)
 
 			return err
 		}
 	}
 
-	return h.bucket.CopyObject(r.Context(), container, blob, src)
+	if ofRecord {
+		return cerrors.New(cerrors.Unimplemented, "copying a snapshot or a version is not supported")
+	}
+
+	return h.bucket.CopyObject(ctx, req.DstBucket, req.DstKey, req.Src)
 }
 
-// extractCopySource parses x-ms-copy-source which is a full URL like
-// "https://account.blob.core.windows.net/{container}/{blob}".
-func (h *Handler) extractCopySource(r *http.Request, src string) (container, blob string) {
-	u, err := url.Parse(src)
+// CopySource returns the blob a request copies from and its URL, whose query
+// may hold a SAS token of its own. A URL that names no blob has an empty
+// container or blob.
+func (h *Handler) CopySource(r *http.Request) (account, container, blob string, u *url.URL) {
+	u, err := url.Parse(r.Header.Get(headerCopySource))
 	if err != nil {
-		return "", ""
+		return "", "", "", nil
 	}
 
-	account, path := h.resolveAccount(r, u.Host, u.Path, u.Query())
+	account, path := h.resolveAccount(r, blobHostAccount(azurearm.StorageHost(u.Host)), u.Path, u.Query())
 	container, blob = parseBlobPath(path)
 
-	if container == "" {
-		return "", ""
+	return account, container, blob, u
+}
+
+// copyRequest returns the copy r asks for. Its source, a full URL like
+// "https://account.blob.core.windows.net/{container}/{blob}?snapshot=…", stays
+// empty when it names no blob. Metadata in the request replaces that of the
+// source, without any the destination inherits it.
+func (h *Handler) copyRequest(r *http.Request, container, blob string) *storagedriver.CopyObjectRequest {
+	req := &storagedriver.CopyObjectRequest{DstBucket: container, DstKey: blob, Metadata: extractMetadata(r.Header)}
+	req.ReplaceMetadata = req.Metadata != nil
+
+	account, srcContainer, srcBlob, u := h.CopySource(r)
+	if srcContainer == "" {
+		return req
 	}
 
-	return storagedriver.AzureContainerKey(account, container), blob
+	q := u.Query()
+	req.Src = storagedriver.CopySource{Bucket: storagedriver.AzureContainerKey(account, srcContainer), Key: srcBlob}
+	req.SrcSnapshot, req.SrcVersionID = q.Get(paramSnapshot), q.Get(paramVersionID)
+
+	return req
 }
 
 // extractMetadata collects the x-ms-meta-{name} request headers, or nil when
@@ -1636,12 +1365,15 @@ func extractMetadata(h http.Header) map[string]string {
 	return meta
 }
 
+// httpDate renders a provider RFC3339 timestamp in the HTTP date form, or ""
+// when there is none (a read-back that lost a race with a delete), so the
+// caller omits the header rather than inventing a time.
 func httpDate(s string) string {
 	if t, err := time.Parse(time.RFC3339, s); err == nil {
 		return t.UTC().Format(http.TimeFormat)
 	}
 
-	return time.Now().UTC().Format(http.TimeFormat)
+	return ""
 }
 
 // writeXML writes an XML response body. Every wire operation that returns an
@@ -1654,46 +1386,16 @@ func writeXML(w http.ResponseWriter, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
-}
-
 // writeBlobErr is writeErr for an operation on a blob or container: a NotFound
 // is ContainerNotFound when the container itself is missing, and BlobNotFound
 // only when the container exists and the blob does not.
 func (h *Handler) writeBlobErr(w http.ResponseWriter, r *http.Request, container string, err error) {
 	if cerrors.IsNotFound(err) {
 		if _, ok := h.containerCreatedAt(r, container); !ok {
-			writeError(w, http.StatusNotFound, "ContainerNotFound", "The specified container does not exist.")
+			writeErr(w, cerrors.NewReason(cerrors.NotFound, azurestorage.ReasonContainerNotFound, "The specified container does not exist."))
 			return
 		}
 	}
 
 	writeErr(w, err)
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Blob HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	var opErr *storagedriver.BlobOpError
-	if errors.As(err, &opErr) {
-		writeError(w, opErr.Status, opErr.Code, opErr.Message)
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "BlobNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ContainerAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

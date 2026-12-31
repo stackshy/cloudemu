@@ -6,12 +6,15 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cdriver "github.com/stackshy/cloudemu/v2/services/clouddeploy/driver"
 )
 
 // maxBodyBytes caps a decoded request body.
 const maxBodyBytes = 8 << 20
+
+const updateTimeField = "updateTime"
 
 // outputKeys are the computed / output-only body keys CloudEmu populates itself.
 // They are stripped from an incoming request body so a caller cannot pin them,
@@ -20,7 +23,7 @@ const maxBodyBytes = 8 << 20
 //nolint:gochecknoglobals // immutable lookup set
 var outputKeys = map[string]bool{
 	"name": true, "uid": true, "pipelineUid": true, "createTime": true,
-	"updateTime": true, "etag": true, "condition": true, "targetId": true,
+	updateTimeField: true, "etag": true, "condition": true, targetIDField: true,
 }
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
@@ -40,7 +43,7 @@ type operationJSON struct {
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
@@ -48,7 +51,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(normalizeEnumNumbers(raw), &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -104,7 +107,7 @@ func putScalars(m map[string]json.RawMessage, r *cdriver.Resource) error {
 		return err
 	}
 
-	if err := putJSON(m, "updateTime", formatTime(r.UpdateTime)); err != nil {
+	if err := putJSON(m, updateTimeField, formatTime(r.UpdateTime)); err != nil {
 		return err
 	}
 
@@ -119,7 +122,7 @@ func (c *collection) injectComputed(m map[string]json.RawMessage, r *cdriver.Res
 		return putJSON(m, "condition", pipelineCondition(r.UpdateTime))
 	}
 
-	return putJSON(m, "targetId", r.ID)
+	return putJSON(m, targetIDField, r.ID)
 }
 
 // pipelineCondition builds the computed PipelineCondition a freshly created or
@@ -128,12 +131,9 @@ func (c *collection) injectComputed(m map[string]json.RawMessage, r *cdriver.Res
 // value (output-only in the TF schema); the requirement is an identity
 // round-trip.
 func pipelineCondition(updateTime time.Time) map[string]any {
-	stamp := formatTime(updateTime)
+	ready := map[string]any{"status": true, updateTimeField: formatTime(updateTime)}
 
-	return map[string]any{
-		"pipelineReadyCondition":  map[string]any{"status": true, "updateTime": stamp},
-		"targetsPresentCondition": map[string]any{"status": true, "updateTime": stamp},
-	}
+	return map[string]any{"pipelineReadyCondition": ready, "targetsPresentCondition": ready}
 }
 
 // responseAny wraps a resource JSON object as a google.protobuf.Any (adding the

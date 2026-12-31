@@ -69,6 +69,8 @@ type Operation struct {
 
 // Datastream is the control-plane interface a provider implements. The two
 // resource collections have identical verb/LRO shapes.
+//
+//cloudemu:primary
 type Datastream interface {
 	CreateConnectionProfile(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetConnectionProfile(ctx context.Context, project, location, id string) (*Resource, error)
@@ -82,7 +84,6 @@ type Datastream interface {
 	PatchStream(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteStream(ctx context.Context, project, location, id string) (*Operation, error)
 
-	// GetOperation resolves a (done) long-running operation by name, for a
-	// standalone package server's own operations poll.
+	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

@@ -11,23 +11,8 @@ import (
 	nccdriver "github.com/stackshy/cloudemu/v2/services/networkconnectivity/driver"
 )
 
-// jsonRaw aliases json.RawMessage so the handler's collection type can name the
-// passthrough body-field map without importing encoding/json directly.
-type jsonRaw = json.RawMessage
-
 // maxBodyBytes caps a decoded request body.
 const maxBodyBytes = 8 << 20
-
-// spokeLinkFields are the mutually-exclusive linked_* oneof keys a spoke body
-// carries. Exactly one must be present at create.
-//
-//nolint:gochecknoglobals // immutable lookup set
-var spokeLinkFields = []string{
-	"linkedVpcNetwork",
-	"linkedVpnTunnels",
-	"linkedInterconnectAttachments",
-	"linkedRouterApplianceInstances",
-}
 
 // outputKeys are the computed / output-only body keys CloudEmu populates itself.
 // They are stripped from an incoming request body so a caller cannot pin them,
@@ -55,7 +40,7 @@ type operationJSON struct {
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
@@ -63,7 +48,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(normalizeEnumNumbers(raw), &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -83,27 +68,6 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 	}
 
 	return out, bodyName, true
-}
-
-// validateSpokeLink enforces the spoke linked_* oneof: exactly one of the four
-// mutually-exclusive link blocks must be present. Zero or multiple is a 400, as
-// real Network Connectivity Center rejects it.
-func validateSpokeLink(fields map[string]jsonRaw) error {
-	count := 0
-
-	for _, k := range spokeLinkFields {
-		if _, ok := fields[k]; ok {
-			count++
-		}
-	}
-
-	if count != 1 {
-		return cerrors.New(cerrors.InvalidArgument,
-			"a spoke must set exactly one of linkedVpcNetwork, linkedVpnTunnels, "+
-				"linkedInterconnectAttachments, linkedRouterApplianceInstances")
-	}
-
-	return nil
 }
 
 // toResourceJSON renders a driver resource as networkconnectivity/v1 wire JSON,

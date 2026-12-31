@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	idsdriver "github.com/stackshy/cloudemu/v2/services/cloudids/driver"
 )
@@ -35,11 +35,10 @@ var outputKeys = map[string]bool{
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
 // inline, so `done` is always true; `response` carries the resulting endpoint (an
-// Any for create/patch, google.protobuf.Empty for delete).
+// Any for create/patch, absent for delete).
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -50,7 +49,7 @@ type operationJSON struct {
 func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.RawMessage, bodyName string, ok bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, "", false
 	}
 
@@ -58,7 +57,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(normalizeEnumNumbers(raw), &all); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, "", false
 		}
 	}
@@ -138,7 +137,7 @@ func responseAny(resourceJSON json.RawMessage) json.RawMessage {
 func writeEndpoint(w http.ResponseWriter, res *idsdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -149,37 +148,14 @@ func writeEndpoint(w http.ResponseWriter, res *idsdriver.Resource) {
 
 // writeResourceOperation writes a completed operation carrying the endpoint as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, op *idsdriver.Operation, res *idsdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, op *idsdriver.Operation, res *idsdriver.Resource) {
 	raw, err := toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response
-// and metadata).
-func (h *Handler) doneOperation(op *idsdriver.Operation, resp json.RawMessage) operationJSON {
-	meta := operationMetadata(op)
-
-	if h.ops != nil {
-		h.ops.RegisterWithMetadata(op.Name, resp, meta)
-	}
-
-	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
-}
-
-// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.ids.v1.OperationMetadata"
-
-// operationMetadata returns op's OperationMetadata as an Any, or nil for an
-// operation this server did not create.
-func operationMetadata(op *idsdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
 }
 
 // putJSON marshals val and stores it under key in m.

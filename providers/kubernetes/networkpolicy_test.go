@@ -6,12 +6,13 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 func TestNetworkPolicy_DefaultAllowAndSelectiveDeny(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -68,7 +69,7 @@ func TestNetworkPolicy_DefaultAllowAndSelectiveDeny(t *testing.T) {
 func TestNetworkPolicy_NamespaceSelectorPeer(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -105,7 +106,7 @@ func TestNetworkPolicy_NamespaceSelectorPeer(t *testing.T) {
 func TestNetworkPolicy_PodAndNamespaceSelectorPeer(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -148,7 +149,7 @@ func TestNetworkPolicy_PodAndNamespaceSelectorPeer(t *testing.T) {
 func TestNetworkPolicy_PortRestriction(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 

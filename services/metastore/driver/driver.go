@@ -74,6 +74,8 @@ type Operation struct {
 
 // Metastore is the control-plane interface a provider implements for the
 // services collection.
+//
+//cloudemu:primary
 type Metastore interface {
 	CreateService(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetService(ctx context.Context, project, location, id string) (*Resource, error)
@@ -84,4 +86,8 @@ type Metastore interface {
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// OwnsService reports whether the named service exists. The server routes the
+	// services path, shared with Cloud Run, by it.
+	OwnsService(project, location, id string) bool
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -23,7 +24,7 @@ import (
 func secretsClientAt(t *testing.T, ts *httptest.Server, vault string) *azsecrets.Client {
 	t.Helper()
 
-	client, err := azsecrets.NewClient(ts.URL+"/"+vault, fakeCred{}, &azsecrets.ClientOptions{
+	client, err := azsecrets.NewClient(ts.URL+"/"+vault, sdkconfig.AzureCredential(), &azsecrets.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},

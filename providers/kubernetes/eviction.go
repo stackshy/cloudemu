@@ -3,13 +3,14 @@ package kubernetes
 import (
 	"fmt"
 	"math"
-	"net/http"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // subresourceEviction is the pods subresource a real apiserver serves at
@@ -19,72 +20,65 @@ const subresourceEviction = "eviction"
 
 // evictPod handles POST .../namespaces/{ns}/pods/{name}/eviction: it deletes
 // the named Pod unless doing so would violate a PodDisruptionBudget whose
-// selector matches it, in which case it responds 429 Too Many Requests and
+// selector matches it, in which case it answers 429 Too Many Requests and
 // leaves the Pod in place, mirroring the real apiserver's eviction handler.
-func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w, "k8s api: pods/eviction: method not allowed: "+r.Method)
-
-		return
+func (s *ClusterState) evictPod(req *Request) (*Result, error) {
+	if req.Verb != VerbCreate {
+		return nil, methodNotAllowed("pods/eviction: method not allowed: " + req.method())
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	key := podKey(namespace, name)
+	key := podKey(req.Namespace, req.Name)
 
 	pod, ok := s.pods[key]
 	if !ok {
-		writeNotFound(w, "k8s api: pod not found: "+key)
-
-		return
+		return nil, objectNotFound("", resourcePods, req.Name)
 	}
 
-	if !checkPreconditions(w, r, "Pod", pod) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "Pod", pod); err != nil {
+		return nil, err
 	}
 
 	// A Pod that no longer counts towards any budget is simply deleted.
 	if !canIgnorePDB(pod) {
-		if status := s.checkPDBAllowsEvictionLocked(namespace, pod, isDryRun(r)); status != nil {
-			writeJSON(w, int(status.Code), status)
-
-			return
+		if err := s.checkPDBAllowsEvictionLocked(req.Namespace, pod, req.dryRun()); err != nil {
+			return nil, err
 		}
 	}
 
-	if !isDryRun(r) {
+	if !req.dryRun() {
 		s.setDisruptionTargetLocked(pod)
-		s.deletePodRequestLocked(r, pod)
+		s.deletePodRequestLocked(&req.Options.Delete, pod)
 	}
 
-	writeJSON(w, http.StatusCreated, &metav1.Status{
+	return &Result{Object: &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
 		Status:   metav1.StatusSuccess,
-		Code:     http.StatusCreated,
-	})
+		Code:     statusCreated,
+	}, Created: true}, nil
 }
 
 func canIgnorePDB(pod *corev1.Pod) bool {
 	return podTerminal(pod) || pod.Status.Phase == corev1.PodPending || pod.DeletionTimestamp != nil
 }
 
-// checkPDBAllowsEvictionLocked returns a non-nil Status when the eviction is
-// refused: 429 when the matching PodDisruptionBudget has no disruption left,
-// 500 when more than one matches. Callers hold s.mu.
-func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod, dryRun bool) *metav1.Status {
+// checkPDBAllowsEvictionLocked returns an error when the eviction is refused:
+// 429 when the matching PodDisruptionBudget has no disruption left, 500 when
+// more than one matches. Callers hold s.mu.
+func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod, dryRun bool) error {
 	matching := s.matchingPDBsLocked(namespace, pod)
 
 	switch {
 	case len(matching) == 0:
 		return nil
 	case len(matching) > 1:
-		return &metav1.Status{
-			TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
-			Status:   metav1.StatusFailure,
-			Code:     http.StatusInternalServerError,
-			Message:  "This pod has more than one PodDisruptionBudget, which the eviction subresource does not support.",
-		}
+		// The apiserver answers this 500 with no reason, so the error carries
+		// its whole Status.
+		const msg = "This pod has more than one PodDisruptionBudget, which the eviction subresource does not support."
+
+		return cerrors.New(cerrors.Internal, msg).WithDetails(&metav1.Status{Code: statusInternalError, Message: msg})
 	}
 
 	pdb := matching[0]
@@ -101,7 +95,7 @@ func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev
 	}
 
 	if c.allowed == 0 {
-		return pdbBlockedStatus(pdb.Name, c.desired, c.healthy)
+		return statusError(pdbBlockedStatus(pdb.Name, c.desired, c.healthy))
 	}
 
 	return nil

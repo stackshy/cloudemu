@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -48,6 +50,44 @@ func TestMLWorkspaceLifecycle(t *testing.T) {
 
 	list := do(t, http.MethodGet, url+mlBase()+"/workspaces", nil)
 	assert.Len(t, list["value"], 1)
+}
+
+func TestMLWorkspaceSKU(t *testing.T) {
+	url := newMLServer(t) + mlBase() + "/workspaces/ws1"
+
+	created := do(t, http.MethodPut, url, map[string]any{"location": "eastus", "sku": map[string]any{"name": "Standard", "tier": "Premium"}})
+	assert.Equal(t, map[string]any{"name": "Standard", "tier": "Premium"}, created["sku"])
+
+	patched := do(t, http.MethodPatch, url, map[string]any{"tags": map[string]any{"a": "b"}})
+	assert.Equal(t, created["sku"], patched["sku"])
+
+	patched = do(t, http.MethodPatch, url, map[string]any{"sku": map[string]any{"name": "Free"}})
+	assert.Equal(t, map[string]any{"name": "Free", "tier": "Free"}, patched["sku"])
+}
+
+// ARM compares resource types without regard to case, and keeps the casing of names.
+func TestMLResourceTypesIgnoreCase(t *testing.T) {
+	url := newMLServer(t)
+	upper := "/subscriptions/" + sub + "/resourcegroups/" + rg + "/providers/microsoft.machinelearningservices/Workspaces/ws1"
+	do(t, http.MethodPut, url+upper, map[string]any{"location": "eastus"})
+
+	for _, tt := range []struct{ put, get, typ string }{
+		{"/dataStores/Store1", "/datastores/Store1", "datastores"},
+		{"/Computes/Store1", "/computes/Store1", "computes"},
+		{"/onlineendpoints/Store1", "/onlineEndpoints/Store1", "onlineEndpoints"},
+		{"/Models/m/Versions/Store1", "/models/m/versions/Store1", "models/versions"},
+	} {
+		put := do(t, http.MethodPut, url+upper+tt.put, map[string]any{"properties": map[string]any{}})
+		got := do(t, http.MethodGet, url+mlBase()+"/workspaces/ws1"+tt.get, nil)
+		assert.Equal(t, "Store1", got["name"], tt.put)
+		assert.True(t, strings.HasSuffix(got["id"].(string), "/workspaces/ws1"+tt.get), "%s: id %v", tt.put, got["id"])
+		assert.Equal(t, got["id"], put["id"], tt.put)
+		assert.Equal(t, "Microsoft.MachineLearningServices/workspaces/"+tt.typ, got["type"], tt.put)
+	}
+
+	do(t, http.MethodPost, url+upper+"/Computes/Store1/Stop", nil)
+	compute := do(t, http.MethodGet, url+upper+"/computes/Store1", nil)
+	assert.Equal(t, "Stopped", props(props(compute))["state"])
 }
 
 func TestMLComputeLifecycle(t *testing.T) {
@@ -172,7 +212,7 @@ func newMLClientFactory(t *testing.T) *armmachinelearning.ClientFactory {
 	t.Cleanup(ts.Close)
 	ensureRG(t, ts, sub, rg)
 
-	cf, err := armmachinelearning.NewClientFactory(sub, fakeCred{}, armClientOptions(ts))
+	cf, err := armmachinelearning.NewClientFactory(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return cf
@@ -192,6 +232,8 @@ func TestSDKMachineLearningWorkspaceAndAssets(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, created.Workspace.Name)
 	assert.Equal(t, "ws1", *created.Workspace.Name)
+	require.NotNil(t, created.Workspace.SKU)
+	assert.Equal(t, "Basic", *created.Workspace.SKU.Name)
 
 	got, err := ws.Get(ctx, rg, "ws1", nil)
 	require.NoError(t, err)

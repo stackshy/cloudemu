@@ -1,0 +1,119 @@
+== setup a repository
+200
+== setup an immutable repository
+200
+== setup the config of app
+201
+== setup the config of fixed
+201
+== no JSON
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"manifest is not valid JSON: unexpected end of JSON input"}]}
+== no JSON for a missing repository
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"manifest is not valid JSON: unexpected end of JSON input"}]}
+== no JSON with a bad tag
+400 application/json; charset=utf-8
+{"errors":[{"code":"TAG_INVALID","message":"invalid tag \"-x\""}]}
+== schema 1
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"unsupported manifest schemaVersion 1"}]}
+== no schema
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"unsupported manifest schemaVersion 0"}]}
+== schema 1 of another type
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"unsupported manifest schemaVersion 1"}]}
+== another content type
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"manifest mediaType application/vnd.oci.image.manifest.v1+json does not match Content-Type application/vnd.docker.distribution.manifest.v2+json"}]}
+== another content type and no config
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"manifest mediaType application/vnd.oci.image.manifest.v1+json does not match Content-Type application/vnd.docker.distribution.manifest.v2+json"}]}
+== no config
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"image manifest has no config descriptor"}]}
+== no config in a missing repository
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"image manifest has no config descriptor"}]}
+== an empty config digest
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"image manifest has no config descriptor"}]}
+== a missing config
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob sha256:0000000000000000000000000000000000000000000000000000000000000000 is not in the repository","detail":{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}]}
+== a missing layer
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob sha256:0000000000000000000000000000000000000000000000000000000000000000 is not in the repository","detail":{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}]}
+== a layer that is no digest
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"blob x is not in the repository","detail":{"digest":"x"}}]}
+== a manifest of a missing repository
+404 application/json; charset=utf-8
+{"errors":[{"code":"NAME_UNKNOWN","message":"repository \"ghost\" not found"}]}
+== an index with a tag for a digest
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"index entry digest \"v1\" is not a sha256 digest"}]}
+== an index with a missing child
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"manifest sha256:0000000000000000000000000000000000000000000000000000000000000000 is not in the repository","detail":{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}]}
+== an index with a missing child and a bad digest
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_BLOB_UNKNOWN","message":"manifest sha256:0000000000000000000000000000000000000000000000000000000000000000 is not in the repository","detail":{"digest":"sha256:0000000000000000000000000000000000000000000000000000000000000000"}}]}
+== an index of a missing repository
+404 application/json; charset=utf-8
+{"errors":[{"code":"NAME_UNKNOWN","message":"repository \"ghost\" not found"}]}
+== an index with a bad digest of a missing repository
+400 application/json; charset=utf-8
+{"errors":[{"code":"MANIFEST_INVALID","message":"index entry digest \"x\" is not a sha256 digest"}]}
+== an empty index
+201 -
+
+== a tag that does not match the digest
+400 application/json; charset=utf-8
+{"errors":[{"code":"DIGEST_INVALID","message":"manifest digest sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915 does not match the reference sha256:0000000000000000000000000000000000000000000000000000000000000000"}]}
+== a manifest
+201 -
+
+== the manifest again
+201 -
+
+== the manifest by digest
+201 -
+
+== the manifest as JSON
+201 -
+
+== the manifest without a type
+201 -
+
+== an index
+201 -
+
+== an index without a type
+201 -
+
+== an immutable tag
+201 -
+
+== an immutable tag with another image
+400 application/json; charset=utf-8
+{"errors":[{"code":"TAG_INVALID","message":"The image tag 'v1' already exists in the 'fixed' repository and cannot be overwritten because the repository is immutable."}]}
+== pull v1
+200 application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+== pull v2
+200 application/vnd.oci.image.manifest.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+== pull v3
+200 application/vnd.docker.distribution.manifest.v2+json
+{"schemaVersion":2,"config":{"mediaType":"application/vnd.oci.image.config.v1+json","digest":"sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824","size":5},"layers":[]}
+== pull all
+200 application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915","size":1}]}
+== pull all2
+200 application/vnd.docker.distribution.manifest.v2+json
+{"schemaVersion":2,"manifests":[{"digest":"sha256:135b44762be657b7ef1e409822b13022751dd10489040cfb990c820b2ed1c915","size":1}]}
+== pull empty
+200 application/vnd.oci.image.index.v1+json
+{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[]}

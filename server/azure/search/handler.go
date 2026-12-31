@@ -10,10 +10,13 @@
 package search
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
 
@@ -43,14 +46,8 @@ func NewControl(svc srchdriver.SearchControl) *ControlHandler {
 	return &ControlHandler{svc: svc}
 }
 
-// PurgeResourceGroup deletes every search service in the resource group, with
-// its keys, links and data-plane objects, backing the resource-group cascade.
-func (h *ControlHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.svc, subscription, resourceGroup)
-}
-
-// Matches claims Microsoft.Search/searchServices ARM paths.
-func (*ControlHandler) Matches(r *http.Request) bool {
+// claims accepts Microsoft.Search/searchServices ARM paths.
+func (*ControlHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -59,11 +56,16 @@ func (*ControlHandler) Matches(r *http.Request) bool {
 	return rp.Provider == searchProvider && rp.ResourceType == "searchServices"
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *ControlHandler) Routes() []server.Route {
+	return server.ARMRoutes(searchProvider, h.claims, "searchServices")
+}
+
 // ServeHTTP routes by path shape and method.
 func (h *ControlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 
 		return
 	}
@@ -93,11 +95,11 @@ func (h *ControlHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func serviceJSON(s *srchdriver.Service) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": s.ID, "name": s.Name, "type": searchProvider + "/searchServices",
 		"location": s.Location, "tags": s.Tags,
 		"sku": map[string]any{"name": s.SKUName},
@@ -105,9 +107,16 @@ func serviceJSON(s *srchdriver.Service) map[string]any {
 			"replicaCount": s.ReplicaCount, "partitionCount": s.PartitionCount,
 			"hostingMode": s.HostingMode, "status": s.Status,
 			"provisioningState": s.ProvisioningState,
+			"disableLocalAuth":  s.DisableLocalAuth,
 			"endpoint":          s.Endpoint,
 		},
 	}
+
+	if s.Identity != nil {
+		out["identity"] = s.Identity
+	}
+
+	return out
 }
 
 func (h *ControlHandler) serveService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -131,11 +140,13 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		SKU      *struct {
 			Name string `json:"name"`
 		} `json:"sku"`
-		Tags       map[string]string `json:"tags"`
+		Tags       map[string]string       `json:"tags"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
-			ReplicaCount   int    `json:"replicaCount"`
-			PartitionCount int    `json:"partitionCount"`
-			HostingMode    string `json:"hostingMode"`
+			ReplicaCount     int    `json:"replicaCount"`
+			PartitionCount   int    `json:"partitionCount"`
+			HostingMode      string `json:"hostingMode"`
+			DisableLocalAuth *bool  `json:"disableLocalAuth"`
 		} `json:"properties"`
 	}
 
@@ -143,7 +154,13 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	cfg := srchdriver.ServiceConfig{Name: rp.ResourceName, ResourceGroup: rp.ResourceGroup, Location: body.Location, Tags: body.Tags}
+	cfg := srchdriver.ServiceConfig{
+		Name:          rp.ResourceName,
+		ResourceGroup: rp.ResourceGroup,
+		Location:      body.Location,
+		Identity:      body.Identity,
+		Tags:          body.Tags,
+	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
 	}
@@ -152,6 +169,7 @@ func (h *ControlHandler) createService(w http.ResponseWriter, r *http.Request, r
 		cfg.ReplicaCount = body.Properties.ReplicaCount
 		cfg.PartitionCount = body.Properties.PartitionCount
 		cfg.HostingMode = body.Properties.HostingMode
+		cfg.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
 	s, err := h.svc.CreateService(r.Context(), cfg)
@@ -165,10 +183,12 @@ func (h *ControlHandler) getService(w http.ResponseWriter, r *http.Request, rp *
 
 func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body struct {
-		Tags       map[string]string `json:"tags"`
+		Tags       map[string]string       `json:"tags"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
-			ReplicaCount   int `json:"replicaCount"`
-			PartitionCount int `json:"partitionCount"`
+			ReplicaCount     int   `json:"replicaCount"`
+			PartitionCount   int   `json:"partitionCount"`
+			DisableLocalAuth *bool `json:"disableLocalAuth"`
 		} `json:"properties"`
 	}
 
@@ -176,18 +196,28 @@ func (h *ControlHandler) patchService(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	var replicas, partitions int
+	upd := srchdriver.ServiceUpdate{
+		Identity: body.Identity,
+		Tags:     body.Tags,
+	}
 	if body.Properties != nil {
-		replicas = body.Properties.ReplicaCount
-		partitions = body.Properties.PartitionCount
+		upd.ReplicaCount = body.Properties.ReplicaCount
+		upd.PartitionCount = body.Properties.PartitionCount
+		upd.DisableLocalAuth = body.Properties.DisableLocalAuth
 	}
 
-	s, err := h.svc.UpdateService(r.Context(), rp.ResourceGroup, rp.ResourceName, replicas, partitions, body.Tags)
+	s, err := h.svc.PatchService(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	writeRes(w, serviceJSON, s, err)
 }
 
 func (h *ControlHandler) deleteService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if err := h.svc.DeleteService(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+
+			return
+		}
+
 		azurearm.WriteCErr(w, err)
 
 		return
@@ -222,10 +252,22 @@ func (h *ControlHandler) listServices(w http.ResponseWriter, r *http.Request, rp
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": out})
 }
 
+// writeErr answers a driver error. A changed location is 409
+// InvalidResourceLocation in ARM.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 // writeRes writes a created/fetched resource or maps the error.
 func writeRes[T any](w http.ResponseWriter, toJSON func(*T) map[string]any, res *T, err error) {
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 
 		return
 	}

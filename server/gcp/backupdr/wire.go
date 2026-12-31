@@ -2,15 +2,12 @@ package backupdr
 
 import (
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -120,7 +117,6 @@ type listJSON struct {
 type operationJSON struct {
 	Name     string          `json:"name,omitempty"`
 	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -128,7 +124,7 @@ type operationJSON struct {
 func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "reading request body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "reading request body: "+err.Error()))
 		return nil, false
 	}
 
@@ -136,7 +132,7 @@ func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 	// the string fields below decode for every client.
 	raw, err = gcpenum.Normalize(raw, vaultEnums)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -144,7 +140,7 @@ func decodeVault(w http.ResponseWriter, r *http.Request) (*vaultInput, bool) {
 
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, in); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 			return nil, false
 		}
 	}
@@ -183,66 +179,25 @@ func toVaultJSON(v *bdrdriver.BackupVault) vaultJSON {
 
 // writeVaultOperation writes a completed operation carrying the vault as its
 // Any-typed response (create/patch).
-func (h *Handler) writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
+func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrdriver.BackupVault) {
 	raw, err := json.Marshal(vaultAny{Type: vaultTypeURL, vaultJSON: toVaultJSON(v)})
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, raw))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: raw})
 }
 
 // writeEmptyOperation writes a completed operation whose response is
 // google.protobuf.Empty (delete, and polls with no vault to return).
-func (h *Handler) writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, emptyResponse))
+func writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
 }
 
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling
-// the returned name resolves the same done operation with the same response and
-// metadata.
-// A validateOnly operation has no name and is not registered: nothing was
-// mutated, so there is nothing to poll.
-func (h *Handler) doneOperation(op *bdrdriver.Operation, resp json.RawMessage) operationJSON {
-	meta := operationMetadata(op)
-
-	if h.ops != nil && op.Name != "" {
-		h.ops.RegisterWithMetadata(op.Name, resp, meta)
-	}
-
-	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
-}
-
-// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.backupdr.v1.OperationMetadata"
-
-// operationMetadata returns op's OperationMetadata as an Any, or nil for an
-// operation this server did not create.
-func operationMetadata(op *bdrdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
-}
-
-// writeErr maps a driver error onto the Google JSON error envelope, using the
-// camelCase errors[].reason tokens every other GCP handler emits (the
-// top-level status carries the canonical code). A stale etag is 409 ABORTED,
-// with the vault name kept in the message; any other FAILED_PRECONDITION (a
-// non-empty vault, a locked retention) is HTTP 400, the Google REST mapping of
-// that code; everything else follows the shared cerrors mapping.
+// writeErr maps a driver error onto the Google JSON error envelope.
 func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.Is(err, bdrdriver.ErrEtagMismatch):
-		// The provider wraps the sentinel as `backup vault "<name>": <sentinel>`;
-		// cerrors.Message would return only the sentinel's text and drop the
-		// name, so swap just the sentinel's code-prefixed text for its message.
-		msg := strings.Replace(err.Error(), bdrdriver.ErrEtagMismatch.Error(), bdrdriver.ErrEtagMismatch.Message, 1)
-		gcprest.WriteError(w, http.StatusConflict, "aborted", msg)
-	case cerrors.IsFailedPrecondition(err):
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-	default:
-		gcprest.WriteCErr(w, err)
-	}
+	gcprest.WriteCErr(w, err)
 }
 
 // formatTime renders t as RFC3339Nano; a zero time renders as the empty string.

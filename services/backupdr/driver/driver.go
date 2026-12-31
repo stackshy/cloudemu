@@ -26,11 +26,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// ErrEtagMismatch is the error (wrapped) a patch or delete returns when the
+// ErrEtagMismatch is the error (errors.Is) a patch or delete returns when the
 // caller supplied an etag that no longer matches the stored vault. Real Backup
 // and DR rejects that write so a concurrent update is never silently
-// overwritten; wire layers map it to 409 ABORTED.
-var ErrEtagMismatch = cerrors.New(cerrors.FailedPrecondition, "etag does not match the current backup vault etag")
+// overwritten.
+var ErrEtagMismatch = cerrors.NewReason(cerrors.Aborted, "etagMismatch", "etag does not match the current backup vault etag")
 
 // EncryptionConfig mirrors the vault's optional customer-managed encryption key.
 type EncryptionConfig struct {
@@ -118,6 +118,8 @@ type Operation struct {
 
 // BackupDR is the control-plane interface a provider implements for the backup
 // vaults collection.
+//
+//cloudemu:primary
 type BackupDR interface {
 	// CreateBackupVault creates a vault; the retention duration is required.
 	CreateBackupVault(ctx context.Context, cfg *BackupVaultConfig) (*BackupVault, *Operation, error)
@@ -130,7 +132,6 @@ type BackupDR interface {
 	// DeleteBackupVault deletes a vault, honoring force, allowMissing and etag.
 	DeleteBackupVault(ctx context.Context, req *DeleteBackupVaultRequest) (*Operation, error)
 
-	// GetOperation resolves a (done) long-running operation by name, for a
-	// standalone package server's own operations poll.
+	// GetOperation resolves a (done) long-running operation by name.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 }

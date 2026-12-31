@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 func intPtr(n int) *int { return &n }

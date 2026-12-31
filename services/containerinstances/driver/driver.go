@@ -112,6 +112,8 @@ type ContainerGroup struct {
 // ContainerInstances is the interface an Azure Container Instances provider must
 // satisfy. It is deliberately small: the container-group control plane plus the
 // per-container logs read.
+//
+//cloudemu:primary
 type ContainerInstances interface {
 	// CreateContainerGroup creates the group, or replaces it when one of the
 	// same name already exists (ARM PUT is create-or-update). When a

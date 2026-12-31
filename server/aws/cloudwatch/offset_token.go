@@ -26,7 +26,7 @@ func decodeOffsetToken(tok string) (offset int, ok bool) {
 	return n, true
 }
 
-// offsetFromToken decodes a NextToken. A bad token returns a wireError with
+// offsetFromToken decodes a NextToken. A bad token returns an error with
 // the given code, since ops document different codes for it.
 func offsetFromToken(tok, code string) (int, error) {
 	n, ok := decodeOffsetToken(tok)

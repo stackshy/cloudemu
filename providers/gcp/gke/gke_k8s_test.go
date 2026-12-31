@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
@@ -18,7 +19,7 @@ func TestSetK8sAPI_CreateRegistersWithAPIServer(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:             "c1",
 		Location:         "us-central1",
 		InitialNodeCount: int64Ptr(1),
@@ -43,7 +44,7 @@ func TestEndpoint_RealURLWhenWired(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:             "c1",
 		Location:         "us-central1",
 		InitialNodeCount: int64Ptr(1),
@@ -65,7 +66,7 @@ func TestEndpoint_RealURLWhenWired(t *testing.T) {
 func TestEndpoint_NoAPIReturnsControlPlaneIP(t *testing.T) {
 	m := newTestMock()
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:             "c1",
 		Location:         "us-central1",
 		InitialNodeCount: int64Ptr(1),
@@ -84,7 +85,7 @@ func TestEndpoint_APIWithoutBaseURLReturnsControlPlaneIP(t *testing.T) {
 	// Intentionally no SetBaseURL: Endpoint should fall back to the IP.
 	m.SetK8sAPI(api)
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:             "c1",
 		Location:         "us-central1",
 		InitialNodeCount: int64Ptr(1),
@@ -134,7 +135,7 @@ func TestDeleteCluster_DeregistersK8sState(t *testing.T) {
 	api.SetBaseURL("http://127.0.0.1:8080")
 	m.SetK8sAPI(api)
 
-	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &gkedriver.CreateClusterInput{
 		Name:             "c1",
 		Location:         "us-central1",
 		InitialNodeCount: int64Ptr(1),

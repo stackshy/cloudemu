@@ -3,7 +3,7 @@
 // as a server.Handler. Point the real
 // github.com/databricks/databricks-sdk-go WorkspaceClient at a server
 // registered with this handler and w.GitCredentials Create/Get/List/Update/
-// Delete work end-to-end against an in-memory backend.
+// Delete work end-to-end.
 //
 // Covered endpoints:
 //
@@ -19,7 +19,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const maxBodyBytes = 1 << 20
@@ -37,42 +43,34 @@ const (
 
 const intBase = 10
 
-// credential is the in-memory record for a stored Git credential.
-type credential struct {
-	ID          int64
-	GitProvider string
-	GitUsername string
-	// Token is write-only: no read returns it, so no snapshot keeps it.
-	Token string `json:"-"`
-}
-
 // Handler serves the Databricks Git Credentials data-plane REST API.
 type Handler struct {
-	mu     sync.RWMutex
-	store  map[int64]*credential
-	nextID int64
+	dp driver.GitCredentials
 }
 
-// New returns a Git Credentials handler with an empty in-memory store.
-func New() *Handler {
-	return &Handler{
-		store:  make(map[int64]*credential),
-		nextID: 1,
-	}
-}
+// New returns a Git Credentials handler backed by dp.
+func New(dp driver.GitCredentials) *Handler { return &Handler{dp: dp} }
 
-// Matches claims /api/{ver}/git-credentials[/...] paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /api/{ver}/git-credentials[/...] paths.
+func (*Handler) claims(r *http.Request) bool {
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) >= minResourceSegs && parts[0] == "api" && parts[2] == resourceSegment
+}
+
+// Routes declares the Git credentials API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurearm.JSONDataPlane(azurearm.DatabricksErrors()), []server.Route{{
+		Service: "Microsoft.Databricks", DataPlane: scope.DataPlaneDatabricks,
+		Match: server.Match{Template: "/api/{version}/" + resourceSegment + "/**"}, Owns: h.claims,
+	}})
 }
 
 // ServeHTTP routes by HTTP method and the presence of a {credential_id} segment.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := splitPath(r.URL.Path)
 	if len(parts) < minResourceSegs {
-		writeErr(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST", "unsupported path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path"))
 
 		return
 	}
@@ -92,7 +90,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		h.create(w, r)
 	case http.MethodGet:
-		h.list(w)
+		h.list(w, r)
 	default:
 		methodNotAllowed(w)
 	}
@@ -102,28 +100,32 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveByID(w http.ResponseWriter, r *http.Request, idSeg string) {
 	id, err := strconv.ParseInt(idSeg, intBase, 64)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "invalid credential_id: "+idSeg)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid credential_id: "+idSeg))
 
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		h.get(w, id)
+		h.get(w, r, id)
 	case http.MethodPatch:
 		h.update(w, r, id)
 	case http.MethodDelete:
-		h.delete(w, id)
+		h.delete(w, r, id)
 	default:
 		methodNotAllowed(w)
 	}
 }
 
-// createRequest is the Create/Update request body shape.
+// createRequest is the Create/Update request body shape. The body also has the
+// personal_access_token, which no answer tells and nothing here uses.
 type createRequest struct {
-	GitProvider         string `json:"git_provider"`
-	GitUsername         string `json:"git_username,omitempty"`
-	PersonalAccessToken string `json:"personal_access_token,omitempty"`
+	GitProvider string `json:"git_provider"`
+	GitUsername string `json:"git_username,omitempty"`
+}
+
+func (r createRequest) config() driver.GitCredentialConfig {
+	return driver.GitCredentialConfig{Provider: r.GitProvider, Username: r.GitUsername}
 }
 
 // credentialResponse is the public view of a credential (token omitted).
@@ -138,12 +140,8 @@ type listResponse struct {
 	Credentials []credentialResponse `json:"credentials,omitempty"`
 }
 
-func toResponse(c *credential) credentialResponse {
-	return credentialResponse{
-		CredentialID: c.ID,
-		GitProvider:  c.GitProvider,
-		GitUsername:  c.GitUsername,
-	}
+func toResponse(c *driver.GitCredential) credentialResponse {
+	return credentialResponse{CredentialID: c.ID, GitProvider: c.Provider, GitUsername: c.Username}
 }
 
 func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
@@ -152,33 +150,9 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.GitProvider == "" {
-		writeErr(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "git_provider is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	c := &credential{
-		ID:          h.nextID,
-		GitProvider: req.GitProvider,
-		GitUsername: req.GitUsername,
-		Token:       req.PersonalAccessToken,
-	}
-	h.store[c.ID] = c
-	h.nextID++
-	h.mu.Unlock()
-
-	writeJSON(w, toResponse(c))
-}
-
-func (h *Handler) get(w http.ResponseWriter, id int64) {
-	h.mu.RLock()
-	c, ok := h.store[id]
-	h.mu.RUnlock()
-
-	if !ok {
-		writeNotFound(w, id)
+	c, err := h.dp.CreateGitCredential(r.Context(), scope.DataPlaneID(r.Context()), req.config())
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
@@ -186,14 +160,29 @@ func (h *Handler) get(w http.ResponseWriter, id int64) {
 	writeJSON(w, toResponse(c))
 }
 
-func (h *Handler) list(w http.ResponseWriter) {
-	h.mu.RLock()
-	out := make([]credentialResponse, 0, len(h.store))
+func (h *Handler) get(w http.ResponseWriter, r *http.Request, id int64) {
+	c, err := h.dp.GetGitCredential(r.Context(), scope.DataPlaneID(r.Context()), id)
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
-	for _, c := range h.store {
-		out = append(out, toResponse(c))
+		return
 	}
-	h.mu.RUnlock()
+
+	writeJSON(w, toResponse(c))
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	creds, err := h.dp.ListGitCredentials(r.Context(), scope.DataPlaneID(r.Context()))
+	if err != nil {
+		databricks.WriteDataPlaneError(w, err)
+
+		return
+	}
+
+	out := make([]credentialResponse, 0, len(creds))
+	for i := range creds {
+		out = append(out, toResponse(&creds[i]))
+	}
 
 	writeJSON(w, listResponse{Credentials: out})
 }
@@ -204,27 +193,8 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, id int64) {
 		return
 	}
 
-	if req.GitProvider == "" {
-		writeErr(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "git_provider is required")
-
-		return
-	}
-
-	h.mu.Lock()
-	c, ok := h.store[id]
-
-	if ok {
-		c.GitProvider = req.GitProvider
-		c.GitUsername = req.GitUsername
-
-		if req.PersonalAccessToken != "" {
-			c.Token = req.PersonalAccessToken
-		}
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeNotFound(w, id)
+	if err := h.dp.UpdateGitCredential(r.Context(), scope.DataPlaneID(r.Context()), id, req.config()); err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
@@ -232,17 +202,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, id int64) {
 	writeJSON(w, struct{}{})
 }
 
-func (h *Handler) delete(w http.ResponseWriter, id int64) {
-	h.mu.Lock()
-	_, ok := h.store[id]
-
-	if ok {
-		delete(h.store, id)
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeNotFound(w, id)
+func (h *Handler) delete(w http.ResponseWriter, r *http.Request, id int64) {
+	if err := h.dp.DeleteGitCredential(r.Context(), scope.DataPlaneID(r.Context()), id); err != nil {
+		databricks.WriteDataPlaneError(w, err)
 
 		return
 	}
@@ -265,7 +227,7 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeErr(w, http.StatusBadRequest, "INVALID_PARAMETER_VALUE", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -279,23 +241,11 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// errorBody is the Databricks error envelope shape.
-type errorBody struct {
-	ErrorCode string `json:"error_code"`
-	Message   string `json:"message"`
-}
-
-func writeErr(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(errorBody{ErrorCode: code, Message: msg})
-}
-
-func writeNotFound(w http.ResponseWriter, id int64) {
-	writeErr(w, http.StatusNotFound, "RESOURCE_DOES_NOT_EXIST",
-		"git credential does not exist: "+strconv.FormatInt(id, intBase))
+// writeErr writes err as the API answers it.
+func writeErr(w http.ResponseWriter, err error) {
+	azurearm.WriteJSONDataPlaneCErr(w, azurearm.DatabricksErrors(), err)
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeErr(w, http.StatusMethodNotAllowed, "INVALID_PARAMETER_VALUE", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -81,8 +82,7 @@ func (h *Handler) prefixCap() (netdriver.AzurePublicIPPrefixes, bool) {
 func (h *Handler) routePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	svc, ok := h.prefixCap()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"public IP prefixes are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "public IP prefixes are not supported by this networking driver"))
 
 		return
 	}
@@ -106,7 +106,7 @@ func (h *Handler) routePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp
 	case http.MethodDelete:
 		h.deletePublicIPPrefix(w, r, rp, svc)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -115,7 +115,7 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -125,15 +125,10 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	prefix := netdriver.AzurePublicIPPrefix{
 		Name:          rp.ResourceName,
 		ResourceGroup: rp.ResourceGroup,
-		Location:      loc,
+		Location:      req.Location,
 		Tags:          req.Tags,
 		Zones:         req.Zones,
 		PrefixLength:  req.Properties.PrefixLength,
@@ -146,56 +141,35 @@ func (h *Handler) createPublicIPPrefix(w http.ResponseWriter, r *http.Request, r
 
 	stored := svc.PutAzurePublicIPPrefix(r.Context(), prefix)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "pipprefix-create-"+rp.ResourceName,
-		h.publicIPPrefixResponse(r.Context(), stored, rp))
+	writeAcceptedAsync(w, r, h.publicIPPrefixResponse(r.Context(), stored, rp))
 }
 
 // patchPublicIPPrefix applies an ARM UpdateTags PATCH (PublicIPPrefixesClient.
 // UpdateTags, a synchronous 200): the body's tags REPLACE the stored set
 // wholesale (tags:{} wipes them), the prefix's other fields are left intact, and
-// the full resource is returned. The get-modify-put is guarded by patchMu so a
-// concurrent PATCH cannot drop the write. A PATCH on a missing prefix is a 404.
+// the full resource is returned. The provider replaces the tags in one step.
+// A PATCH on a missing prefix is a 404.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
-	var req armTagsObject
-
-	if !azurearm.DecodeJSON(w, r, &req) {
-		return
+	stored, ok := patchKeyed(w, r, h, rp, netdriver.AzureTagKindPublicIPPrefixes,
+		func() (netdriver.AzurePublicIPPrefix, error) {
+			return svc.FindAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
+		})
+	if ok {
+		azurearm.WriteJSON(w, http.StatusOK, h.publicIPPrefixResponse(r.Context(), stored, rp))
 	}
-
-	h.patchMu.Lock()
-
-	existing, ok := svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		h.patchMu.Unlock()
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"public IP prefix "+rp.ResourceName+" not found")
-
-		return
-	}
-
-	if req.Tags != nil {
-		existing.Tags = replacementTags(req.Tags)
-	}
-
-	stored := svc.PutAzurePublicIPPrefix(r.Context(), existing)
-	h.patchMu.Unlock()
-
-	azurearm.WriteJSON(w, http.StatusOK, h.publicIPPrefixResponse(r.Context(), stored, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getPublicIPPrefix(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePublicIPPrefixes,
 ) {
-	prefix, ok := svc.GetAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound",
-			"public IP prefix "+rp.ResourceName+" not found")
-
+	prefix, err := svc.FindAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -209,7 +183,7 @@ func (*Handler) deletePublicIPPrefix(w http.ResponseWriter, r *http.Request, rp 
 	// A missing prefix deletes idempotently; either way the poller completes on
 	// the async operationStatuses Succeeded, matching armnetwork's BeginDelete.
 	svc.DeleteAzurePublicIPPrefix(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	writeAcceptedAsync(w, r, rp.Subscription, "pipprefix-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -235,18 +209,13 @@ func (h *Handler) listPublicIPPrefixes(w http.ResponseWriter, r *http.Request, r
 func (h *Handler) publicIPPrefixResponse(
 	ctx context.Context, prefix netdriver.AzurePublicIPPrefix, rp azurearm.ResourcePath,
 ) publicIPPrefixResponse {
-	loc := prefix.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIPPrefix, rp.ResourceName)
 
 	out := publicIPPrefixResponse{
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typePublicIPPrefix,
-		Location: loc,
+		Location: prefix.Location,
 		Tags:     prefix.Tags,
 		Zones:    prefix.Zones,
 		Etag:     etagOf(id),
@@ -306,18 +275,4 @@ func prefixSubscription(armID string) string {
 	}
 
 	return rp.Subscription
-}
-
-// purgePublicIPPrefixes deletes every public IP prefix in the resource group,
-// part of the PurgeResourceGroup cascade so prefixes don't orphan on RG delete.
-func (h *Handler) purgePublicIPPrefixes(ctx context.Context, resourceGroup string) {
-	svc, ok := h.prefixCap()
-	if !ok {
-		return
-	}
-
-	prefixes := svc.ListAzurePublicIPPrefixes(ctx, resourceGroup)
-	for i := range prefixes {
-		svc.DeleteAzurePublicIPPrefix(ctx, prefixes[i].ResourceGroup, prefixes[i].Name)
-	}
 }

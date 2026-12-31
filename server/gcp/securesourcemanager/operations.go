@@ -2,14 +2,12 @@ package securesourcemanager
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
@@ -22,8 +20,7 @@ const (
 
 // createResource handles POST .../{collection}?{idParam}=. The id is the query
 // param, falling back to the trailing segment of the body name. A collection's
-// validate hook rejects a malformed body (a repository's required `instance`
-// reference); its seed hook mints computed values (an instance's state +
+// seed hook mints computed values (an instance's state +
 // hostConfig, a repository's uid + uris) so a later GET is stable. The operation
 // completes inline.
 func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
@@ -35,18 +32,6 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	id := clientID(r, col.idParam)
 	if id == "" {
 		id = lastSegment(bodyName)
-	}
-
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", col.idParam+" is required")
-		return
-	}
-
-	if col.validate != nil {
-		if err := col.validate(fields); err != nil {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", err.Error())
-			return
-		}
 	}
 
 	if col.seed != nil {
@@ -61,7 +46,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeResourceOperation(w, col, op, res)
+	writeResourceOperation(w, col, op, res)
 }
 
 // getResource handles GET .../{collection}/{id}.
@@ -84,11 +69,11 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b ssmdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v ssmdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -97,7 +82,7 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	for i := range page.Items {
 		raw, mErr := col.toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -128,11 +113,11 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeResourceOperation(w, col, op, res)
+	writeResourceOperation(w, col, op, res)
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with an empty response.
+// inline with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	op, err := col.del(r.Context(), rt.project, rt.location, rt.name, r.URL.Query().Get("force") == queryTrue)
 	if err != nil {
@@ -140,37 +125,15 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.iam.Delete(resourceName(col.seg, rt.project, rt.location, rt.name))
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
-	})
+	gcpiam.DeletePolicies(r.Context(), h.iam, resourceName(col.seg, rt.project, rt.location, rt.name))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // writeResource renders a driver resource as securesourcemanager/v1 wire JSON.
 func writeResource(w http.ResponseWriter, col *collection, res *ssmdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -181,37 +144,14 @@ func writeResource(w http.ResponseWriter, col *collection, res *ssmdriver.Resour
 
 // writeResourceOperation writes a completed operation carrying the resource as
 // its Any-typed response (create/patch).
-func (h *Handler) writeResourceOperation(w http.ResponseWriter, col *collection, op *ssmdriver.Operation, res *ssmdriver.Resource) {
+func writeResourceOperation(w http.ResponseWriter, col *collection, op *ssmdriver.Operation, res *ssmdriver.Resource) {
 	raw, err := col.toResourceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, col.responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response
-// and metadata).
-func (h *Handler) doneOperation(op *ssmdriver.Operation, resp json.RawMessage) operationJSON {
-	meta := operationMetadata(op)
-
-	if h.ops != nil {
-		h.ops.RegisterWithMetadata(op.Name, resp, meta)
-	}
-
-	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
-}
-
-// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.securesourcemanager.v1.OperationMetadata"
-
-// operationMetadata returns op's OperationMetadata as an Any, or nil for an
-// operation this server did not create.
-func operationMetadata(op *ssmdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: col.responseAny(raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.
@@ -294,7 +234,7 @@ func pageSize(r *http.Request) int {
 // through the shared resource IAM store. CloudEmu does not enforce IAM.
 func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
 	if !gcpiam.IsVerb(rt.verb) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported verb "+rt.verb))
 		return
 	}
 
@@ -306,19 +246,7 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, co
 	gcpiam.Serve(w, r, rt.verb, resourceName(col.seg, rt.project, rt.location, rt.name), h.iam)
 }
 
-// writeCErr maps a canonical error to a GCP error response. Secure Source
-// Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
-// renders it as 409), so that one code is handled here.
+// writeCErr maps a canonical error to a GCP error response.
 func writeCErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
-		gcprest.WriteError(w, http.StatusConflict, "aborted", err.Error())
-		return
-	}
-
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

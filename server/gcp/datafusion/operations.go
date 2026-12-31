@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
@@ -29,11 +29,6 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	id := createID(r, bodyName)
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", instanceIDParam+" is required")
-		return
-	}
-
 	res, op, err := h.db.CreateInstance(r.Context(), &dfdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})
@@ -79,11 +74,11 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b dfdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v dfdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -92,7 +87,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt *rout
 	for i := range page.Items {
 		raw, mErr := toInstanceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -127,7 +122,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteInstance handles DELETE .../instances/{id}. The operation completes
-// inline with an empty response.
+// inline with no response.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *route) {
 	op, err := h.db.DeleteInstance(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
@@ -135,7 +130,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, opmeta.Empty()))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
 // restartInstance handles POST .../instances/{id}:restart. It runs the state
@@ -152,33 +147,11 @@ func (h *Handler) restartInstance(w http.ResponseWriter, r *http.Request, rt *ro
 	h.writeInstanceOperation(w, op, res)
 }
 
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, _ *route) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-		Name: op.Name, Done: true, Metadata: operationMetadata(op), Response: opmeta.PolledResponse(op.Type),
-	})
-}
-
 // writeInstance renders a driver resource as datafusion/v1 wire JSON.
 func writeInstance(w http.ResponseWriter, res *dfdriver.Resource) {
 	raw, err := toInstanceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -192,34 +165,11 @@ func writeInstance(w http.ResponseWriter, res *dfdriver.Resource) {
 func (h *Handler) writeInstanceOperation(w http.ResponseWriter, op *dfdriver.Operation, res *dfdriver.Resource) {
 	raw, err := toInstanceJSON(res)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op, responseAny(raw)))
-}
-
-// doneOperation builds a completed google.longrunning.Operation and records it
-// with the shared LRO poller (a no-op on a nil registry) so a client polling the
-// returned name resolves the same done operation (with its response
-// and metadata).
-func (h *Handler) doneOperation(op *dfdriver.Operation, resp json.RawMessage) operationJSON {
-	meta := operationMetadata(op)
-
-	if h.ops != nil {
-		h.ops.RegisterWithMetadata(op.Name, resp, meta)
-	}
-
-	return operationJSON{Name: op.Name, Done: true, Metadata: meta, Response: resp}
-}
-
-// opMetaTypeURL is the Any type URL of the service's OperationMetadata.
-const opMetaTypeURL = "type.googleapis.com/google.cloud.datafusion.v1.OperationMetadata"
-
-// operationMetadata returns op's OperationMetadata as an Any, or nil for an
-// operation this server did not create.
-func operationMetadata(op *dfdriver.Operation) json.RawMessage {
-	return opmeta.Metadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type)
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw)})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

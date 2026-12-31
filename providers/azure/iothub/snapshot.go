@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // snapshotState is the on-disk shape: both the hub and consumer-group stores,
 // keyed by their (lowercased) resource ids. A hub's shared-access-policy keys and
@@ -19,9 +19,12 @@ type snapshotState struct {
 	ConsumerGroups json.RawMessage `json:"consumerGroups,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every IoT hub (with its keys and endpoint) and consumer
-// group. includeAssets is unused: these resources hold no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// group. IncludeBodies is unused: these resources hold no bulk object bodies.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -35,7 +38,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("iothub: snapshot consumer groups: %w", err)
 	}
 
-	data, err := json.Marshal(snapshotState{Hubs: hubs, ConsumerGroups: groups})
+	data, err := snapshot.Encoded(snapshotState{Hubs: hubs, ConsumerGroups: groups})
 	if err != nil {
 		return nil, fmt.Errorf("iothub: marshal snapshot: %w", err)
 	}
@@ -44,16 +47,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore rebuilds every IoT hub and consumer group under its original id.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(data) == 0 {
+	if len(seg.State) == 0 {
 		return nil
 	}
 
 	var state snapshotState
-	if err := json.Unmarshal(data, &state); err != nil {
+	if err := json.Unmarshal(seg.State, &state); err != nil {
 		return fmt.Errorf("iothub: unmarshal snapshot: %w", err)
 	}
 

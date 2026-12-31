@@ -4,10 +4,10 @@ package cloudwatchlogs
 import (
 	"context"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -29,24 +29,29 @@ var (
 	_ driver.AWSLogging = (*Mock)(nil)
 )
 
+// logStream is one stored stream. It is never edited in place: writers go
+// through the group's streams.Mutate.
 type logStream struct {
-	info   driver.LogStreamInfo
-	events []driver.LogEvent
+	info driver.LogStreamInfo
+	// events is kept in timestamp order. An in-order batch is appended past
+	// the length every published copy sees, so clones share the array; an
+	// out-of-order batch builds a new array.
+	events []driver.LogEvent //clonegen:share
 	// uploads counts accepted PutLogEvents calls; it seeds the (deprecated,
 	// ignored-on-input) nextSequenceToken so the token changes per upload.
 	uploads uint64
-	mu      sync.RWMutex
 }
 
 type logGroup struct {
 	info          driver.LogGroupInfo
 	kmsKeyID      string
 	class         string
-	streams       *memstore.Store[*logStream]
-	metricFilters *memstore.Store[*driver.MetricFilterInfo]
-	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo]
+	streams       *memstore.Store[*logStream]                     //clonegen:share
+	metricFilters *memstore.Store[*driver.MetricFilterInfo]       //clonegen:share
+	subFilters    *memstore.Store[*driver.SubscriptionFilterInfo] //clonegen:share
 	// dataProtection is the group's data protection policy, nil when unset.
-	dataProtection atomic.Pointer[groupPolicy]
+	// A policy is replaced whole, never edited.
+	dataProtection *groupPolicy //clonegen:share
 }
 
 // LambdaInvoker asynchronously invokes a Lambda function by ARN with a
@@ -88,8 +93,9 @@ type Mock struct {
 	// Sessions are ephemeral and never persisted.
 	liveTails  map[string]*liveTail
 	liveTailMu sync.Mutex
-	// sessions runs the Live Tail session goroutines; Close ends them.
-	sessions *lifecycle.Group
+	// sessions runs the Live Tail sessions, one worker each and none waiting,
+	// so its size is the session quota. Close and Restore end them.
+	sessions *lifecycle.Pool
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -103,12 +109,12 @@ func (m *Mock) SetLambdaInvoker(i LambdaInvoker) {
 	m.lambda = i
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, unit string, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "AWS/Logs", MetricName: metricName, Value: value, Unit: unit,
 		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -125,7 +131,7 @@ func New(opts *config.Options) *Mock {
 
 		accountPolicies: map[string]*accountPolicy{},
 		liveTails:       map[string]*liveTail{},
-		sessions:        lifecycle.NewGroup(),
+		sessions:        lifecycle.NewPool(opts, "cloudwatchlogs live tail", maxLiveTailSessions, 0, lifecycle.ReadOnly()),
 	}
 }
 
@@ -234,9 +240,7 @@ func (m *Mock) ListLogStreams(_ context.Context, logGroup string) ([]driver.LogS
 	streams := make([]driver.LogStreamInfo, 0, len(all))
 
 	for _, s := range all {
-		s.mu.RLock()
 		streams = append(streams, s.info)
-		s.mu.RUnlock()
 	}
 
 	return streams, nil
@@ -316,9 +320,6 @@ func (*Mock) filterEvents(
 	input *driver.LogQueryInput,
 	unmask bool,
 ) []driver.LogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.LogEvent
 
 	for i := range s.events {
@@ -357,6 +358,10 @@ func (m *Mock) FilterAWSLogEvents(
 	input *driver.FilterLogEventsInput,
 	unmask bool,
 ) ([]driver.FilteredLogEvent, error) {
+	if len(input.LogStreamNames) > 0 && input.LogStreamNamePrefix != "" {
+		return nil, errors.New(errors.InvalidArgument, "logStreamNames and logStreamNamePrefix are mutually exclusive")
+	}
+
 	g, ok := m.groups.Get(input.LogGroup)
 	if !ok {
 		return nil, errors.Newf(
@@ -382,6 +387,10 @@ func (m *Mock) FilterAWSLogEvents(
 		results = m.filterStreamEvents(g, input.LogStream, input, pattern, unmask)
 	} else {
 		for name, s := range g.streams.All() {
+			if !streamSelected(name, input) {
+				continue
+			}
+
 			results = append(results, m.matchEvents(s, name, input, pattern, unmask)...)
 		}
 
@@ -411,6 +420,15 @@ func (m *Mock) FilterAWSLogEvents(
 	return results, nil
 }
 
+// streamSelected reports whether a search over all streams reads this one.
+func streamSelected(name string, input *driver.FilterLogEventsInput) bool {
+	if len(input.LogStreamNames) > 0 {
+		return slices.Contains(input.LogStreamNames, name)
+	}
+
+	return strings.HasPrefix(name, input.LogStreamNamePrefix)
+}
+
 func (m *Mock) filterStreamEvents(
 	g *logGroup,
 	streamName string,
@@ -433,9 +451,6 @@ func (*Mock) matchEvents(
 	pattern *filterpattern.Pattern,
 	unmask bool,
 ) []driver.FilteredLogEvent {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
 	var results []driver.FilteredLogEvent
 
 	for i := range s.events {
@@ -490,24 +505,47 @@ func (m *Mock) DeleteMetricFilter(
 // ARM CreateOrUpdate-on-existing semantics (retention and tags come from
 // the request; identity and CreatedAt are preserved).
 func (m *Mock) UpdateLogGroup(_ context.Context, cfg driver.LogGroupConfig) (*driver.LogGroupInfo, error) {
-	g, ok := m.groups.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "log group %q not found", cfg.Name)
-	}
+	var result driver.LogGroupInfo
 
-	if cfg.RetentionDays != 0 {
-		g.info.RetentionDays = cfg.RetentionDays
-	}
-	if cfg.Tags != nil {
-		g.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		g.info.Scope = cfg.Scope
-	}
+	err := m.editGroup(cfg.Name, func(g *logGroup) error {
+		if cfg.RetentionDays != 0 {
+			g.info.RetentionDays = cfg.RetentionDays
+		}
 
-	m.groups.Set(cfg.Name, g)
+		if cfg.Tags != nil {
+			g.info.Tags = maps.Clone(cfg.Tags)
+		}
 
-	result := g.info
+		if !cfg.Scope.IsZero() {
+			g.info.Scope = cfg.Scope
+		}
+
+		result = g.info
+		result.Tags = maps.Clone(g.info.Tags)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &result, nil
+}
+
+// The largest page of each list operation.
+const (
+	maxListLogGroupsLimit         = 1000
+	maxDescribeMetricFiltersLimit = 50
+	maxDescribeQueries            = 1000
+	maxDescribeExportTasks        = 50
+)
+
+// checkPageSize refuses a page size outside 1 to limit. 0 is the default size.
+func checkPageSize(member string, size, limit int) error {
+	if size >= 0 && size <= limit {
+		return nil
+	}
+
+	return errors.Newf(errors.InvalidArgument, "1 validation error detected: Value at '%s' failed to satisfy constraint: "+
+		"Member must have value between 1 and %d", member, limit)
 }

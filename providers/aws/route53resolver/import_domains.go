@@ -185,7 +185,7 @@ func (m *Mock) readDomainFile(ctx context.Context, bucket, key string) ([]string
 // viewFWDomainList returns a copy of d with the IMPORTING overlay applied
 // while an import's settle window is open.
 func (m *Mock) viewFWDomainList(d *driver.FirewallDomainList) driver.FirewallDomainList {
-	out := cloneFWDomainList(d)
+	out := *d.Clone()
 	out.Status = m.fwDomSettle.State(d.ID, m.opts.Clock.Now(), d.Status)
 
 	if out.Status != d.Status {
@@ -224,20 +224,32 @@ func (m *Mock) ImportFirewallDomains(
 	}
 
 	domains, err := m.readDomainFile(ctx, bucket, key)
-	if err != nil {
-		d.Status = fwStatusImportFailed
-		d.StatusMessage = err.Error()
-	} else {
-		d.Status = fwStatusComplete
-		d.StatusMessage = ""
-		d.DomainCount = i32(len(domains))
+	if err == nil {
 		m.fwDomains.Set(id, domains)
 	}
 
-	d.ModifiedAt = m.now()
+	var updated *driver.FirewallDomainList
+
+	_, _ = m.fwDomLists.Mutate(id, func(p **driver.FirewallDomainList) error {
+		d := *p
+		if err != nil {
+			d.Status = fwStatusImportFailed
+			d.StatusMessage = err.Error()
+		} else {
+			d.Status = fwStatusComplete
+			d.StatusMessage = ""
+			d.DomainCount = i32(len(domains))
+		}
+
+		d.ModifiedAt = m.now()
+		updated = d
+
+		return nil
+	})
+
 	m.fwDomSettle.Begin(id, fwStatusImporting, m.opts.Clock.Now(), m.opts.SettleDuration(settleDomainImport))
 
-	out := m.viewFWDomainList(d)
+	out := m.viewFWDomainList(updated)
 
 	return &out, nil
 }

@@ -32,12 +32,12 @@ func TestPortableCreateSecretMintsTheDefaultVault(t *testing.T) {
 	assert.NotEmpty(t, info.UpdatedAt)
 
 	// The vault and key OCI requires were created on demand.
-	vaults, err := m.ListVaults(testCompartment)
+	vaults, err := m.ListVaults(ctx, testCompartment)
 	require.NoError(t, err)
 	require.Len(t, vaults, 1)
 	assert.Equal(t, defaultVaultName, vaults[0].DisplayName)
 
-	keys, err := m.ListKeys(testCompartment, vaults[0].ID)
+	keys, err := m.ListKeys(ctx, testCompartment, vaults[0].ID)
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
 	assert.Equal(t, defaultKeyName, keys[0].DisplayName)
@@ -46,7 +46,7 @@ func TestPortableCreateSecretMintsTheDefaultVault(t *testing.T) {
 	_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "second"}, []byte("v"))
 	require.NoError(t, err)
 
-	vaults, err = m.ListVaults(testCompartment)
+	vaults, err = m.ListVaults(ctx, testCompartment)
 	require.NoError(t, err)
 	assert.Len(t, vaults, 1)
 }
@@ -98,7 +98,7 @@ func TestPortableDeleteSchedulesDeletion(t *testing.T) {
 
 	require.NoError(t, m.DeleteSecret(ctx, "soft"))
 
-	oci, err := m.GetOCISecret(created.ID)
+	oci, err := m.GetOCISecret(ctx, created.ID)
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, oci.LifecycleState)
 	assert.Equal(t, "2026-01-02T00:00:00Z", oci.TimeOfDeletion)
@@ -123,7 +123,7 @@ func TestPortableDeleteSchedulesDeletion(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteSecret(ctx, "soft")))
 
 	// Cancelling the OCI-side deletion brings it back to the portable view.
-	_, err = m.CancelOCISecretDeletion(created.ID, "")
+	_, err = m.CancelOCISecretDeletion(ctx, created.ID, "")
 	require.NoError(t, err)
 
 	back, err := m.GetSecret(ctx, "soft")
@@ -155,16 +155,16 @@ func TestPortableCreateReplacesAPendingDefaultVault(t *testing.T) {
 	first, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "a"}, []byte("v"))
 	require.NoError(t, err)
 
-	old, err := m.GetOCISecret(first.ID)
+	old, err := m.GetOCISecret(ctx, first.ID)
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(old.VaultID, "", "")
+	_, err = m.ScheduleVaultDeletion(ctx, old.VaultID, "", "")
 	require.NoError(t, err)
 
 	second, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "b"}, []byte("v"))
 	require.NoError(t, err)
 
-	fresh, err := m.GetOCISecret(second.ID)
+	fresh, err := m.GetOCISecret(ctx, second.ID)
 	require.NoError(t, err)
 	assert.NotEqual(t, old.VaultID, fresh.VaultID)
 	assert.Equal(t, fresh.VaultID, m.defaultVaultID)
@@ -229,7 +229,7 @@ func TestPortableReadsReachAnotherVault(t *testing.T) {
 
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	native, err := m.CreateOCISecret(&SecretSpec{
+	native, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{
 		CompartmentID: testCompartment,
 		VaultID:       vaultID, KeyID: keyID,
 		Name: "elsewhere", Content: []byte("native"),
@@ -271,7 +271,7 @@ func TestPortableRejectsAnAmbiguousName(t *testing.T) {
 	for _, v := range []struct{ vaultID, keyID, value string }{
 		{vaultA, keyA, "a"}, {vaultB, keyB, "b"},
 	} {
-		_, err := m.CreateOCISecret(&SecretSpec{
+		_, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{
 			CompartmentID: testCompartment,
 			VaultID:       v.vaultID, KeyID: v.keyID,
 			Name: "shared", Content: []byte(v.value),
@@ -301,9 +301,9 @@ func TestPortableRejectsAnAmbiguousName(t *testing.T) {
 	assert.Len(t, list, 2)
 
 	// Scheduling one for deletion releases its name, so the other resolves.
-	byName, err := m.GetSecretBundleByName(vaultA, "shared", BundleSelector{})
+	byName, err := m.GetSecretBundleByName(ctx, vaultA, "shared", driver.OCIBundleSelector{})
 	require.NoError(t, err)
-	_, err = m.ScheduleOCISecretDeletion(byName.SecretID, "", "")
+	_, err = m.ScheduleOCISecretDeletion(ctx, byName.SecretID, "", "")
 	require.NoError(t, err)
 
 	got, err := m.GetSecret(ctx, "shared")
@@ -319,7 +319,7 @@ func TestPortableCreateRefusesANameAnotherVaultHolds(t *testing.T) {
 
 	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.CreateOCISecret(&SecretSpec{
+	_, err := m.CreateOCISecret(ctx, &driver.OCISecretSpec{
 		CompartmentID: testCompartment,
 		VaultID:       vaultID, KeyID: keyID,
 		Name: "taken", Content: []byte("native"),

@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -340,7 +339,7 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		// otherwise report the engine family's default (default.<family>).
 		paramGroup := info.ParameterGroupName
 		if paramGroup == "" {
-			paramGroup = ecprovider.DefaultParameterGroupName(info.Engine, info.EngineVersion)
+			paramGroup = cachedriver.DefaultParameterGroupName(info.Engine, info.EngineVersion)
 		}
 
 		out.CacheParameterGroup = &cacheParameterGroupStatusXML{

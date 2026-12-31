@@ -1,0 +1,9 @@
+status: 412
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "PreconditionFailed",
+    "message": "etag mismatch for record set \"www\" of type \"A\" in zone \"/subscriptions/{uuid}/resourceGroups/rg-stale-etag/providers/Microsoft.Network/dnsZones/stale.example.com\""
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -98,7 +99,7 @@ func (h *Handler) servePublishers(w http.ResponseWriter, r *http.Request) {
 
 	model, action := splitActionPair(rest)
 	if action == "" {
-		writeError(w, http.StatusNotFound, "notFound", "missing action on publishers path")
+		writeCErr(w, cerrors.New(cerrors.NotFound, "missing action on publishers path"))
 
 		return
 	}
@@ -137,7 +138,7 @@ func (h *Handler) servePublisherModel(w http.ResponseWriter, r *http.Request, mo
 	}
 
 	if action == "" {
-		writeError(w, http.StatusNotFound, "notFound", "missing action on publishers path")
+		writeCErr(w, cerrors.New(cerrors.NotFound, "missing action on publishers path"))
 
 		return
 	}
@@ -185,6 +186,6 @@ func (h *Handler) runGenAI(w http.ResponseWriter, r *http.Request, model, action
 
 		writeJSON(w, map[string]any{"totalTokens": resp.TotalTokens})
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown generative action: "+action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown generative action: "+action))
 	}
 }

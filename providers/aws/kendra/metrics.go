@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -21,7 +22,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) publish(dims map[string]string, at time.Time, data ...mondriver.MetricDatum) {
+func (m *Mock) publish(ctx context.Context, dims map[string]string, at time.Time, data ...mondriver.MetricDatum) {
 	if m.monitoring == nil || len(data) == 0 {
 		return
 	}
@@ -33,37 +34,37 @@ func (m *Mock) publish(dims map[string]string, at time.Time, data ...mondriver.M
 		data[i].Unit = unitCount
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), data)
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // recordIndexedMetrics publishes the documents a BatchPutDocument indexed and
 // the ones that failed.
-func (m *Mock) recordIndexedMetrics(indexID string, indexed, failed int) {
+func (m *Mock) recordIndexedMetrics(ctx context.Context, indexID string, indexed, failed int) {
 	dims := map[string]string{"IndexId": indexID}
 	at := m.now()
 
 	if indexed > 0 {
-		m.publish(dims, at, mondriver.MetricDatum{MetricName: "DocumentsIndexed", Value: float64(indexed)})
+		m.publish(ctx, dims, at, mondriver.MetricDatum{MetricName: "DocumentsIndexed", Value: float64(indexed)})
 	}
 
 	if failed > 0 {
-		m.publish(dims, at, mondriver.MetricDatum{MetricName: "DocumentsFailedToIndex", Value: float64(failed)})
+		m.publish(ctx, dims, at, mondriver.MetricDatum{MetricName: "DocumentsFailedToIndex", Value: float64(failed)})
 	}
 }
 
 // recordQueryMetrics publishes one IndexQueryCount for a Query or Retrieve.
-func (m *Mock) recordQueryMetrics(indexID string) {
-	m.publish(map[string]string{"IndexId": indexID}, m.now(),
+func (m *Mock) recordQueryMetrics(ctx context.Context, indexID string) {
+	m.publish(ctx, map[string]string{"IndexId": indexID}, m.now(),
 		mondriver.MetricDatum{MetricName: "IndexQueryCount", Value: 1})
 }
 
 // recordDeletionMetric publishes the documents a data source's sync job
 // submitted for deletion.
-func (m *Mock) recordDeletionMetric(indexID, dataSourceID string, deleted int) {
+func (m *Mock) recordDeletionMetric(ctx context.Context, indexID, dataSourceID string, deleted int) {
 	if deleted == 0 {
 		return
 	}
 
-	m.publish(map[string]string{"IndexId": indexID, "DataSourceId": dataSourceID}, m.now(),
+	m.publish(ctx, map[string]string{"IndexId": indexID, "DataSourceId": dataSourceID}, m.now(),
 		mondriver.MetricDatum{MetricName: "DocumentsSubmittedForDeletion", Value: float64(deleted)})
 }

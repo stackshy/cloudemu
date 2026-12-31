@@ -7,7 +7,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -31,13 +30,15 @@ type scheduleEntryJSON struct {
 }
 
 type patchScheduleJSON struct {
-	ID         string `json:"id,omitempty"`
-	Name       string `json:"name,omitempty"`
-	Type       string `json:"type,omitempty"`
-	Location   string `json:"location,omitempty"`
-	Properties *struct {
-		ScheduleEntries []scheduleEntryJSON `json:"scheduleEntries"`
-	} `json:"properties"`
+	ID         string              `json:"id,omitempty"`
+	Name       string              `json:"name,omitempty"`
+	Type       string              `json:"type,omitempty"`
+	Location   string              `json:"location,omitempty"`
+	Properties *patchScheduleProps `json:"properties"`
+}
+
+type patchScheduleProps struct {
+	ScheduleEntries []scheduleEntryJSON `json:"scheduleEntries"`
 }
 
 // childList is the ARM list envelope of a cache child collection.
@@ -74,7 +75,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 
 	children, ok := h.cache.(cachedriver.RedisChildren)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", rp.SubResource+" not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, rp.SubResource+" not supported by this backend"))
 		return
 	}
 
@@ -91,23 +92,21 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	serveFirewallRule(w, r, rp, children)
 }
 
-// parentCache returns the cache the child path names, writing a 404 when it
-// is missing or lives in another resource group.
+// parentCache returns the cache the child path names, or writes why there is
+// none.
 func (h *Handler) parentCache(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rp.ResourceName)
-	if err == nil && info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		return info, true
+	redis, ok := h.redis(w)
+	if !ok {
+		return nil, false
 	}
 
-	if err != nil && !cerrors.IsNotFound(err) {
+	info, err := redis.ParentCache(r.Context(), rp.ResourceName, requestScope(rp))
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-		"Can not perform requested operation on nested resource. Parent resource '"+rp.ResourceName+"' not found.")
-
-	return nil, false
+	return info, true
 }
 
 func servePatchSchedule(
@@ -163,25 +162,7 @@ func putPatchSchedule(
 		return
 	}
 
-	if body.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "properties.scheduleEntries is required")
-		return
-	}
-
-	entries := make([]cachedriver.PatchScheduleEntry, 0, len(body.Properties.ScheduleEntries))
-
-	for _, e := range body.Properties.ScheduleEntries {
-		if e.StartHourUTC == nil {
-			azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "startHourUtc is required")
-			return
-		}
-
-		entries = append(entries, cachedriver.PatchScheduleEntry{
-			DayOfWeek: e.DayOfWeek, StartHourUTC: *e.StartHourUTC, MaintenanceWindow: e.MaintenanceWindow,
-		})
-	}
-
-	created, err := children.SetPatchSchedule(r.Context(), rp.ResourceName, entries)
+	created, err := children.SetPatchSchedule(r.Context(), rp.ResourceName, patchEntries(body.Properties))
 	if err != nil {
 		writeChildErr(w, rp, err)
 		return
@@ -194,6 +175,26 @@ func putPatchSchedule(
 	}
 
 	azurearm.WriteJSON(w, createdStatus(created), toPatchScheduleJSON(rp, info, stored))
+}
+
+// patchEntries returns the entries of a request body, nil when it has none.
+func patchEntries(props *patchScheduleProps) []cachedriver.PatchScheduleEntry {
+	if props == nil {
+		return nil
+	}
+
+	entries := make([]cachedriver.PatchScheduleEntry, len(props.ScheduleEntries))
+
+	for i, e := range props.ScheduleEntries {
+		entries[i] = cachedriver.PatchScheduleEntry{
+			DayOfWeek: e.DayOfWeek, StartHourUTC: cachedriver.NoStartHour, MaintenanceWindow: e.MaintenanceWindow,
+		}
+		if e.StartHourUTC != nil {
+			entries[i].StartHourUTC = *e.StartHourUTC
+		}
+	}
+
+	return entries
 }
 
 func serveFirewallRule(
@@ -247,7 +248,8 @@ func putFirewallRule(w http.ResponseWriter, r *http.Request, rp *azurearm.Resour
 	}
 
 	if body.Properties == nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", "properties.startIP and endIP are required")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestBody,
+			"properties.startIP and endIP are required"))
 		return
 	}
 
@@ -279,9 +281,7 @@ func toPatchScheduleJSON(
 		Location: info.Location,
 	}
 
-	out.Properties = &struct {
-		ScheduleEntries []scheduleEntryJSON `json:"scheduleEntries"`
-	}{ScheduleEntries: make([]scheduleEntryJSON, 0, len(entries))}
+	out.Properties = &patchScheduleProps{ScheduleEntries: make([]scheduleEntryJSON, 0, len(entries))}
 
 	for i := range entries {
 		hour := entries[i].StartHourUTC
@@ -317,22 +317,8 @@ func createdStatus(created bool) int {
 }
 
 func writeChildNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The Resource '"+providerName+"/"+typeRedis+"/"+rp.ResourceName+"/"+rp.SubResource+"/"+
-			rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
-}
-
-// writeChildErr maps a child failure: a missing child is ResourceNotFound and
-// a validation failure is InvalidRequestBody, as real Azure reports them.
-func writeChildErr(w http.ResponseWriter, rp *azurearm.ResourcePath, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeChildNotFound(w, rp)
-	case cerrors.IsInvalidArgument(err):
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestBody", cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+providerName+"/"+typeRedis+"/"+rp.ResourceName+"/"+rp.SubResource+"/"+
+		rp.SubResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found."))
 }
 
 // writeChildDelete answers a child DELETE: 200 when it existed, 204 when it

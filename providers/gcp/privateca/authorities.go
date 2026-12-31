@@ -42,8 +42,7 @@ func (m *Mock) PatchCertificateAuthority(_ context.Context, cfg *pcadriver.Confi
 
 // DeleteCertificateAuthority soft-deletes a certificate authority, transitioning
 // it to DELETED (recoverable via :undelete within the real grace window) rather
-// than removing it, matching real CA Service. The operation carries the deleted
-// authority.
+// than removing it, matching real CA Service.
 func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, caPool, id string) (
 	*pcadriver.Operation, error,
 ) {
@@ -61,17 +60,12 @@ func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, 
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "certificate authority %q is already DELETED", key)
 	}
 
+	r = r.Clone()
 	setState(&r, stateDeleted)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.authorities.Set(key, r)
 
-	op := m.newOp(project, location, "delete", key)
-	op.Resource = &r
-	m.operations.Set(op.Name, cloneOperation(op))
-
-	out := cloneOperation(op)
-
-	return &out, nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // EnableCertificateAuthority transitions a DISABLED or STAGED CA to ENABLED.
@@ -159,6 +153,8 @@ func (m *Mock) transitionCA(
 			"certificate authority %q is in state %s; cannot %s", key, cur, opType)
 	}
 
+	r = r.Clone()
+
 	if mutate != nil {
 		mutate(&r)
 	}
@@ -167,8 +163,12 @@ func (m *Mock) transitionCA(
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.authorities.Set(key, r)
 
-	op := m.newOp(project, location, opType, key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(project, location, opType, key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }

@@ -24,17 +24,9 @@ type generateQueryRequest struct {
 
 // serveGenerateQuery handles GenerateQuery: POST /generateQuery.
 func serveGenerateQuery(h *Handler, w http.ResponseWriter, r *http.Request, _ []string) {
-	withCapability(h, w, "GenerateQuery", func(c driver.QueryGenerator) {
+	withCapability(h, w, "GenerateQuery", func(c driver.QueryTransformer) {
 		var in generateQueryRequest
 		if !decodeJSON(w, r, &in) {
-			return
-		}
-
-		if in.TransformationConfiguration.Mode != "TEXT_TO_SQL" {
-			writeError(w, http.StatusBadRequest, "ValidationException",
-				"1 validation error detected: Value '"+in.TransformationConfiguration.Mode+
-					"' at 'transformationConfiguration.mode' failed to satisfy constraint: Member must satisfy enum value set: [TEXT_TO_SQL]")
-
 			return
 		}
 
@@ -43,7 +35,7 @@ func serveGenerateQuery(h *Handler, w http.ResponseWriter, r *http.Request, _ []
 			arn = t.KnowledgeBaseConfiguration.KnowledgeBaseArn
 		}
 
-		queries, err := c.GenerateQuery(r.Context(), in.QueryGenerationInput.Text, arn)
+		queries, err := c.TransformQuery(r.Context(), in.TransformationConfiguration.Mode, in.QueryGenerationInput.Text, arn)
 		if err != nil {
 			writeErr(w, err)
 

@@ -2,25 +2,16 @@ package ecr
 
 import (
 	"context"
-	stderrors "errors"
 	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// ecrException extracts the tagged AWS exception name from a provider error.
-func ecrException(err error) string {
-	var ex interface{ ECRException() string }
-	if stderrors.As(err, &ex) {
-		return ex.ECRException()
-	}
-
-	return ""
-}
 
 func TestRegistryPolicyRoundTrip(t *testing.T) {
 	ctx := context.Background()
@@ -28,7 +19,7 @@ func TestRegistryPolicyRoundTrip(t *testing.T) {
 
 	_, _, err := m.GetRegistryPolicy(ctx)
 	require.Error(t, err)
-	assert.Equal(t, excRegistryPolicyNotFound, ecrException(err))
+	assert.Equal(t, excRegistryPolicyNotFound, cerrors.ReasonOf(err))
 
 	id, pol, err := m.PutRegistryPolicy(ctx, `{"a":1}`)
 	require.NoError(t, err)
@@ -44,7 +35,7 @@ func TestRegistryPolicyRoundTrip(t *testing.T) {
 
 	_, _, err = m.DeleteRegistryPolicy(ctx)
 	require.Error(t, err)
-	assert.Equal(t, excRegistryPolicyNotFound, ecrException(err))
+	assert.Equal(t, excRegistryPolicyNotFound, cerrors.ReasonOf(err))
 }
 
 func TestReplicationConfigurationDefaultsAndStore(t *testing.T) {
@@ -91,7 +82,7 @@ func TestPullThroughCacheRuleLifecycle(t *testing.T) {
 		ECRRepositoryPrefix: "ecr-public", UpstreamRegistryURL: "public.ecr.aws",
 	})
 	require.Error(t, err)
-	assert.Equal(t, excPullThroughRuleExists, ecrException(err))
+	assert.Equal(t, excPullThroughRuleExists, cerrors.ReasonOf(err))
 
 	credARN := "arn:aws:secretsmanager:us-east-1:123456789012:secret:x"
 
@@ -107,14 +98,14 @@ func TestPullThroughCacheRuleLifecycle(t *testing.T) {
 	// Named-prefix miss surfaces PullThroughCacheRuleNotFound.
 	_, _, err = m.DescribePullThroughCacheRules(ctx, []string{"missing"})
 	require.Error(t, err)
-	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
+	assert.Equal(t, excPullThroughRuleNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.DeletePullThroughCacheRule(ctx, "ecr-public")
 	require.NoError(t, err)
 
 	_, err = m.DeletePullThroughCacheRule(ctx, "ecr-public")
 	require.Error(t, err)
-	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
+	assert.Equal(t, excPullThroughRuleNotFound, cerrors.ReasonOf(err))
 }
 
 func TestPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
@@ -198,7 +189,7 @@ func TestPullThroughCacheRuleFieldValidation(t *testing.T) {
 
 	_, err = m.ValidatePullThroughCacheRule(ctx, "missing")
 	require.Error(t, err)
-	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
+	assert.Equal(t, excPullThroughRuleNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.ValidatePullThroughCacheRule(ctx, "")
 	require.Error(t, err)
@@ -276,7 +267,7 @@ func TestSnapshotRoundTripRegistryState(t *testing.T) {
 	_, _, err = src.PutRegistryScanningConfiguration(ctx, driver.RegistryScanningConfiguration{ScanType: scanTypeEnhanced})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()

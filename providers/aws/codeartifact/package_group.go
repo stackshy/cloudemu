@@ -57,21 +57,6 @@ func (g *groupRecord) mode(restrictionType string) string {
 	return driver.ModeInherit
 }
 
-func (g *groupRecord) copy() *groupRecord {
-	out := *g
-	out.Tags = copyTags(g.Tags)
-	out.Modes = copyTags(g.Modes)
-
-	if g.Allowed != nil {
-		out.Allowed = make(map[string][]string, len(g.Allowed))
-		for k, v := range g.Allowed {
-			out.Allowed[k] = append([]string(nil), v...)
-		}
-	}
-
-	return &out
-}
-
 // groupView is a stored group with its parsed pattern.
 type groupView struct {
 	rec *groupRecord
@@ -404,13 +389,18 @@ func (m *Mock) UpdatePackageGroup(_ context.Context, in *driver.UpdatePackageGro
 		return nil, err
 	}
 
+	rec := views[idx].rec.Clone()
+
 	if in.ContactInfo != nil {
-		views[idx].rec.ContactInfo = *in.ContactInfo
+		rec.ContactInfo = *in.ContactInfo
 	}
 
 	if in.Description != nil {
-		views[idx].rec.Description = *in.Description
+		rec.Description = *in.Description
 	}
+
+	m.groups.Set(groupKey(in.Domain.Domain, in.Pattern), rec)
+	views[idx].rec = rec
 
 	return groupToDriver(views, chainParents(views, idx), idx), nil
 }
@@ -451,7 +441,7 @@ func (m *Mock) UpdatePackageGroupOriginConfiguration(_ context.Context,
 	}
 
 	// Work on a copy so a rejected request changes nothing.
-	rec := views[idx].rec.copy()
+	rec := views[idx].rec.Clone()
 
 	for t, mode := range in.Restrictions {
 		if rec.Modes == nil {
@@ -575,10 +565,14 @@ func removeString(list []string, s string) []string {
 // dropAllowedRepositoryLocked removes a deleted repository from every package
 // group's allowed lists in the domain. The caller holds mu.
 func (m *Mock) dropAllowedRepositoryLocked(domain, repo string) {
-	for _, g := range m.groups.Filter(func(k string, _ *groupRecord) bool { return strings.HasPrefix(k, domain+"|") }) {
-		for t, list := range g.Allowed {
-			g.Allowed[t] = removeString(list, repo)
-		}
+	for k := range m.groups.Filter(func(k string, _ *groupRecord) bool { return strings.HasPrefix(k, domain+"|") }) {
+		_, _ = m.groups.Mutate(k, func(g **groupRecord) error {
+			for t, list := range (*g).Allowed {
+				(*g).Allowed[t] = removeString(list, repo)
+			}
+
+			return nil
+		})
 	}
 }
 

@@ -10,12 +10,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsappflow "github.com/aws/aws-sdk-go-v2/service/appflow"
 	aftypes "github.com/aws/aws-sdk-go-v2/service/appflow/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -34,7 +34,7 @@ func cloudClient(t *testing.T, opts ...config.Option) (*awsprovider.Provider, *a
 
 	return cloud, awsappflow.New(awsappflow.Options{
 		Region: "us-east-1", BaseEndpoint: aws.String(ts.URL),
-		Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials,
 	})
 }
 
