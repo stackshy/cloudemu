@@ -2,6 +2,7 @@ package kms
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
@@ -93,7 +94,8 @@ func TestRefusals(t *testing.T) {
 }
 
 func TestKeyDefaults(t *testing.T) {
-	m := New(config.NewOptions())
+	clk := config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk)))
 	ring := driver.GCPKeyRef{Project: "p", Location: "global", KeyRing: "r"}
 
 	if _, err := m.CreateKeyRing(t.Context(), &ring); err != nil {
@@ -107,11 +109,21 @@ func TestKeyDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if key.Algorithm != "GOOGLE_SYMMETRIC_ENCRYPTION" || key.ProtectionLevel != "SOFTWARE" || key.DestroyScheduledDuration != "86400s" {
+	if key.Algorithm != "GOOGLE_SYMMETRIC_ENCRYPTION" || key.ProtectionLevel != "SOFTWARE" || key.DestroyScheduledDuration != "2592000s" {
 		t.Errorf("key = %+v", key)
 	}
 
 	if cfg.Algorithm != "" {
 		t.Error("the caller's config changed")
+	}
+
+	v, err := m.DestroyCryptoKeyVersion(t.Context(),
+		&driver.GCPKeyRef{Project: "p", Location: "global", KeyRing: "r", CryptoKey: "k", Version: "1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := formatTime(clk.Now().Add(30 * 24 * time.Hour)); v.DestroyTime != want {
+		t.Errorf("destroyTime = %q, want %q", v.DestroyTime, want)
 	}
 }

@@ -15,8 +15,8 @@ const (
 	defaultAlgorithm       = "GOOGLE_SYMMETRIC_ENCRYPTION"
 	defaultProtectionLevel = "SOFTWARE"
 	// defaultDestroyScheduledDuration is how long a destroyed version of a key
-	// can still be restored.
-	defaultDestroyScheduledDuration = "86400s"
+	// can still be restored: 30 days.
+	defaultDestroyScheduledDuration = "2592000s"
 	// maxPayloadBytes is the cap on the plaintext and on the additional data.
 	maxPayloadBytes = 64 * 1024
 

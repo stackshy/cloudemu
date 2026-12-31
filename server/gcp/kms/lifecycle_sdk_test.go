@@ -152,8 +152,8 @@ func TestKMSCryptoKeyAutoPrimaryVersionAndRoundTrip(t *testing.T) {
 		t.Fatalf("primary name = %q", ck.Primary.Name)
 	}
 
-	if ck.DestroyScheduledDuration != "86400s" {
-		t.Fatalf("destroyScheduledDuration = %q, want default 86400s", ck.DestroyScheduledDuration)
+	if ck.DestroyScheduledDuration != "2592000s" {
+		t.Fatalf("destroyScheduledDuration = %q, want default 2592000s", ck.DestroyScheduledDuration)
 	}
 
 	// Round-trip the whole resource through Get.
