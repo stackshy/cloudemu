@@ -107,6 +107,31 @@ func TestRecoverRestoresContents(t *testing.T) {
 	assert.True(t, errors.IsNotFound(err))
 }
 
+func TestRecoverKeepsPurgeProtection(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	cfg := plainVault("kv1")
+	cfg.Properties.EnablePurgeProtection = boolPtr(true)
+	_, err := m.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv1"))
+
+	cfg.Properties.CreateMode = driver.KVCreateModeRecover
+	cfg.Properties.EnablePurgeProtection = boolPtr(false)
+	_, err = m.CreateOrUpdateVault(ctx, cfg)
+	assert.True(t, errors.IsInvalidArgument(err), "purge protection cannot be turned off by a recover")
+
+	_, err = m.GetDeletedVault(ctx, "s1", "westus2", "kv1")
+	require.NoError(t, err, "a refused recover keeps the deleted vault")
+
+	cfg.Properties.EnablePurgeProtection = nil
+	info, err := m.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+	require.NotNil(t, info.Properties.EnablePurgeProtection)
+	assert.True(t, *info.Properties.EnablePurgeProtection)
+}
+
 func TestPurgeProtectionHoldsUntilRetentionElapses(t *testing.T) {
 	ctx := context.Background()
 	m, fc := newClockedMock()
