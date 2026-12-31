@@ -47,6 +47,7 @@ type Mock struct {
 	mu sync.RWMutex
 
 	repositories *memstore.Store[dfdriver.Repository]
+	configs      *memstore.Store[dfdriver.Config] // set ones, by config name
 
 	opts *config.Options
 
@@ -61,6 +62,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		writes:       writes,
 		repositories: memstore.New[dfdriver.Repository](counted),
+		configs:      memstore.New[dfdriver.Config](counted),
 		opts:         opts,
 	}
 }

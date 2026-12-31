@@ -11446,6 +11446,10 @@
         "name": "DeleteRepository"
       },
       {
+        "name": "GetConfig",
+        "doc": "GetConfig returns the settings of a location, empty until they are set."
+      },
+      {
         "name": "GetRepository"
       },
       {
@@ -11460,6 +11464,10 @@
       },
       {
         "name": "PatchRepository"
+      },
+      {
+        "name": "UpdateConfig",
+        "doc": "UpdateConfig writes the fields of cfg that mask names, all when empty."
       }
     ],
     "providers": {
