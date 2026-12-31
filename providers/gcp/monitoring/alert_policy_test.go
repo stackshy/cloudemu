@@ -466,6 +466,20 @@ func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
 	require.NotNil(t, p.conditions[0].primary)
 	assert.Equal(t, time.Minute, p.conditions[0].primary.AlignmentPeriod)
 
+	for _, tc := range []struct {
+		in   string
+		want time.Duration
+	}{
+		{"060s", time.Minute},
+		{"01s", time.Second},
+		{"1.0000000001s", time.Second},
+		{"1m", time.Minute},
+	} {
+		got, err := parseStoredDuration(tc.in)
+		require.NoError(t, err, tc.in)
+		assert.Equal(t, tc.want, got, tc.in)
+	}
+
 	// New values are still checked, in an update and in a create.
 	refused := func(err error, contains string) {
 		t.Helper()
