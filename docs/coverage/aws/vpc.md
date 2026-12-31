@@ -67,12 +67,6 @@ This page lists what CloudEmu can do for VPC on AWS. In Go, it is the interface 
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
-### AWSInstanceTargets
-
-AWSInstanceTargets answers for the instance an address or a network
-
-- `InstanceTargetError`: InstanceTargetError refuses an instance that was not found.
-
 ### ClientVPN
 
 ClientVPN is an OPTIONAL AWS capability (type-asserted).

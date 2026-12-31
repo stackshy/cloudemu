@@ -1,7 +1,6 @@
 package ec2
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"slices"
@@ -150,11 +149,6 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 	}
 
 	instanceID := r.Form.Get("InstanceId")
-	if err := h.checkInstanceTarget(r.Context(), instanceID); err != nil {
-		writeErr(w, err)
-		return
-	}
-
 	deviceIndex, _ := strconv.Atoi(r.Form.Get("DeviceIndex"))
 
 	attachmentID, err := attacher.AttachNetworkInterface(r.Context(),
@@ -169,19 +163,6 @@ func (h *Handler) attachNetworkInterface(w http.ResponseWriter, r *http.Request)
 		RequestID:    awsquery.RequestID,
 		AttachmentID: attachmentID,
 	})
-}
-
-// checkInstanceTarget looks the instance up and lets the networking backend
-// answer for one that is missing.
-func (h *Handler) checkInstanceTarget(ctx context.Context, instanceID string) error {
-	targets, ok := h.vpc.(netdriver.AWSInstanceTargets)
-	if !ok || h.compute == nil {
-		return nil
-	}
-
-	insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil)
-
-	return targets.InstanceTargetError(instanceID, err == nil && len(insts) > 0)
 }
 
 // writeENIAttachErr maps an already-attached interface to InvalidNetworkInterface.InUse

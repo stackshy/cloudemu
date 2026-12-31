@@ -209,15 +209,3 @@ func TestNetworkInterfaceTags(t *testing.T) {
 		t.Errorf("tags = %v, want only b=2", got[0].Tags)
 	}
 }
-
-func TestInstanceTargetError(t *testing.T) {
-	m := &Mock{}
-
-	if err := m.InstanceTargetError("i-1", true); err != nil {
-		t.Errorf("a found instance: %v", err)
-	}
-
-	if err := m.InstanceTargetError("i-1", false); !cerrors.IsNotFound(err) {
-		t.Errorf("a missing instance: %v, want NotFound", err)
-	}
-}

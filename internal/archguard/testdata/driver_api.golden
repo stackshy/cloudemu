@@ -4303,7 +4303,6 @@ services/networkfirewall/driver.VPCEndpointAssociations.CreateVpcEndpointAssocia
 services/networkfirewall/driver.VPCEndpointAssociations.DeleteVpcEndpointAssociation(context.Context, string) (*VPCEndpointAssociation, error)
 services/networkfirewall/driver.VPCEndpointAssociations.DescribeVpcEndpointAssociation(context.Context, string) (*VPCEndpointAssociation, error)
 services/networkfirewall/driver.VPCEndpointAssociations.ListVpcEndpointAssociations(context.Context, string, ListOptions) ([]VPCEndpointAssociation, string, error)
-services/networking/driver.AWSInstanceTargets.InstanceTargetError(string, bool) error
 services/networking/driver.AzureApplicationSecurityGroups.DeleteAzureApplicationSecurityGroup(context.Context, string, string) bool
 services/networking/driver.AzureApplicationSecurityGroups.FindAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, error)
 services/networking/driver.AzureApplicationSecurityGroups.GetAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, bool)
