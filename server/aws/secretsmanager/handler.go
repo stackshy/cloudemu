@@ -8,73 +8,16 @@
 package secretsmanager
 
 import (
-	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 const targetPrefix = "secretsmanager."
-
-// secretMutator is the AWS-specific UpdateSecret + tagging surface. These are
-// not part of the portable Secrets driver (Azure Key Vault and GCP Secret
-// Manager also implement it), so the handler type-asserts for them rather than
-// widening the shared interface.
-type secretMutator interface {
-	UpdateSecret(ctx context.Context, name, description string, value []byte) (*secretsdriver.SecretInfo, string, error)
-	TagSecret(ctx context.Context, name string, tags map[string]string) error
-	UntagSecret(ctx context.Context, name string, keys []string) error
-}
-
-// secretStager is the AWS-specific staging/rotation/soft-delete surface the
-// handler type-asserts for (implemented by the AWS provider), keeping the
-// portable Secrets driver minimal so Azure/GCP are unaffected.
-type secretStager interface {
-	MarkVersionBinary(ctx context.Context, name, versionID string) error
-	GetSecretValueStage(ctx context.Context, name, versionID, stage string) (*secretsdriver.SecretVersion, error)
-	SecretVersionStages(ctx context.Context, name string) (map[string][]string, error)
-	SecretDeletionDate(ctx context.Context, name string) (string, bool)
-	SecretMetadata(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-	SecretRotationDetails(ctx context.Context, name string) (*secretsdriver.SecretRotationInfo, error)
-	DeleteSecretWithOptions(
-		ctx context.Context, name string, recoveryWindow *int64, force bool,
-	) (*secretsdriver.SecretInfo, string, error)
-	RestoreSecret(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-	RotateSecret(
-		ctx context.Context, name, rotationLambdaARN string, rules secretsdriver.SecretRotationRules, rotateImmediately bool,
-	) (*secretsdriver.SecretVersion, error)
-	CancelRotateSecret(ctx context.Context, name string) (*secretsdriver.SecretInfo, string, error)
-	PutSecretValueStaged(
-		ctx context.Context, name string, value []byte, clientRequestToken string, versionStages []string,
-	) (*secretsdriver.SecretVersion, error)
-	UpdateSecretVersionStage(
-		ctx context.Context, name, versionStage, removeFrom, moveTo string,
-	) (*secretsdriver.SecretInfo, error)
-}
-
-// secretPolicyManager is the AWS-specific resource-based-policy surface the
-// handler type-asserts for (implemented by the AWS provider), keeping the
-// portable Secrets driver minimal so Azure/GCP are unaffected.
-type secretPolicyManager interface {
-	PutResourcePolicy(ctx context.Context, name, policy string) (*secretsdriver.SecretInfo, error)
-	GetResourcePolicy(ctx context.Context, name string) (*secretsdriver.SecretInfo, string, error)
-	DeleteResourcePolicy(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-}
-
-// secretReplicator is the AWS-specific multi-Region
-// replication surface the handler type-asserts for (implemented by the
-// AWS provider), keeping the portable Secrets driver minimal.
-type secretReplicator interface {
-	ReplicateSecretToRegions(
-		ctx context.Context, name string, regions []secretsdriver.SecretReplicaRegion, forceOverwrite bool,
-	) (*secretsdriver.SecretInfo, error)
-	RemoveRegionsFromReplication(ctx context.Context, name string, regions []string) (*secretsdriver.SecretInfo, error)
-	StopReplicationToReplica(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
-}
 
 // Handler serves Secrets Manager JSON-RPC requests against a Secrets driver.
 type Handler struct {
@@ -114,10 +57,12 @@ func New(s secretsdriver.Secrets) *Handler {
 	return h
 }
 
-// Matches returns true for Secrets Manager-shaped requests, identified by an
-// X-Amz-Target header of "secretsmanager.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "secretsmanager"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Secrets Manager operations based on X-Amz-Target.
@@ -130,12 +75,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest,
-		"UnknownOperationException", "unknown Secrets Manager operation: "+op)
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Secrets Manager operation: "+op))
 }
 
 // errNotSupported is returned when the backing driver doesn't implement the
-// AWS-specific secretMutator surface. Real deployments always do.
+// SecretUpdater surface. Real deployments always do.
 var errNotSupported = cerrors.New(cerrors.Unimplemented, "operation not supported by this backend")
 
 // Real Secrets Manager's fixed messages for KMS seal/unseal failures.
@@ -145,35 +89,6 @@ const (
 		"Check that the KMS key is available, enabled, and not in an invalid state."
 )
 
-// writeErr maps canonical cloudemu errors to Secrets Manager JSON error
-// responses. Secrets Manager returns errors as HTTP 400 with a "__type" body
-// the SDK maps to a typed exception.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case errors.Is(err, secretsdriver.ErrDecryptionFailure):
-		// A secret whose KMS key is disabled/pending deletion can't be read;
-		// real Secrets Manager answers the dedicated DecryptionFailure
-		// exception, not the generic FailedPrecondition mapping below.
-		wire.WriteJSONError(w, http.StatusBadRequest, "DecryptionFailure", msgDecryptionFailure)
-	case errors.Is(err, secretsdriver.ErrEncryptionFailure):
-		wire.WriteJSONError(w, http.StatusBadRequest, "EncryptionFailure", msgEncryptionFailure)
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceError", msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "secretsmanager" }
+func (*Handler) IAMService() string { return signingName }

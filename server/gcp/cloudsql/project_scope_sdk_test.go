@@ -86,17 +86,21 @@ func TestSDKCloudSQLRestoreBackupAcrossProjects(t *testing.T) {
 		t.Fatalf("backup run id %q: %v", op.TargetId, err)
 	}
 
-	restore := func(project string) error {
-		_, err := svc.Instances.RestoreBackup("proj-b", "dst", &sqladmin.InstancesRestoreBackupRequest{
+	restore := func(project string) (*sqladmin.Operation, error) {
+		return svc.Instances.RestoreBackup("proj-b", "dst", &sqladmin.InstancesRestoreBackupRequest{
 			RestoreBackupContext: &sqladmin.RestoreBackupContext{BackupRunId: id, InstanceId: "src", Project: project},
 		}).Context(ctx).Do()
-
-		return err
 	}
 
-	wantAPIError(t, "restore without the source project", restore(""), http.StatusNotFound, "notFound")
+	_, err = restore("")
+	wantAPIError(t, "restore without the source project", err, http.StatusNotFound, "notFound")
 
-	if err := restore("proj-a"); err != nil {
+	got, err := restore("proj-a")
+	if err != nil {
 		t.Fatalf("restore from proj-a: %v", err)
+	}
+
+	if got.BackupContext == nil || got.BackupContext.BackupId != id {
+		t.Fatalf("restore operation backupContext = %+v, want backupId %d", got.BackupContext, id)
 	}
 }

@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -15,14 +15,14 @@ func TestResourceDiscoverySurfacesGKE(t *testing.T) {
 	ctx := context.Background()
 	p := New()
 
-	if _, _, err := p.GKE.CreateCluster(ctx, &gke.CreateClusterInput{
+	if _, _, err := p.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "prod", Location: "us-central1",
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
 	npCount := int64(1)
-	if _, _, err := p.GKE.CreateNodePool(ctx, "us-central1", "prod", &gke.NodePoolSpec{
+	if _, _, err := p.GKE.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{
 		Name: "np-1", InitialNodeCount: &npCount,
 	}); err != nil {
 		t.Fatalf("CreateNodePool: %v", err)
@@ -61,7 +61,7 @@ func TestResourceDiscoveryGKESameNameDistinctARNs(t *testing.T) {
 	p := New()
 
 	for _, loc := range []string{"us-central1", "europe-west1"} {
-		if _, _, err := p.GKE.CreateCluster(ctx, &gke.CreateClusterInput{
+		if _, _, err := p.GKE.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 			Name: "prod", Location: loc,
 		}); err != nil {
 			t.Fatalf("CreateCluster %s: %v", loc, err)

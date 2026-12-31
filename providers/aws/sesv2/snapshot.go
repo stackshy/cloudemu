@@ -40,14 +40,12 @@ type sesv2Snapshot struct {
 	RepEntities  json.RawMessage `json:"repEntities,omitempty"`
 	Endpoints    json.RawMessage `json:"endpoints,omitempty"`
 
-	Sent             []driver.SentMessage `json:"sent,omitempty"`
-	Account          driver.Account       `json:"account"`
-	DashboardEnabled bool                 `json:"dashboardEnabled,omitempty"`
-	// VDMEnabled is all that older files have of the VDM configuration.
-	VDMEnabled bool                  `json:"vdmEnabled,omitempty"`
-	VDM        *driver.VdmAttributes `json:"vdm,omitempty"`
-	// AutoWarmupEnabled is missing in older files when it was never set, which
-	// means the default: enabled.
+	Sent             []driver.SentMessage  `json:"sent,omitempty"`
+	Account          driver.Account        `json:"account"`
+	DashboardEnabled bool                  `json:"dashboardEnabled,omitempty"`
+	VDM              *driver.VdmAttributes `json:"vdm,omitempty"`
+	// AutoWarmupEnabled is nil in an empty section, which means the default:
+	// enabled.
 	AutoWarmupEnabled *bool `json:"autoWarmupEnabled,omitempty"`
 }
 
@@ -79,9 +77,9 @@ type tenantSnapshot struct {
 	Resources json.RawMessage `json:"resources,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. SES v2 retains
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. SES v2 retains
 // message metadata, not object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := sesv2Snapshot{
 		Identities: m.snapshotIdentities(),
 		ConfigSets: m.snapshotConfigSets(),
@@ -98,7 +96,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotIdentities() map[string]*identitySnapshot {
@@ -109,9 +107,7 @@ func (m *Mock) snapshotIdentities() map[string]*identitySnapshot {
 	out := make(map[string]*identitySnapshot, m.identities.Len())
 
 	for name, d := range m.identities.All() {
-		d.mu.RLock()
 		out[name] = &identitySnapshot{Identity: d.id}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -125,9 +121,7 @@ func (m *Mock) snapshotConfigSets() map[string]*configSetSnapshot {
 	out := make(map[string]*configSetSnapshot, m.configSets.Len())
 
 	for name, d := range m.configSets.All() {
-		d.mu.RLock()
 		out[name] = &configSetSnapshot{ConfigurationSet: d.cs}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -141,9 +135,7 @@ func (m *Mock) snapshotTemplates() map[string]*templateSnapshot {
 	out := make(map[string]*templateSnapshot, m.templates.Len())
 
 	for name, d := range m.templates.All() {
-		d.mu.RLock()
 		out[name] = &templateSnapshot{Template: d.tpl}
-		d.mu.RUnlock()
 	}
 
 	return out
@@ -154,10 +146,8 @@ func (m *Mock) snapshotNested(snap *sesv2Snapshot) error {
 		snap.ContactLists = make(map[string]*contactListSnapshot, m.contactLists.Len())
 
 		for name, d := range m.contactLists.All() {
-			d.mu.RLock()
 			contacts, err := d.contacts.Snapshot()
 			cl := d.cl
-			d.mu.RUnlock()
 
 			if err != nil {
 				return fmt.Errorf("sesv2: snapshot contacts: %w", err)
@@ -171,10 +161,8 @@ func (m *Mock) snapshotNested(snap *sesv2Snapshot) error {
 		snap.Tenants = make(map[string]*tenantSnapshot, m.tenants.Len())
 
 		for name, d := range m.tenants.All() {
-			d.mu.RLock()
 			resources, err := d.resources.Snapshot()
 			tn := d.t
-			d.mu.RUnlock()
 
 			if err != nil {
 				return fmt.Errorf("sesv2: snapshot tenant resources: %w", err)
@@ -231,7 +219,7 @@ func (m *Mock) snapshotScalarState(snap *sesv2Snapshot) {
 	m.dashMu.RLock()
 	snap.DashboardEnabled = m.dashboardEnabled
 	vdm, warmup := m.vdm, m.autoWarmupEnabled
-	snap.VDMEnabled, snap.VDM = vdm.Status == driver.FeatureEnabled, &vdm
+	snap.VDM = &vdm
 	snap.AutoWarmupEnabled = &warmup
 	m.dashMu.RUnlock()
 }
@@ -240,9 +228,9 @@ func (m *Mock) snapshotScalarState(snap *sesv2Snapshot) {
 // name, config-set name, template name, contact-list/tenant name (and the nested
 // contacts/resources under them) is preserved, so a restore is transparent to
 // clients.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap sesv2Snapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("sesv2: parse snapshot: %w", err)
 	}
 
@@ -330,15 +318,14 @@ func (m *Mock) restoreStores(snap *sesv2Snapshot) error {
 	return nil
 }
 
+// restoredVdm is the saved VDM configuration, or the default (disabled) for an
+// empty section.
 func restoredVdm(snap *sesv2Snapshot) driver.VdmAttributes {
-	switch {
-	case snap.VDM != nil:
+	if snap.VDM != nil {
 		return *snap.VDM
-	case snap.VDMEnabled:
-		return driver.VdmAttributes{Status: driver.FeatureEnabled}
-	default:
-		return driver.VdmAttributes{Status: driver.FeatureDisabled}
 	}
+
+	return driver.VdmAttributes{Status: driver.FeatureDisabled}
 }
 
 func (m *Mock) restoreScalarState(snap *sesv2Snapshot) {

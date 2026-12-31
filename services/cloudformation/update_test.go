@@ -3,7 +3,6 @@ package cloudformation_test
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -11,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfndriver "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 type plainProv struct{}
@@ -104,9 +104,7 @@ func TestCheckCapabilities(t *testing.T) {
 				return
 			}
 
-			var ex *cfn.ExceptionError
-			require.True(t, errors.As(err, &ex))
-			assert.Equal(t, cfn.ExceptionInsufficientCapabilities, ex.Exception())
+			assert.Equal(t, cfndriver.ExceptionInsufficientCapabilities, cerrors.ReasonOf(err))
 			assert.Equal(t, c.want, cerrors.Message(err))
 			assert.True(t, cerrors.IsInvalidArgument(err))
 		})

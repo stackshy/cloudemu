@@ -8,6 +8,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -23,7 +25,7 @@ func TestSnapshotRoundTripVertexai(t *testing.T) {
 	_, model, err := src.UploadModel(ctx, driver.ModelConfig{Location: "us-central1", DisplayName: "m1"})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -34,7 +36,7 @@ func TestSnapshotRoundTripVertexai(t *testing.T) {
 	assert.Equal(t, model.Name, got.Name)
 	assert.Equal(t, "m1", got.DisplayName)
 
-	reSnap, err := dst.Snapshot(ctx, true)
+	reSnap, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
-	assert.True(t, bytes.Equal(raw, reSnap), "re-snapshot differs; a store did not round-trip")
+	assert.True(t, bytes.Equal(raw.State, reSnap.State), "re-snapshot differs; a store did not round-trip")
 }

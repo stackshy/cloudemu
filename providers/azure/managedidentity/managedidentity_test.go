@@ -6,7 +6,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedidentity"
+	"github.com/stackshy/cloudemu/v2/services/managedidentity/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *managedidentity.Mock {
@@ -17,7 +21,7 @@ func TestCreateMintsStableIDs(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	created, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "id", managedidentity.Input{Location: "eastus"})
+	created, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "id", driver.Input{Location: "eastus"})
 	if err != nil || !isNew {
 		t.Fatalf("create: err=%v isNew=%v", err, isNew)
 	}
@@ -27,7 +31,7 @@ func TestCreateMintsStableIDs(t *testing.T) {
 	}
 
 	// Update preserves the minted ids and mutates location.
-	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "id", managedidentity.Input{Location: "westus"})
+	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "id", driver.Input{Location: "westus"})
 	if err != nil || isNew {
 		t.Fatalf("update: err=%v isNew=%v", err, isNew)
 	}
@@ -56,8 +60,8 @@ func TestTenantSharedAcrossIdentities(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	a, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "a", managedidentity.Input{})
-	b, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "b", managedidentity.Input{})
+	a, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{})
+	b, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "b", driver.Input{})
 
 	if a.TenantID != b.TenantID {
 		t.Errorf("tenant differs: %q vs %q", a.TenantID, b.TenantID)
@@ -79,7 +83,7 @@ func TestDeleteIdempotent(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	m.CreateOrUpdate(ctx, "sub", "rg", "id", managedidentity.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg", "id", driver.Input{}) //nolint:errcheck // seeded
 
 	existed, err := m.Delete(ctx, "sub", "rg", "id")
 	if err != nil || !existed {
@@ -96,9 +100,9 @@ func TestListScopes(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	m.CreateOrUpdate(ctx, "sub", "rg-a", "a1", managedidentity.Input{}) //nolint:errcheck // seeded
-	m.CreateOrUpdate(ctx, "sub", "rg-a", "a2", managedidentity.Input{}) //nolint:errcheck // seeded
-	m.CreateOrUpdate(ctx, "sub", "rg-b", "b1", managedidentity.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg-a", "a1", driver.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg-a", "a2", driver.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg-b", "b1", driver.Input{}) //nolint:errcheck // seeded
 
 	byRG, _ := m.ListByResourceGroup(ctx, "sub", "rg-a")
 	if len(byRG) != 2 || byRG[0].Name != "a1" || byRG[1].Name != "a2" {
@@ -115,10 +119,10 @@ func TestPurgeResourceGroup(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	m.CreateOrUpdate(ctx, "sub", "rg-a", "a1", managedidentity.Input{}) //nolint:errcheck // seeded
-	m.CreateOrUpdate(ctx, "sub", "rg-b", "b1", managedidentity.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg-a", "a1", driver.Input{}) //nolint:errcheck // seeded
+	m.CreateOrUpdate(ctx, "sub", "rg-b", "b1", driver.Input{}) //nolint:errcheck // seeded
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg-a"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg-a"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -135,12 +139,12 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	src := newMock()
 
-	created, _, _ := src.CreateOrUpdate(ctx, "sub", "rg", "id", managedidentity.Input{
+	created, _, _ := src.CreateOrUpdate(ctx, "sub", "rg", "id", driver.Input{
 		Location: "eastus",
 		Tags:     map[string]string{"env": "prod"},
 	})
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

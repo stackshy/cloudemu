@@ -10,6 +10,9 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -19,7 +22,7 @@ import (
 func serveGCPNet(t *testing.T, cloudP *gcp.Provider) *computev1.Service {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations}))
 	t.Cleanup(ts.Close)
 
 	svc, err := computev1.NewService(context.Background(),
@@ -38,7 +41,7 @@ func serveGCPNet(t *testing.T, cloudP *gcp.Provider) *computev1.Service {
 // allocator does not hand a restored address's IP out again.
 func TestSDKAddressLabelsSurviveSnapshotRestore(t *testing.T) {
 	ctx := context.Background()
-	src := cloudemu.NewGCP()
+	src := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	svc := serveGCPNet(t, src)
 
 	if _, err := svc.GlobalAddresses.Insert(testProject, &computev1.Address{Name: "psa-range"}).Context(ctx).Do(); err != nil {
@@ -61,12 +64,12 @@ func TestSDKAddressLabelsSurviveSnapshotRestore(t *testing.T) {
 		t.Fatalf("Get after SetLabels: %v", err)
 	}
 
-	data, err := src.VPC.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src.VPC, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	dst := cloudemu.NewGCP()
+	dst := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	if err := dst.VPC.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}

@@ -1,4 +1,4 @@
-module github.com/stackshy/cloudemu/v2/contrib/testcontainers
+module github.com/stackshy/cloudemu/contrib/testcontainers
 
 go 1.25.0
 

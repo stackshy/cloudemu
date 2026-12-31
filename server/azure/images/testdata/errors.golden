@@ -1,0 +1,23 @@
+[pairs]
+## azurearm.WriteError 400 InvalidPath
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidPath",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotImplemented",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

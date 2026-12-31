@@ -13,6 +13,7 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,7 @@ const gcsBucket = "static-assets"
 func newCDNServer(t *testing.T, buckets ...string) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b", "producer-proj"))
 
 	for _, b := range buckets {
 		if err := cloudP.GCS.CreateBucket(context.Background(), b); err != nil {
@@ -32,7 +33,7 @@ func newCDNServer(t *testing.T, buckets ...string) *httptest.Server {
 		}
 	}
 
-	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Storage: cloudP.GCS})
+	srv := gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Storage: cloudP.GCS, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -450,7 +451,12 @@ func TestSDKGCPURLMapBackendBucketReferences(t *testing.T) {
 // TestSDKGCPBackendBucketWithoutStorage: with no GCS backend wired, bucketName is
 // only required to be present.
 func TestSDKGCPBackendBucketWithoutStorage(t *testing.T) {
-	ts := newGCPLBServer(t)
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	cloudP.LB.SetBuckets(nil)
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{LB: cloudP.LB, Compute: cloudP.GCE, Operations: cloudP.Operations}))
+	t.Cleanup(ts.Close)
+
 	ctx := context.Background()
 	c := newBackendBucketsClient(t, ts)
 

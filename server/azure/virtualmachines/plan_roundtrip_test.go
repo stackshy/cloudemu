@@ -19,6 +19,7 @@ import (
 // azurerm's Read) sees an empty plan and drifts/replaces on every plan.
 func TestSDKVMPlanRoundTrip(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)

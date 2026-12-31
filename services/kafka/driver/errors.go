@@ -13,14 +13,3 @@ const (
 	ExServiceUnavailable = "ServiceUnavailableException"
 	ExTooManyRequests    = "TooManyRequestsException"
 )
-
-// APIError tags a canonical cloudemu error with the MSK exception name it
-// concerns, so the server can emit the right X-Amzn-Errortype while the
-// canonical-code mapping still resolves the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }

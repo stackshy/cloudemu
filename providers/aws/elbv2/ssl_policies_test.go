@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -37,7 +38,7 @@ func TestDescribeSSLPolicies(t *testing.T) {
 	}
 
 	_, err = m.DescribeSSLPolicies(ctx, []string{"ELBSecurityPolicy-Nope"}, "")
-	if codeOf(err) != driver.ErrCodeSSLPolicyNotFound {
+	if cerrors.ReasonOf(err) != driver.ELBReasonSSLPolicyNotFound {
 		t.Fatalf("unknown policy: err = %v, want SSLPolicyNotFound", err)
 	}
 }
@@ -53,7 +54,7 @@ func TestListenerSSLPolicyValidationAndDefault(t *testing.T) {
 	}
 
 	cfg.SslPolicy = "ELBSecurityPolicy-Bogus"
-	if _, err := m.CreateListener(ctx, cfg); codeOf(err) != driver.ErrCodeSSLPolicyNotFound {
+	if _, err := m.CreateListener(ctx, cfg); cerrors.ReasonOf(err) != driver.ELBReasonSSLPolicyNotFound {
 		t.Fatalf("bogus policy: err = %v, want SSLPolicyNotFound", err)
 	}
 
@@ -67,7 +68,7 @@ func TestListenerSSLPolicyValidationAndDefault(t *testing.T) {
 	}
 
 	err = m.ModifyListener(ctx, driver.ModifyListenerInput{ListenerARN: li.ARN, SslPolicy: "nope"})
-	if codeOf(err) != driver.ErrCodeSSLPolicyNotFound {
+	if cerrors.ReasonOf(err) != driver.ELBReasonSSLPolicyNotFound {
 		t.Fatalf("modify with bogus policy: err = %v, want SSLPolicyNotFound", err)
 	}
 

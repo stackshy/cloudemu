@@ -403,6 +403,23 @@ func TestSDKCloudSQLFailoverRules(t *testing.T) {
 	wantAPIError(t, "stale settingsVersion", failover("ha", current+998), http.StatusPreconditionFailed, "staleData")
 	wantAPIError(t, "missing settingsVersion", failover("ha", 0), http.StatusPreconditionFailed, "staleData")
 
+	// A bodyless failover POST is treated as {}, giving 412 rather than a JSON EOF error.
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		strings.TrimRight(svc.BasePath, "/")+"/v1/projects/"+project+"/instances/ha/failover", nil)
+	if err != nil {
+		t.Fatalf("NewRequest: %v", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("bodyless failover: %v", err)
+	}
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusPreconditionFailed {
+		t.Fatalf("bodyless failover status = %d, want %d", resp.StatusCode, http.StatusPreconditionFailed)
+	}
+
 	if err := failover("ha", current); err != nil {
 		t.Fatalf("failover of a REGIONAL instance: %v", err)
 	}
@@ -419,6 +436,11 @@ func TestSDKCloudSQLSslCertInsertRules(t *testing.T) {
 	insert := func(instance, name string) (*sqladmin.SslCertsInsertResponse, error) {
 		return svc.SslCerts.Insert(project, instance, &sqladmin.SslCertsInsertRequest{CommonName: name}).Context(ctx).Do()
 	}
+
+	// An empty commonName fails validation before checking whether the instance
+	// exists, matching the Go provider error order.
+	_, err := insert("missing", "")
+	requireAPIError(t, err, http.StatusBadRequest, "commonName is required")
 
 	resp, err := insert("pg", "client")
 	if err != nil {

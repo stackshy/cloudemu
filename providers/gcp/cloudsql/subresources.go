@@ -8,7 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -35,7 +35,32 @@ const (
 
 	// clientCertValidityYears is how long a client certificate is valid.
 	clientCertValidityYears = 10
+
+	// serverCaValidityYears is how long a per-instance server CA is valid.
+	serverCaValidityYears = 10
+
+	// serverCaCertPEM is the placeholder PEM returned as the instance's
+	// serverCaCert. It is a well-formed shape for SDK round-trips, not a real CA.
+	serverCaCertPEM = "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----"
 )
+
+// serverCaCertFor builds the synthetic server CA certificate Cloud SQL reports
+// on every instance and on sslCerts.insert. The fingerprint is derived from the
+// instance id so it is stable across reads.
+func serverCaCertFor(inst *rdsdriver.Instance) *rdsdriver.ServerCaCert {
+	sum := sha1.Sum([]byte("serverCaCert/" + inst.ID)) //nolint:gosec // fingerprint id, not a security control.
+	fp := hex.EncodeToString(sum[:])
+
+	return &rdsdriver.ServerCaCert{
+		Instance:        inst.ID,
+		CommonName:      "Google Cloud SQL Server CA",
+		Sha1Fingerprint: fp,
+		SerialNumber:    fp[:16],
+		Cert:            serverCaCertPEM,
+		CreatedAt:       inst.CreatedAt,
+		ExpiresAt:       inst.CreatedAt.AddDate(serverCaValidityYears, 0, 0),
+	}
+}
 
 // childKey builds the store key of a child of the instance stored at instanceKey.
 func childKey(instanceKey, name string) string { return instanceKey + "/" + name }
@@ -64,6 +89,7 @@ func (m *Mock) requireInstance(ctx context.Context, instance string) error {
 
 // CreateDatabase adds a logical database to an instance.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // cfg matches the driver signature and cannot be a pointer.
 func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
 	if cfg.Name == "" {
@@ -142,6 +168,7 @@ func (m *Mock) ListDatabases(ctx context.Context, instance string) ([]rdsdriver.
 // NotFound when the database does not exist. Empty fields leave the current
 // value unchanged, matching Cloud SQL's merge on databases.patch/update.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // cfg matches the driver signature and cannot be a pointer.
 func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig) (*rdsdriver.Database, error) {
 	m.mu.Lock()
@@ -170,6 +197,8 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 }
 
 // DeleteDatabase removes a logical database.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteDatabase(ctx context.Context, instance, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -233,6 +262,9 @@ func userLabel(inst *rdsdriver.Instance, name, host string) string {
 }
 
 // CreateUser adds a database user to an instance.
+//
+//cloudemu:operation sqladmin
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "user name is required")
@@ -300,6 +332,9 @@ func (m *Mock) ListUsers(ctx context.Context, instance string) ([]rdsdriver.User
 // changes the host of an existing user. A non-empty password is applied so the
 // change is actually reflected in state (users.update on a real Cloud SQL
 // rotates the login credential rather than returning a silent no-op).
+//
+//cloudemu:operation sqladmin
+//nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdriver.User, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -321,11 +356,15 @@ func (m *Mock) UpdateUser(ctx context.Context, cfg rdsdriver.UserConfig) (*rdsdr
 }
 
 // DeleteUser removes a database user; on MySQL, the one for any host.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteUser(ctx context.Context, instance, name string) error {
 	return m.DeleteUserAtHost(ctx, instance, name, "")
 }
 
 // DeleteUserAtHost removes the database user of that name and, on MySQL, host.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -344,6 +383,8 @@ func (m *Mock) DeleteUserAtHost(ctx context.Context, instance, name, host string
 
 // CreateSslCert issues a client SSL certificate for an instance. The
 // fingerprint is derived from the common name, which is unique per instance.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (*rdsdriver.SslCert, error) {
 	if cfg.CommonName == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "commonName is required")
@@ -352,14 +393,17 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireInstance(ctx, cfg.Instance); err != nil {
-		return nil, err
+	instanceKey := m.key(ctx, cfg.Instance)
+
+	inst, ok := m.instances.Get(instanceKey)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", cfg.Instance)
 	}
 
 	sum := sha1.Sum([]byte(cfg.Instance + "/" + cfg.CommonName)) //nolint:gosec // fingerprint, not a security control.
 	fingerprint := hex.EncodeToString(sum[:])
 
-	key := childKey(m.key(ctx, cfg.Instance), fingerprint)
+	key := childKey(instanceKey, fingerprint)
 	if _, ok := m.sslCerts.Get(key); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists,
 			"SSL certificate with commonName %q already exists for instance %q", cfg.CommonName, cfg.Instance)
@@ -380,6 +424,7 @@ func (m *Mock) CreateSslCert(ctx context.Context, cfg rdsdriver.SslCertConfig) (
 	m.sslCerts.Set(key, cert)
 
 	out := cert
+	out.ServerCaCert = serverCaCertFor(&inst)
 
 	return &out, nil
 }
@@ -412,6 +457,8 @@ func (m *Mock) ListSslCerts(ctx context.Context, instance string) ([]rdsdriver.S
 }
 
 // DeleteSslCert removes an SSL cert by fingerprint.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteSslCert(ctx context.Context, instance, sha1FP string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -428,6 +475,8 @@ func (m *Mock) DeleteSslCert(ctx context.Context, instance, sha1FP string) error
 // FailoverInstance promotes the standby of a regional (HA) instance. Failover
 // is a primary-instance operation; real Cloud SQL rejects it on a read replica
 // and on a zonal instance, which has no standby.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
 	if _, err := m.failoverCandidate(ctx, id); err != nil {
 		return err
@@ -441,6 +490,8 @@ func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
 // FailoverInstanceAtVersion is FailoverInstance for a caller that names the
 // settingsVersion it last read; any other version than the current one is
 // refused.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) FailoverInstanceAtVersion(ctx context.Context, id string, settingsVersion int64) error {
 	inst, err := m.failoverCandidate(ctx, id)
 	if err != nil {
@@ -481,6 +532,8 @@ func (m *Mock) failoverCandidate(ctx context.Context, id string) (*rdsdriver.Ins
 
 // PromoteReplica detaches a read replica from its primary, making it a
 // standalone instance. Real Cloud SQL rejects it on a non-replica.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -509,6 +562,34 @@ func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
 	return nil
 }
 
+// StartReplica resumes replication on a read replica. The replica runs either
+// way, so only the operation shows it.
+//
+//cloudemu:operation sqladmin
+func (m *Mock) StartReplica(ctx context.Context, id string) error { return m.requireReplica(ctx, id) }
+
+// StopReplica pauses replication on a read replica, which keeps running.
+//
+//cloudemu:operation sqladmin
+func (m *Mock) StopReplica(ctx context.Context, id string) error { return m.requireReplica(ctx, id) }
+
+// requireReplica returns why id is not a read replica.
+func (m *Mock) requireReplica(ctx context.Context, id string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(m.key(ctx, id))
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
+
+	if inst.ReadReplicaSource == "" {
+		return cerrors.New(cerrors.InvalidArgument, "instance is not a read replica: "+id)
+	}
+
+	return nil
+}
+
 // removeStr returns a new slice with s removed (replace-on-write; never mutates
 // the stored slice in place).
 func removeStr(items []string, s string) []string {
@@ -524,6 +605,8 @@ func removeStr(items []string, s string) []string {
 }
 
 // CloneInstance copies sourceID to a new instance named destID.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rdsdriver.Instance, error) {
 	if destID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "destinationInstanceName is required")
@@ -533,18 +616,43 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 		return nil, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	release := m.engineOps.HoldKeys(ctx, m.key(ctx, destID))
+	defer release()
+
+	clone, cfg, err := m.planClone(ctx, sourceID, destID)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.createFrom(ctx, &clone, &cfg, func() { m.cloneDatabases(ctx, sourceID, destID) })
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(ctx, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// planClone builds the instance a clone creates and the engine request that
+// backs it.
+func (m *Mock) planClone(
+	ctx context.Context, sourceID, destID string,
+) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	sourceKey, destKey := m.key(ctx, sourceID), m.key(ctx, destID)
 
 	src, ok := m.instances.Get(sourceKey)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{}, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
 	}
 
 	if _, ok := m.instances.Get(destKey); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", destID)
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{},
+			cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", destID)
 	}
 
 	clone := src
@@ -582,27 +690,13 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	// the source's database. In the emulator a clone is therefore schema-isolated:
 	// an independent, empty-schema database, not a byte-for-byte data copy of the
 	// source (a real embedded-postgres data copy is out of scope).
-	cloneCfg := rdsdriver.InstanceConfig{
+	return clone, rdsdriver.InstanceConfig{
 		ID:                 m.engineID(ctx, &clone),
 		Engine:             src.Engine,
 		MasterUsername:     src.MasterUsername,
 		MasterUserPassword: m.rootPasswords[sourceKey],
 		DBName:             clone.DBName,
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &clone, &cloneCfg); err != nil {
-		return nil, err
-	}
-
-	m.rootPasswords[destKey] = m.rootPasswords[sourceKey]
-	m.instances.Set(destKey, clone)
-
-	m.cloneDatabases(ctx, sourceID, destID)
-
-	m.emitInstanceMetrics(ctx, destID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(clone)
-
-	return &out, nil
+	}, nil
 }
 
 // cloneDatabases copies the source instance's logical databases onto dest.

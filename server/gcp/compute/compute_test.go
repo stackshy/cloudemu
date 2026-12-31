@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -25,8 +26,8 @@ func zonesPath(suffix string) string {
 func newGCPTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Operations: cloud.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -143,8 +144,8 @@ func TestGetInstanceNotFound(t *testing.T) {
 	_ = json.NewDecoder(resp.Body).Decode(&env)
 
 	body, _ := env["error"].(map[string]any)
-	if body["status"] != "NOT_FOUND" {
-		t.Errorf("status=%v want NOT_FOUND", body["status"])
+	if _, ok := body["status"]; ok || body["code"] != float64(http.StatusNotFound) {
+		t.Errorf("error=%v, want code 404 and no google.rpc status", body)
 	}
 }
 

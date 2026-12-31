@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	sched "google.golang.org/api/cloudscheduler/v1"
@@ -12,6 +16,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,7 +25,7 @@ const testParent = "projects/demo/locations/us-central1"
 func newSchedulerService(t *testing.T) *sched.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{Scheduler: cloud.Scheduler})
 
 	ts := httptest.NewServer(srv)
@@ -115,7 +120,7 @@ func TestSDKPatchUpdateMask(t *testing.T) {
 	_, err := svc.Projects.Locations.Jobs.Create(testParent, &sched.Job{
 		Name:        name,
 		Schedule:    "0 * * * *",
-		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "GET"},
+		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "POST"},
 		RetryConfig: &sched.RetryConfig{RetryCount: 1},
 	}).Context(ctx).Do()
 	if err != nil {
@@ -126,7 +131,7 @@ func TestSDKPatchUpdateMask(t *testing.T) {
 	// mask, so it must survive the retarget.
 	patched, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
 		Schedule:    "30 2 * * *",
-		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "GET", Body: b64("v2")},
+		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "POST", Body: b64("v2")},
 		RetryConfig: &sched.RetryConfig{RetryCount: 9},
 	}).UpdateMask("schedule,httpTarget,retryConfig").Context(ctx).Do()
 	if err != nil {
@@ -293,5 +298,134 @@ func assertGoogleErr(t *testing.T, err error, wantCode int) {
 
 	if gerr.Code != wantCode {
 		t.Fatalf("error code = %d, want %d", gerr.Code, wantCode)
+	}
+}
+
+// createSDKJob creates job under testParent and fails the test on an error.
+func createSDKJob(t *testing.T, svc *sched.Service, job *sched.Job) *sched.Job {
+	t.Helper()
+
+	created, err := svc.Projects.Locations.Jobs.Create(testParent, job).Do()
+	if err != nil {
+		t.Fatalf("Create %s: %v", job.Name, err)
+	}
+
+	return created
+}
+
+// TestSDKPatchNestedMaskKeepsSiblings sends the update gcloud sends for
+// "jobs update http --uri --max-retry-attempts": the body carries gcloud's own
+// defaults for the fields the mask does not name, and those must be ignored.
+func TestSDKPatchNestedMaskKeepsSiblings(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/nested"
+
+	createSDKJob(t, svc, &sched.Job{
+		Name:     name,
+		Schedule: "*/5 * * * *",
+		HttpTarget: &sched.HttpTarget{
+			Uri: "https://example.com/hook", HttpMethod: "PUT", Body: b64("keep-me"),
+			Headers: map[string]string{"X-Keep": "1"},
+		},
+		RetryConfig: &sched.RetryConfig{
+			RetryCount: 4, MinBackoffDuration: "10s", MaxBackoffDuration: "600s", MaxRetryDuration: "300s", MaxDoublings: 2,
+		},
+	})
+
+	got, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
+		HttpTarget: &sched.HttpTarget{Uri: "https://example.com/new", HttpMethod: "POST"},
+		RetryConfig: &sched.RetryConfig{
+			RetryCount: 1, MinBackoffDuration: "5s", MaxBackoffDuration: "3600s", MaxDoublings: 5,
+		},
+	}).UpdateMask("httpTarget.uri,retryConfig.retryCount").Do()
+	if err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	if h := got.HttpTarget; h.Uri != "https://example.com/new" || h.HttpMethod != "PUT" || h.Body != b64("keep-me") || h.Headers["X-Keep"] != "1" {
+		t.Errorf("httpTarget = %+v, want only uri changed", h)
+	}
+
+	if r := got.RetryConfig; r.RetryCount != 1 || r.MinBackoffDuration != "10s" || r.MaxBackoffDuration != "600s" ||
+		r.MaxRetryDuration != "300s" || r.MaxDoublings != 2 {
+		t.Errorf("retryConfig = %+v, want only retryCount changed", r)
+	}
+}
+
+// TestSDKPatchUnknownMask400: a mask path the Job does not have is refused, and
+// the message names it.
+func TestSDKPatchUnknownMask400(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/badmask"
+
+	createSDKJob(t, svc, &sched.Job{Name: name, Schedule: "0 * * * *", HttpTarget: &sched.HttpTarget{Uri: "https://e.example"}})
+
+	_, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{Description: "x"}).UpdateMask("noSuchField").Do()
+	assertGoogleErr(t, err, 400)
+
+	if !strings.Contains(err.Error(), "noSuchField") {
+		t.Errorf("error %v does not name the path", err)
+	}
+}
+
+// TestSDKPauseTwice400: Cloud Scheduler reports FAILED_PRECONDITION as HTTP 400.
+func TestSDKPauseTwice400(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/twice"
+
+	createSDKJob(t, svc, &sched.Job{Name: name, Schedule: "0 * * * *", HttpTarget: &sched.HttpTarget{Uri: "https://e.example"}})
+
+	if _, err := svc.Projects.Locations.Jobs.Pause(name, &sched.PauseJobRequest{}).Do(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+
+	_, err := svc.Projects.Locations.Jobs.Pause(name, &sched.PauseJobRequest{}).Do()
+	assertGoogleErr(t, err, 400)
+
+	var gerr *googleapi.Error
+	if errors.As(err, &gerr); !strings.Contains(gerr.Body, `"FAILED_PRECONDITION"`) {
+		t.Errorf("body = %s, want status FAILED_PRECONDITION", gerr.Body)
+	}
+}
+
+// TestHTTPMethodEnumForms posts raw JSON, because the SDK can only send a name.
+// proto3 JSON takes an enum as its name or its integer value.
+func TestHTTPMethodEnumForms(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Scheduler: cloudemu.NewGCP().Scheduler}))
+	t.Cleanup(ts.Close)
+
+	for i, tc := range []struct{ value, want string }{
+		{`2`, `"httpMethod":"GET"`},
+		{`"GET"`, `"httpMethod":"GET"`},
+		{`0`, `"httpMethod":"POST"`},
+		{`"HTTP_METHOD_UNSPECIFIED"`, `"httpMethod":"POST"`},
+		{`2.5`, `invalid httpTarget.httpMethod`},
+		{`"get"`, `invalid httpTarget.httpMethod`},
+		{`99`, `invalid httpTarget.httpMethod`},
+		{`-1`, `invalid httpTarget.httpMethod`},
+	} {
+		body := fmt.Sprintf(`{"name":"%s/jobs/m%d","schedule":"0 * * * *","httpTarget":{"uri":"https://e.example","httpMethod":%s}}`,
+			testParent, i, tc.value)
+
+		resp, err := http.Post(ts.URL+"/v1/"+testParent+"/jobs", "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		raw, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		wantStatus := http.StatusOK
+		if strings.HasPrefix(tc.want, "invalid") {
+			wantStatus = http.StatusBadRequest
+		}
+
+		if resp.StatusCode != wantStatus || !strings.Contains(string(raw), tc.want) {
+			t.Errorf("httpMethod %s: %d %s, want %d with %s", tc.value, resp.StatusCode, raw, wantStatus, tc.want)
+		}
 	}
 }

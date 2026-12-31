@@ -6,6 +6,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // A policy GET lists its rule collection groups, the firewalls using it and
@@ -14,7 +16,7 @@ func TestSDKPolicyReferencesAndRuleTypes(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 	pols := policyClient(t, ts)
-	groups, err := armnetwork.NewFirewallPolicyRuleCollectionGroupsClient(testSub, fakeCred{}, clientOpts(ts))
+	groups, err := armnetwork.NewFirewallPolicyRuleCollectionGroupsClient(testSub, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,6 +3,7 @@ package secretmanager
 import (
 	"context"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -26,4 +27,20 @@ func (*Mock) ListSecretLocations(context.Context) ([]driver.GCPLocation, error) 
 		{ID: "us-east4", DisplayName: "Northern Virginia"},
 		{ID: "us-west1", DisplayName: "Oregon"},
 	}, nil
+}
+
+// GetSecretLocation returns one of the locations.
+func (m *Mock) GetSecretLocation(ctx context.Context, id string) (*driver.GCPLocation, error) {
+	all, err := m.ListSecretLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range all {
+		if all[i].ID == id {
+			return &all[i], nil
+		}
+	}
+
+	return nil, errors.New(errors.NotFound, "location "+id+" not found")
 }

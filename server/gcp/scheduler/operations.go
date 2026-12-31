@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	scheddriver "github.com/stackshy/cloudemu/v2/services/scheduler/driver"
@@ -22,7 +23,7 @@ const (
 func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -31,52 +32,11 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), job); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// validateJob enforces the target oneof (exactly one target) and a recognized
-// HTTP method. Returns false (and writes a 400) on a violation.
-func validateJob(w http.ResponseWriter, job *jobJSON) bool {
-	targets := boolToInt(job.HTTPTarget != nil) +
-		boolToInt(job.PubsubTarget != nil) +
-		boolToInt(job.AppEngineHTTPTarget != nil)
-
-	if targets != 1 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set")
-		return false
-	}
-
-	if job.HTTPTarget != nil && !methodOK(job.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
-		return false
-	}
-
-	if job.AppEngineHTTPTarget != nil && !methodOK(job.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
-		return false
-	}
-
-	return true
-}
-
-// methodOK reports whether m is empty (defaults to POST) or a valid HttpMethod.
-func methodOK(m string) bool {
-	return m == "" || validMethods[m]
-}
-
-// boolToInt returns 1 for true, 0 for false, used to count the set targets in
-// the oneof.
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-
-	return 0
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
@@ -85,20 +45,11 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	if !validateJob(w, &body) {
-		return
-	}
-
 	// The job id comes from the ?jobId query param, or the trailing segment of a
 	// name supplied in the body.
 	id := r.URL.Query().Get("jobId")
 	if id == "" {
 		id = lastSegment(body.Name)
-	}
-
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "jobId is required")
-		return
 	}
 
 	rt.job = id
@@ -129,11 +80,11 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(jobs,
-		func(a, b scheddriver.Job) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(jobs,
+		func(v scheddriver.Job) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -148,17 +99,6 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rt route) {
 	var body jobJSON
 	if !decodeJob(w, r, &body) {
-		return
-	}
-
-	// Validate methods only when a target carrying one is being written.
-	if body.HTTPTarget != nil && !methodOK(body.HTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid httpTarget.httpMethod")
-		return
-	}
-
-	if body.AppEngineHTTPTarget != nil && !methodOK(body.AppEngineHTTPTarget.HTTPMethod) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "invalid appEngineHttpTarget.httpMethod")
 		return
 	}
 

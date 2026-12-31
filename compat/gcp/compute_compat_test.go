@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -28,8 +29,8 @@ func i64Ptr(v int64) *int64   { return &v }
 // (instances, disks, snapshots, images) against CloudEmu's in-process GCP wire
 // server and records one compat result per portable compute op.
 func TestGCEComputeCompat(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ctx := context.Background()
 	opts := []option.ClientOption{
@@ -323,8 +324,8 @@ func errNotFound(msg string) error {
 // never issued returns 404 NOT_FOUND, rather than a fabricated DONE. A genuine
 // operation (minted by an instance delete) still resolves, so op.Wait succeeds.
 func TestComputeOperationsGetUnknown404(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
+	sess := compat.BootGCP(t, gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ctx := context.Background()
 
 	opts := []option.ClientOption{

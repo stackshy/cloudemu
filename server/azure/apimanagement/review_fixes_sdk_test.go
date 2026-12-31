@@ -11,6 +11,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/apimanagement/armapimanagement/v3"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const apiVersion = "?api-version=2022-08-01"
@@ -167,12 +169,12 @@ func TestSDKServiceNameIsGlobal(t *testing.T) {
 
 	otherSub := "00000000-0000-0000-0000-0000000000b2"
 
-	cf, err := armapimanagement.NewClientFactory(otherSub, fakeCred{}, f.opts)
+	cf, err := armapimanagement.NewClientFactory(otherSub, sdkconfig.AzureCredential(), f.opts)
 	if err != nil {
 		t.Fatalf("client factory: %v", err)
 	}
 
-	rgs, err := armresources.NewResourceGroupsClient(otherSub, fakeCred{}, f.opts)
+	rgs, err := armresources.NewResourceGroupsClient(otherSub, sdkconfig.AzureCredential(), f.opts)
 	if err != nil {
 		t.Fatalf("rg client: %v", err)
 	}

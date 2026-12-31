@@ -8,7 +8,10 @@ import (
 
 // CreateConnectorProfile provisions a new connector profile with a stable
 // connectorProfileArn, a derived credentialsArn, and create/update timestamps.
-// A profile name already in use yields a ConflictException.
+// A profile name already in use yields a ConflictException. A CustomConnector
+// profile must name a registered connector or one AWS provides under
+// that type: a missing label is a ValidationException, and AWS answers an
+// unknown label with a 404 saying the connector is not registered.
 func (m *Mock) CreateConnectorProfile(_ context.Context,
 	in *driver.CreateConnectorProfileInput) (*driver.ConnectorProfile, error) {
 	if in.ConnectorProfileName == "" {
@@ -17,6 +20,17 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 
 	if in.ConnectorType == "" {
 		return nil, validation("connectorType is required")
+	}
+
+	if in.ConnectorType == driver.ConnectorTypeCustom {
+		if in.ConnectorLabel == "" {
+			return nil, validation("connectorLabel is required for connectorType %s", driver.ConnectorTypeCustom)
+		}
+
+		if !isAWSCustomConnector(in.ConnectorLabel) && !m.connectors.Has(in.ConnectorLabel) {
+			return nil, notFound("Connector:%s is not registered. "+
+				"Please register it first before creating ConnectorProfile.", in.ConnectorLabel)
+		}
 	}
 
 	now := m.now()

@@ -7,9 +7,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newTestMock() *Mock {
@@ -763,8 +763,8 @@ func TestChildNameRejectsSlash(t *testing.T) {
 // replica link, the AllProjects list and the identifiers of each project.
 func TestInstancesAreScopedByProject(t *testing.T) {
 	m := newTestMock()
-	ctxA := projectctx.WithProject(context.Background(), "proj-a")
-	ctxB := projectctx.WithProject(context.Background(), "proj-b")
+	ctxA := scope.WithProject(context.Background(), "proj-a")
+	ctxB := scope.WithProject(context.Background(), "proj-b")
 
 	for _, ctx := range []context.Context{ctxA, ctxB} {
 		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pri", Engine: "POSTGRES_15"})
@@ -787,7 +787,7 @@ func TestInstancesAreScopedByProject(t *testing.T) {
 		t.Fatalf("delete of a primary with a replica: %v, want FailedPrecondition", err)
 	}
 
-	all, err := m.DescribeInstances(projectctx.AllProjects(context.Background()), nil)
+	all, err := m.DescribeInstances(scope.AllProjects(context.Background()), nil)
 	requireNoError(t, err)
 	assertEqual(t, 2, len(all))
 
@@ -823,4 +823,37 @@ func TestDefaultRegion(t *testing.T) {
 			assertEqual(t, tc.want, restored.AvailabilityZone)
 		})
 	}
+}
+
+func TestDescribeMissingBackupRun(t *testing.T) {
+	_, err := New(config.NewOptions()).DescribeSnapshots(t.Context(), []string{"1"}, "none")
+	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "backup run 1 not found" {
+		t.Errorf("err = %v, want NotFound", err)
+	}
+}
+
+// TestServerCaCertReturnedByProvider verifies Go callers see the server CA
+// certificate and its 10-year validity on both instances and created client
+// certs, without persisting it in state.
+func TestServerCaCertReturnedByProvider(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "POSTGRES_16"})
+	requireNoError(t, err)
+
+	if inst.ServerCaCert == nil || inst.ServerCaCert.Cert == "" {
+		t.Fatalf("CreateInstance ServerCaCert = %+v, want populated CA", inst.ServerCaCert)
+	}
+
+	assertEqual(t, inst.CreatedAt.AddDate(10, 0, 0), inst.ServerCaCert.ExpiresAt)
+
+	cert, err := m.CreateSslCert(ctx, rdsdriver.SslCertConfig{Instance: "pg", CommonName: "client"})
+	requireNoError(t, err)
+
+	if cert.ServerCaCert == nil || cert.ServerCaCert.Sha1Fingerprint != inst.ServerCaCert.Sha1Fingerprint {
+		t.Fatalf("CreateSslCert ServerCaCert = %+v, want %+v", cert.ServerCaCert, inst.ServerCaCert)
+	}
+
+	assertEqual(t, inst.CreatedAt.AddDate(10, 0, 0), cert.ServerCaCert.ExpiresAt)
 }

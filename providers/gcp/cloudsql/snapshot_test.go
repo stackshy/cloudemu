@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -29,7 +31,7 @@ func TestSnapshotRoundTripCloudSQL(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -39,13 +41,13 @@ func TestSnapshotRoundTripCloudSQL(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	insts, err := dst.DescribeInstances(ctx, []string{"pg1"})
@@ -81,7 +83,7 @@ func TestSnapshotEmptyCloudSQL(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -90,37 +92,4 @@ func TestSnapshotEmptyCloudSQL(t *testing.T) {
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
-}
-
-// TestRestoreAdoptsProjectlessSnapshot proves a snapshot taken before project
-// scoping restores into the default project with its children and password.
-func TestRestoreAdoptsProjectlessSnapshot(t *testing.T) {
-	const legacy = `{
-		"instances":{"old":{"ID":"old","Engine":"MYSQL_8_0","State":"available"}},
-		"snapshots":{"77":{"ID":"77","InstanceID":"old","State":"available"}},
-		"databases":{"old/app":{"Server":"old","Name":"app"}},
-		"users":{"old/bob":{"Instance":"old","Name":"bob","Host":"%"}},
-		"sslCerts":{"old/ff":{"Instance":"old","CommonName":"c","Sha1Fingerprint":"ff"}},
-		"rootPasswords":{"old":"pw"}}`
-
-	ctx := context.Background()
-	m := newTestMock()
-	requireNoError(t, m.Restore(ctx, []byte(legacy)))
-
-	_, err := m.DescribeInstances(ctx, []string{"old"})
-	requireNoError(t, err)
-
-	_, err = m.GetDatabase(ctx, "old", "app")
-	requireNoError(t, err)
-
-	_, err = m.GetUser(ctx, "old", "bob")
-	requireNoError(t, err)
-
-	_, err = m.GetSslCert(ctx, "old", "ff")
-	requireNoError(t, err)
-
-	runs, err := m.DescribeSnapshots(ctx, nil, "old")
-	requireNoError(t, err)
-	assertEqual(t, 1, len(runs))
-	assertEqual(t, "pw", m.rootPasswords["mock-project/old"])
 }

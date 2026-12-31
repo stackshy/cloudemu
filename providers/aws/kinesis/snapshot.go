@@ -49,9 +49,9 @@ type shardStateSnapshot struct {
 	ClosedAt  time.Time       `json:"closedAt,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Stream records are
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Stream records are
 // the service's state, not bulk sidecar bodies, and are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := kinesisSnapshot{Streams: m.snapshotStreams()}
 
 	// Serialize only the index entries of streams that are being captured, so a
@@ -72,7 +72,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Settings = m.settings
 	m.settingsMu.RUnlock()
 
-	return json.Marshal(snap)
+	return snapshot.Value(snap), nil
 }
 
 // snapshotStreams promotes each stored streamData to its exported form.
@@ -85,13 +85,11 @@ func (m *Mock) snapshotStreams() map[string]*streamDataSnapshot {
 	out := make(map[string]*streamDataSnapshot, len(live))
 
 	for name, sd := range live {
-		sd.mu.RLock()
 
 		// A stream already in DELETING is committed to removal: the transient
 		// settle window isn't serialized, so restoring it would resurrect the
 		// stream as ACTIVE forever. Leave it out instead.
 		if sd.deleting {
-			sd.mu.RUnlock()
 
 			continue
 		}
@@ -101,7 +99,6 @@ func (m *Mock) snapshotStreams() map[string]*streamDataSnapshot {
 			Tags: sd.tags, ConsumerTags: sd.consumerTags, Policy: sd.policy, MaxRecKiB: sd.maxRecKiB,
 			WarmMiBps: sd.warmMiBps, Seq: sd.seq,
 		}
-		sd.mu.RUnlock()
 	}
 
 	return out
@@ -127,9 +124,9 @@ func snapshotShards(shards []*shardState) []*shardStateSnapshot {
 // (keyed by name), its shards, records, consumers, and per-stream sequence
 // counter are reinstated, and the arn→name index is restored so ARN lookups
 // resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap kinesisSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kinesis: parse snapshot: %w", err)
 	}
 

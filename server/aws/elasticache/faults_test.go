@@ -8,18 +8,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
-
-// testFault is a stand-in for the provider's typed Fault.
-type testFault struct {
-	err  *cerrors.Error
-	code string
-}
-
-func (f testFault) Error() string    { return f.err.Error() }
-func (f testFault) Unwrap() error    { return f.err }
-func (f testFault) AWSFault() string { return f.code }
 
 type xmlErrorBody struct {
 	Code    string `xml:"Error>Code"`
@@ -42,14 +32,14 @@ func recordWriteErr(t *testing.T, err error) (status int, body xmlErrorBody) {
 // allFaultCodes lists every fault code the provider emits.
 func allFaultCodes() []string {
 	return []string{
-		ecprovider.FaultCacheClusterNotFound, ecprovider.FaultCacheClusterAlreadyExists,
-		ecprovider.FaultInvalidCacheClusterState, ecprovider.FaultReplicationGroupNotFound,
-		ecprovider.FaultReplicationGroupAlreadyExists, ecprovider.FaultInvalidReplicationGroupState,
-		ecprovider.FaultCacheSubnetGroupNotFound, ecprovider.FaultCacheSubnetGroupAlreadyExists,
-		ecprovider.FaultCacheSubnetGroupInUse, ecprovider.FaultCacheParameterGroupNotFound,
-		ecprovider.FaultCacheParameterGroupAlreadyExists, ecprovider.FaultInvalidCacheParameterGroupState,
-		ecprovider.FaultSnapshotNotFound, ecprovider.FaultSnapshotAlreadyExists,
-		ecprovider.FaultSnapshotFeatureNotSupported,
+		cachedriver.FaultCacheClusterNotFound, cachedriver.FaultCacheClusterAlreadyExists,
+		cachedriver.FaultInvalidCacheClusterState, cachedriver.FaultReplicationGroupNotFound,
+		cachedriver.FaultReplicationGroupAlreadyExists, cachedriver.FaultInvalidReplicationGroupState,
+		cachedriver.FaultCacheSubnetGroupNotFound, cachedriver.FaultCacheSubnetGroupAlreadyExists,
+		cachedriver.FaultCacheSubnetGroupInUse, cachedriver.FaultCacheParameterGroupNotFound,
+		cachedriver.FaultCacheParameterGroupAlreadyExists, cachedriver.FaultInvalidCacheParameterGroupState,
+		cachedriver.FaultSnapshotNotFound, cachedriver.FaultSnapshotAlreadyExists,
+		cachedriver.FaultSnapshotFeatureNotSupported,
 	}
 }
 
@@ -59,7 +49,7 @@ func allFaultCodes() []string {
 func TestWriteErrStripsCodeFromMessage(t *testing.T) {
 	for _, code := range allFaultCodes() {
 		t.Run(code, func(t *testing.T) {
-			err := testFault{err: cerrors.New(cerrors.NotFound, "resource \"x\" not found"), code: code}
+			err := cerrors.NewReason(cerrors.NotFound, code, "resource \"x\" not found")
 
 			_, body := recordWriteErr(t, err)
 
@@ -82,10 +72,10 @@ func TestWriteErrStripsCodeFromMessage(t *testing.T) {
 // botocore model, including CacheSubnetGroupNotFoundFault answering 400.
 func TestWriteErrStatusFromTable(t *testing.T) {
 	notFound := map[string]bool{
-		ecprovider.FaultCacheClusterNotFound:        true,
-		ecprovider.FaultReplicationGroupNotFound:    true,
-		ecprovider.FaultCacheParameterGroupNotFound: true,
-		ecprovider.FaultSnapshotNotFound:            true,
+		cachedriver.FaultCacheClusterNotFound:        true,
+		cachedriver.FaultReplicationGroupNotFound:    true,
+		cachedriver.FaultCacheParameterGroupNotFound: true,
+		cachedriver.FaultSnapshotNotFound:            true,
 	}
 
 	for _, code := range allFaultCodes() {
@@ -94,7 +84,7 @@ func TestWriteErrStatusFromTable(t *testing.T) {
 			want = http.StatusNotFound
 		}
 
-		status, _ := recordWriteErr(t, testFault{err: cerrors.New(cerrors.NotFound, "m"), code: code})
+		status, _ := recordWriteErr(t, cerrors.NewReason(cerrors.NotFound, code, "m"))
 		if status != want {
 			t.Errorf("%s: status %d, want %d", code, status, want)
 		}

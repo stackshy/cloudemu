@@ -8,8 +8,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // recordingEngine is a stub config.DatabaseEngine that records calls and returns
@@ -300,8 +300,8 @@ func lastProvision(t *testing.T, eng *recordingEngine, id string) config.Provisi
 func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
 	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
 	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
-	ctxA := projectctx.WithProject(context.Background(), "proj-a")
-	ctxB := projectctx.WithProject(context.Background(), "proj-b")
+	ctxA := scope.WithProject(context.Background(), "proj-a")
+	ctxB := scope.WithProject(context.Background(), "proj-b")
 
 	for _, ctx := range []context.Context{ctxA, ctxB} {
 		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "POSTGRES_15"}); err != nil {
@@ -333,5 +333,40 @@ func TestSameNameInTwoProjectsGetsOwnDatabase(t *testing.T) {
 
 	if len(eng.deprovisioned) != 1 || eng.deprovisioned[0] != second.InstanceID {
 		t.Fatalf("deprovisioned %v, want only %q", eng.deprovisioned, second.InstanceID)
+	}
+}
+
+// TestQualifiedDatabaseFitsPostgresLimit checks that a long instance name in a
+// long project stays within PostgreSQL's 63-byte identifier limit and never
+// collides with another project or a long sibling instance sharing the prefix.
+func TestQualifiedDatabaseFitsPostgresLimit(t *testing.T) {
+	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+	ctxA := scope.WithProject(context.Background(), "acme-platform-production-428113")
+	ctxB := scope.WithProject(context.Background(), "acme-platform-staging-428113")
+
+	for _, id := range []string{
+		"orders-service-production-primary-db",
+		strings.Repeat("a", 58) + "1",
+		strings.Repeat("a", 58) + "2",
+	} {
+		for _, ctx := range []context.Context{ctxA, ctxB} {
+			if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: id, Engine: "POSTGRES_15"}); err != nil {
+				t.Fatalf("CreateInstance %q: %v", id, err)
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, req := range eng.provisioned {
+		if req.DBName != "" && len(req.DBName) > maxDatabaseNameLen {
+			t.Errorf("DBName %q has length %d > %d", req.DBName, len(req.DBName), maxDatabaseNameLen)
+		}
+
+		if seen[req.InstanceID] {
+			t.Errorf("duplicate engine InstanceID %q", req.InstanceID)
+		}
+
+		seen[req.InstanceID] = true
 	}
 }

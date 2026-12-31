@@ -1,6 +1,6 @@
 // Package cloudsql provides an in-memory mock of GCP Cloud SQL. It
 // implements relationaldb/driver.RelationalDB so the same backend serves both
-// the portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// the typed Go API and the SDK-compat HTTP layer.
 //
 // Cloud SQL has no Aurora-style cluster concept: the cluster methods on the
 // driver interface return InvalidArgument. Instances and snapshots (a.k.a.
@@ -10,6 +10,8 @@ package cloudsql
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -18,13 +20,15 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -49,9 +53,17 @@ var _ rdsdriver.RelationalDB = (*Mock)(nil)
 
 var _ rdsdriver.BackupRestorer = (*Mock)(nil)
 
+var _ rdsdriver.InstanceBackups = (*Mock)(nil)
+
+var _ rdsdriver.ReplicaReplication = (*Mock)(nil)
+
 // Mock is the in-memory GCP Cloud SQL implementation.
 type Mock struct {
 	mu sync.RWMutex
+
+	// engineOps holds an instance while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	// instances and snapshots are keyed "project/id": both ids are unique
 	// inside one project only.
@@ -103,7 +115,7 @@ func New(opts *config.Options) *Mock {
 // project returns the project the request addressed, or the configured
 // default project when nothing was stamped.
 func (m *Mock) project(ctx context.Context) string {
-	return projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
 // defaultRegion is the region of an instance created without one: the region the
@@ -120,7 +132,7 @@ func (m *Mock) defaultRegion() string {
 // key builds the store key of an instance or backup run in the project ctx
 // addresses.
 func (m *Mock) key(ctx context.Context, id string) string {
-	return projectctx.Key(m.project(ctx), id)
+	return scope.Key(m.project(ctx), id)
 }
 
 // valuesWithPrefix returns the values whose key starts with prefix, in key order.
@@ -142,9 +154,26 @@ func valuesWithPrefix[T any](store *memstore.Store[T], prefix string) []T {
 	return out
 }
 
+const (
+	// maxDatabaseNameLen is PostgreSQL's NAMEDATALEN - 1 identifier limit
+	// (strictly below MySQL's 64-byte limit as well).
+	maxDatabaseNameLen = 63
+	projectHashLen     = 8
+)
+
 // qualifiedDatabase names the physical database of an instance whose plain name
-// another project already uses on the shared DatabaseEngine.
-func qualifiedDatabase(project, id string) string { return id + "_" + project }
+// another project already uses on the shared DatabaseEngine. It appends a short
+// hash of the project (and id when truncated) so the name stays within
+// PostgreSQL's 63-byte identifier limit.
+func qualifiedDatabase(project, id string) string {
+	sum := sha256.Sum256([]byte(project + "/" + id))
+	prefixLen := maxDatabaseNameLen - 1 - projectHashLen
+	if len(id) > prefixLen {
+		id = id[:prefixLen]
+	}
+
+	return id + "_" + hex.EncodeToString(sum[:projectHashLen/2])
+}
 
 // assignDatabaseLocked gives inst a physical database of its own when an engine
 // is configured and another project has an instance of the same name: the engine
@@ -196,7 +225,7 @@ func (m *Mock) emitInstanceMetrics(ctx context.Context, instanceID string, cpuFr
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"database_id": m.project(ctx) + ":" + instanceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "cloudsql.googleapis.com", MetricName: "database/cpu/utilization",
 			Value: cpuFrac, Unit: "1", Dimensions: dims, Timestamp: now},
 		{Namespace: "cloudsql.googleapis.com", MetricName: "database/network/connections",
@@ -207,7 +236,9 @@ func (m *Mock) emitInstanceMetrics(ctx context.Context, instanceID string, cpuFr
 			Value: 10, Unit: "1", Dimensions: dims, Timestamp: now},
 		{Namespace: "cloudsql.googleapis.com", MetricName: "database/disk/write_ops_count",
 			Value: 5, Unit: "1", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 func defaultPortFor(engine string) int {
@@ -256,6 +287,7 @@ func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	inst.Tags = copyTags(inst.Tags)
 	inst.VPCSecurityGroups = cloneStrings(inst.VPCSecurityGroups)
 	inst.ReadReplicaTargets = cloneStrings(inst.ReadReplicaTargets)
+	inst.ServerCaCert = serverCaCertFor(&inst)
 
 	return inst
 }
@@ -272,6 +304,7 @@ func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 // provisioning runs WITHOUT the lock so concurrent reads are never blocked, and
 // only the resulting reachable host:port is written back under the lock.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // cfg matches the driver signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
@@ -287,6 +320,15 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 	if err := validateInstanceConfig(m.project(ctx), &cfg); err != nil {
 		return nil, err
 	}
+
+	// A replica also holds its primary, which cannot be deleted meanwhile.
+	keys := []string{m.key(ctx, cfg.ID)}
+	if cfg.MasterInstanceName != "" {
+		keys = append(keys, m.key(ctx, cfg.MasterInstanceName))
+	}
+
+	release := m.engineOps.HoldKeys(ctx, keys...)
+	defer release()
 
 	inst, err := m.reserveInstance(ctx, cfg)
 	if err != nil {
@@ -313,6 +355,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out.State = m.settleState(key, out.State)
 
+	release()
 	m.emitInstanceMetrics(ctx, cfg.ID, cpuMetricRunning, connRunning)
 
 	return &out, nil
@@ -474,7 +517,7 @@ func (m *Mock) linkReplica(ctx context.Context, inst *rdsdriver.Instance, master
 }
 
 // DescribeInstances returns the instances of the project ctx addresses: all of
-// them if ids is empty, else only matching ones. projectctx.AllProjects lists
+// them if ids is empty, else only matching ones. scope.AllProjects lists
 // every project.
 func (m *Mock) DescribeInstances(ctx context.Context, ids []string) ([]rdsdriver.Instance, error) {
 	m.mu.RLock()
@@ -484,11 +527,11 @@ func (m *Mock) DescribeInstances(ctx context.Context, ids []string) ([]rdsdriver
 		all := m.instances.All()
 		out := make([]rdsdriver.Instance, 0, len(all))
 
-		every, want := projectctx.IsAllProjects(ctx), m.project(ctx)
+		every, want := scope.IsAllProjects(ctx), m.project(ctx)
 
 		//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 		for key, v := range all {
-			if p, _, _ := projectctx.Split(key); !every && p != want {
+			if p, _, _ := scope.Split(key); !every && p != want {
 				continue
 			}
 
@@ -520,14 +563,22 @@ func (m *Mock) DescribeInstances(ctx context.Context, ids []string) ([]rdsdriver
 
 // ModifyInstance applies the supplied changes.
 //
+//cloudemu:operation sqladmin
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	key := m.key(ctx, id)
+
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
+
+	if err := m.rotateRootPassword(ctx, id, &input); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	key := m.key(ctx, id)
 
 	inst, ok := m.instances.Get(key)
 	if !ok {
@@ -536,20 +587,6 @@ func (m *Mock) ModifyInstance(
 
 	if err := m.checkModifyLocked(ctx, &inst, &input); err != nil {
 		return nil, err
-	}
-
-	// Rotate the master password on the backing engine so the new credential
-	// actually authenticates.
-	if input.MasterUserPassword != "" {
-		backing := inst
-		backing.ID = m.engineID(ctx, &inst)
-
-		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &backing, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
-
-		inst.Endpoint, inst.Port = backing.Endpoint, backing.Port
-		m.rootPasswords[key] = input.MasterUserPassword
 	}
 
 	if input.InstanceClass != "" {
@@ -607,6 +644,55 @@ func (m *Mock) ModifyInstance(
 	out.State = m.settleState(key, out.State)
 
 	return &out, nil
+}
+
+// rotateRootPassword sets a new root password on the real database backing the
+// instance, if any, so the new credential authenticates, once the whole patch
+// is known to be valid. A patch without a password is a no-op. The caller holds
+// the instance's engine key and not mu: the engine can take seconds.
+func (m *Mock) rotateRootPassword(ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput) error {
+	if input.MasterUserPassword == "" {
+		return nil
+	}
+
+	inst, err := m.checkModify(ctx, id, input)
+	if err != nil {
+		return err
+	}
+
+	backing := *inst
+	backing.ID = m.engineID(ctx, inst)
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &backing, input.MasterUserPassword); err != nil {
+		return err
+	}
+
+	key := m.key(ctx, id)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if cur, ok := m.instances.Get(key); ok {
+		cur.Endpoint, cur.Port = backing.Endpoint, backing.Port
+		m.instances.Set(key, cur)
+	}
+
+	m.rootPasswords[key] = input.MasterUserPassword
+
+	return nil
+}
+
+// checkModify returns the instance input may be applied to.
+func (m *Mock) checkModify(ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(m.key(ctx, id))
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
+
+	return &inst, m.checkModifyLocked(ctx, &inst, input)
 }
 
 // applyGCPSettings merges the Cloud SQL settings sub-object blobs from a Patch
@@ -672,21 +758,57 @@ func mergeSettingsExtra(stored, incoming string) string {
 
 // DeleteInstance removes an instance, unlinks it from any replica relationship,
 // and cascades to its children.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
+	key := m.key(ctx, id)
+
+	release := m.engineOps.HoldKeys(ctx, key)
+	defer release()
+
+	inst, err := m.checkDelete(ctx, id)
+	if err != nil {
+		return err
+	}
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+
+	// The instance may have been changed since the check.
+	if cur, ok := m.instances.Get(key); ok {
+		inst = &cur
+	}
+
+	m.instances.Delete(key)
+	delete(m.rootPasswords, key)
+	m.instSettle.Clear(key)
+	m.unlinkReplicas(ctx, inst)
+	m.deleteChildren(key)
+	m.mu.Unlock()
+
+	// Tear down the real database backing the instance, if any.
+	backing := *inst
+	backing.ID = m.engineID(ctx, inst)
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &backing, m.opts.EngineTeardownFailed)
+
+	return nil
+}
+
+// checkDelete returns the instance called id, or why it cannot be deleted.
+func (m *Mock) checkDelete(ctx context.Context, id string) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	key := m.key(ctx, id)
 
 	inst, ok := m.instances.Get(key)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	// Deletion protection blocks the delete until the guard is cleared, matching
 	// real Cloud SQL (settings.deletionProtectionEnabled).
 	if inst.DeletionProtection {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q has deletion protection enabled", id)
 	}
 
@@ -694,25 +816,11 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	// the delete until every replica is promoted or removed first, rather than
 	// silently orphaning them.
 	if reps := m.liveReplicas(ctx, &inst); len(reps) > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
 			"Cloud SQL instance %q cannot be deleted because it has read replicas %v; delete or promote them first", id, reps)
 	}
 
-	// Tear down the real database backing the instance, if any.
-	backing := inst
-	backing.ID = m.engineID(ctx, &inst)
-
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &backing); err != nil {
-		return err
-	}
-
-	m.instances.Delete(key)
-	delete(m.rootPasswords, key)
-	m.instSettle.Clear(key)
-	m.unlinkReplicas(ctx, &inst)
-	m.deleteChildren(key)
-
-	return nil
+	return &inst, nil
 }
 
 // unlinkReplicas keeps the replica graph consistent when inst is removed: a
@@ -764,6 +872,8 @@ func (m *Mock) deleteChildren(instanceKey string) {
 
 // StartInstance moves a stopped instance back to runnable. In Cloud SQL this
 // corresponds to setting settings.activationPolicy=ALWAYS.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) StartInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -776,6 +886,8 @@ func (m *Mock) StartInstance(ctx context.Context, id string) error {
 // to stop an instance that is a read replica, or a primary that still has read
 // replicas: the guard and transition run under one lock so a replica cannot be
 // attached in the window between the check and the state change.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) StopInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -814,6 +926,8 @@ func (m *Mock) liveReplicas(ctx context.Context, inst *rdsdriver.Instance) []str
 
 // RebootInstance cycles an instance through rebooting. In Cloud SQL this
 // corresponds to the :restart endpoint.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -914,6 +1028,8 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 
 // CreateSnapshot creates a backup run for an instance. Cloud SQL calls
 // these "backup runs"; the portable API exposes them as snapshots.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -986,6 +1102,10 @@ func (m *Mock) DescribeSnapshots(
 		out = append(out, cloneSnapshot(snap))
 	}
 
+	if len(ids) == 1 && len(out) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "backup run %s not found", ids[0])
+	}
+
 	return out, nil
 }
 
@@ -1001,9 +1121,28 @@ func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
 	return nil
 }
 
+// DeleteBackupRun removes the backup run backupRunID of the instance.
+//
+//cloudemu:operation sqladmin
+func (m *Mock) DeleteBackupRun(ctx context.Context, instanceID, backupRunID string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := m.key(ctx, backupRunID)
+	if snap, ok := m.snapshots.Get(key); !ok || snap.InstanceID != instanceID {
+		return cerrors.Newf(cerrors.NotFound, "backup run %q not found", backupRunID)
+	}
+
+	m.snapshots.Delete(key)
+
+	return nil
+}
+
 // RestoreInstanceFromSnapshot creates a new instance from a backup run and backs
 // it with a real database (when an engine is wired in) so the restored instance's
 // reported IP is reachable, not a synthetic host that resolves to nothing.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RestoreInstanceFromSnapshot(
 	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
@@ -1011,17 +1150,72 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.New(cerrors.InvalidArgument, "new instance id is required")
 	}
 
+	release := m.engineOps.HoldKeys(ctx, m.key(ctx, input.NewInstanceID))
+	defer release()
+
+	inst, cfg, err := m.planRestore(ctx, &input)
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := m.createFrom(ctx, &inst, &cfg, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	release()
+	m.emitInstanceMetrics(ctx, out.ID, cpuMetricRunning, connRunning)
+
+	return out, nil
+}
+
+// createFrom provisions the real database of an instance made from another
+// one, if an engine is wired, and stores the instance. link, when not nil, runs
+// under mu right after. The caller holds the new instance's engine key.
+func (m *Mock) createFrom(
+	ctx context.Context, inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig, link func(),
+) (*rdsdriver.Instance, error) {
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, inst, cfg); err != nil {
+		return nil, err
+	}
+
+	key := m.key(ctx, inst.ID)
+
 	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.instances.Set(key, *inst)
+	m.rootPasswords[key] = cfg.MasterUserPassword
+
+	if link != nil {
+		link()
+	}
+
+	m.mu.Unlock()
+
+	out := cloneInstance(*inst)
+
+	return &out, nil
+}
+
+// planRestore builds the instance a backup restore creates and the engine
+// request that backs it.
+func (m *Mock) planRestore(
+	ctx context.Context, input *rdsdriver.RestoreInstanceInput,
+) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	fail := func(err error) (rdsdriver.Instance, rdsdriver.InstanceConfig, error) {
+		return rdsdriver.Instance{}, rdsdriver.InstanceConfig{}, err
+	}
 
 	snap, ok := m.snapshots.Get(m.key(ctx, input.SnapshotID))
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "backup run %q not found", input.SnapshotID)
+		return fail(cerrors.Newf(cerrors.NotFound, "backup run %q not found", input.SnapshotID))
 	}
 
 	key := m.key(ctx, input.NewInstanceID)
 	if _, ok := m.instances.Get(key); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", input.NewInstanceID)
+		return fail(cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", input.NewInstanceID))
 	}
 
 	tier := input.InstanceClass
@@ -1062,29 +1256,17 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		GCPStorageAutoResize: true,
 	}
 
-	// Provision the restored instance's OWN database (keyed by the new id, so it
+	// The restored instance gets its OWN database (keyed by the new id, so it
 	// never aliases the source) through the same engine path CreateInstance uses.
 	m.assignDatabaseLocked(ctx, &inst)
 
-	restoreCfg := rdsdriver.InstanceConfig{
+	return inst, rdsdriver.InstanceConfig{
 		ID:                 m.engineID(ctx, &inst),
 		Engine:             snap.Engine,
 		DBName:             inst.DBName,
 		MasterUsername:     username,
 		MasterUserPassword: password,
-	}
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
-		return nil, err
-	}
-
-	m.instances.Set(key, inst)
-	m.rootPasswords[key] = password
-
-	m.emitInstanceMetrics(ctx, input.NewInstanceID, cpuMetricRunning, connRunning)
-
-	out := cloneInstance(inst)
-
-	return &out, nil
+	}, nil
 }
 
 // RestoreBackup restores a backup run in place onto an existing instance,
@@ -1093,6 +1275,8 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 // backup. Unlike RestoreInstanceFromSnapshot it never provisions a new
 // instance. backupRunID may be qualified as "project/id" to restore a backup
 // run of another project.
+//
+//cloudemu:operation sqladmin
 func (m *Mock) RestoreBackup(
 	ctx context.Context, targetInstanceID, backupRunID string,
 ) (*rdsdriver.Instance, error) {
@@ -1100,7 +1284,7 @@ func (m *Mock) RestoreBackup(
 	defer m.mu.Unlock()
 
 	snapKey := backupRunID
-	if _, _, qualified := projectctx.Split(backupRunID); !qualified {
+	if _, _, qualified := scope.Split(backupRunID); !qualified {
 		snapKey = m.key(ctx, backupRunID)
 	}
 

@@ -37,8 +37,11 @@ func TestSNSSubscriberLinksArePublicUnderEnforceAuth(t *testing.T) {
 	}
 
 	// Only ConfirmSubscription via GET is public; other GET actions are not.
-	code, _ = doRaw(t, ts, rawReq{method: http.MethodGet, path: "/?Action=ListTopics"})
-	if code != http.StatusForbidden && code != http.StatusNotFound {
-		t.Fatalf("GET ListTopics must not be public: %d", code)
+	// SNS runs the first Action, so that is the one that must be public.
+	for _, query := range []string{"Action=ListTopics", "Action=DeleteTopic&Action=ConfirmSubscription"} {
+		code, _ = doRaw(t, ts, rawReq{method: http.MethodGet, path: "/?" + query})
+		if code != http.StatusForbidden && code != http.StatusNotFound {
+			t.Fatalf("GET %s must not be public: %d", query, code)
+		}
 	}
 }

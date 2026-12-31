@@ -1,7 +1,9 @@
 package oci_test
 
 import (
+	"bytes"
 	"context"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/oracle/oci-go-sdk/v65/common"
@@ -10,6 +12,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
+	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // sdkNet is the SDK's networking client on a full OCI server, with a
@@ -445,6 +452,75 @@ func TestVCNSDKNetworkSecurityGroupRoundTrip(t *testing.T) {
 		NetworkSecurityGroupId: nsg.Id, RequestMetadata: sdkMeta,
 	})
 	require.NoError(t, err)
+}
+
+// A rule an older version stored without a source is updated and removed by its
+// id like any other.
+func TestVCNSDKRestoredRuleWithoutASource(t *testing.T) {
+	ctx := t.Context()
+	src := ociprovider.New()
+
+	vcn, err := src.VCN.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+
+	nsg, err := src.VCN.CreateSecurityGroup(ctx, netdriver.SecurityGroupConfig{Name: "app", VPCID: vcn.ID})
+	require.NoError(t, err)
+
+	for _, port := range []int{22, 80} {
+		require.NoError(t, src.VCN.AddIngressRule(ctx, nsg.ID, netdriver.SecurityRule{Protocol: "tcp", FromPort: port, ToPort: port}))
+	}
+
+	older, err := snapshottest.Take(ctx, src.VCN.Mock, snapshot.Options{})
+	require.NoError(t, err)
+
+	older.State = bytes.ReplaceAll(older.State, []byte(`"CIDR":"0.0.0.0/0"`), []byte(`"CIDR":""`))
+
+	p := ociprovider.New()
+	require.NoError(t, p.VCN.Restore(ctx, older))
+
+	srv := httptest.NewServer(ociserver.New(ociserver.DriversFrom(p)))
+	t.Cleanup(srv.Close)
+
+	network, err := core.NewVirtualNetworkClientWithConfigurationProvider(sdkConfig(t))
+	require.NoError(t, err)
+
+	network.Host = srv.URL
+
+	list := func() []core.SecurityRule {
+		listed, err := network.ListNetworkSecurityGroupSecurityRules(ctx, core.ListNetworkSecurityGroupSecurityRulesRequest{
+			NetworkSecurityGroupId: &nsg.ID, RequestMetadata: sdkMeta,
+		})
+		require.NoError(t, err)
+
+		return listed.Items
+	}
+
+	rules := list()
+	require.Len(t, rules, 2)
+
+	updated, err := network.UpdateNetworkSecurityGroupSecurityRules(ctx, core.UpdateNetworkSecurityGroupSecurityRulesRequest{
+		NetworkSecurityGroupId: &nsg.ID,
+		UpdateNetworkSecurityGroupSecurityRulesDetails: core.UpdateNetworkSecurityGroupSecurityRulesDetails{
+			SecurityRules: []core.UpdateSecurityRuleDetails{{
+				Id: rules[0].Id, Direction: core.UpdateSecurityRuleDetailsDirectionIngress,
+				Protocol: common.String("6"), Source: common.String("10.0.0.0/8"),
+			}},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	require.Len(t, updated.SecurityRules, 1)
+	assert.Equal(t, "10.0.0.0/8", *updated.SecurityRules[0].Source)
+
+	_, err = network.RemoveNetworkSecurityGroupSecurityRules(ctx, core.RemoveNetworkSecurityGroupSecurityRulesRequest{
+		NetworkSecurityGroupId: &nsg.ID,
+		RemoveNetworkSecurityGroupSecurityRulesDetails: core.RemoveNetworkSecurityGroupSecurityRulesDetails{
+			SecurityRuleIds: []string{*rules[1].Id, *updated.SecurityRules[0].Id},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, list())
 }
 
 func TestVCNSDKDHCPOptionsRoundTrip(t *testing.T) {

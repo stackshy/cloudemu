@@ -16,9 +16,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // ContentType is the JSON content type used by all ARM responses.
@@ -69,6 +71,10 @@ type ResourcePath struct {
 //	/subscriptions/{sub}/resourceGroups/{rg}/providers/{prov}/{type}/{name}/{subResource}
 func ParsePath(urlPath string) (ResourcePath, bool) {
 	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	// Azure counts an empty segment such as the double slash in
+	// .../providers/Microsoft.Compute//availabilitySets/x as one separator and
+	// reads the resource, so empty segments are dropped before parsing.
+	parts = deleteEmpty(parts)
 	if len(parts) < 2 || parts[0] != "subscriptions" {
 		return ResourcePath{}, false
 	}
@@ -92,6 +98,11 @@ func ParsePath(urlPath string) (ResourcePath, bool) {
 	parseTrailing(parts, i, &rp)
 
 	return rp, true
+}
+
+// deleteEmpty returns parts without empty segments, in place.
+func deleteEmpty(parts []string) []string {
+	return slices.DeleteFunc(parts, func(p string) bool { return p == "" })
 }
 
 // parseResourceGroup advances past an optional resourceGroups/{rg} pair and
@@ -160,47 +171,120 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// WriteError writes an ARM-style JSON error response.
-func WriteError(w http.ResponseWriter, status int, code, msg string) {
-	WriteJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: msg}})
+// WriteError writes the answer e as an ARM JSON error.
+func WriteError(w http.ResponseWriter, e Entry, msg string) {
+	wire.NoteError(w, e.Code, msg)
+	WriteJSON(w, e.Status, errorEnvelope{Error: errorBody{Code: e.Code, Message: msg}})
 }
 
 // WriteParentNotFound writes the ARM 404 ParentResourceNotFound response real
 // Azure returns when a child resource (e.g. a database under a server) is
 // created while its parent does not exist.
 func WriteParentNotFound(w http.ResponseWriter, err error) {
-	WriteError(w, http.StatusNotFound, "ParentResourceNotFound", cerrors.Message(err))
+	WriteCErr(w, wire.WithReason(err, ReasonParentResourceNotFound))
 }
+
+// Entry is how ARM answers one error: the HTTP status, the error code, and
+// whether the answer tells the client when to try again.
+type Entry struct {
+	Status     int
+	Code       string
+	RetryAfter bool
+}
+
+// ARM codes that answer more than one error.
+const (
+	codeInvalidParameter   = "InvalidParameter"
+	codePreconditionFailed = "PreconditionFailed"
+	codeLinkedAuthFailed   = "LinkedAuthorizationFailed"
+	codeNoSubscription     = "SubscriptionNotFound"
+	codeGroupBeingDeleted  = "ResourceGroupBeingDeleted"
+	codeGroupBeingMoved    = "ResourcesBeingMoved"
+)
+
+// The reasons the Resource Manager refuses a request for before its resource
+// provider sees it. Each is the ARM code itself.
+const (
+	ReasonScopeLocked           = "ScopeLocked"
+	ReasonMissingAPIVersion     = "MissingApiVersionParameter"
+	ReasonInvalidAPIVersion     = "InvalidApiVersionParameter"
+	ReasonResourceGroupNotFound = "ResourceGroupNotFound"
+	ReasonNotRegistered         = "MissingSubscriptionRegistration"
+)
+
+// Errors holds the ARM answer of every cerrors code. A service replaces the
+// codes its resource provider documents.
+// https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
+func Errors() wire.Table[Entry] {
+	return providerReasons().With(wire.Table[Entry]{
+		Codes: map[cerrors.Code]Entry{
+			cerrors.NotFound:           {Status: http.StatusNotFound, Code: "ResourceNotFound"},
+			cerrors.AlreadyExists:      {Status: http.StatusConflict, Code: codeConflict},
+			cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Code: codeInvalidParameter},
+			cerrors.FailedPrecondition: {Status: http.StatusConflict, Code: codeConflict},
+			cerrors.PermissionDenied:   {Status: http.StatusForbidden, Code: "AuthorizationFailed"},
+			cerrors.Throttled:          {Status: http.StatusTooManyRequests, Code: "TooManyRequests", RetryAfter: true},
+			cerrors.Internal:           {Status: http.StatusInternalServerError, Code: "InternalError"},
+			cerrors.Unimplemented:      {Status: http.StatusNotImplemented, Code: codeNotImplemented},
+			// e.g. a subnet with no free private IP.
+			cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Code: codeInvalidParameter},
+			cerrors.Unavailable:       {Status: http.StatusServiceUnavailable, Code: "ServiceUnavailable"},
+			cerrors.Unauthenticated:   {Status: http.StatusUnauthorized, Code: "InvalidAuthenticationToken"},
+			cerrors.Aborted:           {Status: http.StatusPreconditionFailed, Code: codePreconditionFailed},
+		},
+		Reasons: map[string]Entry{
+			codeLinkedAuthFailed:        {Status: http.StatusForbidden, Code: codeLinkedAuthFailed},
+			ReasonScopeLocked:           {Status: http.StatusConflict, Code: ReasonScopeLocked},
+			ReasonMissingAPIVersion:     {Status: http.StatusBadRequest, Code: ReasonMissingAPIVersion},
+			ReasonInvalidAPIVersion:     {Status: http.StatusBadRequest, Code: ReasonInvalidAPIVersion},
+			ReasonResourceGroupNotFound: {Status: http.StatusNotFound, Code: ReasonResourceGroupNotFound},
+			ReasonNotRegistered:         {Status: http.StatusConflict, Code: ReasonNotRegistered},
+			codeGroupBeingDeleted:       {Status: http.StatusConflict, Code: codeGroupBeingDeleted},
+			codeGroupBeingMoved:         {Status: http.StatusConflict, Code: codeGroupBeingMoved},
+			codeNoSubscription:          {Status: http.StatusNotFound, Code: codeNoSubscription},
+		},
+	})
+}
+
+// throttleRetryAfter is the wait, in seconds, a throttled client is told.
+const throttleRetryAfter = "1"
 
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
+	WriteCErrFrom(w, Errors(), err)
+}
 
-	switch {
-	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "ResourceNotFound", msg)
-	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "Conflict", msg)
-	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "PreconditionFailed", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		// e.g. a subnet with no free private IP: ARM answers 400, not 500.
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
-	default:
-		WriteError(w, http.StatusInternalServerError, "InternalError", msg)
+// WriteCErrFrom is WriteCErr with the answers of errs: Errors with the
+// overrides of one service.
+func WriteCErrFrom(w http.ResponseWriter, errs wire.Table[Entry], err error) {
+	e := errs.Resolve(err)
+	if e.RetryAfter {
+		w.Header().Set(retryAfterHeader, throttleRetryAfter)
 	}
+
+	WriteError(w, e, cerrors.Message(err))
 }
 
 // DecodeJSON reads a JSON request body into v. Returns false (and writes a
 // 400) on decode error.
 func DecodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	return DecodeJSONFor(w, r, v, func() bool { return true })
+}
+
+// DecodeJSONFor is DecodeJSON for an operation on a resource that must exist.
+// Azure answers 404 for a missing resource whatever the body holds, so on a
+// decode error exists runs first: it reports whether the resource is there, and
+// writes the answer when it is not.
+func DecodeJSONFor(w http.ResponseWriter, r *http.Request, v any, exists func() bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		if !exists() {
+			return false
+		}
+
+		WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, ReasonInvalidRequestContent, err.Error()))
 		return false
 	}
 

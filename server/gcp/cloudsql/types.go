@@ -3,17 +3,15 @@ package cloudsql
 import (
 	"crypto/sha1" //nolint:gosec // SHA-1 fingerprints are the Cloud SQL cert identifier format, not a security control.
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -45,13 +43,6 @@ const (
 	// gceZoneSuffix is appended to the region to synthesize a plausible compute
 	// zone for gceZone (e.g. us-central1 -> us-central1-a).
 	gceZoneSuffix = "-a"
-
-	// serverCaCertPEM is the placeholder PEM returned as the instance's
-	// serverCaCert. It is a well-formed shape for SDK round-trips, not a real CA.
-	serverCaCertPEM = "-----BEGIN CERTIFICATE-----\nMOCK\n-----END CERTIFICATE-----"
-
-	// serverCaValidityYears is how long a per-instance server CA is valid.
-	serverCaValidityYears = 10
 
 	// selfLinkBase is the resource URI prefix Cloud SQL stamps on every
 	// selfLink/targetLink. Even the v1 client is answered with sql/v1beta4
@@ -287,36 +278,8 @@ type operation struct {
 	TargetProject string `json:"targetProject,omitempty"`
 	TargetLink    string `json:"targetLink,omitempty"`
 	SelfLink      string `json:"selfLink,omitempty"`
-}
-
-// operationsList is the Cloud SQL Admin operations.list response envelope.
-type operationsList struct {
-	Kind  string      `json:"kind,omitempty"`
-	Items []operation `json:"items,omitempty"`
-}
-
-// doneOperationWithTarget builds a DONE operation that carries the full record
-// a real Cloud SQL operation exposes: the affected resource (targetId /
-// targetLink), the acting user, insert/start/end timestamps, and its own
-// selfLink. Mutating handlers persist the result so a later Operations.Get
-// returns this same record rather than a synthetic stand-in.
-func doneOperationWithTarget(project, name, opType, resourceType, target string) operation {
-	now := time.Now().UTC().Format(rfc3339Milli)
-
-	return operation{
-		Kind:          "sql#operation",
-		Name:          name,
-		OperationType: opType,
-		Status:        "DONE",
-		User:          operationUser,
-		InsertTime:    now,
-		StartTime:     now,
-		EndTime:       now,
-		TargetID:      target,
-		TargetProject: project,
-		TargetLink:    selfLinkBase + project + "/" + resourceType + "/" + target,
-		SelfLink:      selfLinkBase + project + "/operations/" + name,
-	}
+	// BackupContext is set on backup and restore operations.
+	BackupContext *backupContext `json:"backupContext,omitempty"`
 }
 
 // toSQLInstance converts a portable Instance to the wire shape.
@@ -364,13 +327,13 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 			IPConfiguration:           rawJSONOrNil(inst.GCPIPConfig),
 			extra:                     settingsExtraMap(inst.GCPSettingsExtra),
 		},
-		ServerCaCert: serverCaCertFor(inst),
+		ServerCaCert: toWireServerCaCert(inst.ServerCaCert),
 		CreateTime:   inst.CreatedAt.UTC().Format(rfc3339Milli),
 	}
 }
 
-// currentSettingsVersion reports settings.settingsVersion, treating state that
-// predates the field (zero) as the initial version.
+// currentSettingsVersion reports settings.settingsVersion, treating zero (an
+// instance restored from a backup run starts there) as the initial version.
 func currentSettingsVersion(inst *rdsdriver.Instance) int64 {
 	return max(inst.GCPSettingsVersion, 1)
 }
@@ -462,23 +425,21 @@ func settingsExtraJSON(s *sqlSettings) string {
 	return string(b)
 }
 
-// serverCaCertFor builds the synthetic server CA certificate Cloud SQL reports
-// on every instance. Terraform reads server_ca_cert as a computed attribute, so
-// it must be populated; the fingerprint is derived from the instance id so it is
-// stable across reads.
-func serverCaCertFor(inst *rdsdriver.Instance) *sslCert {
-	sum := sha1.Sum([]byte("serverCaCert/" + inst.ID)) //nolint:gosec // fingerprint id, not a security control.
-	fp := hex.EncodeToString(sum[:])
+// toWireServerCaCert converts a driver ServerCaCert to the wire shape.
+func toWireServerCaCert(c *rdsdriver.ServerCaCert) *sslCert {
+	if c == nil {
+		return nil
+	}
 
 	return &sslCert{
 		Kind:             "sql#sslCert",
-		CommonName:       "Google Cloud SQL Server CA",
-		Sha1Fingerprint:  fp,
-		CertSerialNumber: fp[:16],
-		Cert:             serverCaCertPEM,
-		Instance:         inst.ID,
-		CreateTime:       certTime(inst.CreatedAt),
-		ExpirationTime:   certTime(inst.CreatedAt.AddDate(serverCaValidityYears, 0, 0)),
+		CommonName:       c.CommonName,
+		Sha1Fingerprint:  c.Sha1Fingerprint,
+		CertSerialNumber: c.SerialNumber,
+		Cert:             c.Cert,
+		Instance:         c.Instance,
+		CreateTime:       certTime(c.CreatedAt),
+		ExpirationTime:   certTime(c.ExpiresAt),
 	}
 }
 
@@ -542,6 +503,23 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// decodeJSONOptional behaves like decodeJSON, except an empty body is treated
+// as {} so endpoints with optional request bodies accept bodyless POSTs.
+func decodeJSONOptional(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.Body == nil {
+		return true
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	return true
+}
+
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
@@ -554,7 +532,7 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 
 // writeErrorReason writes the error envelope with an explicit errors[].reason.
 func writeErrorReason(w http.ResponseWriter, status int, reason, legacy, msg string) {
-	gcprest.NoteError(w, reason, msg)
+	wire.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
 			"code":    status,
@@ -578,53 +556,14 @@ func legacyReason(status int) string {
 	case http.StatusNotFound:
 		return "notFound"
 	case http.StatusConflict:
-		return "conflict"
+		return reasonConflict
 	case http.StatusPreconditionFailed:
-		return "staleData"
+		return reasonStaleData
 	case http.StatusMethodNotAllowed:
 		return "httpMethodNotAllowed"
 	case http.StatusBadRequest:
-		return "invalid"
+		return reasonInvalid
 	default:
 		return "internalError"
-	}
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	// cerrors.Message strips the internal code-name prefix (e.g. "NotFound: ")
-	// that Error() prepends. Real Cloud SQL never leaks its error taxonomy into
-	// the wire message, only the human-readable text.
-	msg := cerrors.Message(err)
-
-	switch {
-	case errors.Is(err, rdsdriver.ErrSettingsVersionMismatch):
-		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", msg)
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	case cerrors.IsFailedPrecondition(err):
-		// Google's canonical error mapping puts FAILED_PRECONDITION at HTTP 400
-		// (e.g. Cloud SQL's deletion-protection guard), not 409.
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
-}
-
-// writeInstanceErr is writeErr for a request about an instance itself: a
-// missing or taken instance carries Cloud SQL's own errors[].reason. The
-// Terraform google provider retries every Cloud SQL 409 unless the body says
-// instanceAlreadyExists.
-func writeInstanceErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErrorReason(w, http.StatusNotFound, "NOT_FOUND", "instanceDoesNotExist", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeErrorReason(w, http.StatusConflict, "ALREADY_EXISTS", "instanceAlreadyExists", cerrors.Message(err))
-	default:
-		writeErr(w, err)
 	}
 }

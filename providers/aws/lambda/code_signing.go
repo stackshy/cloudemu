@@ -7,7 +7,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -36,7 +35,7 @@ const (
 // defaults to "Warn", as in AWS.
 //
 //nolint:gocritic // hugeParam: value mirrors the create request.
-func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigningConfig) (*driver.CodeSigningConfig, error) {
+func (m *Mock) CreateCodeSigningConfig(_ context.Context, cfg driver.CodeSigningConfig) (*driver.CodeSigningConfig, error) {
 	if cfg.UntrustedArtifactOnDeployment == "" {
 		cfg.UntrustedArtifactOnDeployment = codeSigningPolicyWarn
 	}
@@ -53,7 +52,7 @@ func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigni
 
 	out := driver.CodeSigningConfig{
 		ID: id,
-		ARN: idgen.AWSARN("lambda", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID,
+		ARN: idgen.AWSARN("lambda", m.opts.Region, m.opts.AccountID,
 			"code-signing-config:"+id),
 		Description:                   cfg.Description,
 		SigningProfileVersionARNs:     append([]string(nil), cfg.SigningProfileVersionARNs...),
@@ -64,7 +63,9 @@ func (m *Mock) CreateCodeSigningConfig(ctx context.Context, cfg driver.CodeSigni
 
 	m.cscs.Set(out.ARN, out)
 
-	return cloneCodeSigningConfig(&out), nil
+	res := out.Clone()
+
+	return &res, nil
 }
 
 // GetCodeSigningConfig returns the code signing config with the given ARN.
@@ -74,7 +75,9 @@ func (m *Mock) GetCodeSigningConfig(_ context.Context, arn string) (*driver.Code
 		return nil, errCodeSigningConfigNotFound(arn)
 	}
 
-	return cloneCodeSigningConfig(&c), nil
+	out := c.Clone()
+
+	return &out, nil
 }
 
 // ListCodeSigningConfigs returns every code signing config, sorted by ARN so
@@ -84,7 +87,7 @@ func (m *Mock) ListCodeSigningConfigs(_ context.Context) ([]driver.CodeSigningCo
 	out := make([]driver.CodeSigningConfig, 0, len(all))
 
 	for _, c := range all {
-		out = append(out, *cloneCodeSigningConfig(&c))
+		out = append(out, c.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ARN < out[j].ARN })
@@ -124,7 +127,9 @@ func (m *Mock) UpdateCodeSigningConfig(
 	c.LastModified = m.opts.Clock.Now().UTC().Format(codeSigningTimeFormat)
 	m.cscs.Set(arn, c)
 
-	return cloneCodeSigningConfig(&c), nil
+	out := c.Clone()
+
+	return &out, nil
 }
 
 // DeleteCodeSigningConfig deletes a code signing config. AWS allows it "only if
@@ -150,13 +155,13 @@ func (m *Mock) DeleteCodeSigningConfig(_ context.Context, arn string) error {
 
 // PutFunctionCodeSigningConfig attaches a code signing config to a function,
 // replacing any config already attached.
-func (m *Mock) PutFunctionCodeSigningConfig(ctx context.Context, name, arn string) error {
+func (m *Mock) PutFunctionCodeSigningConfig(_ context.Context, name, arn string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	if _, ok := m.cscs.Get(arn); !ok {
@@ -171,10 +176,10 @@ func (m *Mock) PutFunctionCodeSigningConfig(ctx context.Context, name, arn strin
 
 // GetFunctionCodeSigningConfig returns the ARN of the code signing config
 // attached to a function, or "" when none is.
-func (m *Mock) GetFunctionCodeSigningConfig(ctx context.Context, name string) (string, error) {
+func (m *Mock) GetFunctionCodeSigningConfig(_ context.Context, name string) (string, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return "", m.errFunctionNotFound(ctx, name, "")
+		return "", m.errFunctionNotFound(name, "")
 	}
 
 	return fd.codeSigningConfigARN, nil
@@ -182,13 +187,13 @@ func (m *Mock) GetFunctionCodeSigningConfig(ctx context.Context, name string) (s
 
 // DeleteFunctionCodeSigningConfig detaches a function's code signing config. A
 // function with none attached is left unchanged.
-func (m *Mock) DeleteFunctionCodeSigningConfig(ctx context.Context, name string) error {
+func (m *Mock) DeleteFunctionCodeSigningConfig(_ context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return m.errFunctionNotFound(ctx, name, "")
+		return m.errFunctionNotFound(name, "")
 	}
 
 	fd.codeSigningConfigARN = ""
@@ -251,14 +256,6 @@ func validateCodeSigningConfig(description string, profiles []string, policy str
 
 func errCodeSigningConfigNotFound(arn string) error {
 	return cerrors.Newf(cerrors.NotFound, "Code signing configuration not found: %s", arn)
-}
-
-func cloneCodeSigningConfig(c *driver.CodeSigningConfig) *driver.CodeSigningConfig {
-	out := *c
-	out.SigningProfileVersionARNs = append([]string(nil), c.SigningProfileVersionARNs...)
-	out.Tags = maps.Clone(c.Tags)
-
-	return &out
 }
 
 // TagCodeSigningConfig adds or overwrites tags on a code signing config

@@ -13,7 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
+	"github.com/stackshy/cloudemu/v2/server/openshift"
 )
 
 // TestOCM_TokenThroughAWSServer verifies the OCM SSO token endpoint is reachable
@@ -25,7 +25,7 @@ import (
 func TestOCM_TokenThroughAWSServer(t *testing.T) {
 	cloud := cloudemu.NewAWS(config.WithAccountID("000000000000"))
 	d := awsserver.DriversFrom(cloud)
-	d.OCM = ocmserver.New(ocmprovider.New(config.NewOptions()))
+	d.OCM = openshift.NewServer(ocmprovider.New(config.NewOptions()), config.RealClock{}, openshift.Access{})
 
 	ts := httptest.NewServer(awsserver.New(d))
 	t.Cleanup(ts.Close)

@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -144,13 +145,13 @@ func ReadBody(w http.ResponseWriter, r *http.Request, f Fields) (body []byte, ok
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
 	out, err := Normalize(raw, f)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -167,7 +168,7 @@ func DecodeJSON(w http.ResponseWriter, r *http.Request, v any, f Fields) bool {
 	}
 
 	if err := json.NewDecoder(bytes.NewReader(body)).Decode(v); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 

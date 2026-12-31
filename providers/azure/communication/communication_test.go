@@ -7,17 +7,21 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/communication"
+	"github.com/stackshy/cloudemu/v2/services/communication/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *communication.Mock {
 	return communication.New(config.NewOptions())
 }
 
-func standardInput() *communication.Input {
-	return &communication.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Tags:          map[string]string{"env": "dev"},
-		Identity:      &communication.Identity{Type: "SystemAssigned"},
+		Identity:      &driver.Identity{Type: "SystemAssigned"},
 		DataLocation:  "United States",
 		LinkedDomains: []string{"/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Communication/emailServices/es/domains/d"},
 	}
@@ -143,11 +147,11 @@ func TestUserAssignedIdentityMintsIDs(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/ua"
-	in := &communication.Input{
+	in := &driver.Input{
 		DataLocation: "United States",
-		Identity: &communication.Identity{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]communication.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	}
 
@@ -170,7 +174,7 @@ func TestValidateRejectsMissingDataLocation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", &communication.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "acs1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing dataLocation: err = %v, want InvalidArgument", err)
 	}
 }
@@ -227,7 +231,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -246,7 +250,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}

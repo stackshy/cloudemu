@@ -11,7 +11,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -32,7 +31,7 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	rg, err := m.reserveReplicationGroup(ctx, &cfg)
+	rg, err := m.reserveReplicationGroup(&cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -48,8 +47,8 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	out := m.commitReplicationGroup(&rg)
-	m.emitMemberMetrics(out, nil)
+	out := m.commitReplicationGroup(&rg, cfg.Tags)
+	m.emitMemberMetrics(ctx, out, nil)
 
 	return out, nil
 }
@@ -57,7 +56,7 @@ func (m *Mock) CreateReplicationGroup(
 // reserveReplicationGroup validates a create under mu, builds the group, and
 // reserves its id in the creating state.
 func (m *Mock) reserveReplicationGroup(
-	ctx context.Context, cfg *cachedriver.ReplicationGroupConfig,
+	cfg *cachedriver.ReplicationGroupConfig,
 ) (cachedriver.ReplicationGroup, error) {
 	if cfg.ID == "" {
 		return cachedriver.ReplicationGroup{}, cerrors.New(cerrors.InvalidArgument, "ReplicationGroupId is required")
@@ -70,7 +69,7 @@ func (m *Mock) reserveReplicationGroup(
 		return cachedriver.ReplicationGroup{}, rgAlreadyExists(cfg.ID)
 	}
 
-	rg, err := m.buildReplicationGroup(ctx, cfg)
+	rg, err := m.buildReplicationGroup(cfg)
 	if err != nil {
 		return cachedriver.ReplicationGroup{}, err
 	}
@@ -88,13 +87,17 @@ func (m *Mock) reserveReplicationGroup(
 	return rg, nil
 }
 
-// commitReplicationGroup stores a provisioned group and drops its reservation.
-func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedriver.ReplicationGroup {
+// commitReplicationGroup stores a provisioned group with its tags and drops
+// its reservation.
+func (m *Mock) commitReplicationGroup(
+	rg *cachedriver.ReplicationGroup, tags map[string]string,
+) *cachedriver.ReplicationGroup {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	delete(m.rgRes, rg.ID)
 	m.replicationGroups.Set(rg.ID, *rg)
+	m.seedTags(rg.ARN, tags)
 	m.recordGroupCreated(rg)
 
 	// Under AsyncSettle a fresh group reports creating until the window elapses
@@ -102,29 +105,16 @@ func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedr
 	m.rgSettle.Begin(rg.ID, statusCreating, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheSettle))
 
-	result := cloneReplicationGroup(rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(rg.ID, result.Status)
 
 	return &result
 }
 
-// cloneReplicationGroup copies a group so callers cannot alias its stored
-// member list.
-func cloneReplicationGroup(rg *cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
-	out := *rg
-	out.MemberClusters = append([]string(nil), rg.MemberClusters...)
-	out.LogDeliveryConfigurations = append([]cachedriver.LogDeliveryConfiguration(nil), rg.LogDeliveryConfigurations...)
-	out.SecurityGroupIDs = slices.Clone(rg.SecurityGroupIDs)
-	out.UserGroupIDs = slices.Clone(rg.UserGroupIDs)
-	out.NodeGroups = cloneNodeGroups(rg.NodeGroups)
-
-	return out
-}
-
 // buildReplicationGroup applies the restore seed and defaults to a create
 // request and validates it against its parents. The caller holds mu.
 func (m *Mock) buildReplicationGroup(
-	ctx context.Context, cfg *cachedriver.ReplicationGroupConfig,
+	cfg *cachedriver.ReplicationGroupConfig,
 ) (cachedriver.ReplicationGroup, error) {
 	// A restore (SnapshotName set) seeds the unset config fields from the
 	// snapshot before defaults are applied.
@@ -155,10 +145,10 @@ func (m *Mock) buildReplicationGroup(
 		return cachedriver.ReplicationGroup{}, ferr
 	}
 
-	rg := m.assembleReplicationGroup(regionctx.RegionOr(ctx, m.opts.Region), cfg, engine, mode, plans)
+	rg := m.assembleReplicationGroup(m.opts.Region, cfg, engine, mode, plans)
 
 	if len(rg.MemberClusters) > maxClusterNodes {
-		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, cachedriver.FaultNodeQuotaForClusterExceeded,
 			"the requested node count (%d) exceeds the limit of %d nodes per cluster", len(rg.MemberClusters), maxClusterNodes)
 	}
 
@@ -227,7 +217,8 @@ func (m *Mock) assembleReplicationGroup(
 
 		AtRestEncryptionEnabled:   cfg.AtRestEncryptionEnabled,
 		TransitEncryptionEnabled:  cfg.TransitEncryptionEnabled,
-		AuthTokenEnabled:          cfg.AuthTokenEnabled,
+		AuthTokenEnabled:          cfg.AuthTokenEnabled || cfg.AuthToken != "",
+		AuthToken:                 cfg.AuthToken,
 		KmsKeyID:                  cfg.KmsKeyID,
 		SnapshotRetentionLimit:    cfg.SnapshotRetentionLimit,
 		SnapshotWindow:            cfg.SnapshotWindow,
@@ -303,7 +294,7 @@ func (m *Mock) provisionPrimaryEndpoint(ctx context.Context, rg *cachedriver.Rep
 		Endpoint: net.JoinHostPort(rg.PrimaryAddress, strconv.Itoa(rg.PrimaryPort)),
 	}
 
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, rg.AuthToken); err != nil {
 		return err
 	}
 
@@ -328,7 +319,7 @@ func (m *Mock) provisionConfigurationEndpoint(ctx context.Context, rg *cachedriv
 		Endpoint: net.JoinHostPort(rg.ConfigurationAddress, strconv.Itoa(rg.ConfigurationPort)),
 	}
 
-	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+	if err := cacheengine.ProvisionWithToken(ctx, m.opts.CacheEngine, &info, rg.AuthToken); err != nil {
 		return err
 	}
 
@@ -372,13 +363,13 @@ func (m *Mock) DescribeReplicationGroups(
 		out := make([]cachedriver.ReplicationGroup, 0, len(stored)+len(m.rgRes))
 
 		for i := range stored {
-			rg := cloneReplicationGroup(&stored[i])
+			rg := stored[i].Clone()
 			rg.Status = m.settleRGStatus(rg.ID, rg.Status)
 			out = append(out, rg)
 		}
 
 		for _, r := range m.rgRes {
-			rg := cloneReplicationGroup(&r.record)
+			rg := r.record.Clone()
 			rg.Status = r.state
 			out = append(out, rg)
 		}
@@ -406,14 +397,14 @@ func (m *Mock) DescribeReplicationGroups(
 // reservation. The caller holds mu.
 func (m *Mock) describeReplicationGroup(id string) (cachedriver.ReplicationGroup, error) {
 	if rg, ok := m.replicationGroups.Get(id); ok {
-		out := cloneReplicationGroup(&rg)
+		out := rg.Clone()
 		out.Status = m.settleRGStatus(id, out.Status)
 
 		return out, nil
 	}
 
 	if r, reserved := m.rgRes[id]; reserved {
-		out := cloneReplicationGroup(&r.record)
+		out := r.record.Clone()
 		out.Status = r.state
 
 		return out, nil
@@ -454,7 +445,7 @@ func (m *Mock) ModifyReplicationGroup(
 		return nil, err
 	}
 
-	rg = cloneReplicationGroup(&rg)
+	rg = rg.Clone()
 
 	if numCacheNodes > 0 {
 		if rg.ClusterEnabled {
@@ -474,7 +465,7 @@ func (m *Mock) ModifyReplicationGroup(
 	m.rgSettle.Begin(id, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 
-	result := cloneReplicationGroup(&rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil
@@ -508,7 +499,7 @@ func (m *Mock) ModifyReplicationGroupDescription(
 	rg.Description = description
 	m.replicationGroups.Set(id, rg)
 
-	result := cloneReplicationGroup(&rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil
@@ -535,7 +526,7 @@ func (m *Mock) ModifyReplicationGroupParameterGroup(
 	rg.ParameterGroupName = name
 	m.replicationGroups.Set(id, rg)
 
-	result := cloneReplicationGroup(&rg)
+	result := rg.Clone()
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil
@@ -570,7 +561,7 @@ func (m *Mock) DeleteReplicationGroup(
 	for i := range rg.NodeGroups {
 		for _, mem := range rg.NodeGroups[i].Members {
 			if mem.ClusterID != retained {
-				m.putNodeMetrics(mem.ClusterID, mem.NodeID, mem.Role == roleReplica, false)
+				m.putNodeMetrics(ctx, mem.ClusterID, mem.NodeID, mem.Role == roleReplica, false)
 			}
 		}
 	}
@@ -597,7 +588,7 @@ func (m *Mock) deleteReplicationGroup(
 	}
 
 	if opts.FinalSnapshotIdentifier != "" {
-		if _, err := m.createSnapshotLocked(ctx, cachedriver.SnapshotConfig{
+		if _, err := m.createSnapshotLocked(cachedriver.SnapshotConfig{
 			SnapshotName:       opts.FinalSnapshotIdentifier,
 			ReplicationGroupID: id,
 		}); err != nil {
@@ -611,13 +602,14 @@ func (m *Mock) deleteReplicationGroup(
 	m.rgSettle.Clear(id)
 
 	if opts.RetainPrimaryCluster {
+		delete(m.tagsByARN, rg.ARN)
 		m.retainPrimaryCluster(&rg)
 		m.mu.Unlock()
 
 		return rg, nil
 	}
 
-	last := cloneReplicationGroup(&rg)
+	last := rg.Clone()
 	last.Status = statusDeleting
 	m.rgRes[id] = &reservation[cachedriver.ReplicationGroup]{state: statusDeleting, record: last}
 	m.mu.Unlock()
@@ -635,6 +627,8 @@ func (m *Mock) deleteReplicationGroup(
 
 		return rg, derr
 	}
+
+	delete(m.tagsByARN, rg.ARN)
 
 	return rg, nil
 }
@@ -659,6 +653,8 @@ func (m *Mock) retainPrimaryCluster(rg *cachedriver.ReplicationGroup) {
 		NumCacheNodes:           1,
 		SubnetGroupName:         rg.SubnetGroupName,
 		AutoMinorVersionUpgrade: true,
+		AuthTokenEnabled:        rg.AuthTokenEnabled,
+		PrimaryKey:              rg.AuthToken,
 	}
 
 	m.caches.Set(rg.ID, &cacheData{info: info, items: memstore.New[cacheItem]()})

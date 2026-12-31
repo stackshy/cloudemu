@@ -10,14 +10,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/oci/nosql"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// The table store hands back pointers, so an ALTER mutates the very record a
-// concurrent GetTable is projecting, and a row write mutates the store a
-// concurrent scan is walking. These tests fail under -race if the Mock's mutex
-// is dropped from either path.
+// An ALTER edits a clone of the table, so a concurrent GetTable never sees it
+// half written, but the rows it rewrites are the ones a concurrent scan walks.
+// These tests fail under -race if the Mock's mutex is dropped from either path.
 
 const raceGoroutines = 16
 
@@ -38,7 +36,7 @@ func TestConcurrentRowsAndTableReads(t *testing.T) {
 
 			_, err := m.PutOCIRow(ctx, compartmentA, "users", map[string]any{
 				"id": float64(i), "email": fmt.Sprintf("u%d@x.com", i), "name": "n",
-			}, nosql.WriteOptions{})
+			}, driver.OCIWriteOptions{})
 			assert.NoError(t, err)
 		}()
 
@@ -81,7 +79,7 @@ func TestConcurrentRowsAndTableReads(t *testing.T) {
 }
 
 // TestConcurrentTableMutationAndProjection alters the schema while readers
-// project it, which is the path where a store pointer is mutated in place.
+// project it.
 func TestConcurrentTableMutationAndProjection(t *testing.T) {
 	t.Parallel()
 
@@ -99,7 +97,7 @@ func TestConcurrentTableMutationAndProjection(t *testing.T) {
 
 			// Exactly one goroutine wins each column name; the rest see
 			// AlreadyExists, never a corrupted column list.
-			_, err := m.UpdateOCITable(ctx, compartmentA, "users", nosql.TableUpdate{
+			_, err := m.UpdateOCITable(ctx, compartmentA, "users", driver.OCITableUpdate{
 				DDLStatement: fmt.Sprintf("ALTER TABLE users (ADD c%d STRING)", i),
 			})
 			assert.NoError(t, err)
@@ -109,7 +107,7 @@ func TestConcurrentTableMutationAndProjection(t *testing.T) {
 			defer wg.Done()
 
 			_, err := m.CreateOCIIndex(ctx, compartmentA, "users",
-				nosql.IndexSpec{Name: fmt.Sprintf("i%d", i), Columns: []string{"name"}}, true)
+				driver.OCIIndexSpec{Name: fmt.Sprintf("i%d", i), Columns: []string{"name"}}, true)
 			assert.NoError(t, err)
 		}()
 
@@ -160,21 +158,21 @@ func TestConcurrentQueryDelete(t *testing.T) {
 
 			_, err := m.PutOCIRow(ctx, compartmentA, "users", map[string]any{
 				"id": float64(i), "email": "x@y.z", "name": "n",
-			}, nosql.WriteOptions{})
+			}, driver.OCIWriteOptions{})
 			assert.NoError(t, err)
 		}()
 
 		go func() {
 			defer wg.Done()
 
-			_, err := m.QueryOCI(ctx, compartmentA, fmt.Sprintf("DELETE FROM users WHERE id = %d", i), 0)
+			_, _, err := m.QueryOCI(ctx, compartmentA, fmt.Sprintf("DELETE FROM users WHERE id = %d", i), "", 0)
 			assert.NoError(t, err)
 		}()
 	}
 
 	wg.Wait()
 
-	_, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", 0)
+	_, _, err := m.QueryOCI(ctx, compartmentA, "SELECT * FROM users", "", 0)
 	assert.NoError(t, err)
 	assert.Equal(t, cerrors.OK, cerrors.GetCode(err))
 }

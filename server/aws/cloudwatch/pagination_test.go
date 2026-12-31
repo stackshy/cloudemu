@@ -332,7 +332,7 @@ func TestQueryDescribeAlarmsPaginates(t *testing.T) {
 	for i := 0; i < total; i++ {
 		if err := prov.CreateAlarm(context.Background(), mondriver.AlarmConfig{
 			Name: fmt.Sprintf("alarm-%d", i), Namespace: "MyApp", MetricName: "Latency",
-			ComparisonOperator: "GreaterThanThreshold", Threshold: 10, Period: 60, EvaluationPeriods: 1,
+			ComparisonOperator: "GreaterThanThreshold", Threshold: 10, Period: 60, EvaluationPeriods: 1, Stat: "Average",
 		}); err != nil {
 			t.Fatalf("seed CreateAlarm[%d]: %v", i, err)
 		}

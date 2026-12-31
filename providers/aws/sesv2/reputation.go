@@ -53,9 +53,9 @@ func (m *Mock) ListReputationEntities(_ context.Context) ([]driver.ReputationEnt
 
 // UpdateReputationEntityCustomerManagedStatus sets an entity's managed status.
 func (m *Mock) UpdateReputationEntityCustomerManagedStatus(
-	_ context.Context, entityType, reference, status string,
+	ctx context.Context, entityType, reference, status string,
 ) error {
-	if _, err := m.GetReputationEntity(context.Background(), entityType, reference); err != nil {
+	if _, err := m.GetReputationEntity(ctx, entityType, reference); err != nil {
 		return err
 	}
 
@@ -69,8 +69,8 @@ func (m *Mock) UpdateReputationEntityCustomerManagedStatus(
 }
 
 // UpdateReputationEntityPolicy sets an entity's reputation management policy.
-func (m *Mock) UpdateReputationEntityPolicy(_ context.Context, entityType, reference, policy string) error {
-	if _, err := m.GetReputationEntity(context.Background(), entityType, reference); err != nil {
+func (m *Mock) UpdateReputationEntityPolicy(ctx context.Context, entityType, reference, policy string) error {
+	if _, err := m.GetReputationEntity(ctx, entityType, reference); err != nil {
 		return err
 	}
 

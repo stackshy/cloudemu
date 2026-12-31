@@ -173,12 +173,7 @@ func (h *Handler) getKeyPolicy(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		name := req.PolicyName
-		if name == "" {
-			name = kmsdriver.DefaultPolicyName
-		}
-
-		return getKeyPolicyResponse{Policy: doc, PolicyName: name}, nil
+		return getKeyPolicyResponse{Policy: doc, PolicyName: kmsdriver.DefaultPolicyName}, nil
 	})
 }
 

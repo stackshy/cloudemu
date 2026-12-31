@@ -9,13 +9,14 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 func TestCreateAppServicePlanDefaults(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	plan, err := m.CreateAppServicePlan(ctx, AppServicePlan{Name: "consumption"})
+	plan, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{Name: "consumption"})
 	require.NoError(t, err)
 
 	// Real Azure fills in the Consumption defaults when the SKU is omitted.
@@ -71,7 +72,7 @@ func TestCreateAppServicePlanDerivesTierFromSKU(t *testing.T) {
 		t.Run(tc.sku, func(t *testing.T) {
 			m := newTestMock()
 
-			plan, err := m.CreateAppServicePlan(ctx, AppServicePlan{Name: "p", SKUName: tc.sku})
+			plan, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{Name: "p", SKUName: tc.sku})
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, plan.SKUTier)
 		})
@@ -84,7 +85,7 @@ func TestCreateAppServicePlanPreservesExplicitTier(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	plan, err := m.CreateAppServicePlan(ctx, AppServicePlan{Name: "p", SKUName: "B1", SKUTier: "Standard"})
+	plan, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{Name: "p", SKUName: "B1", SKUTier: "Standard"})
 	require.NoError(t, err)
 	assert.Equal(t, "Standard", plan.SKUTier)
 }
@@ -93,7 +94,7 @@ func TestCreateAppServicePlanEmptyName(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateAppServicePlan(ctx, AppServicePlan{})
+	_, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "name is required")
 }
@@ -109,7 +110,7 @@ func TestListAppServicePlansRoundTrip(t *testing.T) {
 	})
 
 	t.Run("explicit values round-trip", func(t *testing.T) {
-		_, err := m.CreateAppServicePlan(ctx, AppServicePlan{
+		_, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{
 			Name:     "premium",
 			Location: "westus2",
 			SKUName:  "P1v3",
@@ -143,14 +144,14 @@ func TestDeleteAppServicePlanRejectedWhileSiteAssigned(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateAppServicePlan(ctx, AppServicePlan{
+	_, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{
 		Name: "plan1", Subscription: "sub1", ResourceGroup: "rgA", SKUName: "B1",
 	})
 	require.NoError(t, err)
 
 	// A site assigned to the plan (ServerFarmID = the plan's ARM id) blocks
 	// the delete, even though the site lives in a different resource group.
-	_, err = m.UpsertSiteMeta(ctx, SiteMeta{
+	_, err = m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "site1", Subscription: "sub1", ResourceGroup: "rgB",
 		ServerFarmID: idgen.AzureID("sub1", "rgA", "Microsoft.Web", "serverfarms", "plan1"),
 	})
@@ -175,12 +176,12 @@ func TestAppServicePlanResourceGroupIsolation(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	_, err := m.CreateAppServicePlan(ctx, AppServicePlan{
+	_, err := m.CreateAppServicePlan(ctx, driver.AppServicePlan{
 		Name: "default", Subscription: "sub1", ResourceGroup: "rgA", SKUName: "B1",
 	})
 	require.NoError(t, err)
 
-	_, err = m.CreateAppServicePlan(ctx, AppServicePlan{
+	_, err = m.CreateAppServicePlan(ctx, driver.AppServicePlan{
 		Name: "default", Subscription: "sub1", ResourceGroup: "rgB", SKUName: "P1v3",
 	})
 	require.NoError(t, err)

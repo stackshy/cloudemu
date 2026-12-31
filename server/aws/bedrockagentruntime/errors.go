@@ -1,11 +1,11 @@
 package bedrockagentruntime
 
 import (
-	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -18,56 +18,26 @@ type errorBody struct {
 	ResourceName string `json:"resourceName,omitempty"`
 }
 
-// writeError writes a restJson1 error response with the given HTTP status,
-// error type, and message.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	writeErrorFor(w, status, errType, msg, "")
+// errorTable holds the Bedrock agent runtime exceptions that differ from the shared ones.
+// A failed call to a foundation model, knowledge base or action is Unavailable.
+// https://docs.aws.amazon.com/bedrock/latest/APIReference/API_agent-runtime_InvokeAgent.html
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.ResourceExhausted: {Status: http.StatusBadRequest, Type: "ServiceQuotaExceededException"},
+		cerrors.Unavailable:       {Status: http.StatusFailedDependency, Type: "DependencyFailedException"},
+	}, Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "ValidationException"},
+	}})
 }
 
-// writeErrorFor writes an error response that names the resource involved.
-func writeErrorFor(w http.ResponseWriter, status int, errType, msg, resource string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg, ResourceName: resource})
-}
-
-// writeErr maps cloudemu canonical errors to runtime-shaped error responses.
+// writeErr writes err as the Bedrock agent runtime answers it. The dependency
+// that failed is named in the body when the provider knows it.
 func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		// A state conflict: an ended session, an active session deleted, a
-		// finished flow execution stopped.
-		writeError(w, http.StatusConflict, "ConflictException", cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.Unavailable:
-		// A resource the agent depends on (an action-group Lambda) failed;
-		// resourceName names it when the backend knows it.
-		var re *driver.ResourceError
-
-		resource := ""
-		if errors.As(err, &re) {
-			resource = re.ResourceName
-		}
-
-		writeErrorFor(w, http.StatusFailedDependency, "DependencyFailedException", cerrors.Message(err), resource)
-	case cerrors.IsThrottled(err):
-		writeError(w, http.StatusTooManyRequests, "ThrottlingException", cerrors.Message(err))
-	case cerrors.IsPermissionDenied(err):
-		writeError(w, http.StatusForbidden, "AccessDeniedException", cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		writeError(w, http.StatusBadRequest, "ServiceQuotaExceededException", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalServerException", cerrors.Message(err))
-	}
+	d, _ := cerrors.DetailOf[driver.ErrorDetails](err)
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg, ResourceName: d.ResourceName})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "ValidationException", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }

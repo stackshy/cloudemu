@@ -80,9 +80,6 @@ func (m *Mock) GetEventDataStore(_ context.Context, arn string) (*driver.EventDa
 		return nil, err
 	}
 
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
-
 	out := copyEDS(&ed.eds)
 
 	return &out, nil
@@ -99,61 +96,66 @@ func (m *Mock) UpdateEventDataStore(
 		return nil, err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	var result *driver.EventDataStore
 
-	e := &ed.eds
-	if e.Status != driver.EDSStatusEnabled {
-		return nil, errEDSInvalidStatus("event data store %q is %s and cannot be updated", e.ARN, e.Status)
-	}
-
-	if in.Name != nil && *in.Name != e.Name {
-		if !m.edsNameIdx.SetIfAbsent(*in.Name, e.ARN) {
-			return nil, errEDSExists(*in.Name)
+	err = m.editEDS(ed, func(ed *edsData) error {
+		e := &ed.eds
+		if e.Status != driver.EDSStatusEnabled {
+			return errEDSInvalidStatus("event data store %q is %s and cannot be updated", e.ARN, e.Status)
 		}
 
-		// Free the old name only if this store still owns that claim, so a
-		// concurrent recreate under the old name isn't clobbered.
-		m.freeEDSName(e.Name, e.ARN)
-		e.Name = *in.Name
-	}
+		if in.Name != nil && *in.Name != e.Name {
+			if !m.edsNameIdx.SetIfAbsent(*in.Name, e.ARN) {
+				return errEDSExists(*in.Name)
+			}
 
-	if in.BillingMode != nil {
-		e.BillingMode = *in.BillingMode
-	}
-
-	if in.RetentionPeriod != nil {
-		if *in.RetentionPeriod < minRetention || *in.RetentionPeriod > maxRetention {
-			return nil, errInvalidParameter("RetentionPeriod must be between %d and %d days", minRetention, maxRetention)
+			// Free the old name only if this store still owns that claim, so a
+			// concurrent recreate under the old name isn't clobbered.
+			m.freeEDSName(e.Name, e.ARN)
+			e.Name = *in.Name
 		}
 
-		e.RetentionPeriod = *in.RetentionPeriod
-	}
+		if in.BillingMode != nil {
+			e.BillingMode = *in.BillingMode
+		}
 
-	if in.MultiRegionEnabled != nil {
-		e.MultiRegionEnabled = *in.MultiRegionEnabled
-	}
+		if in.RetentionPeriod != nil {
+			if *in.RetentionPeriod < minRetention || *in.RetentionPeriod > maxRetention {
+				return errInvalidParameter("RetentionPeriod must be between %d and %d days", minRetention, maxRetention)
+			}
 
-	if in.OrganizationEnabled != nil {
-		e.OrganizationEnabled = *in.OrganizationEnabled
-	}
+			e.RetentionPeriod = *in.RetentionPeriod
+		}
 
-	if in.TerminationProtectionEnabled != nil {
-		e.TerminationProtectionEnabled = *in.TerminationProtectionEnabled
-	}
+		if in.MultiRegionEnabled != nil {
+			e.MultiRegionEnabled = *in.MultiRegionEnabled
+		}
 
-	if in.KMSKeyID != nil {
-		e.KMSKeyID = *in.KMSKeyID
-	}
+		if in.OrganizationEnabled != nil {
+			e.OrganizationEnabled = *in.OrganizationEnabled
+		}
 
-	if in.AdvancedEventSelectors != nil {
-		e.AdvancedEventSelectors = copyAdvSelectors(in.AdvancedEventSelectors)
-	}
+		if in.TerminationProtectionEnabled != nil {
+			e.TerminationProtectionEnabled = *in.TerminationProtectionEnabled
+		}
 
-	e.UpdatedAt = m.now()
-	out := copyEDS(e)
+		if in.KMSKeyID != nil {
+			e.KMSKeyID = *in.KMSKeyID
+		}
 
-	return &out, nil
+		if in.AdvancedEventSelectors != nil {
+			e.AdvancedEventSelectors = copyAdvSelectors(in.AdvancedEventSelectors)
+		}
+
+		e.UpdatedAt = m.now()
+		out := copyEDS(e)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteEventDataStore marks an event data store PENDING_DELETION (soft delete,
@@ -164,27 +166,26 @@ func (m *Mock) DeleteEventDataStore(_ context.Context, arn string) error {
 		return err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	return m.editEDS(ed, func(ed *edsData) error {
+		// Already pending deletion: no-op. Re-running delete must not touch the name
+		// index, or it could free a claim now owned by a recreated same-name store.
+		if ed.eds.Status == driver.EDSStatusPendingDeletion {
+			return nil
+		}
 
-	// Already pending deletion: no-op. Re-running delete must not touch the name
-	// index, or it could free a claim now owned by a recreated same-name store.
-	if ed.eds.Status == driver.EDSStatusPendingDeletion {
+		if ed.eds.TerminationProtectionEnabled {
+			return errEDSTerminationProtected(arn)
+		}
+
+		ed.eds.Status = driver.EDSStatusPendingDeletion
+		ed.eds.UpdatedAt = m.now()
+		// Free the name so a same-name store can be recreated during the deletion
+		// window; RestoreEventDataStore re-claims it. Free only if this store still
+		// owns the claim (guards against a concurrent recreate under the same name).
+		m.freeEDSName(ed.eds.Name, ed.eds.ARN)
+
 		return nil
-	}
-
-	if ed.eds.TerminationProtectionEnabled {
-		return errEDSTerminationProtected(arn)
-	}
-
-	ed.eds.Status = driver.EDSStatusPendingDeletion
-	ed.eds.UpdatedAt = m.now()
-	// Free the name so a same-name store can be recreated during the deletion
-	// window; RestoreEventDataStore re-claims it. Free only if this store still
-	// owns the claim (guards against a concurrent recreate under the same name).
-	m.freeEDSName(ed.eds.Name, ed.eds.ARN)
-
-	return nil
+	})
 }
 
 // freeEDSName removes name -> arn from the name index only when the index still
@@ -205,25 +206,30 @@ func (m *Mock) RestoreEventDataStore(_ context.Context, arn string) (*driver.Eve
 		return nil, err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	var result *driver.EventDataStore
 
-	if ed.eds.Status != driver.EDSStatusPendingDeletion {
-		return nil, errEDSInvalidStatus(
-			"event data store %q is %s and cannot be restored", arn, ed.eds.Status)
-	}
+	err = m.editEDS(ed, func(ed *edsData) error {
+		if ed.eds.Status != driver.EDSStatusPendingDeletion {
+			return errEDSInvalidStatus(
+				"event data store %q is %s and cannot be restored", arn, ed.eds.Status)
+		}
 
-	// Re-claim the name freed on delete; if a new store took it meanwhile, the
-	// restore conflicts.
-	if !m.edsNameIdx.SetIfAbsent(ed.eds.Name, ed.eds.ARN) {
-		return nil, errEDSExists(ed.eds.Name)
-	}
+		// Re-claim the name freed on delete; if a new store took it meanwhile, the
+		// restore conflicts.
+		if !m.edsNameIdx.SetIfAbsent(ed.eds.Name, ed.eds.ARN) {
+			return errEDSExists(ed.eds.Name)
+		}
 
-	ed.eds.Status = driver.EDSStatusEnabled
-	ed.eds.UpdatedAt = m.now()
-	out := copyEDS(&ed.eds)
+		ed.eds.Status = driver.EDSStatusEnabled
+		ed.eds.UpdatedAt = m.now()
+		out := copyEDS(&ed.eds)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // ListEventDataStores returns all stores ordered by ARN, paginated.
@@ -232,9 +238,6 @@ func (m *Mock) ListEventDataStores(
 ) ([]driver.EventDataStore, string, error) {
 	out, next := paginate(m.eds.All(), nextToken, maxResults,
 		func(ed *edsData) driver.EventDataStore {
-			ed.mu.RLock()
-			defer ed.mu.RUnlock()
-
 			return copyEDS(&ed.eds)
 		},
 		func(e driver.EventDataStore) string { return e.ARN },
@@ -259,20 +262,19 @@ func (m *Mock) setEDSStatus(arn, status string) error {
 		return err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	return m.editEDS(ed, func(ed *edsData) error {
+		// A store pending deletion is inactive: ingestion cannot be started/stopped
+		// against it until it is restored.
+		if ed.eds.Status == driver.EDSStatusPendingDeletion {
+			return errEDSInvalidStatus(
+				"event data store %q is %s and does not support ingestion changes", arn, ed.eds.Status)
+		}
 
-	// A store pending deletion is inactive: ingestion cannot be started/stopped
-	// against it until it is restored.
-	if ed.eds.Status == driver.EDSStatusPendingDeletion {
-		return errEDSInvalidStatus(
-			"event data store %q is %s and does not support ingestion changes", arn, ed.eds.Status)
-	}
+		ed.eds.Status = status
+		ed.eds.UpdatedAt = m.now()
 
-	ed.eds.Status = status
-	ed.eds.UpdatedAt = m.now()
-
-	return nil
+		return nil
+	})
 }
 
 // EnableFederation enables Lake Formation federation for an event data store.
@@ -284,18 +286,21 @@ func (m *Mock) EnableFederation(
 		return "", "", "", err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	err = m.editEDS(ed, func(ed *edsData) error {
+		if ed.eds.Status != driver.EDSStatusEnabled {
+			return errEDSInvalidStatus(
+				"event data store %q is %s and does not support federation changes", edsARN, ed.eds.Status)
+		}
 
-	if ed.eds.Status != driver.EDSStatusEnabled {
-		return "", "", "", errEDSInvalidStatus(
-			"event data store %q is %s and does not support federation changes", edsARN, ed.eds.Status)
-	}
+		ed.federationRoleARN = roleARN
+		ed.federationStatus = "ENABLED"
 
-	ed.federationRoleARN = roleARN
-	ed.federationStatus = "ENABLED"
+		outARN, federationRoleARN, federationStatus = ed.eds.ARN, ed.federationRoleARN, ed.federationStatus
 
-	return ed.eds.ARN, ed.federationRoleARN, ed.federationStatus, nil
+		return nil
+	})
+
+	return outARN, federationRoleARN, federationStatus, err
 }
 
 // DisableFederation disables federation for an event data store.
@@ -307,18 +312,21 @@ func (m *Mock) DisableFederation(
 		return "", "", err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	err = m.editEDS(ed, func(ed *edsData) error {
+		if ed.eds.Status != driver.EDSStatusEnabled {
+			return errEDSInvalidStatus(
+				"event data store %q is %s and does not support federation changes", edsARN, ed.eds.Status)
+		}
 
-	if ed.eds.Status != driver.EDSStatusEnabled {
-		return "", "", errEDSInvalidStatus(
-			"event data store %q is %s and does not support federation changes", edsARN, ed.eds.Status)
-	}
+		ed.federationStatus = "DISABLED"
+		ed.federationRoleARN = ""
 
-	ed.federationStatus = "DISABLED"
-	ed.federationRoleARN = ""
+		outARN, federationStatus = ed.eds.ARN, ed.federationStatus
 
-	return ed.eds.ARN, ed.federationStatus, nil
+		return nil
+	})
+
+	return outARN, federationStatus, err
 }
 
 func derefBool(p *bool, def bool) bool {

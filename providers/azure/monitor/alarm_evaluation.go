@@ -1,10 +1,14 @@
 package monitor
 
 import (
+	"context"
 	"fmt"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/alarmeval"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
+	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // alertFire is one transition into ALARM waiting for its action groups. It
@@ -15,12 +19,17 @@ type alertFire struct {
 	now      time.Time
 }
 
-// Tick evaluates every alert rule that is due at now and reports whether any
-// rule changed state. It has the Tickable signature of the shared scheduler
-// seam. Reads already evaluate lazily, so nothing has to call it.
-func (m *Mock) Tick(now time.Time) bool {
-	return m.evaluateDue(now)
+// Tick evaluates every alert rule that is due at now and applies the metric
+// retention, also to series nothing reads. It reports whether any of that
+// changed state.
+func (m *Mock) Tick(_ context.Context, now time.Time) bool {
+	changed := m.evaluateDue(now)
+
+	return m.metrics.Compact(now) || changed
 }
+
+// TickPhase runs the alert rules after the services that publish metrics in the same tick.
+func (*Mock) TickPhase() int { return config.TickPhaseMonitor }
 
 // evaluateDue evaluates each alert rule whose evaluation interval has passed
 // since it was last evaluated. It reports whether any rule changed state.
@@ -37,9 +46,9 @@ func (m *Mock) evaluateDue(now time.Time) bool {
 			continue
 		}
 
-		old := a.State
-		fires = append(fires, m.evaluateLocked(a, now))
-		changed = changed || a.State != old
+		next, fire := m.evaluateStoredLocked(a, now)
+		fires = append(fires, fire)
+		changed = changed || next.State != a.State
 	}
 
 	m.alarmMu.Unlock()
@@ -51,16 +60,17 @@ func (m *Mock) evaluateDue(now time.Time) bool {
 
 // evaluateMetricAlarms evaluates, right away, every alert rule on one of the
 // given metrics.
-func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
+func (m *Mock) evaluateMetricAlarms(metrics map[metricstore.Metric]bool) {
 	now := m.opts.Clock.Now()
 
 	var fires []*alertFire
 
 	m.alarmMu.Lock()
 
-	for _, a := range m.alarms.All() {
-		if alarmReads(a, keys) {
-			fires = append(fires, m.evaluateLocked(a, now))
+	for _, name := range m.metrics.Watchers(metrics) {
+		if a, ok := m.alarms.Get(name); ok {
+			_, fire := m.evaluateStoredLocked(a, now)
+			fires = append(fires, fire)
 		}
 	}
 
@@ -72,7 +82,7 @@ func (m *Mock) evaluateMetricAlarms(keys map[metricKey]bool) {
 // alarmParams projects an alert rule's thresholds onto the shared evaluator's Params.
 func alarmParams(alarm *alarmData) alarmeval.Params {
 	return alarmeval.Params{
-		Period:             alarm.Period,
+		Period:             periodOrDefault(alarm.Period),
 		EvaluationPeriods:  alarm.EvaluationPeriods,
 		DatapointsToAlarm:  alarm.DatapointsToAlarm,
 		Stat:               alarm.Stat,
@@ -82,22 +92,31 @@ func alarmParams(alarm *alarmData) alarmeval.Params {
 	}
 }
 
-// alarmReads reports whether an alert reads one of the given metrics.
-func alarmReads(a *alarmData, keys map[metricKey]bool) bool {
-	if keys[metricKey{Namespace: a.Namespace, MetricName: a.MetricName}] {
-		return true
-	}
+// alarmDatums reads the data an evaluation at now looks at. The data has whole
+// minutes and so do the periods, so the window holds the same minutes whenever
+// in a minute the alert is evaluated.
+func (m *Mock) alarmDatums(
+	namespace, name string, dims map[string]string, unit string, params *alarmeval.Params, now time.Time,
+) []driver.MetricDatum {
+	match := func(have map[string]string) bool { return matchAlarmDimensions(have, dims) }
 
-	for i := range a.Criteria {
-		if keys[metricKey{Namespace: a.Criteria[i].Namespace, MetricName: a.Criteria[i].MetricName}] {
-			return true
-		}
-	}
-
-	return false
+	// The window ends with now; the end of a read is exclusive.
+	return m.datums(namespace, name, unit, match, params.WindowStart(now), now.Add(1), params.Period)
 }
 
-// evaluateLocked evaluates one alert rule at now and applies the result. The
+// evaluateStoredLocked evaluates the stored alert rule a at now on a copy, stores
+// the copy and returns it. The caller holds alarmMu, so nothing writes the
+// alert rule in between.
+func (m *Mock) evaluateStoredLocked(a *alarmData, now time.Time) (*alarmData, *alertFire) {
+	next := a.Clone()
+	fire := m.evaluateLocked(next, now)
+	m.alarms.Set(next.Name, next)
+
+	return next, fire
+}
+
+// evaluateLocked evaluates one alert rule at now and applies the result to
+// alarm, which is not stored yet. The
 // caller holds alarmMu.
 func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alertFire {
 	if len(alarm.Criteria) > 0 {
@@ -107,7 +126,7 @@ func (m *Mock) evaluateLocked(alarm *alarmData, now time.Time) *alertFire {
 	params := alarmParams(alarm)
 	at := params.EvaluationTime(now)
 
-	filtered := m.collectFilteredDatums(alarm.Namespace, alarm.MetricName, alarm.Dimensions, alarm.Unit, params.WindowStart(at), at)
+	filtered := m.alarmDatums(alarm.Namespace, alarm.MetricName, alarm.Dimensions, alarm.Unit, &params, at)
 	out := alarmeval.EvaluateWindow(filtered, &params, at)
 
 	alarm.LastEvaluatedAt = now
@@ -168,7 +187,7 @@ func (m *Mock) evaluateCriteriaLocked(alarm *alarmData, now time.Time) *alertFir
 		params.Threshold = c.Threshold
 		at := params.EvaluationTime(now)
 
-		filtered := m.collectFilteredDatums(c.Namespace, c.MetricName, c.Dimensions, alarm.Unit, params.WindowStart(at), at)
+		filtered := m.alarmDatums(c.Namespace, c.MetricName, c.Dimensions, alarm.Unit, &params, at)
 		if out := alarmeval.EvaluateWindow(filtered, &params, at); !out.Retain {
 			c.State = out.State
 		}

@@ -25,9 +25,9 @@ type cloudfrontSnapshot struct {
 	Seq                  int64                                     `json:"seq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. CloudFront holds no
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. CloudFront holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	dists, err := m.dists.Snapshot()
 	if err != nil {
 		return nil, fmt.Errorf("cloudfront: snapshot distributions: %w", err)
@@ -63,7 +63,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		Seq:                  m.snapshotSeq(),
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotInvalidations() map[string]map[string]driver.Invalidation {
@@ -97,9 +97,9 @@ func (m *Mock) snapshotSeq() int64 {
 
 // Restore rebuilds the mock's state under the original identities: distribution
 // ids, ARNs, ETags, tags, and per-distribution invalidations survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap cloudfrontSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudfront: parse snapshot: %w", err)
 	}
 

@@ -23,6 +23,8 @@ const (
 
 // AzureSearch is the full Azure AI Search surface: the ARM control plane plus
 // the search data plane.
+//
+//cloudemu:primary
 type AzureSearch interface {
 	SearchControl
 	SearchDataPlane

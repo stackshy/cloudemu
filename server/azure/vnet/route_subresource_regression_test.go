@@ -8,6 +8,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKStandaloneRouteSubresource drives the real armnetwork RoutesClient
@@ -20,7 +22,7 @@ func TestSDKStandaloneRouteSubresource(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +46,7 @@ func TestSDKStandaloneRouteSubresource(t *testing.T) {
 
 	pollDone(t, cp)
 
-	routes, err := armnetwork.NewRoutesClient(rtSubID, fakeCred{}, opts)
+	routes, err := armnetwork.NewRoutesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +118,7 @@ func TestSDKRouteDisableBgpPropagation(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,14 +170,15 @@ func TestSDKRouteDisableBgpPropagation(t *testing.T) {
 }
 
 // TestSDKRouteNextHopTypeValidation guards the nextHopType validation on the
-// standalone route path: an unknown next-hop type is rejected, and a
-// nextHopIpAddress is only permitted when the type is VirtualAppliance.
+// standalone route path and inside a route table PUT: an unknown next-hop type is rejected, and a
+// nextHopIpAddress is required when the type is VirtualAppliance and refused
+// for the others.
 func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, fakeCred{}, opts)
+	rtClient, err := armnetwork.NewRouteTablesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +192,7 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 
 	pollDone(t, cp)
 
-	routes, err := armnetwork.NewRoutesClient(rtSubID, fakeCred{}, opts)
+	routes, err := armnetwork.NewRoutesClient(rtSubID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,6 +216,13 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 				NextHopIPAddress: to.Ptr("10.0.0.4"),
 			},
 		},
+		{
+			name: "virtual-appliance-without-ip",
+			props: &armnetwork.RoutePropertiesFormat{
+				AddressPrefix: to.Ptr("10.1.0.0/16"),
+				NextHopType:   to.Ptr(armnetwork.RouteNextHopTypeVirtualAppliance),
+			},
+		},
 	} {
 		_, rerr := routes.BeginCreateOrUpdate(ctx, "rg-1", "rt-valid", tc.name, armnetwork.Route{
 			Properties: tc.props,
@@ -221,6 +231,21 @@ func TestSDKRouteNextHopTypeValidation(t *testing.T) {
 		var respErr *azcore.ResponseError
 		if !errors.As(rerr, &respErr) || respErr.StatusCode != 400 {
 			t.Fatalf("%s: want 400, got %v", tc.name, rerr)
+		}
+
+		_, terr := rtClient.BeginCreateOrUpdate(ctx, "rg-1", "rt-refused", armnetwork.RouteTable{
+			Location: to.Ptr("eastus"),
+			Properties: &armnetwork.RouteTablePropertiesFormat{
+				Routes: []*armnetwork.Route{{Name: to.Ptr(tc.name), Properties: tc.props}},
+			},
+		}, nil)
+		if !errors.As(terr, &respErr) || respErr.StatusCode != 400 {
+			t.Fatalf("%s in a route table: want 400, got %v", tc.name, terr)
+		}
+
+		_, gerr := rtClient.Get(ctx, "rg-1", "rt-refused", nil)
+		if !errors.As(gerr, &respErr) || respErr.StatusCode != 404 {
+			t.Fatalf("%s: the refused route table must not exist, got %v", tc.name, gerr)
 		}
 	}
 }

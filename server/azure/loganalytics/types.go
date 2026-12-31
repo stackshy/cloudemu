@@ -3,7 +3,6 @@ package loganalytics
 import (
 	"maps"
 
-	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -19,8 +18,7 @@ type workspaceSKU struct {
 
 // workspaceProperties is the subset of Log Analytics workspace properties we
 // model. RetentionInDays round-trips through the driver; provisioningState,
-// customerId and sku are Azure-only ARM fields tracked in the wire handler's
-// per-workspace metadata.
+// customerId and sku are ARM attributes in Workspace.Meta.
 type workspaceProperties struct {
 	ProvisioningState string        `json:"provisioningState,omitempty"`
 	RetentionInDays   *int32        `json:"retentionInDays,omitempty"`
@@ -76,13 +74,13 @@ type workspaceRequest struct {
 
 // settings returns the request's workspace settings. A PUT replaces them, so
 // anything the body leaves out reads back as the real default.
-func (req *workspaceRequest) settings() laprov.WorkspaceSettings {
+func (req *workspaceRequest) settings() logdriver.WorkspaceSettings {
 	p := req.Properties
 	if p == nil {
-		return laprov.WorkspaceSettings{}
+		return logdriver.WorkspaceSettings{}
 	}
 
-	ws := laprov.WorkspaceSettings{
+	ws := logdriver.WorkspaceSettings{
 		Features:        maps.Clone(p.Features),
 		IngestionAccess: p.PublicNetworkAccessForIngestion,
 		QueryAccess:     p.PublicNetworkAccessForQuery,
@@ -115,27 +113,27 @@ func (req *workspaceRequest) skuName() string {
 	return req.Properties.SKU.Name
 }
 
-// toWorkspaceJSON renders a driver log group as an ARM workspace, folding in the
-// Azure-only ARM fields (location, customerId GUID, sku) held in meta.
-func toWorkspaceJSON(info *logdriver.LogGroupInfo, meta *laprov.WorkspaceMeta) workspaceJSON {
-	retention := int32(info.RetentionDays) //nolint:gosec // retention days is a small positive value
+// toWorkspaceJSON renders a workspace as its ARM envelope.
+func toWorkspaceJSON(ws *logdriver.Workspace) workspaceJSON {
+	meta := &ws.Meta
+	retention := int32(ws.RetentionDays) //nolint:gosec // retention days is a small positive value
 
 	return workspaceJSON{
-		ID:       info.ResourceID,
-		Name:     info.Name,
+		ID:       ws.ResourceID,
+		Name:     ws.Name,
 		Type:     providerName + "/" + typeWorkspaces,
 		Location: meta.Location,
-		Tags:     info.Tags,
+		Tags:     ws.Tags,
 		Properties: workspaceProperties{
 			ProvisioningState: provisioningSucceeded,
 			RetentionInDays:   &retention,
 			CustomerID:        meta.CustomerID,
 			SKU:               &workspaceSKU{Name: meta.SKU},
-			CreatedDate:       info.CreatedAt,
+			CreatedDate:       ws.CreatedAt,
 
 			Features:                        meta.Settings.EffectiveFeatures(),
-			PublicNetworkAccessForIngestion: laprov.Access(meta.Settings.IngestionAccess),
-			PublicNetworkAccessForQuery:     laprov.Access(meta.Settings.QueryAccess),
+			PublicNetworkAccessForIngestion: logdriver.Access(meta.Settings.IngestionAccess),
+			PublicNetworkAccessForQuery:     logdriver.Access(meta.Settings.QueryAccess),
 			ForceCmkForQuery:                meta.Settings.ForceCmk,
 			WorkspaceCapping:                workspaceCappingOutput{DailyQuotaGb: meta.Settings.DailyQuota(), DataIngestionStatus: "RespectQuota"},
 		},
