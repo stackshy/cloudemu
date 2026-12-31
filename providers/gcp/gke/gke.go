@@ -269,7 +269,8 @@ func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Oper
 	return m.recordOperationAsync(opType, location, target, time.Time{}, 0)
 }
 
-// recordOperationAsync keeps the operation running for the target's settle window.
+// recordOperationAsync publishes the target's deadline with the record so
+// even the first concurrent list sees a running operation while it settles.
 func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
 	rec, err := m.ops.Record(opdriver.Start{
 		Name:         idgen.GenerateID("operation-"),

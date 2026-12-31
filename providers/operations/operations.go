@@ -131,18 +131,25 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 	}.Clone() // the caller keeps its slices
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
 
 	op.Seq = m.seq + 1
 
 	r, err := newEntry(&op)
 	if err != nil {
+		m.mu.Unlock()
 		return opdriver.Operation{}, err
 	}
 
 	r.pendingUntil = s.PendingUntil
 	m.seq = op.Seq
 	m.add(r)
+	m.mu.Unlock()
+
+	// The deadline can pass while publishing the record. Observe it after
+	// unlocking, as a concurrent reader can already see the operation.
+	if !s.PendingUntil.IsZero() {
+		now = m.clock.Now()
+	}
 
 	return r.observed(now), nil
 }
