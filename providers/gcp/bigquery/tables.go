@@ -61,8 +61,6 @@ func defaultModes(fields []driver.Field) {
 	}
 }
 
-// checkAppendedFields rejects new columns inserted before existing
-// ones; BigQuery only allows appending columns at the end.
 func validateFieldChange(oldByName map[string]driver.Field, newField *driver.Field) error {
 	oldField, ok := oldByName[strings.ToLower(newField.Name)]
 	if !ok {
@@ -84,6 +82,8 @@ func validateFieldChange(oldByName map[string]driver.Field, newField *driver.Fie
 	return nil
 }
 
+// checkAppendedFields rejects new columns inserted before existing
+// ones; BigQuery only allows appending columns at the end.
 func checkAppendedFields(oldByName map[string]driver.Field, newSchema []driver.Field) error {
 	seenNewField := false
 
