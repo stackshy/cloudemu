@@ -204,6 +204,10 @@
         "doc": "ListClustersByResourceGroup returns all clusters in a resource group,"
       },
       {
+        "name": "ListKubernetesVersions",
+        "doc": "ListKubernetesVersions returns the versions a cluster can run in a location."
+      },
+      {
         "name": "ListMaintenanceConfigs",
         "doc": "ListMaintenanceConfigs returns all maintenance configs on a cluster."
       },
@@ -5469,12 +5473,20 @@
         "doc": "Get returns the resource, or a NotFound error."
       },
       {
+        "name": "GetTargetType",
+        "doc": "GetTargetType returns one target type, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup",
         "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "ListTargetTypes",
+        "doc": "ListTargetTypes returns the kinds of resource a location's faults act on."
       }
     ],
     "providers": {
@@ -7343,6 +7355,19 @@
           {
             "name": "PutProximityPlacementGroup",
             "doc": "PutProximityPlacementGroup creates or replaces the group. An unknown"
+          }
+        ]
+      },
+      {
+        "name": "AzureRunCommands",
+        "doc": "AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "GetRunCommand",
+            "doc": "GetRunCommand returns one command with its script, or NotFound."
+          },
+          {
+            "name": "ListRunCommands"
           }
         ]
       },
@@ -21731,6 +21756,15 @@
           {
             "name": "SetAzureSubnetNSG",
             "doc": "SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; \"\" removes it."
+          }
+        ]
+      },
+      {
+        "name": "AzureServiceTags",
+        "doc": "AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListServiceTags"
           }
         ]
       },

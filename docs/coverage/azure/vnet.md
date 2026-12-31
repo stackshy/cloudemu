@@ -225,6 +225,12 @@ AzureSecurityGroupLinks is implemented by the Azure networking provider.
 - `ListAzureEffectiveNSGs`
 - `SetAzureSubnetNSG`: SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
 
+### AzureServiceTags
+
+AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListServiceTags`
+
 ### AzureSubnetRules
 
 AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
