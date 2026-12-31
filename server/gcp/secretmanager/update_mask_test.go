@@ -1,8 +1,29 @@
-package secretmanager
+package secretmanager_test
 
-import "testing"
+import (
+	"testing"
+
+	sm "google.golang.org/api/secretmanager/v1"
+)
 
 func TestCheckUpdateMask(t *testing.T) {
+	svc := newSMService(t)
+
+	// A rotation is only valid on a secret with a topic.
+	if _, err := svc.Projects.Secrets.Create("projects/p", &sm.Secret{
+		Replication: &sm.Replication{Automatic: &sm.Automatic{}},
+		Topics:      []*sm.Topic{{Name: "projects/p/topics/t"}},
+	}).SecretId("s").Do(); err != nil {
+		t.Fatalf("create secret: %v", err)
+	}
+
+	const name = "projects/p/secrets/s"
+
+	patch := func(mask string) error {
+		_, err := svc.Projects.Secrets.Patch(name, &sm.Secret{Labels: map[string]string{"a": "b"}}).UpdateMask(mask).Do()
+		return err
+	}
+
 	ok := []string{
 		"labels",
 		"labels,annotations",
@@ -13,15 +34,15 @@ func TestCheckUpdateMask(t *testing.T) {
 		"versionDestroyTtl",
 	}
 	for _, m := range ok {
-		if msg := checkUpdateMask(m); msg != "" {
-			t.Errorf("mask %q: unexpected error %q", m, msg)
+		if err := patch(m); err != nil {
+			t.Errorf("mask %q: unexpected error %v", m, err)
 		}
 	}
 
 	bad := []string{"", "replication", "labels,replication", "name", "labels.foo", "rotation.foo"}
 	for _, m := range bad {
-		if msg := checkUpdateMask(m); msg == "" {
-			t.Errorf("mask %q: expected an error", m)
+		if err := patch(m); !isHTTPStatus(err, 400) {
+			t.Errorf("mask %q: want 400, got %v", m, err)
 		}
 	}
 }

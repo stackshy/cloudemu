@@ -66,18 +66,18 @@ func (m *Mock) DeleteTrainingPipeline(_ context.Context, name string) (*driver.O
 
 	m.trainPipes.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteTrainingPipeline", nil), nil
 }
 
 // --- Pipeline jobs ---
 
 //nolint:dupl // synchronous-create job shape recurs across job families.
-func (m *Mock) CreatePipelineJob(_ context.Context, cfg driver.PipelineJobConfig) (*driver.PipelineJob, error) {
+func (m *Mock) CreatePipelineJob(ctx context.Context, cfg driver.PipelineJobConfig) (*driver.PipelineJob, error) {
 	now := m.now()
 	name := m.resName(cfg.Location, "pipelineJobs", m.newID())
 	pj := &driver.PipelineJob{Name: name, DisplayName: cfg.DisplayName, State: driver.PipelineStateSucceeded, CreateTime: now, EndTime: now}
 	m.pipelineJobs.Set(name, pj)
-	m.emitMetric("pipeline_job/count", 1, map[string]string{"location": orLocation(cfg.Location)})
+	m.emitMetric(ctx, "pipeline_job/count", 1, map[string]string{dimLocation: orLocation(cfg.Location)})
 
 	out := *pj
 
@@ -127,5 +127,5 @@ func (m *Mock) DeletePipelineJob(_ context.Context, name string) (*driver.Operat
 
 	m.pipelineJobs.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeletePipelineJob", nil), nil
 }

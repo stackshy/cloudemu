@@ -13,12 +13,12 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	"github.com/aws/aws-sdk-go-v2/service/ecs"
 	ecstypes "github.com/aws/aws-sdk-go-v2/service/ecs/types"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/container"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/container"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // TestContainerECSRunTaskE2E runs the exact flow a real user runs against AWS ECS:
@@ -28,9 +28,7 @@ import (
 // real container ran to completion (its exit code reaches the wire) and its real
 // stdout was captured and surfaced through the awslogs driver.
 func TestContainerECSRunTaskE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := container.New()
 	t.Cleanup(func() { _ = eng.Close() })

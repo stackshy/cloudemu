@@ -13,6 +13,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmos/armcosmos/v3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const (
@@ -40,7 +42,7 @@ func armClientOptions(ts *httptest.Server) *arm.ClientOptions {
 func newSQLResourcesClient(t *testing.T, ts *httptest.Server, sub string) *armcosmos.SQLResourcesClient {
 	t.Helper()
 
-	c, err := armcosmos.NewSQLResourcesClient(sub, fakeCred{}, armClientOptions(ts))
+	c, err := armcosmos.NewSQLResourcesClient(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	return c
@@ -234,7 +236,7 @@ func TestSDKAccountNameIsGlobalAcrossSubscriptions(t *testing.T) {
 
 	ensureRG(t, ts, "sub-2", "rg-1")
 
-	subB, err := armcosmos.NewDatabaseAccountsClient("sub-2", fakeCred{}, armClientOptions(ts))
+	subB, err := armcosmos.NewDatabaseAccountsClient("sub-2", sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
 	_, err = subB.Get(ctx, "rg-1", "cosmos-global", nil)

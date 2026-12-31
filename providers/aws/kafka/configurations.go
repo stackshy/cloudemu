@@ -100,9 +100,6 @@ func (m *Mock) DescribeConfiguration(_ context.Context, arn string) (*driver.Con
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := snapshotConfig(cd.config)
 
 	return &out, nil
@@ -117,9 +114,7 @@ func (m *Mock) ListConfigurations(
 	all := make([]driver.Configuration, 0, len(vals))
 
 	for _, cd := range vals {
-		cd.mu.RLock()
 		all = append(all, snapshotConfig(cd.config))
-		cd.mu.RUnlock()
 	}
 
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
@@ -142,23 +137,28 @@ func (m *Mock) UpdateConfiguration(
 		return nil, err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var result *driver.Configuration
 
-	next := cd.config.LatestRevision.Revision + 1
-	rev := driver.ConfigurationRevision{
-		Revision:         next,
-		Description:      description,
-		CreationTime:     m.now(),
-		ServerProperties: copyBytes(serverProperties),
-	}
+	err = m.editConfig(cd, func(cd *configData) error {
+		next := cd.config.LatestRevision.Revision + 1
+		rev := driver.ConfigurationRevision{
+			Revision:         next,
+			Description:      description,
+			CreationTime:     m.now(),
+			ServerProperties: copyBytes(serverProperties),
+		}
 
-	cd.config.Revisions = append(cd.config.Revisions, rev)
-	cd.config.LatestRevision = rev
+		cd.config.Revisions = append(cd.config.Revisions, rev)
+		cd.config.LatestRevision = rev
 
-	out := snapshotConfig(cd.config)
+		out := snapshotConfig(cd.config)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteConfiguration removes a configuration.
@@ -182,13 +182,11 @@ func (m *Mock) ListConfigurationRevisions(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	all := make([]driver.ConfigurationRevision, len(cd.config.Revisions))
 
 	for i := range cd.config.Revisions {
 		all[i] = copyRevision(cd.config.Revisions[i])
 	}
-	cd.mu.RUnlock()
 
 	start, end, nextTok, err := m.paginate(len(all), page)
 	if err != nil {
@@ -207,9 +205,6 @@ func (m *Mock) DescribeConfigurationRevision(
 	if err != nil {
 		return nil, nil, err
 	}
-
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
 
 	for i := range cd.config.Revisions {
 		if cd.config.Revisions[i].Revision == revision {

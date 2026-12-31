@@ -7,6 +7,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 )
 
@@ -31,7 +33,7 @@ func TestSnapshotRoundTripBedrockAgent(t *testing.T) {
 	prompt, err := src.CreatePrompt(ctx, driver.PromptConfig{Name: "p1"})
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock()
@@ -114,7 +116,7 @@ func TestSnapshotRoundTripVersionsAndChildren(t *testing.T) {
 	_, err = src.PutResourcePolicy(ctx, kb.ARN, `{"a":1}`, "")
 	require.NoError(t, err)
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newMock()
@@ -163,7 +165,7 @@ func TestRestoreLegacyAgentReportsDefaults(t *testing.T) {
 	// An agent as an older build stored it, without the two members.
 	src.agents.Set("LEGACY0001", &driver.Agent{ID: "LEGACY0001", Name: "old", Status: driver.AgentNotPrepared, Version: driver.DraftVersion})
 
-	raw, err := src.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 
 	m := newMock()
@@ -173,4 +175,63 @@ func TestRestoreLegacyAgentReportsDefaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, driver.AgentCollaborationDisabled, got.AgentCollaboration)
 	assert.Equal(t, driver.OrchestrationTypeDefault, got.OrchestrationType)
+}
+
+// TestSnapshotKeepsUnsetRawBlocks proves the pass-through blocks nobody set stay
+// unset after a restore, instead of becoming the JSON value null.
+func TestSnapshotKeepsUnsetRawBlocks(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	agent, err := src.CreateAgent(ctx, driver.AgentConfig{Name: "a1"})
+	require.NoError(t, err)
+
+	group, err := src.CreateAgentActionGroup(ctx, driver.ActionGroupConfig{
+		AgentID: agent.ID, AgentVersion: driver.DraftVersion, Name: "g",
+	})
+	require.NoError(t, err)
+
+	flow, err := src.CreateFlow(ctx, driver.FlowConfig{Name: "f1", ExecutionRoleArn: "arn:aws:iam::123456789012:role/flow"})
+	require.NoError(t, err)
+
+	prompt, err := src.CreatePrompt(ctx, driver.PromptConfig{Name: "p1"})
+	require.NoError(t, err)
+
+	kb, err := src.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
+		Name: "kendra", RoleArn: "arn:aws:iam::123456789012:role/kb",
+		KnowledgeBaseConfiguration: []byte(`{"type":"KENDRA","kendraKnowledgeBaseConfiguration":{"kendraIndexArn":` +
+			`"arn:aws:kendra:us-east-1:123456789012:index/0123456789abcdef0123456789abcdef0123"}}`),
+	})
+	require.NoError(t, err)
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newMock()
+	require.NoError(t, dst.Restore(ctx, raw))
+
+	gotKB, err := dst.GetKnowledgeBase(ctx, kb.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gotKB.StorageConfiguration)
+
+	gotAgent, err := dst.GetAgent(ctx, agent.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gotAgent.PromptOverrideConfiguration)
+	assert.Nil(t, gotAgent.GuardrailConfiguration)
+	assert.Nil(t, gotAgent.MemoryConfiguration)
+	assert.Nil(t, gotAgent.CustomOrchestration)
+
+	gotGroup, err := dst.GetAgentActionGroup(ctx, agent.ID, driver.DraftVersion, group.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gotGroup.Executor)
+	assert.Nil(t, gotGroup.APISchema)
+	assert.Nil(t, gotGroup.FunctionSchema)
+
+	gotFlow, err := dst.GetFlow(ctx, flow.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gotFlow.Definition)
+
+	gotPrompt, err := dst.GetPrompt(ctx, prompt.ID)
+	require.NoError(t, err)
+	assert.Nil(t, gotPrompt.Variants)
 }

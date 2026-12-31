@@ -1,0 +1,9 @@
+# cluster without a location
+PUT rg:Microsoft.DBforPostgreSQL/serverGroupsv2/pg?api-version=2022-11-08
+{"properties":{"nodeCount":2,"administratorLoginPassword":"p"}}
+
+# get the cluster
+GET rg:Microsoft.DBforPostgreSQL/serverGroupsv2/pg?api-version=2022-11-08
+
+# nodes
+GET rg:Microsoft.DBforPostgreSQL/serverGroupsv2/pg/servers?api-version=2022-11-08

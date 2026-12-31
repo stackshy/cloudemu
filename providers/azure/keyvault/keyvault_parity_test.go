@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -335,7 +337,7 @@ func TestIssuersAndContactsSurviveSnapshot(t *testing.T) {
 	_, err = m.SetCertificateContacts(ctx, "v", []driver.KVCertificateContact{{Email: "a@b.c"}})
 	require.NoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	fresh := newTestMock()

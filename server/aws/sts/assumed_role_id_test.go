@@ -9,6 +9,7 @@ import (
 	awsiam "github.com/aws/aws-sdk-go-v2/service/iam"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 
+	cloudemu "github.com/stackshy/cloudemu/v2"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -51,7 +52,7 @@ func TestSDKAssumedRoleIDUsesRoleID(t *testing.T) {
 // TestSDKAssumedRoleIDWithoutIAM keeps the synthetic prefix when no IAM driver
 // knows the role.
 func TestSDKAssumedRoleIDWithoutIAM(t *testing.T) {
-	ts := newServer(t, awsserver.Drivers{STS: true, AccountID: testAccountID, Region: testRegion})
+	ts := newServer(t, awsserver.Drivers{STS: cloudemu.NewAWS().STS, AccountID: testAccountID, Region: testRegion})
 
 	out, err := stsClient(t, ts.URL).AssumeRole(context.Background(), &awssts.AssumeRoleInput{
 		RoleArn:         aws.String("arn:aws:iam::" + testAccountID + ":role/anything"),

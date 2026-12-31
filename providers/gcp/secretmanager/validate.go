@@ -1,6 +1,7 @@
 package secretmanager
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -219,6 +221,20 @@ func checkDestroyTTL(info *driver.SecretInfo) error {
 	return nil
 }
 
+// checkReplicationKind checks that a policy is one of automatic and user managed,
+// the latter with a replica. No policy at all is automatic.
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets#Replication
+func checkReplicationKind(r *driver.GCPReplication) error {
+	switch {
+	case r == nil || r.Automatic || len(r.UserManaged) > 0:
+		return nil
+	case r.UserManaged == nil:
+		return gcperr.Invalid("replication must specify automatic or userManaged")
+	default:
+		return gcperr.Invalid("userManaged replication requires at least one replica")
+	}
+}
+
 // checkReplication validates the replica list and CMEK keys. An automatic
 // policy takes a global key, a replica takes a key in its own location.
 func checkReplication(info *driver.SecretInfo) error {
@@ -325,6 +341,36 @@ func checkNextRotation(now time.Time, next string) error {
 	t, err := time.Parse(time.RFC3339Nano, next)
 	if err != nil || t.Before(now.Add(minRotationLead)) || t.After(now.Add(maxRotationPeriod)) {
 		return invalid("nextRotationTime must be an RFC 3339 time at least 300s and at most 100 years from now")
+	}
+
+	return nil
+}
+
+// patchableFields are the secret fields secrets.patch may change, as a JSON or a
+// proto name. Only the listed message subfields are patchable. Map entries
+// and list elements cannot be addressed by an update mask.
+func patchableFields() []string {
+	return []string{
+		"labels", "annotations", "topics", "rotation", "ttl", "expireTime", "expire_time", "versionAliases",
+		"version_aliases", "versionDestroyTtl", "version_destroy_ttl", "customerManagedEncryption", "customer_managed_encryption",
+		"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name",
+		"rotation.rotationPeriod", "rotation.rotation_period", "rotation.nextRotationTime", "rotation.next_rotation_time",
+	}
+}
+
+// CheckSecretMask implements driver.GCPSecrets.
+func (*Mock) CheckSecretMask(_ context.Context, mask string) error {
+	const reason = "invalidArgument"
+
+	if strings.TrimSpace(mask) == "" {
+		return errors.NewReason(errors.InvalidArgument, reason, "update mask is required")
+	}
+
+	for _, f := range strings.Split(mask, ",") {
+		f = strings.TrimSpace(f)
+		if !slices.Contains(patchableFields(), f) {
+			return errors.NewReason(errors.InvalidArgument, reason, "invalid update mask: field \""+f+"\" cannot be updated")
+		}
 	}
 
 	return nil

@@ -7,11 +7,16 @@ import (
 	"crypto/rsa"
 	"crypto/sha256"
 	"crypto/x509"
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awskms "github.com/aws/aws-sdk-go-v2/service/kms"
 	kmstypes "github.com/aws/aws-sdk-go-v2/service/kms/types"
+
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestSDKImportKeyMaterial(t *testing.T) {
@@ -133,5 +138,66 @@ func TestSDKMultiRegion(t *testing.T) {
 		KeyId: aws.String(keyID), PrimaryRegion: aws.String("us-west-2"),
 	}); err != nil {
 		t.Fatalf("UpdatePrimaryRegion: %v", err)
+	}
+}
+
+// TestKMSImportAfterRestore gets import parameters, restores the provider's
+// snapshot into a second provider and imports there with the same token.
+func TestKMSImportAfterRestore(t *testing.T) {
+	ctx := context.Background()
+	src, dst := cloudemu.NewAWS(), cloudemu.NewAWS()
+	c := kmsClientFor(t, src)
+
+	key, err := c.CreateKey(ctx, &awskms.CreateKeyInput{Origin: kmstypes.OriginTypeExternal})
+	if err != nil {
+		t.Fatalf("CreateKey: %v", err)
+	}
+
+	id := key.KeyMetadata.KeyId
+
+	params, err := c.GetParametersForImport(ctx, &awskms.GetParametersForImportInput{
+		KeyId: id, WrappingAlgorithm: kmstypes.AlgorithmSpecRsaesOaepSha256, WrappingKeySpec: kmstypes.WrappingKeySpecRsa2048,
+	})
+	if err != nil {
+		t.Fatalf("GetParametersForImport: %v", err)
+	}
+
+	pub, err := x509.ParsePKIXPublicKey(params.PublicKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wrapped, err := rsa.EncryptOAEP(sha256.New(), rand.Reader, pub.(*rsa.PublicKey), bytes.Repeat([]byte("k"), 32), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seg, err := snapshottest.Take(ctx, src.KMS, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := dst.KMS.Restore(ctx, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	c = kmsClientFor(t, dst)
+	in := &awskms.ImportKeyMaterialInput{
+		KeyId: id, ImportToken: []byte("not the token"), EncryptedKeyMaterial: wrapped,
+		ExpirationModel: kmstypes.ExpirationModelTypeKeyMaterialDoesNotExpire,
+	}
+
+	var invalid *kmstypes.InvalidImportTokenException
+	if _, err := c.ImportKeyMaterial(ctx, in); !errors.As(err, &invalid) {
+		t.Fatalf("import with a wrong token = %v, want InvalidImportTokenException", err)
+	}
+
+	in.ImportToken = params.ImportToken
+	if _, err := c.ImportKeyMaterial(ctx, in); err != nil {
+		t.Fatalf("ImportKeyMaterial after restore: %v", err)
+	}
+
+	if _, err := c.Encrypt(ctx, &awskms.EncryptInput{KeyId: id, Plaintext: []byte("imported")}); err != nil {
+		t.Fatalf("Encrypt with the imported key: %v", err)
 	}
 }

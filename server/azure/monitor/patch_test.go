@@ -8,6 +8,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/monitor/armmonitor"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -172,7 +173,7 @@ func newInsightsServer(t *testing.T) *insightsServer {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor}))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Monitor: cloudP.Monitor, Insights: cloudP.Insights}))
 	t.Cleanup(ts.Close)
 
 	ensureRG(t, ts, "sub-1", "rg-1")
@@ -183,7 +184,7 @@ func newInsightsServer(t *testing.T) *insightsServer {
 func (s *insightsServer) metricAlerts(t *testing.T) *armmonitor.MetricAlertsClient {
 	t.Helper()
 
-	c, err := armmonitor.NewMetricAlertsClient("sub-1", fakeCred{}, armClientOptions(s.ts))
+	c, err := armmonitor.NewMetricAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(s.ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +195,7 @@ func (s *insightsServer) metricAlerts(t *testing.T) *armmonitor.MetricAlertsClie
 func (s *insightsServer) actionGroups(t *testing.T) *armmonitor.ActionGroupsClient {
 	t.Helper()
 
-	c, err := armmonitor.NewActionGroupsClient("sub-1", fakeCred{}, armClientOptions(s.ts))
+	c, err := armmonitor.NewActionGroupsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(s.ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,7 +206,7 @@ func (s *insightsServer) actionGroups(t *testing.T) *armmonitor.ActionGroupsClie
 func (s *insightsServer) activityLogAlerts(t *testing.T) *armmonitor.ActivityLogAlertsClient {
 	t.Helper()
 
-	c, err := armmonitor.NewActivityLogAlertsClient("sub-1", fakeCred{}, armClientOptions(s.ts))
+	c, err := armmonitor.NewActivityLogAlertsClient("sub-1", sdkconfig.AzureCredential(), armClientOptions(s.ts))
 	if err != nil {
 		t.Fatal(err)
 	}

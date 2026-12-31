@@ -3,7 +3,6 @@ package keyvault
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -24,23 +23,6 @@ func writeJSONStatus(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-// writeCertErr maps a canonical cloudemu error to a Key Vault certificate error
-// response.
-func writeCertErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeErr(w, http.StatusNotFound, "CertificateNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err) && strings.Contains(err.Error(), "deleted but recoverable"):
-		writeErrInner(w, http.StatusConflict, "Conflict", cerrors.Message(err), "ObjectIsDeletedButRecoverable")
-	case cerrors.IsAlreadyExists(err):
-		writeErr(w, http.StatusConflict, "Conflict", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeErr(w, http.StatusBadRequest, "BadParameter", cerrors.Message(err))
-	default:
-		writeErr(w, http.StatusInternalServerError, "InternalServerError", cerrors.Message(err))
-	}
-}
-
 func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request, name string) {
 	var req createCertRequest
 	if !wire.DecodeJSON(w, r, &req) {
@@ -58,7 +40,7 @@ func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request,
 	if len(req.Policy) > 0 {
 		var policy certPolicyParse
 		if err := json.Unmarshal(req.Policy, &policy); err != nil {
-			writeErr(w, http.StatusBadRequest, "BadParameter", "invalid certificate policy")
+			writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid certificate policy"))
 			return
 		}
 
@@ -69,20 +51,20 @@ func (h *CertsHandler) createCertificate(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	cert, err := h.kv.CreateCertificate(r.Context(), vaultFromRequest(r), name, &params)
-	if err != nil {
+	if _, err := h.kv.CreateCertificate(r.Context(), vaultFromRequest(r), name, &params); err != nil {
 		writeCertErr(w, err)
 		return
 	}
 
-	// The self-signed certificate is generated synchronously, so the operation
-	// is already completed and its target points at the finished certificate.
+	// The certificate already exists, but Azure always answers a create with an
+	// operation in progress, which has no target yet. Pollers read the
+	// certificate only once GET .../pending says completed, and skip that read
+	// when the create itself does.
 	writeJSONStatus(w, http.StatusAccepted, certOperationJSON{
 		ID:            certID(r, name, pendingSeg),
 		Issuer:        issuer,
-		Status:        "completed",
-		StatusDetails: "self-signed certificate issued",
-		Target:        certID(r, cert.Name, cert.Version),
+		Status:        certOpInProgress,
+		StatusDetails: "Pending certificate created. Certificate request is in progress.",
 	})
 }
 
@@ -154,7 +136,7 @@ func (h *CertsHandler) updateCertificateOperation(w http.ResponseWriter, r *http
 	}
 
 	if req.CancellationRequested == nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "cancellation_requested is required")
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "cancellation_requested is required"))
 		return
 	}
 
@@ -173,7 +155,7 @@ func certOperation(r *http.Request, cert *secretsdriver.KVCertificate) certOpera
 		ID:                    certID(r, cert.Name, pendingSeg),
 		Issuer:                policyIssuer(cert.PolicyRaw),
 		CancellationRequested: cert.CancellationRequested,
-		Status:                "completed",
+		Status:                certOpCompleted,
 		StatusDetails:         "certificate issued",
 		Target:                certID(r, cert.Name, cert.Version),
 	}

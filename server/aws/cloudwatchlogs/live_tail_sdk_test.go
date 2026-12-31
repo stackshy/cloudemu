@@ -17,7 +17,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
 	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream/eventstreamapi"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	cwl "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwltypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 	"github.com/aws/smithy-go/middleware"
@@ -25,6 +24,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
@@ -39,8 +39,9 @@ type liveTailEnv struct {
 	clock     *config.FakeClock
 	url       string
 	cfg       aws.Config
-	// shutdown is stamped onto every request, like cloudemu serve does.
-	shutdown *wire.ShutdownNotifier
+	// beginShutdown ends the shutdown context stamped onto every request, like
+	// cloudemu serve does.
+	beginShutdown context.CancelFunc
 	// provider is closed by a reset or shutdown in serve.
 	provider io.Closer
 
@@ -51,7 +52,10 @@ type liveTailEnv struct {
 func newLiveTailEnv(t *testing.T) *liveTailEnv {
 	t.Helper()
 
-	env := &liveTailEnv{clock: config.NewFakeClock(time.Now()), shutdown: wire.NewShutdownNotifier()}
+	shutdown, begin := context.WithCancel(context.Background())
+	t.Cleanup(begin)
+
+	env := &liveTailEnv{clock: config.NewFakeClock(time.Now()), beginShutdown: begin}
 	cloud := cloudemu.NewAWS(config.WithClock(env.clock))
 	env.provider = cloud
 	srv := awsserver.New(awsserver.Drivers{CloudWatchLogs: cloud.CloudWatchLogs})
@@ -62,7 +66,7 @@ func newLiveTailEnv(t *testing.T) *liveTailEnv {
 		env.mu.Unlock()
 		srv.ServeHTTP(w, r)
 	}))
-	ts.Config.BaseContext = func(net.Listener) context.Context { return env.shutdown.Context(context.Background()) }
+	ts.Config.BaseContext = func(net.Listener) context.Context { return wire.WithShutdown(context.Background(), shutdown) }
 	ts.Start()
 	t.Cleanup(ts.Close)
 
@@ -77,7 +81,7 @@ func newLiveTailEnv(t *testing.T) *liveTailEnv {
 
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", "test", "test", "").Credentials),
 		awsconfig.WithHTTPClient(&http.Client{Transport: readOnlyBodyTransport{env.transport}}),
 	)
 	if err != nil {
@@ -282,7 +286,7 @@ func TestSDKStartLiveTailEndsOnServerShutdown(t *testing.T) {
 		t.Fatal("expected sessionStart first")
 	}
 
-	env.shutdown.Notify()
+	env.beginShutdown()
 
 	deadline := time.After(liveTailSDKWait)
 

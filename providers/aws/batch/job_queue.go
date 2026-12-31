@@ -9,14 +9,6 @@ import (
 
 const jqHealthyReason = "JobQueue Healthy"
 
-//nolint:gocritic // clone intentionally takes a value to return an independent copy-on-write copy
-func cloneJobQueue(q driver.JobQueue) driver.JobQueue {
-	q.Tags = copyTags(q.Tags)
-	q.ComputeEnvironmentOrder = cloneOrder(q.ComputeEnvironmentOrder)
-
-	return q
-}
-
 func cloneOrder(in []driver.ComputeEnvironmentOrder) []driver.ComputeEnvironmentOrder {
 	if in == nil {
 		return nil
@@ -85,7 +77,7 @@ func (m *Mock) CreateJobQueue(_ context.Context, in driver.CreateJobQueueInput) 
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "job queue %q already exists", in.Name)
 	}
 
-	out := cloneJobQueue(q)
+	out := q.Clone()
 
 	return &out, nil
 }
@@ -93,7 +85,7 @@ func (m *Mock) CreateJobQueue(_ context.Context, in driver.CreateJobQueueInput) 
 // DescribeJobQueues returns the named job queues (by name or ARN) in request
 // order, or all of them (name order) when no filter is given.
 func (m *Mock) DescribeJobQueues(_ context.Context, names []string) ([]driver.JobQueue, error) {
-	return describeByNames(m.jobQueues, names, kindJobQueue, cloneJobQueue), nil
+	return describeByNames(m.jobQueues, names, kindJobQueue, driver.JobQueue.Clone), nil
 }
 
 // UpdateJobQueue applies an in-place change; nil fields are left unchanged.
@@ -124,7 +116,7 @@ func (m *Mock) UpdateJobQueue(_ context.Context, in driver.UpdateJobQueueInput) 
 	var updated driver.JobQueue
 
 	ok = m.jobQueues.Update(name, func(q driver.JobQueue) driver.JobQueue {
-		next := cloneJobQueue(q)
+		next := q.Clone()
 		if in.State != nil {
 			next.State = *in.State
 		}
@@ -139,7 +131,7 @@ func (m *Mock) UpdateJobQueue(_ context.Context, in driver.UpdateJobQueueInput) 
 			next.ComputeEnvironmentOrder = cloneOrder(in.ComputeEnvironmentOrder)
 		}
 
-		updated = cloneJobQueue(next)
+		updated = next.Clone()
 
 		return next
 	})

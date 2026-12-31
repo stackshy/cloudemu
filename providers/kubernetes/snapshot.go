@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // errIncompleteSnapshot is returned by Restore when a cluster snapshot is missing
@@ -29,10 +30,8 @@ var errIncompleteSnapshot = errors.New("kubernetes: incomplete cluster snapshot"
 // /k8s/<uid> endpoint answers with the same pods/deployments/CRDs it did before
 // the restart, instead of 404-ing on an unknown cluster.
 //
-// The APIServer implements snapshot.Snapshottable so the logic lives next to the
-// state it owns, but it is wired specially by serverkit (attached to the
-// top-level Snapshot.Kubernetes field, not through the provider-keyed
-// ExportAll/RestoreAll) because the data plane is shared across every cloud.
+// The APIServer is the service dataplane of the provider kubernetes (Targets),
+// because the data plane is shared across every cloud.
 
 var _ snapshot.Snapshottable = (*APIServer)(nil)
 
@@ -63,21 +62,20 @@ type clusterSnapshot struct {
 	// already holds.
 	NextClusterIP uint32 `json:"nextClusterIP"`
 	NextPodIP     uint32 `json:"nextPodIP"`
-	// ServerVersion is what the cluster reports on /version. Older snapshots
-	// lack it and restore with the default.
+	// ServerVersion is what the cluster reports on /version.
 	ServerVersion *version.Info `json:"serverVersion,omitempty"`
 	// Flavor is the served API surface. An OpenShift cluster must restore as
-	// OpenShift, or its *.openshift.io stores are skipped as unknown. Older
-	// snapshots lack it and restore as Kubernetes, which is what they were.
-	Flavor Flavor `json:"flavor,omitempty"`
+	// OpenShift, or its *.openshift.io stores are skipped as unknown.
+	Flavor k8sdriver.Flavor `json:"flavor,omitempty"`
 	// OAuthTokens maps each minted OAuth access token to its user, so a client
 	// that ran `oc login` still resolves to that user after a restore.
 	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
 	// Token is the bearer token of the cluster's kubeconfigs; Distribution and
 	// Name the control plane that created it and its name there.
-	Token        string       `json:"token,omitempty"`
-	Distribution Distribution `json:"distribution,omitempty"`
-	Name         string       `json:"name,omitempty"`
+	Token        string                 `json:"token"`
+	Distribution k8sdriver.Distribution `json:"distribution"`
+	Name         string                 `json:"name"`
+	SignIn       k8sdriver.SignIn       `json:"signIn,omitzero"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -109,12 +107,12 @@ type registryStoreSnapshot struct {
 	Items map[string]*unstructured.Unstructured `json:"items,omitempty"`
 }
 
-// Snapshot serializes every registered cluster's ClusterState. includeAssets is
+// Snapshot serializes every registered cluster's ClusterState. IncludeBodies is
 // ignored (as the EKS/AKS/GKE control-plane snapshots already ignore it):
 // Kubernetes objects are all metadata: a Secret/ConfigMap with its data dropped
 // would be a broken restore, not a smaller one, and the store is small anyway
 // (the Event store is hard-capped at maxStoredEvents).
-func (s *APIServer) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (s *APIServer) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.RLock()
 
 	out := apiServerSnapshot{Clusters: make(map[string]clusterSnapshot, len(s.clusters))}
@@ -128,7 +126,7 @@ func (s *APIServer) Snapshot(_ context.Context, _ bool) (json.RawMessage, error)
 		out.Clusters = nil
 	}
 
-	return json.Marshal(out)
+	return snapshot.Value(out), nil
 }
 
 // snapshot deep-copies this cluster's serializable state under its read lock, so
@@ -150,6 +148,7 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		Token:         s.token,
 		Distribution:  s.distribution,
 		Name:          s.name,
+		SignIn:        s.signIn,
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -204,9 +203,9 @@ func copyObjMap[T interface{ DeepCopy() T }](in map[string]T) map[string]T {
 // lifecycle) re-injected, exactly the path RegisterCluster uses, then its
 // persisted data is loaded on top. Restore fails loudly on a malformed snapshot
 // so a partial/degenerate cluster never silently replaces a valid one.
-func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
+func (s *APIServer) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap apiServerSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("kubernetes: parse snapshot: %w", err)
 	}
 
@@ -274,8 +273,8 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	rebuildEventIndex(st)
 
 	// Restore the resourceVersion high-water mark and the IP allocators. Guard
-	// against a degenerate zero (a well-formed v4 snapshot always carries real
-	// values) so a malformed field can't wedge allocation at the reserved base.
+	// against a degenerate zero (a snapshot always carries real values) so a
+	// malformed field can't wedge allocation at the reserved base.
 	st.rv = cs.RV
 	st.watchFloor = cs.RV
 	st.managedNodes = cs.ManagedNodes
@@ -291,22 +290,12 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 
 	maps.Copy(st.oauthTokens, cs.OAuthTokens)
 
-	// A snapshot without a token keeps the one newClusterState minted.
-	if cs.Token != "" {
-		st.token = cs.Token
-	}
-
-	if cs.Distribution != "" {
-		st.distribution = cs.Distribution
-	}
-
+	st.token = cs.Token
+	st.distribution = cs.Distribution
 	st.name = cs.Name
+	st.signIn = cs.SignIn
 
-	// A snapshot saved before Projects were kept in step with namespaces has the
-	// namespaces but no Project objects; give each namespace its project.
-	st.backfillProjectsLocked()
-
-	if cs.ServerVersion != nil && cs.ServerVersion.GitVersion != "" {
+	if cs.ServerVersion != nil {
 		st.serverVersion = *cs.ServerVersion
 	}
 
@@ -394,6 +383,11 @@ func (cs *clusterSnapshot) validate() error {
 		if cs.Namespaces[ns] == nil {
 			return fmt.Errorf("%w: system namespace %q", errIncompleteSnapshot, ns)
 		}
+	}
+
+	// The authenticate stage picks by them which tokens the cluster takes.
+	if cs.Token == "" || cs.Distribution == "" || cs.Name == "" {
+		return fmt.Errorf("%w: token, distribution or name of the cluster", errIncompleteSnapshot)
 	}
 
 	return nil

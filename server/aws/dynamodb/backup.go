@@ -9,13 +9,6 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// pitrWindower is the optional provider capability reporting a table's
-// continuous-backup restorable window (earliest/latest restorable time). A
-// provider without it simply omits those fields from DescribeContinuousBackups.
-type pitrWindower interface {
-	PITRWindow(ctx context.Context, table string) (earliest, latest float64, err error)
-}
-
 // routeBackups dispatches the on-demand backup and PITR-restore operations.
 // Without them CreateBackup/RestoreTableFromBackup/RestoreTableToPointInTime and
 // friends return UnknownOperationException and no DR flow works.
@@ -45,8 +38,7 @@ func (h *Handler) routeBackups(w http.ResponseWriter, r *http.Request, op string
 func (h *Handler) backuper(w http.ResponseWriter) (dbdriver.Backuper, bool) {
 	b, ok := h.db.(dbdriver.Backuper)
 	if !ok {
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "backups are not supported by this driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "backups are not supported by this driver"))
 
 		return nil, false
 	}
@@ -249,7 +241,7 @@ func (h *Handler) writeRestoredTable(w http.ResponseWriter, r *http.Request, tab
 
 // pitrRecoveryDescription builds the PointInTimeRecoveryDescription block. When
 // PITR is enabled it also carries the restorable window (earliest/latest) via
-// the optional pitrWindower capability.
+// the optional dbdriver.PITRWindower capability.
 func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, enabled bool) map[string]any {
 	status := statusDisabled
 	if enabled {
@@ -259,7 +251,7 @@ func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, ena
 	desc := map[string]any{"PointInTimeRecoveryStatus": status}
 
 	if enabled {
-		if wdw, ok := h.db.(pitrWindower); ok {
+		if wdw, ok := h.db.(dbdriver.PITRWindower); ok {
 			if earliest, latest, err := wdw.PITRWindow(ctx, table); err == nil {
 				desc["EarliestRestorableDateTime"] = earliest
 				desc["LatestRestorableDateTime"] = latest
@@ -268,24 +260,6 @@ func (h *Handler) pitrRecoveryDescription(ctx context.Context, table string, ena
 	}
 
 	return desc
-}
-
-// writeBackupErr maps a provider error to the DynamoDB-specific exception the
-// caller expects: a not-found becomes notFoundEx (BackupNotFoundException or
-// TableNotFoundException depending on the operation), an already-exists becomes
-// TableAlreadyExistsException, and a failed-precondition (PITR off) becomes
-// PointInTimeRecoveryUnavailableException.
-func writeBackupErr(w http.ResponseWriter, err error, notFoundEx string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, notFoundEx, errMessage(err))
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "TableAlreadyExistsException", errMessage(err))
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "PointInTimeRecoveryUnavailableException", errMessage(err))
-	default:
-		writeErr(w, err)
-	}
 }
 
 // backupDetails renders the BackupDetails block common to CreateBackup,
@@ -323,11 +297,6 @@ func backupSummary(info *dbdriver.BackupInfo) map[string]any {
 func backupDescription(info *dbdriver.BackupInfo) map[string]any {
 	src := info.SourceTable
 
-	billing := src.BillingMode
-	if billing == "" {
-		billing = billingProvisioned
-	}
-
 	keySchema := []map[string]string{{"AttributeName": src.PartitionKey, "KeyType": keyTypeHash}}
 	if src.SortKey != "" {
 		keySchema = append(keySchema, map[string]string{"AttributeName": src.SortKey, "KeyType": keyTypeRange})
@@ -341,7 +310,7 @@ func backupDescription(info *dbdriver.BackupInfo) map[string]any {
 		"KeySchema":             keySchema,
 		"TableCreationDateTime": src.CreatedAtUnix,
 		"ItemCount":             info.ItemCount,
-		"BillingMode":           billing,
+		fieldBillingMode:        src.BillingMode,
 		"ProvisionedThroughput": map[string]any{
 			"ReadCapacityUnits":  src.ReadCapacityUnits,
 			"WriteCapacityUnits": src.WriteCapacityUnits,

@@ -6,6 +6,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crm "google.golang.org/api/cloudresourcemanager/v1"
 	"google.golang.org/api/googleapi"
@@ -17,9 +19,8 @@ const testProject = "demo-project"
 func newCRMService(t *testing.T) *crm.Service {
 	t.Helper()
 
-	// The project-IAM handler has no driver, so an empty Drivers bundle still
-	// registers it.
-	srv := gcpserver.New(gcpserver.Drivers{})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{ResourceManager: cloud.ResourceManager, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/azure/eventgrid"
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,6 +70,16 @@ func (rc *blobWebhookReceiver) events() []deliveredEvent {
 	return out
 }
 
+// wait returns the events delivered so far once there are n. Deliveries run after
+// the publish returned.
+func (rc *blobWebhookReceiver) wait(t *testing.T, n int) []deliveredEvent {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return len(rc.events()) >= n }, 5*time.Second, 5*time.Millisecond)
+
+	return rc.events()
+}
+
 // blobSubscriptionProps builds the raw ARM EventSubscription properties JSON a
 // system-topic subscription carries: an optional filter plus a WebHook
 // destination pointing at the receiver.
@@ -86,6 +99,9 @@ func blobSubscriptionProps(endpointURL string, filter map[string]any) string {
 	return string(b)
 }
 
+// accountTopic is the system topic of the storage account.
+var accountTopic = ebdriver.EventGridRef{Subscription: "s", ResourceGroup: "rg", Name: "account"}
+
 // newWiredMocks builds a blob mock wired to an Event Grid mock that share a
 // clock, plus a system topic (a bus named for the storage account) that blob
 // events route to.
@@ -100,9 +116,12 @@ func newWiredMocks(t *testing.T) (*Mock, *eventgrid.Mock) {
 	bm.SetEventGridPublisher(eg)
 
 	// Blob events are system-topic-sourced (they carry the account id on Topic),
-	// so delivery flows through the isolated system-delivery store, not the
-	// user-facing custom-topic buses.
-	eg.EnsureSystemDeliveryBus(AccountName)
+	// so they reach the subscribers of the account's system topic, not of a
+	// custom topic.
+	_, err := eg.CreateOrUpdateSystemTopic(context.Background(), accountTopic, ebdriver.EventGridSystemTopicInput{
+		Source: "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/" + AccountName,
+	})
+	require.NoError(t, err)
 
 	return bm, eg
 }
@@ -110,7 +129,9 @@ func newWiredMocks(t *testing.T) (*Mock, *eventgrid.Mock) {
 func subscribe(t *testing.T, eg *eventgrid.Mock, name, url string, filter map[string]any) {
 	t.Helper()
 
-	require.NoError(t, eg.PutSystemDeliveryRule(AccountName, name, blobSubscriptionProps(url, filter)))
+	require.NoError(t, eg.PutSystemTopicSubscription(context.Background(), accountTopic, ebdriver.EventGridSubscription{
+		Name: name, Properties: json.RawMessage(blobSubscriptionProps(url, filter)),
+	}))
 }
 
 // TestBlobCreatedEmitsToSubscriber covers case (a): a PUT delivers a
@@ -128,7 +149,7 @@ func TestBlobCreatedEmitsToSubscriber(t *testing.T) {
 	require.NoError(t, bm.CreateBucket(ctx, "images"))
 	require.NoError(t, bm.PutObject(ctx, "images", "cat.png", []byte("hello"), "image/png", nil))
 
-	got := receiver.events()
+	got := receiver.wait(t, 1)
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobCreated, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/images/blobs/cat.png", got[0].Subject)
@@ -170,7 +191,7 @@ func TestBlobCreatedEmitsOnCommitBlockList(t *testing.T) {
 		}, "application/octet-stream", nil, nil)
 	require.NoError(t, err)
 
-	got := receiver.events()
+	got := receiver.wait(t, 1)
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobCreated, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/big/blobs/large.bin", got[0].Subject)
@@ -201,9 +222,11 @@ func TestBlobCreatedEmitsOnCopyBlob(t *testing.T) {
 
 	require.NoError(t, bm.CopyObject(ctx, "dst", "copy.txt", driver.CopySource{Bucket: "src", Key: "orig.txt"}))
 
-	got := receiver.events()
-	// Two BlobCreated events: the source PutObject (PutBlob) and the copy (CopyBlob).
+	// Two BlobCreated events: the source PutObject (PutBlob) and the copy
+	// (CopyBlob), which Event Grid delivers in no fixed order.
+	got := receiver.wait(t, 2)
 	require.Len(t, got, 2)
+	slices.SortFunc(got, func(a, b deliveredEvent) int { return strings.Compare(b.Subject, a.Subject) })
 
 	var copyData map[string]any
 	require.NoError(t, json.Unmarshal(got[1].Data, &copyData))
@@ -252,7 +275,7 @@ func TestBlobDeletedEmitsToSubscriber(t *testing.T) {
 	require.NoError(t, bm.PutObject(ctx, "docs", "a.txt", []byte("hi"), "text/plain", nil))
 	require.NoError(t, bm.DeleteObject(ctx, "docs", "a.txt"))
 
-	got := receiver.events()
+	got := receiver.wait(t, 1)
 	require.Len(t, got, 1)
 	assert.Equal(t, eventTypeBlobDeleted, got[0].EventType)
 	assert.Equal(t, "/blobServices/default/containers/docs/blobs/a.txt", got[0].Subject)
@@ -282,7 +305,7 @@ func TestBlobEventSubjectPrefixFilterDropsOtherContainers(t *testing.T) {
 	require.NoError(t, bm.PutObject(ctx, "other", "skip.txt", []byte("x"), "text/plain", nil))
 	require.NoError(t, bm.PutObject(ctx, "wanted", "keep.txt", []byte("y"), "text/plain", nil))
 
-	got := receiver.events()
+	got := receiver.wait(t, 1)
 	require.Len(t, got, 1)
 	assert.Equal(t, "/blobServices/default/containers/wanted/blobs/keep.txt", got[0].Subject)
 }
@@ -317,6 +340,8 @@ func TestBlobEventNoSubscriptionNoDelivery(t *testing.T) {
 
 	require.NoError(t, bm.CreateBucket(ctx, "c"))
 	require.NoError(t, bm.PutObject(ctx, "c", "k", []byte("v"), "text/plain", nil))
+
+	time.Sleep(100 * time.Millisecond) // a delivery would arrive after PutObject returned
 
 	assert.Empty(t, receiver.events())
 }

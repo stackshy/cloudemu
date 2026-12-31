@@ -28,9 +28,6 @@ const (
 	// skuStandard is the sku echoed when a request omits it (Azure's default).
 	skuStandard = "Standard"
 
-	// defaultScaleUnits is the scale-unit count echoed when scaleUnits is unset.
-	defaultScaleUnits = 2
-
 	defaultLocation = "eastus"
 
 	// Modeled properties keys, extracted from the request and re-stamped on read.

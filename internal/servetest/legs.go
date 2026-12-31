@@ -11,16 +11,18 @@ import (
 // Leg is one job of the CI real-user matrix.
 type Leg string
 
-// The CI legs. They stay these four for the whole PR.
+// The CI legs. The round trips of the AWS state rows take longer than every
+// other AWS test together, so they are a leg of their own.
 const (
-	LegAWS   Leg = "aws"
-	LegAzure Leg = "azure"
-	LegGCP   Leg = "gcp"
-	LegOther Leg = "other"
+	LegAWS      Leg = "aws"
+	LegAWSState Leg = "aws-state"
+	LegAzure    Leg = "azure"
+	LegGCP      Leg = "gcp"
+	LegOther    Leg = "other"
 )
 
 // Legs returns the CI matrix. A guard compares it with ci.yml.
-func Legs() []Leg { return []Leg{LegAWS, LegAzure, LegGCP, LegOther} }
+func Legs() []Leg { return []Leg{LegAWS, LegAWSState, LegAzure, LegGCP, LegOther} }
 
 // Environment variables the harness reads.
 const (

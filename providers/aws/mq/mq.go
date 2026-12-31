@@ -41,13 +41,19 @@ type Mock struct {
 	brokers *memstore.Store[driver.Broker]
 	configs *memstore.Store[driver.Configuration]
 	opts    *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Amazon MQ mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		brokers: memstore.New[driver.Broker](),
-		configs: memstore.New[driver.Configuration](),
+		writes:  writes,
+		brokers: memstore.New[driver.Broker](counted),
+		configs: memstore.New[driver.Configuration](counted),
 		opts:    opts,
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	glueprovider "github.com/stackshy/cloudemu/v2/providers/aws/glue"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
@@ -14,8 +15,8 @@ import (
 func requireCrawlerNotRunning(t *testing.T, err error) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExCrawlerNotRunning {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExCrawlerNotRunning {
 		t.Fatalf("err = %v, want %s", err, driver.ExCrawlerNotRunning)
 	}
 }

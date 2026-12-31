@@ -1,0 +1,723 @@
+[codes]
+## Handler.writeKey NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Unauthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKey Aborted
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Unauthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeKeyVersion Aborted
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Unauthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeSecretAction Aborted
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Unauthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## Handler.writeVault Aborted
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError NotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError AlreadyExists
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "Conflict",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError InvalidArgument
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError FailedPrecondition
+status: 409
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "IncorrectState",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError PermissionDenied
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Throttled
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Internal
+status: 500
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InternalServerError",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unimplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError ResourceExhausted
+status: 429
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "TooManyRequests",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unavailable
+status: 503
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "ServiceUnavailable",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Unauthenticated
+status: 401
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthenticated",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeDriverError Aborted
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+[reasons]
+## Handler.writeKey vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeKeyVersion vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeSecretAction vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## Handler.writeVault vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+## writeDriverError vault.ErrNoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "no etag match"
+}
+
+[pairs]
+## methodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "method not allowed"
+}
+
+## notFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "no such vault resource"
+}
+
+## ocirest.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 404 NotAuthorizedOrNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 412 NoEtagMatch
+status: 412
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NoEtagMatch",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+

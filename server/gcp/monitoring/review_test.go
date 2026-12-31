@@ -14,6 +14,7 @@ import (
 	monitoring "google.golang.org/api/monitoring/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -34,7 +35,7 @@ func listSeries(t *testing.T, svc *monitoring.Service, project, filter string) [
 
 func TestEmittedMetricsHaveTheirMonitoredResource(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 
@@ -322,7 +323,7 @@ func TestDistributionAlignersAndRegexFilter(t *testing.T) {
 // Writing 200 series on top of a long history must not rescan it per series.
 func TestManySeriesOnLongHistory(t *testing.T) {
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
 	t.Cleanup(ts.Close)
 
@@ -413,5 +414,50 @@ func TestDistributionBucketLimits(t *testing.T) {
 		case err != nil:
 			t.Errorf("%s: %v", tc.name, err)
 		}
+	}
+}
+
+// Two stored series that are one series of the API hold points with the same
+// end time; a page cut between them loses none.
+func TestPagePointsWithOneEndTime(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring}))
+	t.Cleanup(ts.Close)
+
+	svc := newClient(t, ts)
+	end := time.Now().Truncate(time.Second)
+	datum := func(value float64, at time.Time, dims map[string]string) mondriver.MetricDatum {
+		return mondriver.MetricDatum{
+			Namespace: "custom.googleapis.com", MetricName: "twice", Value: value, Timestamp: at, Dimensions: dims,
+		}
+	}
+
+	if err := cloudP.CloudMonitoring.PutMetricData(t.Context(), []mondriver.MetricDatum{
+		datum(1, end.Add(-time.Minute), map[string]string{"a": "1"}),
+		datum(2, end, map[string]string{"a": "1"}),
+		datum(3, end, map[string]string{"a": "1", "project_id": "mock-project"}),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	list := func(size int64) (points int) {
+		call := svc.Projects.TimeSeries.List("projects/mock-project").Filter(`metric.type="custom.googleapis.com/twice"`).
+			IntervalStartTime(rfc(end.Add(-time.Hour))).IntervalEndTime(rfc(end)).PageSize(size)
+
+		if err := call.Pages(t.Context(), func(page *monitoring.ListTimeSeriesResponse) error {
+			for _, s := range page.TimeSeries {
+				points += len(s.Points)
+			}
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		return points
+	}
+
+	if all, paged := list(100), list(1); all != 3 || paged != all {
+		t.Fatalf("%d points in one page, %d in pages of one, want 3", all, paged)
 	}
 }

@@ -1,7 +1,6 @@
 package apigatewayv2
 
 import (
-	"net/http"
 	"strconv"
 	"strings"
 
@@ -11,6 +10,9 @@ import (
 const trueValue = "true"
 
 const (
+	// methodOptions is the method of a CORS preflight.
+	methodOptions = "OPTIONS"
+
 	hdrOrigin       = "Origin"
 	hdrReqMethod    = "Access-Control-Request-Method"
 	hdrReqHeaders   = "Access-Control-Request-Headers"
@@ -52,7 +54,7 @@ func originAllowed(c *driver.Cors, origin string) bool {
 // Access-Control-Request-Method, the shape API Gateway answers itself when CORS
 // is configured.
 func isPreflight(in *driver.InvokeInput) bool {
-	return in.Method == http.MethodOptions && header(in.Headers, hdrOrigin) != "" && header(in.Headers, hdrReqMethod) != ""
+	return in.Method == methodOptions && header(in.Headers, hdrOrigin) != "" && header(in.Headers, hdrReqMethod) != ""
 }
 
 // corsHeaders returns the response headers for an allowed origin, nil otherwise.

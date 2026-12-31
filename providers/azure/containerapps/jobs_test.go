@@ -12,7 +12,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/containerapps"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const jobNm = "job-1"
@@ -23,20 +27,20 @@ func clockMock() (*containerapps.Mock, *config.FakeClock) {
 	return containerapps.New(&config.Options{Clock: clock}), clock
 }
 
-func jobInput(envID string, cfg containerapps.JobConfiguration) *containerapps.JobInput {
+func jobInput(envID string, cfg driver.JobConfiguration) *driver.JobInput {
 	if cfg.ReplicaTimeout == 0 {
 		cfg.ReplicaTimeout = 300
 	}
 
-	return &containerapps.JobInput{
+	return &driver.JobInput{
 		Location: region, EnvironmentID: envID, Configuration: cfg,
-		Template: containerapps.JobTemplate{Containers: []containerapps.JobContainer{{
-			Container: containerapps.Container{Name: "main", Image: "busybox"}, Command: []string{"date"},
+		Template: driver.JobTemplate{Containers: []driver.JobContainer{{
+			Container: driver.Container{Name: "main", Image: "busybox"}, Command: []string{"date"},
 		}}},
 	}
 }
 
-func mustJob(t *testing.T, m *containerapps.Mock, in *containerapps.JobInput) containerapps.Job {
+func mustJob(t *testing.T, m *containerapps.Mock, in *driver.JobInput) driver.Job {
 	t.Helper()
 
 	job, _, err := m.CreateOrUpdateJob(context.Background(), sub, rg, jobNm, in)
@@ -47,14 +51,14 @@ func mustJob(t *testing.T, m *containerapps.Mock, in *containerapps.JobInput) co
 	return job
 }
 
-func scheduled(expr string) containerapps.JobConfiguration {
-	return containerapps.JobConfiguration{
+func scheduled(expr string) driver.JobConfiguration {
+	return driver.JobConfiguration{
 		TriggerType:           containerapps.TriggerSchedule,
-		ScheduleTriggerConfig: &containerapps.JobSchedule{CronExpression: expr},
+		ScheduleTriggerConfig: &driver.JobSchedule{CronExpression: expr},
 	}
 }
 
-func executions(t *testing.T, m *containerapps.Mock) []containerapps.JobExecution {
+func executions(t *testing.T, m *containerapps.Mock) []driver.JobExecution {
 	t.Helper()
 
 	execs, err := m.ListJobExecutions(context.Background(), sub, rg, jobNm)
@@ -76,12 +80,12 @@ func TestAppAndJobNeedEnvironment(t *testing.T) {
 		"not an id":    {"prod-env", region},
 		"other region": {env.ARMID(), "westus"},
 	} {
-		_, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &containerapps.AppInput{Location: in.location, EnvironmentID: in.env})
+		_, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm, &driver.AppInput{Location: in.location, EnvironmentID: in.env})
 		if !cerrors.IsNotFound(err) || cerrors.Message(err) != "Environment "+in.env+" was not found." {
 			t.Errorf("%s: app error = %v", name, err)
 		}
 
-		job := jobInput(in.env, containerapps.JobConfiguration{})
+		job := jobInput(in.env, driver.JobConfiguration{})
 		job.Location = in.location
 
 		if _, _, err = m.CreateOrUpdateJob(ctx, sub, rg, jobNm, job); !cerrors.IsNotFound(err) {
@@ -89,7 +93,7 @@ func TestAppAndJobNeedEnvironment(t *testing.T) {
 		}
 	}
 
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, "rg-2", appNm, &containerapps.AppInput{
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, "rg-2", appNm, &driver.AppInput{
 		Location: "East US", EnvironmentID: strings.ToUpper(env.ARMID()),
 	}); err != nil {
 		t.Errorf("app in another group, other casing: %v", err)
@@ -101,8 +105,8 @@ func TestDeleteEnvironmentInUse(t *testing.T) {
 	ctx := context.Background()
 	env := mustEnv(t, m)
 
-	mustApp(t, m, &containerapps.AppInput{Location: region, EnvironmentID: env.ARMID()})
-	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+	mustApp(t, m, &driver.AppInput{Location: region, EnvironmentID: env.ARMID()})
+	mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 
 	_, err := m.DeleteEnvironment(ctx, sub, rg, envNm)
 	want := "The specified environment env-1 cannot be deleted because it still contains 2 ContainerApps"
@@ -129,13 +133,13 @@ func TestPurgeKeepsEnvironmentUsedElsewhere(t *testing.T) {
 	ctx := context.Background()
 	env := mustEnv(t, m)
 
-	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+	mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 
-	if _, _, err := m.CreateOrUpdateApp(ctx, sub, "rg-2", appNm, &containerapps.AppInput{EnvironmentID: env.ARMID()}); err != nil {
+	if _, _, err := m.CreateOrUpdateApp(ctx, sub, "rg-2", appNm, &driver.AppInput{EnvironmentID: env.ARMID()}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err == nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err == nil {
 		t.Fatal("purge should report the environment another group uses")
 	}
 
@@ -143,11 +147,11 @@ func TestPurgeKeepsEnvironmentUsedElsewhere(t *testing.T) {
 		t.Errorf("job after purge: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, "rg-2"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: "rg-2"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, sub, rg); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: sub, ResourceGroup: rg}); err != nil {
 		t.Fatalf("purge once unused: %v", err)
 	}
 }
@@ -156,7 +160,7 @@ func TestJobConfigurationRules(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 
-	for name, cfg := range map[string]containerapps.JobConfiguration{
+	for name, cfg := range map[string]driver.JobConfiguration{
 		"no cron":       {TriggerType: containerapps.TriggerSchedule},
 		"bad cron":      scheduled("61 * * * *"),
 		"six fields":    scheduled("0 0 * * * *"),
@@ -169,13 +173,13 @@ func TestJobConfigurationRules(t *testing.T) {
 		}
 	}
 
-	job := mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+	job := mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 	if c := job.Configuration; c.TriggerType != "Manual" || *c.ManualTriggerConfig.Parallelism != 1 ||
 		*c.ManualTriggerConfig.ReplicaCompletionCount != 1 {
 		t.Errorf("manual defaults = %+v", c)
 	}
 
-	job = mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{TriggerType: containerapps.TriggerEvent}))
+	job = mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{TriggerType: containerapps.TriggerEvent}))
 	if s := job.Configuration.EventTriggerConfig.Scale; *s.PollingInterval != 30 || *s.MinExecutions != 0 || *s.MaxExecutions != 100 {
 		t.Errorf("event defaults = %+v", s)
 	}
@@ -185,7 +189,7 @@ func TestJobExecutionLifecycle(t *testing.T) {
 	m, clock := clockMock()
 	ctx := context.Background()
 	env := mustEnv(t, m)
-	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+	mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 
 	first, err := m.StartJob(ctx, sub, rg, jobNm, nil)
 	if err != nil || first.Status != containerapps.ExecutionRunning || !first.EndTime.IsZero() {
@@ -199,8 +203,8 @@ func TestJobExecutionLifecycle(t *testing.T) {
 		t.Fatalf("after a minute = %+v, %v", got, err)
 	}
 
-	second, err := m.StartJob(ctx, sub, rg, jobNm, &containerapps.JobTemplate{Containers: []containerapps.JobContainer{{
-		Container: containerapps.Container{Name: "main", Image: "alpine"},
+	second, err := m.StartJob(ctx, sub, rg, jobNm, &driver.JobTemplate{Containers: []driver.JobContainer{{
+		Container: driver.Container{Name: "main", Image: "alpine"},
 	}}})
 	if err != nil || second.Template.Containers[0].Image != "alpine" {
 		t.Fatalf("StartJob with an override = %+v, %v", second, err)
@@ -280,7 +284,7 @@ func TestDeleteJobDeletesExecutions(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 	env := mustEnv(t, m)
-	in := jobInput(env.ARMID(), containerapps.JobConfiguration{})
+	in := jobInput(env.ARMID(), driver.JobConfiguration{})
 	mustJob(t, m, in)
 
 	if _, err := m.StartJob(ctx, sub, rg, jobNm, nil); err != nil {
@@ -302,17 +306,17 @@ func TestUpdateJobDropsOldTrigger(t *testing.T) {
 	ctx := context.Background()
 
 	for _, tc := range []struct {
-		from, to containerapps.JobConfiguration
+		from, to driver.JobConfiguration
 	}{
-		{containerapps.JobConfiguration{}, scheduled("0 * * * *")},
-		{scheduled("0 * * * *"), containerapps.JobConfiguration{TriggerType: containerapps.TriggerEvent}},
-		{containerapps.JobConfiguration{TriggerType: containerapps.TriggerEvent}, containerapps.JobConfiguration{}},
+		{driver.JobConfiguration{}, scheduled("0 * * * *")},
+		{scheduled("0 * * * *"), driver.JobConfiguration{TriggerType: containerapps.TriggerEvent}},
+		{driver.JobConfiguration{TriggerType: containerapps.TriggerEvent}, driver.JobConfiguration{}},
 	} {
 		m := newMock()
 		env := mustEnv(t, m)
 		mustJob(t, m, jobInput(env.ARMID(), tc.from))
 
-		job, err := m.UpdateJob(ctx, sub, rg, jobNm, func(cur containerapps.Job) (*containerapps.JobInput, error) {
+		job, err := m.UpdateJob(ctx, sub, rg, jobNm, func(cur driver.Job) (*driver.JobInput, error) {
 			cfg := cur.Configuration
 			cfg.TriggerType = tc.to.TriggerType
 
@@ -339,12 +343,12 @@ func TestUpdateJobKeepsTriggerSettings(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
 	three := int32(3)
-	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{
-		ManualTriggerConfig: &containerapps.JobReplicas{Parallelism: &three},
+	mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{
+		ManualTriggerConfig: &driver.JobReplicas{Parallelism: &three},
 	}))
 
 	job, err := m.UpdateJob(context.Background(), sub, rg, jobNm,
-		func(cur containerapps.Job) (*containerapps.JobInput, error) {
+		func(cur driver.Job) (*driver.JobInput, error) {
 			cur.Configuration.TriggerType = "" // the default, Manual
 
 			return jobInput(env.ARMID(), cur.Configuration), nil
@@ -358,17 +362,17 @@ func TestLocationCannotChange(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 	env := mustEnv(t, m)
-	job := jobInput(env.ARMID(), containerapps.JobConfiguration{})
+	job := jobInput(env.ARMID(), driver.JobConfiguration{})
 
 	put := map[string]func(location string) (string, error){
 		"environment": func(location string) (string, error) {
-			got, _, err := m.CreateOrUpdateEnvironment(ctx, sub, rg, envNm, containerapps.EnvironmentInput{Location: location})
+			got, _, err := m.CreateOrUpdateEnvironment(ctx, sub, rg, envNm, driver.EnvironmentInput{Location: location})
 
 			return got.Location, err
 		},
 		"app": func(location string) (string, error) {
 			got, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm,
-				&containerapps.AppInput{Location: location, EnvironmentID: env.ARMID()})
+				&driver.AppInput{Location: location, EnvironmentID: env.ARMID()})
 
 			return got.Location, err
 		},
@@ -387,7 +391,7 @@ func TestLocationCannotChange(t *testing.T) {
 			}
 		}
 
-		if _, err := put[what]("westus"); !errors.Is(err, containerapps.ErrLocationMismatch) || !cerrors.IsAlreadyExists(err) {
+		if _, err := put[what]("westus"); !errors.Is(err, driver.ErrLocationMismatch) || !cerrors.IsAlreadyExists(err) {
 			t.Errorf("%s to westus: %v", what, err)
 		}
 	}
@@ -412,7 +416,7 @@ func TestExecutionHistoryIsBounded(t *testing.T) {
 func TestJobResultsAreCopies(t *testing.T) {
 	m := newMock()
 	env := mustEnv(t, m)
-	in := jobInput(env.ARMID(), containerapps.JobConfiguration{Secrets: []containerapps.AppSecret{{Name: "s", Value: "v"}}})
+	in := jobInput(env.ARMID(), driver.JobConfiguration{Secrets: []driver.AppSecret{{Name: "s", Value: "v"}}})
 	job := mustJob(t, m, in)
 
 	in.Template.Containers[0].Command[0] = "changed"
@@ -435,7 +439,7 @@ func TestSnapshotKeepsJobs(t *testing.T) {
 
 	before := executions(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -463,13 +467,13 @@ func TestRestoreClearsWhatSnapshotLacks(t *testing.T) {
 	ctx := context.Background()
 	env := mustEnv(t, m)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	var old map[string]json.RawMessage
-	if err = json.Unmarshal(data, &old); err != nil {
+	if err = json.Unmarshal(data.State, &old); err != nil {
 		t.Fatal(err)
 	}
 
@@ -477,12 +481,12 @@ func TestRestoreClearsWhatSnapshotLacks(t *testing.T) {
 		delete(old, k)
 	}
 
-	data, _ = json.Marshal(old)
+	data.State, _ = json.Marshal(old)
 
-	mustApp(t, m, &containerapps.AppInput{EnvironmentID: env.ARMID()})
-	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+	mustApp(t, m, &driver.AppInput{EnvironmentID: env.ARMID()})
+	mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 
-	if _, err = m.PutDaprComponent(ctx, sub, rg, envNm, &containerapps.DaprComponent{
+	if _, err = m.PutDaprComponent(ctx, sub, rg, envNm, &driver.DaprComponent{
 		Name: "d", ComponentType: "state.redis", Version: "v1",
 	}); err != nil {
 		t.Fatal(err)
@@ -508,23 +512,23 @@ func TestFailedRestoreKeepsState(t *testing.T) {
 	for _, kind := range []string{"environments", "apps", "daprComponents", "storages", "jobs", "executions"} {
 		m, _ := clockMock()
 		env := mustEnv(t, m)
-		mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+		mustJob(t, m, jobInput(env.ARMID(), driver.JobConfiguration{}))
 
 		if _, err := m.StartJob(ctx, sub, rg, jobNm, nil); err != nil {
 			t.Fatal(err)
 		}
 
-		before, err := m.Snapshot(ctx, false)
+		before, err := snapshottest.Take(ctx, m, snapshot.Options{})
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		if err = m.Restore(ctx, json.RawMessage(`{"`+kind+`":[]}`)); err == nil {
+		if err = m.Restore(ctx, snapshot.Segment{State: json.RawMessage(`{"` + kind + `":[]}`)}); err == nil {
 			t.Fatalf("restore with a bad %s store succeeded", kind)
 		}
 
-		if after, err := m.Snapshot(ctx, false); err != nil || string(after) != string(before) {
-			t.Errorf("bad %s store changed the state to %s, %v", kind, after, err)
+		if after, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil || string(after.State) != string(before.State) {
+			t.Errorf("bad %s store changed the state to %s, %v", kind, after.State, err)
 		}
 	}
 }
@@ -547,7 +551,7 @@ func TestConcurrentJobs(t *testing.T) {
 				_, _ = m.ListJobExecutions(ctx, sub, rg, name)
 				_, _ = m.StopJob(ctx, sub, rg, name)
 				_, _ = m.DeleteEnvironment(ctx, sub, rg, envNm)
-				_, _ = m.Snapshot(ctx, false)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 
 				if w == 0 {
 					_, _ = m.DeleteJob(ctx, sub, rg, name)

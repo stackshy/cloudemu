@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -130,16 +132,19 @@ func setObjectLockForTest(t *testing.T, m *Mock, bucket, key string, l objectLoc
 		t.Fatalf("bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	_ = bkt.vers.Mutate(func(vs *versionState) error {
+		if obj, has := bkt.objects.Get(key); has {
+			cp := *obj
+			cp.lock = l
+			bkt.objects.Set(key, &cp)
+		}
 
-	if obj, has := bkt.objects.Get(key); has {
-		obj.lock = l
-	}
+		if v := currentVersionLocked(*vs, key); v != nil {
+			v.lock = l
+		}
 
-	if v := currentVersionLocked(bkt, key); v != nil {
-		v.lock = l
-	}
+		return nil
+	})
 }
 
 // TestObjectLockOverwriteBlocked covers overwrite protection: on a bucket where a
@@ -376,7 +381,7 @@ func TestObjectLockRetentionSnapshotRoundTrip(t *testing.T) {
 	requireNoError(t, m.PutObjectRetention(ctx, "b", "k", vid,
 		driver.ObjectRetention{Mode: driver.ObjectLockCompliance, RetainUntilDate: until}, false))
 
-	snap, err := m.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	restored, _ := newLockMock()

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/monitor"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -943,5 +944,22 @@ func TestCreateDatabaseValidatesElasticPool(t *testing.T) {
 	// Moving a DB into a nonexistent pool via Modify is rejected.
 	if _, err := m.ModifyInstance(ctx, "srv/db1", rdsdriver.ModifyInstanceInput{ElasticPoolID: "ghost"}); err == nil {
 		t.Error("ModifyInstance into a nonexistent pool: expected NotFound")
+	}
+}
+
+func TestGetVulnerabilityAssessment(t *testing.T) {
+	m := newTestMock()
+
+	if _, err := m.GetVulnerabilityAssessment(t.Context(), "srv"); !cerrors.IsNotFound(err) || cerrors.Message(err) != "server srv not found" {
+		t.Errorf("missing server: err = %v, want NotFound", err)
+	}
+
+	srv, err := m.CreateCluster(t.Context(), rdsdriver.ClusterConfig{ID: "srv"})
+	if err != nil || srv.EngineVersion != "12.0" {
+		t.Fatalf("server = %+v, %v; want version 12.0", srv, err)
+	}
+
+	if va, err := m.GetVulnerabilityAssessment(t.Context(), "srv"); err != nil || va.State != "Disabled" {
+		t.Errorf("assessment = %+v, %v; want Disabled", va, err)
 	}
 }

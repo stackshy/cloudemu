@@ -64,9 +64,9 @@ type connectorSnapshot struct {
 	ConnectorAgentArn string `json:"connectorAgentArn,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. Config holds
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. Config holds
 // resource metadata, not bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	snap := configSnapshot{}
 
 	m.snapshotPromoted(&snap)
@@ -77,7 +77,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.snapshotScalarState(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotPromoted(snap *configSnapshot) {
@@ -90,9 +90,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Recorders = make(map[string]*recorderSnapshot, m.recorders.Len())
 
 		for k, rd := range m.recorders.All() {
-			rd.mu.RLock()
 			snap.Recorders[k] = &recorderSnapshot{Rec: rd.rec}
-			rd.mu.RUnlock()
 		}
 	}
 
@@ -100,9 +98,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Channels = make(map[string]*channelSnapshot, m.channels.Len())
 
 		for k, cd := range m.channels.All() {
-			cd.mu.RLock()
 			snap.Channels[k] = &channelSnapshot{Ch: cd.ch}
-			cd.mu.RUnlock()
 		}
 	}
 
@@ -110,9 +106,7 @@ func (m *Mock) snapshotPromotedA(snap *configSnapshot) {
 		snap.Rules = make(map[string]*ruleSnapshot, m.rules.Len())
 
 		for k, rd := range m.rules.All() {
-			rd.mu.RLock()
 			snap.Rules[k] = &ruleSnapshot{Rule: rd.rule, Evals: rd.evals, ResultToken: rd.resultToken}
-			rd.mu.RUnlock()
 		}
 	}
 }
@@ -122,9 +116,7 @@ func (m *Mock) snapshotPromotedB(snap *configSnapshot) {
 		snap.Packs = make(map[string]driver.ConformancePack, m.packs.Len())
 
 		for k, pd := range m.packs.All() {
-			pd.mu.RLock()
 			snap.Packs[k] = pd.pack
-			pd.mu.RUnlock()
 		}
 	}
 
@@ -132,9 +124,7 @@ func (m *Mock) snapshotPromotedB(snap *configSnapshot) {
 		snap.Aggregators = make(map[string]driver.ConfigurationAggregator, m.aggregators.Len())
 
 		for k, ad := range m.aggregators.All() {
-			ad.mu.RLock()
 			snap.Aggregators[k] = ad.agg
-			ad.mu.RUnlock()
 		}
 	}
 
@@ -193,9 +183,9 @@ func (m *Mock) snapshotScalarState(snap *configSnapshot) {
 // Restore rebuilds the mock's state under the original identities: every
 // recorder/channel/rule/pack/aggregator/connector key and every generic-store
 // resource id is preserved so a client's identifiers still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap configSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("configservice: parse snapshot: %w", err)
 	}
 

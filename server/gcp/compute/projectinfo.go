@@ -5,9 +5,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	resourcemanagerdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 const (
@@ -23,14 +24,6 @@ const (
 
 	xpnProjectNone = "UNSPECIFIED_XPN_PROJECT_STATUS"
 )
-
-// projectSettingsBackend is the provider capability behind compute#project:
-// persisted common instance metadata and default network tier.
-type projectSettingsBackend interface {
-	GetProjectSettingsGCP(project string) *gcecompute.ProjectSettings
-	SetCommonInstanceMetadataGCP(project, fingerprint string, items []gcecompute.MetadataItem) error
-	SetDefaultNetworkTierGCP(project, tier string) error
-}
 
 type projectQuota struct {
 	Metric string  `json:"metric"`
@@ -79,7 +72,7 @@ func projectPath(urlPath string) (project, action string, ok bool) {
 // serveProject routes projects.get, setCommonInstanceMetadata and
 // setDefaultNetworkTier.
 func (h *Handler) serveProject(w http.ResponseWriter, r *http.Request, project, action string) {
-	backend, ok := h.compute.(projectSettingsBackend)
+	backend, ok := h.compute.(computedriver.GCPProjects)
 	if !ok {
 		writeNotImplemented(w, "projects")
 		return
@@ -87,7 +80,13 @@ func (h *Handler) serveProject(w http.ResponseWriter, r *http.Request, project, 
 
 	switch {
 	case action == "" && r.Method == http.MethodGet:
-		gcprest.WriteJSON(w, http.StatusOK, toProjectResponse(project, hostFromRequest(r), backend.GetProjectSettingsGCP(project)))
+		st, err := backend.GetProjectSettingsGCP(r.Context(), project)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, toProjectResponse(project, hostFromRequest(r), st))
 	case action == actionSetCommonMetadata && r.Method == http.MethodPost:
 		h.setCommonInstanceMetadata(w, r, project, backend)
 	case action == actionSetNetworkTier && r.Method == http.MethodPost:
@@ -97,19 +96,19 @@ func (h *Handler) serveProject(w http.ResponseWriter, r *http.Request, project, 
 	}
 }
 
-func (h *Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Request, project string, backend projectSettingsBackend) {
+func (*Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Request, project string, backend computedriver.GCPProjects) {
 	var body metadataBlock
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	items := make([]gcecompute.MetadataItem, 0, len(body.Items))
+	items := make([]computedriver.GCPMetadataItem, 0, len(body.Items))
 	for _, it := range body.Items {
-		items = append(items, gcecompute.MetadataItem{Key: it.Key, Value: it.Value})
+		items = append(items, computedriver.GCPMetadataItem{Key: it.Key, Value: it.Value})
 	}
 
-	if err := backend.SetCommonInstanceMetadataGCP(project, body.Fingerprint, items); err != nil {
-		if cerrors.IsFailedPrecondition(err) {
+	if err := backend.SetCommonInstanceMetadataGCP(r.Context(), project, body.Fingerprint, items); err != nil {
+		if cerrors.ReasonOf(err) == netdriver.GCPReasonConditionNotMet {
 			writeConditionNotMet(w, "common instance metadata fingerprint")
 			return
 		}
@@ -119,10 +118,10 @@ func (h *Handler) setCommonInstanceMetadata(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.writeProjectOp(w, r, project, "setCommonInstanceMetadata")
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
-func (h *Handler) setDefaultNetworkTier(w http.ResponseWriter, r *http.Request, project string, backend projectSettingsBackend) {
+func (*Handler) setDefaultNetworkTier(w http.ResponseWriter, r *http.Request, project string, backend computedriver.GCPProjects) {
 	var body struct {
 		NetworkTier string `json:"networkTier"`
 	}
@@ -131,21 +130,15 @@ func (h *Handler) setDefaultNetworkTier(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	if err := backend.SetDefaultNetworkTierGCP(project, body.NetworkTier); err != nil {
+	if err := backend.SetDefaultNetworkTierGCP(r.Context(), project, body.NetworkTier); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeProjectOp(w, r, project, "setDefaultNetworkTier")
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
-func (h *Handler) writeProjectOp(w http.ResponseWriter, r *http.Request, project, opType string) {
-	op := h.ops.RecordDone(hostFromRequest(r), project, gcprest.ScopeGlobal, "", "projects", project, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
-}
-
-func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) projectResponse {
+func toProjectResponse(project, host string, st *computedriver.GCPProjectSettings) projectResponse {
 	items := make([]metadataItem, 0, len(st.Items))
 	for _, it := range st.Items {
 		items = append(items, metadataItem{Key: it.Key, Value: it.Value})
@@ -172,7 +165,7 @@ func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) pro
 			{Metric: "SUBNETWORKS", Limit: 100},
 		},
 		SelfLink:              strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + project,
-		DefaultServiceAccount: resourcemanager.ImplicitNumber + "-compute@developer.gserviceaccount.com",
+		DefaultServiceAccount: resourcemanagerdriver.DefaultProjectNumber + "-compute@developer.gserviceaccount.com",
 		XpnProjectStatus:      xpnProjectNone,
 		DefaultNetworkTier:    st.NetworkTier,
 	}

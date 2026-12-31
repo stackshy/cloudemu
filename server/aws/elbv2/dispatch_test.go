@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	elbv2pkg "github.com/stackshy/cloudemu/v2/server/aws/elbv2"
 )
 
@@ -26,11 +27,11 @@ func TestDescribeTagsScopeGated(t *testing.T) {
 		return r
 	}
 
-	if !h.Matches(req("elasticloadbalancing")) {
+	if !servetest.Claims(h, req("elasticloadbalancing")) {
 		t.Error("elbv2-scoped DescribeTags should be claimed by elbv2")
 	}
 
-	if h.Matches(req("ec2")) {
+	if servetest.Claims(h, req("ec2")) {
 		t.Error("ec2-scoped DescribeTags must NOT be claimed by elbv2")
 	}
 }
@@ -50,11 +51,11 @@ func TestDescribeAccountLimitsScopeGated(t *testing.T) {
 		return r
 	}
 
-	if !h.Matches(req("elasticloadbalancing")) {
+	if !servetest.Claims(h, req("elasticloadbalancing")) {
 		t.Error("elbv2-scoped DescribeAccountLimits should be claimed by elbv2")
 	}
 
-	if h.Matches(req("cloudformation")) {
+	if servetest.Claims(h, req("cloudformation")) {
 		t.Error("cloudformation-scoped DescribeAccountLimits must NOT be claimed by elbv2")
 	}
 }
@@ -79,11 +80,11 @@ func TestCapacityAndResourcePolicyScopeGated(t *testing.T) {
 		"DescribeCapacityReservation": "ec2",
 		"GetResourcePolicy":           "redshift",
 	} {
-		if !h.Matches(req(action, "elasticloadbalancing")) {
+		if !servetest.Claims(h, req(action, "elasticloadbalancing")) {
 			t.Errorf("elbv2-scoped %s should be claimed by elbv2", action)
 		}
 
-		if h.Matches(req(action, other)) {
+		if servetest.Claims(h, req(action, other)) {
 			t.Errorf("%s-scoped %s must NOT be claimed by elbv2", other, action)
 		}
 	}

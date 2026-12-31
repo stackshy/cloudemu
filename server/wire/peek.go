@@ -6,7 +6,7 @@ import (
 	"net/http"
 )
 
-// PeekBody reads up to limit bytes of r's body for a Matches predicate to
+// PeekBody reads up to limit bytes of r's body for a route predicate to
 // inspect, then puts them back in front of the unread rest. The handler that
 // serves r, and the auth gate that authorizes it, therefore read the whole
 // body byte for byte, however large it is. Closing the body closes the

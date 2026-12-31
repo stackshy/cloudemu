@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -17,7 +18,7 @@ import (
 // reaches Service Networking and replays the typed Connection, and an
 // operation it never minted is 404.
 func TestOperationPollInFullServer(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP()))
+	ts := httptest.NewServer(gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("p"))))
 	t.Cleanup(ts.Close)
 
 	resp, err := http.Post(ts.URL+"/v1/services/servicenetworking.googleapis.com/connections",

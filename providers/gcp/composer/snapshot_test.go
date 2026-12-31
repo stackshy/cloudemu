@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
 )
 
@@ -15,7 +17,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("CreateEnvironment: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

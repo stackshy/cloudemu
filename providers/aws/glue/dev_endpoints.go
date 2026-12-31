@@ -2,15 +2,13 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// devEndpointData is a dev endpoint plus its own lock.
+// devEndpointData is a dev endpoint.
 type devEndpointData struct {
 	endpoint driver.DevEndpoint
-	mu       sync.RWMutex
 }
 
 // CreateDevEndpoint creates a dev endpoint in the READY state, atomically. The
@@ -57,9 +55,6 @@ func (m *Mock) GetDevEndpoint(_ context.Context, name string) (*driver.DevEndpoi
 		return nil, err
 	}
 
-	ed.mu.RLock()
-	defer ed.mu.RUnlock()
-
 	out := copyDevEndpoint(ed.endpoint)
 
 	return &out, nil
@@ -67,18 +62,17 @@ func (m *Mock) GetDevEndpoint(_ context.Context, name string) (*driver.DevEndpoi
 
 // UpdateDevEndpoint updates a dev endpoint's arguments.
 func (m *Mock) UpdateDevEndpoint(_ context.Context, name string, args map[string]string) error {
-	ed, err := m.getDevEndpointData(name)
+	_, err := m.getDevEndpointData(name)
 	if err != nil {
 		return err
 	}
 
-	ed.mu.Lock()
-	defer ed.mu.Unlock()
+	return edit(m.devEndpoints, name, func(ed *devEndpointData) error {
+		ed.endpoint.Arguments = copyTags(args)
+		ed.endpoint.LastModifiedTimestamp = m.now()
 
-	ed.endpoint.Arguments = copyTags(args)
-	ed.endpoint.LastModifiedTimestamp = m.now()
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteDevEndpoint removes a dev endpoint.
@@ -107,9 +101,7 @@ func (m *Mock) GetDevEndpoints(
 			continue
 		}
 
-		ed.mu.RLock()
 		all = append(all, copyDevEndpoint(ed.endpoint))
-		ed.mu.RUnlock()
 	}
 
 	return paginate(all, page)
@@ -125,7 +117,7 @@ func (m *Mock) ListDevEndpoints(_ context.Context, page driver.TablePagination) 
 // BatchGetDevEndpoints returns the found endpoints and the missing names.
 //
 //nolint:dupl // near-identical CRUD/batch bodies per resource; separate is clearer than reflection
-func (m *Mock) BatchGetDevEndpoints(_ context.Context, names []string) ([]driver.DevEndpoint, []string, error) {
+func (m *Mock) BatchGetDevEndpoints(ctx context.Context, names []string) ([]driver.DevEndpoint, []string, error) {
 	if len(names) > maxBatchGet {
 		return nil, nil, invalidInput("cannot request more than %d dev endpoints", maxBatchGet)
 	}
@@ -135,7 +127,7 @@ func (m *Mock) BatchGetDevEndpoints(_ context.Context, names []string) ([]driver
 	var notFound []string
 
 	for _, n := range names {
-		e, err := m.GetDevEndpoint(context.Background(), n)
+		e, err := m.GetDevEndpoint(ctx, n)
 		if err != nil {
 			notFound = append(notFound, n)
 

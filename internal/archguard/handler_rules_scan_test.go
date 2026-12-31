@@ -222,6 +222,10 @@ const (
 
 // sites calls visit for every rule of the function that no exemption covers.
 func (fn *ruleFunc) sites(visit func(kind ruleKind, n ast.Node, stack []ast.Node)) {
+	if describesErrors(fn.decl) {
+		return
+	}
+
 	var stack []ast.Node
 
 	ast.Inspect(fn.decl.Body, func(n ast.Node) bool {
@@ -283,6 +287,10 @@ func (fn *ruleFunc) kind(n ast.Node) ruleKind {
 func (fn *ruleFunc) refusingCall(call *ast.CallExpr) bool {
 	name := typeName(call.Fun)
 	if errorPredicates.MatchString(name) || name == "append" || name == "panic" {
+		return false
+	}
+
+	if _, d := fn.callee(call); d != nil && describesErrors(d) {
 		return false
 	}
 

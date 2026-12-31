@@ -156,7 +156,11 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 }
 
 // DeleteDatabase removes a logical database.
-func (m *Mock) DeleteDatabase(_ context.Context, server, name string) error {
+func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforMySQL/flexibleServers/databases",
+		server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -243,7 +247,11 @@ func (m *Mock) ListFirewallRules(_ context.Context, server string) ([]rdsdriver.
 }
 
 // DeleteFirewallRule removes a firewall rule.
-func (m *Mock) DeleteFirewallRule(_ context.Context, server, name string) error {
+func (m *Mock) DeleteFirewallRule(ctx context.Context, server, name string) (err error) {
+	at := m.serverScope(server)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforMySQL/flexibleServers/firewallRules",
+		server, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -429,7 +437,7 @@ func (m *Mock) ListConfigurations(_ context.Context, server string) ([]rdsdriver
 // be running and have an active standby (HighAvailability enabled): real
 // Azure rejects a forced failover on a server with no standby to fail over to.
 // It stays available afterwards.
-func (m *Mock) FailoverInstance(_ context.Context, id string) error {
+func (m *Mock) FailoverInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -448,7 +456,7 @@ func (m *Mock) FailoverInstance(_ context.Context, id string) error {
 			"MySQL Flexible Server %q has no standby to fail over to; high availability is not enabled", id)
 	}
 
-	m.emitInstanceMetrics(id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return nil
 }

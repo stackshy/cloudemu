@@ -16,8 +16,8 @@ const baseSubAttributeCount = 8
 
 // extras returns the AWS-only SNS surface, or writes NotSupported and returns
 // false if the wired driver doesn't implement it.
-func (h *Handler) extras(w http.ResponseWriter) (snsExtras, bool) {
-	ex, ok := h.notif.(snsExtras)
+func (h *Handler) extras(w http.ResponseWriter) (notifdriver.SNSTopics, bool) {
+	ex, ok := h.notif.(notifdriver.SNSTopics)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "operation not supported"))
 		return nil, false
@@ -291,8 +291,8 @@ func (h *Handler) publishBatch(w http.ResponseWriter, r *http.Request) {
 
 func batchErrorCode(err error) string {
 	if cerrors.IsNotFound(err) {
-		return "NotFound"
+		return codeNotFound
 	}
 
-	return "InvalidParameter"
+	return codeInvalidParameter
 }

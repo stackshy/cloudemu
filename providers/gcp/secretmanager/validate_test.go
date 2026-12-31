@@ -8,7 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -236,11 +237,11 @@ func TestIAMPolicyValidation(t *testing.T) {
 func TestNotFoundNamesTheResource(t *testing.T) {
 	m, _ := newClockMock()
 
-	for scope, want := range map[string]string{
+	for project, want := range map[string]string{
 		"p":             "Secret [projects/p/secrets/x] not found.",
 		"p@us-central1": "Secret [projects/p/locations/us-central1/secrets/x] not found.",
 	} {
-		_, err := m.GetSecret(projectctx.WithProject(context.Background(), scope), "x")
+		_, err := m.GetSecret(scope.WithProject(context.Background(), project), "x")
 		assert.True(t, cerrors.IsNotFound(err), "%v", err)
 		assert.Equal(t, want, cerrors.Message(err))
 	}
@@ -282,8 +283,8 @@ func TestSecretKeyLocation(t *testing.T) {
 
 	m, _ := newClockMock()
 	global := context.Background()
-	regional := projectctx.WithProject(global, "p@us-central1")
-	elsewhere := projectctx.WithProject(global, "p@europe-west1")
+	regional := scope.WithProject(global, "p@us-central1")
+	elsewhere := scope.WithProject(global, "p@europe-west1")
 
 	for name, ctx := range map[string]context.Context{"global": global, "other location": elsewhere} {
 		_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s", KMSKeyID: key}, nil)
@@ -306,4 +307,73 @@ func TestSecretKeyLocation(t *testing.T) {
 	got, err := m.PatchSecret(regional, "s", driver.GCPSecretPatch{SetKMSKeyName: true})
 	require.NoError(t, err, "clearing the key")
 	assert.Empty(t, got.KMSKeyID)
+}
+
+func TestRefuseReplication(t *testing.T) {
+	create := func(r *driver.GCPReplication) func() error {
+		return func() error {
+			_, err := New(config.NewOptions()).CreateSecret(t.Context(), driver.SecretConfig{Name: "s", Replication: r}, nil)
+
+			return err
+		}
+	}
+
+	drivertest.RunRefusals(t, []drivertest.Refusal{
+		{
+			Name: "neither", Reason: "invalidArgument", Message: "replication must specify automatic or userManaged",
+			Call: create(&driver.GCPReplication{}),
+		},
+		{
+			Name: "no replica", Reason: "invalidArgument", Message: "userManaged replication requires at least one replica",
+			Call: create(&driver.GCPReplication{UserManaged: []driver.GCPReplica{}}),
+		},
+	})
+}
+
+func TestCheckSecretMask(t *testing.T) {
+	m := newTestMock()
+
+	for _, mask := range []string{
+		"labels", "labels,annotations", "customerManagedEncryption", "rotation.next_rotation_time", "versionDestroyTtl",
+		"rotation.nextRotationTime", "rotation.rotationPeriod", "rotation.rotation_period",
+		"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name",
+	} {
+		if err := m.CheckSecretMask(t.Context(), mask); err != nil {
+			t.Errorf("mask %q: unexpected error %v", mask, err)
+		}
+	}
+
+	for _, mask := range []string{
+		"", "replication", "labels,replication", "name", "labels.foo", "rotation.foo", "topics.name",
+		"versionAliases.prod", "customerManagedEncryption.foo", "rotation.nextRotationTime.seconds",
+	} {
+		if err := m.CheckSecretMask(t.Context(), mask); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("mask %q: err = %v, want InvalidArgument", mask, err)
+		}
+	}
+}
+
+func TestGetSecretLocation(t *testing.T) {
+	m := newTestMock()
+
+	if l, err := m.GetSecretLocation(t.Context(), "us-central1"); err != nil || l.DisplayName != "Iowa" {
+		t.Errorf("location = %v, %v", l, err)
+	}
+
+	if _, err := m.GetSecretLocation(t.Context(), "none"); !cerrors.IsNotFound(err) {
+		t.Errorf("missing location = %v, want NotFound", err)
+	}
+}
+
+func TestCreateSecretRequiresReplication(t *testing.T) {
+	m := newTestMock()
+
+	_, err := m.CreateSecret(t.Context(), driver.SecretConfig{Name: "s", RequireReplication: true}, nil)
+	if !cerrors.IsInvalidArgument(err) || cerrors.Message(err) != "replication is required" {
+		t.Fatalf("create without replication = %v", err)
+	}
+
+	if _, err := m.GetSecret(t.Context(), "s"); !cerrors.IsNotFound(err) {
+		t.Fatalf("a refused create stored the secret: %v", err)
+	}
 }

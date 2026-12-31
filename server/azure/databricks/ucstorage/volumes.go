@@ -2,27 +2,11 @@ package ucstorage
 
 import (
 	"net/http"
-	"time"
+
+	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
+	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-const defaultVolumeType = "MANAGED"
-
-// volume is the in-memory state for a single Unity Catalog volume. It is keyed
-// in the handler by its dotted three-level full_name catalog.schema.name.
-type volume struct {
-	CatalogName     string
-	SchemaName      string
-	Name            string
-	VolumeType      string
-	Comment         string
-	StorageLocation string
-	CreatedAt       int64
-	UpdatedAt       int64
-}
-
-func (v *volume) fullName() string {
-	return v.CatalogName + "." + v.SchemaName + "." + v.Name
-}
 
 type volumeView struct {
 	CatalogName     string `json:"catalog_name"`
@@ -34,41 +18,40 @@ type volumeView struct {
 	Comment         string `json:"comment,omitempty"`
 	StorageLocation string `json:"storage_location,omitempty"`
 	MetastoreID     string `json:"metastore_id"`
-	CreatedAt       int64  `json:"created_at"`
-	UpdatedAt       int64  `json:"updated_at"`
+	databricks.AuditView
 }
 
 type createVolumeRequest struct {
+	Name            string `json:"name"`
 	CatalogName     string `json:"catalog_name"`
 	SchemaName      string `json:"schema_name"`
-	Name            string `json:"name"`
 	VolumeType      string `json:"volume_type"`
-	Comment         string `json:"comment"`
 	StorageLocation string `json:"storage_location"`
+	Comment         string `json:"comment"`
 }
 
 type updateVolumeRequest struct {
-	NewName string `json:"new_name"`
-	Comment string `json:"comment"`
+	NewName *string `json:"new_name"`
+	Comment *string `json:"comment"`
+	Owner   *string `json:"owner"`
 }
 
 type listVolumesResponse struct {
 	Volumes []volumeView `json:"volumes"`
 }
 
-func (v *volume) view() volumeView {
+func viewVolume(v *driver.Volume) volumeView {
 	return volumeView{
 		CatalogName:     v.CatalogName,
 		SchemaName:      v.SchemaName,
 		Name:            v.Name,
-		FullName:        v.fullName(),
-		VolumeID:        "volume-" + v.fullName(),
+		FullName:        v.FullName(),
+		VolumeID:        v.ID,
 		VolumeType:      v.VolumeType,
 		Comment:         v.Comment,
 		StorageLocation: v.StorageLocation,
-		MetastoreID:     stubMetastoreID,
-		CreatedAt:       v.CreatedAt,
-		UpdatedAt:       v.UpdatedAt,
+		MetastoreID:     v.MetastoreID,
+		AuditView:       databricks.AuditView(v.Audit),
 	}
 }
 
@@ -79,173 +62,45 @@ func (h *Handler) serveVolumes(w http.ResponseWriter, r *http.Request, item stri
 		return
 	}
 
+	ctx := r.Context()
+
 	switch r.Method {
 	case http.MethodGet:
-		h.getVolume(w, item)
+		v, err := h.dp.GetVolume(ctx, scope.DataPlaneID(ctx), item)
+		databricks.Reply(w, v, err, viewVolume)
 	case http.MethodPatch:
-		h.updateVolume(w, r, item)
+		var in updateVolumeRequest
+		if !decode(w, r, &in) {
+			return
+		}
+
+		v, err := h.dp.UpdateVolume(ctx, scope.DataPlaneID(ctx), item, driver.VolumeUpdate(in))
+		databricks.Reply(w, v, err, viewVolume)
 	case http.MethodDelete:
-		h.deleteVolume(w, item)
+		databricks.ReplyEmpty(w, h.dp.DeleteVolume(ctx, scope.DataPlaneID(ctx), item))
 	default:
 		methodNotAllowed(w)
 	}
 }
 
 func (h *Handler) serveVolumeCollection(w http.ResponseWriter, r *http.Request) {
+	ctx, q := r.Context(), r.URL.Query()
+
 	switch r.Method {
 	case http.MethodPost:
-		h.createVolume(w, r)
+		var in createVolumeRequest
+		if !decode(w, r, &in) {
+			return
+		}
+
+		v, err := h.dp.CreateVolume(ctx, scope.DataPlaneID(ctx), driver.VolumeConfig(in))
+		databricks.Reply(w, v, err, viewVolume)
 	case http.MethodGet:
-		h.listVolumes(w, r)
+		list, err := h.dp.ListVolumes(ctx, scope.DataPlaneID(ctx), q.Get("catalog_name"), q.Get("schema_name"))
+		databricks.Reply(w, list, err, func(in []driver.Volume) listVolumesResponse {
+			return listVolumesResponse{Volumes: databricks.Views(in, viewVolume)}
+		})
 	default:
 		methodNotAllowed(w)
 	}
-}
-
-func (h *Handler) createVolume(w http.ResponseWriter, r *http.Request) {
-	var in createVolumeRequest
-	if !decode(w, r, &in) {
-		return
-	}
-
-	if !validateVolumeRequest(w, &in) {
-		return
-	}
-
-	volType := in.VolumeType
-	if volType == "" {
-		volType = defaultVolumeType
-	}
-
-	now := time.Now().UnixMilli()
-	v := &volume{
-		CatalogName:     in.CatalogName,
-		SchemaName:      in.SchemaName,
-		Name:            in.Name,
-		VolumeType:      volType,
-		Comment:         in.Comment,
-		StorageLocation: in.StorageLocation,
-		CreatedAt:       now,
-		UpdatedAt:       now,
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.volumes[v.fullName()]; ok {
-		writeError(w, http.StatusConflict, codeAlreadyExists, "volume already exists: "+v.fullName())
-
-		return
-	}
-
-	h.volumes[v.fullName()] = v
-
-	writeJSON(w, v.view())
-}
-
-func validateVolumeRequest(w http.ResponseWriter, in *createVolumeRequest) bool {
-	if in.CatalogName == "" {
-		missingField(w, "catalog_name")
-
-		return false
-	}
-
-	if in.SchemaName == "" {
-		missingField(w, "schema_name")
-
-		return false
-	}
-
-	if in.Name == "" {
-		missingField(w, "name")
-
-		return false
-	}
-
-	return true
-}
-
-func (h *Handler) getVolume(w http.ResponseWriter, fullName string) {
-	h.mu.RLock()
-	v, ok := h.volumes[fullName]
-	h.mu.RUnlock()
-
-	if !ok {
-		notFound(w, "volume", fullName)
-
-		return
-	}
-
-	writeJSON(w, v.view())
-}
-
-func (h *Handler) listVolumes(w http.ResponseWriter, r *http.Request) {
-	catalog := r.URL.Query().Get("catalog_name")
-	schema := r.URL.Query().Get("schema_name")
-
-	h.mu.RLock()
-
-	out := make([]volumeView, 0, len(h.volumes))
-
-	for _, v := range h.volumes {
-		if catalog != "" && v.CatalogName != catalog {
-			continue
-		}
-
-		if schema != "" && v.SchemaName != schema {
-			continue
-		}
-
-		out = append(out, v.view())
-	}
-	h.mu.RUnlock()
-
-	writeJSON(w, listVolumesResponse{Volumes: out})
-}
-
-func (h *Handler) updateVolume(w http.ResponseWriter, r *http.Request, fullName string) {
-	var in updateVolumeRequest
-	if !decode(w, r, &in) {
-		return
-	}
-
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	v, ok := h.volumes[fullName]
-	if !ok {
-		notFound(w, "volume", fullName)
-
-		return
-	}
-
-	if in.Comment != "" {
-		v.Comment = in.Comment
-	}
-
-	if in.NewName != "" && in.NewName != v.Name {
-		v.Name = in.NewName
-
-		delete(h.volumes, fullName)
-		h.volumes[v.fullName()] = v
-	}
-
-	v.UpdatedAt = time.Now().UnixMilli()
-
-	writeJSON(w, v.view())
-}
-
-func (h *Handler) deleteVolume(w http.ResponseWriter, fullName string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	if _, ok := h.volumes[fullName]; !ok {
-		notFound(w, "volume", fullName)
-
-		return
-	}
-
-	delete(h.volumes, fullName)
-
-	writeJSON(w, struct{}{})
 }

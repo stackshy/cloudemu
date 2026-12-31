@@ -316,7 +316,7 @@ func TestEventSourceInvokerFailureNoDLQLeavesMessage(t *testing.T) {
 		t.Fatal("queue not found")
 	}
 
-	if len(qd.messages) != 1 {
-		t.Fatalf("messages left in queue = %d, want 1", len(qd.messages))
+	if len(qd.rt.Load().messages) != 1 {
+		t.Fatalf("messages left in queue = %d, want 1", len(qd.rt.Load().messages))
 	}
 }

@@ -1,7 +1,6 @@
 package kubernetes
 
 import (
-	"net/http"
 	"sort"
 	"strings"
 
@@ -9,112 +8,36 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-// serveSecrets dispatches /api/v1/{namespaces/{ns}/secrets|secrets} requests.
-//
-// Per-resource files share the dispatch shape on purpose; each resource keeps
-// its quirks (Service ClusterIP, Secret StringData merge) close to its type.
-//
-//nolint:dupl // see comment above.
-func (s *ClusterState) serveSecrets(w http.ResponseWriter, r *http.Request, route *Route) {
-	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
-		writeNotFound(w, "k8s api: secrets are only served at /api/v1")
-
-		return
-	}
-
-	if route.Namespace == "" {
-		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w, "k8s api: secrets cluster-wide: method not allowed: "+r.Method)
-
-			return
-		}
-
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchSecrets(w, r, "")
-
-			return
-		}
-
-		s.listSecretsAllNamespaces(w, r)
-
-		return
-	}
-
-	if !s.namespaceExists(route.Namespace) {
-		writeNotFound(w, "k8s api: namespace not found: "+route.Namespace)
-
-		return
-	}
-
-	if route.Name == "" {
-		s.serveSecretCollection(w, r, route.Namespace)
-
-		return
-	}
-
-	s.serveSecretItem(w, r, route.Namespace, route.Name)
+// doSecrets serves /api/v1/{namespaces/{ns}/secrets|secrets}.
+func (s *ClusterState) doSecrets(req *Request) (*Result, error) {
+	return s.doNamespaced(req, &namespacedKind{
+		plural: resourceSecrets, item: "secret item",
+		list: s.listSecrets, create: s.createSecret, get: s.getSecret,
+		update: s.updateSecret, patch: s.patchSecret, del: s.deleteSecret,
+	})
 }
 
-func (s *ClusterState) serveSecretCollection(w http.ResponseWriter, r *http.Request, namespace string) {
-	switch r.Method {
-	case http.MethodGet:
-		if r.URL.Query().Get("watch") == watchQueryValue {
-			s.watchSecrets(w, r, namespace)
-
-			return
-		}
-
-		s.listSecrets(w, r, namespace)
-	case http.MethodPost:
-		s.createSecret(w, r, namespace)
-	default:
-		writeMethodNotAllowed(w, "k8s api: secrets collection: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) watchSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
-	serveWatch(s, w, r, s.wSecrets, namespace, "v1", "Secret",
-		func() []corev1.Secret { return s.collectSecretsLocked(namespace) })
-}
-
-func (s *ClusterState) serveSecretItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
-	switch r.Method {
-	case http.MethodGet:
-		s.getSecret(w, r, namespace, name)
-	case http.MethodPut:
-		s.updateSecret(w, r, namespace, name)
-	case http.MethodPatch:
-		s.patchSecret(w, r, namespace, name)
-	case http.MethodDelete:
-		s.deleteSecret(w, r, namespace, name)
-	default:
-		writeMethodNotAllowed(w, "k8s api: secret item: method not allowed: "+r.Method)
-	}
-}
-
-func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) createSecret(req *Request, namespace string) (*Result, error) {
 	var in corev1.Secret
-	if !readJSON(w, r, &in) {
-		return
+	if err := decodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.createSecretLocked(w, r, namespace, &in)
+	return s.createSecretLocked(req, namespace, &in)
 }
 
 // createSecretLocked persists a new Secret. The caller holds s.mu. Shared by the
 // POST create path and server-side apply-create.
-func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Secret) {
+func (s *ClusterState) createSecretLocked(req *Request, namespace string, in *corev1.Secret) (*Result, error) {
 	if in.Name == "" {
-		writeBadRequest(w, "k8s api: secret: metadata.name is required")
-
-		return
+		return nil, badRequest("secret: metadata.name is required")
 	}
 
-	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
-		return
+	if err := urlMismatch("", in.Namespace, "", namespace); err != nil {
+		return nil, err
 	}
 
 	in.Namespace = namespace
@@ -124,60 +47,41 @@ func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request
 	key := secretKey(namespace, in.Name)
 
 	if _, ok := s.secrets[key]; ok {
-		writeAlreadyExists(w, "k8s api: secret already exists: "+key)
-
-		return
+		return nil, objectAlreadyExists("", resourceSecrets, in.Name)
 	}
 
-	s.stamp(&in.ObjectMeta, r)
+	s.stamp(&in.ObjectMeta, req)
 	in.TypeMeta = metav1.TypeMeta{Kind: "Secret", APIVersion: "v1"}
 
 	if in.Type == "" {
 		in.Type = corev1.SecretTypeOpaque
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
 
 	sec := *in
 	s.secrets[key] = &sec
 	s.wSecrets.publish(EventAdded, namespace, *sec.DeepCopy())
-	writeJSON(w, http.StatusCreated, &sec)
+
+	return &Result{Object: sec.DeepCopy(), Created: true}, nil
 }
 
-func (s *ClusterState) listSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
+func (s *ClusterState) listSecrets(req *Request, namespace string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s, s.collectSecretsLocked(namespace), w, r)
-	if !ok {
-		return
+	items, cont, err := typedPage(s, s.collectSecretsLocked(namespace), req)
+	if err != nil {
+		return nil, err
 	}
 
-	s.writeList(w, r, &corev1.SecretList{
+	return s.typedList(&corev1.SecretList{
 		TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
-	})
-}
-
-func (s *ClusterState) listSecretsAllNamespaces(w http.ResponseWriter, r *http.Request) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	items, cont, ok := listPage(s, s.collectSecretsLocked(""), w, r)
-	if !ok {
-		return
-	}
-
-	s.writeList(w, r, &corev1.SecretList{
-		TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
-		ListMeta: metav1.ListMeta{Continue: cont},
-		Items:    items,
-	})
+	}), nil
 }
 
 func (s *ClusterState) collectSecretsLocked(namespace string) []corev1.Secret {
@@ -199,30 +103,28 @@ func (s *ClusterState) collectSecretsLocked(namespace string) []corev1.Secret {
 	return items
 }
 
-func (s *ClusterState) getSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) getSecret(_ *Request, namespace, name string) (*Result, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
 	sec, ok := s.secrets[secretKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+namespace+"/"+name)
-
-		return
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
-	s.writeObject(w, r, sec.DeepCopy())
+	return typedObject(sec.DeepCopy()), nil
 }
 
-func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) updateSecret(req *Request, namespace, name string) (*Result, error) {
 	var in corev1.Secret
-	if !readJSON(w, r, &in) {
-		return
+	if err := decodeObject(req.Body, &in); err != nil {
+		return nil, err
 	}
 
 	// The body must carry exactly the URL's name, and a set namespace must
 	// match (upstream checkName).
-	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(in.Name, in.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
 	mergeStringData(&in)
@@ -234,15 +136,13 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 
 	cur, ok := s.secrets[key]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+key)
-
-		return
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = s.rvForRequestLocked(r)
+	in.ResourceVersion = s.rvForLocked(req)
 	in.TypeMeta = cur.TypeMeta
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
@@ -250,14 +150,12 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		in.Type = cur.Type
 	}
 
-	if rejectNewFinalizers(w, "", "Secret", cur, &in) {
-		return
+	if err := newFinalizersError("", "Secret", cur, &in); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &in)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: in.DeepCopy()}, nil
 	}
 
 	sec := in
@@ -268,14 +166,15 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		s.secrets[key] = &sec
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
 	}
-	writeJSON(w, http.StatusOK, &sec)
+
+	return &Result{Object: sec.DeepCopy()}, nil
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
 // runtime type-switch and obscure the resource-specific store access.
 //
 //nolint:dupl // see comment above.
-func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
+func (s *ClusterState) patchSecret(req *Request, namespace, name string) (*Result, error) {
 	key := secretKey(namespace, name)
 
 	s.mu.Lock()
@@ -284,44 +183,39 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	cur, ok := s.secrets[key]
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
-		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+		if req.PatchType == contentTypeApplyPatch {
+			in, err := applyTypedObject(s, req, apiVersionV1,
 				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
-			if !aok {
-				return
+			if err != nil {
+				return nil, err
 			}
 
 			in.Name = name
-			s.createSecretLocked(w, r, namespace, in)
 
-			return
+			return s.createSecretLocked(req, namespace, in)
 		}
 
-		writeNotFound(w, "k8s api: secret not found: "+key)
-
-		return
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
-	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
-	if !ok {
-		return
+	patched, err := applyOrPatch(s, req, apiVersionV1, cur)
+	if err != nil {
+		return nil, err
 	}
 
 	// A patch cannot rename the object or move it (upstream checkName).
-	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
-		return
+	if err := updateMismatch(patched.Name, patched.Namespace, name, namespace); err != nil {
+		return nil, err
 	}
 
-	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.ResourceVersion = s.rvForLocked(req)
 
-	if rejectNewFinalizers(w, "", "Secret", cur, patched) {
-		return
+	if err := newFinalizersError("", "Secret", cur, patched); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, patched)
-
-		return
+	if req.dryRun() {
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	// A patch that drops the last finalizer from a Terminating object completes
@@ -329,17 +223,21 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.secrets, key)
 		s.wSecrets.publish(EventDeleted, namespace, *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
 
-		return
+		return &Result{Object: patched.DeepCopy()}, nil
 	}
 
 	s.secrets[key] = patched
 	s.wSecrets.publish(EventModified, namespace, *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+
+	return &Result{Object: patched.DeepCopy()}, nil
 }
 
-func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
+// Delete flow is identical across namespaced resources; sharing would force a
+// runtime type-switch and obscure the resource-specific store access.
+//
+//nolint:dupl // see comment above.
+func (s *ClusterState) deleteSecret(req *Request, namespace, name string) (*Result, error) {
 	key := secretKey(namespace, name)
 
 	s.mu.Lock()
@@ -347,36 +245,32 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 
 	sec, ok := s.secrets[key]
 	if !ok {
-		writeNotFound(w, "k8s api: secret not found: "+key)
-
-		return
+		return nil, objectNotFound("", resourceSecrets, name)
 	}
 
-	if !checkPreconditions(w, r, "Secret", sec) {
-		return
+	if err := preconditionsError(&req.Options.Delete, req.Group, "Secret", sec); err != nil {
+		return nil, err
 	}
 
-	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, sec.DeepCopy())
-
-		return
+	if req.dryRun() {
+		return &Result{Object: sec.DeepCopy()}, nil
 	}
 
 	// Finalizer-gated deletion: a Secret with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
-	s.applyPropagationLocked(r, "", "Secret", sec)
+	s.propagateLocked(&req.Options.Delete, "", "Secret", sec)
 
 	if s.markForDeletion(&sec.ObjectMeta) {
 		sec.ResourceVersion = s.nextClusterRVLocked()
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
-		writeJSON(w, http.StatusOK, sec.DeepCopy())
 
-		return
+		return &Result{Object: sec.DeepCopy()}, nil
 	}
 
 	delete(s.secrets, key)
 	s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
-	writeJSON(w, http.StatusOK, sec.DeepCopy())
+
+	return &Result{Object: sec.DeepCopy()}, nil
 }
 
 func secretKey(namespace, name string) string {
