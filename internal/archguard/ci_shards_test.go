@@ -118,7 +118,7 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 				"matrix.shard": shards[i],
 			},
 			dir:   t.TempDir(),
-			env:   map[string]string{"TESTS": tests, "SKIP": shardSkip},
+			env:   map[string]string{"TESTS": tests, "SKIP": shardSkip, "COVER": "-coverprofile=coverage.out"},
 			tools: map[string]string{"go": goTool},
 		}.run(t)
 
