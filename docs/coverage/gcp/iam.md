@@ -90,6 +90,13 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 - `UserByUniqueID`
 - `UserDisabled`
 
+### GCPKeyMaker
+
+GCPKeyMaker makes the RSA keys of GCP service accounts.
+
+- `NewServiceAccountKeyMaterial`: NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the
+- `StoredServiceAccountKey`: StoredServiceAccountKey returns a key just stored for email.
+
 ### GCPSigningKeys
 
 GCPSigningKeys is the lookup the auth gate makes before a request runs: the

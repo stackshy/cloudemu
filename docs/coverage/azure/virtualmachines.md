@@ -128,6 +128,12 @@ AzureGalleries is an optional Azure-only capability for Azure Compute
 - `PutGalleryImage`: PutGalleryImage creates or replaces an image definition. The gallery
 - `PutGalleryImageVersion`: PutGalleryImageVersion creates or replaces a version. The image
 
+### AzureLocations
+
+AzureLocations knows the region an Azure resource is in.
+
+- `ResourceLocation`: ResourceLocation returns requested, or the default region when it is empty.
+
 ### AzureNamedStorage
 
 AzureNamedStorage are the Azure calls that find a disk, snapshot or image by
@@ -215,6 +221,14 @@ AzureVMController is an optional Azure-only capability supporting the ARM
 AzureVMDeleter is an optional Azure-only capability that removes VMs
 
 - `DeleteInstances`
+
+### AzureVMDeployment
+
+AzureVMDeployment are the parts of an ARM virtual machine call that a plain
+
+- `CaptureDisk`: CaptureDisk fills in the VHD prefix and OS type of a capture template.
+- `CreateVM`: CreateVM refuses a body without a required property. It creates the VM
+- `CreateVMDisk`: CreateVMDisk creates the volume of one disk of a VM. An Attach creates
 
 ### AzureVMExtensionImages
 
