@@ -1,6 +1,7 @@
 package nosql
 
 import (
+	"path"
 	"slices"
 	"strings"
 
@@ -32,6 +33,28 @@ func checkTableFilter(f *driver.OCITableFilter) error {
 	}
 
 	return nil
+}
+
+// nameMatcher compiles OCI's name query parameter, a shell-glob pattern (*, ?
+// and []) that ignores case and covers the whole name. An empty pattern
+// matches every name; a malformed one is refused.
+func nameMatcher(pattern string) (func(name string) bool, error) {
+	if pattern == "" {
+		return func(string) bool { return true }, nil
+	}
+
+	lowered := strings.ToLower(pattern)
+
+	// Match checks the syntax of the whole pattern even when the name differs.
+	if _, err := path.Match(lowered, ""); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "name %s is not a valid pattern", pattern)
+	}
+
+	return func(name string) bool {
+		ok, err := path.Match(lowered, strings.ToLower(name))
+
+		return err == nil && ok
+	}, nil
 }
 
 // sortTables orders a listing by sortBy, timeCreated by default, then by
