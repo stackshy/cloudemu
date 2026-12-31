@@ -97,17 +97,26 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// list answers the work requests of one compartment, oldest first.
+// list answers a page of the work requests of one compartment, oldest first,
+// narrowed to one resource when the query names a resourceId.
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID string) {
-	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{Kind: opdriver.KindWorkRequest})
+	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{
+		Kind:   opdriver.KindWorkRequest,
+		Target: r.URL.Query().Get("resourceId"),
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	out := make([]ocirest.WorkRequestBody, 0, len(ops))
-	for i := range ops {
-		out = append(out, ocirest.WorkRequest(&ops[i]))
+	page, ok := ocirest.Paginate(w, r, ops, "is not a page token this listing issued")
+	if !ok {
+		return
+	}
+
+	out := make([]ocirest.WorkRequestBody, 0, len(page))
+	for i := range page {
+		out = append(out, ocirest.WorkRequest(&page[i]))
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, out)
