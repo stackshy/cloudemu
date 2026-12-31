@@ -125,7 +125,7 @@ curl http://127.0.0.1:4566/_cloudemu/snapshot > backup.json
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot -T backup.json
 ```
 
-The server can also keep save points in its memory. Save one, empty the server, and go back:
+The server can also keep save points in its memory. Save one, empty the server, and go back. The `aws` commands need the test credentials from [Connect your code](connect.md#aws):
 
 ```sh
 aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
