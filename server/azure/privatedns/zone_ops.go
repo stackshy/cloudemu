@@ -3,6 +3,8 @@ package privatedns
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -73,12 +75,21 @@ func (h *Handler) updateZoneTags(w http.ResponseWriter, r *http.Request, rp *azu
 	azurearm.WriteJSON(w, http.StatusOK, toZoneJSON(rp, updated))
 }
 
-// deleteZone removes the zone and its records. The provider refuses
-// while virtual network links remain (409 Conflict), matching Azure.
+// deleteZone removes the zone and its records. While virtual network links
+// remain the provider refuses, and Azure answers that with 409
+// CannotDeleteResource ("Can not delete resource before nested resources
+// are deleted.") rather than a generic conflict.
 // PrivateZones.Delete is an LRO; a 200 with empty body completes the poller.
 func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if derr := h.pdns.DeletePrivateZone(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
+		if cerrors.ReasonOf(derr) == pddriver.ReasonCannotDeleteResource {
+			azurearm.WriteCErr(w, wire.WithReason(derr, azurearm.ReasonCannotDeleteResource))
+
+			return
+		}
+
 		azurearm.WriteCErr(w, derr)
+
 		return
 	}
 

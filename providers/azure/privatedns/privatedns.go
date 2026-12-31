@@ -154,11 +154,15 @@ func (m *Mock) deletePrivateZone(rg, name string, force bool) error {
 	}
 
 	if !force && m.hasVirtualNetworkLinks(rg, name) {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"private dns zone %q has virtual network links; remove the links before deleting the zone", name)
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.ReasonCannotDeleteResource,
+			"Can not delete resource before nested resources are deleted.")
 	}
 
-	m.zones.Delete(zoneKey(rg, name))
+	// The removal arbitrates concurrent deletes of the same zone: only the
+	// caller that actually removed it succeeds; the rest raced a winner.
+	if !m.zones.Delete(zoneKey(rg, name)) {
+		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
+	}
 
 	for _, l := range m.links.SortedValues() {
 		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {

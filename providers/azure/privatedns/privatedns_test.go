@@ -2,6 +2,7 @@ package privatedns_test
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -156,11 +157,11 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDeleteZoneRefusesWithLinks proves Azure semantics: deleting a zone
-// that still has a virtual network link is refused (FailedPrecondition)
-// and leaves the zone and the link intact; after the link is removed the
+// TestDeleteZoneCascades proves Azure semantics: deleting a zone that
+// still has a virtual network link is refused (FailedPrecondition) and
+// leaves the zone and the link intact; after the link is removed the
 // delete succeeds and cascades to the zone's records.
-func TestDeleteZoneRefusesWithLinks(t *testing.T) {
+func TestDeleteZoneCascades(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
@@ -190,6 +191,59 @@ func TestDeleteZoneRefusesWithLinks(t *testing.T) {
 
 	if _, err = m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@"); !cerrors.IsNotFound(err) {
 		t.Errorf("SOA after allowed delete = %v, want NotFound", err)
+	}
+}
+
+// TestDeleteZoneConcurrentExactOneSucceeds proves parallel deletes of one
+// zone settle exactly one winner: every other caller gets NotFound rather
+// than a second success (the remove itself is what arbitrates).
+func TestDeleteZoneConcurrentExactOneSucceeds(t *testing.T) {
+	ctx := context.Background()
+
+	for round := range 25 {
+		m := newMock()
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		const deleters = 20
+
+		errs := make([]error, deleters)
+
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+
+		for i := range deleters {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+				<-start
+				errs[i] = m.DeletePrivateZone(ctx, rg, zone)
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		succeeded, notFound := 0, 0
+
+		for i, err := range errs {
+			switch {
+			case err == nil:
+				succeeded++
+			case cerrors.IsNotFound(err):
+				notFound++
+			default:
+				t.Errorf("round %d deleter %d: unexpected error %v", round, i, err)
+			}
+		}
+
+		if succeeded != 1 || notFound != deleters-1 {
+			t.Fatalf("round %d: successes = %d, notFound = %d, want 1 and %d",
+				round, succeeded, notFound, deleters-1)
+		}
 	}
 }
 

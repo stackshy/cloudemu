@@ -98,6 +98,10 @@ type RecordSetUpdate struct {
 // does not exist.
 const ReasonInvalidReference = "InvalidResourceReference"
 
+// ReasonCannotDeleteResource is the refusal a plain zone delete gets while
+// virtual network links remain: ARM answers CannotDeleteResource.
+const ReasonCannotDeleteResource = "CannotDeleteResource"
+
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
 // addressing; a zone Delete cascades to its links and records. CreateOrUpdate is

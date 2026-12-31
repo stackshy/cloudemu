@@ -441,8 +441,8 @@ func TestApexRecordFQDN(t *testing.T) {
 }
 
 // TestZoneDeleteCascades proves Azure semantics: deleting a zone that
-// still has a virtual network link is refused with 409 Conflict and
-// leaves zone and link intact; once the link is removed the delete
+// still has a virtual network link is refused with 409 CannotDeleteResource
+// and leaves zone and link intact; once the link is removed the delete
 // succeeds and cascades to the zone's records (a subsequent record Get
 // 404s).
 func TestZoneDeleteCascades(t *testing.T) {
@@ -474,8 +474,10 @@ func TestZoneDeleteCascades(t *testing.T) {
 		t.Fatalf("DELETE zone with link status = %d, want 409", status)
 	}
 
-	if errObj, _ := resp["error"].(map[string]any); errObj["code"] != "Conflict" {
-		t.Errorf("DELETE zone with link error code = %v, want Conflict", errObj["code"])
+	if errObj, _ := resp["error"].(map[string]any); errObj["code"] != "CannotDeleteResource" {
+		t.Errorf("DELETE zone with link error code = %v, want CannotDeleteResource", errObj["code"])
+	} else if errObj["message"] != "Can not delete resource before nested resources are deleted." {
+		t.Errorf("DELETE zone with link error message = %v, want the Azure nesting message", errObj["message"])
 	}
 
 	if status, _ = doJSON(t, ts, http.MethodGet, zonePath(zoneName), nil); status != http.StatusOK {

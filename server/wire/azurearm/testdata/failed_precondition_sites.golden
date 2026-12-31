@@ -80,6 +80,7 @@ providers/azure/postgresflex transitionInstance | FailedPrecondition |  | 409 Co
 providers/azure/predefinedtags DeleteTagName | FailedPrecondition |  | 409 Conflict | The tag name '%s' cannot be deleted because it is in use as a tag name for a resource.
 providers/azure/predefinedtags DeleteTagName | FailedPrecondition |  | 409 Conflict | The tag name '%s' cannot be deleted because it still has predefined values. Delete the values first.
 providers/azure/predefinedtags DeleteTagValue | FailedPrecondition |  | 409 Conflict | The tag value '%s' cannot be deleted because it is in use as a value of tag '%s' for a resource.
+providers/azure/privatedns deletePrivateZone | FailedPrecondition | CannotDeleteResource | 409 CannotDeleteResource | Can not delete resource before nested resources are deleted.
 providers/azure/resourcegroups checkMovable | FailedPrecondition | ResourceMoveNotSupported | table of server/azure/resourcegroups | The resource '%s' cannot be moved: the emulator does not support moving this resource type.
 providers/azure/resourcegroups checkMovable | FailedPrecondition | ResourceMoveProviderValidationFailed | table of server/azure/resourcegroups | ...
 providers/azure/resourcegroups checkMoveLocks | FailedPrecondition | ScopeLocked | table of server/azure/resourcegroups | The scope '%s' cannot perform 'write' operation because the following scope(s) are locked: '%s'. Please remove the lock and try again.
