@@ -11,6 +11,12 @@ import (
 // environmentSubnets is the fixed number of subnets of an environment.
 const environmentSubnets = 2
 
+// Worker counts the environment scales between, carried verbatim in Config.
+const (
+	fieldMinWorkers = "MinWorkers"
+	fieldMaxWorkers = "MaxWorkers"
+)
+
 var environmentNameRE = regexp.MustCompile(`^[a-zA-Z][0-9a-zA-Z_-]{0,79}$`)
 
 // validateCreate checks the name and the required members of CreateEnvironment.
@@ -39,7 +45,52 @@ func validateCreate(in *driver.CreateEnvironmentInput) error {
 		return err
 	}
 
+	if err := validateWorkerLimits(in.Config[fieldMinWorkers], in.Config[fieldMaxWorkers]); err != nil {
+		return err
+	}
+
 	return validateNetwork(in.Config[fieldNetworkConfiguration])
+}
+
+// validateWorkerLimits refuses a minimum number of workers above the maximum.
+// AWS scales the workers between the two, so the pair has to be ordered; a
+// member that is absent or null is unknown, and then the other one is accepted
+// as it stands.
+func validateWorkerLimits(minRaw, maxRaw json.RawMessage) error {
+	minWorkers, minOK := workerLimit(minRaw)
+	maxWorkers, maxOK := workerLimit(maxRaw)
+
+	if minOK && maxOK && minWorkers > maxWorkers {
+		return validation("%s must not be higher than %s", fieldMinWorkers, fieldMaxWorkers)
+	}
+
+	return nil
+}
+
+// workerLimit reads a worker count. A member that is absent, null or not a
+// number is unknown, which validateWorkerLimits lets through.
+func workerLimit(raw json.RawMessage) (float64, bool) {
+	if len(raw) == 0 {
+		return 0, false
+	}
+
+	var v *float64
+	if json.Unmarshal(raw, &v) != nil || v == nil {
+		return 0, false
+	}
+
+	return *v, true
+}
+
+// workerLimitField is the member an update supplies, or the stored one when the
+// PATCH leaves it out: AWS compares the pair the environment would have after
+// the update, and a PATCH may send only one of the two.
+func workerLimitField(incoming, stored map[string]json.RawMessage, field string) json.RawMessage {
+	if raw := incoming[field]; len(raw) > 0 {
+		return raw
+	}
+
+	return stored[field]
 }
 
 // requiredString reads a string member that must be present and not null.
