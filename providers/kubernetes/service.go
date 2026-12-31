@@ -119,16 +119,7 @@ func servicePortsError(svc *corev1.Service) error {
 		errs = append(errs, servicePortErrors(&svc.Spec.Ports[i], len(svc.Spec.Ports) > 1, names, path.Index(i))...)
 	}
 
-	if len(errs) == 0 {
-		return nil
-	}
-
-	causes := make([]Cause, 0, len(errs))
-	for _, e := range errs {
-		causes = append(causes, Cause{Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody()})
-	}
-
-	return invalid(kindService, svc.Name, fmt.Sprintf("Service %q is invalid: %v", svc.Name, errs.ToAggregate()), causes)
+	return invalidFields(corev1.GroupName, kindService, svc.Name, errs)
 }
 
 // servicePortErrors checks one port. names holds the names of the ports before it.

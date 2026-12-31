@@ -79,7 +79,7 @@ func TestOwnerGC_DependentsOfEveryKind(t *testing.T) {
 	}, metav1.CreateOptions{})
 	require.NoError(t, err)
 	_, err = core.PersistentVolumeClaims("default").Create(ctx,
-		&corev1.PersistentVolumeClaim{ObjectMeta: meta}, metav1.CreateOptions{})
+		&corev1.PersistentVolumeClaim{ObjectMeta: meta, Spec: testClaimSpec()}, metav1.CreateOptions{})
 	require.NoError(t, err)
 
 	require.NoError(t, f.cs.AppsV1().Deployments("default").Delete(ctx, "web", metav1.DeleteOptions{}))

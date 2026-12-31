@@ -155,6 +155,7 @@ func coreRegistryDefs() []*resourceDef {
 		{
 			group: "", version: "v1", kind: "PersistentVolumeClaim", listKind: "PersistentVolumeClaimList",
 			plural: "persistentvolumeclaims", namespaced: true, hasStatus: true, reconcile: reconcilePVC,
+			prepareCreate: preparePVC,
 		},
 		{
 			group: "", version: "v1", kind: "PersistentVolume", listKind: "PersistentVolumeList",
