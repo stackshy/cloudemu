@@ -46,8 +46,9 @@
 // Everything else falls through to GKE/AlloyDB. Operation polls are yielded to
 // the shared LRO poller (server/gcp/lro); the operations list, which many
 // services serve on one path, is claimed only with the API hint of the
-// sharedpath package. A standalone package server claims every clusters,
-// topics and operations-list path.
+// sharedpath package. A standalone package server claims every clusters and
+// topics path, and every operations-list path once the OperationsHandler of
+// NewOperations is added to it.
 package managedkafka
 
 import (
