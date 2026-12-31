@@ -22545,6 +22545,9 @@
             "name": "SetVCNDefinedTags"
           },
           {
+            "name": "SubnetDomainName"
+          },
+          {
             "name": "VCNCIDRs"
           }
         ]
