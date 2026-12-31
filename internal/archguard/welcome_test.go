@@ -23,7 +23,7 @@ func TestWelcomeScript(t *testing.T) {
 		assigns                      bool
 	}{
 		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!\n\nCodeRabbit writes a first review"},
-		"first one not in the search":    {what: "pull-request", found: "0", says: "Thanks for your first pull request"},
+		"first one not in the search":    {what: "pull-request", found: "0", says: "a [star](https://github.com/stackshy/cloudemu) helps other people find it."},
 		"second pull request":            {what: "pull-request", found: "2"},
 		"first merge":                    {what: "merged", found: "1", says: "Your first contribution to CloudEmu is merged."},
 		"second merge":                   {what: "merged", found: "2"},
