@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -36,6 +35,12 @@ func privateLinkResourceJSON(plr *srchdriver.PrivateLinkResource) map[string]any
 }
 
 func (h *ControlHandler) servePrivateLinkResources(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if rp.SubResourceName != "" {
+		azurearm.WriteUnknownType(w, r, rp)
+
+		return
+	}
+
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w)
 
@@ -45,20 +50,6 @@ func (h *ControlHandler) servePrivateLinkResources(w http.ResponseWriter, r *htt
 	plrs, err := h.svc.ListPrivateLinkResources(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-
-		return
-	}
-
-	if rp.SubResourceName != "" {
-		for i := range plrs {
-			if strings.EqualFold(plrs[i].Name, rp.SubResourceName) {
-				azurearm.WriteJSON(w, http.StatusOK, privateLinkResourceJSON(&plrs[i]))
-
-				return
-			}
-		}
-
-		azurearm.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "private link resource %q not found", rp.SubResourceName))
 
 		return
 	}

@@ -32,18 +32,21 @@ type skuQuota struct {
 //nolint:gochecknoglobals // immutable SKU quota catalog
 var searchSKUQuotas = []skuQuota{
 	{name: skuFree, localized: "Free", limit: 1},
-	{name: skuBasic, localized: "Basic", limit: 15},
-	{name: defaultSKU, localized: "Standard", limit: 12},
-	{name: skuStandard2, localized: "Standard2", limit: 12},
-	{name: skuStandard3, localized: "Standard3", limit: 12},
-	{name: skuStorageL1, localized: "StorageOptimizedL1", limit: 12},
-	{name: skuStorageL2, localized: "StorageOptimizedL2", limit: 12},
-	{name: skuServerless, localized: "Serverless", limit: 12},
+	{name: skuBasic, localized: "Basic", limit: 16},
+	{name: defaultSKU, localized: "Standard", limit: 16},
+	{name: skuStandard2, localized: "Standard2", limit: 8},
+	{name: skuStandard3, localized: "Standard3", limit: 6},
+	{name: skuStorageL1, localized: "StorageOptimizedL1", limit: 6},
+	{name: skuStorageL2, localized: "StorageOptimizedL2", limit: 6},
+	{name: skuServerless, localized: "Serverless", limit: 100},
 }
 
 // ListPrivateLinkResources returns the private link resource types supported
 // by an Azure AI Search service.
 func (m *Mock) ListPrivateLinkResources(_ context.Context, resourceGroup, name string) ([]driver.PrivateLinkResource, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if err := m.requireService(resourceGroup, name); err != nil {
 		return nil, err
 	}
@@ -247,8 +250,7 @@ func (m *Mock) GetUsageBySubscriptionSKU(ctx context.Context, location, skuName 
 
 // CheckNameAvailability validates a search service name and checks global uniqueness.
 func (m *Mock) CheckNameAvailability(_ context.Context, name, resourceType string) (*driver.NameAvailability, error) {
-	if resourceType != "" &&
-		!strings.EqualFold(resourceType, searchServicesType) &&
+	if !strings.EqualFold(resourceType, searchServicesType) &&
 		!strings.EqualFold(resourceType, searchProvider+"/"+searchServicesType) {
 		return nil, errors.Newf(errors.InvalidArgument, "unsupported resource type %q", resourceType)
 	}
@@ -257,7 +259,7 @@ func (m *Mock) CheckNameAvailability(_ context.Context, name, resourceType strin
 		return &driver.NameAvailability{
 			Available: false,
 			Reason:    reasonInvalidName,
-			Message:   err.Error(),
+			Message:   errors.Message(err),
 		}, nil
 	}
 
@@ -269,7 +271,6 @@ func (m *Mock) CheckNameAvailability(_ context.Context, name, resourceType strin
 			return &driver.NameAvailability{
 				Available: false,
 				Reason:    reasonAlreadyExists,
-				Message:   fmt.Sprintf("Search service name %q is already in use.", name),
 			}, nil
 		}
 	}

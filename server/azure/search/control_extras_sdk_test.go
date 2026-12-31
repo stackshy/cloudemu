@@ -3,6 +3,7 @@ package search_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,12 +40,29 @@ func newSearchExtrasFixture(t *testing.T) (*armsearch.ClientFactory, *azureprovi
 	return cf, cloudP, ts
 }
 
-func assertSearchHTTPStatus(t *testing.T, err error, want int) {
+func assertSearchHTTPStatus(t *testing.T, err error, wantStatus int, wantCode string) {
 	t.Helper()
 
 	var respErr *azcore.ResponseError
 	require.ErrorAs(t, err, &respErr)
-	assert.Equal(t, want, respErr.StatusCode)
+	assert.Equal(t, wantStatus, respErr.StatusCode)
+	assert.Equal(t, wantCode, respErr.ErrorCode)
+}
+
+func assertRawARMError(t *testing.T, resp *http.Response, wantStatus int, wantCode string) {
+	t.Helper()
+	defer resp.Body.Close()
+
+	assert.Equal(t, wantStatus, resp.StatusCode)
+
+	var env struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&env))
+	assert.Equal(t, wantCode, env.Error.Code)
 }
 
 func TestSDKCheckNameAvailabilityAndUsages(t *testing.T) {
@@ -95,7 +113,7 @@ func TestSDKCheckNameAvailabilityAndUsages(t *testing.T) {
 	assert.EqualValues(t, 1, *after.CurrentValue)
 
 	_, err = mgmt.UsageBySubscriptionSKU(ctx, "eastus", "bogus", nil, nil)
-	assertSearchHTTPStatus(t, err, http.StatusNotFound)
+	assertSearchHTTPStatus(t, err, http.StatusNotFound, "ResourceNotFound")
 
 	_, err = services.Delete(ctx, rg, svcN, nil, nil)
 	require.NoError(t, err)
@@ -112,13 +130,12 @@ func TestSDKCheckNameAvailabilityAndUsages(t *testing.T) {
 		{http.MethodPost, rgPrefixURL + "/checkNameAvailability?api-version=2025-05-01"},
 		{http.MethodGet, rgPrefixURL + "/locations/eastus/usages?api-version=2025-05-01"},
 	} {
-		req, reqErr := http.NewRequestWithContext(ctx, tc.method, tc.path, bytes.NewReader([]byte(`{"name":"foo"}`)))
+		req, reqErr := http.NewRequestWithContext(ctx, tc.method, tc.path, bytes.NewReader([]byte(`{"name":"foo","type":"searchServices"}`)))
 		require.NoError(t, reqErr)
 
 		resp, doErr := ts.Client().Do(req)
 		require.NoError(t, doErr)
-		resp.Body.Close()
-		assert.Equal(t, http.StatusNotImplemented, resp.StatusCode, tc.path)
+		assertRawARMError(t, resp, http.StatusNotImplemented, "NotImplemented")
 	}
 }
 
@@ -144,7 +161,16 @@ func TestSDKPrivateLinkResourcesNSPAndUpgrade(t *testing.T) {
 	assert.Equal(t, "privatelink.search.windows.net", *plrPage.Value[0].Properties.RequiredZoneNames[0])
 
 	_, err = plrClient.NewListSupportedPager(rg, "missing-svc", nil, nil).NextPage(ctx)
-	assertSearchHTTPStatus(t, err, http.StatusNotFound)
+	assertSearchHTTPStatus(t, err, http.StatusNotFound, "ResourceNotFound")
+
+	// Named privateLinkResources GET is not part of the Azure API and returns 404.
+	plrItemReq, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/"+svcN+"/privateLinkResources/searchService", "2025-05-01"), nil)
+	require.NoError(t, err)
+
+	plrItemResp, err := ts.Client().Do(plrItemReq)
+	require.NoError(t, err)
+	assertRawARMError(t, plrItemResp, http.StatusNotFound, "InvalidResourceType")
 
 	// NSP configurations: empty list, 404 on missing get/reconcile, then seeded get/list/reconcile.
 	nspClient := cf.NewNetworkSecurityPerimeterConfigurationsClient()
@@ -153,10 +179,10 @@ func TestSDKPrivateLinkResourcesNSPAndUpgrade(t *testing.T) {
 	assert.Empty(t, emptyPage.Value)
 
 	_, err = nspClient.Get(ctx, rg, svcN, "cfg-1", nil)
-	assertSearchHTTPStatus(t, err, http.StatusNotFound)
+	assertSearchHTTPStatus(t, err, http.StatusNotFound, "ResourceNotFound")
 
 	_, err = nspClient.BeginReconcile(ctx, rg, svcN, "cfg-1", nil)
-	assertSearchHTTPStatus(t, err, http.StatusNotFound)
+	assertSearchHTTPStatus(t, err, http.StatusNotFound, "ResourceNotFound")
 
 	_, err = cloudP.Search.SeedNSPConfiguration(rg, svcN, srchdriver.NSPConfiguration{
 		Name:              "cfg-1",
@@ -205,10 +231,17 @@ func TestSDKPrivateLinkResourcesNSPAndUpgrade(t *testing.T) {
 
 	bogusResp, err := ts.Client().Do(bogusReq)
 	require.NoError(t, err)
-	bogusResp.Body.Close()
-	assert.Equal(t, http.StatusNotFound, bogusResp.StatusCode)
+	assertRawARMError(t, bogusResp, http.StatusNotFound, "InvalidResourceType")
 
-	// Upgrade service.
+	// Upgrade service (and reject extra path segments).
+	upgExtraReq, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		sdkconfig.WithAPIVersion(ts.URL+armBase()+"/"+svcN+"/upgrade/extra", "2025-05-01"), nil)
+	require.NoError(t, err)
+
+	upgExtraResp, err := ts.Client().Do(upgExtraReq)
+	require.NoError(t, err)
+	assertRawARMError(t, upgExtraResp, http.StatusNotFound, "InvalidResourceType")
+
 	upgPoller, err := services.BeginUpgrade(ctx, rg, svcN, nil)
 	require.NoError(t, err)
 
@@ -222,5 +255,5 @@ func TestSDKPrivateLinkResourcesNSPAndUpgrade(t *testing.T) {
 	require.NotNil(t, gotSvc.Properties.ServiceUpgradedAt)
 
 	_, err = services.BeginUpgrade(ctx, rg, "missing-svc", nil)
-	assertSearchHTTPStatus(t, err, http.StatusNotFound)
+	assertSearchHTTPStatus(t, err, http.StatusNotFound, "ResourceNotFound")
 }

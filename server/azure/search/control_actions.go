@@ -61,6 +61,12 @@ func (h *ControlHandler) serveServiceAction(w http.ResponseWriter, r *http.Reque
 
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{})
 	case subUpgrade:
+		if rp.SubResourceName != "" {
+			azurearm.WriteUnknownType(w, r, rp)
+
+			return
+		}
+
 		s, err := h.svc.UpgradeService(r.Context(), rg, name)
 		writeRes(w, serviceJSON, s, err)
 	default:

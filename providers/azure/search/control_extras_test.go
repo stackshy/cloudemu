@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,8 +171,13 @@ func TestUsagesAndCheckNameAvailability(t *testing.T) {
 		t.Fatalf("bad resource type: got %v, want InvalidArgument", err)
 	}
 
+	if _, err := m.CheckNameAvailability(ctx, "srch-1", ""); !errors.IsInvalidArgument(err) {
+		t.Fatalf("empty resource type: got %v, want InvalidArgument", err)
+	}
+
 	inv, err := m.CheckNameAvailability(ctx, "a-b", "searchServices")
-	if err != nil || inv.Available || inv.Reason != "Invalid" || inv.Message == "" {
+	if err != nil || inv.Available || inv.Reason != "Invalid" || inv.Message == "" ||
+		strings.HasPrefix(inv.Message, "InvalidArgument:") {
 		t.Fatalf("invalid name check: %+v err=%v", inv, err)
 	}
 
@@ -187,23 +193,34 @@ func TestUsagesAndCheckNameAvailability(t *testing.T) {
 	}
 
 	taken, err := m.CheckNameAvailability(ctx, "srch-u1", "searchServices")
-	if err != nil || taken.Available || taken.Reason != "AlreadyExists" {
+	if err != nil || taken.Available || taken.Reason != "AlreadyExists" || taken.Message != "" {
 		t.Fatalf("taken name check: %+v err=%v", taken, err)
 	}
 
 	upper, err := m.CheckNameAvailability(ctx, "SRCH-U1", "searchServices")
-	if err != nil || upper.Available || upper.Reason != "Invalid" {
+	if err != nil || upper.Available || upper.Reason != "Invalid" || strings.HasPrefix(upper.Message, "InvalidArgument:") {
 		t.Fatalf("uppercase name check: %+v err=%v", upper, err)
 	}
 
 	u, err := m.GetUsageBySubscriptionSKU(ctx, "eastus", "standard")
-	if err != nil || u.CurrentValue != 1 || u.Limit != 12 {
+	if err != nil || u.CurrentValue != 1 || u.Limit != 16 {
 		t.Fatalf("usage after create: %+v err=%v", u, err)
 	}
 
+	wantLimits := map[string]int32{
+		"free": 1, "basic": 16, "standard": 16, "standard2": 8,
+		"standard3": 6, "storage_optimized_l1": 6, "storage_optimized_l2": 6, "serverless": 100,
+	}
+
 	list, err := m.ListUsagesBySubscription(ctx, "eastus")
-	if err != nil || len(list) != len(searchSKUQuotas) {
+	if err != nil || len(list) != len(wantLimits) {
 		t.Fatalf("ListUsagesBySubscription: len=%d err=%v", len(list), err)
+	}
+
+	for _, item := range list {
+		if want, ok := wantLimits[item.Name]; !ok || item.Limit != want {
+			t.Errorf("usage %q limit = %d, want %d", item.Name, item.Limit, want)
+		}
 	}
 
 	if err := m.DeleteService(ctx, "rg1", "srch-u1"); err != nil {
