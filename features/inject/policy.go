@@ -25,7 +25,8 @@ type Always struct{}
 // ShouldInject always returns true.
 func (Always) ShouldInject() bool { return true }
 
-// NthCall injects an error on every Nth call.
+// NthCall injects an error on every Nth call. An N below 1 counts as 1, so
+// every call fails.
 type NthCall struct {
 	N       int
 	counter int64
@@ -39,7 +40,7 @@ func NewNthCall(n int) *NthCall {
 // ShouldInject returns true on every Nth call.
 func (p *NthCall) ShouldInject() bool {
 	c := atomic.AddInt64(&p.counter, 1)
-	return int(c)%p.N == 0
+	return int(c)%max(p.N, 1) == 0
 }
 
 // Probabilistic injects errors with a given probability.

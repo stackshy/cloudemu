@@ -11,6 +11,7 @@ import (
 	"hash/fnv"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,6 +48,7 @@ type Mock struct {
 
 	// CognitiveServices stores.
 	accounts          *memstore.Store[*driver.Account]
+	deletedAccounts   *memstore.Store[*driver.DeletedAccount]
 	accountKeys       *memstore.Store[*driver.AccountKeys]
 	deployments       *memstore.Store[*driver.Deployment]
 	projects          *memstore.Store[*driver.Project]
@@ -74,6 +76,7 @@ type Mock struct {
 	mlSchedules  *memstore.Store[*driver.MLSchedule]
 	registries   *memstore.Store[*driver.Registry]
 
+	mu  sync.Mutex
 	seq atomic.Int64
 
 	opts       *config.Options
@@ -84,6 +87,7 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		accounts:          memstore.New[*driver.Account](),
+		deletedAccounts:   memstore.New[*driver.DeletedAccount](),
 		accountKeys:       memstore.New[*driver.AccountKeys](),
 		deployments:       memstore.New[*driver.Deployment](),
 		projects:          memstore.New[*driver.Project](),
@@ -205,6 +209,34 @@ func (m *Mock) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*dr
 		return nil, errors.New(errors.InvalidArgument, "location is required")
 	}
 
+	if cfg.Restore {
+		return m.restoreAccount(cfg.Location, cfg.ResourceGroup, cfg.Name)
+	}
+
+	res, err := m.upsertAccount(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if res.created {
+		m.emitMetric(ctx, "account/count", 1, map[string]string{dimKind: res.kind})
+	}
+
+	return res.acct, nil
+}
+
+type accountUpsert struct {
+	acct    *driver.Account
+	kind    string
+	created bool
+}
+
+func (m *Mock) upsertAccount(cfg *driver.AccountConfig) (accountUpsert, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.pruneExpiredDeletedAccountsLocked()
+
 	k := key(cfg.ResourceGroup, cfg.Name)
 
 	kind := cfg.Kind
@@ -230,7 +262,12 @@ func (m *Mock) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*dr
 
 		m.accounts.Set(k, &updated)
 
-		return cloneAccount(&updated), nil
+		return accountUpsert{acct: cloneAccount(&updated), kind: kind}, nil
+	}
+
+	if m.hasDeletedAccountLocked(cfg.ResourceGroup, cfg.Name) {
+		return accountUpsert{}, errors.Newf(errors.AlreadyExists,
+			"account %q is soft-deleted; restore or purge it first", cfg.Name)
 	}
 
 	id := idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, csProvider, "accounts", cfg.Name)
@@ -249,9 +286,8 @@ func (m *Mock) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*dr
 		CreatedAt:         m.now(),
 	}
 	m.accounts.Set(k, acct)
-	m.emitMetric(ctx, "account/count", 1, map[string]string{dimKind: kind})
 
-	return cloneAccount(acct), nil
+	return accountUpsert{acct: cloneAccount(acct), kind: kind, created: true}, nil
 }
 
 func (m *Mock) GetAccount(_ context.Context, resourceGroup, name string) (*driver.Account, error) {
@@ -266,9 +302,21 @@ func (m *Mock) GetAccount(_ context.Context, resourceGroup, name string) (*drive
 func (m *Mock) DeleteAccount(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts", name)
 
-	if !m.accounts.Delete(key(resourceGroup, name)) {
+	return m.softDeleteAccount(resourceGroup, name)
+}
+
+func (m *Mock) softDeleteAccount(resourceGroup, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	k := key(resourceGroup, name)
+
+	a, ok := m.accounts.Get(k)
+	if !ok {
 		return errors.Newf(errors.NotFound, "account %q not found", name)
 	}
+
+	m.softDeleteAccountLocked(k, a)
 
 	return nil
 }
@@ -279,6 +327,9 @@ func (m *Mock) DeleteAccount(ctx context.Context, resourceGroup, name string) (e
 func (m *Mock) UpdateAccount(
 	_ context.Context, resourceGroup, name string, upd driver.AccountUpdate,
 ) (*driver.Account, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	k := key(resourceGroup, name)
 
 	a, ok := m.accounts.Get(k)

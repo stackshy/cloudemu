@@ -17,6 +17,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // *config.Options and monitoring backend are intentionally not serialized.
 type aiSnapshot struct {
 	Accounts          json.RawMessage `json:"accounts,omitempty"`
+	DeletedAccounts   json.RawMessage `json:"deletedAccounts,omitempty"`
 	AccountKeys       json.RawMessage `json:"accountKeys,omitempty"`
 	Deployments       json.RawMessage `json:"deployments,omitempty"`
 	Projects          json.RawMessage `json:"projects,omitempty"`
@@ -61,6 +62,7 @@ func (m *Mock) snapshotStores(snap *aiSnapshot) error {
 		fn  func() ([]byte, error)
 	}{
 		{&snap.Accounts, m.accounts.Snapshot},
+		{&snap.DeletedAccounts, m.deletedAccounts.Snapshot},
 		{&snap.AccountKeys, m.accountKeys.Snapshot},
 		{&snap.Deployments, m.deployments.Snapshot},
 		{&snap.Projects, m.projects.Snapshot},
@@ -120,6 +122,7 @@ func (m *Mock) restoreStores(snap *aiSnapshot) error {
 		fn  func([]byte) error
 	}{
 		{snap.Accounts, m.accounts.LoadSnapshot},
+		{snap.DeletedAccounts, m.deletedAccounts.LoadSnapshot},
 		{snap.AccountKeys, m.accountKeys.LoadSnapshot},
 		{snap.Deployments, m.deployments.LoadSnapshot},
 		{snap.Projects, m.projects.LoadSnapshot},

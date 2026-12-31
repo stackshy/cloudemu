@@ -1,10 +1,12 @@
 package kubernetes
 
 import (
+	"fmt"
 	"maps"
 	"slices"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -31,7 +33,45 @@ func prepareJob(obj *unstructured.Unstructured) error {
 		generateJobSelector(obj)
 	}
 
-	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), validateJobSelector(obj))
+	errs := validateJobSelector(obj)
+	errs = append(errs, validateJobRestartPolicy(obj, "spec")...)
+
+	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), errs)
+}
+
+// prepareCronJob validates the Job template of a new CronJob. It answers 422
+// for an invalid one.
+func prepareCronJob(obj *unstructured.Unstructured) error {
+	return invalidFields(obj.GetKind(), apiGroupBatch, obj.GetName(),
+		validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
+}
+
+// validateJobRestartPolicy applies the apiserver's rule for the Pods of the
+// JobSpec at jobSpec: they run to completion, so Always and no value are refused.
+func validateJobRestartPolicy(obj *unstructured.Unstructured, jobSpec ...string) field.ErrorList {
+	fields := append(slices.Clone(jobSpec), "template", "spec", "restartPolicy")
+	path := field.NewPath(fields[0], fields[1:]...)
+
+	value, _, _ := unstructured.NestedString(obj.Object, fields...)
+
+	switch policy := corev1.RestartPolicy(value); policy {
+	case corev1.RestartPolicyNever:
+		return nil
+	case corev1.RestartPolicyOnFailure:
+		failurePolicy, _, _ := unstructured.NestedFieldNoCopy(obj.Object, append(slices.Clone(jobSpec), "podFailurePolicy")...)
+		if failurePolicy == nil {
+			return nil
+		}
+
+		return field.ErrorList{field.Invalid(path, policy,
+			fmt.Sprintf("only %q is supported when podFailurePolicy is specified", corev1.RestartPolicyNever))}
+	case corev1.RestartPolicyAlways, "":
+		return field.ErrorList{field.Required(path,
+			fmt.Sprintf("valid values: %q, %q", corev1.RestartPolicyOnFailure, corev1.RestartPolicyNever))}
+	default:
+		return field.ErrorList{field.NotSupported(path, policy,
+			[]corev1.RestartPolicy{corev1.RestartPolicyOnFailure, corev1.RestartPolicyNever})}
+	}
 }
 
 // defaultJobSpec fills the JobSpec fields the apiserver defaults.

@@ -22,6 +22,7 @@ package ai
 
 import (
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -31,7 +32,7 @@ import (
 
 const csProvider = "Microsoft.CognitiveServices"
 
-// Account sub-resource collection names.
+// Account sub-resource collection names and deleted-account types.
 const (
 	collDeployments     = "deployments"
 	collProjects        = "projects"
@@ -39,6 +40,9 @@ const (
 	collRaiBlocklists   = "raiBlocklists"
 	collCommitmentPlans = "commitmentPlans"
 	collPEC             = "privateEndpointConnections"
+
+	typeDeletedAccounts = "deletedAccounts"
+	typeLocations       = "locations"
 )
 
 // CognitiveServicesHandler serves Microsoft.CognitiveServices ARM requests.
@@ -51,19 +55,35 @@ func NewCognitiveServices(svc csdriver.CognitiveServices) *CognitiveServicesHand
 	return &CognitiveServicesHandler{svc: svc}
 }
 
-// claims returns true for ARM Microsoft.CognitiveServices/accounts paths.
+// claims returns true for ARM Microsoft.CognitiveServices/accounts and
+// deletedAccounts paths.
 func (*CognitiveServicesHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
-	if !ok {
+	if !ok || !strings.EqualFold(rp.Provider, csProvider) {
 		return false
 	}
 
-	return rp.Provider == csProvider && rp.ResourceType == "accounts"
+	switch {
+	case strings.EqualFold(rp.ResourceType, "accounts"):
+		return true
+	case strings.EqualFold(rp.ResourceType, typeDeletedAccounts):
+		return rp.ResourceGroup == ""
+	case strings.EqualFold(rp.ResourceType, typeLocations):
+		return rp.ResourceGroup == "" &&
+			strings.EqualFold(rp.SubResource, "resourceGroups") &&
+			strings.EqualFold(rp.SubResourceAction, typeDeletedAccounts)
+	default:
+		return false
+	}
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *CognitiveServicesHandler) Routes() []server.Route {
-	return server.ARMRoutes(csProvider, h.claims, "accounts")
+	return server.ARMRoutes(csProvider, h.claims,
+		"accounts",
+		typeDeletedAccounts,
+		typeLocations+"/resourceGroups/"+typeDeletedAccounts,
+	)
 }
 
 // childCollections are the account sub-resource collections (as opposed to
@@ -80,6 +100,18 @@ func (h *CognitiveServicesHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+
+		return
+	}
+
+	if strings.EqualFold(rp.ResourceType, typeDeletedAccounts) {
+		h.listDeletedAccounts(w, r, &rp)
+
+		return
+	}
+
+	if strings.EqualFold(rp.ResourceType, typeLocations) {
+		h.serveDeletedAccount(w, r, &rp)
 
 		return
 	}

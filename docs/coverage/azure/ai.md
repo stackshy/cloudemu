@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface `driver.AzureAI` of the `azureai` service. See also [all Azure services](./README.md).
 
-## Operations (102)
+## Operations (105)
 
 - `BatchAddRaiBlocklistItems`
 - `BatchDeleteRaiBlocklistItems`
@@ -58,6 +58,7 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `GetCompute`
 - `GetConnection`
 - `GetDatastore`
+- `GetDeletedAccount`
 - `GetDeployment`
 - `GetEndpoint`
 - `GetEndpointDeployment`
@@ -85,6 +86,7 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `ListComputes`
 - `ListConnections`
 - `ListDatastores`
+- `ListDeletedAccounts`
 - `ListDeployments`
 - `ListEndpointDeployments`
 - `ListEndpoints`
@@ -99,6 +101,7 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `ListRaiBlocklists`
 - `ListRaiPolicies`
 - `ListRegistries`
+- `PurgeDeletedAccount`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
 - `RegenerateAccountKey`
 - `RestartCompute`
@@ -135,6 +138,7 @@ CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 - `DeleteRaiPolicy`
 - `GetAccount`
 - `GetCommitmentPlan`
+- `GetDeletedAccount`
 - `GetDeployment`
 - `GetPrivateEndpointConnection`
 - `GetProject`
@@ -148,12 +152,14 @@ CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 - `ListAccounts`
 - `ListAccountsByResourceGroup`
 - `ListCommitmentPlans`
+- `ListDeletedAccounts`
 - `ListDeployments`
 - `ListPrivateEndpointConnections`
 - `ListProjects`
 - `ListRaiBlocklistItems`
 - `ListRaiBlocklists`
 - `ListRaiPolicies`
+- `PurgeDeletedAccount`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
 - `RegenerateAccountKey`
 - `UpdateAccount`

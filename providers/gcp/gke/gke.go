@@ -281,8 +281,12 @@ const (
 )
 
 func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Operation, error) {
+	return m.recordNamedOperation(idgen.GenerateID("operation-"), opType, location, target)
+}
+
+func (m *Mock) recordNamedOperation(name, opType, location, target string) (*gkedriver.Operation, error) {
 	rec, err := m.ops.Record(opdriver.Start{
-		Name:    idgen.GenerateID("operation-"),
+		Name:    name,
 		Kind:    opdriver.KindLRO,
 		Service: operationService,
 		Parent:  operationParents + "/" + location,
@@ -327,15 +331,18 @@ func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
 // while its target cluster/node pool is still PROVISIONING/RECONCILING. now and
 // dur are shared with the caller's resource-level settle.Set.Begin call so both
 // windows open and close in lockstep. A non-positive dur (AsyncSettle off)
-// leaves the operation observed DONE immediately, unchanged from before.
+// leaves the operation observed DONE immediately, unchanged from before. The
+// window opens before the record is stored, so no reader sees it DONE first.
 func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
-	op, err := m.recordOperation(opType, location, target)
+	name := idgen.GenerateID("operation-")
+	m.opSettle.Begin(name, opStatusRunning, now, dur)
+
+	op, err := m.recordNamedOperation(name, opType, location, target)
 	if err != nil {
+		m.opSettle.Clear(name)
+
 		return nil, err
 	}
-
-	m.opSettle.Begin(op.Name, opStatusRunning, now, dur)
-	op.Status = m.opState(op.Name, op.Status)
 
 	return op, nil
 }

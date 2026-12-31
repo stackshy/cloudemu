@@ -117,19 +117,20 @@ func TestDeployment_SelectorExpressions(t *testing.T) {
 	for name, tc := range map[string]struct {
 		expression metav1.LabelSelectorRequirement
 		code       int
-		says       string
+		says       []string
 	}{
 		"fits": {
 			metav1.LabelSelectorRequirement{Key: "app", Operator: metav1.LabelSelectorOpIn, Values: []string{"fits", "api"}},
-			http.StatusCreated, `"app":"fits"`,
+			http.StatusCreated, []string{`"app":"fits"`},
 		},
 		"other": {
 			metav1.LabelSelectorRequirement{Key: "app", Operator: metav1.LabelSelectorOpNotIn, Values: []string{"other"}},
-			http.StatusUnprocessableEntity, "does not match template",
+			http.StatusUnprocessableEntity, []string{"does not match template"},
 		},
 		"broken": {
 			metav1.LabelSelectorRequirement{Key: "app", Operator: "Near", Values: []string{"broken"}},
-			http.StatusUnprocessableEntity, "invalid label selector",
+			http.StatusUnprocessableEntity,
+			[]string{`"field":"spec.selector.matchExpressions[0].operator"},{`, "invalid label selector"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -139,7 +140,10 @@ func TestDeployment_SelectorExpressions(t *testing.T) {
 			code, out := rawStatus(t, http.MethodPost, base+"/apis/apps/v1/namespaces/default/deployments",
 				"application/json", string(mustJSON(t, dep)))
 			assert.Equal(t, tc.code, code, out)
-			assert.Contains(t, out, tc.says)
+
+			for _, says := range tc.says {
+				assert.Contains(t, out, says)
+			}
 		})
 	}
 }

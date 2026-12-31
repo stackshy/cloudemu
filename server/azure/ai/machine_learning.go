@@ -24,6 +24,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mldriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 const mlProvider = "Microsoft.MachineLearningServices"
@@ -185,7 +186,7 @@ func writeMLMethodNotAllowed(w http.ResponseWriter) {
 // --- Workspaces ---
 
 func mlWorkspaceJSON(w *mldriver.MLWorkspace) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": w.ID, "name": w.Name, "type": mlProvider + "/workspaces",
 		"location": w.Location, "kind": w.Kind, "tags": w.Tags,
 		skuKey: map[string]any{"name": w.SKUName, tierKey: w.SKUTier},
@@ -194,6 +195,12 @@ func mlWorkspaceJSON(w *mldriver.MLWorkspace) map[string]any {
 			"discoveryUrl": w.DiscoveryURL, "provisioningState": w.ProvisioningState,
 		},
 	}
+
+	if w.Identity != nil {
+		out["identity"] = w.Identity
+	}
+
+	return out
 }
 
 func (h *MachineLearningHandler) serveWorkspaces(w http.ResponseWriter, r *http.Request, p *mlPath) {
@@ -242,6 +249,7 @@ func (h *MachineLearningHandler) createWorkspace(w http.ResponseWriter, r *http.
 			Name string `json:"name"`
 			Tier string `json:"tier"`
 		} `json:"sku"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties struct {
 			FriendlyName string `json:"friendlyName"`
 			Description  string `json:"description"`
@@ -255,7 +263,7 @@ func (h *MachineLearningHandler) createWorkspace(w http.ResponseWriter, r *http.
 	ws, err := h.svc.CreateMLWorkspace(r.Context(), mldriver.MLWorkspaceConfig{
 		Name: name, ResourceGroup: p.resourceGroup, Location: body.Location, Kind: body.Kind,
 		FriendlyName: body.Properties.FriendlyName, Description: body.Properties.Description, Tags: body.Tags,
-		SKUName: body.SKU.Name, SKUTier: body.SKU.Tier,
+		SKUName: body.SKU.Name, SKUTier: body.SKU.Tier, Identity: body.Identity,
 	})
 	writeML(w, mlWorkspaceJSON, ws, err)
 }
@@ -274,6 +282,7 @@ func (h *MachineLearningHandler) patchWorkspace(w http.ResponseWriter, r *http.R
 			Name *string `json:"name"`
 			Tier *string `json:"tier"`
 		} `json:"sku"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
 			FriendlyName *string `json:"friendlyName"`
 			Description  *string `json:"description"`
@@ -284,7 +293,9 @@ func (h *MachineLearningHandler) patchWorkspace(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	upd := mldriver.MLWorkspaceUpdate{Tags: body.Tags, SKUName: body.SKU.Name, SKUTier: body.SKU.Tier}
+	upd := mldriver.MLWorkspaceUpdate{
+		Tags: body.Tags, SKUName: body.SKU.Name, SKUTier: body.SKU.Tier, Identity: body.Identity,
+	}
 	if body.Properties != nil {
 		upd.FriendlyName = body.Properties.FriendlyName
 		upd.Description = body.Properties.Description
@@ -363,11 +374,17 @@ func (h *MachineLearningHandler) serveWorkspaceChild(w http.ResponseWriter, r *h
 // --- Registries ---
 
 func registryJSON(r *mldriver.Registry) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": r.ID, "name": r.Name, "type": mlProvider + "/registries",
 		"location": r.Location, "tags": r.Tags,
 		"properties": map[string]any{"description": r.Description, "provisioningState": r.ProvisioningState},
 	}
+
+	if r.Identity != nil {
+		out["identity"] = r.Identity
+	}
+
+	return out
 }
 
 func (h *MachineLearningHandler) serveRegistries(w http.ResponseWriter, r *http.Request, p *mlPath) {
@@ -407,8 +424,9 @@ func (h *MachineLearningHandler) serveRegistries(w http.ResponseWriter, r *http.
 	switch r.Method {
 	case http.MethodPut:
 		var body struct {
-			Location   string            `json:"location"`
-			Tags       map[string]string `json:"tags"`
+			Location   string                  `json:"location"`
+			Tags       map[string]string       `json:"tags"`
+			Identity   *azureidentity.Identity `json:"identity"`
 			Properties struct {
 				Description string `json:"description"`
 			} `json:"properties"`
@@ -420,7 +438,7 @@ func (h *MachineLearningHandler) serveRegistries(w http.ResponseWriter, r *http.
 
 		reg, err := h.svc.CreateRegistry(r.Context(), mldriver.RegistryConfig{
 			Name: name, ResourceGroup: p.resourceGroup, Location: body.Location,
-			Description: body.Properties.Description, Tags: body.Tags,
+			Description: body.Properties.Description, Tags: body.Tags, Identity: body.Identity,
 		})
 		writeML(w, registryJSON, reg, err)
 	case http.MethodGet:

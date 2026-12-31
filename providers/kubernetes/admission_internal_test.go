@@ -77,7 +77,7 @@ func TestWebhookRunsWithoutTheLock(t *testing.T) {
 	}
 
 	// A new Job's selector holds its UID, which must be the one of the review.
-	created, err := do(VerbCreate, "", `{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"j"},"spec":{"suspend":true}}`)
+	created, err := do(VerbCreate, "", `{"apiVersion":"batch/v1","kind":"Job","metadata":{"name":"j"},"spec":{"suspend":true,"template":{"spec":{"restartPolicy":"Never"}}}}`)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -154,6 +154,10 @@ func (s *ClusterState) updateSecret(req *Request, namespace, name string) (*Resu
 		return nil, err
 	}
 
+	if err := secretImmutableError(cur, &in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -208,9 +212,15 @@ func (s *ClusterState) patchSecret(req *Request, namespace, name string) (*Resul
 		return nil, err
 	}
 
+	mergeStringData(patched)
+
 	patched.ResourceVersion = s.rvForLocked(req)
 
 	if err := newFinalizersError("", "Secret", cur, patched); err != nil {
+		return nil, err
+	}
+
+	if err := secretImmutableError(cur, patched); err != nil {
 		return nil, err
 	}
 

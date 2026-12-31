@@ -6,7 +6,9 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 )
@@ -78,7 +80,7 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 		return nil, err
 	}
 
-	if err := deploymentSelectorError(in); err != nil {
+	if err := invalidFields("Deployment", apiGroupApps, in.Name, validateDeploymentSelector(in)); err != nil {
 		return nil, err
 	}
 
@@ -96,18 +98,18 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 	return &Result{Object: dep.DeepCopy(), Created: true}, nil
 }
 
-// deploymentSelectorError refuses a selector that doesn't match the labels of
+// validateDeploymentSelector refuses a selector that doesn't match the labels of
 // the pod template, as the apiserver does (ValidateDeploymentSpec). A missing
 // selector is not checked here.
-func deploymentSelectorError(dep *appsv1.Deployment) error {
+func validateDeploymentSelector(dep *appsv1.Deployment) field.ErrorList {
 	if dep.Spec.Selector == nil {
 		return nil
 	}
 
-	var errs field.ErrorList
-
 	spec := field.NewPath("spec")
 	lbls := dep.Spec.Template.Labels
+	errs := metav1validation.ValidateLabelSelector(dep.Spec.Selector,
+		metav1validation.LabelSelectorValidationOptions{}, spec.Child("selector"))
 
 	if len(dep.Spec.Selector.MatchLabels)+len(dep.Spec.Selector.MatchExpressions) == 0 {
 		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "empty selector is invalid for deployment"))
@@ -121,7 +123,7 @@ func deploymentSelectorError(dep *appsv1.Deployment) error {
 			"`selector` does not match template `labels`"))
 	}
 
-	return invalidFields("Deployment", apiGroupApps, dep.Name, errs)
+	return errs
 }
 
 func (s *ClusterState) listDeployments(req *Request, namespace string) (*Result, error) {
@@ -205,7 +207,7 @@ func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*
 		return nil, err
 	}
 
-	if err := deploymentSelectorError(&in); err != nil {
+	if err := deploymentUpdateError(cur, &in); err != nil {
 		return nil, err
 	}
 
@@ -268,7 +270,7 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 		return nil, err
 	}
 
-	if err := deploymentSelectorError(patched); err != nil {
+	if err := deploymentUpdateError(cur, patched); err != nil {
 		return nil, err
 	}
 
@@ -291,6 +293,16 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 	s.wDeployments.publish(EventModified, namespace, *patched.DeepCopy())
 
 	return &Result{Object: patched.DeepCopy()}, nil
+}
+
+// deploymentUpdateError answers 422, as the apiserver does, to an update or
+// patch whose selector doesn't match the pod template or is a new one. A change
+// of only the selector breaks both rules and gets both causes.
+func deploymentUpdateError(cur, next *appsv1.Deployment) error {
+	errs := append(validateDeploymentSelector(next),
+		validation.ValidateImmutableField(next.Spec.Selector, cur.Spec.Selector, field.NewPath("spec", "selector"))...)
+
+	return invalidFields("Deployment", apiGroupApps, cur.Name, errs)
 }
 
 // generationFor advances metadata.generation only when the spec actually

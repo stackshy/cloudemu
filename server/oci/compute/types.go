@@ -248,6 +248,7 @@ type bootVolumeResponse struct {
 	AvailabilityDomain string             `json:"availabilityDomain"`
 	DisplayName        string             `json:"displayName"`
 	SizeInGBs          int                `json:"sizeInGBs"`
+	SizeInMBs          int                `json:"sizeInMBs"`
 	VpusPerGB          int                `json:"vpusPerGB"`
 	ImageID            string             `json:"imageId,omitempty"`
 	SourceDetails      *sourceDetailsWire `json:"sourceDetails,omitempty"`
