@@ -8,7 +8,7 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-const opMetaTypeURL = "type.googleapis.com/google.cloud.clouddeploy.v1.OperationMetadata"
+const opMetaTypeURL = "type.googleapis.com/google.cloud.deploy.v1.OperationMetadata"
 
 // RenderOperationResult implements gcprest.ResultRenderer for a poll of a
 // Cloud Deploy operation: the resource as the call left it,
