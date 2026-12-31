@@ -5,8 +5,7 @@ import (
 	"strconv"
 )
 
-// HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod). POST is the
-// documented default for HTTP_METHOD_UNSPECIFIED.
+// HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod).
 const (
 	methodUnspecified = "HTTP_METHOD_UNSPECIFIED"
 

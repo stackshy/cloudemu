@@ -21,8 +21,10 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -53,20 +55,21 @@ func New(b driver.Bucket) *Handler {
 	return &Handler{bucket: b}
 }
 
-// Matches claims /v20180820/tags/ requests that carry the S3 Control account
-// header. It must register before the permissive S3 REST fallback.
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares the S3 Control tagging API, which carries the account in a
+// header.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsrestxml.ErrorResponse("", errorTable()), []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: tagsPrefix}, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, tagsPrefix) && r.Header.Get(accountHeader) != ""
 }
 
 // IAMService returns the IAM service prefix of the operations served here.
 func (*Handler) IAMService() string { return serviceName }
-
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}
 
 // IAMChecks names the action and resource of a request. The S3 tagging
 // actions on a bucket are s3:ListTagsForResource, s3:TagResource and
@@ -84,13 +87,13 @@ func (*Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check, 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op, ok := operation(r.Method)
 	if !ok {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "the specified method is not allowed against this resource")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, "MethodNotAllowed", "the specified method is not allowed against this resource"))
 		return
 	}
 
 	bucket, ok := bucketName(resourceARN(r))
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidRequest", "the resource ARN is not a supported S3 resource")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "the resource ARN is not a supported S3 resource"))
 		return
 	}
 
@@ -168,7 +171,7 @@ func (h *Handler) listTags(w http.ResponseWriter, r *http.Request, bucket string
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, bucket string) {
 	var body tagResourceRequest
 	if err := xml.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "could not parse request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "could not parse request body"))
 		return
 	}
 
@@ -240,37 +243,4 @@ type listTagsResult struct {
 type tagResourceRequest struct {
 	XMLName xml.Name `xml:"TagResourceRequest"`
 	Tags    []tagXML `xml:"Tags>Tag"`
-}
-
-// errorResponse is the S3 Control error shape: unlike S3, the <Error> element
-// is wrapped in <ErrorResponse>.
-type errorResponse struct {
-	XMLName xml.Name `xml:"ErrorResponse"`
-	Error   struct {
-		Code    string `xml:"Code"`
-		Message string `xml:"Message"`
-	} `xml:"Error"`
-}
-
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	var resp errorResponse
-
-	resp.Error.Code = code
-	resp.Error.Message = msg
-
-	wire.WriteXML(w, status, resp)
-}
-
-// writeErr maps a driver error to an S3 Control error response.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NoSuchBucket", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidRequest", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", msg)
-	}
 }

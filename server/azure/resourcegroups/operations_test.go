@@ -1,4 +1,4 @@
-package resourcegroups
+package resourcegroups_test
 
 import (
 	"net/http"
@@ -9,70 +9,91 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
+	pollhandler "github.com/stackshy/cloudemu/v2/server/azure/operations"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
+// recordDelete records the delete of a resource group with its outcome.
+func recordDelete(t *testing.T, ops *operations.Mock, name string, failure *opdriver.Error) string {
+	t.Helper()
+
+	path := "/subscriptions/s/operationresults/" + name
+	if _, err := ops.Record(opdriver.Start{
+		Name: path, ResultPath: path, Kind: opdriver.KindARM, Service: "Microsoft.Resources", Parent: "s", Type: "delete", Err: failure,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+// TestOperationRecordIsBounded: the store of the delete outcomes drops the
+// oldest ones and keeps the newest.
 func TestOperationRecordIsBounded(t *testing.T) {
+	const maxOps = 20
+
 	clock := config.NewFakeClock(time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC))
-	h := NewWithStore(nil, nil)
-	h.clock = clock
+	ops := operations.New(clock, operations.Limits{Total: maxOps})
 
-	h.recordOp("s", "old", operation{status: http.StatusOK})
-	clock.Advance(opMaxAge + time.Minute)
-	h.recordOp("s", "new", operation{status: http.StatusOK})
+	old := recordDelete(t, ops, "old", nil)
+	newest := ""
 
-	if _, ok := h.lookupOp("s", "old"); ok {
-		t.Error("an operation older than the retention is still recorded")
-	}
-
-	if _, ok := h.lookupOp("s", "new"); !ok {
-		t.Error("the fresh operation was dropped")
-	}
-
-	for i := range maxOps + 50 {
+	for i := range maxOps + 5 {
 		clock.Advance(time.Millisecond)
-		h.recordOp("s", "op"+strconv.Itoa(i), operation{status: http.StatusOK})
+		newest = recordDelete(t, ops, "op"+strconv.Itoa(i), nil)
 	}
 
-	if len(h.ops) > maxOps {
-		t.Errorf("%d operations recorded, want at most %d", len(h.ops), maxOps)
+	if _, err := ops.GetOperation(t.Context(), old); !cerrors.IsNotFound(err) {
+		t.Errorf("the oldest operation: %v, want NotFound", err)
 	}
 
-	if _, ok := h.lookupOp("s", "op"+strconv.Itoa(maxOps+49)); !ok {
-		t.Error("the newest operation was dropped")
+	if _, err := ops.GetOperation(t.Context(), newest); err != nil {
+		t.Errorf("the newest operation was dropped: %v", err)
+	}
+
+	if got, err := ops.ListOperations(t.Context(), "s", opdriver.Filter{}); err != nil || len(got) > maxOps {
+		t.Errorf("%d operations recorded, %v; want at most %d", len(got), err, maxOps)
 	}
 }
 
+// TestRecordedOutcomesSurviveExportImportAndUnknownPollIs404: the outcome of a
+// group delete is saved state, and a poll with no record claims no success.
 func TestRecordedOutcomesSurviveExportImportAndUnknownPollIs404(t *testing.T) {
-	src := NewWithStore(nil, nil)
-	src.recordOp("s", "bad", operation{status: http.StatusOK, code: codeDeletionBlocked, message: "locked"})
-	src.recordOp("s", "good", operation{status: http.StatusOK})
+	const blocked = "ResourceGroupDeletionBlocked"
 
-	raw, err := src.ExportState(true)
+	src := operations.New(config.RealClock{}, operations.Limits{})
+	bad := recordDelete(t, src, "bad", &opdriver.Error{Code: cerrors.FailedPrecondition, Reason: blocked, Message: "locked"})
+	good := recordDelete(t, src, "good", nil)
+
+	seg, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	dst := NewWithStore(nil, nil)
-	if err = dst.ImportState(raw); err != nil {
+	dst := operations.New(config.RealClock{}, operations.Limits{})
+	if err := dst.Restore(t.Context(), seg); err != nil {
 		t.Fatal(err)
 	}
 
-	poll := func(id string) (int, string) {
+	h := pollhandler.New(dst, nil)
+
+	for _, tc := range []struct {
+		path, body string
+		code       int
+	}{
+		{bad, blocked, http.StatusConflict},
+		{good, "", http.StatusOK},
+		{"/subscriptions/s/operationresults/lost", "NotFound", http.StatusNotFound},
+	} {
 		rec := httptest.NewRecorder()
-		dst.pollOperation(rec, "s", id)
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, http.NoBody))
 
-		return rec.Code, rec.Body.String()
-	}
-
-	if code, body := poll("bad"); code != http.StatusConflict || !strings.Contains(body, codeDeletionBlocked) {
-		t.Errorf("failed delete after import = %d %s, want 409 %s", code, body, codeDeletionBlocked)
-	}
-
-	if code, _ := poll("good"); code != http.StatusOK {
-		t.Errorf("successful delete after import = %d, want 200", code)
-	}
-
-	if code, _ := poll("lost"); code != http.StatusNotFound {
-		t.Errorf("poll of an operation with no record = %d, want 404, not a claimed success", code)
+		if rec.Code != tc.code || !strings.Contains(rec.Body.String(), tc.body) {
+			t.Errorf("GET %s = %d %s, want %d %s", tc.path, rec.Code, rec.Body, tc.code, tc.body)
+		}
 	}
 }

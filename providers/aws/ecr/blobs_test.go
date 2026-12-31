@@ -9,11 +9,14 @@ import (
 	"testing"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
-	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 func layerDigest(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
@@ -24,9 +27,7 @@ func requireException(t *testing.T, err error, exc string) {
 
 	require.Error(t, err)
 
-	var ex interface{ ECRException() string }
-	require.ErrorAs(t, err, &ex)
-	assert.Equal(t, exc, ex.ECRException())
+	assert.Equal(t, exc, cerrors.ReasonOf(err))
 }
 
 func TestLayerUploadSession(t *testing.T) {
@@ -142,11 +143,11 @@ func TestBlobStoreAndMount(t *testing.T) {
 	_, err = m.StatBlob(ctx, "nope", d)
 	requireException(t, err, excRepositoryNotFound)
 
-	missing, err := m.MissingBlobs(ctx, "dst", []string{d, "sha256:zz"})
+	missing, err := m.missingBlobs("dst", []string{d, "sha256:zz"})
 	require.NoError(t, err)
 	assert.Equal(t, []string{d, "sha256:zz"}, missing)
 
-	_, err = m.MissingBlobs(ctx, "nope", []string{d})
+	_, err = m.missingBlobs("nope", []string{d})
 	requireException(t, err, excRepositoryNotFound)
 
 	_, err = m.MountBlob(ctx, "dst", "src", "sha256:zz")
@@ -160,7 +161,7 @@ func TestBlobStoreAndMount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(data)), size)
 
-	missing, err = m.MissingBlobs(ctx, "dst", []string{d})
+	missing, err = m.missingBlobs("dst", []string{d})
 	require.NoError(t, err)
 	assert.Empty(t, missing)
 
@@ -219,7 +220,8 @@ func TestLookupImage(t *testing.T) {
 }
 
 // TestSnapshotBlobsWithAssets checks layer bytes are captured only when the
-// snapshot includes assets, and that upload sessions are never captured.
+// snapshot includes assets, and that an open upload goes on after a restore:
+// with its bytes, or from the start when they were left out.
 func TestSnapshotBlobsWithAssets(t *testing.T) {
 	ctx := context.Background()
 	src, _ := newTestMock()
@@ -229,10 +231,16 @@ func TestSnapshotBlobsWithAssets(t *testing.T) {
 	_, err := src.PutBlob(ctx, "app", layerDigest(data), data)
 	require.NoError(t, err)
 
+	require.NoError(t, snapshottest.KeepsSaved(ctx, src))
+
 	id, err := src.StartLayerUpload(ctx, "app")
 	require.NoError(t, err)
+	_, err = src.UploadLayerPart(ctx, "app", id, 0, []byte("half "))
+	require.NoError(t, err)
 
-	withAssets, err := src.Snapshot(ctx, true)
+	whole := []byte("half a layer")
+
+	withAssets, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst, _ := newTestMock()
@@ -242,18 +250,27 @@ func TestSnapshotBlobsWithAssets(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, data, got)
 
-	_, err = dst.LayerUploadStatus(ctx, "app", id)
-	requireException(t, err, excUploadNotFound)
-
-	without, err := src.Snapshot(ctx, false)
+	_, err = dst.CompleteLayerUpload(ctx, "app", id, layerDigest(whole), whole[5:])
 	require.NoError(t, err)
-	assert.NotContains(t, string(without), `"blobs"`)
+	got, err = dst.GetBlob(ctx, "app", layerDigest(whole))
+	require.NoError(t, err)
+	assert.Equal(t, whole, got)
+
+	without, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	require.NoError(t, err)
+	assert.NotContains(t, string(without.State), `"blobs"`)
 
 	bare, _ := newTestMock()
 	require.NoError(t, bare.Restore(ctx, without))
 
 	_, err = bare.GetBlob(ctx, "app", layerDigest(data))
 	requireException(t, err, excLayersNotFound)
+
+	size, err := bare.LayerUploadStatus(ctx, "app", id)
+	require.NoError(t, err)
+	assert.Zero(t, size, "an upload saved without its bytes starts again")
+	_, err = bare.CompleteLayerUpload(ctx, "app", id, layerDigest(whole), whole)
+	require.NoError(t, err)
 
 	// A restored repository still accepts new blobs.
 	_, err = bare.PutBlob(ctx, "app", layerDigest(data), data)
@@ -320,8 +337,8 @@ func TestConcurrentLayerUploads(t *testing.T) {
 }
 
 // TestUploadSessionsEndWithTheirRepository checks a session opened before a
-// repository was deleted (or before a restore) cannot complete into a new
-// repository of the same name.
+// repository was deleted (or before a restore of a snapshot without it) cannot
+// complete into a new repository of the same name.
 func TestUploadSessionsEndWithTheirRepository(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
@@ -344,11 +361,17 @@ func TestUploadSessionsEndWithTheirRepository(t *testing.T) {
 	_, err = m.LayerUploadStatus(ctx, "keep", other)
 	require.NoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+
+	late, err := m.StartLayerUpload(ctx, "keep")
 	require.NoError(t, err)
 	require.NoError(t, m.Restore(ctx, snap))
 
 	_, err = m.LayerUploadStatus(ctx, "keep", other)
+	require.NoError(t, err, "the snapshot holds this session")
+
+	_, err = m.LayerUploadStatus(ctx, "keep", late)
 	requireException(t, err, excUploadNotFound)
 }
 
@@ -431,7 +454,7 @@ func TestSnapshotPurgesExpiredUploads(t *testing.T) {
 
 	fc.Advance(uploadSessionTTL)
 
-	_, err = m.Snapshot(ctx, false)
+	_, err = snapshottest.Take(ctx, m, snapshot.Options{})
 	require.NoError(t, err)
 	assert.Zero(t, m.uploads.Len())
 }
@@ -482,7 +505,7 @@ func TestUploadStartRacesDelete(t *testing.T) {
 
 	live, _ := m.repos.Get("app")
 	for _, s := range m.uploads.All() {
-		assert.Same(t, live, s.repo, "a session belongs to a repository instance that no longer exists")
+		assert.Same(t, live.blobs, s.blobs, "a session belongs to a repository instance that no longer exists")
 	}
 }
 
@@ -538,13 +561,13 @@ func TestDeleteImageReleasesUnreferencedBlobs(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteImage(ctx, "app", "also-v1"))
 
-	missing, err := m.MissingBlobs(ctx, "app", []string{layerDigest(onlyOld), layerDigest(oldCfg)})
+	missing, err := m.missingBlobs("app", []string{layerDigest(onlyOld), layerDigest(oldCfg)})
 	require.NoError(t, err)
 	assert.Empty(t, missing, "a tag delete that leaves the image keeps its blobs")
 
 	require.NoError(t, m.DeleteImage(ctx, "app", oldDigest))
 
-	missing, err = m.MissingBlobs(ctx, "app", []string{
+	missing, err = m.missingBlobs("app", []string{
 		layerDigest(onlyOld), layerDigest(oldCfg), layerDigest(shared), layerDigest(onlyNew),
 		layerDigest(newCfg), layerDigest(pending),
 	})
@@ -636,7 +659,7 @@ func TestPresignConcurrentWithRestore(t *testing.T) {
 	_, err := m.PutBlob(ctx, "app", digest, data)
 	require.NoError(t, err)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	done := make(chan error, 1)
@@ -680,7 +703,7 @@ func TestPresignedBlobSnapshotPreservesKey(t *testing.T) {
 	_, query, err := m1.PresignBlobDownload(ctx, "", "app", digest)
 	require.NoError(t, err)
 
-	raw, err := m1.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m1, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	m2, _ := newTestMock()

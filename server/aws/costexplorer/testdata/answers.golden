@@ -1,0 +1,147 @@
+GetCostAndUsage {}
+400 {"Message":"TimePeriod is required","__type":"ValidationException"}
+
+GetCostAndUsage {"TimePeriod":{}}
+400 {"Message":"invalid date: \"\"","__type":"ValidationException"}
+
+GetCostAndUsage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-10"}}
+400 {"Message":"TimePeriod End must be after Start","__type":"ValidationException"}
+
+GetCostAndUsage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+200 {"ResultsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Total":{"UnblendedCost":{"Amount":"16.4640000000","Unit":"USD"}},"Groups":[],"Estimated":true}]}
+
+GetCostAndUsage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"HOURLY","Metrics":["UsageQuantity"],"TimePeriod":{"Start":"2024-06-10","End":"2024-06-10T02:00:00Z"}}
+200 {"ResultsByTime":[{"TimePeriod":{"Start":"2024-06-10T00:00:00Z","End":"2024-06-10T01:00:00Z"},"Total":{"UsageQuantity":{"Amount":"0","Unit":"N/A"}},"Groups":[],"Estimated":true},{"TimePeriod":{"Start":"2024-06-10T01:00:00Z","End":"2024-06-10T02:00:00Z"},"Total":{"UsageQuantity":{"Amount":"0","Unit":"N/A"}},"Groups":[],"Estimated":true}]}
+
+GetCostAndUsage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"daily","GroupBy":[{"Type":"DIMENSION","Key":"SERVICE"}]}
+200 {"GroupDefinitions":[{"Type":"DIMENSION","Key":"SERVICE"}],"ResultsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-11"},"Total":{},"Groups":[{"Keys":["Amazon Elastic Compute Cloud - Compute"],"Metrics":{"UnblendedCost":{"Amount":"0.5412821918","Unit":"USD"}}}],"Estimated":true},{"TimePeriod":{"Start":"2024-06-11","End":"2024-06-12"},"Total":{},"Groups":[{"Keys":["Amazon Elastic Compute Cloud - Compute"],"Metrics":{"UnblendedCost":{"Amount":"0.5412821918","Unit":"USD"}}}],"Estimated":true}]}
+
+GetCostForecast {}
+400 {"Message":"TimePeriod is required","__type":"ValidationException"}
+
+GetCostForecast {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+400 {"Message":"Granularity \"\" is not supported for a forecast; use DAILY or MONTHLY","__type":"ValidationException"}
+
+GetCostForecast {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"HOURLY"}
+400 {"Message":"Granularity \"HOURLY\" is not supported for a forecast; use DAILY or MONTHLY","__type":"ValidationException"}
+
+GetCostForecast {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"DAILY"}
+200 {"Total":{"Amount":"1.0825643836","Unit":"USD"},"ForecastResultsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-11"},"MeanValue":"0.5412821918"},{"TimePeriod":{"Start":"2024-06-11","End":"2024-06-12"},"MeanValue":"0.5412821918"}]}
+
+GetDimensionValues {}
+200 {"DimensionValues":[],"ReturnSize":0,"TotalSize":0}
+
+GetDimensionValues {"Dimension":"REGION"}
+200 {"DimensionValues":[],"ReturnSize":0,"TotalSize":0}
+
+GetDimensionValues {"Dimension":"SERVICE"}
+200 {"DimensionValues":[{"Value":"Amazon Elastic Compute Cloud - Compute"}],"ReturnSize":1,"TotalSize":1}
+
+GetTags {}
+200 {"Tags":["team"],"ReturnSize":1,"TotalSize":1}
+
+GetTags {"TagKey":"team"}
+200 {"Tags":["a"],"ReturnSize":1,"TotalSize":1}
+
+GetTags {"TagKey":"gone"}
+200 {"Tags":[],"ReturnSize":0,"TotalSize":0}
+
+GetSavingsPlansCoverage {}
+400 {"Message":"TimePeriod is required","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"x"}}
+400 {"Message":"invalid date: \"x\"","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+200 {"SavingsPlansCoverages":[{"Attributes":{},"Coverage":{"CoveragePercentage":"48.0769230769","OnDemandCost":"0.5184000000","SpendCoveredBySavingsPlans":"0.4800000000","TotalCost":"0.9984000000"},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}]}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"HOURLY"}
+400 {"Message":"Granularity \"HOURLY\" is not supported; use DAILY or MONTHLY","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"DAILY","MaxResults":1}
+200 {"SavingsPlansCoverages":[{"Attributes":{},"Coverage":{"CoveragePercentage":"48.0769230769","OnDemandCost":"0.2592000000","SpendCoveredBySavingsPlans":"0.2400000000","TotalCost":"0.4992000000"},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-11"}}],"NextToken":"b2Zmc2V0OjE="}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"DAILY","MaxResults":1,"NextToken":"b2Zmc2V0OjE="}
+200 {"SavingsPlansCoverages":[{"Attributes":{},"Coverage":{"CoveragePercentage":"48.0769230769","OnDemandCost":"0.2592000000","SpendCoveredBySavingsPlans":"0.2400000000","TotalCost":"0.4992000000"},"TimePeriod":{"Start":"2024-06-11","End":"2024-06-12"}}]}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"MaxResults":0}
+400 {"Message":"MaxResults must be at least 1","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"NextToken":"!"}
+400 {"Message":"The NextToken is invalid.","__type":"InvalidNextTokenException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"NextToken":"b2Zmc2V0Ojk5"}
+400 {"Message":"The NextToken is invalid.","__type":"InvalidNextTokenException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Metrics":["Other"]}
+400 {"Message":"Metric \"Other\" is not supported; the only valid value is SpendCoveredBySavingsPlans","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"GroupBy":[{"Type":"DIMENSION","Key":"REGION"}]}
+200 {"SavingsPlansCoverages":[{"Attributes":{"REGION":"us-east-1"},"Coverage":{"CoveragePercentage":"48.0769230769","OnDemandCost":"0.5184000000","SpendCoveredBySavingsPlans":"0.4800000000","TotalCost":"0.9984000000"},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}]}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"GroupBy":[{"Type":"TAG","Key":"REGION"}]}
+400 {"Message":"GroupBy TAG/REGION is not supported; use INSTANCE_FAMILY, REGION or SERVICE","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"DAILY","GroupBy":[{"Type":"DIMENSION","Key":"REGION"}]}
+400 {"Message":"Granularity can't be set if GroupBy is set","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"SortBy":{"Key":"Nope"}}
+400 {"Message":"SortBy Key \"Nope\" is not supported by this operation","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"SortBy":{"Key":"TotalCost","SortOrder":"UP"}}
+400 {"Message":"SortBy SortOrder \"UP\" must be ASCENDING or DESCENDING","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Or":[{}]}}
+400 {"Message":"Only AND of Dimensions is supported in the Filter","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Tags":{}}}
+400 {"Message":"Only AND of Dimensions is supported in the Filter","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Dimensions":{"Key":"AZ","Values":["a"]}}}
+400 {"Message":"Filter dimension \"AZ\" is not supported by this operation","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"And":[{"Dimensions":{"Key":"REGION"}}]}}
+400 {"Message":"Filter dimension \"REGION\" requires Values","__type":"ValidationException"}
+
+GetSavingsPlansCoverage {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Dimensions":{"Key":"REGION","Values":["mars-1"]}}}
+200 {"SavingsPlansCoverages":[{"Attributes":{},"Coverage":{"CoveragePercentage":"0.0000000000","OnDemandCost":"0.0000000000","SpendCoveredBySavingsPlans":"0.0000000000","TotalCost":"0.0000000000"},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}]}
+
+GetSavingsPlansUtilization {}
+400 {"Message":"TimePeriod is required","__type":"ValidationException"}
+
+GetSavingsPlansUtilization {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+200 {"Total":{"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}},"SavingsPlansUtilizationsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}}]}
+
+GetSavingsPlansUtilization {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Granularity":"DAILY","SortBy":{"Key":"UsedCommitment","SortOrder":"DESCENDING"}}
+200 {"Total":{"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}},"SavingsPlansUtilizationsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-11"},"Utilization":{"TotalCommitment":"0.2400000000","UsedCommitment":"0.2400000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.2400000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.2400000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.2400000000"}},{"TimePeriod":{"Start":"2024-06-11","End":"2024-06-12"},"Utilization":{"TotalCommitment":"0.2400000000","UsedCommitment":"0.2400000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.2400000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.2400000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.2400000000"}}]}
+
+GetSavingsPlansUtilization {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"SortBy":{"Key":"TotalCost"}}
+400 {"Message":"SortBy Key \"TotalCost\" is not supported by this operation","__type":"ValidationException"}
+
+GetSavingsPlansUtilization {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Dimensions":{"Key":"PAYMENT_OPTION","Values":["NO_UPFRONT"]}}}
+200 {"Total":{"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}},"SavingsPlansUtilizationsByTime":[{"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}}]}
+
+GetSavingsPlansUtilizationDetails {}
+400 {"Message":"TimePeriod is required","__type":"ValidationException"}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+200 {"SavingsPlansUtilizationDetails":[{"SavingsPlanArn":"arn:aws:savingsplans::123456789012:savingsplan/id","Attributes":{"InstanceFamily":"","LinkedAccount":"123456789012","PaymentOption":"NO_UPFRONT","Region":"us-east-1","SavingsPlanArn":"arn:aws:savingsplans::123456789012:savingsplan/id","SavingsPlansType":"COMPUTE_SP"},"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}}],"Total":{"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"DataType":["SAVINGS"]}
+200 {"SavingsPlansUtilizationDetails":[{"SavingsPlanArn":"arn:aws:savingsplans::123456789012:savingsplan/id","Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"}}],"Total":{"Utilization":{"TotalCommitment":"0.4800000000","UsedCommitment":"0.4800000000","UnusedCommitment":"0.0000000000","UtilizationPercentage":"100.0000000000"},"Savings":{"NetSavings":"0.0000000000","OnDemandCostEquivalent":"0.4800000000"},"AmortizedCommitment":{"AmortizedRecurringCommitment":"0.4800000000","AmortizedUpfrontCommitment":"0.0000000000","TotalAmortizedCommitment":"0.4800000000"}},"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"}}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"DataType":["ALL"]}
+400 {"Message":"DataType \"ALL\" is not supported","__type":"ValidationException"}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Dimensions":{"Key":"SAVINGS_PLANS_TYPE","Values":["Compute"]}}}
+400 {"Message":"Filter dimension \"SAVINGS_PLANS_TYPE\" is not supported by this operation","__type":"ValidationException"}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"Filter":{"Dimensions":{"Key":"REGION","Values":["mars-1"]}}}
+400 {"Message":"No Savings Plans data is available for the requested period and filter.","__type":"DataUnavailableException"}
+
+GetSavingsPlansUtilizationDetails {"TimePeriod":{"Start":"2024-06-10","End":"2024-06-12"},"NextToken":"b2Zmc2V0"}
+400 {"Message":"The NextToken is invalid.","__type":"InvalidNextTokenException"}
+
+GetReservationCoverage {}
+400 {"Message":"unsupported Cost Explorer operation: AWSInsightsIndexService.GetReservationCoverage","__type":"UnknownOperationException"}
+

@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -164,7 +166,7 @@ func TestRestoreDuringCreateKeepsRestoredEntry(t *testing.T) {
 		t.Fatalf("CreateFunction(src): %v", err)
 	}
 
-	snap, err := src.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armlocks"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const strayVNetTemplate = `{
@@ -42,7 +44,7 @@ func complete(template string, params map[string]any) armresources.DeploymentPro
 func (e *env) vnetExists(t *testing.T, name string) bool {
 	t.Helper()
 
-	resources, err := armresources.NewClient(testSub, fakeCred{}, e.opts)
+	resources, err := armresources.NewClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestCompleteModeDeletesUndeclaredResources(t *testing.T) {
 		t.Fatalf("after complete: stray exists=%v kept exists=%v, want false true", e.vnetExists(t, "stray"), e.vnetExists(t, "kept"))
 	}
 
-	ops, err := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	ops, err := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +136,7 @@ func TestCompleteModeKeepsLockedResources(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	locks, err := armlocks.NewManagementLocksClient(testSub, fakeCred{}, e.opts)
+	locks, err := armlocks.NewManagementLocksClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +165,7 @@ func TestCompleteModeKeepsLockedResources(t *testing.T) {
 		t.Fatal("a locked resource must survive a Complete deployment")
 	}
 
-	ops, err := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	ops, err := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if err != nil {
 		t.Fatal(err)
 	}

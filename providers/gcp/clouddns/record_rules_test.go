@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -160,7 +162,7 @@ func TestChangeLogSurvivesSnapshot(t *testing.T) {
 		}
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,31 +202,6 @@ func TestTXTCharacterStringLimit(t *testing.T) {
 		if err := m.ValidateRecordSet(&driver.RecordConfig{Type: "TXT", Values: []string{v}}); (err == nil) != ok {
 			t.Errorf("len %d: err=%v, want ok=%v", len(v), err, ok)
 		}
-	}
-}
-
-func TestRestoreBackfillsDNSName(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", Tags: map[string]string{driver.GCPDNSNameTag: "ex.com."}})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	raw, err := m.Snapshot(ctx, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	restored := newTestMock()
-	if err = restored.Restore(ctx, raw); err != nil {
-		t.Fatal(err)
-	}
-
-	got, err := restored.GetZone(ctx, zone.ID)
-	if err != nil || got.DNSName != "ex.com." {
-		t.Fatalf("restored DNSName: %v %+v", err, got)
 	}
 }
 

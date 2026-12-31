@@ -73,8 +73,3 @@ type documentsList struct {
 	Documents []any `json:"Documents"`
 	Count     int   `json:"_count"`
 }
-
-type errorEnvelope struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
-}

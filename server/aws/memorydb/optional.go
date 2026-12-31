@@ -35,7 +35,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 		opDescribeMRPGs, opDescribeMRParams:
 		mr, ok := h.db.(mdbdriver.MultiRegion)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "multi-region not supported")
+			writeErr(w, "", cerrors.New(cerrors.InvalidArgument, "multi-region not supported"))
 			return true
 		}
 
@@ -45,7 +45,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeRNs, opDescribeRNOffers, opPurchaseRNOffer:
 		rn, ok := h.db.(mdbdriver.ReservedNodes)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "reserved nodes not supported")
+			writeErr(w, "", cerrors.New(cerrors.InvalidArgument, "reserved nodes not supported"))
 			return true
 		}
 
@@ -55,7 +55,7 @@ func (h *Handler) serveOptional(w http.ResponseWriter, r *http.Request, op strin
 	case opDescribeSvcUpd, opBatchUpdate:
 		su, ok := h.db.(mdbdriver.ServiceUpdates)
 		if !ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterValueException", "service updates not supported")
+			writeErr(w, "", cerrors.New(cerrors.InvalidArgument, "service updates not supported"))
 			return true
 		}
 

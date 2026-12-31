@@ -1,0 +1,44 @@
+== setup a storage account
+200
+== a setting of a missing resource with a missing destination
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/ghost' was not found."}}
+== a setting with a missing workspace
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The destination resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost' was not found."}}
+== a setting with a missing storage account
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The destination resource '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/ghost' was not found."}}
+== a setting without a destination
+400 application/json
+{"error":{"code":"BadRequest","message":"At least one destination (workspaceId, storageAccountId, eventHubAuthorizationRuleId or marketplacePartnerId) must be set."}}
+== a setting
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/diagnosticSettings/d","name":"d","type":"Microsoft.Insights/diagnosticSettings","properties":{"metrics":[{"category":"Transaction","enabled":true}],"storageAccountId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first"}}
+== a solution of a missing workspace
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The workspace '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost' was not found."}}
+== a solution without a workspace
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The solution properties.workspaceResourceId is required."}}
+== metrics of a resource with a region
+200 application/json
+{"interval":"PT1H","namespace":"Microsoft.Storage/storageAccounts","resourceregion":"westus","timespan":"2026-01-01T00:00:00Z/2026-01-01T01:00:00Z","value":[{"errorCode":"Success","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/providers/microsoft.insights/metrics/Transactions","name":{"localizedValue":"Transactions","value":"Transactions"},"timeseries":[{"data":[],"metadatavalues":[]}],"type":"Microsoft.Insights/metrics","unit":"Count"}]}
+== metrics of a missing resource
+200 application/json
+{"interval":"PT1H","namespace":"Microsoft.Storage/storageAccounts","resourceregion":"eastus","timespan":"2026-01-01T00:00:00Z/2026-01-01T01:00:00Z","value":[{"errorCode":"Success","id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/ghost/providers/microsoft.insights/metrics/Transactions","name":{"localizedValue":"Transactions","value":"Transactions"},"timeseries":[{"data":[],"metadatavalues":[]}],"type":"Microsoft.Insights/metrics","unit":"Count"}]}
+== setup create a workspace
+201
+== setup create a solution
+201
+== change the tags of the solution
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationsManagement/solutions/ContainerInsights(w)","location":"eastus","name":"ContainerInsights(w)","plan":{"name":"ContainerInsights(w)","product":"OMSGallery/ContainerInsights","promotionCode":"","publisher":"Microsoft"},"properties":{"provisioningState":"Succeeded","workspaceResourceId":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/w"},"tags":{"a":"b"},"type":"Microsoft.OperationsManagement/solutions"}
+== move the solution to a missing workspace
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The workspace '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/ghost' was not found."}}
+== setup delete the workspace
+200
+== change the tags of a solution whose workspace is gone
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The workspace '/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.OperationalInsights/workspaces/w' was not found."}}

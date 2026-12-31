@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aad"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -22,6 +25,8 @@ var _ driver.IAM = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the Azure IAM service.
 type Mock struct {
+	containers.Reporter
+
 	users            *memstore.Store[*userData]
 	roles            *memstore.Store[*roleData]
 	policies         *memstore.Store[*policyData]
@@ -30,12 +35,13 @@ type Mock struct {
 	instanceProfiles *memstore.Store[*driver.InstanceProfileInfo]
 
 	mu              sync.RWMutex
-	userPolicies    map[string]map[string]bool     // userName -> set of policy ARNs
-	rolePolicies    map[string]map[string]bool     // roleName -> set of policy ARNs
-	groupUsers      map[string]map[string]bool     // groupName -> set of userNames
-	roleAssignments map[string]*RoleAssignmentInfo // assignment id -> Azure RBAC role assignment
+	userPolicies    map[string]map[string]bool            // userName -> set of policy ARNs
+	rolePolicies    map[string]map[string]bool            // roleName -> set of policy ARNs
+	groupUsers      map[string]map[string]bool            // groupName -> set of userNames
+	roleAssignments map[string]*driver.RoleAssignmentInfo // assignment id -> Azure RBAC role assignment
 
-	opts *config.Options
+	opts   *config.Options
+	tokens *aad.Issuer // Entra ID access tokens on the provider's clock
 }
 
 type userData struct {
@@ -54,6 +60,11 @@ type roleData struct {
 	Path                string
 	AssumeRolePolicyDoc string
 	Tags                map[string]string
+	CreatedAt           string
+	// UpdatedAt is the last write of the role definition, "" before the first
+	// one. Both times have sub-second precision, so two writes in one second
+	// differ (azurerm waits for a role's updatedOn to move).
+	UpdatedAt string
 }
 
 type policyData struct {
@@ -101,8 +112,9 @@ func New(opts *config.Options) *Mock {
 		userPolicies:     make(map[string]map[string]bool),
 		rolePolicies:     make(map[string]map[string]bool),
 		groupUsers:       make(map[string]map[string]bool),
-		roleAssignments:  make(map[string]*RoleAssignmentInfo),
+		roleAssignments:  make(map[string]*driver.RoleAssignmentInfo),
 		opts:             opts,
+		tokens:           aad.NewIssuer(opts.Clock),
 	}
 }
 
@@ -183,45 +195,55 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		return nil, cerrors.New(cerrors.InvalidArgument, "role name is required")
 	}
 
-	if m.roles.Has(cfg.Name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
-	}
-
 	path := cfg.Path
 	if path == "" {
 		path = "/"
 	}
 
-	id := idgen.GenerateID("azure-role-")
-	arn := idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Authorization", "roleDefinitions", cfg.Name)
-	tags := copyTags(cfg.Tags)
-
 	r := &roleData{
 		Name:                cfg.Name,
-		ID:                  id,
-		ARN:                 arn,
+		ID:                  idgen.GenerateID("azure-role-"),
+		ARN:                 m.roleARN(cfg.Name),
 		Path:                path,
 		AssumeRolePolicyDoc: cfg.AssumeRolePolicyDoc,
-		Tags:                tags,
+		Tags:                copyTags(cfg.Tags),
+		CreatedAt:           m.opts.Clock.Now().UTC().Format(time.RFC3339Nano),
 	}
-	m.roles.Set(cfg.Name, r)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.roles.SetIfAbsent(cfg.Name, r) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
+	}
 
 	info := toRoleInfo(r)
 
 	return &info, nil
 }
 
+func (m *Mock) roleARN(name string) string {
+	return idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Authorization", "roleDefinitions", name)
+}
+
 // DeleteRole deletes the Azure role definition with the given name.
 func (m *Mock) DeleteRole(_ context.Context, name string) error {
-	if !m.roles.Delete(name) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.deleteRoleLocked(name) {
 		return cerrors.Newf(cerrors.NotFound, "role %q not found", name)
 	}
 
-	m.mu.Lock()
-	delete(m.rolePolicies, name)
-	m.mu.Unlock()
-
 	return nil
+}
+
+// deleteRoleLocked removes the role and its policy attachments and reports
+// whether it was there.
+func (m *Mock) deleteRoleLocked(name string) bool {
+	delete(m.rolePolicies, name)
+
+	return m.roles.Delete(name)
 }
 
 // GetRole returns the Azure role definition with the given name.
@@ -338,36 +360,41 @@ func seedInitialVersion(p *policyData, document, createdAt string) {
 
 // CreatePolicyVersion adds a new version to a managed policy, optionally as the default.
 func (m *Mock) CreatePolicyVersion(_ context.Context, cfg driver.PolicyVersionConfig) (*driver.PolicyVersionInfo, error) {
-	p, ok := m.policies.Get(cfg.PolicyARN)
-	if !ok {
+	var info driver.PolicyVersionInfo
+
+	found, err := m.policies.Mutate(cfg.PolicyARN, func(pp **policyData) error {
+		p := *pp
+
+		if len(p.versions) >= maxPolicyVersions {
+			return cerrors.Newf(cerrors.ResourceExhausted,
+				"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+		}
+
+		p.versionCounter++
+		v := &policyVersionData{
+			VersionID:      fmt.Sprintf("v%d", p.versionCounter),
+			PolicyDocument: cfg.PolicyDocument,
+			IsDefault:      cfg.SetAsDefault,
+			CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
+		}
+
+		if cfg.SetAsDefault {
+			clearDefaults(p.versions)
+			p.PolicyDocument = cfg.PolicyDocument
+		}
+
+		p.versions = append(p.versions, v)
+		info = toPolicyVersionInfo(v)
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", cfg.PolicyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if len(p.versions) >= maxPolicyVersions {
-		return nil, cerrors.Newf(cerrors.ResourceExhausted,
-			"policy %q already has the maximum of %d versions", cfg.PolicyARN, maxPolicyVersions)
+	if err != nil {
+		return nil, err
 	}
-
-	p.versionCounter++
-	v := &policyVersionData{
-		VersionID:      fmt.Sprintf("v%d", p.versionCounter),
-		PolicyDocument: cfg.PolicyDocument,
-		IsDefault:      cfg.SetAsDefault,
-		CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
-	}
-
-	if cfg.SetAsDefault {
-		clearDefaults(p.versions)
-		p.PolicyDocument = cfg.PolicyDocument
-	}
-
-	p.versions = append(p.versions, v)
-	m.policies.Set(cfg.PolicyARN, p)
-
-	info := toPolicyVersionInfo(v)
 
 	return &info, nil
 }
@@ -378,9 +405,6 @@ func (m *Mock) GetPolicyVersion(_ context.Context, policyARN, versionID string) 
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
-
-	m.mu.RLock()
-	defer m.mu.RUnlock()
 
 	for _, v := range p.versions {
 		if v.VersionID == versionID {
@@ -399,9 +423,6 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 		return nil, cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
 	result := make([]driver.PolicyVersionInfo, 0, len(p.versions))
 	for _, v := range p.versions {
 		result = append(result, toPolicyVersionInfo(v))
@@ -412,55 +433,55 @@ func (m *Mock) ListPolicyVersions(_ context.Context, policyARN string) ([]driver
 
 // DeletePolicyVersion removes a non-default version of a managed policy.
 func (m *Mock) DeletePolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		for idx, v := range p.versions {
+			if v.VersionID != versionID {
+				continue
+			}
+
+			if v.IsDefault {
+				return cerrors.Newf(cerrors.FailedPrecondition,
+					"cannot delete the default version %q of policy %q", versionID, policyARN)
+			}
+
+			p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
+
+			return nil
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for idx, v := range p.versions {
-		if v.VersionID != versionID {
-			continue
-		}
-
-		if v.IsDefault {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"cannot delete the default version %q of policy %q", versionID, policyARN)
-		}
-
-		p.versions = append(p.versions[:idx], p.versions[idx+1:]...)
-		m.policies.Set(policyARN, p)
-
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+	return err
 }
 
 // SetDefaultPolicyVersion marks an existing version as the default for a managed policy.
 func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID string) error {
-	p, ok := m.policies.Get(policyARN)
-	if !ok {
+	found, err := m.policies.Mutate(policyARN, func(pp **policyData) error {
+		p := *pp
+
+		target := findVersion(p.versions, versionID)
+		if target == nil {
+			return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
+		}
+
+		clearDefaults(p.versions)
+
+		target.IsDefault = true
+		p.PolicyDocument = target.PolicyDocument
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "policy %q not found", policyARN)
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	target := findVersion(p.versions, versionID)
-	if target == nil {
-		return cerrors.Newf(cerrors.NotFound, "version %q not found for policy %q", versionID, policyARN)
-	}
-
-	clearDefaults(p.versions)
-
-	target.IsDefault = true
-	p.PolicyDocument = target.PolicyDocument
-	m.policies.Set(policyARN, p)
-
-	return nil
+	return err
 }
 
 func clearDefaults(versions []*policyVersionData) {
@@ -1049,7 +1070,7 @@ func (m *Mock) CreateInstanceProfile(
 	}
 	m.instanceProfiles.Set(cfg.Name, info)
 
-	return copyProfileInfo(info), nil
+	return info.Clone(), nil
 }
 
 // DeleteInstanceProfile deletes the managed identity with the given name.
@@ -1078,7 +1099,7 @@ func (m *Mock) GetInstanceProfile(
 		)
 	}
 
-	return copyProfileInfo(p), nil
+	return p.Clone(), nil
 }
 
 // ListInstanceProfiles returns all managed identities.
@@ -1089,7 +1110,7 @@ func (m *Mock) ListInstanceProfiles(
 	result := make([]driver.InstanceProfileInfo, 0, len(all))
 
 	for _, p := range all {
-		result = append(result, *copyProfileInfo(p))
+		result = append(result, *p.Clone())
 	}
 
 	return result, nil
@@ -1099,69 +1120,64 @@ func (m *Mock) ListInstanceProfiles(
 func (m *Mock) AddRoleToInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	roleExists := m.roles.Has(roleName)
+
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		p := *pp
+
+		if !roleExists {
+			return cerrors.Newf(
+				cerrors.NotFound, "role %q not found", roleName,
+			)
+		}
+
+		if p.RoleName != "" {
+			return cerrors.Newf(
+				cerrors.AlreadyExists,
+				"managed identity %q already has role %q",
+				profileName, p.RoleName,
+			)
+		}
+
+		p.RoleName = roleName
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"managed identity %q not found", profileName,
 		)
 	}
 
-	if !m.roles.Has(roleName) {
-		return cerrors.Newf(
-			cerrors.NotFound, "role %q not found", roleName,
-		)
-	}
-
-	if p.RoleName != "" {
-		return cerrors.Newf(
-			cerrors.AlreadyExists,
-			"managed identity %q already has role %q",
-			profileName, p.RoleName,
-		)
-	}
-
-	p.RoleName = roleName
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
+	return err
 }
 
 // RemoveRoleFromInstanceProfile removes a role from a managed identity.
 func (m *Mock) RemoveRoleFromInstanceProfile(
 	_ context.Context, profileName, roleName string,
 ) error {
-	p, ok := m.instanceProfiles.Get(profileName)
-	if !ok {
+	found, err := m.instanceProfiles.Mutate(profileName, func(pp **driver.InstanceProfileInfo) error {
+		if (*pp).RoleName != roleName {
+			return cerrors.Newf(
+				cerrors.NotFound,
+				"role %q is not associated with managed identity %q",
+				roleName, profileName,
+			)
+		}
+
+		(*pp).RoleName = ""
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(
 			cerrors.NotFound,
 			"managed identity %q not found", profileName,
 		)
 	}
 
-	if p.RoleName != roleName {
-		return cerrors.Newf(
-			cerrors.NotFound,
-			"role %q is not associated with managed identity %q",
-			roleName, profileName,
-		)
-	}
-
-	p.RoleName = ""
-	m.instanceProfiles.Set(profileName, p)
-
-	return nil
-}
-
-func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo {
-	return &driver.InstanceProfileInfo{
-		ID:        p.ID,
-		Name:      p.Name,
-		RoleName:  p.RoleName,
-		ARN:       p.ARN,
-		CreatedAt: p.CreatedAt,
-		Tags:      copyTags(p.Tags),
-	}
+	return err
 }
 
 // copyTags creates a shallow copy of a tags map.
@@ -1197,6 +1213,7 @@ func toRoleInfo(r *roleData) driver.RoleInfo {
 		ARN:                 r.ARN,
 		Path:                r.Path,
 		AssumeRolePolicyDoc: r.AssumeRolePolicyDoc,
+		CreatedAt:           r.CreatedAt,
 		Tags:                copyTags(r.Tags),
 	}
 }

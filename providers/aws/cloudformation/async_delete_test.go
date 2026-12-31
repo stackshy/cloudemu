@@ -153,7 +153,7 @@ func TestDeleteStackDuringSettleDoesNotInterleave(t *testing.T) {
 
 		wg.Add(2)
 
-		go func() { defer wg.Done(); m.Tick(now) }()
+		go func() { defer wg.Done(); m.Tick(context.Background(), now) }()
 		go func() { defer wg.Done(); derr = m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}) }()
 
 		wg.Wait()
@@ -167,7 +167,7 @@ func TestDeleteStackDuringSettleDoesNotInterleave(t *testing.T) {
 		}
 
 		fc.Advance(settled)
-		m.Tick(fc.Now())
+		m.Tick(context.Background(), fc.Now())
 
 		statuses := stackStatuses(t, m, "s")
 		deleting := false
@@ -247,6 +247,6 @@ func TestDeleteStackRefusedDuringUpdate(t *testing.T) {
 	fc.Advance(settled)
 	requireNoError(t, m.DeleteStack(ctx, &cfn.DeleteStackInput{StackName: "s"}))
 	fc.Advance(settled)
-	m.Tick(fc.Now())
+	m.Tick(context.Background(), fc.Now())
 	assertDeletedOnce(t, p, "a", "a2")
 }

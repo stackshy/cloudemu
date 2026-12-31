@@ -5,13 +5,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-)
-
-// Queue defaults Event Grid applies to a namespace subscription.
-const (
-	defaultLockSeconds      = 60
-	defaultMaxDeliveryCount = 10
+	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
 // childJSON is the ARM shape of a namespace topic or topic event subscription.
@@ -38,7 +34,8 @@ func (h *Handler) serveNamespaceTopicPath(w http.ResponseWriter, r *http.Request
 	case len(rest) == 3 && strings.EqualFold(rest[1], subEventSubscriptions):
 		h.serveNamespaceSubscription(w, r, np, rest[0], rest[2])
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Event Grid namespace topic sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath,
+			"unsupported Event Grid namespace topic sub-resource"))
 	}
 }
 
@@ -51,15 +48,16 @@ func (h *Handler) serveNamespaceTopic(w http.ResponseWriter, r *http.Request, np
 	case http.MethodPut, http.MethodPatch:
 		h.putNamespaceTopic(w, r, np, topic)
 	case http.MethodGet:
-		t, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic)
+		t, err := h.namespaces.GetNamespaceTopic(r.Context(), np.ref(), topic)
 		if err != nil {
-			writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+			writeChildError(w, err, namespaceTopicType, np.topicID(topic))
 			return
 		}
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceTopicJSON(np, t.Name, t.Properties))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespaceTopic(np.sub, np.rg, np.name, topic))
+		existed, err := h.namespaces.DeleteNamespaceTopic(r.Context(), np.ref(), topic)
+		writeDeleted(w, existed, err)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -79,18 +77,18 @@ func (h *Handler) putNamespaceTopic(w http.ResponseWriter, r *http.Request, np *
 	props := body.Properties
 
 	if r.Method == http.MethodPatch {
-		cur, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic)
+		cur, err := h.namespaces.GetNamespaceTopic(r.Context(), np.ref(), topic)
 		if err != nil {
-			writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+			writeChildError(w, err, namespaceTopicType, np.topicID(topic))
 			return
 		}
 
-		props = mergeRawProperties(cur.Properties, body.Properties)
+		props = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 	}
 
-	t, created, err := h.namespaces.PutNamespaceTopic(np.sub, np.rg, np.name, topic, props)
+	t, created, err := h.namespaces.PutNamespaceTopic(r.Context(), np.ref(), topic, props)
 	if err != nil {
-		writeParentNotFound(w, "namespaces/topics", np.id())
+		writeChildWriteError(w, err, "namespaces/topics", np.id())
 		return
 	}
 
@@ -103,9 +101,9 @@ func (h *Handler) listNamespaceTopics(w http.ResponseWriter, r *http.Request, np
 		return
 	}
 
-	topics, err := h.namespaces.ListNamespaceTopics(np.sub, np.rg, np.name)
+	topics, err := h.namespaces.ListNamespaceTopics(r.Context(), np.ref())
 	if err != nil {
-		writeNamespaceNotFound(w, np)
+		writeNamespaceError(w, np, err)
 		return
 	}
 
@@ -120,8 +118,8 @@ func (h *Handler) listNamespaceTopics(w http.ResponseWriter, r *http.Request, np
 // serveNamespaceTopicKeys serves NamespaceTopics.ListSharedAccessKeys and
 // RegenerateKey. A namespace topic authenticates with its namespace's keys.
 func (h *Handler) serveNamespaceTopicKeys(w http.ResponseWriter, r *http.Request, np *nsPath, topic, action string) {
-	if _, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic); err != nil {
-		writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+	if _, err := h.namespaces.GetNamespaceTopic(r.Context(), np.ref(), topic); err != nil {
+		writeChildError(w, err, namespaceTopicType, np.topicID(topic))
 		return
 	}
 
@@ -135,15 +133,16 @@ func (h *Handler) serveNamespaceSubscription(w http.ResponseWriter, r *http.Requ
 	case http.MethodPut, http.MethodPatch:
 		h.putNamespaceSubscription(w, r, np, topic, name)
 	case http.MethodGet:
-		es, err := h.namespaces.GetNamespaceSubscription(np.sub, np.rg, np.name, topic, name)
+		es, err := h.namespaces.GetNamespaceSubscription(r.Context(), np.ref(), topic, name)
 		if err != nil {
-			writeChildNotFound(w, namespaceSubscriptionType, subID)
+			writeChildError(w, err, namespaceSubscriptionType, subID)
 			return
 		}
 
 		azurearm.WriteJSON(w, http.StatusOK, namespaceSubscriptionJSON(np, topic, es.Name, es.Properties))
 	case http.MethodDelete:
-		writeDeleteStatus(w, h.namespaces.DeleteNamespaceSubscription(np.sub, np.rg, np.name, topic, name))
+		existed, err := h.namespaces.DeleteNamespaceSubscription(r.Context(), np.ref(), topic, name)
+		writeDeleted(w, existed, err)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -163,18 +162,18 @@ func (h *Handler) putNamespaceSubscription(w http.ResponseWriter, r *http.Reques
 	props := body.Properties
 
 	if r.Method == http.MethodPatch {
-		cur, err := h.namespaces.GetNamespaceSubscription(np.sub, np.rg, np.name, topic, name)
+		cur, err := h.namespaces.GetNamespaceSubscription(r.Context(), np.ref(), topic, name)
 		if err != nil {
-			writeChildNotFound(w, namespaceSubscriptionType, np.topicID(topic)+"/"+subEventSubscriptions+"/"+name)
+			writeChildError(w, err, namespaceSubscriptionType, np.topicID(topic)+"/"+subEventSubscriptions+"/"+name)
 			return
 		}
 
-		props = mergeRawProperties(cur.Properties, body.Properties)
+		props = ebdriver.MergeEventGridProperties(cur.Properties, body.Properties)
 	}
 
-	es, created, err := h.namespaces.PutNamespaceSubscription(np.sub, np.rg, np.name, topic, name, props)
+	es, created, err := h.namespaces.PutNamespaceSubscription(r.Context(), np.ref(), topic, name, props)
 	if err != nil {
-		writeParentNotFound(w, "namespaces/topics/eventSubscriptions", np.topicID(topic))
+		writeChildWriteError(w, err, "namespaces/topics/eventSubscriptions", np.topicID(topic))
 		return
 	}
 
@@ -188,9 +187,9 @@ func (h *Handler) listNamespaceSubscriptions(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	subs, err := h.namespaces.ListNamespaceSubscriptions(np.sub, np.rg, np.name, topic)
+	subs, err := h.namespaces.ListNamespaceSubscriptions(r.Context(), np.ref(), topic)
 	if err != nil {
-		writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+		writeChildError(w, err, namespaceTopicType, np.topicID(topic))
 		return
 	}
 
@@ -205,9 +204,6 @@ func (h *Handler) listNamespaceSubscriptions(w http.ResponseWriter, r *http.Requ
 func namespaceTopicJSON(np *nsPath, name string, raw json.RawMessage) childJSON {
 	props := decodeProps(raw)
 	props["provisioningState"] = provisioningSucceeded
-	setDefault(props, "publisherType", "Custom")
-	setDefault(props, "inputSchema", inputSchemaCloudEvents)
-	setDefault(props, "eventRetentionInDays", 1)
 
 	out, _ := json.Marshal(props)
 
@@ -217,28 +213,6 @@ func namespaceTopicJSON(np *nsPath, name string, raw json.RawMessage) childJSON 
 func namespaceSubscriptionJSON(np *nsPath, topic, name string, raw json.RawMessage) childJSON {
 	props := decodeProps(raw)
 	props["provisioningState"] = provisioningSucceeded
-	setDefault(props, "eventDeliverySchema", inputSchemaCloudEvents)
-
-	dc, _ := props["deliveryConfiguration"].(map[string]any)
-	if dc == nil {
-		dc = map[string]any{}
-	}
-
-	setDefault(dc, "deliveryMode", "Queue")
-
-	if dc["deliveryMode"] == "Queue" {
-		q, _ := dc["queue"].(map[string]any)
-		if q == nil {
-			q = map[string]any{}
-		}
-
-		setDefault(q, "receiveLockDurationInSeconds", defaultLockSeconds)
-		setDefault(q, "maxDeliveryCount", defaultMaxDeliveryCount)
-		setDefault(q, "eventTimeToLive", "P1D")
-		dc["queue"] = q
-	}
-
-	props["deliveryConfiguration"] = dc
 
 	out, _ := json.Marshal(props)
 
@@ -267,7 +241,18 @@ func createdStatus(created bool) int {
 	return http.StatusOK
 }
 
+// writeChildError answers a failed read of a child resource: ARM's message for
+// an absent one, any other error as it is.
+func writeChildError(w http.ResponseWriter, err error, typ, id string) {
+	if cerrors.IsNotFound(err) {
+		writeChildNotFound(w, typ, id)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 // writeChildNotFound answers a read of a missing child resource.
 func writeChildNotFound(w http.ResponseWriter, typ, id string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The Resource '"+typ+"' with id '"+id+"' was not found.")
+	azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "The Resource '"+typ+"' with id '"+id+"' was not found."))
 }

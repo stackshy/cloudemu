@@ -1,0 +1,98 @@
+# shards on a standard cache
+PUT rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"location":"westus","properties":{"sku":{"name":"Standard","family":"C","capacity":1},"shardCount":2}}
+
+# replicas without a sku
+PUT rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"location":"westus","properties":{"replicasPerPrimary":1}}
+
+# update of a missing cache
+PATCH rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"tags":{"a":"b"}}
+
+# shards on a missing cache
+PATCH rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"properties":{"shardCount":2}}
+
+# setup a cache without a location, family or version
+PUT rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"properties":{"sku":{"name":"Standard","capacity":1}}}
+
+# the cache
+GET rg:Microsoft.Cache/redis/c1?api-version=2023-08-01
+
+# setup a premium cache
+PUT rg:Microsoft.Cache/redis/p1?api-version=2023-08-01
+{"location":"westus","properties":{"sku":{"name":"Premium","family":"P","capacity":1},"shardCount":2,"redisVersion":"7"}}
+
+# the premium cache
+GET rg:Microsoft.Cache/redis/p1?api-version=2023-08-01
+
+# a missing cache
+GET rg:Microsoft.Cache/redis/ghost?api-version=2023-08-01
+
+# the cache of another resource group
+GET rg2:Microsoft.Cache/redis/c1?api-version=2023-08-01
+
+# update from another resource group
+PATCH rg2:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"tags":{"a":"b"}}
+
+# create over the name of another resource group
+PUT rg2:Microsoft.Cache/redis/c1?api-version=2023-08-01
+{"location":"westus"}
+
+# delete from another resource group
+DELETE rg2:Microsoft.Cache/redis/c1?api-version=2023-08-01
+
+# keys of a missing cache
+POST rg:Microsoft.Cache/redis/ghost/listKeys?api-version=2023-08-01
+
+# keys of a cache of another resource group
+POST rg2:Microsoft.Cache/redis/c1/listKeys?api-version=2023-08-01
+
+# regenerate an unknown key
+POST rg:Microsoft.Cache/redis/c1/regenerateKey?api-version=2023-08-01
+{"keyType":"Third"}
+
+# regenerate an unknown key of a missing cache
+POST rg:Microsoft.Cache/redis/ghost/regenerateKey?api-version=2023-08-01
+{"keyType":"Third"}
+
+# regenerate a key of a cache of another resource group
+POST rg2:Microsoft.Cache/redis/c1/regenerateKey?api-version=2023-08-01
+{"keyType":"Primary"}
+
+# patch schedule of a missing cache
+GET rg:Microsoft.Cache/redis/ghost/patchSchedules/default?api-version=2023-08-01
+
+# patch schedule of a cache of another resource group
+GET rg2:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+
+# patch schedule without properties
+PUT rg:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+{}
+
+# patch schedule without entries
+PUT rg:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+{"properties":{}}
+
+# patch schedule without a start hour
+PUT rg:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+{"properties":{"scheduleEntries":[{"dayOfWeek":"Nope"}]}}
+
+# patch schedule with an hour out of range
+PUT rg:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+{"properties":{"scheduleEntries":[{"dayOfWeek":"Monday","startHourUtc":-1}]}}
+
+# patch schedule
+PUT rg:Microsoft.Cache/redis/c1/patchSchedules/default?api-version=2023-08-01
+{"properties":{"scheduleEntries":[{"dayOfWeek":"Monday","startHourUtc":2}]}}
+
+# firewall rule without properties
+PUT rg:Microsoft.Cache/redis/c1/firewallRules/f?api-version=2023-08-01
+{}
+
+# firewall rule with empty properties
+PUT rg:Microsoft.Cache/redis/c1/firewallRules/f?api-version=2023-08-01
+{"properties":{}}

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -195,7 +196,7 @@ func TestSDKPrivateZoneConfigValidation(t *testing.T) {
 // Terraform's update sends the zone back with "id" as a JSON number; the patch
 // must accept it rather than 400 on decode.
 func TestPatchAcceptsNumericZoneID(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudDNS: cloud.CloudDNS}))
 
 	t.Cleanup(ts.Close)

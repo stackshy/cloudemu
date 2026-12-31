@@ -49,7 +49,9 @@ func (h *Handler) describeJobQueues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	page, next, ok := paginate(w, queues, req.MaxResults, req.NextToken)
+	page, next, ok := paginate(w, queues, func(q driver.JobQueue) []string {
+		return []string{requestPlace(req.JobQueues, q.Name), q.Name}
+	}, req.MaxResults, req.NextToken)
 	if !ok {
 		return
 	}

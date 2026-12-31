@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 // workflowRequest is the ARM PUT/PATCH body. location, tags and identity are
@@ -124,7 +124,7 @@ type callbackQueryResponse struct {
 }
 
 // toResponse projects a stored workflow onto its ARM wire representation.
-func toResponse(wf *logic.Workflow) workflowResponse {
+func toResponse(wf *driver.Workflow) workflowResponse {
 	endpoints := wf.Endpoints()
 
 	return workflowResponse{
@@ -152,14 +152,14 @@ func toResponse(wf *logic.Workflow) workflowResponse {
 	}
 }
 
-func toEndpointsResponse(ec *logic.EndpointsConfiguration) endpointsConfigurationResponse {
+func toEndpointsResponse(ec *driver.EndpointsConfiguration) endpointsConfigurationResponse {
 	return endpointsConfigurationResponse{
 		Workflow:  toFlowEndpoints(&ec.Workflow),
 		Connector: toFlowEndpoints(&ec.Connector),
 	}
 }
 
-func toFlowEndpoints(fe *logic.FlowEndpoints) flowEndpointsResponse {
+func toFlowEndpoints(fe *driver.FlowEndpoints) flowEndpointsResponse {
 	return flowEndpointsResponse{
 		OutgoingIPAddresses:       toIPAddresses(fe.OutgoingIPAddresses),
 		AccessEndpointIPAddresses: toIPAddresses(fe.AccessEndpointIPAddresses),
@@ -175,7 +175,7 @@ func toIPAddresses(addrs []string) []ipAddress {
 	return out
 }
 
-func toCallbackResponse(cb *logic.CallbackURL) callbackURLResponse {
+func toCallbackResponse(cb *driver.CallbackURL) callbackURLResponse {
 	return callbackURLResponse{
 		Value:        cb.Value,
 		Method:       cb.Method,
@@ -190,7 +190,7 @@ func toCallbackResponse(cb *logic.CallbackURL) callbackURLResponse {
 	}
 }
 
-func toIdentityResponse(in *logic.Identity) *identityResponse {
+func toIdentityResponse(in *driver.Identity) *identityResponse {
 	if in == nil {
 		return nil
 	}
@@ -209,17 +209,17 @@ func toIdentityResponse(in *logic.Identity) *identityResponse {
 
 // toDriverIdentity maps a wire identity request onto the driver identity. Only
 // the type and the user-assigned id keys are carried; the mock mints the ids.
-func toDriverIdentity(in *identityRequest) *logic.Identity {
+func toDriverIdentity(in *identityRequest) *driver.Identity {
 	if in == nil {
 		return nil
 	}
 
-	out := &logic.Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]logic.UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = logic.UserAssignedValue{}
+			out.UserAssigned[id] = driver.UserAssignedValue{}
 		}
 	}
 
@@ -228,12 +228,12 @@ func toDriverIdentity(in *identityRequest) *logic.Identity {
 
 // toPatch maps a decoded PATCH body onto the store's merge patch. A nil body is
 // an empty patch.
-func toPatch(req *workflowRequest) logic.Patch {
+func toPatch(req *workflowRequest) driver.Patch {
 	if req == nil {
-		return logic.Patch{}
+		return driver.Patch{}
 	}
 
-	patch := logic.Patch{Tags: req.Tags, Identity: toDriverIdentity(req.Identity)}
+	patch := driver.Patch{Tags: req.Tags, Identity: toDriverIdentity(req.Identity)}
 
 	if p := req.Properties; p != nil {
 		patch.State = p.State

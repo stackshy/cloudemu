@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -30,10 +31,10 @@ func TestCompatGCPNetworkingVPC(t *testing.T) {
 
 	ctx := context.Background()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	// Compute is registered too so the shared operations-polling endpoint is
 	// wired up: networking mutations return Operation envelopes the SDK polls.
-	sess := compat.BootGCP(t, gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE})
+	sess := compat.BootGCP(t, gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	opts := []option.ClientOption{
 		option.WithEndpoint(sess.Endpoint()),
@@ -210,8 +211,8 @@ func TestRouteNetworkSelfLink(t *testing.T) {
 	)
 
 	ctx := context.Background()
-	cloudP := cloudemu.NewGCP()
-	sess := compat.BootGCP(t, gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
+	sess := compat.BootGCP(t, gcpserver.Drivers{Networking: cloudP.VPC, Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	opts := []option.ClientOption{
 		option.WithEndpoint(sess.Endpoint()),

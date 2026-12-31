@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/rds"
 )
 
@@ -56,8 +57,8 @@ func TestMatchesSharedEventVerbs(t *testing.T) {
 				r.Header.Set("Authorization", scopeAuth(tc.service))
 			}
 
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s, scope=%q, version=%q) = %v, want %v",
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s, scope=%q, version=%q) = %v, want %v",
 					tc.action, tc.service, tc.version, got, tc.want)
 			}
 		})

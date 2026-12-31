@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/authorization/armauthorization/v3"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -111,7 +112,7 @@ func TestSDKAzureIAMAssignmentIsScopeAddressed(t *testing.T) {
 }
 
 func TestSDKAzureIAMAssignmentListFilters(t *testing.T) {
-	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure()))
+	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSubscription, "22222222-2222-2222-2222-222222222222"))))
 	roleAssigns := cf.NewRoleAssignmentsClient()
 	ctx := context.Background()
 
@@ -178,7 +179,7 @@ func TestSDKAzureIAMAssignmentListFilters(t *testing.T) {
 }
 
 func TestSDKAzureIAMCustomRoleAssignableScopes(t *testing.T) {
-	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure()))
+	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSubscription, "22222222-2222-2222-2222-222222222222"))))
 	roleDefs, roleAssigns := cf.NewRoleDefinitionsClient(), cf.NewRoleAssignmentsClient()
 	ctx := context.Background()
 
@@ -244,7 +245,7 @@ func TestSDKAzureIAMCustomRoleAssignableScopes(t *testing.T) {
 }
 
 func TestSDKAzureIAMPermissionsAndClassicAdministrators(t *testing.T) {
-	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure()))
+	cf, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSubscription, "22222222-2222-2222-2222-222222222222"))))
 	ctx := context.Background()
 
 	ensureRG(t, ts, testSubscription, scopeRG)
@@ -289,7 +290,7 @@ func TestSDKAzureIAMMoreBuiltIns(t *testing.T) {
 // "//subscriptions/..." on PUT and "///subscriptions/..." on its follow-up GET:
 // both must address the same assignment, stored under the canonical scope.
 func TestAssignmentScopeWithExtraLeadingSlashes(t *testing.T) {
-	_, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure()))
+	_, ts := newClientFactoryFor(t, azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(testSubscription, "22222222-2222-2222-2222-222222222222"))))
 
 	const path = "/providers/Microsoft.Authorization/roleAssignments/e0e0e0e0-0000-0000-0000-000000000001?api-version=2022-04-01"
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -33,7 +34,6 @@ const (
 	defaultMaxBackoff      = "3600s"
 	defaultMaxRetryDur     = "0s"
 	defaultMaxDoublings    = 5
-	defaultHTTPMethod      = "POST"
 )
 
 // System headers Cloud Scheduler injects on the request it dispatches. Real
@@ -54,11 +54,16 @@ type Mock struct {
 	mu   sync.Mutex
 	jobs *memstore.Store[*driver.Job]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Scheduler mock with the given options.
 func New(opts *config.Options) *Mock {
-	return &Mock{jobs: memstore.New[*driver.Job](), opts: opts}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	return &Mock{writes: writes, jobs: memstore.New[*driver.Job](counted), opts: opts}
 }
 
 // CreateJob stores a new job, ENABLED, with retry/attemptDeadline defaults.
@@ -69,8 +74,12 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
-	if err := validateMethods(&cfg); err != nil {
+	if err := validateTargets(&cfg); err != nil {
 		return nil, err
+	}
+
+	if strings.HasSuffix(cfg.Name, "/jobs/") {
+		return nil, gcperr.MissingID("jobs")
 	}
 
 	m.mu.Lock()
@@ -144,7 +153,7 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 	}
 
 	// Patch a copy, so a refused patch leaves the stored job unchanged.
-	job := cloneJob(stored)
+	job := stored.Clone()
 	if err := applyMask(job, jobFromConfig(cfg), mask); err != nil {
 		return nil, err
 	}
@@ -211,7 +220,7 @@ func (m *Mock) setState(_ context.Context, name, from, to string) (*driver.Job, 
 			name, from, to, stored.State)
 	}
 
-	job := cloneJob(stored)
+	job := stored.Clone()
 	job.State = to
 	job.UserUpdateTime = m.opts.Clock.Now()
 	m.jobs.Set(name, job)
@@ -230,6 +239,8 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	job = job.Clone()
+
 	// Firing is out of scope, so the forced attempt is recorded as having
 	// succeeded: an OK google.rpc.Status, which renders as {} on the wire.
 	job.LastAttemptTime = m.opts.Clock.Now()
@@ -243,35 +254,10 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 // scheduleTime computed from the clock: the next time the job's schedule fires.
 // It is derived on read rather than stored, so it always reflects "now".
 func (m *Mock) view(j *driver.Job) *driver.Job {
-	cp := cloneJob(j)
+	cp := j.Clone()
 	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
 
 	return cp
-}
-
-// validateMethods checks the HTTP method of the targets in cfg. An empty method
-// is the unspecified one, which defaults to POST.
-func validateMethods(cfg *driver.JobConfig) error {
-	if t := cfg.HTTPTarget; t != nil && !validMethod(t.HTTPMethod) {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid httpTarget.httpMethod %q", t.HTTPMethod)
-	}
-
-	if t := cfg.AppEngineHTTPTarget; t != nil && !validMethod(t.HTTPMethod) {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid appEngineHttpTarget.httpMethod %q", t.HTTPMethod)
-	}
-
-	return nil
-}
-
-// validMethod reports whether method is empty or a name of
-// google.cloud.scheduler.v1.HttpMethod.
-func validMethod(method string) bool {
-	switch method {
-	case "", defaultHTTPMethod, "GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS":
-		return true
-	default:
-		return false
-	}
 }
 
 // applyDefaults fills the output defaults a real Cloud Scheduler server returns.
@@ -280,14 +266,7 @@ func applyDefaults(j *driver.Job) {
 		j.AttemptDeadline = defaultAttemptDeadline
 	}
 
-	if t := j.HTTPTarget; t != nil && t.HTTPMethod == "" {
-		t.HTTPMethod = defaultHTTPMethod
-	}
-
-	if t := j.AppEngineHTTPTarget; t != nil && t.HTTPMethod == "" {
-		t.HTTPMethod = defaultHTTPMethod
-	}
-
+	defaultMethods(j)
 	injectSystemHeaders(j)
 
 	// Only fill retry defaults when the job actually carries a retry policy.
@@ -373,10 +352,10 @@ func jobFromConfig(cfg driver.JobConfig) *driver.Job {
 		Description:         cfg.Description,
 		Schedule:            cfg.Schedule,
 		TimeZone:            cfg.TimeZone,
-		HTTPTarget:          cloneHTTPTarget(cfg.HTTPTarget),
-		PubsubTarget:        clonePubsubTarget(cfg.PubsubTarget),
-		AppEngineHTTPTarget: cloneAppEngineTarget(cfg.AppEngineHTTPTarget),
-		RetryConfig:         cloneRetryConfig(cfg.RetryConfig),
+		HTTPTarget:          cfg.HTTPTarget.Clone(),
+		PubsubTarget:        cfg.PubsubTarget.Clone(),
+		AppEngineHTTPTarget: cfg.AppEngineHTTPTarget.Clone(),
+		RetryConfig:         cfg.RetryConfig.Clone(),
 		AttemptDeadline:     cfg.AttemptDeadline,
 	}
 }

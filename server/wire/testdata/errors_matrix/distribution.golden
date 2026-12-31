@@ -1,0 +1,169 @@
+[codes]
+## NotFound
+status: 404
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "NAME_UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## AlreadyExists
+status: 409
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## InvalidArgument
+status: 400
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "MANIFEST_INVALID",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## FailedPrecondition
+status: 409
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## PermissionDenied
+status: 403
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Throttled
+status: 429
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "TOOMANYREQUESTS",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Internal
+status: 500
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Unimplemented
+status: 405
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNSUPPORTED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## ResourceExhausted
+status: 403
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "DENIED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Unavailable
+status: 503
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNAVAILABLE",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Unauthenticated
+status: 401
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNAUTHORIZED",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+
+## Aborted
+status: 409
+Content-Type: application/json; charset=utf-8
+Docker-Distribution-Api-Version: registry/2.0
+
+{
+  "errors": [
+    {
+      "code": "UNKNOWN",
+      "message": "golden \"msg\" & <tag>"
+    }
+  ]
+}
+

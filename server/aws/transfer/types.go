@@ -49,22 +49,24 @@ type tagJSON struct {
 
 // describedServerJSON is the DescribedServer shape returned by DescribeServer.
 type describedServerJSON struct {
-	Arn                     string               `json:"Arn"`
-	ServerID                string               `json:"ServerId"`
-	Domain                  string               `json:"Domain,omitempty"`
-	EndpointType            string               `json:"EndpointType,omitempty"`
-	EndpointDetails         *endpointDetailsJSON `json:"EndpointDetails,omitempty"`
-	HostKeyFingerprint      string               `json:"HostKeyFingerprint,omitempty"`
-	IdentityProviderType    string               `json:"IdentityProviderType,omitempty"`
-	IdentityProviderDetails map[string]string    `json:"IdentityProviderDetails,omitempty"`
-	LoggingRole             string               `json:"LoggingRole,omitempty"`
-	Protocols               []string             `json:"Protocols,omitempty"`
-	SecurityPolicyName      string               `json:"SecurityPolicyName,omitempty"`
-	Certificate             string               `json:"Certificate,omitempty"`
-	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails,omitempty"`
-	State                   string               `json:"State,omitempty"`
-	UserCount               int32                `json:"UserCount"`
-	Tags                    []tagJSON            `json:"Tags,omitempty"`
+	Arn                           string               `json:"Arn"`
+	ServerID                      string               `json:"ServerId"`
+	Domain                        string               `json:"Domain,omitempty"`
+	EndpointType                  string               `json:"EndpointType,omitempty"`
+	EndpointDetails               *endpointDetailsJSON `json:"EndpointDetails,omitempty"`
+	HostKeyFingerprint            string               `json:"HostKeyFingerprint,omitempty"`
+	IdentityProviderType          string               `json:"IdentityProviderType,omitempty"`
+	IdentityProviderDetails       map[string]string    `json:"IdentityProviderDetails,omitempty"`
+	LoggingRole                   string               `json:"LoggingRole,omitempty"`
+	Protocols                     []string             `json:"Protocols,omitempty"`
+	SecurityPolicyName            string               `json:"SecurityPolicyName,omitempty"`
+	Certificate                   string               `json:"Certificate,omitempty"`
+	PreAuthenticationLoginBanner  string               `json:"PreAuthenticationLoginBanner,omitempty"`
+	PostAuthenticationLoginBanner string               `json:"PostAuthenticationLoginBanner,omitempty"`
+	WorkflowDetails               *workflowDetailsJSON `json:"WorkflowDetails,omitempty"`
+	State                         string               `json:"State,omitempty"`
+	UserCount                     int32                `json:"UserCount"`
+	Tags                          []tagJSON            `json:"Tags,omitempty"`
 }
 
 // listedServerJSON is a server summary in the ListServers response.

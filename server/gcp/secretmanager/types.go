@@ -1,6 +1,7 @@
 package secretmanager
 
 import (
+	"cmp"
 	"strings"
 
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -271,7 +272,7 @@ func replicationFromJSON(rep *replicationJSON) *secretsdriver.GCPReplication {
 		return out
 	}
 
-	return nil
+	return &secretsdriver.GCPReplication{}
 }
 
 // replicationStatusFor renders a version's replicationStatus mirroring the
@@ -346,16 +347,11 @@ func toSecretJSON(project string, info *secretsdriver.SecretInfo) secretJSON {
 }
 
 func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *secretsdriver.GCPReplication) versionResourceJSON {
-	state := ver.State
-	if state == "" {
-		state = secretsdriver.VersionEnabled
-	}
-
 	out := versionResourceJSON{
 		Name:        versionName(project, id, ver.VersionID),
 		CreateTime:  ver.CreatedAt,
 		DestroyTime: ver.DestroyTime,
-		State:       state,
+		State:       cmp.Or(ver.State, secretsdriver.VersionEnabled),
 		Etag:        ver.Etag,
 
 		ScheduledDestroyTime:           ver.ScheduledDestroyTime,

@@ -11,6 +11,7 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -25,7 +26,7 @@ import (
 // driver are asserted; queue-attribute, batch, purge and visibility ops are not
 // wired, so they stay amber in the matrix rather than being asserted here.
 func TestGCPMessageQueueCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{PubSub: provider.PubSub})
 	ctx := context.Background()
 

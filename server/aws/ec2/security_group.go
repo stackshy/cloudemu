@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -17,22 +16,11 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// tagKeyFilter is the DescribeSecurityGroups filter that matches on the
-// presence of a tag key (as opposed to "tag:<key>", which matches a value).
-const tagKeyFilter = "tag-key"
-
 // allProtocols is the IpProtocol value EC2 uses for a rule that matches every
 // protocol. The two describe shapes report its ports differently: the
 // IpPermission shape omits fromPort/toPort, while the SecurityGroupRule shape
 // reports -1 for both.
 const allProtocols = "-1"
-
-// groupIDFilter and securityGroupRuleIDFilter are the filter names shared by
-// DescribeSecurityGroups and DescribeSecurityGroupRules.
-const (
-	groupIDFilter             = "group-id"
-	securityGroupRuleIDFilter = "security-group-rule-id"
-)
 
 func errMissingGroupID() error {
 	return cerrors.New(cerrors.InvalidArgument, "GroupId is required")
@@ -143,6 +131,14 @@ type authorizeSecurityGroupResponseXML struct {
 	SecurityGroupRuleSet []securityGroupRuleXML `xml:"securityGroupRuleSet>item,omitempty"`
 }
 
+type revokeSecurityGroupResponseXML struct {
+	XMLName              xml.Name
+	Xmlns                string            `xml:"xmlns,attr"`
+	RequestID            string            `xml:"requestId"`
+	Return               bool              `xml:"return"`
+	UnknownIPPermissions []ipPermissionXML `xml:"unknownIpPermissionSet>item,omitempty"`
+}
+
 type describeSecurityGroupRulesResponseXML struct {
 	XMLName              xml.Name               `xml:"DescribeSecurityGroupRulesResponse"`
 	Xmlns                string                 `xml:"xmlns,attr"`
@@ -184,7 +180,7 @@ func writeCreateSGErr(w http.ResponseWriter, err error) {
 	}
 
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidGroup.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidGroup.Duplicate", cerrors.Message(err)))
 		return
 	}
 
@@ -207,7 +203,7 @@ func (h *Handler) deleteSecurityGroup(w http.ResponseWriter, r *http.Request) {
 		// appears only in this case (the in-use/referenced case says "is in
 		// use by", not "cannot be deleted").
 		if cerrors.IsFailedPrecondition(err) && strings.Contains(err.Error(), "cannot be deleted") {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "Client.CannotDelete", cerrors.Message(err))
+			writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "Client.CannotDelete", cerrors.Message(err)))
 			return
 		}
 
@@ -222,13 +218,7 @@ func (h *Handler) deleteSecurityGroup(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "GroupId")
 
-	filters := awsquery.Filters(r.Form)
-	if err := validateSGFilters(filters); err != nil {
-		writeSGErr(w, err)
-		return
-	}
-
-	sgs, err := h.vpc.DescribeSecurityGroups(r.Context(), ids)
+	sgs, err := describeNetwork(h, r, ids, h.vpc.DescribeSecurityGroups, netdriver.FilteredDescriber.DescribeSecurityGroupsFiltered)
 	if err != nil {
 		writeSGErr(w, err)
 		return
@@ -237,10 +227,6 @@ func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request)
 	out := make([]securityGroupXML, 0, len(sgs))
 
 	for i := range sgs {
-		if !sgMatchesFilters(&sgs[i], filters) {
-			continue
-		}
-
 		out = append(out, h.toSecurityGroupXML(&sgs[i]))
 	}
 
@@ -254,84 +240,9 @@ func (h *Handler) describeSecurityGroups(w http.ResponseWriter, r *http.Request)
 	})
 }
 
-// sgScalarFilterField maps a supported scalar filter name to the group field it
-// selects on. The second result reports whether the name is a recognized scalar
-// filter (tag filters are handled separately in sgMatchesFilters).
-func sgScalarFilterField(sg *netdriver.SecurityGroupInfo, name string) (string, bool) {
-	switch name {
-	case groupIDFilter:
-		return sg.ID, true
-	case "group-name":
-		return sg.Name, true
-	case "vpc-id":
-		return sg.VPCID, true
-	case "description":
-		return sg.Description, true
-	default:
-		return "", false
-	}
-}
-
-// isSGTagFilter reports whether a filter name targets tags: "tag-key" matches
-// on the presence of a key, and "tag:<key>" matches a specific key's value.
-func isSGTagFilter(name string) bool {
-	return name == tagKeyFilter || strings.HasPrefix(name, "tag:")
-}
-
-// validateSGFilters rejects filter names this emulator does not implement, the
-// same way real EC2 answers InvalidParameterValue for an unknown filter.
-func validateSGFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if isSGTagFilter(f.Name) {
-			continue
-		}
-
-		if _, ok := sgScalarFilterField(&netdriver.SecurityGroupInfo{}, f.Name); !ok {
-			return newInvalidParameterErr(fmt.Sprintf("The filter '%s' is invalid", f.Name))
-		}
-	}
-
-	return nil
-}
-
-func sgMatchesFilters(sg *netdriver.SecurityGroupInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !sgMatchesFilter(sg, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func sgMatchesFilter(sg *netdriver.SecurityGroupInfo, f awsquery.Filter) bool {
-	if f.Name == tagKeyFilter {
-		for key := range sg.Tags {
-			if containsString(f.Values, key) {
-				return true
-			}
-		}
-
-		return false
-	}
-
-	if key, ok := strings.CutPrefix(f.Name, "tag:"); ok {
-		return containsString(f.Values, sg.Tags[key])
-	}
-
-	field, ok := sgScalarFilterField(sg, f.Name)
-	if !ok {
-		return false
-	}
-
-	return containsString(f.Values, field)
-}
-
 func (h *Handler) authorizeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        h.vpc.AddIngressRule,
 		responseName: "AuthorizeSecurityGroupIngressResponse",
-		existing:     func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.IngressRules },
 	})
 }
 
@@ -339,32 +250,23 @@ func (h *Handler) authorizeSecurityGroupIngress(w http.ResponseWriter, r *http.R
 // the SecurityGroupRule shape, honoring the group-id / security-group-rule-id
 // filters and the SecurityGroupRuleId.N selector.
 func (h *Handler) describeSecurityGroupRules(w http.ResponseWriter, r *http.Request) {
-	filters := awsquery.Filters(r.Form)
-	if err := validateSGRuleFilters(filters); err != nil {
-		writeSGErr(w, err)
+	d, ok := h.vpc.(netdriver.SecurityGroupRuleDescriber)
+	if !ok {
+		writeSGErr(w, errNoRuleLookup())
 		return
 	}
 
-	sgs, err := h.vpc.DescribeSecurityGroups(r.Context(), nil)
+	rules, err := d.DescribeSecurityGroupRules(r.Context(),
+		awsquery.ListStrings(r.Form, "SecurityGroupRuleId"), toNetworkFilters(awsquery.Filters(r.Form)))
 	if err != nil {
 		writeSGErr(w, err)
 		return
 	}
 
-	wantGroups := sgRuleFilterValues(filters, groupIDFilter)
-	wantRuleIDs := append(awsquery.ListStrings(r.Form, "SecurityGroupRuleId"),
-		sgRuleFilterValues(filters, securityGroupRuleIDFilter)...)
+	items := make([]securityGroupRuleXML, 0, len(rules))
 
-	items := make([]securityGroupRuleXML, 0)
-
-	for i := range sgs {
-		sg := &sgs[i]
-		if len(wantGroups) > 0 && !containsString(wantGroups, sg.ID) {
-			continue
-		}
-
-		items = h.appendSGRuleXMLs(items, sg.ID, false, sg.IngressRules, wantRuleIDs, filters)
-		items = h.appendSGRuleXMLs(items, sg.ID, true, sg.EgressRules, wantRuleIDs, filters)
+	for i := range rules {
+		items = append(items, h.toSecurityGroupRuleXML(rules[i].GroupID, rules[i].Egress, &rules[i].Rule))
 	}
 
 	awsquery.WriteXMLResponse(w, describeSecurityGroupRulesResponseXML{
@@ -374,163 +276,50 @@ func (h *Handler) describeSecurityGroupRules(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// appendSGRuleXMLs appends the rules to out as SecurityGroupRule items, keeping
-// only those whose id is in wantRuleIDs when that selector is non-empty.
-func (h *Handler) appendSGRuleXMLs(
-	out []securityGroupRuleXML,
-	groupID string,
-	egress bool,
-	rules []netdriver.SecurityRule,
-	wantRuleIDs []string,
-	filters []awsquery.Filter,
-) []securityGroupRuleXML {
-	for i := range rules {
-		if len(wantRuleIDs) > 0 && !containsString(wantRuleIDs, rules[i].RuleID) {
-			continue
-		}
-
-		if !ruleMatchesTagFilters(&rules[i], filters) {
-			continue
-		}
-
-		out = append(out, h.toSecurityGroupRuleXML(groupID, egress, &rules[i]))
-	}
-
-	return out
-}
-
-// sgRuleFilterValues returns the accumulated values of every filter with the
-// given name.
-func sgRuleFilterValues(filters []awsquery.Filter, name string) []string {
-	var out []string
-
-	for _, f := range filters {
-		if f.Name == name {
-			out = append(out, f.Values...)
-		}
-	}
-
-	return out
-}
-
-// validateSGRuleFilters rejects DescribeSecurityGroupRules filter names this
-// emulator does not implement, matching real EC2's InvalidParameterValue.
-func validateSGRuleFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if isSGTagFilter(f.Name) {
-			continue
-		}
-
-		switch f.Name {
-		case groupIDFilter, securityGroupRuleIDFilter:
-		default:
-			return newInvalidParameterErr(fmt.Sprintf("The filter '%s' is invalid", f.Name))
-		}
-	}
-
-	return nil
-}
-
-// ruleMatchesTagFilters reports whether a rule satisfies every tag filter: a
-// "tag-key" filter matches on the presence of a listed key, and a "tag:<key>"
-// filter matches when the rule's value for <key> is one of the listed values.
-// Non-tag filters are ignored here (handled by the group/rule-id selectors).
-func ruleMatchesTagFilters(rule *netdriver.SecurityRule, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !isSGTagFilter(f.Name) {
-			continue
-		}
-
-		if f.Name == tagKeyFilter {
-			if !anyTagKeyPresent(rule.Tags, f.Values) {
-				return false
-			}
-
-			continue
-		}
-
-		key, _ := strings.CutPrefix(f.Name, "tag:")
-		if !containsString(f.Values, rule.Tags[key]) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// anyTagKeyPresent reports whether tags contains any of the listed keys.
-func anyTagKeyPresent(tags map[string]string, keys []string) bool {
-	for k := range tags {
-		if containsString(keys, k) {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (h *Handler) authorizeSecurityGroupEgress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        h.vpc.AddEgressRule,
 		responseName: "AuthorizeSecurityGroupEgressResponse",
-		existing:     func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.EgressRules },
 		egress:       true,
 	})
 }
 
 func (h *Handler) revokeSecurityGroupIngress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        tolerateMissingRule(h.vpc.RemoveIngressRule),
+		apply:        h.vpc.RemoveIngressRule,
 		responseName: "RevokeSecurityGroupIngressResponse",
-		side:         func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.IngressRules },
+		revoke:       true,
 	})
 }
 
 func (h *Handler) revokeSecurityGroupEgress(w http.ResponseWriter, r *http.Request) {
 	h.applyRules(w, r, ruleApply{
-		apply:        tolerateMissingRule(h.vpc.RemoveEgressRule),
+		apply:        h.vpc.RemoveEgressRule,
 		responseName: "RevokeSecurityGroupEgressResponse",
-		side:         func(sg *netdriver.SecurityGroupInfo) []netdriver.SecurityRule { return sg.EgressRules },
+		revoke:       true,
+		egress:       true,
 	})
 }
 
-// tolerateMissingRule makes a Revoke idempotent: real EC2 does not fail when a
-// revoked rule is absent, and IaC tools depend on it. Terraform strips the
-// default egress rules (IPv4 and IPv6) from a new group, but a v4-only VPC has
-// no IPv6 default to remove.
-func tolerateMissingRule(remove ruleFunc) ruleFunc {
-	return func(ctx context.Context, groupID string, rule netdriver.SecurityRule) error {
-		if err := remove(ctx, groupID, rule); err != nil && !cerrors.IsNotFound(err) {
-			return err
-		}
-
-		return nil
-	}
-}
-
-// ruleFunc is the common signature of AddIngressRule / AddEgressRule /
-// RemoveIngressRule / RemoveEgressRule on the Networking driver.
+// ruleFunc is the common signature of RemoveIngressRule and RemoveEgressRule on
+// the Networking driver.
 type ruleFunc func(ctx context.Context, groupID string, rule netdriver.SecurityRule) error
 
-// ruleApply parameterizes the shared Authorize/Revoke path. existing is set only
-// for Authorize: it selects the current rule set (ingress or egress) so a
-// duplicate can be rejected with InvalidPermission.Duplicate the way real EC2
-// does. It is nil for Revoke, which is idempotent.
+// ruleApply parameterizes the shared Authorize/Revoke path.
 type ruleApply struct {
+	// apply revokes one rule on a driver that doesn't take them all at once.
 	apply        ruleFunc
 	responseName string
-	existing     func(*netdriver.SecurityGroupInfo) []netdriver.SecurityRule
-	// egress marks the Authorize path as egress so the returned
-	// SecurityGroupRule items carry isEgress=true.
+	// egress marks the egress side of the group.
 	egress bool
-	// side is set only for Revoke. It selects the rule set that
-	// SecurityGroupRuleId.N values are looked up in.
-	side func(*netdriver.SecurityGroupInfo) []netdriver.SecurityRule
+	revoke bool
 }
 
-// applyRules is the shared Authorize/Revoke path. The driver takes one rule
-// at a time; we unroll the IpPermissions.N.IpRanges.M matrix into a flat
-// list and apply each entry.
+func errNoRuleLookup() error {
+	return newInvalidParameterErr("security group rule lookup is not supported")
+}
+
+// applyRules is the shared Authorize/Revoke path. It unrolls the
+// IpPermissions.N.IpRanges.M matrix into a flat list of rules.
 func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleApply) {
 	groupID := r.Form.Get("GroupId")
 	if groupID == "" {
@@ -538,17 +327,20 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 		return
 	}
 
+	modifier, ok := h.vpc.(netdriver.SecurityGroupRuleModifier)
+	if !ok {
+		writeSGErr(w, errNoRuleLookup())
+		return
+	}
+
 	rules, err := parseIPPermissions(r.Form)
-	if err == nil && len(rules) == 0 && spec.side != nil {
-		rules, err = h.rulesByID(r.Context(), groupID, awsquery.ListStrings(r.Form, "SecurityGroupRuleId"), spec.side)
-	}
-
-	if err == nil {
-		err = validateRules(rules)
-	}
-
 	if err != nil {
 		writeSGRuleErr(w, err)
+		return
+	}
+
+	if ids := awsquery.ListStrings(r.Form, "SecurityGroupRuleId"); spec.revoke && len(rules) == 0 && len(ids) > 0 {
+		h.revokeRulesByID(w, r, modifier, &spec, groupID, ids)
 		return
 	}
 
@@ -557,79 +349,19 @@ func (h *Handler) applyRules(w http.ResponseWriter, r *http.Request, spec ruleAp
 		return
 	}
 
-	if spec.existing != nil && h.hasDuplicateRule(r.Context(), groupID, rules, spec.existing) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidPermission.Duplicate",
-			"the specified rule already exists")
+	if spec.revoke {
+		h.revokeRules(w, r, &spec, groupID, rules)
 		return
 	}
 
-	// Only the Authorize path (existing != nil) applies TagSpecifications to the
-	// minted rules; Revoke ignores them.
-	if spec.existing != nil {
-		applyRuleTagSpecs(r.Form, rules)
-	}
+	applyRuleTagSpecs(r.Form, rules)
 
-	for i := range rules {
-		if err := spec.apply(r.Context(), groupID, rules[i]); err != nil {
-			writeSGErr(w, err)
-			return
-		}
-	}
-
-	// Authorize (existing != nil) echoes the created SecurityGroupRule set; the
-	// idempotent Revoke path carries no payload.
-	if spec.existing != nil {
-		h.writeAuthorizeSGResponse(w, spec.responseName, groupID, spec.egress, rules)
+	if err := modifier.AuthorizeSecurityGroupRules(r.Context(), groupID, spec.egress, rules); err != nil {
+		writeSGErr(w, err)
 		return
 	}
 
-	writeSimpleSGResponse(w, spec.responseName)
-}
-
-// validateRules checks every rule before any is stored, so a bad rule
-// rejects the whole request the way EC2 does.
-func validateRules(rules []netdriver.SecurityRule) error {
-	for i := range rules {
-		if err := netdriver.ValidateAWSSecurityRule(&rules[i]); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// rulesByID resolves Revoke's SecurityGroupRuleId.N values to the stored
-// rules on the selected side. An unknown id is a NotFound naming the rule.
-func (h *Handler) rulesByID(
-	ctx context.Context, groupID string, ids []string,
-	side func(*netdriver.SecurityGroupInfo) []netdriver.SecurityRule,
-) ([]netdriver.SecurityRule, error) {
-	if len(ids) == 0 {
-		return nil, nil
-	}
-
-	sgs, err := h.vpc.DescribeSecurityGroups(ctx, []string{groupID})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(sgs) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "security group %q not found", groupID)
-	}
-
-	current := side(&sgs[0])
-	out := make([]netdriver.SecurityRule, 0, len(ids))
-
-	for _, id := range ids {
-		idx := slices.IndexFunc(current, func(r netdriver.SecurityRule) bool { return r.RuleID == id })
-		if idx < 0 {
-			return nil, cerrors.Newf(cerrors.NotFound, "security group rule %q not found", id)
-		}
-
-		out = append(out, current[idx])
-	}
-
-	return out, nil
+	h.writeAuthorizeSGResponse(w, spec.responseName, groupID, spec.egress, rules)
 }
 
 // applyRuleTagSpecs assigns the TagSpecifications(security-group-rule) tags to
@@ -717,32 +449,6 @@ func (h *Handler) toSecurityGroupRuleXML(groupID string, egress bool, rule *netd
 	}
 
 	return x
-}
-
-// hasDuplicateRule reports whether any of the rules being authorized already
-// exists in the group's current rule set (as selected by existing).
-func (h *Handler) hasDuplicateRule(
-	ctx context.Context,
-	groupID string,
-	rules []netdriver.SecurityRule,
-	existing func(*netdriver.SecurityGroupInfo) []netdriver.SecurityRule,
-) bool {
-	sgs, err := h.vpc.DescribeSecurityGroups(ctx, []string{groupID})
-	if err != nil || len(sgs) == 0 {
-		return false
-	}
-
-	current := existing(&sgs[0])
-
-	for i := range rules {
-		for j := range current {
-			if current[j].Matches(&rules[i]) {
-				return true
-			}
-		}
-	}
-
-	return false
 }
 
 // parseIPPermissions flattens the nested AWS wire form
@@ -1054,7 +760,7 @@ func (h *Handler) addRuleTarget(perm *ipPermissionXML, rule *netdriver.SecurityR
 }
 
 // writeSimpleSGResponse writes a <return>true</return>-shaped response for
-// ops that carry no payload (Delete, Authorize, Revoke). The root element
+// ops that carry no payload (Delete). The root element
 // name varies per op, which is why we build the envelope manually rather
 // than going through WriteXMLResponse.
 func writeSimpleSGResponse(w http.ResponseWriter, rootName string) {
@@ -1073,28 +779,18 @@ func writeSimpleSGResponse(w http.ResponseWriter, rootName string) {
 func writeSGErr(w http.ResponseWriter, err error) {
 	var missing *missingParamError
 	if errors.As(err, &missing) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter", missing.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MissingParameter", missing.Error()))
 		return
 	}
 
 	writeErrWithNotFound(w, err, "InvalidGroup.NotFound", "DependencyViolation")
 }
 
-// sgRuleMutator is the AWS-only optional interface the VPC mock satisfies to
-// back the rule-mutation actions (ModifySecurityGroupRules,
-// UpdateSecurityGroupRuleDescriptions{Ingress,Egress}). These identify a rule by
-// its "sgr-" id, a concept Azure/GCP/OCI do not share, so they are type-asserted
-// here rather than added to the cross-cloud Networking driver.
-type sgRuleMutator interface {
-	ModifySecurityGroupRule(ctx context.Context, groupID, ruleID string, updated netdriver.SecurityRule) error
-	SetSecurityGroupRuleDescription(ctx context.Context, groupID, ruleID string, egress bool, description string) error
-}
-
 // modifySecurityGroupRules backs ec2:ModifySecurityGroupRules: it full-replaces
 // the permission fields of each identified rule (keeping its id, side, and
 // tags) and answers the trivial <return>true</return> envelope.
 func (h *Handler) modifySecurityGroupRules(w http.ResponseWriter, r *http.Request) {
-	mutator, ok := h.vpc.(sgRuleMutator)
+	mutator, ok := h.vpc.(netdriver.SecurityGroupRuleModifier)
 	if !ok {
 		writeSGErr(w, newInvalidParameterErr("security group rule modification is not supported"))
 		return
@@ -1121,7 +817,12 @@ func (h *Handler) modifySecurityGroupRules(w http.ResponseWriter, r *http.Reques
 	}
 
 	// Check every rule id first so a bad one leaves the group untouched.
-	if err := h.checkRuleIDs(r.Context(), groupID, updates); err != nil {
+	ids := make([]string, 0, len(updates))
+	for i := range updates {
+		ids = append(ids, updates[i].ruleID)
+	}
+
+	if err := mutator.CheckSecurityGroupRuleIDs(r.Context(), groupID, ids); err != nil {
 		writeSGRuleErr(w, err)
 		return
 	}
@@ -1159,7 +860,7 @@ func parseRuleUpdates(form url.Values, prefix string, indices []int) ([]ruleUpda
 			return nil, err
 		}
 
-		if err := netdriver.ValidateAWSSecurityRule(&rule); err != nil {
+		if err := netdriver.ValidateAWSSecurityRuleUpdate(&rule); err != nil {
 			return nil, err
 		}
 
@@ -1169,33 +870,8 @@ func parseRuleUpdates(form url.Values, prefix string, indices []int) ([]ruleUpda
 	return out, nil
 }
 
-// checkRuleIDs reports NotFound for the first update whose rule id is not in
-// the group.
-func (h *Handler) checkRuleIDs(ctx context.Context, groupID string, updates []ruleUpdate) error {
-	sgs, err := h.vpc.DescribeSecurityGroups(ctx, []string{groupID})
-	if err != nil {
-		return err
-	}
-
-	if len(sgs) == 0 {
-		return cerrors.Newf(cerrors.NotFound, "security group %q not found", groupID)
-	}
-
-	all := append(slices.Clone(sgs[0].IngressRules), sgs[0].EgressRules...)
-
-	for i := range updates {
-		id := updates[i].ruleID
-		if !slices.ContainsFunc(all, func(r netdriver.SecurityRule) bool { return r.RuleID == id }) {
-			return cerrors.Newf(cerrors.NotFound, "security group rule %q not found", id)
-		}
-	}
-
-	return nil
-}
-
 // parseSecurityGroupRuleRequest reads the single nested SecurityGroupRuleRequest
-// object at base into a SecurityRule, enforcing AWS's "exactly one target"
-// rule across CidrIpv4/CidrIpv6/PrefixListId/ReferencedGroupId.
+// object at base into a SecurityRule.
 func parseSecurityGroupRuleRequest(form url.Values, base string) (netdriver.SecurityRule, error) {
 	fromPort, toPort, err := parsePortRange(form, base+".FromPort", base+".ToPort", form.Get(base+".IpProtocol"))
 	if err != nil {
@@ -1213,19 +889,6 @@ func parseSecurityGroupRuleRequest(form url.Values, base string) (netdriver.Secu
 		Description:       form.Get(base + ".Description"),
 	}
 
-	targets := 0
-
-	for _, t := range []string{rule.CIDR, rule.IPv6CIDR, rule.PrefixListID, rule.ReferencedGroupID} {
-		if t != "" {
-			targets++
-		}
-	}
-
-	if targets != 1 {
-		return netdriver.SecurityRule{}, newInvalidParameterErr(
-			"exactly one of CidrIpv4, CidrIpv6, PrefixListId or ReferencedGroupId must be specified")
-	}
-
 	return rule, nil
 }
 
@@ -1235,7 +898,7 @@ func parseSecurityGroupRuleRequest(form url.Values, base string) (netdriver.Secu
 // classically, by an IpPermissions match resolved against the group's rules in
 // the selected direction. Omitting a Description clears it.
 func (h *Handler) updateSecurityGroupRuleDescriptions(w http.ResponseWriter, r *http.Request, egress bool) {
-	mutator, ok := h.vpc.(sgRuleMutator)
+	mutator, ok := h.vpc.(netdriver.SecurityGroupRuleModifier)
 	if !ok {
 		writeSGErr(w, newInvalidParameterErr("security group rule modification is not supported"))
 		return
@@ -1269,7 +932,7 @@ func (h *Handler) updateSecurityGroupRuleDescriptions(w http.ResponseWriter, r *
 	}
 
 	if len(perms) > 0 {
-		if err := h.applyPermissionDescriptions(r.Context(), mutator, groupID, egress, perms); err != nil {
+		if err := mutator.SetMatchingRuleDescriptions(r.Context(), groupID, egress, perms); err != nil {
 			writeSGRuleErr(w, err)
 			return
 		}
@@ -1281,56 +944,6 @@ func (h *Handler) updateSecurityGroupRuleDescriptions(w http.ResponseWriter, r *
 	}
 
 	writeSimpleSGResponse(w, name)
-}
-
-// applyPermissionDescriptions resolves each parsed IpPermission to the matching
-// rule id in the selected direction and sets that rule's description, matching
-// how real EC2 accepts the classic (pre-sgr-id) description-update form.
-func (h *Handler) applyPermissionDescriptions(
-	ctx context.Context,
-	mutator sgRuleMutator,
-	groupID string,
-	egress bool,
-	perms []netdriver.SecurityRule,
-) error {
-	sgs, err := h.vpc.DescribeSecurityGroups(ctx, []string{groupID})
-	if err != nil {
-		return err
-	}
-
-	if len(sgs) == 0 {
-		return cerrors.Newf(cerrors.NotFound, "security group %q not found", groupID)
-	}
-
-	current := sgs[0].IngressRules
-	if egress {
-		current = sgs[0].EgressRules
-	}
-
-	for i := range perms {
-		ruleID, found := resolveRuleID(current, &perms[i])
-		if !found {
-			return cerrors.New(cerrors.NotFound, "the specified security group rule does not exist")
-		}
-
-		if err := mutator.SetSecurityGroupRuleDescription(ctx, groupID, ruleID, egress, perms[i].Description); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// resolveRuleID returns the id of the rule in current that matches perm's
-// permission fields (protocol/ports/target), ignoring description.
-func resolveRuleID(current []netdriver.SecurityRule, perm *netdriver.SecurityRule) (string, bool) {
-	for i := range current {
-		if current[i].Matches(perm) {
-			return current[i].RuleID, true
-		}
-	}
-
-	return "", false
 }
 
 // ruleDescription is one parsed SecurityGroupRuleDescription.N entry.
@@ -1370,7 +983,7 @@ func parseRuleDescriptions(form url.Values) []ruleDescription {
 // group-level SG error mapping for everything else.
 func writeSGRuleErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) && strings.Contains(err.Error(), "rule") {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidSecurityGroupRuleId.NotFound", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.NotFound, codeSecurityGroupRuleNotFound, cerrors.Message(err)))
 		return
 	}
 

@@ -11,7 +11,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -23,15 +22,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newAccountsClient(t *testing.T) *armstorage.AccountsClient {
 	t.Helper()
@@ -71,7 +65,7 @@ func newAccountsClientFor(t *testing.T, cloudP *azureprovider.Provider) *armstor
 		},
 	}
 
-	client, err := armstorage.NewAccountsClient("sub-1", fakeCred{}, opts)
+	client, err := armstorage.NewAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client

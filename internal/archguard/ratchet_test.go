@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -38,7 +38,7 @@ const (
 	classAllow = "allow"
 )
 
-// classDrift is a site that predates a rule docs/STRUCTURE.md brings in line
+// classDrift is a site that predates a rule docs/architecture.md brings in line
 // over time (its section 7). Like an allow line it has issue "-" and a
 // reason, but like debt it only shrinks: TestGuardRatchetsOnlyShrink fails a
 // new drift line.
@@ -290,25 +290,31 @@ func byFile(pos []string) string {
 // in the site or keep "fix it".
 func ratchetRules() map[string]string {
 	return map[string]string{
-		"gate_stages": "every listener runs every gate stage (contract 1). Wire the stage into the listener's gate " +
+		"chain_operations": "an operation a handler calls is declared in a services/*/driver interface, not in one of " +
+			"the handler. Add it to the driver interface and use that",
+		"error_as": "a handler reads a provider error through cerrors. Return cerrors.NewReason with a " +
+			"detail from the provider and read it with cerrors.ReasonOf and cerrors.DetailOf",
+		"gate_stages": "every listener runs every gate stage. Wire the stage into the listener's gate " +
 			"chain and add a stage line naming its function",
 		"handler_gate_stages": "a handler runs no gate stage of its own; the listener's gate chain authenticates, " +
-			"authorizes, checks the parent and locks and records the audit event (contract 1). Return a cerrors " +
+			"authorizes, checks the parent and locks and records the audit event. Return a cerrors " +
 			"code and let the gate and the codec answer",
-		"handler_rules": "a handler only decodes the request, calls the driver and encodes the reply (contract 1). A new " +
+		"handler_rules": "a handler only decodes the request, calls the driver and encodes the reply. A new " +
 			"check, not-found or conflict answer, or default value in it is a rule of the service. Move it into " +
 			"providers/<cloud>/<svc>: return cerrors.New(code, msg) there, and let the handler write the driver's error " +
 			"with the codec's error mapper. The count is per package, so renaming or splitting a file does not change it; " +
 			"your diff shows which of the listed lines is new",
-		"interceptors": "interceptors run once per driver, in the portable wrapper services/<svc> (contract 1). " +
-			"Call the driver through the wrapper and drop the feature or the latency wait",
+		"interceptors": "the latency of a driver call is added in one place. " +
+			"Call the driver and drop the wait",
+		"metrics_store": "a monitoring provider keeps metric data in internal/monitoring/metricstore, which bounds it by " +
+			"the cloud's retention. Put it there and read it with Query",
 		"provider_errors": "a provider error carries a cerrors code and a message, never an HTTP status or a wire " +
-			"error name (contract 1). Return cerrors.New(code, msg) and let the wire codec map it",
-		"provider_import": "a handler reaches state through a services/*/driver interface or a portable wrapper, " +
-			"never a provider package (contract 1). Add the method to the driver interface and call it there",
+			"error name. Return cerrors.New(code, msg) and let the wire codec map it",
+		"provider_import": "a handler reaches state through a services/*/driver interface, " +
+			"never a provider package. Add the method to the driver interface and call it there",
 		"server_state": "state lives only in providers: cmd/, server/, services/, features/ and internal/ hold no " +
-			"resource state (contract 1). Move it into the provider and reach it through the driver",
-		"server_stored_fields": "this type is state that still sits outside the providers, and it may not grow (contract 1). " +
+			"resource state. Move it into the provider and reach it through the driver",
+		"server_stored_fields": "this type is state that still sits outside the providers, and it may not grow. " +
 			"Move the new field, with the state it belongs to, into providers/<cloud>/<svc> and reach it through a " +
 			"services/<svc>/driver method",
 	}
@@ -405,13 +411,8 @@ func TestRatchetFormat(t *testing.T) {
 	}
 }
 
-// envRatchetBase names the git revision TestGuardRatchetsOnlyShrink compares
-// the ratchet files with: in CI, the base branch of the pull request.
-const envRatchetBase = "CLOUDEMU_RATCHET_BASE"
-
 // debtLine is one line of a file that only shrinks. site identifies it;
-// group is the issue it belongs to (with the class for a ratchet line, and
-// the file for a line with issue "-");
+// group is the issue it belongs to (with the class for a ratchet line);
 // class is the ratchet class ("" in the site-issue formats); count is the
 // number of sites the line covers. A moved or renamed site keeps its group.
 type debtLine struct {
@@ -426,10 +427,10 @@ type shrinkFile struct {
 	debts func(name, text string) ([]debtLine, error)
 }
 
-// shrinkFiles lists every ratchet file: the archguard ratchets but the driver
-// API break list (owner decisions add to it), the snapshot completeness
-// ratchet, the snapshot keys without a state row, the listeners without auth
-// and the known catch-alls.
+// shrinkFiles lists every ratchet file: the archguard ratchets, the driver
+// API break list (only the owner adds to it), the snapshot completeness
+// ratchet, the services without a Terraform fixture, the listeners without
+// auth and the known catch-alls.
 func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	t.Helper()
 
@@ -441,31 +442,37 @@ func shrinkFiles(t *testing.T, root string) []shrinkFile {
 	var out []shrinkFile
 
 	for _, f := range files {
-		if filepath.Base(f) == driverAPIBreaks {
-			continue
-		}
-
-		rel, err := filepath.Rel(root, f)
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		out = append(out, shrinkFile{filepath.ToSlash(rel), ratchetDebts})
+		out = append(out, archguardRatchet(filepath.Base(f)))
 	}
 
-	return append(out,
-		shrinkFile{"persist/testdata/completeness.txt", ratchetDebts},
-		shrinkFile{"cmd/cloudemu/testdata/snapshot_keys_without_row.txt", fieldDebts(" ")},
-		shrinkFile{listenerAuthFile, fieldDebts("\t")},
-		shrinkFile{servetest.CatchAllFile, fieldDebts("\t")},
-	)
+	return append(out, ratchetsElsewhere()...)
+}
+
+// archguardData is the directory of the archguard ratchets.
+const archguardData = "internal/archguard/testdata"
+
+// archguardRatchet is the ratchet file name of archguardData.
+func archguardRatchet(name string) shrinkFile {
+	if name == driverAPIBreaks {
+		return shrinkFile{driverBreaksFile, breakDebts}
+	}
+
+	return shrinkFile{path.Join(archguardData, name), ratchetDebts}
+}
+
+// ratchetsElsewhere lists the ratchet files outside archguardData.
+func ratchetsElsewhere() []shrinkFile {
+	return []shrinkFile{
+		{"persist/testdata/completeness.txt", ratchetDebts},
+		{"contrib/terraform/testdata/services_without_fixture.txt", ratchetDebts},
+		{listenerAuthFile, fieldDebts("\t")},
+		{servetest.CatchAllFile, fieldDebts("\t")},
+	}
 }
 
 // ratchetDebts reads every line of a ratchet file, whatever its class: a new
 // allow line lets a site stay as surely as a new debt line, so both only
-// shrink. Lines are grouped by class and issue, and a line with issue "-"
-// also by its file: a fixed allow site must not pay for a new one in another
-// file or layer.
+// shrink. Lines are grouped by class and issue.
 func ratchetDebts(name, text string) ([]debtLine, error) {
 	lines, err := parseRatchet(name, text)
 	if err != nil {
@@ -475,58 +482,37 @@ func ratchetDebts(name, text string) ([]debtLine, error) {
 	out := make([]debtLine, 0, len(lines))
 
 	for _, l := range lines {
-		group := l.Class + " " + l.Issue
-		if l.Issue == "-" {
-			group += " " + siteFile(l.Path)
-		}
-
-		out = append(out, debtLine{site: l.Path, group: group, class: l.Class, line: l.Line, count: l.Count, text: l.text()})
+		out = append(out, debtLine{site: l.Path, group: l.Class + " " + l.Issue, class: l.Class, line: l.Line, count: l.Count, text: l.text()})
 	}
 
 	return out, nil
 }
 
-// siteFile is the file of a ratchet key: the path of a path:Func key, a file
-// key itself, and the package directory of a <dir>.<Type>.<field> or package
-// directory key.
-func siteFile(key string) string {
-	if p, _, ok := strings.Cut(key, ":"); ok {
-		return p
-	}
-
-	if strings.HasSuffix(key, ".go") {
-		return key
-	}
-
-	slash := strings.LastIndex(key, "/") + 1
-	pkg, _, _ := strings.Cut(key[slash:], ".")
-
-	return key[:slash] + pkg
-}
-
-// ownerAllowSection is the docs/architecture.md section whose table lists the
+// ownerAllowSection is the internal/archguard/RULES.md section whose table lists the
 // lines the owner added to an owner-edited allow-list.
 const ownerAllowSection = "Owner-edited allow lines"
 
 // ownerAllowLists maps each ratchet file whose rule keeps an owner-edited
 // allow-list to the classes of that list: the classes that file needs for
 // sites that are right as they are (a transient cache, the function that runs
-// a gate stage). Its guard row in docs/architecture.md says so. A new line of
+// a gate stage). Its guard row in internal/archguard/RULES.md says so. A new line of
 // such a class still fails TestGuardRatchetsOnlyShrink until the owner adds
 // its row to the "Owner-edited allow lines" table.
 func ownerAllowLists() map[string][]string {
 	return map[string][]string{
-		"internal/archguard/testdata/driver_import.txt":     {classAllow},
-		"internal/archguard/testdata/gate_stages.txt":       {classStage},
-		"internal/archguard/testdata/handler_calls.txt":     {classAllow},
-		"internal/archguard/testdata/provider_http.txt":     {classAllow},
-		"internal/archguard/testdata/server_state.txt":      {"building-block", "interceptor", "process", "static"},
-		"internal/archguard/testdata/snapshot_coverage.txt": {"callback", "covered", "derived", "static", "transient"},
+		driverBreaksFile: {classBreak},
+		"internal/archguard/testdata/driver_import.txt":       {classAllow},
+		"internal/archguard/testdata/driver_ops_unserved.txt": {classAllow},
+		"internal/archguard/testdata/gate_stages.txt":         {classStage},
+		"internal/archguard/testdata/handler_calls.txt":       {classAllow},
+		"internal/archguard/testdata/provider_http.txt":       {classAllow},
+		"internal/archguard/testdata/server_state.txt":        {"building-block", "interceptor", "process", "static"},
+		"internal/archguard/testdata/snapshot_coverage.txt":   {"callback", "covered", "derived", "static", "transient"},
 	}
 }
 
 // ownerAllowRows reads the "Owner-edited allow lines" table of doc, a
-// revision of docs/architecture.md: file, key and class of each line the
+// revision of internal/archguard/RULES.md: file, key and class of each line the
 // owner approved. A revision without the section approves nothing.
 func ownerAllowRows(doc string) (map[[3]string]bool, error) {
 	out := map[[3]string]bool{}
@@ -535,7 +521,7 @@ func ownerAllowRows(doc string) (map[[3]string]bool, error) {
 		return out, nil
 	}
 
-	rows, err := servetest.ParseArchitectureTable(doc, ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	rows, err := servetest.ParseRulesTable(doc, ownerAllowSection, "File", "Key", "Class", "Owner decision")
 	if err != nil {
 		return nil, err
 	}
@@ -580,12 +566,16 @@ func fieldDebts(sep string) func(name, text string) ([]debtLine, error) {
 	}
 }
 
-// grownDebt returns the debt lines of head that are new or count more sites
-// than in base, for every group whose added sites outnumber the sites head
-// dropped from it (removed lines and lowered counts). A moved or renamed site
-// drops one line and adds one in the same group, so it passes; a new
-// violation, as a new line or as a higher count on a listed line, fails.
-func grownDebt(base, head []debtLine) []debtLine {
+// grownDebt returns the lines of head that are new or count more sites than
+// in base and that nothing pays for.
+//
+// Debt and lock lines pay within their group, the issue: a group's added
+// sites are new only when they outnumber the sites head dropped from it
+// (removed lines and lowered counts), so a moved or renamed site passes.
+//
+// An allow-class line is an approval of one site, so a dropped line pays only
+// for the line of that same site after a move or a rename: see payApproved.
+func grownDebt(base, head []debtLine, was siteHistory) []debtLine {
 	key := func(l debtLine) string { return l.group + "\x00" + l.site }
 
 	inBase, inHead := map[string]int{}, map[string]int{}
@@ -597,10 +587,12 @@ func grownDebt(base, head []debtLine) []debtLine {
 		inHead[key(l)] = l.count
 	}
 
+	payApproved(base, head, was, func(from, to debtLine) { inBase[key(to)] = from.count })
+
 	dropped, added := map[string]int{}, map[string]int{}
 
 	for _, l := range base {
-		if n := inHead[key(l)]; n < l.count {
+		if n := inHead[key(l)]; n < l.count && !isApproval(l) {
 			dropped[l.group] += l.count - n
 		}
 	}
@@ -628,15 +620,15 @@ func grownDebt(base, head []debtLine) []debtLine {
 }
 
 // ratchetRev is one revision of a ratchet file: its name in messages, its
-// text, and the text of docs/architecture.md at that revision, which only the
+// text, and the text of internal/archguard/RULES.md at that revision, which only the
 // base revision needs.
 type ratchetRev struct{ name, ratchet, doc string }
 
 // shrinkViolations returns the lines of a ratchet file that grew from base
 // to head and that no owner row approves. Only the base revision's rows
 // count: a row approves a line once it is on the base branch, so a pull
-// request cannot approve its own line.
-func shrinkViolations(f shrinkFile, base, head ratchetRev) ([]debtLine, error) {
+// request cannot approve its own line. was is as in grownDebt.
+func shrinkViolations(f shrinkFile, base, head ratchetRev, was siteHistory) ([]debtLine, error) {
 	baseDebts, err := f.debts(base.name, base.ratchet)
 	if err != nil {
 		return nil, err
@@ -652,43 +644,41 @@ func shrinkViolations(f shrinkFile, base, head ratchetRev) ([]debtLine, error) {
 		return nil, fmt.Errorf("%s: %w", base.name, err)
 	}
 
-	return unapproved(f.path, grownDebt(baseDebts, headDebts), approved), nil
+	return unapproved(f.path, grownDebt(baseDebts, headDebts, was), approved), nil
 }
 
 // TestGuardRatchetsOnlyShrink compares every ratchet file with the base
-// revision in CLOUDEMU_RATCHET_BASE (the Ratchets CI job sets the pull
-// request's base branch): a line of any class is never added and its site
+// branch (see baseRevision): a line of any class is never added and its site
 // count never raised, except for a moved or renamed site that keeps its class
-// and issue (and, for an allow-class line, its file), so a new violation
-// cannot pass by adding its own line, allow lines included, or counting
-// itself into a listed declaration (owner decision 17: ratchets only
-// shrink). The one exception is a line of an owner-edited allow-list whose
-// row is in the base revision's docs/architecture.md. A file the base does
-// not have starts a new ratchet. Unset, the test skips:
-// the Test job's checkout has no history.
+// and issue (an allow-class line follows only its own site: see payApproved),
+// so a new violation cannot pass by adding its own line, allow lines
+// included, or counting itself into a listed declaration (ratchets
+// only shrink). The one exception is a line of an owner-edited
+// allow-list whose row is in the base revision's internal/archguard/RULES.md. A file
+// the base does not have holds only what a file that went held, or has its
+// own row (newRatchetViolations). The driver API golden only grows: a line it
+// loses needs a break line, which needs the owner's row as well.
 func TestGuardRatchetsOnlyShrink(t *testing.T) {
-	base := os.Getenv(envRatchetBase)
-	if base == "" {
-		t.Skipf("%s is not set; the Ratchets CI job compares the ratchet files with the base branch", envRatchetBase)
-	}
+	root, base := baseRevision(t)
+	baseDoc := baseRules(t, root, base)
+	was := gitHistory{root, base}
 
-	root, err := servetest.RepoRoot()
+	headDoc, err := os.ReadFile(filepath.Join(root, servetest.RulesDoc))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if out, err := exec.Command("git", "-C", root, "rev-parse", "--verify", "--quiet", base+"^{commit}").CombinedOutput(); err != nil {
-		t.Fatalf("%s=%s is not a commit of this checkout (fetch it, or check out with full history): %v %s", envRatchetBase, base, err, out)
+	headRows, err := ownerAllowRows(string(headDoc))
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	baseDoc, _ := gitShow(t, root, base, servetest.ArchitectureDoc)
+	var (
+		started  []ratchetText
+		problems []string
+	)
 
 	for _, f := range shrinkFiles(t, root) {
-		baseText, ok := gitShow(t, root, base, f.path)
-		if !ok {
-			continue
-		}
-
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.path)))
 		if errors.Is(err, os.ErrNotExist) {
 			continue
@@ -696,46 +686,93 @@ func TestGuardRatchetsOnlyShrink(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		grown, err := shrinkViolations(f, ratchetRev{base + ":" + f.path, baseText, baseDoc}, ratchetRev{name: f.path, ratchet: string(b)})
+		baseText, ok := gitShow(t, root, base, f.path)
+		if !ok {
+			started = append(started, ratchetText{f, string(b)})
+
+			continue
+		}
+
+		grown, err := shrinkViolations(f, ratchetRev{"the base branch's " + f.path, baseText, baseDoc},
+			ratchetRev{name: f.path, ratchet: string(b)}, was)
 		if err != nil {
 			t.Fatal(err)
 		}
 
 		for _, l := range grown {
-			t.Errorf("%s:%d: new line or higher site count %q: the %s lines grew compared with %s. Fix the site "+
-				"instead; a ratchet only shrinks, allow lines included, a moved or renamed site keeps its class and "+
-				"issue, and an allow-class site stays in its file. A line of an owner-edited allow-list passes once "+
-				"its row in %q of %s is on the base branch",
-				f.path, l.line, l.text, l.group, base, ownerAllowSection, servetest.ArchitectureDoc)
+			t.Errorf("%s:%d: new line or higher site count %q, compared with the base branch. %s", f.path, l.line, l.text, growthFix(l))
 		}
+
+		baseLines, _ := f.debts(f.path, baseText)
+		headLines, _ := f.debts(f.path, string(b))
+		problems = append(problems, staleOwnerRows(f.path, baseLines, headLines, headRows)...)
+	}
+
+	approved, err := ownerAllowRows(baseDoc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	unapprovedFiles, err := newRatchetViolations(goneRatchets(t, root, base), started, approved, was)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	golden := path.Join(archguardData, driverAPIGolden)
+	baseGolden, _ := gitShow(t, root, base, golden)
+
+	headGolden, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(golden)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	breaksText, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(driverBreaksFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	breaks, err := parseBreaks(string(breaksText))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range slices.Concat(problems, unapprovedFiles, goldenLoss(splitLines(baseGolden), splitLines(string(headGolden)), breaks)) {
+		t.Error(p)
 	}
 }
 
-// gitShow returns a file at rev, or false when rev does not have it.
-func gitShow(t *testing.T, root, rev, path string) (string, bool) {
-	t.Helper()
-
-	if err := exec.Command("git", "-C", root, "cat-file", "-e", rev+":"+path).Run(); err != nil {
-		return "", false
+// growthFix says what to do about a line that grew.
+func growthFix(l debtLine) string {
+	if l.class == classBreak {
+		return fmt.Sprintf("Only the owner decides that a driver method changes or goes. Keep the method and add a new one next to it, "+
+			"or ask the owner to merge a row for this line in %q of %s first.", ownerAllowSection, servetest.RulesDoc)
 	}
 
-	out, err := exec.Command("git", "-C", root, "show", rev+":"+path).Output()
-	if err != nil {
-		t.Fatalf("git show %s:%s: %v", rev, path, err)
+	if !isApproval(l) {
+		return "This is a new violation: fix it in the code and remove the line. A site you only moved or renamed passes " +
+			"when its old line goes in the same pull request."
 	}
 
-	return string(out), true
+	return fmt.Sprintf("A %s line approves one site, so a new one needs the owner: change the code so that the line is "+
+		"not needed, or ask the owner to merge its row in %q of %s first. A plain move or rename of an approved site "+
+		"passes when its old line goes and only its file, its type or its field changed, in the same layer.",
+		l.class, ownerAllowSection, servetest.RulesDoc)
 }
 
 // TestRatchetsOnlyShrinkCatches proves the shrink rule fails a new line of
 // any class (debt, lock, drift, allow or a guard's own class), a raised site
 // count, an allow line turned into debt, a debt line turned into an allow
 // line, a site moved to another issue, an allow-class line moved to another
-// file and an owner row that only the head has, and passes a removed line, a
-// lowered count, a renamed or moved debt site of the same class and issue, an
-// allow-class site renamed within its file, a changed note and an owner row
-// on the base, in the ratchet format and the site-issue formats.
+// layer or replaced by other state of its package and an owner row that only
+// the head has, and passes a removed line, a lowered count, a renamed or
+// moved debt site of the same class and issue, an allow-class site whose type
+// or field was renamed, a changed note and an owner row on the base, in the
+// ratchet format and the site-issue formats.
 func TestRatchetsOnlyShrinkCatches(t *testing.T) {
+	// Even when the history confirms every move and rename, only a line that
+	// changed in one place is one.
+	anyMove := historyFunc(func(string, string) bool { return true })
+
 	const base = "a.go:F\tdebt\tA1\tWS-1\nb.go:G\tdebt\tA1\tWS-1\nc.go\tallow\t-\treason\nm.go\tdrift\t-\treason\n" +
 		"n.go:N\tdebt\tA2\tWS-2\t3\np.go:P\tallow\t-\treason\ns/x.T.f\ttransient\t-\treason\n"
 
@@ -754,8 +791,10 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 		"allow-renamed": {strings.Replace(base, "p.go:P", "p.go:Q", 1), nil},
 		"allow-to-file": {strings.Replace(base, "p.go:P", "q.go:P", 1), []string{"q.go:P"}},
 		"allow-swapped": {strings.Replace(base, "c.go\tallow\t-\treason\n", "", 1) + "d.go:H\tallow\t-\treason\n", []string{"d.go:H"}},
-		"field-renamed": {strings.Replace(base, "s/x.T.f", "s/x.U.g", 1), nil},
-		"field-to-pkg":  {strings.Replace(base, "s/x.T.f", "s/y.T.f", 1), []string{"s/y.T.f"}},
+		"field-renamed": {strings.Replace(base, "s/x.T.f", "s/x.T.g", 1), nil},
+		"type-renamed":  {strings.Replace(base, "s/x.T.f", "s/x.U.f", 1), nil},
+		"other-state":   {strings.Replace(base, "s/x.T.f", "s/x.U.g", 1), []string{"s/x.U.g"}},
+		"other-layer":   {strings.Replace(base, "s/x.T.f", "q/x.T.f", 1), []string{"q/x.T.f"}},
 		"reason-edited": {strings.Replace(base, "c.go\tallow\t-\treason", "c.go\tallow\t-\tother reason", 1), nil},
 		"debt-to-allow": {strings.Replace(base, "b.go:G\tdebt\tA1\tWS-1", "b.go:G\tallow\t-\treason", 1), []string{"b.go:G"}},
 		"lower-count":   {strings.Replace(base, "WS-2\t3", "WS-2\t2", 1), nil},
@@ -786,7 +825,7 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 			}
 
 			var got []string
-			for _, l := range grownDebt(b, h) {
+			for _, l := range grownDebt(b, h, anyMove) {
 				got = append(got, l.site)
 			}
 
@@ -811,7 +850,7 @@ func TestRatchetsOnlyShrinkCatches(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if got := len(grownDebt(b, h)); got != want {
+		if got := len(grownDebt(b, h, anyMove)); got != want {
 			t.Errorf("keys head %q: %d grown, want %d", head, got, want)
 		}
 	}
@@ -845,7 +884,7 @@ func ownerRowsCount(t *testing.T) {
 		"row-on-base":          {withRow, withRow, 0},
 		"base-without-section": {"# Architecture\n", withRow, 1},
 	} {
-		got, err := shrinkViolations(shrinkFile{file, ratchetDebts}, ratchetRev{"base", "", tc.baseDoc}, ratchetRev{"head", head, tc.headDoc})
+		got, err := shrinkViolations(shrinkFile{file, ratchetDebts}, ratchetRev{"base", "", tc.baseDoc}, ratchetRev{"head", head, tc.headDoc}, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -894,18 +933,13 @@ func TestOwnerAllowListApproval(t *testing.T) {
 // owner-edited allow-list: "Owner-edited allow-list: `a`, `b`."
 var ownerAllowMarker = regexp.MustCompile("Owner-edited allow-list: ([^.]*)\\.") //nolint:gochecknoglobals // a compiled pattern
 
-// TestOwnerAllowListsDocumented keeps ownerAllowLists and docs/architecture.md
+// TestOwnerAllowListsDocumented keeps ownerAllowLists and internal/archguard/RULES.md
 // in step: a guard row that names a listed file documents its classes in an
 // "Owner-edited allow-list:" sentence, no other row has one, and every row of
-// the "Owner-edited allow lines" table names a listed file and class, a line
-// of that class in the file and the owner's decision.
+// the "Owner-edited allow lines" table names a listed file and class and the
+// owner's decision.
 func TestOwnerAllowListsDocumented(t *testing.T) {
-	root, err := servetest.RepoRoot()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	guards, err := servetest.ArchitectureTable("Rules and guards", "Guard", "Rule", "File", "Added by")
+	guards, err := servetest.RulesTable("Rules and guards", "Guard", "Rule", "File", "Added by")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -944,26 +978,55 @@ func TestOwnerAllowListsDocumented(t *testing.T) {
 		}
 	}
 
-	rows, err := servetest.ArchitectureTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
+	rows, err := servetest.RulesTable(ownerAllowSection, "File", "Key", "Class", "Owner decision")
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, r := range rows {
-		file, key, class := unquote(r[0]), unquote(r[1]), unquote(r[2])
-		if !slices.Contains(lists[file], class) || strings.TrimSpace(r[3]) == "" {
-			t.Errorf("%q row %v: want a file and class of ownerAllowLists and the owner decision", ownerAllowSection, r)
-
-			continue
-		}
-
-		lines, err := readRatchet(filepath.Join(root, filepath.FromSlash(file)))
-		if err != nil {
-			t.Fatal(err)
-		}
-
-		if !slices.ContainsFunc(lines, func(l ratchetLine) bool { return l.Path == key && l.Class == class }) {
-			t.Errorf("%q row %v: %s has no %s line %s; remove the row", ownerAllowSection, r, file, class, key)
+		if p := ownerRowProblem(r); p != "" {
+			t.Errorf("%q row %v: %s", ownerAllowSection, r, p)
 		}
 	}
+}
+
+// ownerRowProblem says what is wrong with a row of the "Owner-edited allow
+// lines" table, or "". A row approves a line of an owner-edited allow-list, a
+// new ratchet file (key newRatchetKey) or a loosened lint setting (class
+// classLint). The row is merged before the line it approves, so the line need
+// not exist yet; staleOwnerRows finds the row a removed line leaves behind.
+func ownerRowProblem(row []string) string {
+	file, key, class := unquote(row[0]), unquote(row[1]), unquote(row[2])
+
+	switch {
+	case strings.TrimSpace(row[3]) == "":
+		return "name the owner decision"
+	case file == lintConfigFile && class == classLint, key == newRatchetKey, slices.Contains(ownerAllowLists()[file], class):
+		return ""
+	default:
+		return fmt.Sprintf("want a file and class of ownerAllowLists, key %s of a new ratchet file, or %s with class %s",
+			newRatchetKey, lintConfigFile, classLint)
+	}
+}
+
+// staleOwnerRows lists the rows whose line the change removes from file: the
+// row must go as well, or it would approve the line again later.
+func staleOwnerRows(file string, base, head []debtLine, rows map[[3]string]bool) []string {
+	key := func(l debtLine) [3]string { return [3]string{file, l.site, l.class} }
+
+	kept := map[[3]string]bool{}
+	for _, l := range head {
+		kept[key(l)] = true
+	}
+
+	var out []string
+
+	for _, l := range base {
+		if k := key(l); rows[k] && !kept[k] {
+			out = append(out, fmt.Sprintf("%s: the %s line %s is gone, so remove its row from %q of %s as well.",
+				file, l.class, l.site, ownerAllowSection, servetest.RulesDoc))
+		}
+	}
+
+	return out
 }

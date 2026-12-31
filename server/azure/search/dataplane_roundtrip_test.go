@@ -14,12 +14,21 @@ import (
 func rawStatus(t *testing.T, method, url string, body any) (int, map[string]any) {
 	t.Helper()
 
+	return hostStatus(t, "", method, url, body)
+}
+
+// hostStatus is rawStatus with the Host header set to host, the way a DNS
+// override points a service's real name at the emulator.
+func hostStatus(t *testing.T, host, method, url string, body any) (int, map[string]any) {
+	t.Helper()
+
 	b, err := json.Marshal(body)
 	require.NoError(t, err)
 
 	req, err := http.NewRequest(method, url, bytes.NewReader(b))
 	require.NoError(t, err)
 	req.Header.Set("Content-Type", "application/json")
+	req.Host = host
 
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
@@ -227,4 +236,24 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 	stats := do(t, http.MethodGet, url+"/servicestats", nil)
 	counters := stats["counters"].(map[string]any)
 	assert.EqualValues(t, 1, counters["indexesCount"].(map[string]any)["usage"])
+}
+
+// TestDataPlaneServiceHost keeps the indexes of two service hosts apart. A host
+// no index was made on answers 404.
+func TestDataPlaneServiceHost(t *testing.T) {
+	url := newServer(t)
+	index := map[string]any{"fields": []any{map[string]any{"name": "id", "type": "Edm.String", "key": true}}}
+
+	status, _ := hostStatus(t, "svc-a.search.windows.net", http.MethodPut, url+"/indexes/products", index)
+	require.Equal(t, http.StatusOK, status)
+
+	for host, want := range map[string]int{
+		"svc-a.search.windows.net":     http.StatusOK,
+		"svc-a.search.windows.net:443": http.StatusOK,
+		"ghost.search.windows.net":     http.StatusNotFound,
+		"":                             http.StatusNotFound,
+	} {
+		status, _ := hostStatus(t, host, http.MethodGet, url+"/indexes('products')", nil)
+		assert.Equal(t, want, status, "index read through host %q", host)
+	}
 }

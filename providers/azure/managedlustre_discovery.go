@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/managedlustre"
+	"github.com/stackshy/cloudemu/v2/services/managedlustre/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d managedLustreDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *managedlustre.AmlFilesystem) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.AmlFilesystem) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceManagedLustre,
 			Type:    resourcediscovery.TypeAmlFilesystem,
@@ -39,7 +40,7 @@ func (d managedLustreDiscovery) DiscoverResources(
 // managedLustreProps projects an amlFilesystem's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func managedLustreProps(s *managedlustre.AmlFilesystem) map[string]any {
+func managedLustreProps(s *driver.AmlFilesystem) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

@@ -2,7 +2,8 @@ package firestore
 
 import (
 	"net/http"
-	"sort"
+	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
@@ -34,66 +35,23 @@ func (h *Handler) partitionQuery(w http.ResponseWriter, r *http.Request, base st
 		return
 	}
 
-	if aerr := validatePartitionQuery(&req); aerr != nil {
-		aerr.write(w)
+	names, qerr := h.docs.PartitionQuery(r.Context(), driverQuery(p, &req.StructuredQuery), int(req.PartitionCount))
+	if qerr != nil {
+		writeErr(w, qerr)
 		return
 	}
 
-	items, serr := h.scanCollectionGroup(r.Context(), p, req.StructuredQuery.From[0].CollectionID)
-	if serr != nil {
-		writeErr(w, serr)
-		return
-	}
-
-	sort.Slice(items, func(i, j int) bool { return compareNames(itemName(items[i]), itemName(items[j])) < 0 })
-
-	page, perr := pagination.Paginate(splitPoints(items, p, int(req.PartitionCount)), req.PageToken, req.PageSize)
+	page, perr := pagination.KeyedPage(names, func(name string) []string { return []string{name} },
+		func(a, b []string) int { return slices.Compare(strings.Split(a[0], "/"), strings.Split(b[0], "/")) }, req.PageToken, req.PageSize)
 	if perr != nil {
 		invalidArgument("invalid pageToken").write(w)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, partitionQueryResponse{Partitions: page.Items, NextPageToken: page.NextPageToken})
-}
-
-func validatePartitionQuery(req *partitionQueryRequest) *apiError {
-	q := &req.StructuredQuery
-
-	switch {
-	case req.PartitionCount <= 0:
-		return invalidArgument("partitionCount must be positive")
-	case len(q.From) != 1 || !q.From[0].AllDescendants:
-		return invalidArgument("partitionQuery requires a collection group query (allDescendants)")
-	case hasUnpartitionableClause(q):
-		return invalidArgument("partitionQuery does not support filters, limits, offsets, cursors or projections")
+	out := partitionQueryResponse{NextPageToken: page.NextPageToken}
+	for _, name := range page.Items {
+		out.Partitions = append(out.Partitions, queryCursor{Values: []value{{ReferenceValue: &name}}, Before: true})
 	}
 
-	for _, o := range q.OrderBy {
-		if o.Field.FieldPath != fieldName || isDescending(o.Direction) {
-			return invalidArgument("partitionQuery only supports ordering by __name__ ascending")
-		}
-	}
-
-	return nil
-}
-
-func hasUnpartitionableClause(q *structuredQuery) bool {
-	bounded := q.StartAt != nil || q.EndAt != nil || q.Limit != 0 || q.Offset != 0
-
-	return bounded || q.Where != nil || q.Select != nil
-}
-
-// splitPoints picks up to count evenly spaced documents as partition cursors.
-func splitPoints(items []map[string]any, base firestorePath, count int) []queryCursor {
-	n := min(count, len(items)-1)
-
-	var out []queryCursor
-
-	for i := 1; i <= n; i++ {
-		item := items[i*len(items)/(n+1)]
-		name := "projects/" + base.project + "/databases/" + base.database + "/documents/" + itemName(item)
-		out = append(out, queryCursor{Values: []value{{ReferenceValue: &name}}, Before: true})
-	}
-
-	return out
+	writeJSON(w, http.StatusOK, out)
 }

@@ -14,9 +14,8 @@
 // The repository is organized by role so new services and features slot into
 // predictable places:
 //
-//   - services/<name>: the emulated cloud services. Each holds the Portable API
-//     type (e.g. services/storage's storage.Bucket) plus its driver interface
-//     under services/<name>/driver.
+//   - services/<name>: the emulated cloud services, each with its
+//     driver interface under services/<name>/driver.
 //
 //   - providers/{aws,azure,gcp,oci}: in-memory backends implementing the drivers.
 //
@@ -26,13 +25,14 @@
 //   - cmd/cloudemu: the standalone "cloudemu serve" binary (also shipped as a
 //     Docker image) that runs the SDK-compat servers as a long-lived process.
 //
-//   - features/<name>: cross-cutting capabilities you wrap drivers with:
-//     chaos, recorder, metrics, inject, ratelimit, and topology.
+//   - features/<name>: cross-cutting capabilities. chaos, recorder, metrics, inject
+//     and ratelimit run as interceptors around every driver call
+//     (config.WithInterceptors); topology reads several drivers.
 //
 //   - config, errors: foundational options and the canonical error type.
 //
 // Every surface builds on the same drivers: the SDK-compat server (in-process
-// or standalone via cmd/cloudemu), the Portable API (services/<name>), and the
-// cross-cutting features. A behavior implemented in a driver lights up
+// or standalone via cmd/cloudemu), the typed Go API and the cross-cutting
+// features. A behavior implemented in a driver lights up
 // across all of them.
 package cloudemu

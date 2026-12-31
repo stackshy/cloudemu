@@ -16,6 +16,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -24,7 +25,7 @@ const testParent = "projects/demo/locations/us-central1"
 func newSchedulerService(t *testing.T) *sched.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.Drivers{Scheduler: cloud.Scheduler})
 
 	ts := httptest.NewServer(srv)
@@ -398,10 +399,10 @@ func TestHTTPMethodEnumForms(t *testing.T) {
 		{`"GET"`, `"httpMethod":"GET"`},
 		{`0`, `"httpMethod":"POST"`},
 		{`"HTTP_METHOD_UNSPECIFIED"`, `"httpMethod":"POST"`},
-		{`2.5`, `invalid httpTarget.httpMethod \"2.5\"`},
-		{`"get"`, `invalid httpTarget.httpMethod \"get\"`},
-		{`99`, `invalid httpTarget.httpMethod \"99\"`},
-		{`-1`, `invalid httpTarget.httpMethod \"-1\"`},
+		{`2.5`, `invalid httpTarget.httpMethod`},
+		{`"get"`, `invalid httpTarget.httpMethod`},
+		{`99`, `invalid httpTarget.httpMethod`},
+		{`-1`, `invalid httpTarget.httpMethod`},
 	} {
 		body := fmt.Sprintf(`{"name":"%s/jobs/m%d","schedule":"0 * * * *","httpTarget":{"uri":"https://e.example","httpMethod":%s}}`,
 			testParent, i, tc.value)

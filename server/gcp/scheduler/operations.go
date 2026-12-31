@@ -23,7 +23,7 @@ const (
 func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -32,37 +32,11 @@ func decodeJob(w http.ResponseWriter, r *http.Request, job *jobJSON) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), job); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// validateJob enforces the target oneof (exactly one target). Returns false (and
-// writes a 400) on a violation.
-func validateJob(w http.ResponseWriter, job *jobJSON) bool {
-	targets := boolToInt(job.HTTPTarget != nil) +
-		boolToInt(job.PubsubTarget != nil) +
-		boolToInt(job.AppEngineHTTPTarget != nil)
-
-	if targets != 1 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"exactly one of httpTarget, pubsubTarget, appEngineHttpTarget must be set")
-		return false
-	}
-
-	return true
-}
-
-// boolToInt returns 1 for true, 0 for false, used to count the set targets in
-// the oneof.
-func boolToInt(b bool) int {
-	if b {
-		return 1
-	}
-
-	return 0
 }
 
 func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
@@ -71,20 +45,11 @@ func (h *Handler) createJob(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	if !validateJob(w, &body) {
-		return
-	}
-
 	// The job id comes from the ?jobId query param, or the trailing segment of a
 	// name supplied in the body.
 	id := r.URL.Query().Get("jobId")
 	if id == "" {
 		id = lastSegment(body.Name)
-	}
-
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "jobId is required")
-		return
 	}
 
 	rt.job = id
@@ -115,11 +80,11 @@ func (h *Handler) listJobs(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
-	page, err := pagination.PaginateSorted(jobs,
-		func(a, b scheddriver.Job) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(jobs,
+		func(v scheddriver.Job) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -177,22 +142,11 @@ func (h *Handler) runJob(w http.ResponseWriter, r *http.Request, rt route) {
 // custom verbs.
 func writeJobOrErr(w http.ResponseWriter, job *scheddriver.Job, err error) {
 	if err != nil {
-		writeCErr(w, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toJobJSON(job))
-}
-
-// writeCErr maps a canonical error to a GCP error response. Cloud Scheduler
-// reports FAILED_PRECONDITION as HTTP 400, whereas the shared mapper uses 409.
-func writeCErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
-	gcprest.WriteCErr(w, err)
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -33,7 +34,7 @@ type iamSnapshot struct {
 	// (principal, roleDefinition, scope bindings). It has no AWS-shaped
 	// equivalent so it is not one of the generic memstore-backed stores above;
 	// its fully-exported RoleAssignmentInfo values round-trip directly.
-	RoleAssignments map[string]*RoleAssignmentInfo `json:"roleAssignments,omitempty"`
+	RoleAssignments map[string]*driver.RoleAssignmentInfo `json:"roleAssignments,omitempty"`
 }
 
 // policySnapshot mirrors policyData, promoting its unexported version list and
@@ -49,9 +50,9 @@ type policySnapshot struct {
 	VersionCounter int                  `json:"versionCounter,omitempty"`
 }
 
-// Snapshot captures the entire IAM state as JSON. includeAssets is unused: IAM
+// Snapshot captures the entire IAM state as JSON. IncludeBodies is unused: IAM
 // holds no bulk object bodies, so everything is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -68,7 +69,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 
 	//nolint:gosec // G117: persist intentionally serializes IAM access-key material so a snapshot/restore round-trip is transparent.
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
@@ -86,8 +87,8 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 
 // snapshotRoleAssignments returns a defensive copy of the role-assignment
 // store so the caller's returned map is independent of later mutations.
-func (m *Mock) snapshotRoleAssignments() map[string]*RoleAssignmentInfo {
-	out := make(map[string]*RoleAssignmentInfo, len(m.roleAssignments))
+func (m *Mock) snapshotRoleAssignments() map[string]*driver.RoleAssignmentInfo {
+	out := make(map[string]*driver.RoleAssignmentInfo, len(m.roleAssignments))
 
 	for id, a := range m.roleAssignments {
 		cp := *a
@@ -123,9 +124,9 @@ func (m *Mock) snapshotStores(snap *iamSnapshot) error {
 
 // Restore rebuilds every store and attachment map under the original
 // identities. It is called on a freshly built (empty) mock.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap iamSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("iam: parse snapshot: %w", err)
 	}
 
@@ -151,13 +152,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	if snap.RoleAssignments != nil {
-		// Snapshots taken before scopes were canonicalized can carry
-		// "//subscriptions/..." (azurerm's PUT path); fix them up so the
-		// assignments stay addressable.
-		for _, a := range snap.RoleAssignments {
-			a.Scope = CanonicalScope(a.Scope)
-		}
-
 		m.roleAssignments = snap.RoleAssignments
 	}
 

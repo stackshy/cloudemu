@@ -277,6 +277,8 @@ func TestAsyncSuccessSkipsDLQButHitsOnSuccess(t *testing.T) {
 
 	if got := sns.get(successSNSARN); len(got) != 1 || !strings.Contains(got[0], "Success") {
 		t.Fatalf("OnSuccess messages = %v, want 1 Success envelope", got)
+	} else if !strings.Contains(got[0], `"approximateInvokeCount":1`) {
+		t.Errorf("OnSuccess message = %s, want one attempt", got[0])
 	}
 }
 

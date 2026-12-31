@@ -48,12 +48,23 @@ func (m *Mock) RegenerateAdminKey(_ context.Context, resourceGroup, name, which 
 		return nil, err
 	}
 
+	var isSecondary bool
+
+	switch strings.ToLower(which) {
+	case "primary":
+		isSecondary = false
+	case "secondary":
+		isSecondary = true
+	default:
+		return nil, errors.Newf(errors.InvalidArgument, "invalid admin key kind %q: must be primary or secondary", which)
+	}
+
 	keys := m.currentAdminKeys(resourceGroup, name)
 
 	// Salt with a monotonic counter so each regeneration yields a distinct key
 	// and the rotation is observable via a subsequent ListAdminKeys.
 	salt := "regen-" + strconv.FormatInt(m.seq.Add(1), 16)
-	if strings.EqualFold(which, "secondary") {
+	if isSecondary {
 		keys.Secondary = hashHex(resourceGroup, name, "admin-secondary", salt)
 	} else {
 		keys.Primary = hashHex(resourceGroup, name, "admin-primary", salt)
@@ -143,7 +154,10 @@ func (m *Mock) GetSharedPrivateLink(_ context.Context, resourceGroup, name, link
 	return &out, nil
 }
 
-func (m *Mock) DeleteSharedPrivateLink(_ context.Context, resourceGroup, name, linkName string) error {
+func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name, linkName string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
+		name, linkName)
+
 	if !m.sharedLinks.Delete(key(resourceGroup, name, "spl", linkName)) {
 		return errors.Newf(errors.NotFound, "shared private link %q not found", linkName)
 	}
@@ -203,7 +217,10 @@ func (m *Mock) GetPrivateEndpointConnection(
 	return &out, nil
 }
 
-func (m *Mock) DeletePrivateEndpointConnection(_ context.Context, resourceGroup, name, connName string) error {
+func (m *Mock) DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/privateEndpointConnections",
+		name, connName)
+
 	if !m.privateConns.Delete(key(resourceGroup, name, "pec", connName)) {
 		return errors.Newf(errors.NotFound, "private endpoint connection %q not found", connName)
 	}

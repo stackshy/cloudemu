@@ -1,0 +1,10 @@
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/apply
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/destroy
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/import
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/init
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/plan
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/azure-core/serve/update
