@@ -91,6 +91,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// An empty page is [], not null.
 	items := make([]map[string]any, 0, len(page.Items))
+
 	for i := range page.Items {
 		response, metadata, err := renderOperationResult(&page.Items[i])
 		if err != nil {
