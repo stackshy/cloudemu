@@ -90,14 +90,23 @@ var (
 	// project or location.
 	caPoolPattern = regexp.MustCompile(`^projects/[^/]+/locations/[^/]+/caPools/[^/]+$`)
 
-	// kmsKeyPattern is a Cloud KMS key name; it captures the location.
-	kmsKeyPattern = regexp.MustCompile(`^projects/[^/]+/locations/([^/]+)/keyRings/[^/]+/cryptoKeys/[^/]+$`)
+	// kmsKeyPattern is a Cloud KMS key name; it captures the location. Key ring
+	// and key IDs follow Cloud KMS's own rule.
+	kmsKeyPattern = regexp.MustCompile(`^projects/[^/]+/locations/([^/]+)/keyRings/[a-zA-Z0-9_-]{1,63}/cryptoKeys/[a-zA-Z0-9_-]{1,63}$`)
 
 	// labelKeyPattern and labelValuePattern are Google Cloud's label rules:
 	// lowercase and international letters, digits, underscores and dashes, at
 	// most 63 characters, and a key starts with a letter.
 	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+
+	// throttledReplicaPattern is one partitionId:brokerId entry of a throttled
+	// replica list; Kafka also accepts an empty entry.
+	throttledReplicaPattern = regexp.MustCompile(`^(\d+:\d+)?$`)
+
+	// messageFormatPattern is the shape of a Kafka version, such as 0.11.0,
+	// 2.8 or 3.0-IV1.
+	messageFormatPattern = regexp.MustCompile(`^(0\.(8|9|10|11)|[1-9]\.\d+)(\.\d+)?(-IV\d+)?$`)
 )
 
 // topicConfigRules maps the topic-level properties of Apache Kafka 3.7 (and
@@ -112,39 +121,37 @@ var topicConfigRules = map[string]func(string) bool{
 	"compression.zstd.level":                  cfgIntRange(zstdMinLevel, zstdMaxLevel),
 	"delete.retention.ms":                     cfgAtLeast(0),
 	"file.delete.delay.ms":                    cfgAtLeast(0),
-	"flush.messages":                          cfgAtLeast(0),
+	"flush.messages":                          cfgAtLeast(1),
 	"flush.ms":                                cfgAtLeast(0),
-	"follower.replication.throttled.replicas": cfgAny,
-	"index.interval.bytes":                    cfgAtLeast(0),
-	"leader.replication.throttled.replicas":   cfgAny,
+	"follower.replication.throttled.replicas": cfgThrottledReplicas,
+	"index.interval.bytes":                    cfgInt32AtLeast(0),
+	"leader.replication.throttled.replicas":   cfgThrottledReplicas,
 	"local.retention.bytes":                   cfgAtLeast(minLocalRetention),
 	"local.retention.ms":                      cfgAtLeast(minLocalRetention),
 	"max.compaction.lag.ms":                   cfgAtLeast(1),
 	"max.decompressed.message.bytes":          cfgAtLeast(0),
-	"max.message.bytes":                       cfgAtLeast(0),
+	"max.message.bytes":                       cfgInt32AtLeast(0),
 	"message.downconversion.enable":           cfgBool,
-	"message.format.version":                  cfgAny,
+	"message.format.version":                  messageFormatPattern.MatchString,
 	"message.timestamp.after.max.ms":          cfgAtLeast(0),
 	"message.timestamp.before.max.ms":         cfgAtLeast(0),
 	"message.timestamp.difference.max.ms":     cfgAtLeast(0),
 	"message.timestamp.type":                  cfgOneOf("CreateTime", "LogAppendTime"),
 	"min.cleanable.dirty.ratio":               cfgRatio,
 	"min.compaction.lag.ms":                   cfgAtLeast(0),
-	"min.insync.replicas":                     cfgAtLeast(1),
+	"min.insync.replicas":                     cfgInt32AtLeast(1),
 	"preallocate":                             cfgBool,
 	"remote.log.copy.disable":                 cfgBool,
 	"remote.log.delete.on.disable":            cfgBool,
 	"remote.storage.enable":                   cfgBool,
 	"retention.bytes":                         cfgAtLeast(minRetention),
 	"retention.ms":                            cfgAtLeast(minRetention),
-	"segment.bytes":                           cfgAtLeast(minSegmentBytes),
-	"segment.index.bytes":                     cfgAtLeast(minSegmentIndexBytes),
+	"segment.bytes":                           cfgInt32AtLeast(minSegmentBytes),
+	"segment.index.bytes":                     cfgInt32AtLeast(minSegmentIndexBytes),
 	"segment.jitter.ms":                       cfgAtLeast(0),
 	"segment.ms":                              cfgAtLeast(1),
 	"unclean.leader.election.enable":          cfgBool,
 }
-
-func cfgAny(string) bool { return true }
 
 func cfgBool(v string) bool { return v == "true" || v == "false" }
 
@@ -162,6 +169,26 @@ func cfgIntRange(minVal, maxVal int64) func(string) bool {
 
 		return err == nil && n >= minVal && n <= maxVal
 	}
+}
+
+// cfgInt32AtLeast is for the properties Kafka types as a 32-bit int.
+func cfgInt32AtLeast(minVal int64) func(string) bool {
+	return cfgIntRange(minVal, math.MaxInt32)
+}
+
+// cfgThrottledReplicas accepts "*" or a list of partitionId:brokerId entries.
+func cfgThrottledReplicas(v string) bool {
+	if strings.TrimSpace(v) == "*" {
+		return true
+	}
+
+	for _, entry := range strings.Split(v, ",") {
+		if !throttledReplicaPattern.MatchString(strings.TrimSpace(entry)) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func cfgRatio(v string) bool {
@@ -421,6 +448,19 @@ func brokersFor(vcpu int64) int64 {
 // has when that is more, since a downscale deletes no broker.
 func brokerCount(c *mkdriver.Cluster) int64 {
 	return max(c.BrokerCount, brokersFor(c.VcpuCount))
+}
+
+// validateDownscale keeps at least 1 vCPU for each existing broker, since an
+// update removes none:
+// https://cloud.google.com/managed-service-for-apache-kafka/docs/plan-cluster-size
+// The 1 GiB per broker it also asks for follows from validateCapacity.
+func validateDownscale(vcpu, brokers int64) error {
+	if vcpu < brokers {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"capacity_config.vcpu_count must be at least 1 per existing broker (%d), got %d", brokers, vcpu)
+	}
+
+	return nil
 }
 
 // validateReplication requires a broker for every replica of a partition.

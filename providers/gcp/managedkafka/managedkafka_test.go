@@ -305,6 +305,8 @@ func TestClusterKeyVersionLabelRules(t *testing.T) {
 	for name, mutate := range map[string]func(c *mkdriver.Cluster){
 		"kms not a name":      func(c *mkdriver.Cluster) { c.KmsKey = "not-a-valid-kms-key" },
 		"kms key version":     func(c *mkdriver.Cluster) { c.KmsKey = kmsKey + "/cryptoKeyVersions/1" },
+		"kms bad key id":      func(c *mkdriver.Cluster) { c.KmsKey = kmsKey + "!" },
+		"kms bad ring id":     func(c *mkdriver.Cluster) { c.KmsKey = strings.Replace(kmsKey, "/cryptoKeys/", "!/cryptoKeys/", 1) },
 		"kms other region":    func(c *mkdriver.Cluster) { c.KmsKey = strings.Replace(kmsKey, region, "europe-west1", 1) },
 		"version":             func(c *mkdriver.Cluster) { c.KafkaVersion = "not-a-real-version" },
 		"version patch":       func(c *mkdriver.Cluster) { c.KafkaVersion = "3.7.1" },
@@ -361,7 +363,18 @@ func TestTopicReplicationWithinBrokers(t *testing.T) {
 		t.Fatalf("create big: %v", err)
 	}
 
+	// Its 4 brokers need 4 vCPUs.
 	big.VcpuCount, big.MemoryBytes = 3, 3*gib
+
+	if _, _, err := m.UpdateCluster(ctx, big, []string{"capacityConfig"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("downscale below the brokers: want INVALID_ARGUMENT, got %v", err)
+	}
+
+	if got, err := m.GetCluster(ctx, proj, region, "big"); err != nil || got.VcpuCount != 46 {
+		t.Fatalf("refused downscale changed the cluster: %+v %v", got, err)
+	}
+
+	big.VcpuCount, big.MemoryBytes = 4, 4*gib
 
 	if _, _, err := m.UpdateCluster(ctx, big, []string{"capacityConfig"}); err != nil {
 		t.Fatalf("downscale big: %v", err)
@@ -431,15 +444,25 @@ func TestTopicConfigNames(t *testing.T) {
 		}
 	}
 
-	for name, val := range map[string]string{
-		"retention.ms":              "banana",
-		"min.insync.replicas":       "-4",
-		"cleanup.policy":            "drop",
-		"compression.type":          "rar",
-		"min.cleanable.dirty.ratio": "1.5",
-		"preallocate":               "yes",
-		"message.timestamp.type":    "Other",
+	for _, bad := range [][2]string{
+		{"retention.ms", "banana"},
+		{"min.insync.replicas", "-4"},
+		{"cleanup.policy", "drop"},
+		{"compression.type", "rar"},
+		{"min.cleanable.dirty.ratio", "1.5"},
+		{"preallocate", "yes"},
+		{"message.timestamp.type", "Other"},
+		{"flush.messages", "0"},
+		{"index.interval.bytes", "2147483648"},
+		{"max.message.bytes", "2147483648"},
+		{"min.insync.replicas", "2147483648"},
+		{"segment.bytes", "2147483648"},
+		{"segment.index.bytes", "2147483648"},
+		{"leader.replication.throttled.replicas", "banana"},
+		{"follower.replication.throttled.replicas", "0:1,2"},
+		{"message.format.version", "banana"},
 	} {
+		name, val := bad[0], bad[1]
 		bad := topic(map[string]string{name: val})
 		if _, err := m.CreateTopic(ctx, bad); !cerrors.IsInvalidArgument(err) {
 			t.Fatalf("create %s=%q: want INVALID_ARGUMENT, got %v", name, val, err)
@@ -455,6 +478,9 @@ func TestTopicConfigNames(t *testing.T) {
 		"retention.ms": "-1", "cleanup.policy": "compact,delete",
 		"min.cleanable.dirty.ratio": "0.5", "preallocate": "true",
 		"message.timestamp.type": "CreateTime", "compression.type": "zstd",
+		"flush.messages": "1", "segment.bytes": "2147483647",
+		"leader.replication.throttled.replicas": "*", "follower.replication.throttled.replicas": "0:1, 1:2",
+		"message.format.version": "3.0-IV1",
 	})
 	valid.ID = "t2"
 
