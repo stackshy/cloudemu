@@ -63,25 +63,6 @@ type eventSubscriptionsResult struct {
 	Subscriptions []eventSubscriptionXML `xml:"EventSubscriptionsList>EventSubscription"`
 }
 
-type eventInfoMapXML struct {
-	EventID          string   `xml:"EventId"`
-	EventCategories  []string `xml:"EventCategories>EventCategory"`
-	EventDescription string   `xml:"EventDescription"`
-	Severity         string   `xml:"Severity"`
-}
-
-type eventCategoriesMapXML struct {
-	SourceType string            `xml:"SourceType"`
-	Events     []eventInfoMapXML `xml:"Events>EventInfoMap"`
-}
-
-type describeEventCategoriesResponse struct {
-	XMLName  xml.Name                `xml:"DescribeEventCategoriesResponse"`
-	Xmlns    string                  `xml:"xmlns,attr"`
-	Maps     []eventCategoriesMapXML `xml:"DescribeEventCategoriesResult>EventCategoriesMapList>EventCategoriesMap"`
-	Metadata responseMetadata        `xml:"ResponseMetadata"`
-}
-
 func (h *Handler) eventSubscriber() (rdbdriver.RedshiftEventSubscriptions, bool) {
 	s, ok := h.db.(rdbdriver.RedshiftEventSubscriptions)
 
@@ -220,31 +201,6 @@ func (h *Handler) describeEventSubscriptions(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-func (*Handler) describeEventCategories(w http.ResponseWriter, r *http.Request) {
-	sourceType := r.Form.Get("SourceType")
-
-	maps := make([]eventCategoriesMapXML, 0, len(eventCatalogSourceTypes))
-
-	for _, st := range eventCatalogSourceTypes {
-		if sourceType != "" && sourceType != st {
-			continue
-		}
-
-		events := make([]eventInfoMapXML, 0, len(eventCatalog[st]))
-		for _, e := range eventCatalog[st] {
-			events = append(events, eventInfoMapXML{
-				EventID: e.id, EventCategories: []string{e.category}, EventDescription: e.description, Severity: e.severity,
-			})
-		}
-
-		maps = append(maps, eventCategoriesMapXML{SourceType: st, Events: events})
-	}
-
-	awsquery.WriteXMLResponse(w, describeEventCategoriesResponse{
-		Xmlns: Namespace, Maps: maps, Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
-}
-
 // toEventSubscriptionXML renders a subscription with its tags, sorted by key.
 func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *rdbdriver.RedshiftEventSubscription) eventSubscriptionXML {
 	var tags []tagXML
@@ -274,7 +230,7 @@ func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *rdbdriver.Red
 	}
 }
 
-// tagsMatch applies the TagKeys and TagValues filters. A subscription matches
+// tagsMatch applies the TagKeys and TagValues filters. A resource matches
 // when it has any of the keys and any of the values that were given.
 func tagsMatch(tags []tagXML, keys, values []string) bool {
 	return anyTag(tags, keys, func(t tagXML) string { return t.Key }) &&
