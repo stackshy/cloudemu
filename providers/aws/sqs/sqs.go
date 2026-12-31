@@ -49,6 +49,7 @@ const (
 	deduplicationWindow         = 5 * time.Minute
 	maxReceiveWaitSeconds       = 20
 	longPollInterval            = 50 * time.Millisecond
+	maxBatchRequestBytes        = 1048576
 )
 
 // sqsMessage represents an internal message stored in a queue.
@@ -1508,6 +1509,16 @@ func (m *Mock) SendMessageBatch(
 ) (*driver.BatchSendResult, error) {
 	if err := validateBatch(entries, func(e *driver.BatchSendEntry) string { return e.ID }); err != nil {
 		return nil, err
+	}
+
+	totalBytes := 0
+	for i := range entries {
+		totalBytes += len(entries[i].Body)
+	}
+
+	if totalBytes > maxBatchRequestBytes {
+		return nil, errors.NewReasonf(errors.InvalidArgument, "BatchRequestTooLong",
+			"Batch requests cannot be longer than %d bytes. You have sent %d bytes.", maxBatchRequestBytes, totalBytes)
 	}
 
 	for i := range entries {

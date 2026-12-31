@@ -3,6 +3,7 @@ package sqs_test
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -82,6 +83,38 @@ func TestSDKSendMessageBatchTooManyEntries(t *testing.T) {
 	const wantCode = "AWS.SimpleQueueService.TooManyEntriesInBatchRequest"
 	if code := apiErrorCode(t, err); code != wantCode {
 		t.Fatalf("error code = %q, want %s", code, wantCode)
+	}
+}
+
+// TestSDKSendMessageBatchTooLong covers the aggregate 1 MiB batch limit even
+// when every entry is individually within the queue's MaximumMessageSize.
+func TestSDKSendMessageBatchTooLong(t *testing.T) {
+	client, _ := newSDKClient(t)
+	ctx := context.Background()
+	url := mustCreateQueue(t, client, "too-long-batch")
+
+	_, err := client.SendMessageBatch(ctx, &awssqs.SendMessageBatchInput{
+		QueueUrl: aws.String(url),
+		Entries: []types.SendMessageBatchRequestEntry{
+			{Id: aws.String("a"), MessageBody: aws.String(strings.Repeat("a", 600000))},
+			{Id: aws.String("b"), MessageBody: aws.String(strings.Repeat("b", 600000))},
+		},
+	})
+	const wantCode = "AWS.SimpleQueueService.BatchRequestTooLong"
+	if code := apiErrorCode(t, err); code != wantCode {
+		t.Fatalf("error code = %q, want %s", code, wantCode)
+	}
+
+	recv, err := client.ReceiveMessage(ctx, &awssqs.ReceiveMessageInput{
+		QueueUrl:            aws.String(url),
+		MaxNumberOfMessages: 10,
+	})
+	if err != nil {
+		t.Fatalf("ReceiveMessage: %v", err)
+	}
+
+	if len(recv.Messages) != 0 {
+		t.Fatalf("received %d messages, want 0 (rejected batch must enqueue nothing)", len(recv.Messages))
 	}
 }
 

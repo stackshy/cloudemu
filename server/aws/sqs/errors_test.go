@@ -80,6 +80,9 @@ func TestErrorsGolden(t *testing.T) {
 	pair("awsjson.WriteErrorQueryCompat 400 BatchEntryIdsNotDistinct AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeBatchIDsNotDistinct, servetest.ErrorGoldenMessage))
 	})
+	pair("awsjson.WriteErrorQueryCompat 400 BatchRequestTooLong AWS.SimpleQueueService.BatchRequestTooLong;Sender", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeBatchRequestTooLong, servetest.ErrorGoldenMessage))
+	})
 	pair("awsjson.WriteErrorQueryCompat 400 EmptyBatchRequest AWS.SimpleQueueService.EmptyBatchRequest;Sender", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeEmptyBatchRequest, servetest.ErrorGoldenMessage))
 	})

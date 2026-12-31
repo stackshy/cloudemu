@@ -22,6 +22,7 @@ const (
 	codeEmptyBatchRequest     = "EmptyBatchRequest"
 	codeTooManyBatchEntries   = "TooManyEntriesInBatchRequest"
 	codeBatchIDsNotDistinct   = "BatchEntryIdsNotDistinct"
+	codeBatchRequestTooLong   = "BatchRequestTooLong"
 	codeInvalidAttributeName  = "InvalidAttributeName"
 	codeInvalidAttributeValue = "InvalidAttributeValue"
 	codeInvalidReceiptHandle  = "ReceiptHandleIsInvalid"
@@ -48,6 +49,7 @@ func errorTable() wire.Table[awsjson.Entry] {
 		codeEmptyBatchRequest:   {Status: http.StatusBadRequest, Type: codeEmptyBatchRequest, QueryCode: errQueryCodeEmptyBatchRequest},
 		codeTooManyBatchEntries: {Status: http.StatusBadRequest, Type: codeTooManyBatchEntries, QueryCode: errQueryCodeTooManyBatchEntries},
 		codeBatchIDsNotDistinct: {Status: http.StatusBadRequest, Type: codeBatchIDsNotDistinct, QueryCode: errQueryCodeBatchIDsNotDistinct},
+		codeBatchRequestTooLong: {Status: http.StatusBadRequest, Type: codeBatchRequestTooLong, QueryCode: errQueryCodeBatchRequestTooLong},
 	}}).With(wire.Table[awsjson.Entry]{Reasons: awsjson.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			mqdriver.ReasonMissingParameter, mqdriver.ReasonInvalidMessageContents,
