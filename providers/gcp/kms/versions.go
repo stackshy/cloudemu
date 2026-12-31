@@ -1,8 +1,10 @@
 package kms
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -11,6 +13,13 @@ import (
 
 func versionName(keyName, id string) string {
 	return keyName + "/cryptoKeyVersions/" + id
+}
+
+// versionNumber is v's id as a number; newVersion only assigns numeric ids.
+func versionNumber(v *driver.GCPKeyVersion) int {
+	n, _ := strconv.Atoi(v.ID)
+
+	return n
 }
 
 // readVersion returns what callers see of a version of keyName: its full name
@@ -38,6 +47,10 @@ func (m *Mock) findVersion(ref *driver.GCPKeyRef) (cryptoKey, keyVersion, error)
 
 // UpdateCryptoKeyPrimaryVersion makes versionID the primary of an ENCRYPT_DECRYPT key.
 func (m *Mock) UpdateCryptoKeyPrimaryVersion(_ context.Context, ref *driver.GCPKeyRef, versionID string) (driver.GCPCryptoKey, error) {
+	if versionID == "" {
+		return driver.GCPCryptoKey{}, cerrors.New(cerrors.InvalidArgument, "cryptoKeyVersionId is required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -66,7 +79,8 @@ func (m *Mock) UpdateCryptoKeyPrimaryVersion(_ context.Context, ref *driver.GCPK
 	return m.withPrimary(&ck), nil
 }
 
-// CreateCryptoKeyVersion adds a version to ref's key in state (ENABLED when empty).
+// CreateCryptoKeyVersion adds a generated version to ref's key in state
+// (ENABLED when empty). An importOnly key only takes imported versions.
 func (m *Mock) CreateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, state string) (driver.GCPKeyVersion, error) {
 	if state != "" && state != driver.GCPStateEnabled && state != driver.GCPStateDisabled {
 		return driver.GCPKeyVersion{}, cerrors.New(cerrors.InvalidArgument, "state must be ENABLED or DISABLED on create")
@@ -78,6 +92,11 @@ func (m *Mock) CreateCryptoKeyVersion(_ context.Context, ref *driver.GCPKeyRef, 
 	ck, err := m.findKey(ref)
 	if err != nil {
 		return driver.GCPKeyVersion{}, err
+	}
+
+	if ck.ImportOnly {
+		return driver.GCPKeyVersion{}, cerrors.Newf(cerrors.FailedPrecondition,
+			"%s is importOnly: its versions must be imported, not generated", ck.Name)
 	}
 
 	if state == "" {
@@ -123,7 +142,7 @@ func (m *Mock) ListCryptoKeyVersions(_ context.Context, ref *driver.GCPKeyRef) (
 		out = append(out, readVersion(ck.Name, &v))
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID > out[j].ID })
+	slices.SortFunc(out, func(a, b driver.GCPKeyVersion) int { return cmp.Compare(versionNumber(&b), versionNumber(&a)) })
 
 	return out, nil
 }

@@ -2,10 +2,12 @@ package fcm
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -57,6 +59,11 @@ func TestCreateTopic(t *testing.T) {
 		{
 			name:      "empty name",
 			cfg:       driver.TopicConfig{},
+			expectErr: true,
+		},
+		{
+			name:      "illegal characters",
+			cfg:       driver.TopicConfig{Name: "bad topic!"},
 			expectErr: true,
 		},
 		{
@@ -491,6 +498,32 @@ func TestPublish(t *testing.T) {
 	}
 }
 
+func TestPortablePublishAttributes(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	topic := createTestTopic(t, m, "orders")
+	attrs := map[string]string{"from": "billing"}
+
+	_, err := m.Publish(ctx, driver.PublishInput{TopicID: topic.Name, Message: "paid", Attributes: attrs})
+	require.NoError(t, err)
+
+	for _, msg := range []driver.GCPMessage{
+		{Topic: "news", Data: attrs},
+		{Topic: "news", Data: attrs, ValidateOnly: true},
+		{Topic: "news", AndroidData: attrs},
+		{Topic: "news", AndroidData: attrs, ValidateOnly: true},
+	} {
+		_, err = m.SendMessage(ctx, msg)
+		require.True(t, errors.IsInvalidArgument(err), "reserved key: %v", err)
+		assert.False(t, m.topics.Has("news"))
+	}
+
+	td, ok := m.topics.Get(topic.Name)
+	require.True(t, ok)
+	require.Len(t, td.messages, 1)
+	assert.Equal(t, attrs, td.messages[0].Attributes)
+}
+
 func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -506,12 +539,64 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
 }
 
+// TestSendMessageValidateOnly: the typed Go library sends to an FCM target the same
+// way messages:send does, creating the topic on first use.
+func TestSendMessageValidateOnly(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	out, err := m.SendMessage(ctx, driver.GCPMessage{Topic: "news", ValidateOnly: true})
+	require.NoError(t, err)
+	assert.Equal(t, driver.GCPDryRunMessageID, out.MessageID)
+
+	_, err = m.GetTopic(ctx, "news")
+	require.True(t, errors.IsNotFound(err), "a dry run creates no topic")
+
+	out, err = m.SendMessage(ctx, driver.GCPMessage{Topic: "news"})
+	require.NoError(t, err)
+	assert.NotEqual(t, driver.GCPDryRunMessageID, out.MessageID)
+
+	_, err = m.GetTopic(ctx, "news")
+	require.NoError(t, err)
+
+	_, err = m.SendMessage(ctx, driver.GCPMessage{FID: "f", Token: "t"})
+	require.True(t, errors.IsInvalidArgument(err), "two targets: %v", err)
+}
+
+// TestConcurrentFirstSends: sends racing to create one topic all keep their message.
+func TestConcurrentFirstSends(t *testing.T) {
+	const sends = 50
+
+	m := newTestMock()
+
+	var wg sync.WaitGroup
+
+	for range sends {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.SendMessage(context.Background(), driver.GCPMessage{Topic: "news"})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	td, ok := m.topics.Get("news")
+	require.True(t, ok)
+	assert.Len(t, td.messages, sends)
+}
+
 func TestCheckMessageTarget(t *testing.T) {
 	m := newTestMock()
 
 	require.NoError(t, m.CheckMessageTarget(t.Context(), "", "topic", ""))
 	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", ""), "is required")
 	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "token", "topic", ""), "may be set")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "orders topic", ""), "message.topic")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", "bad"), "message.condition")
 }
 
 func TestSendMessage(t *testing.T) {
@@ -524,6 +609,7 @@ func TestSendMessage(t *testing.T) {
 	}{
 		{driver.GCPMessage{Topic: "news", Title: "t", Body: "hello"}, "news", "hello"},
 		{driver.GCPMessage{Topic: "news", Data: map[string]string{"k": "v"}}, "news", "data"},
+		{driver.GCPMessage{FID: "installation"}, directTopic, "message"},
 		{driver.GCPMessage{Token: "device"}, directTopic, "message"},
 		{driver.GCPMessage{Condition: "'a' in topics"}, directTopic, "message"},
 	} {

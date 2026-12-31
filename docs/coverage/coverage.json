@@ -3821,6 +3821,10 @@
       {
         "name": "ListBastionHosts",
         "doc": "ListBastionHosts returns the hosts in rg, or all when rg is empty"
+      },
+      {
+        "name": "UpdateBastionHostTags",
+        "doc": "UpdateBastionHostTags replaces the tag collection on the host identified"
       }
     ],
     "providers": {
@@ -7255,7 +7259,15 @@
         "doc": "AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique",
         "operations": [
           {
+            "name": "CreateOrUpdateKeyPairScoped",
+            "doc": "CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one"
+          },
+          {
             "name": "DeleteKeyPairScoped"
+          },
+          {
+            "name": "GenerateKeyPairOfType",
+            "doc": "GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given"
           },
           {
             "name": "GenerateKeyPairScoped"
@@ -11736,6 +11748,10 @@
             "doc": "CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which"
           },
           {
+            "name": "CreateZoneIfAbsent",
+            "doc": "CreateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
+          },
+          {
             "name": "DeleteRecordAtomic",
             "doc": "DeleteRecordAtomic deletes a record set whose ETag is ifMatch."
           },
@@ -12458,6 +12474,9 @@
     "interface": "EMR",
     "operations": [
       {
+        "name": "AddInstanceFleet"
+      },
+      {
         "name": "AddInstanceGroups"
       },
       {
@@ -12473,10 +12492,25 @@
         "name": "CreateSecurityConfiguration"
       },
       {
+        "name": "CreateStudio"
+      },
+      {
+        "name": "CreateStudioSessionMapping"
+      },
+      {
         "name": "DeleteSecurityConfiguration"
       },
       {
+        "name": "DeleteStudio"
+      },
+      {
+        "name": "DeleteStudioSessionMapping"
+      },
+      {
         "name": "DescribeCluster"
+      },
+      {
+        "name": "DescribeNotebookExecution"
       },
       {
         "name": "DescribeSecurityConfiguration"
@@ -12485,7 +12519,19 @@
         "name": "DescribeStep"
       },
       {
+        "name": "DescribeStudio"
+      },
+      {
         "name": "GetAutoTerminationPolicy"
+      },
+      {
+        "name": "GetBlockPublicAccessConfiguration"
+      },
+      {
+        "name": "GetManagedScalingPolicy"
+      },
+      {
+        "name": "GetStudioSessionMapping"
       },
       {
         "name": "ListBootstrapActions"
@@ -12494,10 +12540,19 @@
         "name": "ListClusters"
       },
       {
+        "name": "ListInstanceFleets"
+      },
+      {
         "name": "ListInstanceGroups"
       },
       {
         "name": "ListInstances"
+      },
+      {
+        "name": "ListNotebookExecutions"
+      },
+      {
+        "name": "ListReleaseLabels"
       },
       {
         "name": "ListSecurityConfigurations"
@@ -12506,13 +12561,43 @@
         "name": "ListSteps"
       },
       {
+        "name": "ListStudioSessionMappings"
+      },
+      {
+        "name": "ListStudios"
+      },
+      {
+        "name": "ListSupportedInstanceTypes"
+      },
+      {
+        "name": "ModifyCluster"
+      },
+      {
+        "name": "ModifyInstanceFleet"
+      },
+      {
         "name": "ModifyInstanceGroups"
+      },
+      {
+        "name": "PutAutoScalingPolicy"
       },
       {
         "name": "PutAutoTerminationPolicy"
       },
       {
+        "name": "PutBlockPublicAccessConfiguration"
+      },
+      {
+        "name": "PutManagedScalingPolicy"
+      },
+      {
+        "name": "RemoveAutoScalingPolicy"
+      },
+      {
         "name": "RemoveAutoTerminationPolicy"
+      },
+      {
+        "name": "RemoveManagedScalingPolicy"
       },
       {
         "name": "RemoveTags"
@@ -12533,7 +12618,51 @@
         "name": "SetVisibleToAllUsers"
       },
       {
+        "name": "StartNotebookExecution"
+      },
+      {
+        "name": "StopNotebookExecution"
+      },
+      {
         "name": "TerminateJobFlows"
+      },
+      {
+        "name": "UpdateStudio"
+      },
+      {
+        "name": "UpdateStudioSessionMapping"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "ListPager",
+        "doc": "ListPager is an OPTIONAL capability, discovered by type assertion: the lists",
+        "operations": [
+          {
+            "name": "ListClustersPage"
+          },
+          {
+            "name": "ListInstanceGroupsPage"
+          },
+          {
+            "name": "ListInstancesPage"
+          },
+          {
+            "name": "ListSecurityConfigurationsPage"
+          },
+          {
+            "name": "ListStepsPage"
+          }
+        ]
+      },
+      {
+        "name": "StepCanceler",
+        "doc": "StepCanceler is an OPTIONAL capability, discovered by type assertion:",
+        "operations": [
+          {
+            "name": "CancelStepsWithOption"
+          }
+        ]
       }
     ],
     "providers": {
@@ -22915,15 +23044,15 @@
       },
       {
         "name": "GCPMessages",
-        "doc": "GCPMessages is the optional capability behind the rules of Firebase Cloud",
+        "doc": "GCPMessages supports Firebase Cloud Messaging sends and validation.",
         "operations": [
           {
             "name": "CheckMessageTarget",
-            "doc": "CheckMessageTarget requires a message to name exactly one token, topic or"
+            "doc": "CheckMessageTarget requires exactly one token, topic or condition."
           },
           {
             "name": "SendMessage",
-            "doc": "SendMessage checks the target and publishes the message. A topic exists as"
+            "doc": "SendMessage validates the message and skips delivery for dry runs."
           }
         ]
       },
