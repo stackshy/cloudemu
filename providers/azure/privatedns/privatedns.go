@@ -108,15 +108,12 @@ func recordKey(rg, zone, recordType, name string) string {
 func (m *Mock) CreateOrUpdatePrivateZone(
 	_ context.Context, rg, name string, zone driver.PrivateZone,
 ) (*driver.PrivateZone, bool, error) {
-	if name == "" {
-		return nil, false, cerrors.New(cerrors.InvalidArgument, "private dns zone name is required")
+	stored, err := newZone(rg, name, &zone)
+	if err != nil {
+		return nil, false, err
 	}
 
 	_, existed := m.zones.Get(zoneKey(rg, name))
-
-	stored := zone.Clone()
-	stored.Name = name
-	stored.ResourceGroup = rg
 
 	m.zones.Set(zoneKey(rg, name), stored)
 
@@ -127,6 +124,46 @@ func (m *Mock) CreateOrUpdatePrivateZone(
 	out := m.withCounts(stored)
 
 	return &out, !existed, nil
+}
+
+// CreatePrivateZoneIfAbsent creates a zone with its apex SOA record set, or
+// refuses with Aborted when the resource group already has one of that name.
+//
+//nolint:gocritic // hugeParam: value copied defensively.
+func (m *Mock) CreatePrivateZoneIfAbsent(
+	_ context.Context, rg, name string, zone driver.PrivateZone,
+) (*driver.PrivateZone, error) {
+	stored, err := newZone(rg, name, &zone)
+	if err != nil {
+		return nil, err
+	}
+
+	// A delete must not run between the zone and its record set.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.zones.SetIfAbsent(zoneKey(rg, name), stored) {
+		return nil, cerrors.Newf(cerrors.Aborted, "private dns zone %q already exists", name)
+	}
+
+	m.seedSOA(rg, name)
+
+	out := m.withCounts(stored)
+
+	return &out, nil
+}
+
+// newZone builds the zone to store under rg and name, without storing it.
+func newZone(rg, name string, zone *driver.PrivateZone) (driver.PrivateZone, error) {
+	if name == "" {
+		return driver.PrivateZone{}, cerrors.New(cerrors.InvalidArgument, "private dns zone name is required")
+	}
+
+	stored := zone.Clone()
+	stored.Name = name
+	stored.ResourceGroup = rg
+
+	return stored, nil
 }
 
 // GetPrivateZone returns the stored zone with its computed counts.
