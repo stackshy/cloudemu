@@ -1,0 +1,98 @@
+package emr
+
+import (
+	"context"
+	"net/http"
+)
+
+type putManagedScalingPolicyInput struct {
+	ClusterID            *string               `json:"ClusterId"`
+	ManagedScalingPolicy *managedScalingPolicy `json:"ManagedScalingPolicy"`
+}
+
+type getManagedScalingPolicyOutput struct {
+	ManagedScalingPolicy *managedScalingPolicy `json:"ManagedScalingPolicy,omitempty"`
+}
+
+type putAutoScalingPolicyInput struct {
+	ClusterID         *string            `json:"ClusterId"`
+	InstanceGroupID   *string            `json:"InstanceGroupId"`
+	AutoScalingPolicy *autoScalingPolicy `json:"AutoScalingPolicy"`
+}
+
+type putAutoScalingPolicyOutput struct {
+	ClusterID         string                        `json:"ClusterId"`
+	ClusterArn        string                        `json:"ClusterArn"`
+	InstanceGroupID   string                        `json:"InstanceGroupId"`
+	AutoScalingPolicy *autoScalingPolicyDescription `json:"AutoScalingPolicy"`
+}
+
+type removeAutoScalingPolicyInput struct {
+	ClusterID       *string `json:"ClusterId"`
+	InstanceGroupID *string `json:"InstanceGroupId"`
+}
+
+// autoScalingPolicyDescription mirrors the SDK AutoScalingPolicyDescription.
+type autoScalingPolicyDescription struct {
+	Status statusWire `json:"Status"`
+	autoScalingPolicy
+}
+
+// describeAutoScaling renders a group's scaling policy and its state.
+func describeAutoScaling(g *instanceGroup) *autoScalingPolicyDescription {
+	if g.AutoScaling == nil {
+		return nil
+	}
+
+	return &autoScalingPolicyDescription{Status: statusWire{State: g.AutoScalingState}, autoScalingPolicy: *g.AutoScaling}
+}
+
+// putManagedScalingPolicy handles PutManagedScalingPolicy.
+func (h *Handler) putManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putManagedScalingPolicyInput) (any, error) {
+		return struct{}{}, h.store.PutManagedScalingPolicy(ctx, deref(in.ClusterID), in.ManagedScalingPolicy)
+	})
+}
+
+// getManagedScalingPolicy handles GetManagedScalingPolicy.
+func (h *Handler) getManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		p, err := h.store.GetManagedScalingPolicy(ctx, deref(in.ClusterID))
+		if err != nil {
+			return nil, err
+		}
+
+		return getManagedScalingPolicyOutput{ManagedScalingPolicy: p}, nil
+	})
+}
+
+// removeManagedScalingPolicy handles RemoveManagedScalingPolicy.
+func (h *Handler) removeManagedScalingPolicy(w http.ResponseWriter, r *http.Request) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *clusterIDInput) (any, error) {
+		return struct{}{}, h.store.RemoveManagedScalingPolicy(ctx, deref(in.ClusterID))
+	})
+}
+
+// putAutoScalingPolicy handles PutAutoScalingPolicy.
+func (h *Handler) putAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *putAutoScalingPolicyInput) (any, error) {
+		c, g, err := h.store.PutAutoScalingPolicy(ctx, deref(in.ClusterID), deref(in.InstanceGroupID), in.AutoScalingPolicy)
+		if err != nil {
+			return nil, err
+		}
+
+		return putAutoScalingPolicyOutput{
+			ClusterID:         c.ID,
+			ClusterArn:        c.ARN,
+			InstanceGroupID:   g.ID,
+			AutoScalingPolicy: describeAutoScaling(g),
+		}, nil
+	})
+}
+
+// removeAutoScalingPolicy handles RemoveAutoScalingPolicy.
+func (h *Handler) removeAutoScalingPolicy(w http.ResponseWriter, r *http.Request) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *removeAutoScalingPolicyInput) (any, error) {
+		return struct{}{}, h.store.RemoveAutoScalingPolicy(ctx, deref(in.ClusterID), deref(in.InstanceGroupID))
+	})
+}

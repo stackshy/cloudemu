@@ -10,7 +10,8 @@ import (
 // its other client errors are InvalidRequestException.
 const ExValidation = "ValidationException"
 
-// EMR manages EMR control-plane state.
+// EMR manages EMR control-plane state. A list that takes a marker returns one
+// page and the marker of the next, empty on the last; see ListPager.
 //
 //cloudemu:primary
 type EMR interface {
@@ -27,6 +28,15 @@ type EMR interface {
 	) (*Cluster, []string, error)
 	ModifyInstanceGroups(ctx context.Context, configs []InstanceGroupModifyInput) error
 	ListInstanceGroups(ctx context.Context, clusterID string) ([]*InstanceGroup, error)
+	AddInstanceFleet(ctx context.Context, clusterID string, fleet *InstanceFleetConfig) (*Cluster, string, error)
+	ModifyInstanceFleet(ctx context.Context, clusterID string, fleet *InstanceFleetModifyConfig) error
+	ListInstanceFleets(ctx context.Context, clusterID, marker string) ([]*InstanceFleet, string, error)
+	ModifyCluster(ctx context.Context, clusterID string, in ModifyClusterInput) (*Cluster, error)
+	PutManagedScalingPolicy(ctx context.Context, clusterID string, p *ManagedScalingPolicy) error
+	GetManagedScalingPolicy(ctx context.Context, clusterID string) (*ManagedScalingPolicy, error)
+	RemoveManagedScalingPolicy(ctx context.Context, clusterID string) error
+	PutAutoScalingPolicy(ctx context.Context, clusterID, groupID string, p *AutoScalingPolicy) (*Cluster, *InstanceGroup, error)
+	RemoveAutoScalingPolicy(ctx context.Context, clusterID, groupID string) error
 	ListInstances(ctx context.Context, clusterID string, f InstanceFilter) ([]*Instance, error)
 	ListBootstrapActions(ctx context.Context, clusterID string) ([]BootstrapAction, error)
 	SetTerminationProtection(ctx context.Context, ids []string, protected bool) error
@@ -42,4 +52,22 @@ type EMR interface {
 	DescribeSecurityConfiguration(ctx context.Context, name string) (*SecurityConfig, error)
 	DeleteSecurityConfiguration(ctx context.Context, name string) error
 	ListSecurityConfigurations(ctx context.Context) ([]SecurityConfigurationSummary, error)
+	GetBlockPublicAccessConfiguration(ctx context.Context) (*BlockPublicAccess, error)
+	PutBlockPublicAccessConfiguration(ctx context.Context, cfg *BlockPublicAccessConfiguration) error
+	ListReleaseLabels(ctx context.Context, f ReleaseLabelFilter) ([]string, string, error)
+	ListSupportedInstanceTypes(ctx context.Context, releaseLabel, marker string) ([]SupportedInstanceType, string, error)
+	CreateStudio(ctx context.Context, in *CreateStudioInput) (*Studio, error)
+	DescribeStudio(ctx context.Context, id string) (*Studio, error)
+	UpdateStudio(ctx context.Context, in *UpdateStudioInput) error
+	DeleteStudio(ctx context.Context, id string) error
+	ListStudios(ctx context.Context, marker string) ([]*Studio, string, error)
+	CreateStudioSessionMapping(ctx context.Context, in *StudioSessionMappingInput) error
+	GetStudioSessionMapping(ctx context.Context, in *StudioSessionMappingInput) (*StudioSessionMapping, error)
+	UpdateStudioSessionMapping(ctx context.Context, in *StudioSessionMappingInput) error
+	DeleteStudioSessionMapping(ctx context.Context, in *StudioSessionMappingInput) error
+	ListStudioSessionMappings(ctx context.Context, f StudioSessionMappingFilter) ([]*StudioSessionMapping, string, error)
+	StartNotebookExecution(ctx context.Context, in *StartNotebookExecutionInput) (*NotebookExecution, error)
+	DescribeNotebookExecution(ctx context.Context, id string) (*NotebookExecution, error)
+	StopNotebookExecution(ctx context.Context, id string) error
+	ListNotebookExecutions(ctx context.Context, f NotebookExecutionFilter, marker string) ([]*NotebookExecution, string, error)
 }

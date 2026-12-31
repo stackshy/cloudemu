@@ -112,7 +112,7 @@ func TestSDKGKELabelFingerprintRoundTripAndEnforcement(t *testing.T) {
 		t.Fatal("expected a non-empty labelFingerprint on cluster GET")
 	}
 
-	// A stale fingerprint must be rejected with FAILED_PRECONDITION (HTTP 409).
+	// A stale fingerprint must be rejected with FAILED_PRECONDITION (HTTP 400).
 	_, err = svc.Projects.Locations.Clusters.SetResourceLabels(name, &container.SetLabelsRequest{
 		ResourceLabels:   map[string]string{"env": "staging"},
 		LabelFingerprint: "deadbeefdeadbeef",
@@ -121,8 +121,8 @@ func TestSDKGKELabelFingerprintRoundTripAndEnforcement(t *testing.T) {
 		t.Fatal("expected setResourceLabels with stale fingerprint to fail")
 	}
 
-	if gerr, ok := err.(*googleapi.Error); ok && gerr.Code != 409 {
-		t.Fatalf("stale fingerprint error code = %d, want 409", gerr.Code)
+	if gerr, ok := err.(*googleapi.Error); ok && gerr.Code != 400 {
+		t.Fatalf("stale fingerprint error code = %d, want 400", gerr.Code)
 	}
 
 	// The current fingerprint is accepted.

@@ -29,6 +29,11 @@ type sshKeyListResponse struct {
 	Value []sshKeyResponse `json:"value"`
 }
 
+// generateKeyPairRequest is the optional body of the GenerateKeyPair action.
+type generateKeyPairRequest struct {
+	EncryptionType string `json:"encryptionType"`
+}
+
 // generateKeyPairResponse is the body returned for the GenerateKeyPair action.
 type generateKeyPairResponse struct {
 	ID         string `json:"id"`

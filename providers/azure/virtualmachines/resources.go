@@ -124,7 +124,9 @@ func (m *Mock) SnapshotSource(ctx context.Context, sourceID string) (string, err
 	return vol.ID, nil
 }
 
-// ImageSource resolves what an image is made from.
+// ImageSource resolves what an image is made from, and refuses a disk-sourced
+// request whose OS fields are bad. It runs before any stored image is replaced,
+// so a refused request leaves the existing image as it was.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) ImageSource(ctx context.Context, src driver.AzureImageSource) (driver.ImageConfig, error) {
@@ -171,6 +173,10 @@ func (m *Mock) imageFromSnapshot(ctx context.Context, src *driver.AzureImageSour
 		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source snapshot %s not found", name)
 	}
 
+	if err := validateImageOSDisk(src.OSType, src.OSState); err != nil {
+		return driver.ImageConfig{}, err
+	}
+
 	return imageOfDisk(snap.ID, snap.Size, src), nil
 }
 
@@ -183,6 +189,10 @@ func (m *Mock) imageFromDisk(ctx context.Context, src *driver.AzureImageSource) 
 	vol, err := m.FindDisk(ctx, src.ResourceGroup, name)
 	if err != nil {
 		return driver.ImageConfig{}, cerrors.Newf(cerrors.NotFound, "source disk %s not found", name)
+	}
+
+	if err := validateImageOSDisk(src.OSType, src.OSState); err != nil {
+		return driver.ImageConfig{}, err
 	}
 
 	return imageOfDisk(src.DiskID, vol.Size, src), nil

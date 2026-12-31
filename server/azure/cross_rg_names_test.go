@@ -119,15 +119,16 @@ func TestGroupScopedNamesAreIndependent(t *testing.T) {
 		},
 		{
 			name: "ssh public key", typ: "Microsoft.Compute/sshPublicKeys",
-			body1: `{"location":"eastus","properties":{"publicKey":"ssh-rsa AAAAone one@example"}}`,
-			body2: `{"location":"eastus","properties":{"publicKey":"ssh-rsa AAAAtwo two@example"}}`,
+			body1: `{"location":"eastus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv one@example"}}`,
+			body2: `{"location":"eastus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy3X3H0rY6nziWFtSMRfv58ReXKe8wnX2NdCOHeqwz6 two@example"}}`,
 			field: func(m map[string]any) string {
 				p, _ := m["properties"].(map[string]any)
 				s, _ := p["publicKey"].(string)
 
 				return s
 			},
-			want1: "ssh-rsa AAAAone one@example", want2: "ssh-rsa AAAAtwo two@example",
+			want1: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv one@example",
+			want2: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy3X3H0rY6nziWFtSMRfv58ReXKe8wnX2NdCOHeqwz6 two@example",
 		},
 		{
 			name: "vm scale set", typ: "Microsoft.Compute/virtualMachineScaleSets",

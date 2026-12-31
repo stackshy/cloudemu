@@ -115,11 +115,11 @@ func (h *MachineLearningHandler) computeAction(w http.ResponseWriter, r *http.Re
 	var err error
 
 	switch action {
-	case "start":
+	case actStart:
 		err = h.svc.StartCompute(r.Context(), p.resourceGroup, ws, name)
-	case "stop":
+	case actStop:
 		err = h.svc.StopCompute(r.Context(), p.resourceGroup, ws, name)
-	case "restart":
+	case actRestart:
 		err = h.svc.RestartCompute(r.Context(), p.resourceGroup, ws, name)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unknown compute action: "+action))

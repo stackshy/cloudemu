@@ -37,6 +37,13 @@ FinalSnapshotClusters is FinalSnapshotInstances for clusters.
 
 - `DeleteClusterWithSnapshot`
 
+### RedshiftCatalog
+
+RedshiftCatalog is an OPTIONAL capability, discovered by type assertion: the
+
+- `DescribeClusterVersions`
+- `DescribeOrderableClusterOptions`
+
 ### RedshiftCredentials
 
 RedshiftCredentials is an OPTIONAL capability, discovered by type assertion:
@@ -52,6 +59,13 @@ RedshiftEventSubscriptions is an OPTIONAL capability, discovered by type
 - `DescribeEventSubscriptions`
 - `ModifyEventSubscription`
 
+### RedshiftEvents
+
+RedshiftEvents is an OPTIONAL capability, discovered by type assertion: the
+
+- `DescribeEvents`
+- `ListEventCategories`: ListEventCategories is the DescribeEventCategories operation.
+
 ### RedshiftGroups
 
 RedshiftGroups is an OPTIONAL capability, discovered by type assertion: the
@@ -64,6 +78,7 @@ RedshiftGroups is an OPTIONAL capability, discovered by type assertion: the
 - `DescribeClusterParameters`
 - `DescribeClusterSubnetGroups`
 - `ModifyClusterParameterGroup`
+- `ModifyClusterSubnetGroup`: ModifyClusterSubnetGroup replaces the subnets of a group. A nil description
 - `ResetClusterParameterGroup`
 
 ### RedshiftIAMRoles
@@ -72,12 +87,53 @@ RedshiftIAMRoles is an OPTIONAL capability, discovered by type assertion: it
 
 - `ModifyClusterIamRoles`
 
+### RedshiftLogging
+
+RedshiftLogging is an OPTIONAL capability, discovered by type assertion: the
+
+- `DescribeLoggingStatus`
+- `DisableLogging`
+- `EnableLogging`
+
 ### RedshiftPauser
 
 RedshiftPauser is an OPTIONAL capability, discovered by type assertion: it
 
 - `PauseCluster`
 - `ResumeCluster`
+
+### RedshiftReservedNodes
+
+RedshiftReservedNodes is an OPTIONAL capability, discovered by type
+
+- `DescribeReservedNodeOfferings`
+- `DescribeReservedNodes`
+- `PurchaseReservedNodeOffering`: PurchaseReservedNodeOffering buys count nodes. A nil count takes the
+
+### RedshiftResizer
+
+RedshiftResizer is an OPTIONAL capability, discovered by type assertion: it
+
+- `ResizeCluster`
+
+### RedshiftScheduledActions
+
+RedshiftScheduledActions is an OPTIONAL capability, discovered by type
+
+- `CreateScheduledAction`
+- `DeleteScheduledAction`
+- `DescribeScheduledActions`
+- `ModifyScheduledAction`
+
+### RedshiftSecurityGroups
+
+RedshiftSecurityGroups is an OPTIONAL capability, discovered by type
+
+- `AuthorizeClusterSecurityGroupIngress`
+- `CreateClusterSecurityGroup`
+- `DeleteClusterSecurityGroup`
+- `DescribeClusterSecurityGroups`
+- `RevokeClusterSecurityGroupIngress`
 
 ### RedshiftSnapshotModifier
 
@@ -91,8 +147,12 @@ RedshiftTagger is an OPTIONAL capability, discovered by type assertion: the
 
 - `CreateTags`
 - `DeleteTags`
+- `DescribeTaggedResources`: DescribeTaggedResources lists tags across resources.
 - `DescribeTags`
 
 ## Not in scope
 
-Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
+- AWS: Redshift audit logging keeps the configuration only. No log files are written, and `DescribeLoggingStatus` reports no delivery times.
+- AWS: Redshift scheduled actions and delayed event notifications run on the `serve` ticker. A library caller calls `Tick`.
+- AWS: Redshift reserved node offerings report the us-east-1 prices in every region.
+- AWS: AWS does not document the body of a Redshift event notification, so the message sent to SNS follows the layout of RDS event notifications.

@@ -21,7 +21,7 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 		op         func(m *Mock) error
 	}{
 		{"rotate password", "database.Provision", func(m *Mock) error {
-			_, err := m.ModifyCluster(ctx, "wh", rdsdriver.ModifyInstanceInput{MasterUserPassword: "new-secret"})
+			_, err := m.ModifyCluster(ctx, "wh", rdsdriver.ModifyInstanceInput{MasterUserPassword: "NewSecret1"})
 
 			return err
 		}},
@@ -33,7 +33,7 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 			rec := &enginetest.Recorder{}
 			m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
 
-			if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "wh", MasterUsername: "admin", MasterUserPassword: "secret"}); err != nil {
+			if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "wh", MasterUsername: "admin", MasterUserPassword: "Secret123"}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -53,7 +53,7 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 	rec := &enginetest.Recorder{}
 	m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
 
-	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "wh", MasterUsername: "admin", MasterUserPassword: "secret"}); err != nil {
+	if _, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "wh", MasterUsername: "admin", MasterUserPassword: "Secret123"}); err != nil {
 		t.Fatal(err)
 	}
 
