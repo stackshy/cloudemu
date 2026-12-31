@@ -50,6 +50,7 @@ const (
 	ReasonJobExecutionNotFound                               = "JobExecutionNotFound"
 	ReasonKeyNotFound                                        = "KeyNotFound"
 	ReasonLocationNotAvailableForResourceGroup               = "LocationNotAvailableForResourceGroup"
+	ReasonLocationNotAvailableForResourceType                = "LocationNotAvailableForResourceType"
 	ReasonLocationRequired                                   = "LocationRequired"
 	ReasonManagedEnvironmentHasContainerApps                 = "ManagedEnvironmentHasContainerApps"
 	ReasonManagedEnvironmentNotFound                         = "ManagedEnvironmentNotFound"
@@ -120,6 +121,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidSkuName,
 			ReasonInvalidValuesForRequestParameters,
 			ReasonLocationNotAvailableForResourceGroup,
+			ReasonLocationNotAvailableForResourceType,
 			ReasonLocationRequired,
 			ReasonMethodNotAllowedInPricingTier,
 			ReasonMissingRequiredParameter,

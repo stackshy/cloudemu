@@ -1,11 +1,52 @@
 package ai
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
+
+// flexInt decodes a JSON integer or a quoted integer string (as sent by
+// `az cognitiveservices account deployment create` for sku.capacity).
+type flexInt int
+
+// UnmarshalJSON accepts null, an integer number, or a base-10 integer string.
+func (f *flexInt) UnmarshalJSON(data []byte) error {
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return nil
+	}
+
+	if trimmed[0] == '"' {
+		var s string
+		if err := json.Unmarshal(trimmed, &s); err != nil {
+			return err
+		}
+
+		n, err := strconv.Atoi(s)
+		if err != nil {
+			return fmt.Errorf("invalid integer string %q: %w", s, err)
+		}
+
+		*f = flexInt(n)
+
+		return nil
+	}
+
+	var n int
+	if err := json.Unmarshal(trimmed, &n); err != nil {
+		return err
+	}
+
+	*f = flexInt(n)
+
+	return nil
+}
 
 // serveChild dispatches account sub-resource requests by collection, method,
 // and whether a child name is present.
@@ -61,10 +102,26 @@ func projectJSON(p *csdriver.Project) map[string]any {
 }
 
 func raiPolicyJSON(p *csdriver.RaiPolicy) map[string]any {
-	return map[string]any{
-		"id": p.ID, "name": p.Name, "type": csProvider + "/accounts/raiPolicies",
-		"properties": map[string]any{"mode": p.Mode, "basePolicyName": p.BasePolicy},
+	properties := map[string]any{}
+	if p.Mode != "" {
+		properties["mode"] = p.Mode
 	}
+
+	if p.BasePolicy != "" {
+		properties["basePolicyName"] = p.BasePolicy
+	}
+
+	out := map[string]any{
+		"id":         p.ID,
+		"name":       p.Name,
+		"type":       csProvider + "/accounts/raiPolicies",
+		"properties": properties,
+	}
+	if p.Tags != nil {
+		out["tags"] = p.Tags
+	}
+
+	return out
 }
 
 func commitmentPlanJSON(p *csdriver.CommitmentPlan) map[string]any {
@@ -97,8 +154,8 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 	case collDeployments:
 		var body struct {
 			SKU *struct {
-				Name     string `json:"name"`
-				Capacity int    `json:"capacity"`
+				Name     string  `json:"name"`
+				Capacity flexInt `json:"capacity"`
 			} `json:"sku"`
 			Properties struct {
 				Model struct {
@@ -125,7 +182,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 		}
 		if body.SKU != nil {
 			cfg.SKUName = body.SKU.Name
-			cfg.SKUCapacity = body.SKU.Capacity
+			cfg.SKUCapacity = int(body.SKU.Capacity)
 		}
 
 		d, err := h.svc.CreateDeployment(r.Context(), cfg)
@@ -151,6 +208,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 		writeChild(w, projectJSON, p, err)
 	case collRaiPolicies:
 		var body struct {
+			Tags       map[string]string `json:"tags"`
 			Properties struct {
 				Mode           string `json:"mode"`
 				BasePolicyName string `json:"basePolicyName"`
@@ -163,7 +221,7 @@ func (h *CognitiveServicesHandler) putChild(w http.ResponseWriter, r *http.Reque
 
 		p, err := h.svc.CreateRaiPolicy(r.Context(), csdriver.RaiPolicyConfig{
 			Account: account, ResourceGroup: rg, Name: name,
-			Mode: body.Properties.Mode, BasePolicy: body.Properties.BasePolicyName,
+			Mode: body.Properties.Mode, BasePolicy: body.Properties.BasePolicyName, Tags: body.Tags,
 		})
 		writeChild(w, raiPolicyJSON, p, err)
 	case collCommitmentPlans:
@@ -244,6 +302,12 @@ func (h *CognitiveServicesHandler) deleteChild(w http.ResponseWriter, r *http.Re
 
 	if err != nil {
 		azurearm.WriteCErr(w, err)
+
+		return
+	}
+
+	if rp.SubResource == collRaiPolicies {
+		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}

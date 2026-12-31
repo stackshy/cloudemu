@@ -106,3 +106,47 @@ func TestSDKVNetValidAddressPrefixesAccepted(t *testing.T) {
 
 	pollDone(t, p)
 }
+
+// Azure refuses the multicast, broadcast, loopback, link-local and internal DNS
+// ranges in an address space, and prefixes that overlap each other.
+func TestSDKVNetReservedOrOverlappingPrefixesRejected(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+
+	for _, bad := range [][]string{
+		{"224.0.0.0/4"},
+		{"224.0.0.0/8"},
+		{"255.255.255.255/32"},
+		{"127.0.0.0/8"},
+		{"169.254.0.0/16"},
+		{"168.63.129.16/32"},
+		{"10.0.0.0/16", "127.0.0.0/8"},
+		{"10.1.0.0/16", "10.1.1.0/24"},
+		{"10.1.1.0/24", "10.1.0.0/16"},
+		{"10.1.0.0/16", "10.2.0.0/16", "10.1.0.0/16"},
+		{"fd00::/48", "fd00::/64"},
+	} {
+		err := putVNetPrefixes(ctx, vnets, "vnet-bad", bad...)
+		if err == nil {
+			t.Fatalf("prefixes %v: want error, got nil", bad)
+		}
+
+		if got := respStatus(t, err); got != 400 {
+			t.Fatalf("prefixes %v: status = %d, want 400", bad, got)
+		}
+
+		if !strings.Contains(err.Error(), bad[len(bad)-1]) {
+			t.Fatalf("prefixes %v: message should name the bad prefix: %v", bad, err)
+		}
+	}
+
+	if _, err := vnets.Get(ctx, "rg-1", "vnet-bad", nil); err == nil {
+		t.Fatal("rejected vnet must not be stored")
+	}
+
+	if err := putVNetPrefixes(ctx, vnets, "vnet-ok", "10.1.0.0/16", "10.2.0.0/16", "100.64.0.0/10", "169.253.0.0/16"); err != nil {
+		t.Fatalf("adjacent, separate prefixes: %v", err)
+	}
+}

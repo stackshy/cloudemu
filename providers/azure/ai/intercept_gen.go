@@ -26,6 +26,40 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) BatchAddRaiBlocklistItems(ctx context.Context, resourceGroup string, account string, blocklist string, items []driver.RaiBlocklistItemConfig) (*driver.RaiBlocklist, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BatchAddRaiBlocklistItems(ctx, resourceGroup, account, blocklist, items)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "BatchAddRaiBlocklistItems", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "blocklist": blocklist, "items": items}
+		},
+		func(ctx context.Context) (*driver.RaiBlocklist, error) {
+			return a.Mock.BatchAddRaiBlocklistItems(ctx, resourceGroup, account, blocklist, items)
+		})
+}
+
+func (a *API) BatchDeleteRaiBlocklistItems(ctx context.Context, resourceGroup string, account string, blocklist string, names []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BatchDeleteRaiBlocklistItems(ctx, resourceGroup, account, blocklist, names)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "BatchDeleteRaiBlocklistItems", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "blocklist": blocklist, "names": names}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.BatchDeleteRaiBlocklistItems(ctx, resourceGroup, account, blocklist, names)
+		})
+}
+
 func (a *API) CancelJob(ctx context.Context, resourceGroup string, workspace string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -272,6 +306,34 @@ func (a *API) CreateProject(ctx context.Context, cfg driver.ProjectConfig) (*dri
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "CreateProject", CanFail: true},
 		func() map[string]any { return map[string]any{"cfg": cfg} },
 		func(ctx context.Context) (*driver.Project, error) { return a.Mock.CreateProject(ctx, cfg) })
+}
+
+func (a *API) CreateRaiBlocklist(ctx context.Context, cfg driver.RaiBlocklistConfig) (*driver.RaiBlocklist, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateRaiBlocklist(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "CreateRaiBlocklist", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.RaiBlocklist, error) { return a.Mock.CreateRaiBlocklist(ctx, cfg) })
+}
+
+func (a *API) CreateRaiBlocklistItem(ctx context.Context, cfg driver.RaiBlocklistItemConfig) (*driver.RaiBlocklistItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateRaiBlocklistItem(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "CreateRaiBlocklistItem", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.RaiBlocklistItem, error) {
+			return a.Mock.CreateRaiBlocklistItem(ctx, cfg)
+		})
 }
 
 func (a *API) CreateRaiPolicy(ctx context.Context, cfg driver.RaiPolicyConfig) (*driver.RaiPolicy, error) {
@@ -540,6 +602,38 @@ func (a *API) DeleteProject(ctx context.Context, resourceGroup string, account s
 			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name}
 		},
 		func(ctx context.Context) error { return a.Mock.DeleteProject(ctx, resourceGroup, account, name) })
+}
+
+func (a *API) DeleteRaiBlocklist(ctx context.Context, resourceGroup string, account string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRaiBlocklist(ctx, resourceGroup, account, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "DeleteRaiBlocklist", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteRaiBlocklist(ctx, resourceGroup, account, name) })
+}
+
+func (a *API) DeleteRaiBlocklistItem(ctx context.Context, resourceGroup string, account string, blocklist string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRaiBlocklistItem(ctx, resourceGroup, account, blocklist, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "DeleteRaiBlocklistItem", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "blocklist": blocklist, "name": name}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteRaiBlocklistItem(ctx, resourceGroup, account, blocklist, name)
+		})
 }
 
 func (a *API) DeleteRaiPolicy(ctx context.Context, resourceGroup string, account string, name string) error {
@@ -840,6 +934,40 @@ func (a *API) GetProject(ctx context.Context, resourceGroup string, account stri
 		},
 		func(ctx context.Context) (*driver.Project, error) {
 			return a.Mock.GetProject(ctx, resourceGroup, account, name)
+		})
+}
+
+func (a *API) GetRaiBlocklist(ctx context.Context, resourceGroup string, account string, name string) (*driver.RaiBlocklist, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRaiBlocklist(ctx, resourceGroup, account, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetRaiBlocklist", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name}
+		},
+		func(ctx context.Context) (*driver.RaiBlocklist, error) {
+			return a.Mock.GetRaiBlocklist(ctx, resourceGroup, account, name)
+		})
+}
+
+func (a *API) GetRaiBlocklistItem(ctx context.Context, resourceGroup string, account string, blocklist string, name string) (*driver.RaiBlocklistItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRaiBlocklistItem(ctx, resourceGroup, account, blocklist, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetRaiBlocklistItem", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "blocklist": blocklist, "name": name}
+		},
+		func(ctx context.Context) (*driver.RaiBlocklistItem, error) {
+			return a.Mock.GetRaiBlocklistItem(ctx, resourceGroup, account, blocklist, name)
 		})
 }
 
@@ -1243,6 +1371,38 @@ func (a *API) ListProjects(ctx context.Context, resourceGroup string, account st
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "account": account} },
 		func(ctx context.Context) ([]driver.Project, error) {
 			return a.Mock.ListProjects(ctx, resourceGroup, account)
+		})
+}
+
+func (a *API) ListRaiBlocklistItems(ctx context.Context, resourceGroup string, account string, blocklist string) ([]driver.RaiBlocklistItem, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRaiBlocklistItems(ctx, resourceGroup, account, blocklist)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListRaiBlocklistItems", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "blocklist": blocklist}
+		},
+		func(ctx context.Context) ([]driver.RaiBlocklistItem, error) {
+			return a.Mock.ListRaiBlocklistItems(ctx, resourceGroup, account, blocklist)
+		})
+}
+
+func (a *API) ListRaiBlocklists(ctx context.Context, resourceGroup string, account string) ([]driver.RaiBlocklist, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRaiBlocklists(ctx, resourceGroup, account)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListRaiBlocklists", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "account": account} },
+		func(ctx context.Context) ([]driver.RaiBlocklist, error) {
+			return a.Mock.ListRaiBlocklists(ctx, resourceGroup, account)
 		})
 }
 

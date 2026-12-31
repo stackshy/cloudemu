@@ -99,10 +99,15 @@ func signInput(alg string, digest *driver.GCPDigest, data []byte) ([]byte, error
 	return d, nil
 }
 
-// AsymmetricSign signs digest (or data) with ref's ASYMMETRIC_SIGN version.
+// AsymmetricSign signs digest or data, which are mutually exclusive, with
+// ref's ASYMMETRIC_SIGN version.
 func (m *Mock) AsymmetricSign(
 	_ context.Context, ref *driver.GCPKeyRef, digest *driver.GCPDigest, data []byte,
 ) (driver.GCPCryptoResult, error) {
+	if digest != nil && len(data) > 0 {
+		return driver.GCPCryptoResult{}, cerrors.New(cerrors.InvalidArgument, "only one of digest and data may be supplied")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

@@ -183,6 +183,13 @@ func (m *Mock) ListProjects(_ context.Context, resourceGroup, account string) ([
 
 // --- RAI policies ---
 
+func cloneRaiPolicy(p *driver.RaiPolicy) *driver.RaiPolicy {
+	out := *p
+	out.Tags = copyMap(p.Tags)
+
+	return &out
+}
+
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
 func (m *Mock) CreateRaiPolicy(_ context.Context, cfg driver.RaiPolicyConfig) (*driver.RaiPolicy, error) {
 	if err := m.requireAccount(cfg.ResourceGroup, cfg.Account); err != nil {
@@ -193,23 +200,17 @@ func (m *Mock) CreateRaiPolicy(_ context.Context, cfg driver.RaiPolicyConfig) (*
 		return nil, errors.New(errors.InvalidArgument, "RAI policy name is required")
 	}
 
-	mode := cfg.Mode
-	if mode == "" {
-		mode = kindDefault
-	}
-
 	p := &driver.RaiPolicy{
 		ID:         m.subResourceID(cfg.ResourceGroup, cfg.Account, "raiPolicies", cfg.Name),
 		Name:       cfg.Name,
-		Mode:       mode,
+		Mode:       cfg.Mode,
 		BasePolicy: cfg.BasePolicy,
+		Tags:       copyMap(cfg.Tags),
 		CreatedAt:  m.now(),
 	}
 	m.raiPolicies.Set(childKey(cfg.ResourceGroup, cfg.Account, "raiPolicies", cfg.Name), p)
 
-	out := *p
-
-	return &out, nil
+	return cloneRaiPolicy(p), nil
 }
 
 func (m *Mock) GetRaiPolicy(_ context.Context, resourceGroup, account, name string) (*driver.RaiPolicy, error) {
@@ -218,9 +219,7 @@ func (m *Mock) GetRaiPolicy(_ context.Context, resourceGroup, account, name stri
 		return nil, errors.Newf(errors.NotFound, "RAI policy %q not found", name)
 	}
 
-	out := *p
-
-	return &out, nil
+	return cloneRaiPolicy(p), nil
 }
 
 func (m *Mock) DeleteRaiPolicy(ctx context.Context, resourceGroup, account, name string) (err error) {
@@ -239,7 +238,7 @@ func (m *Mock) ListRaiPolicies(_ context.Context, resourceGroup, account string)
 
 	for k, p := range m.raiPolicies.All() {
 		if strings.HasPrefix(k, prefix) {
-			out = append(out, *p)
+			out = append(out, *cloneRaiPolicy(p))
 		}
 	}
 

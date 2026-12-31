@@ -215,7 +215,7 @@ func (h *Handler) createVersion(w http.ResponseWriter, r *http.Request, rt *rout
 
 	v, err := h.kms.CreateCryptoKeyVersion(r.Context(), rt.ref(), req.State.name(kmsdriver.GCPVersionStates))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeKMSErr(w, err)
 		return
 	}
 

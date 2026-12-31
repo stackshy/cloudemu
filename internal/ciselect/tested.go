@@ -32,7 +32,6 @@ const (
 const (
 	changesJob  = "Detect changes"
 	releaseStep = "a release that tests the files of its head"
-	queueBranch = "gh-readonly-queue/development/"
 	development = "development"
 
 	realUserGate  = "Real-user (Docker)"
@@ -41,7 +40,7 @@ const (
 	// cacheLeg runs in each run that saves the caches of development.
 	cacheLeg = "Go cache (gobuild)"
 
-	noQueueRun = "no run of the merge queue on this commit"
+	noFullRun = "no full run on this commit"
 )
 
 const (
@@ -129,7 +128,6 @@ type history struct {
 
 var (
 	errOtherFiles = errors.New("the files are not those of its head")
-	errNoGreen    = errors.New("no green run")
 	errStillRuns  = fmt.Errorf("it did not end in %s", testedEnds)
 )
 
@@ -137,13 +135,9 @@ var (
 type place struct {
 	event, ref, base string
 	head             string // the head of the pull request, the commit of a push
-	subject          string // the first line of the message of a pushed commit
-	root             string // the checkout
-	// pushed returns the commits of a push, the newest first, and what they change.
-	pushed func(ctx context.Context) ([]string, []change, error)
-	// plan is planFor on the pushed commit.
-	plan func(ctx context.Context, base, head string, since *sincePull) (plan, error)
-	rev  func(rev string) (string, error) // git rev-parse
+	// pushed returns what a push changes.
+	pushed func(ctx context.Context) ([]change, error)
+	rev    func(rev string) (string, error) // git rev-parse
 }
 
 // reuse is the answer: outputs that leave jobs out, none to run everything.
@@ -180,9 +174,6 @@ func reportTested(ctx context.Context, out io.Writer, head, before string) error
 		return err
 	}
 
-	// Without a subject the push names no pull request, and everything runs.
-	subject, _ := git(ctx, ".", "log", "-1", "--format=%s", head)
-
 	root, err := git(ctx, ".", "rev-parse", "--show-toplevel")
 	if err != nil {
 		return err
@@ -192,15 +183,7 @@ func reportTested(ctx context.Context, out io.Writer, head, before string) error
 
 	r := h.answer(ctx, &place{
 		event: os.Getenv("GITHUB_EVENT_NAME"), ref: os.Getenv("GITHUB_REF"), base: os.Getenv("GITHUB_BASE_REF"), head: head,
-		subject: strings.TrimSpace(subject), root: root,
-		pushed: func(ctx context.Context) ([]string, []change, error) {
-			return pushedCommits(ctx, root, before, head)
-		},
-		plan: func(ctx context.Context, base, head string, since *sincePull) (plan, error) {
-			p, _, err := planFor(ctx, root, base, head, since)
-
-			return p, err
-		},
+		pushed: func(ctx context.Context) ([]change, error) { return changed(ctx, root, before, head) },
 		rev: func(rev string) (string, error) {
 			out, err := git(ctx, ".", "rev-parse", "--verify", "--quiet", rev)
 
@@ -257,91 +240,20 @@ func (h *history) answer(ctx context.Context, p *place) reuse {
 	return reuse{why: "this is no push and no release"}
 }
 
-// pushedCommits returns the commits a push added to a branch, the newest first,
-// and the files they change.
-func pushedCommits(ctx context.Context, root, before, head string) ([]string, []change, error) {
-	if _, err := git(ctx, root, "merge-base", "--is-ancestor", before, head); err != nil {
-		return nil, nil, err
-	}
-
-	list, err := git(ctx, root, "rev-list", "--first-parent", before+".."+head)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	changes, err := changed(ctx, root, before, head)
-
-	return strings.Fields(list), changes, err
-}
-
-// landed is a push to development. After a green run of the queue on each of its
-// commits only the guards run and, unless a run did it a short time ago, the jobs
-// that save a cache of development: Go cache, Lint, the image builds, one Terraform
-// leg and the module with the embedded Postgres.
-// After a merge by hand the green run of the pull request counts as it does in the
-// queue. The rest is left to the full run. A change of what decides here, or of
-// anything else that can change any job, was judged by itself, so everything runs.
+// landed is a push to development: the pull request tested its change, so the
+// guards run and, unless a run did it a short time ago, the jobs that save the
+// caches every pull request starts from, Go cache and Lint. After a change of the
+// module files the caches have new keys and are saved again.
 func (h *history) landed(ctx context.Context, p *place) reuse {
-	commits, changes, err := p.pushed(ctx)
-	if err != nil || len(commits) == 0 {
-		return reuse{why: fmt.Sprintf("the commits of the push are not known: %v", err)}
-	}
-
-	if i := slices.IndexFunc(changes, func(c change) bool { return everything(c.file) }); i >= 0 {
-		return reuse{why: changes[i].file + " can change any job, so the run that tested it is no proof"}
-	}
-
-	queued := 0
-
-	for _, commit := range commits {
-		runs, err := h.runs(ctx, commit, queueEvent)
-		if err != nil {
-			return reuse{why: fmt.Sprintf("the API does not answer: %v", err)}
-		}
-
-		if len(runs) == 0 {
-			continue
-		}
-
-		if _, no := h.gated(ctx, runs[0]); no != "" {
-			return reuse{why: fmt.Sprintf("run %d: %s", runs[0], no)}
-		}
-
-		queued++
-	}
-
-	switch {
-	case queued == len(commits):
-		done := plan{Code: true, Tests: []string{guards}, SkipTests: provingTests, Proven: "The merge queue"}
-
-		return reuse{outputs: done.landing(h.cached(ctx)), why: "the merge queue tested this commit"}
-	case len(commits) > 1:
-		return reuse{why: fmt.Sprintf("%s for each of the %d", noQueueRun, len(commits))}
-	}
-
-	return h.byHand(ctx, p)
-}
-
-// byHand is the push of a pull request that was merged without the queue.
-func (h *history) byHand(ctx context.Context, p *place) reuse {
-	m := mergedAs.FindStringSubmatch(p.subject)
-	if m == nil {
-		return reuse{why: noQueueRun + ", and it names no pull request"}
-	}
-
-	base := p.head + "~1"
-
-	since, err := h.since(ctx, p.root, m[1], base, p.head)
+	changes, err := p.pushed(ctx)
 	if err != nil {
-		return reuse{why: fmt.Sprintf("%s, and pull request %s does not count: %v", noQueueRun, m[1], err)}
+		return reuse{why: fmt.Sprintf("the changes of the push are not known: %v", err)}
 	}
 
-	left, err := p.plan(ctx, base, p.head, since)
-	if err != nil || left.Why != "" {
-		return reuse{why: fmt.Sprintf("what the change can break is not known: %s%v", left.Why, err)}
-	}
+	cached := !slices.ContainsFunc(changes, func(c change) bool { return everything(c.file) }) && h.cached(ctx)
+	after := guardsOnly(changes)
 
-	return reuse{outputs: left.landing(h.cached(ctx)), why: since.run + " tested its head"}
+	return reuse{outputs: after.landing(cached), why: "the pull request tested its change, and the full run has the rest"}
 }
 
 // cached reports whether a run of development before this one saves the caches or
@@ -379,46 +291,17 @@ func (h *history) savesCaches(ctx context.Context, r *ciRun, at time.Time) bool 
 	})
 }
 
-// landing is the outputs of a push that runs the plan and, unless they are cached,
-// the jobs that save a cache of development. The guards run on each one, a page
-// alone included. A later line counts over one before it.
+// landing is the outputs of a push. A later line counts over one before it.
 func (p *plan) landing(cached bool) []string {
-	// Build only makes the binary of the legs and compiles what has to run again.
-	build := len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0 || p.Code && len(p.Tests) > 1
-
-	out := []string{strings.TrimSpace(p.outputs()), "root=true"}
-
-	if cached {
-		out = append(out, "caches=false", fmt.Sprintf("lint=%t", p.lint()), fmt.Sprintf("image_build=%t", len(p.ImageLegs) > 0))
-	} else {
-		legs := p.Terraform
-		if !slices.Contains(legs, gcp) {
-			legs = append(slices.Clone(legs), gcp)
-		}
-
-		out = append(out, "lint=true", "image_build=true", "contrib_server=true", "contrib_terraform=true",
-			"terraform_legs="+asJSON(legs), "skip_fixtures=")
+	return []string{
+		strings.TrimSpace(p.outputs()), "binary=false", fmt.Sprintf("caches=%t", !cached), fmt.Sprintf("lint=%t", !cached), "image_build=false",
 	}
-
-	return append(out, fmt.Sprintf("binary=%t", build))
-}
-
-// gated returns the jobs of a green run whose gates ran, or why it is not one.
-func (h *history) gated(ctx context.Context, id int64) (jobs []ciJob, no string) {
-	jobs, no = h.green(ctx, id)
-	for _, gate := range releaseGates() {
-		if no == "" && !passed(jobs, gate) {
-			no = gate + " did not run"
-		}
-	}
-
-	return jobs, no
 }
 
 // repeated is the full run of the afternoon on development: it has nothing to do when
 // nothing landed since a run that left nothing out.
 func (h *history) repeated(ctx context.Context, commit string) reuse {
-	if ok, why := h.full(ctx, commit, queueEvent, pushEvent, nightEvent); !ok {
+	if ok, why := h.full(ctx, commit); !ok {
 		return reuse{why: why}
 	}
 
@@ -432,7 +315,7 @@ func (h *history) release(ctx context.Context, p *place) reuse {
 		return reuse{why: err.Error()}
 	}
 
-	if ok, why := h.full(ctx, p.head, queueEvent, pushEvent, nightEvent); !ok {
+	if ok, why := h.full(ctx, p.head); !ok {
 		return reuse{same: true, why: why}
 	}
 
@@ -450,7 +333,7 @@ func (h *history) released(ctx context.Context, p *place) reuse {
 		return reuse{why: err.Error()}
 	}
 
-	if ok, why := h.full(ctx, commit, queueEvent, pushEvent, nightEvent); !ok {
+	if ok, why := h.full(ctx, commit); !ok {
 		return reuse{why: why}
 	}
 
@@ -480,32 +363,27 @@ func sameTree(p *place, a, b string) error {
 	return nil
 }
 
-// full reports whether a run of one of the events left nothing out on the commit
-// and was green. The newest run of each event counts, and one before it only if
-// all after it were green and had left something out.
-func (h *history) full(ctx context.Context, commit string, events ...string) (ok bool, why string) {
-	why = noQueueRun
+// full reports whether a full run of the commit was green. The newest one counts,
+// and one before it only if all after it were green and had left something out.
+func (h *history) full(ctx context.Context, commit string) (ok bool, why string) {
+	runs, err := h.runs(ctx, commit, nightEvent)
+	if err != nil {
+		return false, fmt.Sprintf("the API does not answer: %v", err)
+	}
 
-	for _, event := range events {
-		runs, err := h.runs(ctx, commit, event)
-		if err != nil {
-			return false, fmt.Sprintf("the API does not answer: %v", err)
+	why = noFullRun
+
+	for _, id := range runs {
+		jobs, no := h.green(ctx, id)
+		if no != "" {
+			return false, fmt.Sprintf("run %d: %s", id, no)
 		}
 
-		for _, id := range runs {
-			jobs, no := h.green(ctx, id)
-			if no != "" {
-				why = fmt.Sprintf("run %d: %s", id, no)
-
-				break
-			}
-
-			if no = notFull(jobs); no == "" {
-				return true, ""
-			}
-
-			why = fmt.Sprintf("run %d: %s", id, no)
+		if no = notFull(jobs); no == "" {
+			return true, ""
 		}
+
+		why = fmt.Sprintf("run %d: %s", id, no)
 	}
 
 	return false, why
@@ -551,17 +429,6 @@ func (h *history) raced(ctx context.Context, commit string) (ok bool, why string
 // runs returns the runs of ci.yml for the commit and the event, the newest first.
 // A run of a fork or of another branch does not count, nor the one that asks.
 func (h *history) runs(ctx context.Context, commit, event string) ([]int64, error) {
-	return h.find(ctx, commit, event, func(r *ciRun) bool { return r.ours(h.repo) })
-}
-
-// pullRuns returns the runs of the pull request with the head commit, the newest
-// first. That one may come from a fork: it ran the ci.yml of the pull request, and
-// a change of that file runs everything it can again.
-func (h *history) pullRuns(ctx context.Context, commit string) ([]int64, error) {
-	return h.find(ctx, commit, pullEvent, func(*ciRun) bool { return true })
-}
-
-func (h *history) find(ctx context.Context, commit, event string, counts func(*ciRun) bool) ([]int64, error) {
 	var list struct {
 		Runs []ciRun `json:"workflow_runs"`
 	}
@@ -573,7 +440,7 @@ func (h *history) find(ctx context.Context, commit, event string, counts func(*c
 	var found []ciRun
 
 	for i := range list.Runs {
-		if r := &list.Runs[i]; r.SHA == commit && r.Event == event && counts(r) && r.ID != h.self {
+		if r := &list.Runs[i]; r.SHA == commit && r.Event == event && r.ours(h.repo) && r.ID != h.self {
 			found = append(found, *r)
 		}
 	}
@@ -634,14 +501,9 @@ func (h *history) ended(ctx context.Context, id int64) (string, error) {
 	}
 }
 
-// ours reports a run of development, or of its merge queue, in the repository.
+// ours reports a run of development in the repository.
 func (r *ciRun) ours(repo string) bool {
-	branch := r.Branch == development
-	if r.Event == queueEvent {
-		branch = strings.HasPrefix(r.Branch, queueBranch)
-	}
-
-	return branch && r.Repo != nil && r.Repo.Name == repo
+	return r.Branch == development && r.Repo != nil && r.Repo.Name == repo
 }
 
 func (h *history) jobs(ctx context.Context, id int64) ([]ciJob, error) {

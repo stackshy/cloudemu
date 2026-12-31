@@ -481,22 +481,30 @@ services/athena/driver.Athena embeds workGroupAPI
 services/azureai/driver.AzureAI embeds CognitiveServices
 services/azureai/driver.AzureAI embeds DataPlane
 services/azureai/driver.AzureAI embeds MachineLearning
+services/azureai/driver.CognitiveServices.BatchAddRaiBlocklistItems(context.Context, string, string, string, []RaiBlocklistItemConfig) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.BatchDeleteRaiBlocklistItems(context.Context, string, string, string, []string) error
 services/azureai/driver.CognitiveServices.CreateAccount(context.Context, AccountConfig) (*Account, error)
 services/azureai/driver.CognitiveServices.CreateCommitmentPlan(context.Context, CommitmentPlanConfig) (*CommitmentPlan, error)
 services/azureai/driver.CognitiveServices.CreateDeployment(context.Context, DeploymentConfig) (*Deployment, error)
 services/azureai/driver.CognitiveServices.CreateProject(context.Context, ProjectConfig) (*Project, error)
+services/azureai/driver.CognitiveServices.CreateRaiBlocklist(context.Context, RaiBlocklistConfig) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.CreateRaiBlocklistItem(context.Context, RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.CreateRaiPolicy(context.Context, RaiPolicyConfig) (*RaiPolicy, error)
 services/azureai/driver.CognitiveServices.DeleteAccount(context.Context, string, string) error
 services/azureai/driver.CognitiveServices.DeleteCommitmentPlan(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteDeployment(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeletePrivateEndpointConnection(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteProject(context.Context, string, string, string) error
+services/azureai/driver.CognitiveServices.DeleteRaiBlocklist(context.Context, string, string, string) error
+services/azureai/driver.CognitiveServices.DeleteRaiBlocklistItem(context.Context, string, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteRaiPolicy(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.GetAccount(context.Context, string, string) (*Account, error)
 services/azureai/driver.CognitiveServices.GetCommitmentPlan(context.Context, string, string, string) (*CommitmentPlan, error)
 services/azureai/driver.CognitiveServices.GetDeployment(context.Context, string, string, string) (*Deployment, error)
 services/azureai/driver.CognitiveServices.GetPrivateEndpointConnection(context.Context, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.GetProject(context.Context, string, string, string) (*Project, error)
+services/azureai/driver.CognitiveServices.GetRaiBlocklist(context.Context, string, string, string) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.GetRaiBlocklistItem(context.Context, string, string, string, string) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.GetRaiPolicy(context.Context, string, string, string) (*RaiPolicy, error)
 services/azureai/driver.CognitiveServices.ListAccountKeys(context.Context, string, string) (*AccountKeys, error)
 services/azureai/driver.CognitiveServices.ListAccountModels(context.Context, string, string) ([]AccountModel, error)
@@ -508,6 +516,8 @@ services/azureai/driver.CognitiveServices.ListCommitmentPlans(context.Context, s
 services/azureai/driver.CognitiveServices.ListDeployments(context.Context, string, string) ([]Deployment, error)
 services/azureai/driver.CognitiveServices.ListPrivateEndpointConnections(context.Context, string, string) ([]PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.ListProjects(context.Context, string, string) ([]Project, error)
+services/azureai/driver.CognitiveServices.ListRaiBlocklistItems(context.Context, string, string, string) ([]RaiBlocklistItem, error)
+services/azureai/driver.CognitiveServices.ListRaiBlocklists(context.Context, string, string) ([]RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.ListRaiPolicies(context.Context, string, string) ([]RaiPolicy, error)
 services/azureai/driver.CognitiveServices.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.RegenerateAccountKey(context.Context, string, string, string) (*AccountKeys, error)
@@ -616,6 +626,7 @@ services/azuresearch/driver.SearchControl.ListQueryKeys(context.Context, string,
 services/azuresearch/driver.SearchControl.ListServices(context.Context) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListServicesByResourceGroup(context.Context, string) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListSharedPrivateLinks(context.Context, string, string) ([]SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.PatchService(context.Context, string, string, ServiceUpdate) (*Service, error)
 services/azuresearch/driver.SearchControl.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchControl.PutSharedPrivateLink(context.Context, string, string, string, string, string) (*SharedPrivateLink, error)
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
@@ -689,6 +700,7 @@ services/bastion/driver.BastionHosts.CreateOrUpdateBastionHost(context.Context, 
 services/bastion/driver.BastionHosts.DeleteBastionHost(context.Context, string, string) error
 services/bastion/driver.BastionHosts.GetBastionHost(context.Context, string, string) (*BastionHost, error)
 services/bastion/driver.BastionHosts.ListBastionHosts(context.Context, string) ([]BastionHost, error)
+services/bastion/driver.BastionHosts.UpdateBastionHostTags(context.Context, string, string, map[string]string) (*BastionHost, error)
 services/batch/driver.Batch.CancelJob(context.Context, string, string) error
 services/batch/driver.Batch.CreateComputeEnvironment(context.Context, CreateComputeEnvironmentInput) (*ComputeEnvironment, error)
 services/batch/driver.Batch.CreateJobQueue(context.Context, CreateJobQueueInput) (*JobQueue, error)
@@ -1410,7 +1422,9 @@ services/compute/driver.AzureProximityPlacementGroups.GetProximityPlacementGroup
 services/compute/driver.AzureProximityPlacementGroups.ListProximityPlacementGroups(context.Context, string, string) ([]AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.PutProximityPlacementGroup(context.Context, AzureProximityPlacementGroup) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureSSHKeyUpdater.UpdateKeyPair(context.Context, string, *string, map[string]string) (*KeyPairInfo, error)
+services/compute/driver.AzureScopedSSHKeys.CreateOrUpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.DeleteKeyPairScoped(context.Context, string, string, string) error
+services/compute/driver.AzureScopedSSHKeys.GenerateKeyPairOfType(context.Context, string, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.GenerateKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.GetKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.UpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
@@ -2359,6 +2373,7 @@ services/digitaltwins/driver.DigitalTwins.Get(context.Context, string, string, s
 services/digitaltwins/driver.DigitalTwins.ListByResourceGroup(context.Context, string, string) ([]Instance, error)
 services/digitaltwins/driver.DigitalTwins.ListBySubscription(context.Context, string) ([]Instance, error)
 services/dns/driver.AzureZones.CheckRecordSetDelete(string, string) error
+services/dns/driver.AzureZones.CreateZoneIfAbsent(context.Context, ZoneConfig) (*ZoneInfo, error)
 services/dns/driver.AzureZones.DeleteRecordAtomic(context.Context, string, string, string, string) error
 services/dns/driver.AzureZones.FindZone(context.Context, scope.Scope, string) (*ZoneInfo, error)
 services/dns/driver.AzureZones.UpsertRecordAtomic(context.Context, RecordConfig, string, string) (*RecordInfo, bool, error)
@@ -2540,32 +2555,65 @@ services/elasticsan/driver.ElasticSans.Delete(context.Context, string, string, s
 services/elasticsan/driver.ElasticSans.Get(context.Context, string, string, string) (ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListByResourceGroup(context.Context, string, string) ([]ElasticSan, error)
 services/elasticsan/driver.ElasticSans.ListBySubscription(context.Context, string) ([]ElasticSan, error)
+services/emr/driver.EMR.AddInstanceFleet(context.Context, string, *InstanceFleetConfig) (*Cluster, string, error)
 services/emr/driver.EMR.AddInstanceGroups(context.Context, string, []InstanceGroupConfigInput) (*Cluster, []string, error)
 services/emr/driver.EMR.AddJobFlowSteps(context.Context, string, []StepConfig) ([]string, error)
 services/emr/driver.EMR.AddTags(context.Context, string, []TagInput) error
 services/emr/driver.EMR.CancelSteps(context.Context, string, []string) ([]CancelStepsInfo, error)
 services/emr/driver.EMR.CreateSecurityConfiguration(context.Context, string, string) (time.Time, error)
+services/emr/driver.EMR.CreateStudio(context.Context, *CreateStudioInput) (*Studio, error)
+services/emr/driver.EMR.CreateStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
 services/emr/driver.EMR.DeleteSecurityConfiguration(context.Context, string) error
+services/emr/driver.EMR.DeleteStudio(context.Context, string) error
+services/emr/driver.EMR.DeleteStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
 services/emr/driver.EMR.DescribeCluster(context.Context, string) (*Cluster, error)
+services/emr/driver.EMR.DescribeNotebookExecution(context.Context, string) (*NotebookExecution, error)
 services/emr/driver.EMR.DescribeSecurityConfiguration(context.Context, string) (*SecurityConfig, error)
 services/emr/driver.EMR.DescribeStep(context.Context, string, string) (*Step, error)
+services/emr/driver.EMR.DescribeStudio(context.Context, string) (*Studio, error)
 services/emr/driver.EMR.GetAutoTerminationPolicy(context.Context, string) (AutoTerminationPolicy, error)
+services/emr/driver.EMR.GetBlockPublicAccessConfiguration(context.Context) (*BlockPublicAccess, error)
+services/emr/driver.EMR.GetManagedScalingPolicy(context.Context, string) (*ManagedScalingPolicy, error)
+services/emr/driver.EMR.GetStudioSessionMapping(context.Context, *StudioSessionMappingInput) (*StudioSessionMapping, error)
 services/emr/driver.EMR.ListBootstrapActions(context.Context, string) ([]BootstrapAction, error)
 services/emr/driver.EMR.ListClusters(context.Context, ClusterFilter) ([]*Cluster, error)
+services/emr/driver.EMR.ListInstanceFleets(context.Context, string, string) ([]*InstanceFleet, string, error)
 services/emr/driver.EMR.ListInstanceGroups(context.Context, string) ([]*InstanceGroup, error)
 services/emr/driver.EMR.ListInstances(context.Context, string, InstanceFilter) ([]*Instance, error)
+services/emr/driver.EMR.ListNotebookExecutions(context.Context, NotebookExecutionFilter, string) ([]*NotebookExecution, string, error)
+services/emr/driver.EMR.ListReleaseLabels(context.Context, ReleaseLabelFilter) ([]string, string, error)
 services/emr/driver.EMR.ListSecurityConfigurations(context.Context) ([]SecurityConfigurationSummary, error)
 services/emr/driver.EMR.ListSteps(context.Context, string, StepFilter) ([]*Step, error)
+services/emr/driver.EMR.ListStudioSessionMappings(context.Context, StudioSessionMappingFilter) ([]*StudioSessionMapping, string, error)
+services/emr/driver.EMR.ListStudios(context.Context, string) ([]*Studio, string, error)
+services/emr/driver.EMR.ListSupportedInstanceTypes(context.Context, string, string) ([]SupportedInstanceType, string, error)
+services/emr/driver.EMR.ModifyCluster(context.Context, string, ModifyClusterInput) (*Cluster, error)
+services/emr/driver.EMR.ModifyInstanceFleet(context.Context, string, *InstanceFleetModifyConfig) error
 services/emr/driver.EMR.ModifyInstanceGroups(context.Context, []InstanceGroupModifyInput) error
+services/emr/driver.EMR.PutAutoScalingPolicy(context.Context, string, string, *AutoScalingPolicy) (*Cluster, *InstanceGroup, error)
 services/emr/driver.EMR.PutAutoTerminationPolicy(context.Context, string, *AutoTerminationPolicy) error
+services/emr/driver.EMR.PutBlockPublicAccessConfiguration(context.Context, *BlockPublicAccessConfiguration) error
+services/emr/driver.EMR.PutManagedScalingPolicy(context.Context, string, *ManagedScalingPolicy) error
+services/emr/driver.EMR.RemoveAutoScalingPolicy(context.Context, string, string) error
 services/emr/driver.EMR.RemoveAutoTerminationPolicy(context.Context, string) error
+services/emr/driver.EMR.RemoveManagedScalingPolicy(context.Context, string) error
 services/emr/driver.EMR.RemoveTags(context.Context, string, []string) error
 services/emr/driver.EMR.RunJobFlow(context.Context, *RunJobFlowInput) (*Cluster, error)
 services/emr/driver.EMR.SetKeepJobFlowAliveWhenNoSteps(context.Context, []string, bool) error
 services/emr/driver.EMR.SetTerminationProtection(context.Context, []string, bool) error
 services/emr/driver.EMR.SetUnhealthyNodeReplacement(context.Context, []string, bool) error
 services/emr/driver.EMR.SetVisibleToAllUsers(context.Context, []string, bool) error
+services/emr/driver.EMR.StartNotebookExecution(context.Context, *StartNotebookExecutionInput) (*NotebookExecution, error)
+services/emr/driver.EMR.StopNotebookExecution(context.Context, string) error
 services/emr/driver.EMR.TerminateJobFlows(context.Context, []string) error
+services/emr/driver.EMR.UpdateStudio(context.Context, *UpdateStudioInput) error
+services/emr/driver.EMR.UpdateStudioSessionMapping(context.Context, *StudioSessionMappingInput) error
+services/emr/driver.ListPager.ListClustersPage(context.Context, ClusterFilter, string) ([]*Cluster, string, error)
+services/emr/driver.ListPager.ListInstanceGroupsPage(context.Context, string, string) ([]*InstanceGroup, string, error)
+services/emr/driver.ListPager.ListInstancesPage(context.Context, string, InstanceFilter, string) ([]*Instance, string, error)
+services/emr/driver.ListPager.ListSecurityConfigurationsPage(context.Context, string) ([]SecurityConfigurationSummary, string, error)
+services/emr/driver.ListPager.ListStepsPage(context.Context, string, StepFilter, string) ([]*Step, string, error)
+services/emr/driver.StepCanceler.CancelStepsWithOption(context.Context, string, []string, string) ([]CancelStepsInfo, error)
 services/eventbridgescheduler/driver.Scheduler.CreateSchedule(context.Context, *ScheduleInput) (*Schedule, error)
 services/eventbridgescheduler/driver.Scheduler.CreateScheduleGroup(context.Context, string, map[string]string) (*ScheduleGroup, error)
 services/eventbridgescheduler/driver.Scheduler.DeleteSchedule(context.Context, string, string) error
@@ -3687,6 +3735,7 @@ services/logging/driver.AzureLogging.ListWorkspaces(context.Context, scope.Scope
 services/logging/driver.AzureLogging.PutWorkspaceChild(context.Context, string, string, string, *ChildResource) (*ChildResource, error)
 services/logging/driver.GCPAuditSink.RecordAuditEntry(context.Context, *GCPLogEntry) error
 services/logging/driver.GCPLogging.CreateBucket(context.Context, string, string, *LogBucket) (*LogBucket, error)
+services/logging/driver.GCPLogging.CreateBucketAsync(context.Context, string, string, *LogBucket) (*LogBucket, error)
 services/logging/driver.GCPLogging.CreateExclusion(context.Context, string, *LogExclusion) (*LogExclusion, error)
 services/logging/driver.GCPLogging.CreateLogMetric(context.Context, string, *LogBasedMetric) (*LogBasedMetric, error)
 services/logging/driver.GCPLogging.CreateSink(context.Context, string, *LogSink) (*LogSink, error)
@@ -3710,6 +3759,7 @@ services/logging/driver.GCPLogging.ListLogNames(context.Context, string) ([]stri
 services/logging/driver.GCPLogging.ListSinks(context.Context, string) ([]LogSink, error)
 services/logging/driver.GCPLogging.ListViews(context.Context, string, string, string) ([]LogView, error)
 services/logging/driver.GCPLogging.UpdateBucket(context.Context, string, string, string, *BucketUpdate) (*LogBucket, error)
+services/logging/driver.GCPLogging.UpdateBucketAsync(context.Context, string, string, string, *BucketUpdate) (*LogBucket, error)
 services/logging/driver.GCPLogging.UpdateExclusion(context.Context, string, string, *ExclusionUpdate) (*LogExclusion, error)
 services/logging/driver.GCPLogging.UpdateLogMetric(context.Context, string, *LogBasedMetric) (*LogBasedMetric, error)
 services/logging/driver.GCPLogging.UpdateSink(context.Context, string, string, *SinkUpdate) (*LogSink, error)
@@ -5031,11 +5081,15 @@ services/relationaldb/driver.PendingMaintenanceActions.ApplyPendingMaintenanceAc
 services/relationaldb/driver.PendingMaintenanceActions.DescribePendingMaintenanceActions(context.Context, DescribePendingMaintenanceActionsInput) ([]ResourcePendingMaintenanceActions, error)
 services/relationaldb/driver.ReadReplicas.CreateDBInstanceReadReplica(context.Context, ReadReplicaConfig) (*Instance, error)
 services/relationaldb/driver.ReadReplicas.PromoteReadReplica(context.Context, string) (*Instance, error)
+services/relationaldb/driver.RedshiftCatalog.DescribeClusterVersions(context.Context, string, string) ([]RedshiftClusterVersion, error)
+services/relationaldb/driver.RedshiftCatalog.DescribeOrderableClusterOptions(context.Context, string, string) ([]RedshiftOrderableOption, error)
 services/relationaldb/driver.RedshiftCredentials.GetClusterCredentials(context.Context, ClusterCredentialsInput) (*ClusterCredentials, error)
 services/relationaldb/driver.RedshiftEventSubscriptions.CreateEventSubscription(context.Context, RedshiftEventSubscriptionConfig) (*RedshiftEventSubscription, error)
 services/relationaldb/driver.RedshiftEventSubscriptions.DeleteEventSubscription(context.Context, string) error
 services/relationaldb/driver.RedshiftEventSubscriptions.DescribeEventSubscriptions(context.Context, string) ([]RedshiftEventSubscription, error)
 services/relationaldb/driver.RedshiftEventSubscriptions.ModifyEventSubscription(context.Context, string, ModifyRedshiftEventSubscriptionInput) (*RedshiftEventSubscription, error)
+services/relationaldb/driver.RedshiftEvents.DescribeEvents(context.Context, *RedshiftEventsInput) ([]RedshiftEvent, error)
+services/relationaldb/driver.RedshiftEvents.ListEventCategories(context.Context, string) ([]RedshiftEventCategories, error)
 services/relationaldb/driver.RedshiftGroups.CreateClusterParameterGroup(context.Context, string, string, string, map[string]string) (*RedshiftParameterGroup, error)
 services/relationaldb/driver.RedshiftGroups.CreateClusterSubnetGroup(context.Context, string, string, []string, map[string]string) (*RedshiftSubnetGroup, error)
 services/relationaldb/driver.RedshiftGroups.DeleteClusterParameterGroup(context.Context, string) error
@@ -5044,13 +5098,31 @@ services/relationaldb/driver.RedshiftGroups.DescribeClusterParameterGroups(conte
 services/relationaldb/driver.RedshiftGroups.DescribeClusterParameters(context.Context, string) ([]Parameter, error)
 services/relationaldb/driver.RedshiftGroups.DescribeClusterSubnetGroups(context.Context, []string) ([]RedshiftSubnetGroup, error)
 services/relationaldb/driver.RedshiftGroups.ModifyClusterParameterGroup(context.Context, string, []Parameter) (*RedshiftParameterGroup, error)
+services/relationaldb/driver.RedshiftGroups.ModifyClusterSubnetGroup(context.Context, string, *string, []string) (*RedshiftSubnetGroup, error)
 services/relationaldb/driver.RedshiftGroups.ResetClusterParameterGroup(context.Context, string, []string, bool) (*RedshiftParameterGroup, error)
 services/relationaldb/driver.RedshiftIAMRoles.ModifyClusterIamRoles(context.Context, string, []string, []string, *string) (*Cluster, error)
+services/relationaldb/driver.RedshiftLogging.DescribeLoggingStatus(context.Context, string) (*RedshiftLoggingStatus, error)
+services/relationaldb/driver.RedshiftLogging.DisableLogging(context.Context, string) (*RedshiftLoggingStatus, error)
+services/relationaldb/driver.RedshiftLogging.EnableLogging(context.Context, string, *RedshiftLoggingStatus) (*RedshiftLoggingStatus, error)
 services/relationaldb/driver.RedshiftPauser.PauseCluster(context.Context, string) (*Cluster, error)
 services/relationaldb/driver.RedshiftPauser.ResumeCluster(context.Context, string) (*Cluster, error)
+services/relationaldb/driver.RedshiftReservedNodes.DescribeReservedNodeOfferings(context.Context, string) ([]RedshiftReservedNodeOffering, error)
+services/relationaldb/driver.RedshiftReservedNodes.DescribeReservedNodes(context.Context, string) ([]RedshiftReservedNode, error)
+services/relationaldb/driver.RedshiftReservedNodes.PurchaseReservedNodeOffering(context.Context, string, *int) (*RedshiftReservedNode, error)
+services/relationaldb/driver.RedshiftResizer.ResizeCluster(context.Context, RedshiftResizeInput) (*Cluster, error)
+services/relationaldb/driver.RedshiftScheduledActions.CreateScheduledAction(context.Context, string, RedshiftScheduledActionInput) (*RedshiftScheduledAction, error)
+services/relationaldb/driver.RedshiftScheduledActions.DeleteScheduledAction(context.Context, string) error
+services/relationaldb/driver.RedshiftScheduledActions.DescribeScheduledActions(context.Context, RedshiftScheduledActionFilter) ([]RedshiftScheduledAction, error)
+services/relationaldb/driver.RedshiftScheduledActions.ModifyScheduledAction(context.Context, string, RedshiftScheduledActionInput) (*RedshiftScheduledAction, error)
+services/relationaldb/driver.RedshiftSecurityGroups.AuthorizeClusterSecurityGroupIngress(context.Context, string, RedshiftIngressRule) (*RedshiftSecurityGroup, error)
+services/relationaldb/driver.RedshiftSecurityGroups.CreateClusterSecurityGroup(context.Context, string, string, map[string]string) (*RedshiftSecurityGroup, error)
+services/relationaldb/driver.RedshiftSecurityGroups.DeleteClusterSecurityGroup(context.Context, string) error
+services/relationaldb/driver.RedshiftSecurityGroups.DescribeClusterSecurityGroups(context.Context, *RedshiftSecurityGroupFilter) ([]RedshiftSecurityGroup, error)
+services/relationaldb/driver.RedshiftSecurityGroups.RevokeClusterSecurityGroupIngress(context.Context, string, RedshiftIngressRule) (*RedshiftSecurityGroup, error)
 services/relationaldb/driver.RedshiftSnapshotModifier.ModifyClusterSnapshot(context.Context, string, *int, bool) (*ClusterSnapshot, error)
 services/relationaldb/driver.RedshiftTagger.CreateTags(context.Context, string, map[string]string) error
 services/relationaldb/driver.RedshiftTagger.DeleteTags(context.Context, string, []string) error
+services/relationaldb/driver.RedshiftTagger.DescribeTaggedResources(context.Context, *RedshiftTagFilter) ([]RedshiftTaggedResource, error)
 services/relationaldb/driver.RedshiftTagger.DescribeTags(context.Context, string) (map[string]string, error)
 services/relationaldb/driver.RelationalDB.CreateCluster(context.Context, ClusterConfig) (*Cluster, error)
 services/relationaldb/driver.RelationalDB.CreateClusterSnapshot(context.Context, ClusterSnapshotConfig) (*ClusterSnapshot, error)
@@ -5105,17 +5177,40 @@ services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, s
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
 services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
+services/resourceexplorer2/driver.AccountServices.GetAccountLevelServiceConfiguration(context.Context) (*OrgConfiguration, error)
+services/resourceexplorer2/driver.AccountServices.GetManagedView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceIndex(context.Context) (*Index, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.ListManagedViews(context.Context, ListManagedViewsInput) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceIndexes(context.Context, ListServiceIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceViews(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListStreamingAccessForServices(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.IndexCreator.CreateIndexWithOptions(context.Context, CreateIndexInput) (*Index, error)
+services/resourceexplorer2/driver.IndexPager.ListIndexesPage(context.Context, ListIndexesInput) ([]Index, string, error)
 services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
 services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
 services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)
 services/resourceexplorer2/driver.Indexes.ListIndexes(context.Context) ([]Index, error)
+services/resourceexplorer2/driver.Indexes.ListIndexesForMembers(context.Context, ListMemberIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.Indexes.UpdateIndexType(context.Context, string, string) (*Index, error)
+services/resourceexplorer2/driver.ResourceExplorer embeds AccountServices
 services/resourceexplorer2/driver.ResourceExplorer embeds Indexes
+services/resourceexplorer2/driver.ResourceExplorer embeds Searches
+services/resourceexplorer2/driver.ResourceExplorer embeds Setups
 services/resourceexplorer2/driver.ResourceExplorer embeds Tags
 services/resourceexplorer2/driver.ResourceExplorer embeds Views
+services/resourceexplorer2/driver.Searches.ListResources(context.Context, ListResourcesInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Searches.ListSupportedResourceTypes(context.Context, Page) ([]SupportedResourceType, string, error)
+services/resourceexplorer2/driver.Searches.Search(context.Context, SearchInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Setups.CreateResourceExplorerSetup(context.Context, CreateSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.DeleteResourceExplorerSetup(context.Context, DeleteSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.GetResourceExplorerSetup(context.Context, GetSetupInput) ([]RegionStatus, string, error)
 services/resourceexplorer2/driver.Tags.ListTagsForResource(context.Context, string) (map[string]string, error)
 services/resourceexplorer2/driver.Tags.TagResource(context.Context, string, map[string]string) error
 services/resourceexplorer2/driver.Tags.UntagResource(context.Context, string, []string) error
+services/resourceexplorer2/driver.ViewPager.ListViewsPage(context.Context, Page) ([]string, string, error)
 services/resourceexplorer2/driver.Views.AssociateDefaultView(context.Context, string) error
+services/resourceexplorer2/driver.Views.BatchGetView(context.Context, []string) ([]View, []ViewError, error)
 services/resourceexplorer2/driver.Views.CreateView(context.Context, ViewInput) (*View, error)
 services/resourceexplorer2/driver.Views.DeleteView(context.Context, string) error
 services/resourceexplorer2/driver.Views.DisassociateDefaultView(context.Context) error
@@ -5891,11 +5986,13 @@ services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled(context.Context) (
 services/storage/driver.AzureSoftDeleteBlob.UndeleteBlob(context.Context, string, string) error
 services/storage/driver.AzureStorageAccountMover.MoveStorageAccount(context.Context, string, string, string) error
 services/storage/driver.AzureStorageAccounts.CheckAccountSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckBlobServiceName(string) error
 services/storage/driver.AzureStorageAccounts.CheckContainerResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicy(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicyName(string, string) error
 services/storage/driver.AzureStorageAccounts.CheckQueueResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckServiceSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckStorageAccountLocation(string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountName(string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountSKU(string) error
 services/storage/driver.AzureStorageAccounts.CheckTableResource(string) error

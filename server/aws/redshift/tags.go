@@ -3,15 +3,16 @@ package redshift
 import (
 	"encoding/xml"
 	"net/http"
-	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 type taggedResourceXML struct {
 	ResourceName string `xml:"ResourceName"`
+	ResourceType string `xml:"ResourceType"`
 	Key          string `xml:"Tag>Key"`
 	Value        string `xml:"Tag>Value"`
 }
@@ -32,6 +33,7 @@ type describeTagsResponse struct {
 	XMLName   xml.Name            `xml:"DescribeTagsResponse"`
 	Xmlns     string              `xml:"xmlns,attr"`
 	Resources []taggedResourceXML `xml:"DescribeTagsResult>TaggedResources>TaggedResource"`
+	Marker    string              `xml:"DescribeTagsResult>Marker,omitempty"`
 	Metadata  responseMetadata    `xml:"ResponseMetadata"`
 }
 
@@ -82,26 +84,31 @@ func (h *Handler) describeTags(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resourceName := r.Form.Get("ResourceName")
-
-	tags, err := tagger.DescribeTags(r.Context(), resourceName)
+	tags, err := tagger.DescribeTaggedResources(r.Context(), &rdbdriver.RedshiftTagFilter{
+		ResourceName: r.Form.Get("ResourceName"),
+		ResourceType: r.Form.Get("ResourceType"),
+		Keys:         awsquery.ListStrings(r.Form, "TagKeys.TagKey"),
+		Values:       awsquery.ListStrings(r.Form, "TagValues.TagValue"),
+	})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	keys := make([]string, 0, len(tags))
-	for k := range tags {
-		keys = append(keys, k)
+	page, err := pagination.KeyedPage(tags,
+		func(t rdbdriver.RedshiftTaggedResource) []string { return []string{t.ResourceName, t.Key} }, pagination.Ascending,
+		r.Form.Get("Marker"), clampMaxRecords(formInt(r.Form.Get("MaxRecords"))))
+	if err != nil {
+		writeInvalidMarker(w)
+		return
 	}
-	sort.Strings(keys)
 
-	out := make([]taggedResourceXML, 0, len(keys))
-	for _, k := range keys {
-		out = append(out, taggedResourceXML{ResourceName: resourceName, Key: k, Value: tags[k]})
+	out := make([]taggedResourceXML, 0, len(page.Items))
+	for _, t := range page.Items {
+		out = append(out, taggedResourceXML{ResourceName: t.ResourceName, ResourceType: t.ResourceType, Key: t.Key, Value: t.Value})
 	}
 
 	awsquery.WriteXMLResponse(w, describeTagsResponse{
-		Xmlns: Namespace, Resources: out, Metadata: responseMetadata{RequestID: awsquery.RequestID},
+		Xmlns: Namespace, Resources: out, Marker: page.NextPageToken, Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

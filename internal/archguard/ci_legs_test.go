@@ -349,8 +349,7 @@ func onlyNightly(cond string) bool {
 // that one go test.
 func nightlyRaceStep(j ciJob) bool {
 	for _, st := range j.Steps {
-		if strings.Contains(st.Run, nightlyRaceRun) && strings.Contains(st.Run, `= "schedule"`) &&
-			strings.Contains(st.Run, `= "workflow_dispatch"`) &&
+		if strings.Contains(st.Run, nightlyRaceRun) && strings.Contains(st.Run, `if [ "${AFTERNOON:-}" != true ]`) &&
 			(st.Env["CLOUDEMU_SERVE"] == serveGuards || j.Env["CLOUDEMU_SERVE"] == serveGuards) {
 			return true
 		}
@@ -1389,7 +1388,9 @@ func TestRealUserLegsCatches(t *testing.T) {
 		}, nightlyRaceRun},
 		"race-schedule-only": {func(wf *ciWorkflow) {
 			editJob(wf, raceJobName, func(j *ciJob) {
-				editRunSteps(j, nightlyRaceRun, func(st *ciStep) { st.Run = strings.Replace(st.Run, `= "workflow_dispatch"`, `= "x"`, 1) })
+				editRunSteps(j, nightlyRaceRun, func(st *ciStep) {
+					st.Run = strings.Replace(st.Run, `"${AFTERNOON:-}" != true`, `"${AFTERNOON:-}" = false`, 1)
+				})
 			})
 		}, nightlyRaceRun},
 		"race-runs-real-user": {func(wf *ciWorkflow) {
