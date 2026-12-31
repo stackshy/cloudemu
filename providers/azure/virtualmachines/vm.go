@@ -182,6 +182,9 @@ type instanceData struct {
 	// Plan is the marketplace purchase plan the VM was created from
 	// (VirtualMachine.plan), nil for a first-party image. Immutable after create.
 	Plan *driver.MarketplacePlan
+	// ComputerName and AdminUsername are the osProfile values fixed at create.
+	ComputerName  string
+	AdminUsername string
 	// engineBacked is true when a real config.ComputeEngine backs this
 	// instance, so Terminate deprovisions it and console output is read from
 	// the engine rather than synthesized.
@@ -509,6 +512,8 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 			Region:        cfg.Region,
 			ResourceGroup: cfg.ResourceGroup,
 			PowerState:    powerStateRunning,
+			ComputerName:  cfg.ComputerName,
+			AdminUsername: cfg.AdminUsername,
 
 			NetworkInterfaceIDs: slices.Clone(nicIDs),
 		}
@@ -954,9 +959,15 @@ func applyMutableConfig(inst *instanceData, cfg driver.InstanceConfig, instanceI
 // replace since it is never part of the caller-supplied patch.Tags and
 // findByName depends on it surviving a tag PATCH. Everything else (priority,
 // licenseType, image, zones, …) is left untouched, unlike UpdateInstance's
-// full-config replace.
+// full-config replace. A PATCH that changes osProfile.computerName or
+// osProfile.adminUsername is refused: both are fixed when the VM is created.
 func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.AzureVMPatch) error {
-	ok := m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
+	found, err := m.instances.Mutate(instanceID, func(instp **instanceData) error {
+		inst := *instp
+		if err := rejectOSProfileChange(inst, patch); err != nil {
+			return err
+		}
+
 		if patch.VMSize != "" {
 			inst.InstanceType = patch.VMSize
 		}
@@ -978,11 +989,36 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 			inst.Identity = resolveIdentity(patch.Identity, instanceID)
 		}
 
-		return inst
-	})
+		// A snapshot from before these fields were stored has no value yet.
+		// Record the first PATCH that names one, then refuse a later change.
+		if patch.ComputerName != nil && inst.ComputerName == "" {
+			inst.ComputerName = *patch.ComputerName
+		}
 
-	if !ok {
+		if patch.AdminUsername != nil && inst.AdminUsername == "" {
+			inst.AdminUsername = *patch.AdminUsername
+		}
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
+	}
+
+	return err
+}
+
+// rejectOSProfileChange refuses a PATCH that changes the computer name or the
+// admin user name. Both are fixed when the VM is created.
+func rejectOSProfileChange(inst *instanceData, patch driver.AzureVMPatch) error {
+	if patch.AdminUsername != nil && inst.AdminUsername != "" && *patch.AdminUsername != inst.AdminUsername {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureReasonPropertyChangeNotAllowed,
+			"Changing property 'properties.osProfile.adminUsername' is not allowed.")
+	}
+
+	if patch.ComputerName != nil && inst.ComputerName != "" && *patch.ComputerName != inst.ComputerName {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.AzureReasonPropertyChangeNotAllowed,
+			"Changing property 'properties.osProfile.computerName' is not allowed.")
 	}
 
 	return nil
