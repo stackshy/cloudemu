@@ -9,10 +9,12 @@
 package seed
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"regexp"
 	"slices"
@@ -126,11 +128,20 @@ type Target struct {
 	OCICompartment string
 }
 
-// Load parses fixtures from JSON bytes.
+var errTrailingData = errors.New("parse fixtures: unexpected trailing data")
+
+// Load parses a single JSON fixture, rejecting unknown fields.
 func Load(data []byte) (Fixtures, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+
 	var f Fixtures
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := dec.Decode(&f); err != nil {
 		return Fixtures{}, fmt.Errorf("parse fixtures: %w", err)
+	}
+	// Decode reads one value. Only whitespace may follow it.
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return Fixtures{}, errTrailingData
 	}
 	return f, nil
 }
