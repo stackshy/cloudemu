@@ -27,12 +27,19 @@ package datafactory
 
 import (
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
+
+const managedVNetSubResource = "managedVirtualNetworks"
+
+type emptyListResult struct {
+	Value []any `json:"value"`
+}
 
 // Handler serves Microsoft.DataFactory/factories ARM requests against a Data
 // Factory driver.
@@ -82,8 +89,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// A factory child resource (linked services, datasets, pipelines, triggers,
 	// ...) is a separate resource type the core control plane does not model yet.
-	// Reject cleanly rather than misparsing it as a factory request.
+	// managedVirtualNetworks returns an empty list so Terraform can read/import
+	// azurerm_data_factory cleanly.
 	if rp.SubResource != "" {
+		if strings.EqualFold(rp.SubResource, managedVNetSubResource) && rp.SubResourceName == "" {
+			h.listManagedVirtualNetworks(w, r, &rp)
+			return
+		}
+
 		writeSubResourceDeferred(w)
 		return
 	}
@@ -100,6 +113,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+func (h *Handler) listManagedVirtualNetworks(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	if _, err := h.df.GetFactory(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, emptyListResult{Value: []any{}})
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

@@ -10,7 +10,7 @@ import (
 
 // CreateSecurityConfiguration stores a new security configuration. A duplicate name or
 // missing name/body is rejected with the InvalidRequestException EMR returns.
-func (s *Mock) CreateSecurityConfiguration(_ context.Context, name, config string) (time.Time, error) {
+func (s *Mock) CreateSecurityConfiguration(ctx context.Context, name, config string) (time.Time, error) {
 	if name == "" {
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration name is required.")
 	}
@@ -19,10 +19,9 @@ func (s *Mock) CreateSecurityConfiguration(_ context.Context, name, config strin
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration is required.")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, now, done := s.begin(ctx)
+	defer done()
 
-	now := s.clock.Now().UTC()
 	if !s.secConfig.SetIfAbsent(name, &driver.SecurityConfig{Name: name, Config: config, Created: now}) {
 		return time.Time{}, cerrors.Newf(cerrors.InvalidArgument, "Security configuration with name '%s' already exists.", name)
 	}

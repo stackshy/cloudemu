@@ -174,7 +174,9 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 
 AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique
 
+- `CreateOrUpdateKeyPairScoped`: CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one
 - `DeleteKeyPairScoped`
+- `GenerateKeyPairOfType`: GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
 - `GenerateKeyPairScoped`
 - `GetKeyPairScoped`
 - `UpdateKeyPairScoped`
@@ -214,6 +216,14 @@ AzureVMDeleter is an optional Azure-only capability that removes VMs
 
 - `DeleteInstances`
 
+### AzureVMExtensionImages
+
+AzureVMExtensionImages is an OPTIONAL, type-asserted capability implemented
+
+- `GetExtensionImageVersion`: GetExtensionImageVersion returns the image of one version.
+- `ListExtensionImageTypes`: ListExtensionImageTypes returns the extension types a publisher offers,
+- `ListExtensionImageVersions`: ListExtensionImageVersions returns the published versions of one
+
 ### AzureVMExtensions
 
 AzureVMExtensions is an optional Azure-only capability for VM extensions.
@@ -231,7 +241,7 @@ ConsoleReader is an optional capability a Compute implementation may provide
 
 ### ImageTagUpdater
 
-ImageTagUpdater is an optional capability for replacing the tag set of an
+ImageTagUpdater is an optional capability for updating the user tags of an
 
 - `UpdateImageTags`
 

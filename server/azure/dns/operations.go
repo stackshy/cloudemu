@@ -32,11 +32,21 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 		Scope:   scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	}
 
+	create := h.dns.CreateZone
+
 	// CreateOrUpdate is upsert. Try to update a zone that already exists in
 	// THIS scope; only create when none does. Matching by scope (not just
 	// name) means a same-named zone in another resource group is never
-	// hijacked; it stays a distinct zone.
-	if info, uerr := h.dns.UpdateZone(r.Context(), cfg); uerr == nil {
+	// hijacked; it stays a distinct zone. With If-None-Match: * it only creates.
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		zones, err := h.zones()
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		create = zones.CreateZoneIfAbsent
+	} else if info, uerr := h.dns.UpdateZone(r.Context(), cfg); uerr == nil {
 		azurearm.WriteJSON(w, http.StatusOK, toZoneJSON(rp, info))
 		return
 	} else if !cerrors.IsNotFound(uerr) {
@@ -44,7 +54,7 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	info, err := h.dns.CreateZone(r.Context(), cfg)
+	info, err := create(r.Context(), cfg)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -399,7 +409,7 @@ func (h *Handler) deleteRecord(
 }
 
 // listRecordSets backs RecordSets.ListByDnsZone / ListAllByDnsZone: every
-// record set in the zone, unfiltered.
+// record set in the zone, of every type.
 func (h *Handler) listRecordSets(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	h.writeRecordSetList(w, r, rp, "")
 }
@@ -410,8 +420,13 @@ func (h *Handler) listRecordSetsByType(w http.ResponseWriter, r *http.Request, r
 	h.writeRecordSetList(w, r, rp, recordTypeSegment(rp.SubResource))
 }
 
+// recordSetNameSuffixParam limits a record set list to the names that end with
+// "." and its value.
+const recordSetNameSuffixParam = "$recordsetnamesuffix"
+
 // writeRecordSetList lists a zone's record sets, optionally filtered to a
-// single record type. An empty filterType returns every record set.
+// single record type and to the request's name suffix. An empty filterType
+// returns every type.
 func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 	rp *azurearm.ResourcePath, filterType string) {
 	zoneID, err := h.resolveZoneID(r.Context(), rp)
@@ -426,10 +441,15 @@ func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	suffix := r.URL.Query().Get(recordSetNameSuffixParam)
 	out := make([]recordSetJSON, 0, len(records))
 
 	for i := range records {
 		if filterType != "" && !strings.EqualFold(records[i].Type, filterType) {
+			continue
+		}
+
+		if !hasNameSuffix(records[i].Name, suffix) {
 			continue
 		}
 
@@ -438,4 +458,10 @@ func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 
 	page, next := azurearm.Paginate(r, out, azurearm.DefaultPageSize)
 	azurearm.WriteJSON(w, http.StatusOK, recordSetListResult{Value: page, NextLink: next})
+}
+
+// hasNameSuffix reports whether name ends with "." and suffix, in any letter
+// case. An empty suffix matches every name.
+func hasNameSuffix(name, suffix string) bool {
+	return suffix == "" || strings.HasSuffix(strings.ToLower(name), "."+strings.ToLower(suffix))
 }

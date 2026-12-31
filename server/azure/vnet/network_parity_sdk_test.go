@@ -155,6 +155,28 @@ func TestSDKNICIPConfigurationsListAndGet(t *testing.T) {
 	}
 }
 
+// A Static address that Azure reserves is refused, and the NIC is not stored.
+func TestSDKNICStaticAddressReserved(t *testing.T) {
+	ts := newParityServer(t)
+	ctx := context.Background()
+	nics, _ := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+
+	parityVNetWithSubnet(t, ts)
+
+	body := parityNICBody(nil)
+	props := body.Properties.IPConfigurations[0].Properties
+	props.PrivateIPAllocationMethod = to.Ptr(armnetwork.IPAllocationMethodStatic)
+	props.PrivateIPAddress = to.Ptr("10.0.1.1")
+
+	if _, err := nics.BeginCreateOrUpdate(ctx, "rg-1", "nic1", body, nil); err == nil || respStatus(t, err) != 400 {
+		t.Fatalf("create with a reserved address: want 400, got %v", err)
+	}
+
+	if _, err := nics.Get(ctx, "rg-1", "nic1", nil); err == nil || respStatus(t, err) != 404 {
+		t.Fatalf("get after the refusal: want 404, got %v", err)
+	}
+}
+
 // A load balancer whose backend pool a NIC still references cannot be deleted.
 func TestSDKDeleteLoadBalancerInUseByNIC(t *testing.T) {
 	ts := newParityServer(t)

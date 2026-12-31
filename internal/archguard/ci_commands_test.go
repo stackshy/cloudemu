@@ -10,13 +10,16 @@ import (
 )
 
 const (
-	compatJobName = "Compat matrix"
-	formatJobName = "Format"
+	compatJobName  = "Compat matrix"
+	compileJobName = "Contrib compile"
+	formatJobName  = "Format"
 
 	// saveCondition is on every step that saves a cache: a cache of another
 	// branch cannot be read by a pull request and takes the quota of the ones
 	// that can.
 	saveCondition = "github.ref == 'refs/heads/development'"
+	// goCacheIf is when the Go cache job runs: on development, unless the caches are new.
+	goCacheIf = "${{ !cancelled() && " + saveCondition + " && needs.changes.outputs.caches != 'false' }}"
 
 	smokeEngines = "contrib/server/smoke-engines.sh cloudemu-engines:ci"
 )
@@ -101,18 +104,22 @@ func hasPlainStep(j ciJob, cmd, cond string) bool {
 	})
 }
 
-// checkPullRequestTypes wants a run when a pull request gets another base
-// branch: Ratchets and Lint compare with it.
+// checkPullRequestTypes wants a run for each push to a pull request, and none for
+// a new title or description, which would run every job again on the same files.
 func checkPullRequestTypes(wf ciWorkflow) []string {
 	pr, _ := wf.On["pull_request"].(map[string]any)
 	types := matrixValues(pr["types"])
 
 	var out []string
 
-	for _, want := range []string{"opened", "synchronize", "reopened", "edited"} {
+	for _, want := range []string{"opened", "synchronize", "reopened"} {
 		if !slices.Contains(types, want) {
 			out = append(out, fmt.Sprintf("on.pull_request.types must list %s, got %v", want, types))
 		}
+	}
+
+	if slices.Contains(types, "edited") {
+		out = append(out, "on.pull_request.types must not list edited: a new description would run every job again")
 	}
 
 	return out
@@ -240,10 +247,13 @@ func TestCIRunsExactCommandsCatches(t *testing.T) {
 		"compat-stat":        {replace(compatJobName, "exit 1", "true"), `with "modify" it failed: false`},
 		"compat-tracked": {replace(compatJobName, "git status --porcelain -- docs/compat/", "git diff --name-only docs/compat/"),
 			`with "add" it failed: false`},
-		"test-short":        {replace(testLegName, "go test -count=1", "go test -count=1 -short"), "go test -short"},
-		"test-skip":         {replace(testLegName, `-skip "$SKIP"`, "-skip 'TestFlaky|TestSlow'"), "filters its tests with"},
-		"structure-filter":  {replace(checksJobName, "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
-		"base-change-unrun": {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list edited"},
+		"test-short":       {replace(testLegName, "go test -count=1", "go test -count=1 -short"), "go test -short"},
+		"test-skip":        {replace(testLegName, `-skip "$SKIP"`, "-skip 'TestFlaky|TestSlow'"), "filters its tests with"},
+		"structure-filter": {replace(checksJobName, "-run TestGuardStructure", "-run TestStructure"), "filters its tests with"},
+		"push-unrun":       {func(wf *ciWorkflow) { wf.On["pull_request"] = nil }, "must list synchronize"},
+		"edit-runs-again": {func(wf *ciWorkflow) {
+			wf.On["pull_request"] = map[string]any{"types": []any{"opened", "synchronize", "reopened", "edited"}}
+		}, "must not list edited"},
 		"engines-off": {func(wf *ciWorkflow) {
 			editJob(wf, realUserImageName, func(j *ciJob) { editRunSteps(j, smokeEngines, func(st *ciStep) { st.If = "false" }) })
 		}, "must run " + smokeEngines},
@@ -418,7 +428,7 @@ func checkCacheWriters(wf ciWorkflow) []string {
 
 	for _, id := range slices.Sorted(maps.Keys(wf.Jobs)) {
 		j := wf.Jobs[id]
-		if own := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"; j.Permissions["actions"] == "write" && !own {
+		if own := j.Name == goCacheJobName && j.If == goCacheIf; j.Permissions["actions"] == "write" && !own {
 			out = append(out, fmt.Sprintf("%s: only %q, on development, may have actions: write", id, goCacheJobName))
 		}
 	}

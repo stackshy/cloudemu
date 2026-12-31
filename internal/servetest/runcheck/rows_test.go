@@ -33,6 +33,19 @@ func rowsOf(t *testing.T, file, counted string) []string {
 	return passedRows(final, counted)
 }
 
+// TestRowName: a row is listed by its directory, whichever path its module has.
+func TestRowName(t *testing.T) {
+	for pkg, want := range map[string]string{
+		"github.com/stackshy/cloudemu/v2/cmd/cloudemu":              "cmd/cloudemu:TestA",
+		"github.com/stackshy/cloudemu/v2/contrib/server":            "contrib/server:TestA",
+		"github.com/stackshy/cloudemu/contrib/realengine/functions": "contrib/realengine/functions:TestA",
+	} {
+		if got := rowName(testKey{pkg: pkg, test: "TestA"}); got != want {
+			t.Errorf("%s: %q, want %q", pkg, got, want)
+		}
+	}
+}
+
 // TestCheckFileComparesRows proves a step passes only with exactly its listed
 // rows: a lost row fails though a new one keeps the count, a skipped one
 // fails, and an unlisted one fails but in the nightly, where it warns.
@@ -231,6 +244,56 @@ func TestSkippedRowsAreNotAsked(t *testing.T) {
 		if err != nil || !slices.Equal(got.rows, want) || got.minimum != len(want) || len(want) == len(whole) {
 			t.Errorf("%s asks for %d rows and at least %d, want %d of %d (%v)", name, len(got.rows), got.minimum, len(want), len(whole), err)
 		}
+	}
+}
+
+// TestListedParentIsNotCounted wants a run with -skip to pass when the list
+// names a test next to its subtests: the test must run, but only its subtests
+// count toward the minimum. A lost subtest still fails.
+func TestListedParentIsNotCounted(t *testing.T) {
+	const key = "realuser-binary/gcp"
+
+	lists := fstest.MapFS{"rows/" + key + ".txt": {Data: []byte(
+		"p:TestCLI/CL5\np:TestCLI/CL5-b\np:TestCLI/CL5/disk/a\np:TestCLI/CL5/ls\np:TestState/s3\n")}}
+
+	pass := func(name string) [3]string { return [3]string{"pass", name, ""} }
+	ran := [][3]string{pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI/CL5/disk/a"), pass("TestCLI/CL5/disk"), pass("TestCLI")}
+
+	for name, tc := range map[string]struct {
+		skip    string
+		run     string
+		minimum int
+		code    int
+		want    string // in the output
+	}{
+		"all ran": {"^TestState$", jsonRun(append(slices.Clone(ran), pass("TestCLI/CL5/ls"))...), 3, exitOK,
+			"3 rows passed (4 listed, minimum 3)"},
+		"subtest lost": {"^TestState$", jsonRun(ran...), 3, exitProblems, "missing row: p:TestCLI/CL5/ls"},
+		"subtests left out": {"^TestState$|^TestCLI$/^CL5$/.", jsonRun(pass("TestCLI/CL5"), pass("TestCLI/CL5-b"), pass("TestCLI")), 2, exitOK,
+			"2 rows passed (2 listed, minimum 2)"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			left, err := rowset.Compile(tc.skip)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			want, err := wantedRows(lists, map[string]int{key: 1}, key, left)
+			if err != nil || want.minimum != tc.minimum {
+				t.Fatalf("wants at least %d of %q, want %d (%v)", want.minimum, want.rows, tc.minimum, err)
+			}
+
+			file := filepath.Join(t.TempDir(), "run.json")
+			if err := os.WriteFile(file, []byte(tc.run), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			var out, errOut bytes.Buffer
+
+			if code := checkFile(file, want, &out, &errOut); code != tc.code || !strings.Contains(out.String(), tc.want) {
+				t.Errorf("exit %d, want %d and %q: %s%s", code, tc.code, tc.want, out.String(), errOut.String())
+			}
+		})
 	}
 }
 

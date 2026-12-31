@@ -11,13 +11,13 @@ import (
 	"testing"
 
 	"cloud.google.com/go/storage"
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/blobstore"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/contrib/realengine/blobstore"
 )
 
 const gcsProject = "cloudemu-blob-project"

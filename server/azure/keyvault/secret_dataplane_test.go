@@ -120,58 +120,36 @@ func TestSDKKeyVaultExpiryRoundTrip(t *testing.T) {
 	}
 }
 
-// TestSDKKeyVaultExpiredSecretForbidsGet proves an expired secret's current
-// version 403s on get rather than returning the (unusable) value, matching
-// real Key Vault, which never falls back to an earlier version either.
-func TestSDKKeyVaultExpiredSecretForbidsGet(t *testing.T) {
+// TestSDKKeyVaultGetSecretOutsideValidityWindow proves an expired and a
+// not-yet-valid secret can both be read, as on real Key Vault, where exp and
+// nbf are informational for secrets.
+func TestSDKKeyVaultGetSecretOutsideValidityWindow(t *testing.T) {
 	client := newSecretsClient(t)
 	ctx := context.Background()
 
-	past := time.Now().Add(-time.Hour)
-
-	if _, err := client.SetSecret(ctx, "expired", azsecrets.SetSecretParameters{
-		Value:            to.Ptr("v"),
-		SecretAttributes: &azsecrets.SecretAttributes{Expires: to.Ptr(past)},
-	}, nil); err != nil {
-		t.Fatalf("SetSecret: %v", err)
+	tests := map[string]*azsecrets.SecretAttributes{
+		"expired":   {Expires: to.Ptr(time.Now().Add(-time.Hour))},
+		"premature": {NotBefore: to.Ptr(time.Now().Add(time.Hour))},
 	}
 
-	_, err := client.GetSecret(ctx, "expired", "", nil)
+	for name, attrs := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := client.SetSecret(ctx, name, azsecrets.SetSecretParameters{
+				Value:            to.Ptr("v"),
+				SecretAttributes: attrs,
+			}, nil); err != nil {
+				t.Fatalf("SetSecret: %v", err)
+			}
 
-	var respErr *azcore.ResponseError
-	if !errors.As(err, &respErr) || respErr.StatusCode != 403 {
-		t.Fatalf("GetSecret(expired): got %v, want 403", err)
-	}
+			got, err := client.GetSecret(ctx, name, "", nil)
+			if err != nil {
+				t.Fatalf("GetSecret: %v", err)
+			}
 
-	if respErr.ErrorCode != "Forbidden" {
-		t.Fatalf("error code = %q, want Forbidden", respErr.ErrorCode)
-	}
-}
-
-// TestSDKKeyVaultNotYetValidSecretForbidsGet mirrors the expired case for a
-// secret whose notBefore window has not opened yet.
-func TestSDKKeyVaultNotYetValidSecretForbidsGet(t *testing.T) {
-	client := newSecretsClient(t)
-	ctx := context.Background()
-
-	future := time.Now().Add(time.Hour)
-
-	if _, err := client.SetSecret(ctx, "premature", azsecrets.SetSecretParameters{
-		Value:            to.Ptr("v"),
-		SecretAttributes: &azsecrets.SecretAttributes{NotBefore: to.Ptr(future)},
-	}, nil); err != nil {
-		t.Fatalf("SetSecret: %v", err)
-	}
-
-	_, err := client.GetSecret(ctx, "premature", "", nil)
-
-	var respErr *azcore.ResponseError
-	if !errors.As(err, &respErr) || respErr.StatusCode != 403 {
-		t.Fatalf("GetSecret(not yet valid): got %v, want 403", err)
-	}
-
-	if respErr.ErrorCode != "Forbidden" {
-		t.Fatalf("error code = %q, want Forbidden", respErr.ErrorCode)
+			if got.Value == nil || *got.Value != "v" {
+				t.Fatalf("value = %v, want v", got.Value)
+			}
+		})
 	}
 }
 

@@ -21,8 +21,9 @@ type Tag struct {
 	Value string
 }
 
-// Step is a cluster step (a submitted job). Steps execute instantly, so their
-// creation/start/end timeline collapses to the submission instant.
+// Step is a cluster step (a submitted job). By default a step runs to completion
+// the moment it is submitted; with asynchronous settling enabled it walks
+// PENDING, RUNNING and COMPLETED on the provider clock.
 type Step struct {
 	ID              string
 	Name            string
@@ -33,6 +34,13 @@ type Step struct {
 	ActionOnFailure string
 	State           string
 	Submitted       time.Time
+	// Started and Ended are nil until the step reaches that point.
+	Started *time.Time
+	Ended   *time.Time
+	// DueAt is when the step leaves its RUNNING or CANCEL_PENDING state.
+	DueAt *time.Time
+	// ExecutionRoleArn is the runtime role the step was submitted with.
+	ExecutionRoleArn string
 }
 
 // Configuration is an application configuration: a classification such as
@@ -78,6 +86,62 @@ type Cluster struct {
 	IdleTimeout              *int64
 	StepConcurrency          int32
 	Configurations           []Configuration
+
+	ClusterOptions
+
+	// InstanceCollectionType is INSTANCE_GROUP or INSTANCE_FLEET.
+	InstanceCollectionType string
+	InstanceFleets         []*InstanceFleet
+	ManagedScaling         *ManagedScalingPolicy
+
+	// NormalizedInstanceHours is the m1.small-equivalent hours used up to the
+	// moment the cluster was read.
+	NormalizedInstanceHours int32
+	// RetiredInstanceHours is the share of NormalizedInstanceHours contributed by
+	// nodes a resize already removed.
+	RetiredInstanceHours float64
+
+	// PhaseDuration is how long the cluster dwells in STARTING, BOOTSTRAPPING and
+	// TERMINATING, and StepDuration how long a step runs. Both are zero unless
+	// asynchronous settling was enabled when the cluster was created.
+	PhaseDuration time.Duration
+	StepDuration  time.Duration
+	// DueAt is when the cluster leaves STARTING, BOOTSTRAPPING or TERMINATING, or
+	// when a transient one whose steps are done leaves RUNNING.
+	DueAt *time.Time
+	// RunningSeen is when DescribeCluster first reported the current RUNNING
+	// state, nil when it has not.
+	RunningSeen *time.Time
+}
+
+// ClusterOptions are the RunJobFlow settings EMR stores and reports back on
+// DescribeCluster without acting on them here.
+type ClusterOptions struct {
+	AutoScalingRole         string
+	CustomAmiID             string
+	RepoUpgradeOnBoot       string
+	ScaleDownBehavior       string
+	OSReleaseLabel          string
+	LogEncryptionKmsKeyID   string
+	RequestedAmiVersion     string
+	RunningAmiVersion       string
+	EbsRootVolumeSize       *int32
+	EbsRootVolumeIops       *int32
+	EbsRootVolumeThroughput *int32
+	ExtendedSupport         *bool
+	SessionEnabled          *bool
+	KerberosAttributes      *KerberosAttributes
+	PlacementGroups         []PlacementGroupConfig
+	MonitoringConfiguration *MonitoringConfiguration
+
+	AvailabilityZone               string
+	RequestedAvailabilityZones     []string
+	RequestedSubnetIDs             []string
+	EmrManagedMasterSecurityGroup  string
+	EmrManagedSlaveSecurityGroup   string
+	ServiceAccessSecurityGroup     string
+	AdditionalMasterSecurityGroups []string
+	AdditionalSlaveSecurityGroups  []string
 }
 
 // InstanceGroup is a set of like-configured EC2 instances (MASTER/CORE/TASK)
@@ -94,14 +158,34 @@ type InstanceGroup struct {
 	Running      int32
 	State        string
 	Created      time.Time
+	Ready        *time.Time
+	End          *time.Time
 	Instances    []*Instance
+
+	CustomAmiID string
 	// Configurations are the group's own application configurations.
 	// ConfigurationsVersion counts its reconfigurations.
 	Configurations        []Configuration
 	ConfigurationsVersion int64
+	EbsConfiguration      *EbsConfiguration
+	AutoScaling           *AutoScalingPolicy
+
+	StateChangeCode    string
+	StateChangeMessage string
+
+	// The members below are worked out when the group is read.
+
+	// EbsBlockDevices are the volumes EbsConfiguration gives each instance.
+	EbsBlockDevices []EbsBlockDevice
+	// AutoScalingState is the state of AutoScaling, empty without a policy.
+	AutoScalingState string
+	// LastAppliedConfigurations and LastAppliedConfigurationsVersion are the last
+	// configurations that took effect.
+	LastAppliedConfigurations        []Configuration
+	LastAppliedConfigurationsVersion int64
 }
 
-// Instance is one EC2 node belonging to an instance group.
+// Instance is one EC2 node belonging to an instance group or an instance fleet.
 type Instance struct {
 	ID            string
 	Ec2InstanceID string
@@ -112,6 +196,15 @@ type Instance struct {
 	PrivateIP     string
 	State         string
 	Created       time.Time
+	Ready         *time.Time
+	End           *time.Time
+	// FleetID and Weight are set on instance-fleet nodes: the owning fleet and
+	// the capacity units the node provides.
+	FleetID string
+	Weight  int32
+
+	StateChangeCode    string
+	StateChangeMessage string
 }
 
 // BootstrapAction is a script run on cluster nodes before Hadoop starts.
@@ -148,7 +241,24 @@ type RunJobFlowInput struct {
 	BootstrapActions         []BootstrapActionConfigInput `json:"BootstrapActions"`
 	AutoTerminationPolicy    *AutoTerminationPolicy       `json:"AutoTerminationPolicy"`
 	StepConcurrencyLevel     *int32                       `json:"StepConcurrencyLevel"`
+	StepExecutionRoleArn     *string                      `json:"StepExecutionRoleArn"`
+	ManagedScalingPolicy     *ManagedScalingPolicy        `json:"ManagedScalingPolicy"`
+	AutoScalingRole          *string                      `json:"AutoScalingRole"`
+	CustomAmiID              *string                      `json:"CustomAmiId"`
+	RepoUpgradeOnBoot        string                       `json:"RepoUpgradeOnBoot"`
+	ScaleDownBehavior        string                       `json:"ScaleDownBehavior"`
+	OSReleaseLabel           *string                      `json:"OSReleaseLabel"`
+	LogEncryptionKmsKeyID    *string                      `json:"LogEncryptionKmsKeyId"`
+	AmiVersion               *string                      `json:"AmiVersion"`
+	EbsRootVolumeSize        *int32                       `json:"EbsRootVolumeSize"`
+	EbsRootVolumeIops        *int32                       `json:"EbsRootVolumeIops"`
+	EbsRootVolumeThroughput  *int32                       `json:"EbsRootVolumeThroughput"`
+	ExtendedSupport          *bool                        `json:"ExtendedSupport"`
+	SessionEnabled           *bool                        `json:"SessionEnabled"`
 	Configurations           []Configuration              `json:"Configurations"`
+	KerberosAttributes       *KerberosAttributes          `json:"KerberosAttributes"`
+	PlacementGroupConfigs    []PlacementGroupConfig       `json:"PlacementGroupConfigs"`
+	MonitoringConfiguration  *MonitoringConfiguration     `json:"MonitoringConfiguration"`
 }
 
 // JobFlowInstancesConfig models
@@ -162,6 +272,22 @@ type JobFlowInstancesConfig struct {
 	KeepJobFlowAliveWhenNoSteps *bool                      `json:"KeepJobFlowAliveWhenNoSteps"`
 	TerminationProtected        *bool                      `json:"TerminationProtected"`
 	InstanceGroups              []InstanceGroupConfigInput `json:"InstanceGroups"`
+	InstanceFleets              []InstanceFleetConfig      `json:"InstanceFleets"`
+	UnhealthyNodeReplacement    *bool                      `json:"UnhealthyNodeReplacement"`
+
+	Ec2SubnetIDs                   []string       `json:"Ec2SubnetIds"`
+	Placement                      *PlacementType `json:"Placement"`
+	EmrManagedMasterSecurityGroup  *string        `json:"EmrManagedMasterSecurityGroup"`
+	EmrManagedSlaveSecurityGroup   *string        `json:"EmrManagedSlaveSecurityGroup"`
+	ServiceAccessSecurityGroup     *string        `json:"ServiceAccessSecurityGroup"`
+	AdditionalMasterSecurityGroups []string       `json:"AdditionalMasterSecurityGroups"`
+	AdditionalSlaveSecurityGroups  []string       `json:"AdditionalSlaveSecurityGroups"`
+}
+
+// PlacementType models PlacementType.
+type PlacementType struct {
+	AvailabilityZone  *string  `json:"AvailabilityZone"`
+	AvailabilityZones []string `json:"AvailabilityZones"`
 }
 
 // InstanceGroupConfigInput models
@@ -174,7 +300,10 @@ type InstanceGroupConfigInput struct {
 	Market        string  `json:"Market"`
 	BidPrice      *string `json:"BidPrice"`
 
-	Configurations []Configuration `json:"Configurations"`
+	CustomAmiID       *string            `json:"CustomAmiId"`
+	Configurations    []Configuration    `json:"Configurations"`
+	EbsConfiguration  *EbsConfiguration  `json:"EbsConfiguration"`
+	AutoScalingPolicy *AutoScalingPolicy `json:"AutoScalingPolicy"`
 }
 
 // BootstrapActionConfigInput models BootstrapActionConfig.
@@ -207,6 +336,8 @@ type StepConfig struct {
 	Name            *string              `json:"Name"`
 	ActionOnFailure string               `json:"ActionOnFailure"`
 	HadoopJarStep   *HadoopJarStepConfig `json:"HadoopJarStep"`
+	// ExecutionRoleArn comes from the enclosing request, not from the StepConfig.
+	ExecutionRoleArn string `json:"-"`
 }
 
 // HadoopJarStepConfig models HadoopJarStepConfig.
@@ -227,8 +358,9 @@ type KeyValueWire struct {
 // InstanceGroupModifyConfig. Nil Configurations leave the group's
 // configurations alone; an empty list deletes them.
 type InstanceGroupModifyInput struct {
-	InstanceGroupID     *string         `json:"InstanceGroupId"`
-	InstanceCount       *int32          `json:"InstanceCount"`
+	InstanceGroupID *string `json:"InstanceGroupId"`
+	InstanceCount   *int32  `json:"InstanceCount"`
+
 	Configurations      []Configuration `json:"Configurations"`
 	ReconfigurationType string          `json:"ReconfigurationType"` // MERGE or OVERWRITE (the default)
 }
@@ -251,12 +383,20 @@ type StepFilter struct {
 	IDs    map[string]bool
 }
 
-// InstanceFilter carries the ListInstances group/state predicate.
+// InstanceFilter carries the ListInstances group/fleet/state predicate.
 type InstanceFilter struct {
 	GroupID    string
+	FleetID    string
+	FleetType  string
 	GroupTypes map[string]bool
 	States     map[string]bool
 }
+
+// HasGroup reports whether the filter selects by instance group.
+func (f *InstanceFilter) HasGroup() bool { return f.GroupID != "" || len(f.GroupTypes) > 0 }
+
+// HasFleet reports whether the filter selects by instance fleet.
+func (f *InstanceFilter) HasFleet() bool { return f.FleetID != "" || f.FleetType != "" }
 
 // CancelStepsInfo models CancelStepsInfo.
 type CancelStepsInfo struct {

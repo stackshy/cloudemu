@@ -5,6 +5,7 @@ import (
 	"sync"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -162,4 +163,28 @@ func TestBlobServiceProperties_SetIsFullReplace(t *testing.T) {
 	assert.False(t, got.IsVersioningEnabled, "second Set must clear fields it omits")
 	assert.False(t, got.DeleteRetentionEnabled)
 	assert.True(t, got.ChangeFeedEnabled)
+}
+
+// TestBlobServiceProperties_RetentionDays verifies that a delete retention that
+// is turned on takes 1 to 365 days, and that a rejected Set changes nothing.
+func TestBlobServiceProperties_RetentionDays(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for _, days := range []int{1, 365} {
+		require.NoError(t, m.SetBlobServiceProperties(ctx, "acct1",
+			driver.BlobServiceProperties{DeleteRetentionEnabled: true, DeleteRetentionDays: days}))
+	}
+
+	for _, days := range []int{-1, 0, 366} {
+		err := m.SetBlobServiceProperties(ctx, "acct1",
+			driver.BlobServiceProperties{DeleteRetentionEnabled: true, DeleteRetentionDays: days})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%d days: got %v, want InvalidArgument", days, err)
+	}
+
+	got, err := m.BlobServiceProperties(ctx, "acct1")
+	require.NoError(t, err)
+	assert.Equal(t, 365, got.DeleteRetentionDays)
+
+	require.NoError(t, m.SetBlobServiceProperties(ctx, "acct1", driver.BlobServiceProperties{}), "a policy that is off needs no days")
 }

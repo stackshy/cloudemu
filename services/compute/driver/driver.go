@@ -70,6 +70,11 @@ type InstanceConfig struct {
 	// offering. Carried through to the Instance so GET/List echo it. Immutable
 	// after create. Ignored by AWS/GCP.
 	Plan *MarketplacePlan
+	// ComputerName and AdminUsername are the Azure osProfile values fixed when
+	// the VM is created. A later PATCH that sends a different value is refused.
+	// Ignored by AWS/GCP.
+	ComputerName  string
+	AdminUsername string
 	// NetworkInterfaces are the NICs referenced by the VM's
 	// networkProfile.networkInterfaces (Azure), resolved from each entry's ARM
 	// resource id down to the (resourceGroup, name) pair the networking mock
@@ -893,6 +898,12 @@ type AzureVMPatch struct {
 	Tags map[string]string
 	// Identity, when non-nil, replaces the managed identity block.
 	Identity *ManagedIdentity
+	// ComputerName, when non-nil, is the osProfile.computerName the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	ComputerName *string
+	// AdminUsername, when non-nil, is the osProfile.adminUsername the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	AdminUsername *string
 }
 
 // AzureDiskUpdater is an optional Azure-only capability for an in-place managed
@@ -1439,10 +1450,13 @@ type ImageCopier interface {
 	CopyImage(ctx context.Context, input CopyImageInput) (*ImageInfo, error)
 }
 
-// ImageTagUpdater is an optional capability for replacing the tag set of an
+// ImageTagUpdater is an optional capability for updating the user tags of an
 // existing image in place, backing the Azure Microsoft.Compute/images PATCH
-// (ImageUpdate) tag update. Providers that model managed images implement it;
-// the Azure images wire handler discovers it by type assertion.
+// (ImageUpdate) tag update. A nil tags map leaves existing user tags untouched;
+// a non-nil map (including an empty map) replaces user tags wholesale. Reserved
+// cloudemu:-prefixed bookkeeping tags are always preserved by the provider.
+// Providers that model managed images implement it; the Azure images wire
+// handler discovers it by type assertion.
 type ImageTagUpdater interface {
 	UpdateImageTags(ctx context.Context, id string, tags map[string]string) (*ImageInfo, error)
 }

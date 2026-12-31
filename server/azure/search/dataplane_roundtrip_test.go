@@ -98,6 +98,40 @@ func TestSearchFilterTopSelect(t *testing.T) {
 	assert.False(t, hasName, "$select=id should drop name")
 }
 
+func TestSearchOrderByMissingValue(t *testing.T) {
+	url := newServer(t)
+	makeProductsIndex(t, url)
+
+	for name, doc := range map[string]map[string]any{
+		"missing": {"@search.action": "upload", "id": "2", "name": "b"},
+		"null":    {"@search.action": "upload", "id": "2", "name": "b", "price": nil},
+	} {
+		do(t, http.MethodPost, url+"/indexes/products/docs/index", map[string]any{
+			"value": []any{
+				map[string]any{"@search.action": "upload", "id": "1", "name": "a", "price": 5},
+				doc,
+				map[string]any{"@search.action": "upload", "id": "3", "name": "c", "price": 1},
+			},
+		})
+
+		for orderBy, want := range map[string][]any{
+			"price asc":  {"2", "3", "1"},
+			"price desc": {"1", "3", "2"},
+		} {
+			res := do(t, http.MethodPost, url+"/indexes/products/docs/search", map[string]any{
+				"search": "*", "orderby": orderBy,
+			})
+
+			var got []any
+			for _, d := range res["value"].([]any) {
+				got = append(got, d.(map[string]any)["id"])
+			}
+
+			assert.Equal(t, want, got, "%s, %s", name, orderBy)
+		}
+	}
+}
+
 func TestODataParenFormRouting(t *testing.T) {
 	url := newServer(t)
 	makeProductsIndex(t, url)

@@ -15,6 +15,8 @@ type AzureZones interface {
 	// FindZone returns the zone of that name, in any casing, in the resource
 	// group, or NotFound.
 	FindZone(ctx context.Context, in scope.Scope, name string) (*ZoneInfo, error)
+	// CreateZoneIfAbsent creates a zone, or refuses with Aborted when it exists.
+	CreateZoneIfAbsent(ctx context.Context, cfg ZoneConfig) (*ZoneInfo, error)
 	// CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which
 	// live as long as the zone.
 	CheckRecordSetDelete(name, recordType string) error

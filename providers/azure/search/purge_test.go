@@ -59,22 +59,22 @@ func TestPurgeResourceGroupBoundsByGroup(t *testing.T) {
 	ctx := context.Background()
 	m := newSnapshotTestMock()
 
-	seedSearchService(t, m, "Cas1", "a")
-	seedSearchService(t, m, "cas10", "ab")
+	seedSearchService(t, m, "Cas1", "sa")
+	seedSearchService(t, m, "cas10", "sab")
 
 	if err := m.Purge(ctx, scope.Scope{Subscription: "sub-1", ResourceGroup: "cas1"}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := m.GetService(ctx, "Cas1", "a"); err == nil {
+	if _, err := m.GetService(ctx, "Cas1", "sa"); err == nil {
 		t.Error("service in Cas1 survived the purge")
 	}
 
-	if _, err := m.GetService(ctx, "cas10", "ab"); err != nil {
+	if _, err := m.GetService(ctx, "cas10", "sab"); err != nil {
 		t.Errorf("service in cas10 was purged with cas1: %v", err)
 	}
 
-	if _, err := m.GetIndex(ctx, "ab", "idx"); err != nil {
-		t.Errorf("index of service ab was purged with service a: %v", err)
+	if _, err := m.GetIndex(ctx, "sab", "idx"); err != nil {
+		t.Errorf("index of service sab was purged with service sa: %v", err)
 	}
 }

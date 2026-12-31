@@ -107,6 +107,35 @@ X-Amzn-Errortype: ConflictException
   "message": "golden \"msg\" & <tag>"
 }
 
+[reasons]
+## writeErr ARNLength
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ValidationException"
+}
+
+## writeErr NoIndex
+status: 401
+Content-Type: application/json
+X-Amzn-Errortype: UnauthorizedException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeErr NotAdministrator
+status: 403
+Content-Type: application/json
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "message": "golden \"msg\" & <tag>"
+}
+
 [pairs]
 ## awsjson.WriteError 400 ValidationException
 status: 400

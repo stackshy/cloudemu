@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for PrivateDNS on Azure. In Go, it is the interface `driver.PrivateDNS` of the `privatedns` service. See also [all Azure services](./README.md).
 
-## Operations (13)
+## Operations (15)
 
 - `CreateOrUpdatePrivateZone`: CreateOrUpdatePrivateZone stores zone as a full replace and reports whether
 - `CreateOrUpdateRecordSet`: CreateOrUpdateRecordSet stores rs as a full replace under an existing zone,
@@ -18,6 +18,8 @@ This page lists what CloudEmu can do for PrivateDNS on Azure. In Go, it is the i
 - `ListRecordSets`: ListRecordSets returns every record set under a zone, ordered by key.
 - `ListRecordSetsByType`: ListRecordSetsByType returns the zone's record sets of one type, ordered by
 - `ListVirtualNetworkLinks`: ListVirtualNetworkLinks returns the links under a zone, ordered by key.
+- `UpdateRecordSet`: UpdateRecordSet applies a partial update (ttl and/or record properties) to
+- `UpdateVirtualNetworkLink`: UpdateVirtualNetworkLink applies a partial update (tags and/or
 
 ## Not in scope
 

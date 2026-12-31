@@ -129,8 +129,8 @@ func TestCreateGetRoundTrip(t *testing.T) {
 		},
 	})
 
-	if status != http.StatusCreated {
-		t.Fatalf("PUT status = %d, want 201", status)
+	if status != http.StatusOK {
+		t.Fatalf("PUT status = %d, want 200", status)
 	}
 
 	if created["type"] != "Microsoft.DataFactory/factories" {
@@ -212,7 +212,11 @@ func TestUpdateViaPut(t *testing.T) {
 	ts := newServer(t)
 	url := factoryURL(ts, "rg1", "adf1")
 
-	first, _ := do(t, ts, http.MethodPut, url, map[string]any{"location": "East US"})
+	first, status := do(t, ts, http.MethodPut, url, map[string]any{"location": "East US"})
+	if status != http.StatusOK {
+		t.Fatalf("create PUT status = %d, want 200", status)
+	}
+
 	firstCreate := props(t, first)["createTime"]
 
 	updated, status := do(t, ts, http.MethodPut, url, map[string]any{
@@ -303,5 +307,107 @@ func TestSubResourceDeferred(t *testing.T) {
 	_, status := do(t, ts, http.MethodGet, childURL, nil)
 	if status != http.StatusNotFound {
 		t.Errorf("child resource status = %d, want 404 (deferred)", status)
+	}
+}
+
+func TestManagedVirtualNetworksList(t *testing.T) {
+	ts := newServer(t)
+	do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
+
+	vnetURL := ts.URL + "/subscriptions/" + subID + "/resourceGroups/rg1" +
+		"/providers/Microsoft.DataFactory/factories/adf1/managedVirtualNetworks" + apiVer
+
+	body, status := do(t, ts, http.MethodGet, vnetURL, nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET managedVirtualNetworks status = %d, want 200", status)
+	}
+
+	vals, ok := body["value"].([]any)
+	if !ok || len(vals) != 0 {
+		t.Fatalf("managedVirtualNetworks value = %v, want empty list", body["value"])
+	}
+
+	_, status = do(t, ts, http.MethodPost, vnetURL, map[string]any{})
+	if status != http.StatusMethodNotAllowed {
+		t.Errorf("POST managedVirtualNetworks status = %d, want 405", status)
+	}
+
+	missingURL := ts.URL + "/subscriptions/" + subID + "/resourceGroups/rg1" +
+		"/providers/Microsoft.DataFactory/factories/nope/managedVirtualNetworks" + apiVer
+	_, status = do(t, ts, http.MethodGet, missingURL, nil)
+	if status != http.StatusNotFound {
+		t.Errorf("GET managedVirtualNetworks for missing factory status = %d, want 404", status)
+	}
+}
+
+func TestDeleteMissingFactoryReturns204(t *testing.T) {
+	ts := newServer(t)
+
+	_, status := do(t, ts, http.MethodDelete, factoryURL(ts, "rg1", "missing-adf"), nil)
+	if status != http.StatusNoContent {
+		t.Fatalf("DELETE missing factory status = %d, want 204", status)
+	}
+}
+
+func TestFactoryValidationAndImmutableLocation(t *testing.T) {
+	ts := newServer(t)
+
+	_, status := do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "ab"), map[string]any{"location": "eastus"})
+	if status != http.StatusBadRequest {
+		t.Errorf("short factory name status = %d, want 400", status)
+	}
+
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{
+		"location":   "eastus",
+		"properties": map[string]any{"publicNetworkAccess": "Invalid"},
+	})
+	if status != http.StatusBadRequest {
+		t.Errorf("invalid publicNetworkAccess status = %d, want 400", status)
+	}
+
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{
+		"location": "eastus",
+		"identity": map[string]any{"type": "Bogus"},
+	})
+	if status != http.StatusBadRequest {
+		t.Errorf("invalid identity type status = %d, want 400", status)
+	}
+
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
+	if status != http.StatusCreated && status != http.StatusOK {
+		t.Fatalf("initial create status = %d", status)
+	}
+
+	// Azure treats "East US" and "eastus" as the same region.
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "eastus"})
+	if status != http.StatusOK {
+		t.Errorf("equivalent location PUT status = %d, want 200", status)
+	}
+
+	// Omitted location must preserve the stored location.
+	kept, status := do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{
+		"tags": map[string]string{"k": "v"},
+	})
+	if status != http.StatusOK {
+		t.Fatalf("PUT without location status = %d, want 200", status)
+	}
+
+	if kept["location"] != "eastus" {
+		t.Errorf("PUT without location = %v, want eastus", kept["location"])
+	}
+
+	_, status = do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
+	if status != http.StatusOK {
+		t.Errorf("same location after omitted-location PUT status = %d, want 200", status)
+	}
+
+	errBody, status := do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "westus"})
+	if status != http.StatusConflict {
+		t.Errorf("location change status = %d, want 409", status)
+	}
+
+	errObj, _ := errBody["error"].(map[string]any)
+	if errObj["code"] != "InvalidResourceLocation" {
+		t.Errorf("location change error code = %v, want InvalidResourceLocation", errObj["code"])
 	}
 }

@@ -23,9 +23,9 @@ type AccountConfig struct {
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
 // means "field absent from the request body", so leave it unchanged; a non-nil
-// pointer applies the value (an empty *Tags map still merges nothing).
+// pointer applies the value (an empty *Tags map clears all tags).
 type AccountUpdate struct {
-	Tags         *map[string]string      // nil = no change; non-nil = merge into existing tags
+	Tags         *map[string]string      // nil = no change; non-nil = replace existing tags
 	SKUName      *string                 // nil = no change
 	CustomDomain *string                 // nil = no change; recomputes the endpoint when set
 	Identity     *azureidentity.Identity // nil = no change; type None removes it
@@ -108,6 +108,7 @@ type RaiPolicyConfig struct {
 	Name          string
 	Mode          string // Default | Deferred | Blocking | Asynchronous_filter
 	BasePolicy    string
+	Tags          map[string]string
 }
 
 // RaiPolicy is a Microsoft.CognitiveServices/accounts/raiPolicies resource.
@@ -116,6 +117,7 @@ type RaiPolicy struct {
 	Name       string
 	Mode       string
 	BasePolicy string
+	Tags       map[string]string `json:",omitempty"`
 	CreatedAt  string
 }
 
@@ -210,6 +212,20 @@ type CognitiveServices interface {
 	GetRaiPolicy(ctx context.Context, resourceGroup, account, name string) (*RaiPolicy, error)
 	DeleteRaiPolicy(ctx context.Context, resourceGroup, account, name string) error
 	ListRaiPolicies(ctx context.Context, resourceGroup, account string) ([]RaiPolicy, error)
+
+	// RAI blocklists and items (accounts/raiBlocklists).
+	CreateRaiBlocklist(ctx context.Context, cfg RaiBlocklistConfig) (*RaiBlocklist, error)
+	GetRaiBlocklist(ctx context.Context, resourceGroup, account, name string) (*RaiBlocklist, error)
+	DeleteRaiBlocklist(ctx context.Context, resourceGroup, account, name string) error
+	ListRaiBlocklists(ctx context.Context, resourceGroup, account string) ([]RaiBlocklist, error)
+	CreateRaiBlocklistItem(ctx context.Context, cfg RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
+	GetRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) (*RaiBlocklistItem, error)
+	DeleteRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) error
+	ListRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string) ([]RaiBlocklistItem, error)
+	BatchAddRaiBlocklistItems(
+		ctx context.Context, resourceGroup, account, blocklist string, items []RaiBlocklistItemConfig,
+	) (*RaiBlocklist, error)
+	BatchDeleteRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string, names []string) error
 
 	// Commitment plans (accounts/commitmentPlans).
 	CreateCommitmentPlan(ctx context.Context, cfg CommitmentPlanConfig) (*CommitmentPlan, error)

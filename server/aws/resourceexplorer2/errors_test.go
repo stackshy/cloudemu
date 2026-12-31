@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
 
 var updateErrorsGolden = flag.Bool("update", false, "rewrite testdata/errors.golden from what today's error writers answer")
@@ -39,6 +40,17 @@ func TestErrorsGolden(t *testing.T) {
 	}
 
 	codes("writeErr", func(w http.ResponseWriter, r *http.Request, err error) { writeErr(w, err) })
+	for _, reason := range []string{driver.ReasonARNLength, driver.ReasonNoIndex, driver.ReasonNotAdministrator} {
+		code := cerrors.PermissionDenied
+		if reason == driver.ReasonARNLength {
+			code = cerrors.InvalidArgument
+		}
+
+		add(servetest.ErrorSectionReasons, "writeErr "+reason, func(w http.ResponseWriter, _ *http.Request) {
+			writeErr(w, cerrors.NewReason(code, reason, servetest.ErrorGoldenMessage))
+		})
+	}
+
 	pair("awsjson.WriteError 400 ValidationException", func(w http.ResponseWriter, r *http.Request) {
 		awsjson.WriteCErr(w, errorTable(), cerrors.New(cerrors.InvalidArgument, servetest.ErrorGoldenMessage))
 	})

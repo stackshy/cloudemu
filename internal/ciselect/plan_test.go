@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"maps"
 	"os"
 	"os/exec"
@@ -34,47 +35,47 @@ func repoGraphs(t *testing.T) ([]*graph, map[string][]*graph) {
 // TestChoose holds the answer for one changed file of every kind.
 func TestChoose(t *testing.T) {
 	graphs, contrib := repoGraphs(t)
-	// A shared change gets one Terraform leg, and the merge queue the others.
-	awsTF := []string{"aws-serve-1"}
 	awsLegs, every := []string{"aws", "aws-state", "other"}, realUserLegs()
 
 	for name, tc := range map[string]struct {
 		file      string
 		docker    bool
-		why       bool
+		why       bool // it belongs to no package
 		legs      []string
 		tests     []string // in the answer
 		left      []string // not in the answer
 		terraform []string
+		image     bool // a leg on the image runs
 	}{
 		"aws-provider": {file: "providers/aws/s3/s3.go", legs: awsLegs, tests: []string{"providers/aws/s3", "server/aws/s3", guards},
-			left: []string{"providers/azure/vnet", "internal/memstore"}, terraform: awsTF},
+			left: []string{"providers/azure/vnet", "internal/memstore"}},
 		"azure-handler": {file: "server/azure/vnet/handler.go", legs: []string{"azure", "other"}, tests: []string{"server/azure/vnet"},
-			left: []string{"providers/aws/s3", "server/aws/s3"}, terraform: []string{"azure-1"}},
+			left: []string{"providers/aws/s3", "server/aws/s3"}},
 		"gcp-handler": {file: "server/gcp/gcs/handler.go", legs: []string{"gcp", "other"}, tests: []string{"server/gcp/gcs"},
-			left: []string{"server/azure/vnet"}, terraform: []string{"gcp"}},
+			left: []string{"server/azure/vnet"}},
 		"oci-handler": {file: "server/oci/vcn/handler.go", legs: []string{"other"}, tests: []string{"server/oci/vcn"},
-			left: []string{"server/aws/s3"}, terraform: []string{"oci"}},
+			left: []string{"server/aws/s3"}},
 		"shared-driver": {file: "services/storage/driver/driver.go", legs: every,
-			tests: []string{"providers/aws/s3", "providers/azure/blobstorage", "providers/gcp/gcs"}, terraform: awsTF},
-		"memstore":             {file: "internal/memstore/memstore.go", legs: every, tests: []string{"providers/oci/vcn"}, terraform: awsTF},
+			tests: []string{"providers/aws/s3", "providers/azure/blobstorage", "providers/gcp/gcs"}},
+		"memstore":             {file: "internal/memstore/memstore.go", legs: every, tests: []string{"providers/oci/vcn"}},
 		"one-test-file":        {file: "providers/aws/s3/s3_test.go", tests: []string{"providers/aws/s3", guards}, left: []string{"server/aws/s3"}},
-		"serve-test":           {file: "cmd/cloudemu/cli_test.go", legs: every, tests: []string{"cmd/cloudemu"}, terraform: awsTF},
-		"embedded-file":        {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}, terraform: awsTF},
-		"engines":              {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, terraform: awsTF},
+		"serve-test":           {file: "cmd/cloudemu/cli_test.go", legs: every, tests: []string{"cmd/cloudemu"}},
+		"embedded-file":        {file: "providers/aws/ssm/catalog/x.json", legs: awsLegs, tests: []string{"providers/aws/ssm"}},
+		"engines":              {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, image: true},
 		"fixture":              {file: "contrib/terraform/fixtures/core-services/main.tf", legs: every, tests: []string{guards}, terraform: terraformLegs()},
 		"document":             {file: "docs/features.md", tests: []string{guards}, left: []string{"cmd/cloudemu"}},
-		"docker-command":       {file: "README.md", docker: true, legs: []string{"other"}, tests: []string{"cmd/cloudemu"}},
+		"docker-command":       {file: "README.md", docker: true, tests: []string{"cmd/cloudemu"}, image: true},
 		"generated-page":       {file: "docs/coverage/aws.md", tests: []string{"internal/coveragegen"}},
-		"go-mod":               {file: "go.mod", why: true},
-		"contrib-go-sum":       {file: "contrib/server/go.sum", why: true},
-		"workflow":             {file: ".github/workflows/ci.yml", why: true},
-		"selector":             {file: "internal/ciselect/plan.go", why: true},
-		"dockerfile":           {file: "contrib/server/Dockerfile", why: true},
+		"script":               {file: ".github/scripts/ci-passed.sh", tests: []string{guards}, left: []string{"server/aws/s3"}},
+		"other-workflow":       {file: ".github/workflows/release.yml", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"root-file":            {file: "cloudemu.go", why: true},
 		"code-owners":          {file: ".github/CODEOWNERS", tests: []string{guards}, left: []string{"server/aws/s3"}},
-		"rules":                {file: "internal/archguard/RULES.md", why: true},
-		"catch-all-list":       {file: "server/serverkit/testdata/catch_all.txt", why: true},
+		"rules":                {file: "internal/archguard/RULES.md", legs: every, tests: []string{guards, harness, "cmd/cloudemu"}, left: []string{"providers/aws/s3"}},
+		"catch-all-list":       {file: "server/serverkit/testdata/catch_all.txt", legs: every, tests: []string{"server/aws", "server/oci", "server/serverkit"}},
+		"terraform-rows":       {file: "internal/servetest/runcheck/rows/terraform/gcp.txt", tests: []string{guards, harness + "/runcheck"}, terraform: terraformLegs()},
+		"binary-rows":          {file: "internal/servetest/runcheck/rows/realuser-binary/gcp.txt", legs: every, tests: []string{harness + "/runcheck"}},
+		"image-tf-rows":        {file: "internal/servetest/runcheck/rows/realuser-terraform/gcp.txt", tests: []string{harness + "/runcheck"}, image: true},
+		"image-rows":           {file: "internal/servetest/runcheck/rows/realuser-image/gcp.txt", tests: []string{harness + "/runcheck"}, image: true},
 		"npm":                  {file: "contrib/npm/build.mjs", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"python":               {file: "contrib/python/smoke_test.py", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"testcontainers-input": {file: "contrib/testcontainers/testdata/x.txt", tests: []string{guards}, left: []string{"server/aws/s3"}},
@@ -83,17 +84,25 @@ func TestChoose(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			p := choose([]change{{file: tc.file, docker: tc.docker}}, graphs, contrib)
 
-			if (p.Why != "") != tc.why {
-				t.Fatalf("everything runs because %q, want %t", p.Why, tc.why)
+			if (p.Shared != "") != tc.why {
+				t.Fatalf("shared because %q, want %t", p.Shared, tc.why)
 			}
 
 			if tc.why {
+				if !slices.Contains(p.Tests, guards) || !slices.Equal(p.Legs, []string{"aws"}) {
+					t.Errorf("plan = %+v, want the guards and one leg", p)
+				}
+
 				return
 			}
 
-			// The images of a change that reaches a cloud or a documented command run in one leg at least.
-			if (len(p.ImageLegs) > 0) != (len(tc.legs) > 0) {
-				t.Errorf("legs %v on the image, want some exactly when legs run: %v", p.ImageLegs, tc.legs)
+			if (len(p.ImageLegs) > 0) != tc.image {
+				t.Errorf("legs %v on the image, want some: %v", p.ImageLegs, tc.image)
+			}
+
+			// The slow jobs run for a change of exactly what they test.
+			if len(tc.legs) > 0 && !tc.image && len(tc.terraform) == 0 && (p.Compat || len(p.Contrib) > 0) {
+				t.Errorf("Compat matrix %v and the modules %v run, want none", p.Compat, p.Contrib)
 			}
 
 			if !slices.Equal(p.Legs, tc.legs) || !slices.Equal(p.Terraform, tc.terraform) {
@@ -129,7 +138,7 @@ func TestDeletedFileCounts(t *testing.T) {
 	}
 
 	p := choose([]change{{file: "a/a.go"}}, []*graph{base, head}, nil)
-	if p.Why != "" || !slices.Contains(p.Tests, "b") {
+	if p.Shared != "" || !slices.Contains(p.Tests, "b") {
 		t.Fatalf("plan = %+v, want the test of b, which imported a", p)
 	}
 }
@@ -141,7 +150,7 @@ func TestContribJobs(t *testing.T) {
 
 	for file, want := range map[string][]string{
 		"internal/servetest/runcheck/runcheck.go":                 contribModules(),
-		"internal/servetest/runcheck/rows/contrib-server/all.txt": contribModules(),
+		"internal/servetest/runcheck/rows/contrib-server/all.txt": {"server"},
 		"contrib/realengine/postgres/init/new.sql":                {"realengine", "server"},
 	} {
 		p := choose([]change{{file: file}}, graphs, contrib)
@@ -156,7 +165,8 @@ func TestContribJobs(t *testing.T) {
 
 // TestHarnessReadsKnownFiles: a new place where the harness reads the repository
 // reaches every package that calls it, which the import graph does not show. The
-// file it reads has to run everything (everything), or its callers be readers.
+// file it reads has to count as one of the harness (harnessReads), or its callers
+// be readers.
 func TestHarnessReadsKnownFiles(t *testing.T) {
 	want := map[string]int{"binary.go": 1, "docker_commands.go": 1, "golden.go": 1, "issues.go": 1, "routing.go": 1}
 
@@ -248,8 +258,6 @@ func TestTextOnly(t *testing.T) {
 		"other-document":    {[]change{textChange("docs/data.json")}, false, true},
 		"script":            {[]change{textChange("install.sh")}, false, true},
 		"rules":             {[]change{textChange("internal/archguard/RULES.md")}, false, true},
-		"workflow":          {[]change{page, textChange(".github/workflows/ci.yml")}, false, true},
-		"go-mod":            {[]change{page, textChange("go.mod")}, false, true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := choose(tc.changes, graphs, contrib)
@@ -257,7 +265,7 @@ func TestTextOnly(t *testing.T) {
 				t.Fatalf("text %v and binary %v, want %v and %v", p.Text, p.binary(), tc.text, tc.binary)
 			}
 
-			if !slices.Contains(p.Tests, guards) && p.Why == "" {
+			if !slices.Contains(p.Tests, guards) {
 				t.Errorf("the guards are not selected: %v", p.Tests)
 			}
 
@@ -267,7 +275,7 @@ func TestTextOnly(t *testing.T) {
 				}
 			}
 
-			if got := p.summary(1); strings.Contains(got, "Compat matrix") != tc.text {
+			if got := p.summary(1); strings.Contains(got, "Left out: Compat matrix, Contrib compile, Lint") != tc.text {
 				t.Errorf("the summary must say what is left out exactly when text is %v: %s", tc.text, got)
 			}
 		})
@@ -319,7 +327,7 @@ func TestGeneratorsReadKnownPages(t *testing.T) {
 	want := map[string]int{"coveragegen/render.go": 4, "compatgen/main.go": 1}
 	got := map[string]int{}
 
-	for _, dir := range []string{"coveragegen", "interceptgen", "gcpenumgen", "clonegen", "driverscan", "compatgen", "compat", "platformcheck"} {
+	for _, dir := range []string{"coveragegen", "interceptgen", "gcpenumgen", "clonegen", "driverscan", "compatgen", "compat"} {
 		files, err := filepath.Glob(filepath.Join("..", dir, "*.go"))
 		if err != nil || len(files) == 0 {
 			t.Fatal(dir, files, err)
@@ -434,6 +442,9 @@ func TestChanged(t *testing.T) {
 	}
 
 	write("docker.md", "docker run x")
+	write("kept.md", "docker run x")
+	write("told.md", "Then use docker run to start it.")
+	write("longer.md", "docker run \\\n  -p 1 x\n")
 	write("was/embed.go", "package was\n\n//go:embed page.md\n")
 
 	if err := os.Symlink("edited.md", filepath.Join(dir, "link.md")); err != nil {
@@ -451,6 +462,9 @@ func TestChanged(t *testing.T) {
 	write("edited.md", "new")
 	write("added.md", "new")
 	write("docker.md", "no command")
+	write("kept.md", "other text\ndocker run x")
+	write("told.md", "Start it with docker run.")
+	write("longer.md", "docker run \\\n  -p 2 x\n")
 	write("link.md", "a file now")
 	write("is/embed.go", "package is\n\nvar (\n\t//go:embed page.md\n\tpage string\n)\n")
 	write("is/page.md", "new")
@@ -467,7 +481,7 @@ func TestChanged(t *testing.T) {
 	}
 
 	want := map[string]change{
-		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "new.md": {edited: true},
+		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "kept.md": {edited: true}, "told.md": {edited: true}, "longer.md": {edited: true, docker: true}, "new.md": {edited: true},
 		"deleted.md": {}, "old.md": {}, "chmod.md": {}, "linked.md": {}, "link.md": {},
 		"is/page.md": {edited: true, embed: true}, "is/embed.go": {edited: true, embed: true},
 		"was/page.md": {embed: true}, "was/embed.go": {embed: true},
@@ -508,12 +522,12 @@ func TestSinglePages(t *testing.T) {
 		"page-of-a-package": {textChange("providers/aws/s3/NOTES.md"), sorted(append(documentReaders(), "providers/aws/s3")), nil},
 		"contrib-page":      {textChange("contrib/server/NOTES.md"), documentReaders(), nil},
 		"testcontainers":    {textChange("contrib/testcontainers/README.md"), documentReaders(), nil},
-		"docker-line":       {change{file: "README.md", docker: true, edited: true}, nil, []string{"other"}},
+		"docker-line":       {change{file: "README.md", docker: true, edited: true}, nil, nil},
 		"embedded-row":      {change{file: "internal/servetest/runcheck/rows/x.md", edited: true, embed: true}, nil, realUserLegs()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := choose([]change{tc.change}, graphs, contrib)
-			if p.Why != "" || !slices.Equal(p.Legs, tc.legs) || tc.tests != nil && (!slices.Equal(p.Tests, tc.tests) || len(p.Contrib) > 0) {
+			if p.Shared != "" || !slices.Equal(p.Legs, tc.legs) || tc.tests != nil && (!slices.Equal(p.Tests, tc.tests) || len(p.Contrib) > 0) {
 				t.Errorf("plan = %+v, want the tests %v and the legs %v", p, tc.tests, tc.legs)
 			}
 
@@ -527,8 +541,8 @@ func TestSinglePages(t *testing.T) {
 
 	// A page the package at the root or one under docs embeds is no document.
 	for _, file := range []string{"README.md", "docs/guide.md"} {
-		if p := choose([]change{{file: file, edited: true, embed: true}}, graphs, contrib); p.Why == "" {
-			t.Errorf("%s, embedded by a package that is not known, does not run everything: %+v", file, p)
+		if p := choose([]change{{file: file, edited: true, embed: true}}, graphs, contrib); p.Shared == "" {
+			t.Errorf("%s, embedded by a package that is not known, counts as a document: %+v", file, p)
 		}
 	}
 }
@@ -536,55 +550,45 @@ func TestSinglePages(t *testing.T) {
 // namesPage matches a string with the name of a page.
 var namesPage = regexp.MustCompile("\\.(md|png|svg|jpg|gif)[\"`]")
 
-// TestRaceReadersAreKnown: a change of only text leaves the Race job out. Of the
-// packages it always races, only the guards read text, and the Test job runs
-// them on such a change. The harness reads servetest.RulesDoc, which runs
-// everything, and the filtered tests of cmd/cloudemu and server/serverkit read
-// no page. A new package that reads the repository needs the same look.
-func TestRaceReadersAreKnown(t *testing.T) {
+// TestScriptsAreNotCI: a changed script runs only the guards, so ci.yml may not
+// call one. If it has to, everything() needs that script.
+func TestScriptsAreNotCI(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	got := map[string]bool{}
+	if strings.Contains(string(b), ".github/scripts") {
+		t.Error("ci.yml uses .github/scripts: add the script to everything() in plan.go")
+	}
+}
 
-	for _, line := range regexp.MustCompile(`(?m)go test -race .*$`).FindAllString(string(b), -1) {
-		for _, m := range regexp.MustCompile(` \./(\S+)`).FindAllStringSubmatch(line, -1) {
-			for _, r := range readers() {
-				if m[1] == r || strings.HasSuffix(m[1], "/...") && under(r, strings.TrimSuffix(m[1], "/...")) {
-					filter := regexp.MustCompile(`-run (\S+)`).FindStringSubmatch(line)
-					if filter != nil {
-						r += " " + filter[1]
-					}
+// TestExactJobs: the Compat matrix runs in a pull request that changes exactly what
+// it tests, and Race and Release builds in none.
+func TestExactJobs(t *testing.T) {
+	graphs, contrib := repoGraphs(t)
 
-					got[r] = true
-				}
+	for file, compat := range map[string]bool{
+		"server/gcp/gcs/handler.go": false, "internal/memstore/memstore.go": false, "compat/aws/x_test.go": true, "docs/compat/README.md": true,
+		"docs/coverage/coverage.json": true, "docs/coverage/gcp.md": false, "persist/lock_windows.go": false, "contrib/testcontainers/module.go": false,
+	} {
+		p := choose([]change{{file: file}}, graphs, contrib)
+
+		for _, line := range []string{fmt.Sprintf("compat=%t\n", compat), "race=false\n", "release=false\n", "contrib_compile=false\n"} {
+			if got := p.outputs(); !strings.Contains(got, line) {
+				t.Errorf("%s: outputs lack %q:\n%s", file, line, got)
 			}
 		}
-	}
-
-	want := []string{
-		serveDir + " '^TestServeLoad$'", guards, harness,
-		"server/serverkit 'TestFailedSaveIsLoud|TestRebuildStopsBackgroundWork|TestEnginesKeptOnResetAndRestore|TestInjectRace|TestBackendRebuildWhileInUse'",
-	}
-	if g := slices.Sorted(maps.Keys(got)); !slices.Equal(g, want) {
-		t.Errorf("the Race job always races the readers %q, known are %q", g, want)
 	}
 }
 
 // TestOutputs holds the lines ci.yml reads.
 func TestOutputs(t *testing.T) {
 	got := (&plan{Code: true, Tests: []string{".", "a"}, Legs: []string{"aws"}, Contrib: []string{"server"}}).outputs()
-	for _, want := range []string{"everything=false\n", "root=true\n", "tests=./ ./a\n", "realuser=true\n", "clouds=none\n", "shards=[1]\n", `legs=["aws"]` + "\n", "terraform_legs=[]\n",
+	for _, want := range []string{"root=true\n", "tests=./ ./a\n", "realuser=true\n", "shards=[1]\n", `legs=["aws"]` + "\n", "terraform_legs=[]\n",
 		"contrib_server=true\n", "contrib_terraform=false\n"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("outputs lack %q:\n%s", want, got)
 		}
-	}
-
-	full := all("x")
-	if got := full.outputs(); !strings.Contains(got, "everything=true\nroot=true\ncode=true\ntests=\nrealuser=true\nshards=[1,2,3,4,5,6,7,8]\n") {
-		t.Errorf("a full run prints\n%s", got)
 	}
 }
