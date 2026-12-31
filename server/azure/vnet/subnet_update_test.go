@@ -284,7 +284,26 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	createTestVNet(t, ctx, vnets, "rg-1", "existing", "10.5.0.0/16")
+	space := &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.5.0.0/16")}}
+
+	put := func(name, env string, space *armnetwork.AddressSpace, subnets map[string]*string) error {
+		body := armnetwork.VirtualNetwork{
+			Location:   to.Ptr("eastus"),
+			Tags:       map[string]*string{"env": to.Ptr(env)},
+			Properties: &armnetwork.VirtualNetworkPropertiesFormat{AddressSpace: space},
+		}
+
+		for _, sn := range []string{"kept", "good", "bad"} {
+			if cidr, ok := subnets[sn]; ok {
+				body.Properties.Subnets = append(body.Properties.Subnets,
+					&armnetwork.Subnet{Name: to.Ptr(sn), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: cidr}})
+			}
+		}
+
+		_, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", name, body, nil)
+
+		return err
+	}
 
 	wantStatus := func(what string, err error, status int) {
 		t.Helper()
@@ -295,40 +314,48 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 		}
 	}
 
-	space := &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.5.0.0/16")}}
-
-	for _, bad := range []string{"10.5.0.0/30", "10.5.0.5/24"} {
-		put := func(name string, space *armnetwork.AddressSpace) error {
-			_, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", name, armnetwork.VirtualNetwork{
-				Location: to.Ptr("eastus"),
-				Tags:     map[string]*string{"env": to.Ptr("new")},
-				Properties: &armnetwork.VirtualNetworkPropertiesFormat{
-					AddressSpace: space,
-					Subnets: []*armnetwork.Subnet{
-						{Name: to.Ptr("good"), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr("10.5.1.0/24")}},
-						{Name: to.Ptr("bad"), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr(bad)}},
-					},
-				},
-			}, nil)
-
-			return err
-		}
-
-		wantStatus(bad+" in a new network", put("new", space), 400)
-
-		_, err := vnets.Get(ctx, "rg-1", "new", nil)
-		wantStatus(bad+": get the refused network", err, 404)
-
-		wantStatus(bad+" in an existing network", put("existing", space), 400)
-		wantStatus(bad+" without an address space", put("existing", nil), 400)
+	wantExisting := func(what, env string) {
+		t.Helper()
 
 		got, err := vnets.Get(ctx, "rg-1", "existing", nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("%s: %v", what, err)
 		}
 
-		if len(got.Tags) != 0 || len(got.Properties.Subnets) != 0 {
-			t.Fatalf("%s: the refused PUT changed the network: tags %v, %d subnets", bad, got.Tags, len(got.Properties.Subnets))
+		subnets := got.Properties.Subnets
+		if len(got.Tags) != 1 || *got.Tags["env"] != env || len(subnets) != 1 ||
+			*subnets[0].Name != "kept" || *subnets[0].Properties.AddressPrefix != "10.5.9.0/24" {
+			t.Fatalf("%s: tags %v and %d subnets, want env=%s and the subnet kept", what, got.Tags, len(subnets), env)
 		}
 	}
+
+	if err := put("existing", "old", space, map[string]*string{"kept": to.Ptr("10.5.9.0/24")}); err != nil {
+		t.Fatal(err)
+	}
+
+	wantExisting("before", "old")
+
+	for what, bad := range map[string]*string{
+		"smaller than /29": to.Ptr("10.5.0.0/30"),
+		"host bits":        to.Ptr("10.5.0.5/24"),
+		"no prefix":        nil,
+	} {
+		subnets := map[string]*string{"good": to.Ptr("10.5.1.0/24"), "bad": bad}
+
+		wantStatus(what+" in a new network", put("new", "new", space, subnets), 400)
+
+		_, err := vnets.Get(ctx, "rg-1", "new", nil)
+		wantStatus(what+": get the refused network", err, 404)
+
+		wantStatus(what+" in an existing network", put("existing", "new", space, subnets), 400)
+		wantStatus(what+" without an address space", put("existing", "new", nil, subnets), 400)
+		wantExisting(what, "old")
+	}
+
+	// A stored subnet named without a prefix keeps the one it has.
+	if err := put("existing", "new", space, map[string]*string{"kept": nil}); err != nil {
+		t.Fatalf("stored subnet without a prefix: %v", err)
+	}
+
+	wantExisting("after", "new")
 }
