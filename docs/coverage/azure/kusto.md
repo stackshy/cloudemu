@@ -3,8 +3,10 @@
 
 This page lists what CloudEmu can do for Kusto on Azure. In Go, it is the interface `driver.Kusto` of the `kusto` service. See also [all Azure services](./README.md).
 
-## Operations (15)
+## Operations (17)
 
+- `CheckClusterName`: CheckClusterName reports whether a new cluster in location can take name.
+- `CheckDatabaseName`: CheckDatabaseName reports whether a new database of the cluster can take
 - `CreateOrUpdateCluster`: CreateOrUpdateCluster creates a cluster, or replaces the settings of an
 - `CreateOrUpdateDatabase`: CreateOrUpdateDatabase creates or replaces a database.
 - `DeleteCluster`: DeleteCluster deletes a cluster with its databases.
@@ -29,6 +31,7 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 
 Clusters manages Kusto clusters.
 
+- `CheckClusterName`: CheckClusterName reports whether a new cluster in location can take name.
 - `CreateOrUpdateCluster`: CreateOrUpdateCluster creates a cluster, or replaces the settings of an
 - `DeleteCluster`: DeleteCluster deletes a cluster with its databases.
 - `GetCluster`: GetCluster returns one cluster.
@@ -41,6 +44,7 @@ Clusters manages Kusto clusters.
 
 Databases manages the databases of a cluster.
 
+- `CheckDatabaseName`: CheckDatabaseName reports whether a new database of the cluster can take
 - `CreateOrUpdateDatabase`: CreateOrUpdateDatabase creates or replaces a database.
 - `DeleteDatabase`: DeleteDatabase deletes a database.
 - `GetDatabase`: GetDatabase returns one database.

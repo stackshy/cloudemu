@@ -17968,6 +17968,14 @@
     "interface": "Kusto",
     "operations": [
       {
+        "name": "CheckClusterName",
+        "doc": "CheckClusterName reports whether a new cluster in location can take name."
+      },
+      {
+        "name": "CheckDatabaseName",
+        "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+      },
+      {
         "name": "CreateOrUpdateCluster",
         "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
       },
@@ -18034,6 +18042,10 @@
         "doc": "Clusters manages Kusto clusters.",
         "operations": [
           {
+            "name": "CheckClusterName",
+            "doc": "CheckClusterName reports whether a new cluster in location can take name."
+          },
+          {
             "name": "CreateOrUpdateCluster",
             "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
           },
@@ -18067,6 +18079,10 @@
         "name": "Databases",
         "doc": "Databases manages the databases of a cluster.",
         "operations": [
+          {
+            "name": "CheckDatabaseName",
+            "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+          },
           {
             "name": "CreateOrUpdateDatabase",
             "doc": "CreateOrUpdateDatabase creates or replaces a database."

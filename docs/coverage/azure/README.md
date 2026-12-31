@@ -44,7 +44,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Insights](./insights.md): 13 operations
 - [IoTHub](./iothub.md): 12 operations
 - [KeyVault](./keyvault.md): 7 operations
-- [Kusto](./kusto.md): 15 operations
+- [Kusto](./kusto.md): 17 operations
 - [LB](./lb.md): 19 operations
 - [LoadTesting](./loadtesting.md): 5 operations
 - [Locks](./locks.md): 4 operations
