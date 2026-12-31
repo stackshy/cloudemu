@@ -881,6 +881,61 @@ func TestEchoDoesNotLeakMachineLearningCredentialKey(t *testing.T) {
 	}
 }
 
+// TestEchoDoesNotLeakDatastoreKerberosKeytab covers the preview datastore
+// secret. Azure accepts credentials.secrets.kerberosKeytab on write, and a
+// read returns only the credential type. The keytab name does not end in
+// password or secret, so the suffix rule does not hide it.
+func TestEchoDoesNotLeakDatastoreKerberosKeytab(t *testing.T) {
+	ts, c := echoTestServer(t)
+	base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/ws1"
+	putJSON(t, c, base+"?api-version=2024-01-01-preview", map[string]any{"location": "eastus"})
+
+	const secret = "KEYTABSECRET"
+	ds := base + "/datastores/kerb?api-version=2024-01-01-preview"
+	created := putJSON(t, c, ds, map[string]any{
+		"properties": map[string]any{
+			"datastoreType": "AzureBlob",
+			"accountName":   "acct",
+			"containerName": "data",
+			"credentials": map[string]any{
+				"credentialsType":    "KerberosKeytab",
+				"kerberosKdcAddress": "kdc.test",
+				"kerberosPrincipal":  "svc",
+				"kerberosRealm":      "TEST",
+				"secrets": map[string]any{
+					"secretsType":    "KerberosKeytab",
+					"kerberosKeytab": secret,
+				},
+			},
+		},
+	})
+	createdRaw, err := json.Marshal(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(createdRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the datastore keytab: %s", createdRaw)
+	}
+
+	raw := getRawBody(t, c, ds)
+	if bytes.Contains(raw, []byte(secret)) {
+		t.Fatalf("GET leaked the datastore keytab: %s", raw)
+	}
+	list := getRawBody(t, c, base+"/datastores?api-version=2024-01-01-preview")
+	if bytes.Contains(list, []byte(secret)) {
+		t.Fatalf("list leaked the datastore keytab: %s", list)
+	}
+
+	creds, _ := props(t, getJSON(t, c, ds))["credentials"].(map[string]any)
+	if creds["credentialsType"] != "KerberosKeytab" || creds["kerberosPrincipal"] != "svc" {
+		t.Fatalf("GET dropped a non-secret Kerberos field: %v", creds)
+	}
+	secrets, _ := creds["secrets"].(map[string]any)
+	if secrets["secretsType"] != "KerberosKeytab" {
+		t.Fatalf("GET dropped datastore secretsType: %v", creds["secrets"])
+	}
+}
+
 // TestEchoKeepsKeyUnderWorkspaceNamedLikeCredentialResource checks that the
 // Machine Learning secret rule reads the resource type from its position in the
 // id. A compute is not a connection or datastore because its workspace has that

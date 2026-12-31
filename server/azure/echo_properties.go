@@ -458,7 +458,8 @@ func (s echoScope) child(key string) echoScope {
 //
 // 4. Machine Learning datastore and connection credentials: a key under
 // credentials, or under credentials.secrets, is write-only on those two
-// resources. Azure returns the key only from listSecrets. A plain "key"
+// resources. Azure returns the key only from listSecrets. A preview datastore
+// keytab under credentials.secrets is the same kind of secret. A plain "key"
 // elsewhere, including under another "secrets" object or on another resource,
 // stays ordinary data.
 //
@@ -526,7 +527,7 @@ func machineLearningCredentialSecret(scope echoScope, lower string) bool {
 		}
 	case strings.EqualFold(scope.parent, "secrets") && strings.EqualFold(scope.grandparent, "credentials"):
 		switch lower {
-		case secretKeyName, "sastoken", "certificate":
+		case secretKeyName, "sastoken", "certificate", "kerberoskeytab":
 			return true
 		}
 	}
