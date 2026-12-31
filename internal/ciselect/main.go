@@ -1,15 +1,13 @@
 // Command ciselect prints what CI has to run for a pull request and in the merge
-// queue: the packages to test and the legs of the other jobs that the change can
-// break. In the queue it leaves out what the green run of the pull request did
-// and nothing that landed later can break.
+// queue: the tests of what the change touches and the legs of its clouds, and in
+// the queue the guards. The rest runs twice a day on development.
 //
 //	go run ./internal/ciselect -base <commit> -head <commit>
 //	go run ./internal/ciselect -missed <run>
 //	go run ./internal/ciselect -tested <commit>
 //
 // It works on the import graph go list reports, tests and embedded files
-// included, of both commits, so a deleted file or import counts too. In doubt
-// everything runs. The answer goes to $GITHUB_OUTPUT and, for people, to
+// included, of both commits, so a deleted file or import counts too. The answer goes to $GITHUB_OUTPUT and, for people, to
 // $GITHUB_STEP_SUMMARY and the log.
 package main
 
@@ -29,17 +27,11 @@ import (
 	"strings"
 )
 
-// Each Test shard gets up to shardPackages packages, each Race shard up to
-// racePackages. maxShards is the matrix of a full run, raceShards the most a
-// change gets that is not wide.
+// Each Test shard gets up to shardPackages packages. maxShards is the matrix of a
+// full run.
 const (
 	shardPackages = 60
 	maxShards     = 8
-	racePackages  = 10
-	raceShards    = 4
-	// everyPlatform is the leg of Release builds that type-checks the CLI for all
-	// of them. A run without an answer compiles it for each one.
-	everyPlatform = "every platform"
 	outputMode    = 0o600
 )
 
@@ -86,12 +78,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return reportMissed(ctx, out, root, *missed)
 	}
 
-	var since *sincePull
+	plan := planFor
 	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent {
-		since = queuedPull(ctx, out, root, *base, *head)
+		plan = planQueue
 	}
 
-	p, total, err := planFor(ctx, root, *base, *head, since)
+	p, total, err := plan(ctx, root, *base, *head)
 	if err != nil {
 		return err
 	}
@@ -101,11 +93,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 
 // print writes the plan to the log, the summary of the run and its outputs.
 func (p *plan) print(out io.Writer, total int) error {
-	if os.Getenv("GITHUB_EVENT_NAME") == queueEvent && p.Why != "" {
-		return p.printAll(out)
-	}
-
-	if p.Why == "" && len(p.Tests) == 0 {
+	if len(p.Tests) == 0 {
 		return errEmpty
 	}
 
@@ -119,18 +107,8 @@ func (p *plan) print(out io.Writer, total int) error {
 	return appendTo(os.Getenv("GITHUB_OUTPUT"), p.outputs())
 }
 
-// printAll says why the merge queue leaves nothing out. It writes no output:
-// without an answer every job runs, with every leg.
-func (p *plan) printAll(out io.Writer) error {
-	text := "The merge queue runs every job with every leg: " + p.Why + "."
-	fmt.Fprintln(out, text)
-
-	return appendTo(os.Getenv("GITHUB_STEP_SUMMARY"), "### What this run checks\n\n"+text+"\n")
-}
-
-// lint reports whether Lint runs: not on text, and in the queue only when Go code
-// landed since the green run.
-func (p *plan) lint() bool { return !p.Text && (p.Proven == "" || p.Relint) }
+// lint reports whether Lint runs: not on text, and not a second time.
+func (p *plan) lint() bool { return !p.Text && !p.Linted }
 
 // oneOf reports whether exactly one is true.
 func oneOf(modes ...bool) bool {
@@ -145,9 +123,15 @@ func oneOf(modes ...bool) bool {
 	return n == 1
 }
 
-// planFor returns the plan of base...head and how many packages have tests. since
-// is what the merge queue knows about the run of the pull request, nil for nothing.
-func planFor(ctx context.Context, root, base, head string, since *sincePull) (plan, int, error) {
+// planQueue is the plan of the merge queue.
+func planQueue(ctx context.Context, root, base, head string) (plan, int, error) {
+	changes, err := changed(ctx, root, base, head)
+
+	return guardsOnly(changes), 0, err
+}
+
+// planFor returns the plan of base...head and how many packages have tests.
+func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 	start, err := git(ctx, root, "merge-base", base, head)
 	if err != nil {
 		return plan{}, 0, err
@@ -173,29 +157,47 @@ func planFor(ctx context.Context, root, base, head string, since *sincePull) (pl
 
 	graphs, contrib, err := load(ctx, old, root)
 	if err != nil {
-		return all(err.Error()), 0, nil //nolint:nilerr // code that does not list runs everything, and Build shows why
+		return plan{Code: true, Shared: err.Error(), Tests: []string{guards}, Compile: true}, 0, nil //nolint:nilerr // the builds show why
 	}
-
-	p := choose(changes, graphs, contrib)
-	p.SkipTests = skipMutations(changes)
 
 	s, err := readServices(root, graphs[1])
 	if err != nil {
-		// Without them the plan is that of a shared change, which is more.
+		// Without them the change counts as shared.
 		fmt.Fprintln(os.Stderr, "ciselect:", err)
-
-		return p, len(graphs[1].tests), nil
 	}
 
-	p.narrow(changes, graphs, s)
-	p.fixturesOnly(changes, s)
+	return planOfChange(changes, graphs, contrib, s), len(graphs[1].tests), nil
+}
 
-	if since != nil {
-		landed := choose(since.landed, graphs, contrib)
-		p.prove(since, &landed)
+// planOfChange is what a pull request runs. s is nil when the services are not
+// known.
+func planOfChange(changes []change, graphs []*graph, contrib map[string][]*graph, s *services) plan {
+	var files, wide []change
+
+	for _, c := range changes {
+		if everything(c.file) {
+			wide = append(wide, c)
+		} else {
+			files = append(files, c)
+		}
 	}
 
-	return p, len(graphs[1].tests), nil
+	p := choose(files, graphs, contrib)
+
+	if s != nil {
+		p.narrow(files, graphs, s)
+	}
+
+	p.trim(files, graphs, cmp.Or(s, &services{}))
+
+	if s != nil {
+		p.fixturesOnly(files, s)
+	}
+
+	p.special(wide, graphs)
+	p.SkipTests = skipMutations(changes)
+
+	return p
 }
 
 // mutationTests are the packages of the root module with tests that prove a
@@ -293,7 +295,7 @@ func changed(ctx context.Context, root, base, head string) ([]change, error) {
 	fields := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		f := fields[i+1]
-		docker := path.Ext(f) == markdown && (dockerDoc(ctx, root, base, f) || dockerDoc(ctx, root, head, f))
+		docker := path.Ext(f) == markdown && !slices.Equal(dockerCommands(ctx, root, base, f), dockerCommands(ctx, root, head, f))
 		embed := slices.ContainsFunc(dirs, func(d string) bool { return under(f, d) })
 		out = append(out, change{file: f, docker: docker, edited: edited(fields[i]), embed: embed})
 	}
@@ -335,11 +337,28 @@ func embedders(ctx context.Context, root, commit string) ([]string, error) {
 	return sorted(out), nil
 }
 
-// dockerDoc reports whether file shows a docker run line at a commit.
-func dockerDoc(ctx context.Context, root, commit, file string) bool {
+// dockerCommands returns the lines of the docker run commands file shows at a
+// commit, with the lines they continue on.
+func dockerCommands(ctx context.Context, root, commit, file string) []string {
 	text, err := git(ctx, root, "show", commit+":"+file)
+	if err != nil {
+		return nil // not there
+	}
 
-	return err == nil && strings.Contains(text, "docker run")
+	var (
+		out  []string
+		more bool
+	)
+
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if more || strings.Contains(line, "docker run") {
+			out = append(out, line)
+			more = strings.HasSuffix(line, `\`)
+		}
+	}
+
+	return out
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {
@@ -359,43 +378,21 @@ func git(ctx context.Context, dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
-// outputs are the lines ci.yml reads. An empty tests with everything=true means
-// every package.
+// outputs are the lines ci.yml reads. Race and Release builds run only where this
+// program leaves nothing out.
 func (p *plan) outputs() string {
-	full := p.Why != ""
-
 	var b strings.Builder
 
-	fmt.Fprintf(&b, "everything=%t\nroot=%t\ncode=%t\n", full, p.Code, p.Code || len(p.Contrib) > 0)
-
-	if full {
-		p.Tests = nil
-	}
+	fmt.Fprintf(&b, "root=%t\n", p.Code || len(p.Tests) > 0)
 
 	fmt.Fprintf(&b, "tests=%s\n", strings.Join(paths(p.Tests), " "))
 	fmt.Fprintf(&b, "realuser=%t\n", len(p.Legs) > 0)
 
-	// No cloud is an answer too: an empty line would mean all of them.
-	if !full {
-		fmt.Fprintf(&b, "clouds=%s\n", cmp.Or(strings.Join(p.Clouds, " "), "none"))
-	}
-
-	shards := maxShards
-	if !full {
-		shards = min(maxShards, max(1, (len(p.Tests)+shardPackages-1)/shardPackages))
-	}
-
+	shards := min(maxShards, max(1, (len(p.Tests)+shardPackages-1)/shardPackages))
 	fmt.Fprintf(&b, "shards=%s\n", asJSON(numbers(shards)))
 
-	// More directories than the classifier gives few shards keep its answer, as
-	// does the fixed list.
-	if p.Race && !p.Subset && len(p.Raced) <= raceShards*racePackages {
-		fmt.Fprintf(&b, "race_shards=%s\n", asJSON(numbers(max(1, (len(p.Raced)+racePackages-1)/racePackages))))
-	}
-
-	fmt.Fprintf(&b, "race=%t\nrace_subset=%t\n", p.Race, p.Subset)
+	fmt.Fprintf(&b, "race=false\nrelease=false\n")
 	fmt.Fprintf(&b, "program=%t\nbinary=%t\n", p.lint(), p.binary())
-	fmt.Fprintf(&b, "release=%t\nrelease_targets=[%q]\n", p.Release, everyPlatform)
 	fmt.Fprintf(&b, "compat=%t\ncontrib_compile=%t\n", p.Compat, p.Compile)
 	fmt.Fprintf(&b, "legs=%s\n", asJSON(orEmpty(p.Legs)))
 	fmt.Fprintf(&b, "image=%t\nimage_legs=%s\n", len(p.ImageLegs) > 0, asJSON(orEmpty(p.ImageLegs)))
