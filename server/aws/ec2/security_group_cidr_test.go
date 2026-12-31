@@ -19,8 +19,12 @@ func TestAuthorizeSecurityGroupCIDRValidation(t *testing.T) {
 		wantCode string
 	}{
 		{name: "valid IPv4", ipv4: "10.1.0.0/16"},
+		{name: "valid IPv4 maximum prefix", ipv4: "10.1.0.1/32"},
 		{name: "valid IPv6", ipv6: "2001:db8::/32"},
-		{name: "out of range IPv4", ipv4: "300.0.0.0/99", wantCode: "InvalidParameterValue"},
+		{name: "valid IPv6 maximum prefix", ipv6: "2001:db8::1/128"},
+		{name: "invalid IPv4 address and prefix", ipv4: "300.0.0.0/99", wantCode: "InvalidParameterValue"},
+		{name: "IPv4 prefix length out of range", ipv4: "10.1.0.0/33", wantCode: "InvalidParameterValue"},
+		{name: "IPv6 prefix length out of range", ipv6: "2001:db8::/129", wantCode: "InvalidParameterValue"},
 		{name: "malformed IPv4", ipv4: "banana", wantCode: "InvalidParameterValue"},
 		{name: "IPv6 in IPv4 field", ipv4: "2001:db8::/32", wantCode: "InvalidParameterValue"},
 		{name: "IPv4 in IPv6 field", ipv6: "10.1.0.0/16", wantCode: "InvalidParameterValue"},
@@ -64,9 +68,14 @@ func TestModifySecurityGroupRulesCIDRValidation(t *testing.T) {
 		wantCode string
 	}{
 		{name: "valid IPv4", ipv4: "10.1.0.0/16"},
+		{name: "valid IPv4 maximum prefix", ipv4: "10.1.0.1/32"},
 		{name: "valid IPv6", ipv6: "2001:db8::/32"},
-		{name: "out of range IPv4", ipv4: "300.0.0.0/99", wantCode: "InvalidParameterValue"},
+		{name: "valid IPv6 maximum prefix", ipv6: "2001:db8::1/128"},
+		{name: "invalid IPv4 address and prefix", ipv4: "300.0.0.0/99", wantCode: "InvalidParameterValue"},
+		{name: "IPv4 prefix length out of range", ipv4: "10.1.0.0/33", wantCode: "InvalidParameterValue"},
+		{name: "IPv6 prefix length out of range", ipv6: "2001:db8::/129", wantCode: "InvalidParameterValue"},
 		{name: "malformed IPv4", ipv4: "banana", wantCode: "InvalidParameterValue"},
+		{name: "malformed IPv6", ipv6: "banana", wantCode: "InvalidParameterValue"},
 		{name: "IPv4 in IPv6 field", ipv6: "10.1.0.0/16", wantCode: "InvalidParameterValue"},
 	}
 

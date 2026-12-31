@@ -19,8 +19,16 @@ func TestSecurityGroupRuleCIDRValidation(t *testing.T) {
 			rule: driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.1.0.0/16"},
 		},
 		{
+			name: "valid IPv4 maximum prefix",
+			rule: driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.1.0.1/32"},
+		},
+		{
 			name: "valid IPv6",
 			rule: driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/32"},
+		},
+		{
+			name: "valid IPv6 maximum prefix",
+			rule: driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::1/128"},
 		},
 		{
 			name:    "malformed IPv4",
@@ -28,8 +36,18 @@ func TestSecurityGroupRuleCIDRValidation(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "IPv4 prefix out of range",
+			name:    "invalid IPv4 address and prefix",
 			rule:    driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "300.0.0.0/99"},
+			wantErr: true,
+		},
+		{
+			name:    "IPv4 prefix length out of range",
+			rule:    driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "10.1.0.0/33"},
+			wantErr: true,
+		},
+		{
+			name:    "IPv6 prefix length out of range",
+			rule:    driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, IPv6CIDR: "2001:db8::/129"},
 			wantErr: true,
 		},
 		{
