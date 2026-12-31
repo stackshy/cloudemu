@@ -1287,6 +1287,10 @@
     "interface": "ConfigurationStores",
     "operations": [
       {
+        "name": "CheckName",
+        "doc": "CheckName reports whether a new store can take the name."
+      },
+      {
         "name": "CreateOrUpdate",
         "doc": "CreateOrUpdate writes a store and reports whether it is new."
       },
@@ -1298,10 +1302,22 @@
         "name": "Get"
       },
       {
+        "name": "GetDeleted",
+        "doc": "GetDeleted returns a soft-deleted store, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
+      },
+      {
+        "name": "ListDeleted",
+        "doc": "ListDeleted returns the soft-deleted stores of a subscription."
+      },
+      {
+        "name": "PurgeDeleted",
+        "doc": "PurgeDeleted removes a soft-deleted store for good."
       },
       {
         "name": "RegenerateKey",

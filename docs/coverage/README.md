@@ -18,7 +18,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `apigatewaygcp`: GCP [APIGateway](./gcp/apigateway.md) (16 operations)
 - `apigatewayv2`: AWS [APIGatewayV2](./aws/apigatewayv2.md) (34 operations)
 - `apimanagement`: Azure [APIManagement](./azure/apimanagement.md) (23 operations)
-- `appconfiguration`: Azure [AppConfiguration](./azure/appconfiguration.md) (6 operations)
+- `appconfiguration`: Azure [AppConfiguration](./azure/appconfiguration.md) (10 operations)
 - `appflow`: AWS [AppFlow](./aws/appflow.md) (24 operations)
 - `applicationgateway`: Azure [AppGateway](./azure/appgateway.md) (6 operations)
 - `apprunner`: AWS [AppRunner](./aws/apprunner.md) (27 operations)

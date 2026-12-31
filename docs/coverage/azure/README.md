@@ -10,7 +10,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [ARMDeployments](./armdeployments.md): 7 operations
 - [ARO](./aro.md): 8 operations
 - [Aad](./aad.md): 2 operations
-- [AppConfiguration](./appconfiguration.md): 6 operations
+- [AppConfiguration](./appconfiguration.md): 10 operations
 - [AppGateway](./appgateway.md): 6 operations
 - [AppInsights](./appinsights.md): 11 operations
 - [Bastion](./bastion.md): 5 operations
