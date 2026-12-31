@@ -547,14 +547,14 @@ func TestSendMessageValidateOnly(t *testing.T) {
 
 	out, err := m.SendMessage(ctx, driver.GCPMessage{Topic: "news", ValidateOnly: true})
 	require.NoError(t, err)
-	assert.Equal(t, dryRunMessageID, out.MessageID)
+	assert.Equal(t, driver.GCPDryRunMessageID, out.MessageID)
 
 	_, err = m.GetTopic(ctx, "news")
 	require.True(t, errors.IsNotFound(err), "a dry run creates no topic")
 
 	out, err = m.SendMessage(ctx, driver.GCPMessage{Topic: "news"})
 	require.NoError(t, err)
-	assert.NotEqual(t, dryRunMessageID, out.MessageID)
+	assert.NotEqual(t, driver.GCPDryRunMessageID, out.MessageID)
 
 	_, err = m.GetTopic(ctx, "news")
 	require.NoError(t, err)
@@ -595,6 +595,8 @@ func TestCheckMessageTarget(t *testing.T) {
 	require.NoError(t, m.CheckMessageTarget(t.Context(), "", "topic", ""))
 	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", ""), "is required")
 	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "token", "topic", ""), "may be set")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "orders topic", ""), "message.topic")
+	require.ErrorContains(t, m.CheckMessageTarget(t.Context(), "", "", "bad"), "message.condition")
 }
 
 func TestSendMessage(t *testing.T) {

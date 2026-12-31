@@ -43,7 +43,7 @@ type messageResponse struct {
 	Name string `json:"name"`
 }
 
-// sendMessage maps messages:send to GCPMessages.SendMessage.
+// sendMessage maps messages:send to the GCPMessages operation for this request.
 func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) {
 	var body sendMessageRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
@@ -56,7 +56,21 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	out, err := x.SendMessage(r.Context(), body.driverMessage())
+	msg := body.driverMessage()
+
+	if msg.ValidateOnly && body.Message.fitsTargetCheck() {
+		if err := x.CheckMessageTarget(r.Context(), msg.Token, msg.Topic, msg.Condition); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, messageResponse{
+			Name: "projects/" + rt.project + "/messages/" + notifdriver.GCPDryRunMessageID,
+		})
+		return
+	}
+
+	out, err := x.SendMessage(r.Context(), msg)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -65,6 +79,12 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, messageResponse{
 		Name: "projects/" + rt.project + "/messages/" + out.MessageID,
 	})
+}
+
+// fitsTargetCheck reports whether CheckMessageTarget can carry the whole
+// request. FIDs and payloads need SendMessage even for a dry run.
+func (m *fcmMessage) fitsTargetCheck() bool {
+	return m != nil && m.FID == "" && m.Data == nil && m.Android == nil && m.Notification == nil
 }
 
 func (body *sendMessageRequest) driverMessage() notifdriver.GCPMessage {

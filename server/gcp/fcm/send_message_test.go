@@ -64,6 +64,15 @@ func TestSendValidateOnlyFieldNames(t *testing.T) {
 				t.Fatalf("dry run: got %d %s, want 200 with fake_message_id", code, body)
 			}
 
+			code, body = postSend(t, url, `{"`+field+`":true,"message":{"fid":"f1","data":{"ok":"v"}}}`)
+			if code != http.StatusOK || !strings.Contains(body, "/messages/fake_message_id") {
+				t.Fatalf("FID dry run: got %d %s, want 200 with fake_message_id", code, body)
+			}
+
+			wantInvalid(t, url, `{"`+field+`":true,"message":{"condition":"bad"}}`, "message.condition")
+			wantInvalid(t, url, `{"`+field+`":true,"message":{"topic":"dry","data":{"from":"billing"}}}`, "message.data")
+			wantInvalid(t, url, `{"`+field+`":true,"message":{"topic":"dry","android":{"data":{"from":"billing"}}}}`, "message.android.data")
+
 			topics, err := drv.ListTopics(context.Background(), scope.Scope{})
 			if err != nil {
 				t.Fatalf("ListTopics: %v", err)

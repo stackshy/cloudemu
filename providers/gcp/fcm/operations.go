@@ -17,9 +17,6 @@ const (
 	// fid, a token or a condition.
 	directTopic = "_fcm_token_target"
 
-	// dryRunMessageID is the message id FCM answers a validate_only send with.
-	dryRunMessageID = "fake_message_id"
-
 	// maxTopicNameLen is the longest topic name FCM accepts.
 	maxTopicNameLen = 900
 
@@ -34,7 +31,7 @@ const (
 
 // CheckMessageTarget implements driver.GCPMessages.
 func (*Mock) CheckMessageTarget(_ context.Context, token, topic, condition string) error {
-	return checkTarget(&driver.GCPMessage{Token: token, Topic: topic, Condition: condition})
+	return checkMessage(&driver.GCPMessage{Token: token, Topic: topic, Condition: condition})
 }
 
 // SendMessage implements driver.GCPMessages.
@@ -47,7 +44,7 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.GCPMessage) (*drive
 	}
 
 	if input.ValidateOnly {
-		return &driver.PublishOutput{MessageID: dryRunMessageID}, nil
+		return &driver.PublishOutput{MessageID: driver.GCPDryRunMessageID}, nil
 	}
 
 	topic, err := m.ensureTopic(ctx, &input)
@@ -203,13 +200,13 @@ type conditionParser struct {
 	rest    string
 	open    int  // parentheses not closed yet
 	operand bool // a topic test, a "!" or a "(" comes next
-	topics  map[string]struct{}
+	names   map[string]struct{}
 }
 
 // checkCondition refuses a condition that is not a boolean expression of
 // 'name' in topics tests, or that names more than five topics.
 func checkCondition(cond string) error {
-	p := conditionParser{rest: strings.TrimLeft(cond, blanks), operand: true, topics: map[string]struct{}{}}
+	p := conditionParser{rest: strings.TrimLeft(cond, blanks), operand: true, names: map[string]struct{}{}}
 
 	for p.rest != "" {
 		step := p.operator
@@ -259,8 +256,8 @@ func (p *conditionParser) topicTest() error {
 		return err
 	}
 
-	p.topics[name] = struct{}{}
-	if len(p.topics) > maxConditionTopics {
+	p.names[name] = struct{}{}
+	if len(p.names) > maxConditionTopics {
 		return errors.Newf(errors.InvalidArgument,
 			"%s: a condition may name at most %d topics", conditionField, maxConditionTopics)
 	}

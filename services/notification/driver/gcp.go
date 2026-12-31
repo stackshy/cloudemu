@@ -2,6 +2,9 @@ package driver
 
 import "context"
 
+// GCPDryRunMessageID identifies a successful FCM validation without delivery.
+const GCPDryRunMessageID = "fake_message_id"
+
 // GCPMessage is a message of Firebase Cloud Messaging. Exactly one of FID, Token,
 // Topic and Condition says where it goes.
 type GCPMessage struct {
