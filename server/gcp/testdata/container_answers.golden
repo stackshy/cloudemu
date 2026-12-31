@@ -103,6 +103,12 @@ GET /v2/projects/never-created/sinks
 GET /v2/projects/deleted-project/sinks
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"logging.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
+*cloudlogging.OperationsHandler
+GET /v2/projects/never-created/locations/us-central1/operations/logging-nope
+  403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"logging.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+GET /v2/projects/deleted-project/locations/us-central1/operations/logging-nope
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"logging.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
+
 *cloudrun.Handler
 GET /v2/projects/never-created/locations/us-central1/services
   403 {"error":{"code":403,"message":"Permission denied on resource project never-created.","errors":[{"message":"Permission denied on resource project never-created.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/never-created","service":"run.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}

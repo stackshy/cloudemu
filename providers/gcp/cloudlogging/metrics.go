@@ -1,7 +1,9 @@
 package cloudlogging
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,8 +16,14 @@ import (
 
 const (
 	kindDelta        = "DELTA"
+	typeBool         = "BOOL"
 	typeInt64        = "INT64"
+	typeString       = "STRING"
 	typeDistribution = "DISTRIBUTION"
+
+	// The unspecified enum values mean the same as an unset field.
+	kindUnspecified      = "METRIC_KIND_UNSPECIFIED"
+	valueTypeUnspecified = "VALUE_TYPE_UNSPECIFIED"
 
 	maxMetricLabels = 10
 )
@@ -49,11 +57,11 @@ func sorted[V any](s *memstore.Store[*V], prefix string, clone func(*V) V) []V {
 func deref[V any](v *V) V { return *v }
 
 func setDescriptorDefaults(mm *driver.LogBasedMetric) {
-	if mm.MetricKind == "" {
+	if mm.MetricKind == "" || mm.MetricKind == kindUnspecified {
 		mm.MetricKind = kindDelta
 	}
 
-	if mm.ValueType == "" {
+	if mm.ValueType == "" || mm.ValueType == valueTypeUnspecified {
 		mm.ValueType = typeInt64
 	}
 
@@ -78,11 +86,47 @@ func normalizeMetric(mm *driver.LogBasedMetric) error {
 
 	setDescriptorDefaults(mm)
 
+	if err := checkDescriptor(mm); err != nil {
+		return err
+	}
+
 	if err := checkExtractors(mm); err != nil {
 		return err
 	}
 
 	return checkDistribution(mm)
+}
+
+// checkDescriptor validates the enums of the metric descriptor. A user-defined
+// log-based metric is a counter (DELTA, INT64) or a distribution (DELTA,
+// DISTRIBUTION).
+func checkDescriptor(mm *driver.LogBasedMetric) error {
+	const path = "Invalid value at 'metric.metric_descriptor."
+
+	if !slices.Contains([]string{kindDelta, "GAUGE", "CUMULATIVE"}, mm.MetricKind) {
+		return errors.Newf(errors.InvalidArgument,
+			path+"metric_kind' (type.googleapis.com/google.api.MetricDescriptor.MetricKind), %q", mm.MetricKind)
+	}
+
+	if !slices.Contains([]string{typeBool, typeInt64, "DOUBLE", typeString, typeDistribution, "MONEY"}, mm.ValueType) {
+		return errors.Newf(errors.InvalidArgument,
+			path+"value_type' (type.googleapis.com/google.api.MetricDescriptor.ValueType), %q", mm.ValueType)
+	}
+
+	if mm.MetricKind != kindDelta || mm.ValueType != typeInt64 && mm.ValueType != typeDistribution {
+		return errors.Newf(errors.InvalidArgument,
+			"A log-based metric cannot have metric_kind %s with value_type %s; use %s with %s or %s.",
+			mm.MetricKind, mm.ValueType, kindDelta, typeInt64, typeDistribution)
+	}
+
+	for i, l := range mm.Labels {
+		if !slices.Contains([]string{"", typeString, typeBool, typeInt64}, l.ValueType) {
+			return errors.Newf(errors.InvalidArgument,
+				path+"labels[%d].value_type' (type.googleapis.com/google.api.LabelDescriptor.ValueType), %q", i, l.ValueType)
+		}
+	}
+
+	return nil
 }
 
 func checkExtractors(mm *driver.LogBasedMetric) error {
@@ -163,9 +207,19 @@ func increasing(bounds []float64) bool {
 	return len(bounds) > 0 && slices.IsSorted(bounds) && len(slices.Compact(slices.Clone(bounds))) == len(bounds)
 }
 
+// Keep descriptor labels private so editing a request or response cannot
+// change a stored label before UpdateLogMetric compares it.
+func cloneMetric(mm *driver.LogBasedMetric) driver.LogBasedMetric {
+	out := *mm
+	out.Labels = slices.Clone(mm.Labels)
+	out.LabelExtractors = maps.Clone(mm.LabelExtractors)
+
+	return out
+}
+
 // CreateLogMetric stores a new log-based metric.
 func (m *Mock) CreateLogMetric(_ context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
-	stored := *metric
+	stored := cloneMetric(metric)
 	if err := normalizeMetric(&stored); err != nil {
 		return nil, err
 	}
@@ -177,7 +231,7 @@ func (m *Mock) CreateLogMetric(_ context.Context, project string, metric *driver
 		return nil, errors.Newf(errors.AlreadyExists, "Metric %s already exists.", stored.Name)
 	}
 
-	result := stored
+	result := cloneMetric(&stored)
 
 	return &result, nil
 }
@@ -193,50 +247,91 @@ func (m *Mock) GetLogMetric(_ context.Context, project, name string) (*driver.Lo
 		return nil, metricNotFound(name)
 	}
 
-	result := *mm
+	result := cloneMetric(mm)
 
 	return &result, nil
 }
 
 // ListLogMetrics lists a project's metrics in name order.
 func (m *Mock) ListLogMetrics(_ context.Context, project string) ([]driver.LogBasedMetric, error) {
-	return sorted(m.metrics, resourceKey(project, ""), deref[driver.LogBasedMetric]), nil
+	return sorted(m.metrics, resourceKey(project, ""), cloneMetric), nil
 }
 
-// UpdateLogMetric replaces a metric. Its kind and value type are immutable.
-func (m *Mock) UpdateLogMetric(_ context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
+// UpdateLogMetric replaces a metric, or creates it when it does not exist.
+// The kind and value type of an existing metric are immutable.
+func (m *Mock) UpdateLogMetric(ctx context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
 	next := *metric
+	if next.UpdateID != "" {
+		if next.Name != "" && next.Name != next.UpdateID {
+			return nil, errors.Newf(errors.InvalidArgument, "metric name %q must match metric ID %q", next.Name, next.UpdateID)
+		}
+
+		next.Name, next.UpdateID = next.UpdateID, ""
+	}
+
 	if err := normalizeMetric(&next); err != nil {
 		return nil, err
 	}
 
-	var (
-		result driver.LogBasedMetric
-		opErr  error
-	)
+	for {
+		updated, found, err := m.replaceMetric(project, &next)
+		if found {
+			return updated, err
+		}
 
-	found := m.metrics.Update(resourceKey(project, metric.Name), func(old *driver.LogBasedMetric) *driver.LogBasedMetric {
+		// A concurrent call may create the metric first: replace that one.
+		created, err := m.CreateLogMetric(ctx, project, &next)
+		if !errors.IsAlreadyExists(err) {
+			return created, err
+		}
+	}
+}
+
+// replaceMetric overwrites a stored metric with a normalized one. found is
+// false when the metric does not exist.
+func (m *Mock) replaceMetric(project string, metric *driver.LogBasedMetric) (updated *driver.LogBasedMetric, found bool, err error) {
+	next := cloneMetric(metric)
+
+	found, err = m.metrics.Mutate(resourceKey(project, metric.Name), func(stored **driver.LogBasedMetric) error {
+		old := *stored
 		if old.ValueType != next.ValueType || old.MetricKind != next.MetricKind {
-			opErr = errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
-			return old
+			return errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
+		}
+
+		if labelErr := checkLabelUpdate(old.Labels, next.Labels); labelErr != nil {
+			return labelErr
 		}
 
 		next.CreatedAt = old.CreatedAt
 		next.UpdatedAt = m.opts.Clock.Now().UTC()
-		result = next
+		*stored = &next
 
-		return &next
+		return nil
 	})
-
-	if !found {
-		return nil, metricNotFound(metric.Name)
+	if !found || err != nil {
+		return nil, found, err
 	}
 
-	if opErr != nil {
-		return nil, opErr
+	result := cloneMetric(&next)
+
+	return &result, true, nil
+}
+
+// A metric can gain labels and change their descriptions. Existing keys and
+// types are fixed, with STRING the default for an omitted label type.
+func checkLabelUpdate(old, next []driver.MetricLabel) error {
+	for _, label := range old {
+		i := slices.IndexFunc(next, func(l driver.MetricLabel) bool { return l.Key == label.Key })
+		if i < 0 {
+			return errors.Newf(errors.InvalidArgument, "metric label %q cannot be removed", label.Key)
+		}
+
+		if cmp.Or(next[i].ValueType, typeString) != cmp.Or(label.ValueType, typeString) {
+			return errors.Newf(errors.InvalidArgument, "value_type of metric label %q cannot be changed", label.Key)
+		}
 	}
 
-	return &result, nil
+	return nil
 }
 
 // DeleteLogMetric removes a metric.

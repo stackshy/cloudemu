@@ -326,6 +326,10 @@ POST - /v1/projects/demo:exportAssets body={} -> *cloudasset.Handler
 POST - /v2/entries:write body={} -> *cloudlogging.Handler
 POST - /v2/entries:list body={} -> *cloudlogging.Handler
 GET - /v2/projects/demo/sinks -> *cloudlogging.Handler
+GET - /v2/projects/demo/locations/us-central1/operations/logging-nope -> *cloudlogging.OperationsHandler
+GET - /v2/projects/demo/locations/global/operations -> *cloudlogging.OperationsHandler
+GET logging.googleapis.com /v2/projects/demo/locations/us-central1/operations -> *cloudlogging.OperationsHandler
+GET - /v2/organizations/123/locations/global/operations/nope -> *cloudlogging.OperationsHandler
 GET - /v2/projects/demo/locations/us-central1/queues -> *cloudtasks.Handler
 GET - /v1/projects/demo/locations/us-central1/entryGroups -> *datacatalog.Handler
 GET - /v1/projects/demo/regions/us-central1/clusters -> *dataproc.Handler
