@@ -6,6 +6,7 @@ package bastion
 
 import (
 	"context"
+	"reflect"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -102,11 +103,15 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		stored.ScaleUnits = defaultScaleUnits
 	}
 
-	if err = validateHost(&stored); err != nil {
-		return nil, false, err
-	}
-
 	existing, existed := m.hosts.Get(key(rg, name))
+
+	// A write that changes nothing but tags (the PATCH/UpdateTags path) must not
+	// revalidate settings of a host stored before these checks existed.
+	if !existed || !sameConfig(&existing, &stored) {
+		if err = validateHost(&stored); err != nil {
+			return nil, false, err
+		}
+	}
 
 	switch {
 	case existed && existing.DNSName != "":
@@ -277,6 +282,16 @@ func (m *Mock) ListBastionHosts(_ context.Context, rg string) ([]driver.BastionH
 	}
 
 	return out, nil
+}
+
+// sameConfig reports whether two hosts differ at most in tags, i.e. the write
+// replaces no setting.
+func sameConfig(a, b *driver.BastionHost) bool {
+	x, y := cloneHost(*a), cloneHost(*b)
+	x.Tags, y.Tags = nil, nil
+	x.DNSName, y.DNSName = "", ""
+
+	return reflect.DeepEqual(x, y)
 }
 
 // cloneHost deep-copies a host so stored and returned values never alias a

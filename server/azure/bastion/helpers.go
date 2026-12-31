@@ -1,5 +1,17 @@
 package bastion
 
+import (
+	"math"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+// Inclusive scaleUnits bounds accepted for an explicit value.
+const (
+	minScaleUnits = 2
+	maxScaleUnits = 50
+)
+
 // Small generic-JSON extraction helpers shared by the bastion operations. All
 // are defensive: a missing or wrongly-typed field yields the zero value rather
 // than panicking, so a malformed request body never 500s.
@@ -14,13 +26,22 @@ func skuName(sku *skuJSON) string {
 }
 
 // scaleUnitsFromProps reads properties.scaleUnits (a JSON number decodes to
-// float64), or 0 when absent so the store applies the default.
-func scaleUnitsFromProps(props map[string]any) int {
-	if v, ok := props[scaleUnitsKey].(float64); ok {
-		return int(v)
+// float64). An absent field yields 0 so the store applies the default; an
+// explicit value that is not an integer in the allowed range is rejected rather
+// than truncated or silently defaulted.
+func scaleUnitsFromProps(props map[string]any) (int, error) {
+	raw, present := props[scaleUnitsKey]
+	if !present || raw == nil {
+		return 0, nil
 	}
 
-	return 0
+	v, ok := raw.(float64)
+	if !ok || v != math.Trunc(v) || v < minScaleUnits || v > maxScaleUnits {
+		return 0, cerrors.Newf(cerrors.InvalidArgument,
+			"scaleUnits must be an integer between %d and %d.", minScaleUnits, maxScaleUnits)
+	}
+
+	return int(v), nil
 }
 
 // boolField reads m[key] as a *bool: the pointer target when present, or nil so

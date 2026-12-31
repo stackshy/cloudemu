@@ -18,7 +18,11 @@ func (h *Handler) createOrUpdateBastionHost(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	host := buildBastionHost(&body)
+	host, err := buildBastionHost(&body)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	stored, created, err := h.hosts.CreateOrUpdateBastionHost(r.Context(), rp.ResourceGroup, rp.ResourceName, host)
 	if err != nil {
@@ -110,13 +114,18 @@ func (h *Handler) listBastionHosts(w http.ResponseWriter, r *http.Request, rp *a
 // zones are top-level; scaleUnits, the feature toggles and ipConfigurations are
 // extracted from the properties object; every other property is preserved
 // verbatim in OtherProps.
-func buildBastionHost(body *bastionHostJSON) bastiondriver.BastionHost {
+func buildBastionHost(body *bastionHostJSON) (bastiondriver.BastionHost, error) {
+	units, err := scaleUnitsFromProps(body.Properties)
+	if err != nil {
+		return bastiondriver.BastionHost{}, err
+	}
+
 	host := bastiondriver.BastionHost{
 		Location:            firstNonEmpty(body.Location, defaultLocation),
 		Zones:               body.Zones,
 		Tags:                body.Tags,
 		SKUName:             skuName(body.SKU),
-		ScaleUnits:          scaleUnitsFromProps(body.Properties),
+		ScaleUnits:          units,
 		DisableCopyPaste:    boolField(body.Properties, disableCopyPasteKey),
 		EnableTunneling:     boolField(body.Properties, enableTunnelingKey),
 		EnableIPConnect:     boolField(body.Properties, enableIPConnectKey),
@@ -128,7 +137,7 @@ func buildBastionHost(body *bastionHostJSON) bastiondriver.BastionHost {
 
 	host.OtherProps = bastionOtherProps(body.Properties)
 
-	return host
+	return host, nil
 }
 
 // bastionModeledKeys are the properties keys handled explicitly and therefore

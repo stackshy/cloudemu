@@ -125,3 +125,37 @@ func TestBastionAcceptsValidBasicAndPremium(t *testing.T) {
 		t.Errorf("premium scaleUnits = %v, want 10", premium.Properties.ScaleUnits)
 	}
 }
+
+func TestBastionExplicitScaleUnitsZeroRejected(t *testing.T) {
+	ts := newServer(t)
+	c := bastionClient(t, ts)
+
+	host := hostWith(armnetwork.BastionHostSKUNameStandard, &armnetwork.BastionHostPropertiesFormat{
+		ScaleUnits:       to.Ptr(int32(0)),
+		IPConfigurations: minimalIPConfigs(),
+	})
+
+	poller, err := c.BeginCreateOrUpdate(context.Background(), testRG, "zero-units", host, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(context.Background(), nil)
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != 400 || respErr.ErrorCode != "InvalidParameter" {
+		t.Fatalf("scaleUnits 0 err = %v, want 400 InvalidParameter", err)
+	}
+}
+
+func TestBastionOmittedScaleUnitsDefaultsToTwo(t *testing.T) {
+	ts := newServer(t)
+	c := bastionClient(t, ts)
+
+	host := hostWith(armnetwork.BastionHostSKUNameStandard, &armnetwork.BastionHostPropertiesFormat{
+		IPConfigurations: minimalIPConfigs(),
+	})
+
+	got := createHost(t, c, "omitted-units", host)
+	if got.Properties == nil || got.Properties.ScaleUnits == nil || *got.Properties.ScaleUnits != 2 {
+		t.Fatalf("scaleUnits = %v, want 2", got.Properties)
+	}
+}
