@@ -501,7 +501,23 @@ func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
 		refused(err, tc.contains)
 	}
 
-	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
+	_, err = pt.m.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
 		map[string]any{"alertStrategy": map[string]any{"autoClose": "2h"}}, []string{"alert_strategy"})
 	refused(err, "auto_close")
+
+	// An update checks the whole policy, so the stored old forms have to be
+	// sent in the current form with it.
+	rename := map[string]any{"displayName": "renamed"}
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename, []string{"display_name"})
+	refused(err, "parse")
+
+	rename["conditions"] = condition(upper, "60s")
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename, []string{"display_name", "conditions"})
+	refused(err, "auto_close")
+
+	rename["alertStrategy"] = map[string]any{"autoClose": "3600s"}
+	got, err := dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, rename,
+		[]string{"display_name", "conditions", "alert_strategy"})
+	require.NoError(t, err)
+	assert.Equal(t, "renamed", got["displayName"])
 }
