@@ -618,6 +618,12 @@ type PrivateDNS interface {
 	CreateOrUpdateRecordSet(ctx context.Context, rg, zone, recordType, name string,
 		rs pddriver.RecordSet) (stored *pddriver.RecordSet, created bool, err error)
 	DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) error
+	// ListPrivateZones and ListVirtualNetworkLinks enumerate the zone links
+	// a virtual network delete cascades to; DeleteVirtualNetworkLink
+	// removes one link.
+	ListPrivateZones(ctx context.Context, rg string) ([]pddriver.PrivateZone, error)
+	ListVirtualNetworkLinks(ctx context.Context, rg, zone string) ([]pddriver.VirtualNetworkLink, error)
+	DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) error
 }
 
 // VMPower is where effective routes read the power state of the virtual
