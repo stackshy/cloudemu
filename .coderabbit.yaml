@@ -54,7 +54,7 @@ reviews:
     - "!docs/coverage/{aws,azure,gcp,oci}/**"
     - "!docs/coverage/*.json"
     - "!docs/compat/**"
-    - "!**/*_gen.go"
+    - "!**/{intercept,clone,enums}_gen.go"
     - "!**/go.sum"
 
   path_instructions:
@@ -66,14 +66,42 @@ reviews:
         If you aren't sure, ask instead of claiming a bug.
         Check that the change fixes the whole linked issue, and that callers of the changed
         code still work.
+        Layer check: go through each rule the change adds or moves and ask if a Go program
+        that calls the provider directly would get the same answer. If not, the rule is in
+        the wrong layer. Name the line and the layer it belongs to. Each layer has one job:
+        listener (ports, TLS, state files), router (finds the service), gates (login, scope,
+        permission, locks, activity log), handler and codec (translate), driver (the list of
+        operations), interceptors (record, delay or fail a call), provider (rules and data),
+        storage (keeps what it is given).
+        Don't ask for a move of old code that the change doesn't touch.
+        Look for siblings with the same bug, such as update beside create, or a second list.
         When a pull request adds behavior to one of AWS, Azure and GCP, ask about the other
         two, unless the feature doesn't exist there.
         CI already checks formatting and lint. Don't repeat it.
-    - path: "server/**/*.go"
+    - path: "{cmd/cloudemu,server/serverkit,server/serveflags,server/admin}/**/*.go"
+      instructions: |
+        The listener opens ports, sets up TLS, loads and saves the state, and answers the
+        /_cloudemu pages. It knows nothing about a single service.
+    - path: "server/*.go"
+      instructions: |
+        The router picks one handler by path, host or header, and the gates run in one order
+        for all services. Neither has a rule of a single service. A request that nobody wants
+        gets a "not implemented" error, never a service that only looks similar.
+    - path: "server/*/gates*.go"
+      instructions: |
+        Gates check who calls, which region, project or subscription is meant, permission,
+        locks, and write the activity log. No handler has its own copy of such a check.
+    - path: "server/wire/**/*.go"
+      instructions: |
+        A codec knows the format of a protocol that many services share. It has no rule of a
+        single service. A handler must use it instead of writing its own encoding or errors.
+    - path: "server/{aws,azure,gcp,oci,openshift,kubernetes}/**/*.go"
       instructions: |
         A handler only translates HTTP into one driver call and the result into an answer.
         Report validation of a value, defaults, not-found checks, state, and a second driver
         call that can leave half of the work done. They belong in the provider.
+        Also report a default that is filled in on the way out, and code that reads a
+        resource, decides, and then writes.
         A handler reaches a service through its driver, never through the provider.
         An unsupported request gets a "not implemented" error in the format of its cloud. It
         is never ignored and never ends up in another operation.
@@ -82,6 +110,12 @@ reviews:
       instructions: |
         Rules, defaults and state belong here. A provider knows no HTTP and returns errors
         from the errors package.
+        - The operation itself applies the rule. A Validate method that only the handler calls
+          doesn't help Go code.
+        - A setting gets its own field, not a hidden tag that shows up in lists.
+        - IDs, ARNs, defaults and computed values are made here.
+        - A new service is connected everywhere: provider struct, New, routes, snapshot,
+          metrics, and the delete of its resource group, project or compartment.
         - A new field must be in the snapshot, and old snapshots must still load.
         - Return copies, made under the lock. Don't call another service while holding a lock.
         - Check and write in one step, so two calls at the same time can't both succeed.
@@ -93,11 +127,17 @@ reviews:
     - path: "services/**/driver/**/*.go"
       instructions: |
         Drivers only grow. Report every changed or removed method, and every changed meaning
-        of a field. After a new method, docs/coverage must be generated again.
+        of a field. A driver does no work. A method that only some clouds can serve goes into
+        an optional interface. A rule of one cloud doesn't belong in a shared driver.
+        After a new method, docs/coverage must be generated again.
     - path: "features/**/*.go"
       instructions: |
         An interceptor works the same for all services. It may record, delay or refuse a
-        call, but it has no rule of a single service.
+        call, but it has no rule of a single service. It runs once for each call from outside.
+    - path: "{internal/memstore,persist}/**/*.go"
+      instructions: |
+        Storage keeps what it is given and has no rules. It must be safe for many calls at
+        once, and a state saved by an older version must still load.
     - path: "**/*_test.go"
       instructions: |
         A fix needs a test that fails without it: one for the provider, and one with the real
