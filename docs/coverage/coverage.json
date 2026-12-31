@@ -3459,6 +3459,10 @@
       {
         "name": "ListBastionHosts",
         "doc": "ListBastionHosts returns the hosts in rg, or all when rg is empty"
+      },
+      {
+        "name": "UpdateBastionHostTags",
+        "doc": "UpdateBastionHostTags replaces the tag collection on the host identified"
       }
     ],
     "providers": {
