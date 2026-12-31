@@ -121,6 +121,8 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 		h.listKeys(w, r, rp)
 	case "regenerateKey":
 		h.regenerateKey(w, r, rp)
+	case "forceReboot":
+		h.forceReboot(w, r, rp)
 	default:
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown action "+rp.SubResource))
 	}

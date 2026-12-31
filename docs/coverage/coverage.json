@@ -5197,6 +5197,10 @@
             "doc": "CheckKeyRequest refuses a key rotation of an unknown key, or of a cache"
           },
           {
+            "name": "ForceRebootCache",
+            "doc": "ForceRebootCache reboots nodes of a cache of the resource group, which"
+          },
+          {
             "name": "GetCacheInScope",
             "doc": "GetCacheInScope returns the cache when it lives in the resource group."
           },

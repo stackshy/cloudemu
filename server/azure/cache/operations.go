@@ -278,3 +278,24 @@ func (h *Handler) listCaches(w http.ResponseWriter, r *http.Request, rp *azurear
 
 	azurearm.WriteJSON(w, http.StatusOK, redisListResult{Value: out})
 }
+
+// forceReboot handles POST .../redis/{name}/forceReboot (Redis.ForceReboot).
+func (h *Handler) forceReboot(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	redis, ok := h.redis(w)
+	if !ok {
+		return
+	}
+
+	var body rebootRequest
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	err := redis.ForceRebootCache(r.Context(), rp.ResourceName, requestScope(rp), body.RebootType, body.ShardID)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, rebootResponse{Message: "The reboot of the cache has started."})
+}
