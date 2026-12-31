@@ -549,6 +549,37 @@ func TestGetQueueAttributes(t *testing.T) {
 	})
 }
 
+func TestQueueMaximumMessageSize(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+	q := createStdQueue(m, "size-q")
+
+	t.Run("default is 1 MiB", func(t *testing.T) {
+		attrs, err := m.GetQueueAttributes(ctx, q.URL)
+		requireNoError(t, err)
+		assertEqual(t, 1048576, attrs.MaximumMessageSize)
+	})
+
+	t.Run("300000 byte message succeeds", func(t *testing.T) {
+		_, err := m.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: q.URL,
+			Body:     strings.Repeat("x", 300000),
+		})
+		requireNoError(t, err)
+	})
+
+	t.Run("lowered limit still rejects larger messages", func(t *testing.T) {
+		err := m.SetQueueAttributes(ctx, q.URL, map[string]int{"MaximumMessageSize": 1024})
+		requireNoError(t, err)
+
+		_, err = m.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: q.URL,
+			Body:     strings.Repeat("x", 1025),
+		})
+		assertCode(t, err, errors.InvalidArgument)
+	})
+}
+
 func TestSetQueueAttributes(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()

@@ -164,9 +164,9 @@ func TestSDKSQSCreateQueueDefaultVisibility(t *testing.T) {
 	}
 }
 
-// SendMessage rejects a body larger than the queue's MaximumMessageSize with
-// InvalidParameterValue.
-func TestSDKSQSSendMessageTooLong(t *testing.T) {
+// A queue accepts messages up to the 1 MiB default, while a lowered
+// MaximumMessageSize still rejects larger messages with InvalidParameterValue.
+func TestSDKSQSMaximumMessageSize(t *testing.T) {
 	client, _ := newSDKClient(t)
 	ctx := context.Background()
 
@@ -176,6 +176,20 @@ func TestSDKSQSSendMessageTooLong(t *testing.T) {
 	}
 
 	body := strings.Repeat("x", 300*1024)
+
+	if _, err = client.SendMessage(ctx, &awssqs.SendMessageInput{
+		QueueUrl:    q.QueueUrl,
+		MessageBody: aws.String(body),
+	}); err != nil {
+		t.Fatalf("SendMessage 300000 bytes with default limit: %v", err)
+	}
+
+	if _, err = client.SetQueueAttributes(ctx, &awssqs.SetQueueAttributesInput{
+		QueueUrl:   q.QueueUrl,
+		Attributes: map[string]string{"MaximumMessageSize": "1024"},
+	}); err != nil {
+		t.Fatalf("SetQueueAttributes MaximumMessageSize=1024: %v", err)
+	}
 
 	_, err = client.SendMessage(ctx, &awssqs.SendMessageInput{
 		QueueUrl:    q.QueueUrl,

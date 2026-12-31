@@ -38,7 +38,7 @@ var (
 
 const (
 	defaultVisibilityTimeout = 30
-	defaultMaxMessageSize    = 262144
+	defaultMaxMessageSize    = 1048576
 	defaultMessageRetention  = 345600
 	defaultKmsDataKeyReuse   = 300
 	dedupScopeQueue          = "queue"
