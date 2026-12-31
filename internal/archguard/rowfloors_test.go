@@ -74,7 +74,7 @@ func checkFloors(t *testing.T, root, base string) {
 		t.Fatal(err)
 	}
 
-	for _, p := range loweredFloors(baseRows, head, readRowLists(t, root)) {
+	for _, p := range loweredFloors(baseRows, head, withInherited(baseRows, readRowLists(t, root))) {
 		t.Errorf("%s: %s, compared with the base branch", rowsFile, p)
 	}
 }
@@ -92,6 +92,26 @@ func loweredFloors(base, head map[string]int, lists map[string][]string) []strin
 			out = append(out, fmt.Sprintf("the minimum of %s went down from %d to %d, and its list names %d rows", key, base[key], n,
 				len(lists[key])))
 		}
+	}
+
+	return out
+}
+
+// withInherited adds to the list of each nightly step the cmd/cloudemu rows of the
+// Real-user step it runs again, which runcheck wants from it too (listedRows).
+func withInherited(floors map[string]int, lists map[string][]string) map[string][]string {
+	out := maps.Clone(lists)
+
+	for key := range floors {
+		of, nightly := strings.CutPrefix(key, "nightly-")
+		if !nightly {
+			continue
+		}
+
+		again := slices.DeleteFunc(slices.Clone(lists["realuser-"+of]), func(r string) bool { return !strings.HasPrefix(r, "cmd/cloudemu:") })
+		rows := slices.Concat(lists[key], again)
+		slices.Sort(rows)
+		out[key] = slices.Compact(rows)
 	}
 
 	return out
@@ -125,6 +145,19 @@ func parseRowsText(text string) (map[string]int, error) {
 func TestRowFloorsOnlyRiseCatches(t *testing.T) {
 	base := map[string]int{"realuser-binary/aws": 244, "realuser-image/aws": 222}
 	lists := map[string][]string{"realuser-image/aws": {"cmd/cloudemu:TestA", "cmd/cloudemu:TestB"}}
+	nightly := map[string]int{"nightly-image/aws": 9}
+	again := withInherited(nightly, map[string][]string{
+		"realuser-image/aws": {"cmd/cloudemu:TestA", "cmd/cloudemu:TestB", "internal/servetest:TestC"},
+		"nightly-image/aws":  {"cmd/cloudemu:TestB", "cmd/cloudemu:TestD"},
+	})
+
+	if got := loweredFloors(nightly, map[string]int{"nightly-image/aws": 3}, again); len(got) > 0 {
+		t.Errorf("a nightly minimum may go down to its rows and those it runs again: %v", got)
+	}
+
+	if got := loweredFloors(nightly, map[string]int{"nightly-image/aws": 2}, again); len(got) != 1 {
+		t.Errorf("a nightly minimum below the rows it runs passes: %v", got)
+	}
 
 	for name, tc := range map[string]struct {
 		head map[string]int
