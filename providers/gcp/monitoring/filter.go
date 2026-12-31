@@ -143,6 +143,38 @@ func parseFilter(raw string) (*filterExpr, error) {
 	return &e, nil
 }
 
+// parseStoredFilter parses a filter from a stored alert policy. Earlier builds
+// accepted AND-only filters with case-insensitive "and", so fall back to that
+// grammar to keep restored policies working.
+func parseStoredFilter(raw string) (*filterExpr, error) {
+	if f, err := parseFilter(raw); err == nil {
+		return f, nil
+	}
+
+	toks, ok := lexFilter(raw)
+	if !ok {
+		return nil, badFilter(raw)
+	}
+
+	var e filterExpr
+
+	for i := 0; i < len(toks); {
+		if strings.EqualFold(toks[i].text, "AND") && !toks[i].quoted && len(e.terms) > 0 {
+			i++
+		}
+
+		c, next, ok := parseClause(toks, i)
+		if !ok {
+			return nil, badFilter(raw)
+		}
+
+		e.terms = append(e.terms, filterExpr{clause: &c})
+		i = next
+	}
+
+	return &e, nil
+}
+
 type filterParser struct {
 	toks  []token
 	pos   int

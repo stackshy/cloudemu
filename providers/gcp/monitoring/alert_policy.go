@@ -296,6 +296,21 @@ func parseDuration(field, s string) (time.Duration, error) {
 	return d, nil
 }
 
+// parseStoredDuration reads a duration from a stored alert policy. Earlier
+// builds accepted Go duration syntax such as "1m" and "1h", so fall back to
+// time.ParseDuration to keep restored policies working.
+func parseStoredDuration(s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+
+	if d, ok := driver.ParseGCPDuration(s); ok {
+		return d, nil
+	}
+
+	return time.ParseDuration(s)
+}
+
 // checkDuration validates an optional non-negative duration.
 func checkDuration(field, s string) error {
 	d, err := parseDuration(field, s)
@@ -390,7 +405,7 @@ func (m *Mock) checkSnoozeUpdate(name string, cur, next map[string]any, mask []s
 	}
 
 	now := m.opts.Clock.Now()
-	if end.Before(now) {
+	if !end.After(now) {
 		return cerrors.Newf(cerrors.FailedPrecondition, "Snooze %s has ended and can no longer be updated.", name)
 	}
 
@@ -403,7 +418,7 @@ func (m *Mock) checkSnoozeUpdate(name string, cur, next map[string]any, mask []s
 		return err
 	}
 
-	if start.Before(now) {
+	if !start.After(now) {
 		return cerrors.Newf(cerrors.FailedPrecondition,
 			"Snooze %s has started, so its interval.start_time can no longer be updated.", name)
 	}
@@ -459,7 +474,7 @@ func readPolicy(doc map[string]any) *alertPolicy {
 		combiner: str(doc, "combiner"), autoClose: defaultAutoClose,
 	}
 
-	if d, err := parseDuration("", str(obj(doc, "alertStrategy"), "autoClose")); err == nil && d > 0 {
+	if d, err := parseStoredDuration(str(obj(doc, "alertStrategy"), "autoClose")); err == nil && d > 0 {
 		p.autoClose = d
 	}
 
@@ -490,7 +505,7 @@ func readCondition(cond map[string]any) (c alertCondition, ok bool) {
 		return c, false
 	}
 
-	filter, err := parseFilter(str(body, fieldFilter))
+	filter, err := parseStoredFilter(str(body, fieldFilter))
 	if err != nil || checkSeriesFilter(filter) != nil {
 		return c, false
 	}
@@ -499,7 +514,7 @@ func readCondition(cond map[string]any) (c alertCondition, ok bool) {
 	c.less = str(body, "comparison") == comparisonLess
 	c.threshold, _ = num(body, "thresholdValue")
 	c.missing = str(body, "evaluationMissingData")
-	c.duration, err = parseDuration("", str(body, "duration"))
+	c.duration, err = parseStoredDuration(str(body, "duration"))
 
 	trigger := obj(body, "trigger")
 	count, _ := num(trigger, "count")
@@ -520,7 +535,7 @@ func readAggregation(aggs []any, i int) *driver.GCPAggregation {
 	}
 
 	agg, _ := aggs[i].(map[string]any)
-	period, _ := parseDuration("", str(agg, "alignmentPeriod"))
+	period, _ := parseStoredDuration(str(agg, "alignmentPeriod"))
 
 	if al := str(agg, "perSeriesAligner"); al == "" || al == alignNone {
 		return nil

@@ -3,6 +3,7 @@ package monitoring
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -432,4 +434,49 @@ func TestAlertPolicyIncidentSurvivesRestore(t *testing.T) {
 	require.Len(t, closed, 1)
 	assert.Equal(t, opened[0].IncidentID, closed[0].IncidentID)
 	assert.Equal(t, "closed", closed[0].State)
+}
+
+// Legacy alert policies written before stricter filter and duration checks keep
+// their evaluation meaning across snapshot restore instead of being dropped.
+func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
+	ctx := context.Background()
+	pt := newPolicyTest(t, "AND", nil, over("60s", aligned("60s", "ALIGN_MEAN", "")))
+
+	seg, err := snapshottest.Take(ctx, pt.m, snapshot.Options{})
+	require.NoError(t, err)
+
+	legacy := strings.ReplaceAll(string(seg.State), ` AND `, ` and `)
+	legacy = strings.ReplaceAll(legacy, `"duration":"60s"`, `"duration":"1m"`)
+	legacy = strings.ReplaceAll(legacy, `"alignmentPeriod":"60s"`, `"alignmentPeriod":"1m"`)
+	legacy = strings.ReplaceAll(legacy, `"combiner":"AND"`, `"combiner":"AND","alertStrategy":{"autoClose":"1h"}`)
+	seg.State = []byte(legacy)
+
+	dst := New(config.NewOptions(config.WithClock(pt.clk), config.WithProjectID(testProject)))
+	dst.SetPubSubPublisher(pt.pub)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	alarm, ok := dst.alarms.Get(lastSegment(pt.name))
+	require.True(t, ok)
+
+	p := dst.policyOf(alarm)
+	require.NotNil(t, p)
+	require.Len(t, p.conditions, 1)
+	assert.Equal(t, time.Hour, p.autoClose)
+	assert.Equal(t, time.Minute, p.conditions[0].duration)
+	require.NotNil(t, p.conditions[0].primary)
+	assert.Equal(t, time.Minute, p.conditions[0].primary.AlignmentPeriod)
+
+	// New policies still reject lowercase "and" and "1m".
+	_, err = dst.GCPCreate(ctx, driver.GCPAlertPolicies, "projects/"+testProject, "", map[string]any{
+		"displayName": "strict", "combiner": "OR",
+		"conditions": []any{map[string]any{
+			"displayName": "c",
+			condThreshold: map[string]any{
+				"filter":     `metric.type="custom.googleapis.com/app/requests" and resource.type="global"`,
+				"comparison": "COMPARISON_GT", "thresholdValue": 1.0, "duration": "1m",
+			},
+		}},
+	})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err))
 }

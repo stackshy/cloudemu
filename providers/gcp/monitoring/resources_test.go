@@ -172,4 +172,29 @@ func TestSnoozeTimeRules(t *testing.T) {
 
 	_, err = update(snooze("edited", first, 30*time.Minute, 61*time.Minute), "display_name")
 	refused("expired", err, cerrors.IsFailedPrecondition, "ended")
+
+	// Exact start and end boundaries match snoozed's [start, end) interval.
+	base := clk.Now()
+	bAt := func(d time.Duration) string { return base.Add(d).UTC().Format(time.RFC3339) }
+	bDoc := func(display string, start, end time.Duration) map[string]any {
+		return map[string]any{
+			"displayName": display, "criteria": map[string]any{"policies": []any{first}},
+			"interval": map[string]any{"startTime": bAt(start), "endTime": bAt(end)},
+		}
+	}
+
+	boundary, err := m.GCPCreate(ctx, driver.GCPSnoozes, "projects/p", "", bDoc("s", time.Hour, 2*time.Hour))
+	requireNoError(t, err)
+
+	bName := str(boundary, fieldName)
+
+	clk.Advance(time.Hour) // now == start
+	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, bName, bDoc("s", 90*time.Minute, 2*time.Hour), []string{"interval.start_time"})
+	refused("start moved at exact start", err, cerrors.IsFailedPrecondition, "start_time")
+	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, bName, bDoc("renamed-at-start", time.Hour, 2*time.Hour), []string{"display_name"})
+	requireNoError(t, err)
+
+	clk.Advance(time.Hour) // now == end
+	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, bName, bDoc("extended-at-end", time.Hour, 3*time.Hour), []string{"interval.end_time"})
+	refused("extended at exact end", err, cerrors.IsFailedPrecondition, "ended")
 }
