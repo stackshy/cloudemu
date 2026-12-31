@@ -46,13 +46,15 @@ type Mock struct {
 	containers.Reporter
 
 	// CognitiveServices stores.
-	accounts         *memstore.Store[*driver.Account]
-	accountKeys      *memstore.Store[*driver.AccountKeys]
-	deployments      *memstore.Store[*driver.Deployment]
-	projects         *memstore.Store[*driver.Project]
-	raiPolicies      *memstore.Store[*driver.RaiPolicy]
-	commitmentPlans  *memstore.Store[*driver.CommitmentPlan]
-	privateEndpoints *memstore.Store[*driver.PrivateEndpointConnection]
+	accounts          *memstore.Store[*driver.Account]
+	accountKeys       *memstore.Store[*driver.AccountKeys]
+	deployments       *memstore.Store[*driver.Deployment]
+	projects          *memstore.Store[*driver.Project]
+	raiPolicies       *memstore.Store[*driver.RaiPolicy]
+	raiBlocklists     *memstore.Store[*driver.RaiBlocklist]
+	raiBlocklistItems *memstore.Store[*driver.RaiBlocklistItem]
+	commitmentPlans   *memstore.Store[*driver.CommitmentPlan]
+	privateEndpoints  *memstore.Store[*driver.PrivateEndpointConnection]
 
 	// Data-plane stores (assistants API).
 	assistants *memstore.Store[*driver.Assistant]
@@ -81,28 +83,30 @@ type Mock struct {
 // New creates a new Azure AI mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		accounts:         memstore.New[*driver.Account](),
-		accountKeys:      memstore.New[*driver.AccountKeys](),
-		deployments:      memstore.New[*driver.Deployment](),
-		projects:         memstore.New[*driver.Project](),
-		raiPolicies:      memstore.New[*driver.RaiPolicy](),
-		commitmentPlans:  memstore.New[*driver.CommitmentPlan](),
-		privateEndpoints: memstore.New[*driver.PrivateEndpointConnection](),
-		assistants:       memstore.New[*driver.Assistant](),
-		threads:          memstore.New[*driver.Thread](),
-		messages:         memstore.New[*driver.ThreadMessage](),
-		runs:             memstore.New[*driver.Run](),
-		mlWorkspaces:     memstore.New[*driver.MLWorkspace](),
-		computes:         memstore.New[*driver.Compute](),
-		mlEndpoints:      memstore.New[*driver.Endpoint](),
-		mlDeploys:        memstore.New[*driver.EndpointDeployment](),
-		jobs:             memstore.New[*driver.Job](),
-		assets:           memstore.New[*driver.Asset](),
-		datastores:       memstore.New[*driver.Datastore](),
-		connections:      memstore.New[*driver.Connection](),
-		mlSchedules:      memstore.New[*driver.MLSchedule](),
-		registries:       memstore.New[*driver.Registry](),
-		opts:             opts,
+		accounts:          memstore.New[*driver.Account](),
+		accountKeys:       memstore.New[*driver.AccountKeys](),
+		deployments:       memstore.New[*driver.Deployment](),
+		projects:          memstore.New[*driver.Project](),
+		raiPolicies:       memstore.New[*driver.RaiPolicy](),
+		raiBlocklists:     memstore.New[*driver.RaiBlocklist](),
+		raiBlocklistItems: memstore.New[*driver.RaiBlocklistItem](),
+		commitmentPlans:   memstore.New[*driver.CommitmentPlan](),
+		privateEndpoints:  memstore.New[*driver.PrivateEndpointConnection](),
+		assistants:        memstore.New[*driver.Assistant](),
+		threads:           memstore.New[*driver.Thread](),
+		messages:          memstore.New[*driver.ThreadMessage](),
+		runs:              memstore.New[*driver.Run](),
+		mlWorkspaces:      memstore.New[*driver.MLWorkspace](),
+		computes:          memstore.New[*driver.Compute](),
+		mlEndpoints:       memstore.New[*driver.Endpoint](),
+		mlDeploys:         memstore.New[*driver.EndpointDeployment](),
+		jobs:              memstore.New[*driver.Job](),
+		assets:            memstore.New[*driver.Asset](),
+		datastores:        memstore.New[*driver.Datastore](),
+		connections:       memstore.New[*driver.Connection](),
+		mlSchedules:       memstore.New[*driver.MLSchedule](),
+		registries:        memstore.New[*driver.Registry](),
+		opts:              opts,
 	}
 }
 
@@ -270,8 +274,8 @@ func (m *Mock) DeleteAccount(ctx context.Context, resourceGroup, name string) (e
 }
 
 // UpdateAccount applies a PATCH: only fields present in upd change; omitted
-// fields (nil pointers) are preserved. Tags are merged into the existing set,
-// never wiped by an absent tags block.
+// fields (nil pointers) are preserved. Non-nil tags replace the existing set
+// wholesale, matching Azure Resource Manager semantics.
 func (m *Mock) UpdateAccount(
 	_ context.Context, resourceGroup, name string, upd driver.AccountUpdate,
 ) (*driver.Account, error) {
@@ -286,12 +290,10 @@ func (m *Mock) UpdateAccount(
 	updated.Tags = copyMap(a.Tags)
 
 	if upd.Tags != nil {
-		if updated.Tags == nil {
-			updated.Tags = make(map[string]string, len(*upd.Tags))
-		}
-
-		for tk, tv := range *upd.Tags {
-			updated.Tags[tk] = tv
+		if *upd.Tags == nil {
+			updated.Tags = map[string]string{}
+		} else {
+			updated.Tags = copyMap(*upd.Tags)
 		}
 	}
 

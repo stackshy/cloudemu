@@ -120,6 +120,11 @@ func TestSubnetRanges(t *testing.T) {
 		require.Equal(t, driver.AzureCodeInvalidCIDRNotation, cerrors.ReasonOf(err))
 	}
 
+	for _, bad := range []string{"224.0.0.0/8", "255.255.255.255/32", "127.0.0.0/8", "169.254.0.0/16", "168.63.129.16/32", "10.1.1.0/24"} {
+		err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.1.0.0/16", bad}, nil)
+		require.True(t, cerrors.IsInvalidArgument(err), "%s: want InvalidArgument, got %v", bad, err)
+	}
+
 	_, hostBits := create("c", "10.0.3.5/24")
 
 	for _, err := range []error{hostBits, m.UpdateSubnetCIDR(ctx, b, "10.0.2.1/24")} {

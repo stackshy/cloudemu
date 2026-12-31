@@ -1,7 +1,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,7 +16,7 @@ import (
 
 const (
 	testedCommit = "abc123"
-	queueRunID   = 7
+	fullRunID    = 7
 	pushRunID    = 6
 	pullRunID    = 8
 	ownRunID     = 99
@@ -134,21 +133,19 @@ func answers(t *testing.T, runs []fakeRun, down string, polls *int) api {
 	}
 }
 
-// TestTested: only a green run on this commit and in this repository lets a run
-// leave its work out: for a push one of the merge queue (or of its pull request,
-// TestPushAfterAPull), for a release and the run of the afternoon one that left
-// nothing out. Anything else runs everything.
+// TestTested: a push to development never repeats what its pull request ran. A
+// release, its merge and the run of the afternoon leave their work out only after a
+// green full run on this commit and in this repository. Anything else runs
+// everything.
 func TestTested(t *testing.T) {
-	const queue = queueBranch + "pr-1-abc"
-
 	push := place{event: pushEvent, ref: "refs/heads/development", head: testedCommit}
 	daily := place{event: nightEvent, ref: "refs/heads/development", head: testedCommit}
 	release := place{event: pullEvent, base: "master", head: testedCommit}
 	merge := place{event: pushEvent, ref: "refs/heads/master", head: "merge"}
 
-	full := knownRun(queueRunID, queueEvent, queue, fullRun())
+	full := knownRun(fullRunID, nightEvent, development, fullRun())
 	other := func(change func(r *fakeRun)) []fakeRun {
-		r := knownRun(queueRunID, queueEvent, queue, fullRun())
+		r := knownRun(fullRunID, nightEvent, development, fullRun())
 		change(&r)
 
 		return []fakeRun{r}
@@ -160,68 +157,53 @@ func TestTested(t *testing.T) {
 		at    place
 		runs  []fakeRun
 		down  string
-		files string   // of the merge, "same" by default
-		more  []string // other commits of the push
-		edits string   // a file the push changes
+		files string // of the merge, "same" by default
+		lost  bool   // git does not know what the push changes
 		want  bool
 		why   string
 	}{
-		"push":                {at: push, runs: []fakeRun{full}, want: true, why: "tested this commit"},
-		"push-queue-ends":     {at: push, runs: other(func(r *fakeRun) { r.ends = 3 }), want: true, why: "tested this commit"},
-		"push-queue-off":      {at: push, why: "no run of the merge queue"},
-		"push-own-run":        {at: push, runs: []fakeRun{knownRun(pushRunID, pushEvent, development, fullRun())}, why: "no run of the merge queue"},
-		"push-never-ends":     {at: push, runs: other(func(r *fakeRun) { r.ends = 1000 }), why: "did not end"},
-		"push-red":            {at: push, runs: other(func(r *fakeRun) { r.Conclusion = "failure" }), why: "ended with failure"},
-		"push-cancelled":      {at: push, runs: other(func(r *fakeRun) { r.Conclusion = "cancelled" }), why: "ended with cancelled"},
-		"push-red-job":        {at: push, runs: jobs(set(fullRun(), "Lint", "failure")), why: `Lint ended with "failure"`},
-		"daily-job-left-out":  {at: daily, runs: jobs(set(fullRun(), "Contrib (server)", skipped)), why: "Contrib (server) was left out"},
-		"daily-leg-missing":   {at: daily, runs: jobs(set(fullRun(), "Terraform (azure-2)", "")), why: "Terraform (azure-2) did not run"},
-		"push-gate-missing":   {at: push, runs: jobs(set(fullRun(), testJob, "")), why: "Test did not run"},
-		"daily-race-missing":  {at: daily, runs: jobs(set(fullRun(), "Race (1/4)", "")), why: "Race did not run"},
-		"daily-shard-missing": {at: daily, runs: jobs(set(fullRun(), "Test (8/8)", "")), why: "Test (8/8) did not run"},
-		"daily-new-job-out":   {at: daily, runs: jobs(fullRun(ciJob{Name: "New check", Status: completed, Conclusion: skipped})), why: "New check was left out"},
-		"push-other-commit":   {at: push, runs: other(func(r *fakeRun) { r.SHA = "def" }), why: "no run of the merge queue"},
-		"push-other-branch":   {at: push, runs: other(func(r *fakeRun) { r.Branch = "gh-readonly-queue/master/pr-1" }), why: "no run of the merge queue"},
-		"push-fork":           {at: push, runs: other(func(r *fakeRun) { r.Repo.Name = "x/r" }), why: "no run of the merge queue"},
-		"push-no-repo":        {at: push, runs: other(func(r *fakeRun) { r.Repo = nil }), why: "no run of the merge queue"},
-		"push-newest-red": {at: push, why: "run 9: it ended with failure", runs: append(other(func(r *fakeRun) {
-			r.ID, r.Number, r.Conclusion = 9, 9, "failure"
-		}), full)},
-		"push-api-down":  {at: push, runs: []fakeRun{full}, down: "workflows", why: "does not answer"},
-		"push-run-down":  {at: push, runs: []fakeRun{full}, down: "runs/7", why: "does not answer"},
-		"push-jobs-down": {at: push, runs: []fakeRun{full}, down: "jobs", why: "does not answer"},
-		"push-of-two":    {at: push, more: []string{"abd"}, why: "for each of the 2", runs: []fakeRun{full}},
-		"push-ci":        {at: push, edits: ".github/workflows/ci.yml", why: "is no proof", runs: []fakeRun{full}},
-		"push-selection": {at: push, edits: "internal/ciselect/tested.go", why: "is no proof", runs: []fakeRun{full}},
-		"push-go-mod":    {at: push, edits: "contrib/server/go.mod", why: "is no proof", runs: []fakeRun{full}},
-		"push-code":      {at: push, edits: "providers/aws/sns/sns.go", want: true, why: "tested this commit", runs: []fakeRun{full}},
-		"other-push":     {at: place{event: pushEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
-		"queue":          {at: place{event: queueEvent, ref: "refs/heads/" + queue, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
-		"pull-request":   {at: place{event: pullEvent, base: development, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
-		"push-small": {at: push, want: true, why: "tested this commit",
-			runs: jobs(set(set(fullRun(), "Contrib (server)", skipped), "Terraform (azure-2)", ""))},
-		"daily":              {at: daily, runs: []fakeRun{full}, want: true, why: "left nothing out"},
-		"daily-after-daily":  {at: daily, runs: []fakeRun{knownRun(pushRunID, nightEvent, development, fullRun())}, want: true, why: "left nothing out"},
-		"daily-itself":       {at: daily, runs: []fakeRun{knownRun(ownRunID, nightEvent, development, fullRun())}, why: "no run of the merge queue"},
-		"daily-other-branch": {at: place{event: nightEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
-		"daily-newest-red": {at: daily, why: "run 9: it ended with failure", runs: append([]fakeRun{knownRun(pushRunID, nightEvent, development, fullRun())},
-			redRun(9, nightEvent, development))},
+		"push":              {at: push, want: true, why: "the pull request tested its change"},
+		"push-api-down":     {at: push, down: "runs", want: true, why: "the pull request tested its change"},
+		"push-lost":         {at: push, lost: true, why: "not known"},
+		"other-push":        {at: place{event: pushEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
+		"queue":             {at: place{event: queueEvent, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
+		"pull-request":      {at: place{event: pullEvent, base: development, head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
+		"daily":             {at: daily, runs: []fakeRun{full}, want: true, why: "left nothing out"},
+		"daily-ends":        {at: daily, runs: other(func(r *fakeRun) { r.ends = 3 }), want: true, why: "left nothing out"},
+		"daily-never-ends":  {at: daily, runs: other(func(r *fakeRun) { r.ends = 1000 }), why: "did not end"},
+		"daily-first":       {at: daily, why: noFullRun},
+		"daily-red":         {at: daily, runs: other(func(r *fakeRun) { r.Conclusion = "failure" }), why: "ended with failure"},
+		"daily-cancelled":   {at: daily, runs: other(func(r *fakeRun) { r.Conclusion = "cancelled" }), why: "ended with cancelled"},
+		"daily-red-job":     {at: daily, runs: jobs(set(fullRun(), "Lint", "failure")), why: `Lint ended with "failure"`},
+		"daily-left-out":    {at: daily, runs: jobs(set(fullRun(), "Contrib (server)", skipped)), why: "Contrib (server) was left out"},
+		"daily-leg":         {at: daily, runs: jobs(set(fullRun(), "Terraform (azure-2)", "")), why: "Terraform (azure-2) did not run"},
+		"daily-gate":        {at: daily, runs: jobs(set(fullRun(), testJob, "")), why: "Test did not run"},
+		"daily-race":        {at: daily, runs: jobs(set(fullRun(), "Race (1/4)", "")), why: "Race did not run"},
+		"daily-shard":       {at: daily, runs: jobs(set(fullRun(), "Test (8/8)", "")), why: "Test (8/8) did not run"},
+		"daily-new-job-out": {at: daily, runs: jobs(fullRun(ciJob{Name: "New check", Status: completed, Conclusion: skipped})), why: "New check was left out"},
+		"daily-commit":      {at: daily, runs: other(func(r *fakeRun) { r.SHA = "def" }), why: noFullRun},
+		"daily-branch":      {at: daily, runs: other(func(r *fakeRun) { r.Branch = "fix" }), why: noFullRun},
+		"daily-fork":        {at: daily, runs: other(func(r *fakeRun) { r.Repo.Name = "x/r" }), why: noFullRun},
+		"daily-no-repo":     {at: daily, runs: other(func(r *fakeRun) { r.Repo = nil }), why: noFullRun},
+		"daily-api-down":    {at: daily, runs: []fakeRun{full}, down: "workflows", why: "does not answer"},
+		"daily-run-down":    {at: daily, runs: []fakeRun{full}, down: "runs/7", why: "does not answer"},
+		"daily-jobs-down":   {at: daily, runs: []fakeRun{full}, down: "jobs", why: "does not answer"},
+		"daily-itself":      {at: daily, runs: []fakeRun{knownRun(ownRunID, nightEvent, development, fullRun())}, why: noFullRun},
+		"daily-other-place": {at: place{event: nightEvent, ref: "refs/heads/fix", head: testedCommit}, runs: []fakeRun{full}, why: "no push and no release"},
+		"daily-newest-red":  {at: daily, why: "run 9: it ended with failure", runs: []fakeRun{full, redRun(9, nightEvent, development)}},
 		"daily-after-reuse": {at: daily, want: true, why: "left nothing out", runs: []fakeRun{
-			knownRun(9, nightEvent, development, set(fullRun(), "Lint", skipped)), knownRun(pushRunID, nightEvent, development, fullRun()),
+			knownRun(9, nightEvent, development, set(fullRun(), "Lint", skipped)), full,
 		}},
-		"release-of-daily": {at: release, runs: []fakeRun{knownRun(pushRunID, nightEvent, development, fullRun())}, want: true, why: "left nothing out"},
-		"release":          {at: release, runs: []fakeRun{full}, want: true, why: "left nothing out"},
-		"release-of-push":  {at: release, runs: []fakeRun{knownRun(pushRunID, pushEvent, development, fullRun())}, want: true, why: "left nothing out"},
-		"release-push-reused": {at: release, why: "Race (1/4) was left out",
-			runs: []fakeRun{knownRun(pushRunID, pushEvent, development, set(fullRun(), "Race (1/4)", skipped))}},
+		"release":             {at: release, runs: []fakeRun{full}, want: true, why: "left nothing out"},
+		"release-of-a-push":   {at: release, runs: []fakeRun{knownRun(pushRunID, pushEvent, development, fullRun())}, why: noFullRun},
 		"release-other-files": {at: release, runs: []fakeRun{full}, files: "other", why: "not those of its head"},
-		"release-untested":    {at: release, why: "no run"},
+		"release-untested":    {at: release, why: noFullRun},
 		"merge":               {at: merge, runs: []fakeRun{full, pulled(success)}, want: true, why: "its head ran everything"},
 		"merge-other-files":   {at: merge, runs: []fakeRun{full, pulled(success)}, files: "other", why: "not those of its head"},
 		"merge-no-merge":      {at: place{event: pushEvent, ref: "refs/heads/master", head: "plain"}, runs: []fakeRun{full, pulled(success)}, why: "no merge"},
 		"merge-not-raced":     {at: merge, runs: []fakeRun{full}, why: "no run of the pull request"},
 		"merge-of-other":      {at: merge, runs: []fakeRun{full, pulled(skipped)}, why: "tested other files"},
-		"merge-untested":      {at: merge, runs: []fakeRun{pulled(success)}, why: "no run of the merge queue"},
+		"merge-untested":      {at: merge, runs: []fakeRun{pulled(success)}, why: noFullRun},
 		"merge-race-short": {at: merge, why: "Race (10/10) did not pass",
 			runs: []fakeRun{full, knownRun(pullRunID, pullEvent, development, set(releaseRun(t, success), "Race (10/10)", ""))}},
 		"merge-race-skipped": {at: merge, why: "Race (3/10) did not pass",
@@ -232,8 +214,12 @@ func TestTested(t *testing.T) {
 			h := history{repo: "o/r", self: ownRunID, sleep: func(time.Duration) { polls++ }, get: answers(t, tc.runs, tc.down, &polls)}
 
 			at := tc.at
-			at.pushed = func(context.Context) ([]string, []change, error) {
-				return append([]string{at.head}, tc.more...), []change{{file: cmp.Or(tc.edits, "docs/a.md")}}, nil
+			at.pushed = func(context.Context) ([]change, error) {
+				if tc.lost {
+					return nil, errors.New("no such commit")
+				}
+
+				return []change{{file: "docs/a.md"}}, nil
 			}
 			at.rev = func(rev string) (string, error) {
 				switch {
@@ -303,22 +289,93 @@ func TestFullJobs(t *testing.T) {
 	}
 }
 
-// TestLandingOfAPage: the push of a pull request that changed only a page runs the
-// guards, and no Build.
+// TestLandingOfAPage: the push of a page or of any other change runs the guards alone, whatever it
+// changed, and saves the caches when they are old or a module file changed.
 func TestLandingOfAPage(t *testing.T) {
-	p, ok := chooseByName([]change{{file: "docs/features.md", edited: true}})
-	if !ok {
-		t.Fatal("a page needs no graph")
+	own, saved := knownRun(ownRunID, pushEvent, development, nil), knownRun(pushRunID, pushEvent, development, []ciJob{{Name: cacheLeg, Status: completed, Conclusion: success}})
+	own.Created = time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	saved.Created = own.Created.Add(-time.Hour)
+
+	for file, caches := range map[string]string{
+		"docs/features.md": "false", "providers/aws/sns/sns.go": "false", "internal/memstore/memstore.go": "false", "go.mod": "true", "contrib/server/go.sum": "true",
+	} {
+		polls := 0
+		h := history{repo: "o/r", self: ownRunID, get: answers(t, []fakeRun{own, saved}, "", &polls)}
+		r := h.landed(t.Context(), &place{pushed: func(context.Context) ([]change, error) { return []change{{file: file, edited: true}}, nil }})
+
+		got := map[string]string{}
+
+		for line := range strings.Lines(strings.Join(r.outputs, "\n")) {
+			k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
+			got[k] = v
+		}
+
+		want := map[string]string{"root": "true", "tests": "./" + guards, "shards": "[1]", "caches": caches, "lint": caches, "binary": "false", "realuser": "false",
+			"race": "false", "release": "false", "compat": "false", "contrib_compile": "false", "image": "false", "image_build": "false",
+			"contrib_server": "false", "contrib_terraform": "false"}
+		for k, v := range want {
+			if got[k] != v {
+				t.Errorf("a push of %s has %s=%s, want %s", file, k, got[k], v)
+			}
+		}
+	}
+}
+
+// TestCached: a push saves the caches of development unless a run of it that
+// started before this one, and not long ago, does so or did.
+func TestCached(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	run := func(change func(r *fakeRun)) []fakeRun {
+		r := knownRun(pushRunID, pushEvent, development, []ciJob{{Name: cacheLeg, Status: completed, Conclusion: success}})
+		r.Created = now.Add(-time.Hour)
+		change(&r)
+
+		return []fakeRun{r}
+	}
+	own := knownRun(ownRunID, pushEvent, development, nil)
+	own.Created = now
+
+	leg := func(status, conclusion string) []fakeRun {
+		return run(func(r *fakeRun) { r.jobs = []ciJob{{Name: cacheLeg, Status: status, Conclusion: conclusion}} })
 	}
 
-	got := map[string]string{}
+	for name, tc := range map[string]struct {
+		runs []fakeRun
+		down string
+		lost bool // GitHub gives no time for this run
+		want bool
+	}{
+		"saved":        {runs: run(func(*fakeRun) {}), want: true},
+		"at-night":     {runs: run(func(r *fakeRun) { r.Event = nightEvent }), want: true},
+		"red-run":      {runs: run(func(r *fakeRun) { r.Conclusion = "failure" }), want: true},
+		"saving":       {runs: leg("in_progress", ""), want: true},
+		"waiting":      {runs: leg("queued", ""), want: true},
+		"left-out":     {runs: leg(completed, skipped)},
+		"failed":       {runs: leg(completed, "failure")},
+		"not-yet":      {runs: run(func(r *fakeRun) { r.jobs = nil })},
+		"old":          {runs: run(func(r *fakeRun) { r.Created = now.Add(-cachesAge) })},
+		"after-this":   {runs: run(func(r *fakeRun) { r.ID = ownRunID + 1 })},
+		"itself":       {runs: run(func(r *fakeRun) { r.ID = ownRunID })},
+		"other-branch": {runs: run(func(r *fakeRun) { r.Branch = "fix" })},
+		"of-a-fork":    {runs: run(func(r *fakeRun) { r.Repo.Name = "x/r" })},
+		"none":         {},
+		"api-down":     {runs: run(func(*fakeRun) {}), down: "workflows"},
+		"own-no-time":  {runs: run(func(*fakeRun) {}), lost: true},
+		"own-run-down": {runs: run(func(*fakeRun) {}), down: "runs/99"},
+		"jobs-down":    {runs: run(func(*fakeRun) {}), down: "jobs"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			own := own
+			if tc.lost {
+				own.Created = time.Time{}
+			}
 
-	for line := range strings.Lines(strings.Join(p.landing(), "\n")) {
-		k, v, _ := strings.Cut(strings.TrimSpace(line), "=")
-		got[k] = v
-	}
+			polls := 0
+			h := history{repo: "o/r", self: ownRunID, get: answers(t, append(tc.runs, own), tc.down, &polls)}
 
-	if got["root"] != "true" || got["binary"] != "false" || !slices.Contains(strings.Fields(got["tests"]), "./"+guards) {
-		t.Errorf("root=%s, binary=%s and tests=%s, want the guards without Build", got["root"], got["binary"], got["tests"])
+			if got := h.cached(t.Context()); got != tc.want {
+				t.Fatalf("cached = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

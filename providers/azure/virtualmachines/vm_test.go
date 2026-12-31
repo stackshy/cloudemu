@@ -1691,6 +1691,26 @@ func TestCreateImage(t *testing.T) {
 		assert.Contains(t, err.Error(), "not found")
 	})
 
+	t.Run("from disk without osType or osState", func(t *testing.T) {
+		m := newTestMock()
+
+		diskID := "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/os-disk"
+		for _, tc := range []struct {
+			name   string
+			cfg    driver.ImageConfig
+			reject string
+		}{
+			{"missing osType", driver.ImageConfig{Name: "i", OSDiskID: diskID, OSState: "Generalized"}, "osDisk.osType"},
+			{"unknown osType", driver.ImageConfig{Name: "i", OSDiskID: diskID, OSType: "Bogus", OSState: "Generalized"}, "osDisk.osType"},
+			{"missing osState", driver.ImageConfig{Name: "i", OSDiskID: diskID, OSType: "Linux"}, "osDisk.osState"},
+			{"unknown osState", driver.ImageConfig{Name: "i", OSDiskID: diskID, OSType: "Linux", OSState: "Bogus"}, "osDisk.osState"},
+		} {
+			_, err := m.CreateImage(ctx, tc.cfg)
+			require.Error(t, err, tc.name)
+			assert.Contains(t, err.Error(), tc.reject, tc.name)
+		}
+	})
+
 	t.Run("from disk", func(t *testing.T) {
 		m := newTestMock()
 

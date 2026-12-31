@@ -1618,7 +1618,12 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 		}
 	case cfg.OSDiskID != "":
 		// Disk-sourced image: OSDiskID is the source disk's ARM ID, not a driver
-		// volume key. ImageSource checks that the disk exists.
+		// volume key. ImageSource checks that the disk exists. Azure also requires
+		// the OS disk's osType and osState here; a VM capture has neither in the
+		// request and derives them from the VM.
+		if err := validateImageOSDisk(cfg.OSType, cfg.OSState); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, cerrors.New(cerrors.InvalidArgument, "image requires a source VM or OS disk")
 	}
@@ -1643,21 +1648,58 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 	return &result, nil
 }
 
-// UpdateImageTags replaces the tag set of an existing image in place, backing
-// the Azure Microsoft.Compute/images PATCH. The wire handler owns the merge with
-// the image's cloudemu-internal tags, so this simply stores the tags it is given
-// and returns the updated image.
+// validateImageOSDisk requires the two values Azure demands on the OS disk of an
+// image made from a disk or snapshot, with no default for either.
+func validateImageOSDisk(osType, osState string) error {
+	if err := oneOf("osDisk.osType", &osType, "", osTypeWindows, osTypeLinux); err != nil {
+		return err
+	}
+
+	return oneOf("osDisk.osState", &osState, "", osStateGeneralized, osStateSpecialized)
+}
+
+const reservedImageTagPrefix = "cloudemu:"
+
+// UpdateImageTags atomically updates the user tags of an existing image in place,
+// backing the Azure Microsoft.Compute/images PATCH. A nil tags map leaves user
+// tags untouched; a non-nil map (including an empty map) replaces user tags
+// wholesale. Existing cloudemu:-prefixed bookkeeping tags are always preserved
+// and cannot be overwritten by caller-supplied keys.
 func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]string) (*driver.ImageInfo, error) {
-	img, ok := m.images.Get(id)
+	var result driver.ImageInfo
+
+	ok := m.images.Update(id, func(cur *driver.ImageInfo) *driver.ImageInfo {
+		updated := *cur
+		if tags == nil {
+			updated.Tags = copyTags(cur.Tags)
+		} else {
+			merged := make(map[string]string, len(tags)+len(cur.Tags))
+
+			for k, v := range tags {
+				if strings.HasPrefix(k, reservedImageTagPrefix) {
+					continue
+				}
+
+				merged[k] = v
+			}
+
+			for k, v := range cur.Tags {
+				if strings.HasPrefix(k, reservedImageTagPrefix) {
+					merged[k] = v
+				}
+			}
+
+			updated.Tags = merged
+		}
+
+		result = updated
+		result.Tags = copyTags(updated.Tags)
+
+		return &updated
+	})
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "image %q not found", id)
 	}
-
-	updated := *img
-	updated.Tags = copyTags(tags)
-	m.images.Set(id, &updated)
-
-	result := updated
 
 	return &result, nil
 }

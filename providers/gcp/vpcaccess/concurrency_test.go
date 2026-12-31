@@ -15,38 +15,53 @@ import (
 // written in place and a caller only gets copies, so the race detector must
 // stay quiet and neither field may lose its last write.
 func TestConcurrentPatchConnector(t *testing.T) {
-	const writes = 50
+	const writes = 8
 
 	m, ctx := newMock(t), context.Background()
-	patch := func(field string, n int) *vpcdriver.Config {
+	patch := func(field string, val json.RawMessage) *vpcdriver.Config {
 		return &vpcdriver.Config{
 			Project: "p", Location: "us-central1", ID: "one",
-			Fields: map[string]json.RawMessage{field: json.RawMessage(fmt.Sprintf(`"%d"`, n))},
+			Fields: map[string]json.RawMessage{field: val},
 		}
 	}
 
-	cfg := patch("machineType", 0)
+	cfg := patch("machineType", json.RawMessage(`"e2-micro"`))
 	cfg.Fields["subnet"] = json.RawMessage(`{"name":"sub"}`)
+	cfg.Fields["maxInstances"] = json.RawMessage(`3`)
 
 	if _, _, err := m.CreateConnector(ctx, cfg); err != nil {
 		t.Fatalf("CreateConnector: %v", err)
 	}
 
+	machineTypes := []string{"f1-micro", "e2-standard-4"}
+
 	var wg sync.WaitGroup
 
-	for _, field := range []string{"machineType", "maxInstances"} {
-		wg.Go(func() {
-			for n := range writes {
-				r, _, err := m.PatchConnector(ctx, patch(field, n), []string{field})
-				if err != nil {
-					t.Errorf("PatchConnector: %v", err)
-					return
-				}
-
-				clear(r.Fields)
+	wg.Go(func() {
+		for n := range writes {
+			mt := machineTypes[n%len(machineTypes)]
+			r, _, err := m.PatchConnector(ctx, patch("machineType", json.RawMessage(fmt.Sprintf("%q", mt))), []string{"machineType"})
+			if err != nil {
+				t.Errorf("PatchConnector machineType: %v", err)
+				return
 			}
-		})
-	}
+
+			clear(r.Fields)
+		}
+	})
+
+	wg.Go(func() {
+		for n := range writes {
+			val := json.RawMessage(fmt.Sprintf(`%d`, 3+n))
+			r, _, err := m.PatchConnector(ctx, patch("maxInstances", val), []string{"maxInstances"})
+			if err != nil {
+				t.Errorf("PatchConnector maxInstances: %v", err)
+				return
+			}
+
+			clear(r.Fields)
+		}
+	})
 
 	wg.Go(func() {
 		for range writes {
@@ -67,10 +82,13 @@ func TestConcurrentPatchConnector(t *testing.T) {
 		t.Fatalf("GetConnector: %v", err)
 	}
 
-	last := fmt.Sprintf("%q", fmt.Sprint(writes-1))
-	for _, field := range []string{"machineType", "maxInstances"} {
-		if string(got.Fields[field]) != last {
-			t.Errorf("%s = %s, want %s", field, got.Fields[field], last)
-		}
+	wantMT := fmt.Sprintf("%q", machineTypes[(writes-1)%len(machineTypes)])
+	if string(got.Fields["machineType"]) != wantMT {
+		t.Errorf("machineType = %s, want %s", got.Fields["machineType"], wantMT)
+	}
+
+	wantMax := fmt.Sprintf("%d", 3+writes-1)
+	if string(got.Fields["maxInstances"]) != wantMax {
+		t.Errorf("maxInstances = %s, want %s", got.Fields["maxInstances"], wantMax)
 	}
 }

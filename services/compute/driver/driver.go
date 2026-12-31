@@ -1439,10 +1439,13 @@ type ImageCopier interface {
 	CopyImage(ctx context.Context, input CopyImageInput) (*ImageInfo, error)
 }
 
-// ImageTagUpdater is an optional capability for replacing the tag set of an
+// ImageTagUpdater is an optional capability for updating the user tags of an
 // existing image in place, backing the Azure Microsoft.Compute/images PATCH
-// (ImageUpdate) tag update. Providers that model managed images implement it;
-// the Azure images wire handler discovers it by type assertion.
+// (ImageUpdate) tag update. A nil tags map leaves existing user tags untouched;
+// a non-nil map (including an empty map) replaces user tags wholesale. Reserved
+// cloudemu:-prefixed bookkeeping tags are always preserved by the provider.
+// Providers that model managed images implement it; the Azure images wire
+// handler discovers it by type assertion.
 type ImageTagUpdater interface {
 	UpdateImageTags(ctx context.Context, id string, tags map[string]string) (*ImageInfo, error)
 }

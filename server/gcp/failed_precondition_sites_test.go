@@ -33,9 +33,9 @@ const (
 	fpLocation = fpProject + "/locations/us-central1"
 )
 
-// preconditionSite is a refused call of one API and the answer Google
-// documents for it: 400 for a state that forbids the call, 409 for a stale
-// etag, 412 for a stale Compute fingerprint or BigQuery etag.
+// preconditionSite is a refused call of one API and the answer it
+// gets: 400 for a state that forbids the call or a stale GKE label fingerprint,
+// 409 for a stale etag, 412 for a stale Compute fingerprint or BigQuery etag.
 type preconditionSite struct {
 	name   string
 	http   int
@@ -59,7 +59,7 @@ func TestFailedPreconditionSites(t *testing.T) {
 		{"bigtable/last-cluster", http.StatusBadRequest, failed, camel, bigtableLastCluster},
 		{"compute/disk-attached-twice", http.StatusBadRequest, "", "resourceInUseByAnotherResource", computeDiskAttachedTwice},
 		{"compute/stale-metadata", http.StatusPreconditionFailed, "", "conditionNotMet", computeStaleMetadata},
-		{"container/stale-label-fingerprint", http.StatusConflict, "ABORTED", "", gkeStaleLabels},
+		{"container/stale-label-fingerprint", http.StatusBadRequest, failed, "", gkeStaleLabels},
 		{"datacatalog/last-template-field", http.StatusBadRequest, failed, camel, dataCatalogLastField},
 		{"eventarc/stale-bus-etag", http.StatusConflict, "ABORTED", "aborted", eventarcStaleBus},
 		{"firestore/delete-protection", http.StatusBadRequest, failed, camel, firestoreProtected},

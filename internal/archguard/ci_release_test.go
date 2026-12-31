@@ -6,7 +6,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -38,13 +37,11 @@ type goreleaserConfig struct {
 	} `yaml:"builds"`
 }
 
-// TestGuardReleaseShipsWhatCITested keeps a release to what a pull request
-// built and tested: the Release builds job has a leg for every platform of
-// .goreleaser.yaml and of the published images, on every run but a pull request
-// to development. Run with a fake go, each builds the CLI without cgo and fails
-// when that does not build. On a pull request to development one leg type-checks
-// the CLI for the same platforms with internal/platformcheck, and the merge
-// queue and the push after the merge build them. The images docker.yml pushes come
+// TestGuardReleaseShipsWhatCITested keeps a release to what CI built
+// and tested: the Release builds job has a leg for every platform of
+// .goreleaser.yaml and of the published images, in the full runs and
+// before a release. Run with a fake go, each builds the CLI without cgo and fails
+// when that does not build. The images docker.yml pushes come
 // from the context and the Dockerfile of the two images ci.yml tests; and
 // every publishing job of docker.yml and release.yml waits for the job that
 // wants the required checks green on the tagged commit, and checks out the same
@@ -121,55 +118,14 @@ func checkReleaseBuilds(t *testing.T, files map[string]ciWorkflow, cfg gorelease
 		out = append(out, fmt.Sprintf("the %s step must read TARGET from the matrix, got %v", releaseJobName, st.Env))
 	}
 
-	m := releaseMatrix.FindStringSubmatch(fmt.Sprint(j.Strategy.Matrix["target"]))
-	if m == nil {
-		return append(out, fmt.Sprintf("the matrix of %s must be the one the selection names and else one leg per platform, "+
-			"got %v", releaseJobName, j.Strategy.Matrix["target"]))
-	}
-
-	targets := strings.Split(m[1], `", "`)
+	targets := matrixValues(j.Strategy.Matrix["target"])
 	slices.Sort(targets)
 
 	if !slices.Equal(targets, want) {
 		out = append(out, fmt.Sprintf("the legs of %s are %v, a release ships %v", releaseJobName, targets, want))
 	}
 
-	out = append(out, checkPlatformCheck(t, st, want)...)
-
 	return append(out, checkFullBuilds(t, st, want)...)
-}
-
-// releaseMatrix is the matrix of the Release builds job: a selection
-// type-checks every platform in one leg, a run without one builds each in its
-// own.
-var releaseMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.release_targets \|\| '\["([a-z0-9/", ]+)"\]'\) \}\}$`)
-
-// everyPlatform is the leg that type-checks the CLI for all of them.
-const everyPlatform = "every platform"
-
-// checkPlatformCheck wants the leg of a pull request to type-check the CLI for
-// every platform, and to fail when that fails.
-func checkPlatformCheck(t *testing.T, st ciStep, want []string) []string {
-	t.Helper()
-
-	var out []string
-
-	env := map[string]string{"TARGET": everyPlatform}
-	r := stepRun{script: st.Run, dir: t.TempDir(), env: env, tools: map[string]string{"go": "exit 0"}}.run(t)
-
-	for _, p := range want {
-		if !slices.ContainsFunc(r.calls, func(c string) bool {
-			return strings.HasPrefix(c, "go run ./internal/platformcheck "+cliPackage+" ") && slices.Contains(strings.Fields(c), p)
-		}) {
-			out = append(out, fmt.Sprintf("the %s job does not check %s for %s on a pull request", releaseJobName, cliPackage, p))
-		}
-	}
-
-	if broken := (stepRun{script: st.Run, dir: t.TempDir(), env: env, tools: map[string]string{"go": "exit 1"}}).run(t); broken.code == 0 {
-		out = append(out, fmt.Sprintf("the %s job passes on a pull request when the platform check fails", releaseJobName))
-	}
-
-	return out
 }
 
 // checkFullBuilds wants the leg of each platform to compile the CLI for it, and
@@ -379,30 +335,10 @@ func TestReleaseShipsWhatCITestedCatches(t *testing.T) {
 				})
 			})
 		}, "passes when the build for"},
-		"platform-check-ignored": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
-			ci := files["ci.yml"]
-			editJob(&ci, releaseJobName, func(j *ciJob) {
-				editRunSteps(j, "go build", func(st *ciStep) {
-					st.Run = strings.Replace(st.Run, "windows/arm64\n", "windows/arm64 || echo red\n", 1)
-				})
-			})
-		}, "when the platform check fails"},
-		"master-only-checked": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
-			ci := files["ci.yml"]
-			editJob(&ci, releaseJobName, func(j *ciJob) {
-				j.Strategy.Matrix["target"] = `${{ fromJSON(github.event_name == 'pull_request' && '["every platform"]' || '["linux/amd64"]') }}`
-			})
-		}, "else one leg per platform"},
-		"queue-only-checked": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
-			ci := files["ci.yml"]
-			editJob(&ci, releaseJobName, func(j *ciJob) {
-				j.Strategy.Matrix["target"] = strings.Replace(fmt.Sprint(j.Strategy.Matrix["target"]), "release_targets", "release", 1)
-			})
-		}, "else one leg per platform"},
 		"platform-left-out": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {
 			ci := files["ci.yml"]
 			editJob(&ci, releaseJobName, func(j *ciJob) {
-				j.Strategy.Matrix["target"] = strings.Replace(fmt.Sprint(j.Strategy.Matrix["target"]), `"linux/arm64", `, "", 1)
+				j.Strategy.Matrix["target"] = j.Strategy.Matrix["target"].([]any)[1:]
 			})
 		}, "the legs of " + releaseJobName},
 		"other-dockerfile": {func(files map[string]ciWorkflow, _ *goreleaserConfig) {

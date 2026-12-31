@@ -68,7 +68,7 @@ func TestPurgeComputeResourceGroup(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := m.CreateImage(ctx, driver.ImageConfig{Name: "i-" + rg, OSDiskID: "d", Tags: tags(rg)}); err != nil {
+		if _, err := m.CreateImage(ctx, driver.ImageConfig{Name: "i-" + rg, OSDiskID: "d", OSType: "Linux", OSState: "Generalized", Tags: tags(rg)}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -137,7 +137,7 @@ func TestPurgeComputeResourceGroupStaysInSubscription(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if _, err := m.CreateImage(ctx, driver.ImageConfig{Name: "i-" + sub, OSDiskID: "d", Tags: tags}); err != nil {
+		if _, err := m.CreateImage(ctx, driver.ImageConfig{Name: "i-" + sub, OSDiskID: "d", OSType: "Linux", OSState: "Generalized", Tags: tags}); err != nil {
 			t.Fatal(err)
 		}
 

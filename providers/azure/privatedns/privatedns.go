@@ -8,6 +8,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -49,6 +50,8 @@ type Mock struct {
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
 	opts    *config.Options
+
+	linksMu sync.Mutex // guards the check of a link against the others and its write
 
 	networks Networks // nil stores a link unchecked
 
@@ -249,18 +252,62 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
 	}
 
-	_, existed := m.links.Get(linkKey(rg, zone, name))
-
 	stored := link.Clone()
 	stored.Name = name
 	stored.ZoneName = zone
 	stored.ResourceGroup = rg
+
+	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
+
+	if err := m.checkLinkConflict(&stored); err != nil {
+		return nil, false, err
+	}
+
+	_, existed := m.links.Get(linkKey(rg, zone, name))
 
 	m.links.Set(linkKey(rg, zone, name), stored)
 
 	out := stored.Clone()
 
 	return &out, !existed, nil
+}
+
+// checkLinkConflict refuses a link whose network already has another link to the
+// zone, or whose network registers its machines in another zone.
+func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
+	if link.VirtualNetworkID == "" {
+		return nil
+	}
+
+	key := linkKey(link.ResourceGroup, link.ZoneName, link.Name)
+
+	all := m.links.SortedValues()
+	for i := range all {
+		other := &all[i]
+		if linkKey(other.ResourceGroup, other.ZoneName, other.Name) == key ||
+			!strings.EqualFold(other.VirtualNetworkID, link.VirtualNetworkID) {
+			continue
+		}
+
+		if sameZone(other.ResourceGroup, other.ZoneName, link.ResourceGroup, link.ZoneName) {
+			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
+				"Virtual network %s is already linked to private DNS zone '%s' by link '%s'.",
+				link.VirtualNetworkID, link.ZoneName, other.Name)
+		}
+
+		if registers(link) && registers(other) {
+			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
+				"Virtual network %s can have only one registration zone, and it is already linked to private DNS zone '%s' "+
+					"with registration enabled.", link.VirtualNetworkID, other.ZoneName)
+		}
+	}
+
+	return nil
+}
+
+func registers(link *driver.VirtualNetworkLink) bool {
+	return link.RegistrationEnabled != nil && *link.RegistrationEnabled
 }
 
 // GetVirtualNetworkLink returns the stored link.
@@ -280,6 +327,17 @@ func (m *Mock) GetVirtualNetworkLink(_ context.Context, rg, zone, name string) (
 func (m *Mock) UpdateVirtualNetworkLink(
 	_ context.Context, rg, zone, name string, upd driver.VirtualNetworkLinkUpdate,
 ) (*driver.VirtualNetworkLink, error) {
+	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
+
+	if link, ok := m.links.Get(linkKey(rg, zone, name)); ok && upd.RegistrationEnabled != nil {
+		link.RegistrationEnabled = upd.RegistrationEnabled
+
+		if err := m.checkLinkConflict(&link); err != nil {
+			return nil, err
+		}
+	}
+
 	var out driver.VirtualNetworkLink
 
 	found, err := m.links.Mutate(linkKey(rg, zone, name), func(l *driver.VirtualNetworkLink) error {
@@ -349,7 +407,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
 	}
 
-	if err := validateAddresses(recordType, rs.RecordData); err != nil {
+	if err := validateRecordData(recordType, rs.RecordData); err != nil {
 		return nil, false, err
 	}
 
@@ -389,7 +447,7 @@ func (m *Mock) UpdateRecordSet(
 
 	found, err := m.records.Mutate(recordKey(rg, zone, recordType, name), func(rs *driver.RecordSet) error {
 		if len(upd.RecordData) > 0 {
-			if verr := validateAddresses(recordType, upd.RecordData); verr != nil {
+			if verr := validateRecordData(recordType, upd.RecordData); verr != nil {
 				return verr
 			}
 
