@@ -288,21 +288,9 @@ func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (
 		KmsKeyID: req.Lookup("kmsKeyId"), Tags: req.Tags,
 	}
 
-	if cfg.Size, err = intSetting(req, "volumeSize"); err != nil {
+	if cfg.Size, cfg.Encrypted, err = volumeShape(req, snapshot); err != nil {
 		return "", err
 	}
-
-	if cfg.Size != 0 && cfg.Size < snapshot.Size {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid restore metadata volumeSize: %d GiB is smaller than the snapshot's %d GiB", cfg.Size, snapshot.Size)
-	}
-
-	if cfg.Encrypted, err = boolSetting(req, "encrypted", false); err != nil {
-		return "", err
-	}
-
-	// A volume made from an encrypted snapshot is always encrypted.
-	cfg.Encrypted = cfg.Encrypted || snapshot.Encrypted
 
 	// Performance recorded for one volume type does not fit another one.
 	perf := req
@@ -324,6 +312,25 @@ func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (
 	}
 
 	return b.volumeARN(v.ID), nil
+}
+
+// volumeShape returns the size and encryption of a volume made from a snapshot.
+// The volume cannot be smaller than the snapshot, and one made from an encrypted
+// snapshot is always encrypted.
+func volumeShape(req *backup.RestoreRequest, snapshot *computedriver.SnapshotInfo) (size int, encrypted bool, err error) {
+	size, err = intSetting(req, "volumeSize")
+	if err != nil {
+		return 0, false, err
+	}
+
+	if size != 0 && size < snapshot.Size {
+		return 0, false, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid restore metadata volumeSize: %d GiB is smaller than the snapshot's %d GiB", size, snapshot.Size)
+	}
+
+	encrypted, err = boolSetting(req, "encrypted", false)
+
+	return size, encrypted || snapshot.Encrypted, err
 }
 
 // volumeARN is the ARN of a volume. Unlike a snapshot ARN it names the account.
@@ -421,7 +428,7 @@ func (b instanceBackup) Restore(ctx context.Context, req *backup.RestoreRequest)
 	}
 
 	if groups := req.Lookup("SecurityGroupIds"); groups != "" {
-		if err := json.Unmarshal([]byte(groups), &cfg.SecurityGroups); err != nil {
+		if err = json.Unmarshal([]byte(groups), &cfg.SecurityGroups); err != nil {
 			return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid restore metadata SecurityGroupIds: %s", groups)
 		}
 	}

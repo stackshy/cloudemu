@@ -163,9 +163,7 @@ func (m *Mock) collectPoints(now time.Time) (notices []notice, expired []pointRe
 			continue
 		}
 
-		v := r.view(now)
-
-		if r.Abandoned || (v.Status == driver.RecoveryPointExpired && !m.held(&r.Point)) {
+		if m.isExpired(r, now) {
 			m.markDeleting(r)
 
 			expired = append(expired, *r)
@@ -173,24 +171,37 @@ func (m *Mock) collectPoints(now time.Time) (notices []notice, expired []pointRe
 			continue
 		}
 
-		changed := false
-
-		if v.Status != r.LastStatus && v.Status != driver.RecoveryPointCreating {
-			notices = append(notices, pointNotice(r, now, v.Status))
-			r.LastStatus, changed = v.Status, true
-		}
-
-		if v.StorageClass == driver.StorageClassCold && !r.ColdPublished {
-			notices = append(notices, notice{metric: pointMetric(&r.Point, "Cold")})
-			r.ColdPublished, changed = true, true
-		}
-
-		if changed {
-			m.points.Set(v.RecoveryPointArn, *r)
-		}
+		notices = append(notices, m.collectPoint(r, now)...)
 	}
 
 	return notices, expired
+}
+
+// isExpired reports whether a recovery point is to be deleted now.
+func (m *Mock) isExpired(r *pointRecord, now time.Time) bool {
+	return r.Abandoned || (r.view(now).Status == driver.RecoveryPointExpired && !m.held(&r.Point))
+}
+
+// collectPoint advances the published state of one recovery point. The caller
+// holds m.mu.
+func (m *Mock) collectPoint(r *pointRecord, now time.Time) (notices []notice) {
+	v, changed := r.view(now), false
+
+	if v.Status != r.LastStatus && v.Status != driver.RecoveryPointCreating {
+		notices = append(notices, pointNotice(r, now, v.Status))
+		r.LastStatus, changed = v.Status, true
+	}
+
+	if v.StorageClass == driver.StorageClassCold && !r.ColdPublished {
+		notices = append(notices, notice{metric: pointMetric(&r.Point, "Cold")})
+		r.ColdPublished, changed = true, true
+	}
+
+	if changed {
+		m.points.Set(v.RecoveryPointArn, *r)
+	}
+
+	return notices
 }
 
 func eventTime(t time.Time) string { return t.UTC().Format(eventTimeFormat) }
