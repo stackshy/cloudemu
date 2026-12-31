@@ -12,8 +12,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	ce "github.com/aws/aws-sdk-go-v2/service/costexplorer"
 	cetypes "github.com/aws/aws-sdk-go-v2/service/costexplorer/types"
 	"github.com/aws/smithy-go"
@@ -1058,16 +1056,10 @@ func TestSDKCostExplorerFilterInventoryErrorAndWireEmptyLists(t *testing.T) {
 		ts := httptest.NewServer(srv)
 		t.Cleanup(ts.Close)
 
-		cfg, err := awsconfig.LoadDefaultConfig(ctx,
-			awsconfig.WithRegion("us-east-1"),
-			awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-			awsconfig.WithRetryMaxAttempts(1),
-		)
-		if err != nil {
-			t.Fatalf("aws config: %v", err)
-		}
+		cfg := sdkconfig.AWS(ts.URL, "us-east-1", "test", "test", "")
+		cfg.RetryMaxAttempts = 1
 
-		c := ce.NewFromConfig(cfg, func(o *ce.Options) { o.BaseEndpoint = aws.String(ts.URL) })
+		c := ce.NewFromConfig(cfg)
 		tp := &cetypes.DateInterval{Start: aws.String("2024-01-01"), End: aws.String("2024-02-01")}
 
 		for _, filter := range []*cetypes.Expression{
