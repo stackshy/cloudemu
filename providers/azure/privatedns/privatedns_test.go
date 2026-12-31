@@ -1716,3 +1716,229 @@ func TestSweptPendingCreateCommitPurgesExtensionsOnce(t *testing.T) {
 		t.Errorf("link extension purges = %d, want exactly 1 (immediate, no double at commit)", n)
 	}
 }
+
+// overlappingRefusalRun drives two overlapping updates of L in flight
+// together — W1: O→A, then W2: A→B — kills A and B (and O when killO),
+// refuses W2 first, then W1. It returns both call errors, the link purge
+// count observed between the two refusals, the mock and its purge counter.
+func overlappingRefusalRun(t *testing.T, killO bool) (w1Err, w2Err error, midPurges int, m *privatedns.Mock, linkPurges func() int) {
+	t.Helper()
+
+	ctx := context.Background()
+	m = newMock()
+
+	_, linkPurges = wirePurgeRecorder(m)
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetO = "/vnets/o"
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetO,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to O")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetO: true, vnetA: true, vnetB: true}}
+
+	w1Recheck := make(chan struct{})
+	allowW1 := make(chan struct{})
+	startW2 := make(chan struct{})
+	w2Recheck := make(chan struct{})
+	allowW2 := make(chan struct{})
+
+	nets.onCall = func(id string, call int) {
+		switch {
+		case id == vnetA && call == 2:
+			close(w1Recheck)
+			<-allowW1
+		case id == vnetB && call == 2:
+			close(w2Recheck)
+			<-allowW2
+		}
+	}
+	m.SetNetworks(nets)
+
+	put := func(vnetID, gen string) error {
+		_, _, err := m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+			VirtualNetworkID: vnetID,
+			Tags:             map[string]string{"gen": gen},
+		})
+
+		return err
+	}
+
+	w1Done := make(chan error, 1)
+	w2Done := make(chan error, 1)
+
+	go func() { w1Done <- put(vnetA, "w1") }()
+
+	go func() {
+		<-startW2
+		w2Done <- put(vnetB, "w2")
+	}()
+
+	<-w1Recheck
+	close(startW2)
+	<-w2Recheck
+
+	nets.remove(vnetA)
+	nets.remove(vnetB)
+
+	if killO {
+		nets.remove(vnetO)
+	}
+
+	close(allowW2)
+	w2Err = <-w2Done
+	midPurges = linkPurges()
+
+	close(allowW1)
+	w1Err = <-w1Done
+
+	return w1Err, w2Err, midPurges, m, linkPurges
+}
+
+// TestOverlappingRefusalsDeferPurgeUntilChainResolves proves the cleanup
+// of a restored dead link does not purge the link's extensions while an
+// earlier pending write may still restore its (live) previous link: W2's
+// rollback restores dead A and removes it, but the purge waits; W1's
+// rollback then restores live O and the extensions were never touched.
+func TestOverlappingRefusalsDeferPurgeUntilChainResolves(t *testing.T) {
+	w1Err, w2Err, midPurges, m, linkPurges := overlappingRefusalRun(t, false)
+
+	if cerrors.ReasonOf(w2Err) != driver.ReasonInvalidReference {
+		t.Fatalf("W2 update = %v, want %s", w2Err, driver.ReasonInvalidReference)
+	}
+
+	if cerrors.ReasonOf(w1Err) != driver.ReasonInvalidReference {
+		t.Fatalf("W1 update = %v, want %s", w1Err, driver.ReasonInvalidReference)
+	}
+
+	if midPurges != 0 {
+		t.Errorf("link purges after W2 refusal = %d, want 0 (deferred while W1 pending)", midPurges)
+	}
+
+	got, err := m.GetVirtualNetworkLink(context.Background(), rg, zone, "l")
+	requireNoError(t, err, "get link after both refusals")
+
+	if got.VirtualNetworkID != "/vnets/o" || got.Tags["orig"] != "yes" {
+		t.Errorf("link after both refusals = %+v, want the original link to O restored", got)
+	}
+
+	if n := linkPurges(); n != 0 {
+		t.Errorf("link extension purges = %d, want 0 (restored link keeps its extensions)", n)
+	}
+}
+
+// TestOverlappingRefusalsFinalAbsencePurgesOnce proves the deferred purge
+// lands exactly once when the chain finally resolves with no link: W2's
+// dead restored link defers, W1's restored link is dead too and is cleaned
+// up — one purge total, not two, and not zero.
+func TestOverlappingRefusalsFinalAbsencePurgesOnce(t *testing.T) {
+	w1Err, w2Err, midPurges, m, linkPurges := overlappingRefusalRun(t, true)
+
+	if cerrors.ReasonOf(w2Err) != driver.ReasonInvalidReference {
+		t.Fatalf("W2 update = %v, want %s", w2Err, driver.ReasonInvalidReference)
+	}
+
+	if cerrors.ReasonOf(w1Err) != driver.ReasonInvalidReference {
+		t.Fatalf("W1 update = %v, want %s", w1Err, driver.ReasonInvalidReference)
+	}
+
+	if midPurges != 0 {
+		t.Errorf("link purges after W2 refusal = %d, want 0 (deferred while W1 pending)", midPurges)
+	}
+
+	if got, err := m.GetVirtualNetworkLink(context.Background(), rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after both refusals = %+v, %v; want NotFound", got, err)
+	}
+
+	if n := linkPurges(); n != 1 {
+		t.Errorf("link extension purges = %d, want exactly 1 (deferred purge landed at the end)", n)
+	}
+}
+
+// TestCallerDeleteAfterSweptPendingUpdatePurgesOnce proves a caller delete
+// of an already-swept provisional link still lands the deferred purge
+// exactly once: the delete itself reports NotFound (the link is gone and
+// the pending rollback is canceled, so the previous link is not restored),
+// but the sweep's deferred extensions report is not lost with it.
+func TestCallerDeleteAfterSweptPendingUpdatePurgesOnce(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, linkPurges := wirePurgeRecorder(m)
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var swept bool
+
+	var deleteErr error
+
+	purgesAfterDelete := -1
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		// The update's re-check: a sweep removes the provisional link and
+		// defers its purge, then a caller deletes the (already absent)
+		// link, then B dies so the re-check fails.
+		swept = m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(vnetID string) bool {
+			return strings.EqualFold(vnetID, vnetB)
+		})
+		deleteErr = m.DeleteVirtualNetworkLink(ctx, rg, zone, "l")
+		purgesAfterDelete = linkPurges()
+		nets.remove(vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if !swept {
+		t.Fatal("sweep did not remove the provisional link")
+	}
+
+	if !cerrors.IsNotFound(deleteErr) {
+		t.Errorf("caller delete = %v, want NotFound", deleteErr)
+	}
+
+	if purgesAfterDelete != 1 {
+		t.Errorf("link purges after caller delete = %d, want exactly 1 (deferred purge landed)", purgesAfterDelete)
+	}
+
+	if got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after refused update = %+v, %v; want NotFound (caller delete canceled the rollback)", got, err)
+	}
+
+	if n := linkPurges(); n != 1 {
+		t.Errorf("final link extension purges = %d, want exactly 1", n)
+	}
+}

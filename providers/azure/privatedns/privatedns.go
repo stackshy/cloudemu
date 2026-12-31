@@ -694,7 +694,8 @@ func pendingIndex(chain []pendingLinkWrite, revision uint64) int {
 
 // deleteLinkIfRevision removes the link at (rg, zone, name) only while its
 // current revision is the given one, reporting the delete like a link
-// delete would.
+// delete would — unless an earlier pending write may still restore a link
+// for the key, in which case the report is deferred to that resolution.
 func (m *Mock) deleteLinkIfRevision(ctx context.Context, rg, zone, name string, revision uint64) {
 	key := linkKey(rg, zone, name)
 
@@ -703,22 +704,36 @@ func (m *Mock) deleteLinkIfRevision(ctx context.Context, rg, zone, name string, 
 	_, ok := m.links.Get(key)
 	current := m.linkRevisionLocked(key)
 
+	report := false
+
 	if ok && current == revision {
 		m.deleteLinkLocked(key)
 		m.sweptLinks.Delete(key)
+
+		// An earlier pending write may still restore its previous link:
+		// defer the purge until the chain resolves instead of reporting
+		// the delete now (the deferred marker lands exactly once at the
+		// final outcome — and is dropped, extensions kept, if a link is
+		// put back). With no previous left in the chain the delete is
+		// final and reports below, as before.
+		if chain, _ := m.pendingLinks.Get(key); chainHasPrevious(chain) {
+			m.deferredLinkPurges.Set(key, true)
+		} else {
+			m.deferredLinkPurges.Delete(key)
+
+			report = true
+		}
 	} else {
 		ok = false
 	}
 
 	m.linksMu.Unlock()
 
-	if !ok {
+	if !ok || !report {
 		return
 	}
 
-	var err error
-
-	m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+	m.reportLinkDeleted(ctx, rg, zone, name)
 }
 
 // DeleteVirtualNetworkLinkMatching removes the link at (rg, zone, name) only
@@ -926,17 +941,30 @@ func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name stri
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
 
 	m.linksMu.Lock()
-	deleted := m.deleteLinkLocked(linkKey(rg, zone, name))
+
+	key := linkKey(rg, zone, name)
+
+	_, deferred := m.deferredLinkPurges.Get(key)
+	deleted := m.deleteLinkLocked(key)
+
 	// A caller delete supersedes any sweep marker for this key, so the
 	// swept write's rollback cannot resurrect the link afterwards.
-	m.sweptLinks.Delete(linkKey(rg, zone, name))
-	m.pendingLinks.Delete(linkKey(rg, zone, name))
-	// The delete below reports the purge itself; drop any deferred marker
-	// so it cannot land a second time.
-	m.deferredLinkPurges.Delete(linkKey(rg, zone, name))
+	m.sweptLinks.Delete(key)
+	m.pendingLinks.Delete(key)
+	// The delete below reports the purge itself when it removed the link;
+	// drop any deferred marker so it cannot land a second time.
+	m.deferredLinkPurges.Delete(key)
 	m.linksMu.Unlock()
 
 	if !deleted {
+		// The link was already gone — a sweep removed the provisional
+		// write and deferred its purge, which the deferred report above
+		// skips on this NotFound error. The deferred purge is still owed;
+		// land it now, exactly once, keeping the NotFound return.
+		if deferred {
+			m.reportLinkDeleted(ctx, rg, zone, name)
+		}
+
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
