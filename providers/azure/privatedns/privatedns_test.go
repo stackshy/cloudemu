@@ -11,6 +11,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/providers/azure/privatedns"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -456,23 +457,48 @@ func TestLinkNeedsTheNetwork(t *testing.T) {
 // mutate the set or land a concurrent link write, so a test can delete a
 // network (or rewrite the link) between a create's two reference checks.
 type mutableNetworks struct {
+	mu      sync.Mutex
 	present map[string]bool
 	calls   map[string]int
 	onCall  func(id string, call int)
 }
 
 func (n *mutableNetworks) HasVirtualNetwork(id string) bool {
+	n.mu.Lock()
+
 	if n.calls == nil {
 		n.calls = map[string]int{}
 	}
 
 	n.calls[id]++
 
-	if n.onCall != nil {
-		n.onCall(id, n.calls[id])
+	call := n.calls[id]
+	hook := n.onCall
+
+	n.mu.Unlock()
+
+	if hook != nil {
+		hook(id, call)
 	}
 
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
 	return n.present[id]
+}
+
+func (n *mutableNetworks) add(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	n.present[id] = true
+}
+
+func (n *mutableNetworks) remove(id string) {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+
+	delete(n.present, id)
 }
 
 // TestRefusedLinkUpdateKeepsPreviousLink proves a PUT that is refused by the
@@ -988,5 +1014,405 @@ func TestUpdateRecordSet(t *testing.T) {
 
 	if got.TTL == nil || *got.TTL != 30 {
 		t.Errorf("failed update mutated ttl to %v, want 30", got.TTL)
+	}
+}
+
+// TestOverlappingRefusedCreatesRestoreAbsent proves two overlapping refused
+// writes restore the state before the oldest of them: W1 creates the link
+// (to B), W2 overwrites it (to C) while W1 is still in flight, then W1 is
+// refused first. Its rollback must hand its previous (absent) to W2 instead
+// of touching the stored link, so W2's later refusal removes the link
+// rather than restoring W1's provisional value.
+func TestOverlappingRefusedCreatesRestoreAbsent(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetB = "/vnets/b"
+		vnetC = "/vnets/c"
+	)
+
+	nets := &mutableNetworks{present: map[string]bool{vnetB: true, vnetC: true}}
+
+	w1Stored := make(chan struct{})
+	allowW1 := make(chan struct{})
+	startW2 := make(chan struct{})
+	w2Stored := make(chan struct{})
+	allowW2 := make(chan struct{})
+
+	nets.onCall = func(id string, call int) {
+		switch {
+		case id == vnetB && call == 2:
+			// W1's post-store re-check: hold it until W2's write is in
+			// flight, then answer false (its network is gone).
+			close(w1Stored)
+			<-allowW1
+			nets.remove(vnetB)
+		case id == vnetC && call == 2:
+			// W2's post-store re-check: signal the store landed, then
+			// hold until the test lets it answer (C gone by then).
+			close(w2Stored)
+			<-allowW2
+		}
+	}
+	m.SetNetworks(nets)
+
+	put := func(vnetID, gen string) error {
+		_, _, err := m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+			VirtualNetworkID: vnetID,
+			Tags:             map[string]string{"gen": gen},
+		})
+
+		return err
+	}
+
+	w1Done := make(chan error, 1)
+	w2Done := make(chan error, 1)
+
+	go func() { w1Done <- put(vnetB, "w1") }()
+
+	go func() {
+		<-startW2
+		w2Done <- put(vnetC, "w2")
+	}()
+
+	<-w1Stored
+	close(startW2)
+	<-w2Stored
+
+	// Let W1's re-check fail and its rollback run while W2 is still in
+	// flight: the stored link must stay W2's provisional value.
+	close(allowW1)
+
+	if err := <-w1Done; cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("W1 create = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get link after W1 rollback")
+
+	if got.VirtualNetworkID != vnetC {
+		t.Errorf("link after W1 rollback = %q, want W2's provisional %q untouched", got.VirtualNetworkID, vnetC)
+	}
+
+	// B exists again by the time W2's rollback decides what to restore:
+	// handing W1's previous (absent) to W2 — not W1's provisional B — is
+	// what keeps the final link absent.
+	nets.add(vnetB)
+	nets.remove(vnetC)
+	close(allowW2)
+
+	if err := <-w2Done; cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("W2 create = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after both refusals = %+v, %v; want absent (the state before W1)", got, err)
+	}
+}
+
+// TestOverlappingRefusedUpdatesRestoreOriginalLink proves the same chain
+// over an existing link: W1 updates L→A to L→B, W2 updates it to L→C while
+// W1 is in flight, W2 is refused first (restoring W1's provisional B), then
+// W1 is refused — the original L→A must come back, not B.
+func TestOverlappingRefusedUpdatesRestoreOriginalLink(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+		vnetC = "/vnets/c"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true, vnetC: true}}
+
+	var w2Err error
+
+	nets.onCall = func(id string, call int) {
+		switch {
+		case id == vnetB && call == 2:
+			// W1's re-check: W2 lands its update and is refused (C gone)
+			// first, restoring W1's provisional B; only then does W1's
+			// re-check fail (B gone too).
+			_, _, w2Err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+				VirtualNetworkID: vnetC,
+				Tags:             map[string]string{"gen": "w2"},
+			})
+			nets.remove(vnetB)
+		case id == vnetC && call == 2:
+			nets.remove(vnetC)
+		}
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"gen": "w1"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("W1 update = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if cerrors.ReasonOf(w2Err) != driver.ReasonInvalidReference {
+		t.Fatalf("W2 update = %v, want %s", w2Err, driver.ReasonInvalidReference)
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get link after both refusals")
+
+	if got.VirtualNetworkID != vnetA || got.Tags["orig"] != "yes" {
+		t.Errorf("link after both refusals = %+v, want the original link to A restored", got)
+	}
+}
+
+// TestRefusedUpdateRollbackAfterZoneDelete proves a rollback in flight when
+// its zone is deleted (after a sweep removed the provisional link, so the
+// zone looked empty) does not resurrect the link under the dead zone — nor
+// under a later zone of the same name.
+func TestRefusedUpdateRollbackAfterZoneDelete(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var swept bool
+
+	var zoneErr error
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		// W1's re-check: the vnet B delete sweeps the provisional link,
+		// the (now link-less) zone is deleted, and only then does the
+		// re-check answer false.
+		swept = m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(vnetID string) bool {
+			return strings.EqualFold(vnetID, vnetB)
+		})
+		zoneErr = m.DeletePrivateZone(ctx, rg, zone)
+		nets.remove(vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if !swept {
+		t.Fatal("sweep did not remove the provisional link")
+	}
+
+	requireNoError(t, zoneErr, "delete emptied zone")
+
+	if _, err := m.GetPrivateZone(ctx, rg, zone); !cerrors.IsNotFound(err) {
+		t.Errorf("zone after delete and rollback err = %v, want NotFound", err)
+	}
+
+	_, _, err = m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "recreate zone")
+
+	if got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link under recreated zone = %+v, %v; want NotFound (no resurrection)", got, err)
+	}
+}
+
+// TestPendingUpdatePreviousBlocksCompetingLink proves a pending update's
+// previous value still claims its network for conflicts: while L→A is
+// provisionally replaced by L→B, creating M→A is refused with the link
+// conflict, so the rollback restoring L→A cannot leave two links to A.
+func TestPendingUpdatePreviousBlocksCompetingLink(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var competeErr error
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		// W1's re-check: a competing caller creates M→A while L's update
+		// to B is still in flight, then B dies so W1 is refused.
+		_, _, competeErr = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "m", driver.VirtualNetworkLink{
+			VirtualNetworkID: vnetA,
+		})
+		nets.remove(vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if cerrors.ReasonOf(competeErr) != driver.ReasonLinkConflict {
+		t.Errorf("competing link = %v, want %s", competeErr, driver.ReasonLinkConflict)
+	}
+
+	if got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "m"); !cerrors.IsNotFound(err) {
+		t.Errorf("competing link after refusals = %+v, %v; want NotFound", got, err)
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get original link")
+
+	if got.VirtualNetworkID != vnetA {
+		t.Errorf("original link = %q, want %q restored", got.VirtualNetworkID, vnetA)
+	}
+}
+
+// purgeRecorder is an extension member recording the ids it is told to purge.
+type purgeRecorder struct {
+	mu  sync.Mutex
+	ids []string
+}
+
+func (p *purgeRecorder) PurgeTree(_ context.Context, id string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	p.ids = append(p.ids, id)
+
+	return nil
+}
+
+func (*purgeRecorder) MoveTree(context.Context, scope.Move) error { return nil }
+
+// TestSweptPendingUpdateKeepsLinkExtensions proves a sweep removing a
+// provisional link write does not purge the link's extensions while the
+// update is pending with a previous link to restore: after the refused
+// update rolls back, the restored link keeps its extensions. A plain
+// delete of the link still reports and purges them.
+func TestSweptPendingUpdateKeepsLinkExtensions(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	reg := containers.NewRegistry(containers.Cascade)
+	rec := &purgeRecorder{}
+
+	reg.Register(rec)
+	m.ReportTo(reg, "sub-1")
+
+	const linkID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/privateDnsZones/example.internal/virtualNetworkLinks/l"
+
+	purgedLink := func() bool {
+		rec.mu.Lock()
+		defer rec.mu.Unlock()
+
+		for _, id := range rec.ids {
+			if id == linkID {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var swept bool
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		swept = m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(vnetID string) bool {
+			return strings.EqualFold(vnetID, vnetB)
+		})
+		nets.remove(vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if !swept {
+		t.Fatal("sweep did not remove the provisional link")
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get restored link")
+
+	if got.VirtualNetworkID != vnetA || got.Tags["orig"] != "yes" {
+		t.Errorf("restored link = %+v, want the previous link to A intact", got)
+	}
+
+	if purgedLink() {
+		t.Error("sweep of the provisional link purged the restored link's extensions")
+	}
+
+	requireNoError(t, m.DeleteVirtualNetworkLink(ctx, rg, zone, "l"), "delete link")
+
+	if !purgedLink() {
+		t.Error("plain link delete did not purge the link's extensions")
 	}
 }

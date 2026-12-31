@@ -279,7 +279,8 @@ func TestAzurePrivateDNSCompat(t *testing.T) {
 
 // TestAzurePrivateDNSVNetDeleteCascadeCompat drives the vnet-delete cascade
 // through the real SDKs: deleting a virtual network removes the private DNS
-// links that point at it (as Azure does), so the zone count drops, the
+// links that point at it (as Azure does) — including a link whose target is
+// an ARM id from another subscription — so the zone count drops, the
 // deleted link reads back 404, a link to a still-live vnet survives (and
 // keeps refusing the zone delete), and the zone deletes once that vnet is
 // gone too.
@@ -396,7 +397,13 @@ func TestAzurePrivateDNSVNetDeleteCascadeCompat(t *testing.T) {
 		})
 	}
 
-	createLink(link1, vnetID("vnet-1"))
+	// link-1 targets vnet-1 through an ARM id from another subscription:
+	// deleting vnet-1 under testSub must still sweep it, the way Azure
+	// resolves the link by resource group and name alone.
+	foreignVNet1 := "/subscriptions/other-sub/resourceGroups/" + testRG +
+		"/providers/Microsoft.Network/virtualNetworks/vnet-1"
+
+	createLink(link1, foreignVNet1)
 	createLink(link2, vnetID("vnet-2"))
 
 	deleteVNet := func(name string) {

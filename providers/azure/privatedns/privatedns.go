@@ -7,6 +7,7 @@ package privatedns
 import (
 	"context"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 
@@ -41,6 +42,15 @@ type Networks interface {
 	HasVirtualNetwork(id string) bool
 }
 
+// pendingLinkWrite is one in-flight link write: the revision its store
+// took and the link value it replaced (Previous is nil when the write
+// created the link). The fields are exported so the chain round-trips
+// through snapshots like the other stores.
+type pendingLinkWrite struct {
+	Revision uint64
+	Previous *driver.VirtualNetworkLink
+}
+
 // Mock is an in-memory Private DNS store: zones plus their virtualNetworkLinks
 // and record sets, each in its own keyed store.
 type Mock struct {
@@ -67,6 +77,13 @@ type Mock struct {
 	linkRevisions *memstore.Store[uint64]
 	sweptLinks    *memstore.Store[uint64]
 
+	// pendingLinks holds, per link key, the writes whose post-store
+	// reference re-check has not resolved yet, oldest first. A refused
+	// write that a newer pending write supersedes hands its previous value
+	// to the successor, so overlapping refusals restore the state before
+	// the oldest in-flight write — not a provisional value in between.
+	pendingLinks *memstore.Store[[]pendingLinkWrite]
+
 	networks Networks // nil stores a link unchecked
 
 	writes *memstore.Counter // of the whole state, for Generation
@@ -84,6 +101,7 @@ func New(opts *config.Options) *Mock {
 		records:       memstore.New[driver.RecordSet](counted),
 		linkRevisions: memstore.New[uint64](counted),
 		sweptLinks:    memstore.New[uint64](counted),
+		pendingLinks:  memstore.New[[]pendingLinkWrite](counted),
 		opts:          opts,
 	}
 }
@@ -205,6 +223,27 @@ func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force boo
 		m.linksMu.Unlock()
 	}
 
+	// Pending writes and sweep markers of absent links (a swept provisional
+	// write whose rollback is still in flight) belong to the zone too: drop
+	// them so no rollback can resurrect a link under a deleted zone.
+	prefix := zoneKey(rg, name) + "/"
+
+	m.linksMu.Lock()
+
+	for _, k := range m.sweptLinks.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			m.sweptLinks.Delete(k)
+		}
+	}
+
+	for _, k := range m.pendingLinks.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			m.pendingLinks.Delete(k)
+		}
+	}
+
+	m.linksMu.Unlock()
+
 	for _, rs := range m.records.SortedValues() {
 		if sameZone(rs.ResourceGroup, rs.ZoneName, rg, name) {
 			m.records.Delete(recordKey(rs.ResourceGroup, rs.ZoneName, rs.RecordType, rs.Name))
@@ -312,7 +351,7 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}
 
-	stored, created, prev, revision, err := m.storeVirtualNetworkLink(rg, zone, name, &link)
+	stored, created, _, revision, err := m.storeVirtualNetworkLink(rg, zone, name, &link)
 	if err != nil {
 		return nil, false, err
 	}
@@ -323,10 +362,12 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	// instead of leaving a link to a dead network behind — or is deleted
 	// only after this store, and that delete's sweep sees the link.
 	if refErr := m.invalidLinkReference(&link); refErr != nil {
-		m.undoRefusedLinkWrite(ctx, rg, zone, name, &prev, created, revision)
+		m.undoRefusedLinkWrite(ctx, rg, zone, name, revision)
 
 		return nil, false, refErr
 	}
+
+	m.commitLinkWrite(linkKey(rg, zone, name), revision)
 
 	return stored, created, nil
 }
@@ -372,6 +413,22 @@ func (m *Mock) storeVirtualNetworkLink(
 	// the swept write must not undo over this one (see rollbackLinkWrite).
 	m.sweptLinks.Delete(key)
 
+	// Track this write as pending until its re-check resolves: a refusal
+	// rolls back through the chain (see rollbackLinkWrite).
+	var prevPtr *driver.VirtualNetworkLink
+	if existed {
+		prev := previous.Clone()
+
+		prevPtr = &prev
+	}
+
+	chain, _ := m.pendingLinks.Get(key)
+
+	next := make([]pendingLinkWrite, len(chain)+1)
+	copy(next, chain)
+	next[len(chain)] = pendingLinkWrite{Revision: rev, Previous: prevPtr}
+	m.pendingLinks.Set(key, next)
+
 	out := storedLink.Clone()
 
 	return &out, !existed, previous, rev, nil
@@ -384,15 +441,9 @@ func (m *Mock) storeVirtualNetworkLink(
 // sweep only saw the write): it is re-checked outside the locks and removed
 // if its network is gone.
 func (m *Mock) undoRefusedLinkWrite(
-	ctx context.Context, rg, zone, name string,
-	previous *driver.VirtualNetworkLink, created bool, revision uint64,
+	ctx context.Context, rg, zone, name string, revision uint64,
 ) {
-	var prevArg *driver.VirtualNetworkLink
-	if !created {
-		prevArg = previous
-	}
-
-	restored, restoredRev, ok := m.rollbackLinkWrite(rg, zone, name, revision, prevArg)
+	restored, restoredRev, ok := m.rollbackLinkWrite(rg, zone, name, revision)
 	if !ok {
 		return
 	}
@@ -440,30 +491,71 @@ func (m *Mock) deleteLinkLocked(key string) bool {
 	return true
 }
 
-// rollbackLinkWrite undoes the write revision iff it is still the current
-// one: it restores prev (nil prev removes the link again). A newer write, a
-// caller delete, or a matching-delete sweep of somebody else's write in
-// between leaves the current state alone, while a sweep of this very write
-// (recorded in sweptLinks) still rolls back. The restored link and its new
-// revision are returned when one was put back.
+// rollbackLinkWrite undoes the pending write revision through the key's
+// pending chain. The zone is re-checked under mu (the lock a zone delete
+// holds before taking linksMu), so a rollback never restores a link under
+// a zone that is already gone: the chain is dropped instead. A write a
+// newer pending write supersedes only hands its previous value to the
+// successor — the successor's own rollback then restores the original
+// state, not this write's provisional one. The newest pending write
+// restores its previous value (nil previous removes the link again). A
+// write whose record is gone was cancelled by a committed successor, a
+// caller delete, a partial update, or a zone delete, and leaves the
+// current state alone. The restored link and its new revision are
+// returned when one was put back.
 func (m *Mock) rollbackLinkWrite(
-	rg, zone, name string, revision uint64, prev *driver.VirtualNetworkLink,
+	rg, zone, name string, revision uint64,
 ) (driver.VirtualNetworkLink, uint64, bool) {
 	key := linkKey(rg, zone, name)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.linksMu.Lock()
 	defer m.linksMu.Unlock()
 
-	if _, ok := m.links.Get(key); ok {
-		if m.linkRevisionLocked(key) != revision {
-			return driver.VirtualNetworkLink{}, 0, false
-		}
-	} else if swept, ok := m.sweptLinks.Get(key); !ok || swept != revision {
+	if !m.zones.Has(zoneKey(rg, zone)) {
+		m.pendingLinks.Delete(key)
+		m.sweptLinks.Delete(key)
+
 		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	chain, ok := m.pendingLinks.Get(key)
+	if !ok {
+		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	idx := pendingIndex(chain, revision)
+	if idx < 0 {
+		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	if idx < len(chain)-1 {
+		next := make([]pendingLinkWrite, 0, len(chain)-1)
+		next = append(next, chain[:idx]...)
+
+		spliced := chain[idx+1]
+		spliced.Previous = chain[idx].Previous
+		next = append(next, spliced)
+		next = append(next, chain[idx+2:]...)
+
+		m.pendingLinks.Set(key, next)
+
+		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	rest := slices.Clone(chain[:idx])
+
+	if len(rest) == 0 {
+		m.pendingLinks.Delete(key)
+	} else {
+		m.pendingLinks.Set(key, rest)
 	}
 
 	m.sweptLinks.Delete(key)
 
+	prev := chain[idx].Previous
 	if prev == nil {
 		if !m.deleteLinkLocked(key) {
 			m.nextLinkRevisionLocked(key)
@@ -479,6 +571,46 @@ func (m *Mock) rollbackLinkWrite(
 	restoredRev := m.nextLinkRevisionLocked(key)
 
 	return restored, restoredRev, true
+}
+
+// commitLinkWrite resolves a pending write whose re-check passed: its
+// record and every earlier pending record for the key are dropped. An
+// earlier write still in flight is cancelled by the commit — its rollback
+// becomes a no-op instead of undoing over the committed value. Records of
+// newer writes stay: their previous value is this committed one.
+func (m *Mock) commitLinkWrite(key string, revision uint64) {
+	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
+
+	chain, ok := m.pendingLinks.Get(key)
+	if !ok {
+		return
+	}
+
+	idx := pendingIndex(chain, revision)
+	if idx < 0 {
+		return
+	}
+
+	rest := slices.Clone(chain[idx+1:])
+
+	if len(rest) == 0 {
+		m.pendingLinks.Delete(key)
+	} else {
+		m.pendingLinks.Set(key, rest)
+	}
+}
+
+// pendingIndex returns the position of revision in a key's pending chain,
+// or -1 when the write is not pending for the key.
+func pendingIndex(chain []pendingLinkWrite, revision uint64) int {
+	for i := range chain {
+		if chain[i].Revision == revision {
+			return i
+		}
+	}
+
+	return -1
 }
 
 // deleteLinkIfRevision removes the link at (rg, zone, name) only while its
@@ -530,9 +662,22 @@ func (m *Mock) DeleteVirtualNetworkLinkMatching(
 		return false
 	}
 
+	// A sweep of a provisional write whose update is still pending and
+	// replaced an existing link must not purge the link's extensions yet:
+	// the pending rollback may put the previous link back, and only the
+	// final outcome decides whether the link (and its extensions) go away.
+	// The rollback's own cleanup of a restored link reports the delete
+	// then, like a plain delete would.
+	chain, hasChain := m.pendingLinks.Get(key)
+	provisional := hasChain && len(chain) > 0 && chain[0].Previous != nil
+
 	m.sweptLinks.Set(key, m.linkRevisionLocked(key))
 	m.deleteLinkLocked(key)
 	m.linksMu.Unlock()
+
+	if provisional {
+		return true
+	}
 
 	var err error
 
@@ -565,22 +710,50 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 	all := m.links.SortedValues()
 	for i := range all {
 		other := &all[i]
-		if linkKey(other.ResourceGroup, other.ZoneName, other.Name) == key ||
-			!strings.EqualFold(other.VirtualNetworkID, link.VirtualNetworkID) {
+		if linkKey(other.ResourceGroup, other.ZoneName, other.Name) == key {
 			continue
 		}
 
-		if sameZone(other.ResourceGroup, other.ZoneName, link.ResourceGroup, link.ZoneName) {
-			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
-				"Virtual network %s is already linked to private DNS zone '%s' by link '%s'.",
-				link.VirtualNetworkID, link.ZoneName, other.Name)
+		if err := m.linkConflict(link, other); err != nil {
+			return err
+		}
+	}
+
+	// While an update of another link is pending, the value it replaced is
+	// still visible to conflicts: its provisional replacement must not free
+	// the network for a competing link (or registration zone) — the pending
+	// rollback may put the replaced value back, and two links to one
+	// network must never coexist.
+	for otherKey, chain := range m.pendingLinks.All() {
+		if otherKey == key || len(chain) == 0 || chain[0].Previous == nil {
+			continue
 		}
 
-		if registers(link) && registers(other) {
-			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
-				"Virtual network %s can have only one registration zone, and it is already linked to private DNS zone '%s' "+
-					"with registration enabled.", link.VirtualNetworkID, other.ZoneName)
+		if err := m.linkConflict(link, chain[0].Previous); err != nil {
+			return err
 		}
+	}
+
+	return nil
+}
+
+// linkConflict reports the conflict between link and another link — stored,
+// or the previous value of a pending update — claiming the same network.
+func (m *Mock) linkConflict(link, other *driver.VirtualNetworkLink) error {
+	if !strings.EqualFold(other.VirtualNetworkID, link.VirtualNetworkID) {
+		return nil
+	}
+
+	if sameZone(other.ResourceGroup, other.ZoneName, link.ResourceGroup, link.ZoneName) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
+			"Virtual network %s is already linked to private DNS zone '%s' by link '%s'.",
+			link.VirtualNetworkID, link.ZoneName, other.Name)
+	}
+
+	if registers(link) && registers(other) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
+			"Virtual network %s can have only one registration zone, and it is already linked to private DNS zone '%s' "+
+				"with registration enabled.", link.VirtualNetworkID, other.ZoneName)
 	}
 
 	return nil
@@ -642,13 +815,15 @@ func (m *Mock) UpdateVirtualNetworkLink(
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
-	// A partial update is a newer write: a create rollback in flight must
-	// not undo over it. linksMu is held by the caller, and the Mutate above
-	// has landed, so the revision taken here is fresh.
+	// A partial update is a newer write: pending writes for this key are
+	// cancelled, so a create rollback in flight cannot undo over it.
+	// linksMu is held by the caller, and the Mutate above has landed, so
+	// the revision taken here is fresh.
 	key := linkKey(rg, zone, name)
 
 	m.nextLinkRevisionLocked(key)
 	m.sweptLinks.Delete(key)
+	m.pendingLinks.Delete(key)
 
 	return &out, nil
 }
@@ -662,6 +837,7 @@ func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name stri
 	// A caller delete supersedes any sweep marker for this key, so the
 	// swept write's rollback cannot resurrect the link afterwards.
 	m.sweptLinks.Delete(linkKey(rg, zone, name))
+	m.pendingLinks.Delete(linkKey(rg, zone, name))
 	m.linksMu.Unlock()
 
 	if !deleted {
