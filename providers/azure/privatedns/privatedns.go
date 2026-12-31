@@ -416,6 +416,7 @@ func (m *Mock) storeVirtualNetworkLink(
 	// Track this write as pending until its re-check resolves: a refusal
 	// rolls back through the chain (see rollbackLinkWrite).
 	var prevPtr *driver.VirtualNetworkLink
+
 	if existed {
 		prev := previous.Clone()
 
@@ -499,7 +500,7 @@ func (m *Mock) deleteLinkLocked(key string) bool {
 // successor — the successor's own rollback then restores the original
 // state, not this write's provisional one. The newest pending write
 // restores its previous value (nil previous removes the link again). A
-// write whose record is gone was cancelled by a committed successor, a
+// write whose record is gone was canceled by a committed successor, a
 // caller delete, a partial update, or a zone delete, and leaves the
 // current state alone. The restored link and its new revision are
 // returned when one was put back.
@@ -575,7 +576,7 @@ func (m *Mock) rollbackLinkWrite(
 
 // commitLinkWrite resolves a pending write whose re-check passed: its
 // record and every earlier pending record for the key are dropped. An
-// earlier write still in flight is cancelled by the commit — its rollback
+// earlier write still in flight is canceled by the commit — its rollback
 // becomes a no-op instead of undoing over the committed value. Records of
 // newer writes stay: their previous value is this committed one.
 func (m *Mock) commitLinkWrite(key string, revision uint64) {
@@ -714,7 +715,7 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 			continue
 		}
 
-		if err := m.linkConflict(link, other); err != nil {
+		if err := linkConflict(link, other); err != nil {
 			return err
 		}
 	}
@@ -729,7 +730,7 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 			continue
 		}
 
-		if err := m.linkConflict(link, chain[0].Previous); err != nil {
+		if err := linkConflict(link, chain[0].Previous); err != nil {
 			return err
 		}
 	}
@@ -739,7 +740,7 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 
 // linkConflict reports the conflict between link and another link — stored,
 // or the previous value of a pending update — claiming the same network.
-func (m *Mock) linkConflict(link, other *driver.VirtualNetworkLink) error {
+func linkConflict(link, other *driver.VirtualNetworkLink) error {
 	if !strings.EqualFold(other.VirtualNetworkID, link.VirtualNetworkID) {
 		return nil
 	}
@@ -816,7 +817,7 @@ func (m *Mock) UpdateVirtualNetworkLink(
 	}
 
 	// A partial update is a newer write: pending writes for this key are
-	// cancelled, so a create rollback in flight cannot undo over it.
+	// canceled, so a create rollback in flight cannot undo over it.
 	// linksMu is held by the caller, and the Mutate above has landed, so
 	// the revision taken here is fresh.
 	key := linkKey(rg, zone, name)
