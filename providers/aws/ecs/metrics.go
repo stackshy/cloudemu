@@ -71,7 +71,7 @@ func (b *metricBatch) add(ns, name, unit string, value float64, dims map[string]
 // publishClusterMetrics publishes the metrics of one cluster's current state. It
 // is called after every mutation, outside every emulator lock, and does nothing
 // for an unknown or deleted cluster.
-func (m *Mock) publishClusterMetrics(cluster string) {
+func (m *Mock) publishClusterMetrics(ctx context.Context, cluster string) {
 	if m.monitoring == nil {
 		return
 	}
@@ -93,7 +93,7 @@ func (m *Mock) publishClusterMetrics(cluster string) {
 	}
 
 	if len(batch.data) > 0 {
-		_ = m.monitoring.PutMetricData(context.Background(), batch.data)
+		_ = m.monitoring.PutMetricData(ctx, batch.data)
 	}
 }
 

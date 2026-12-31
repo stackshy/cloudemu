@@ -1,0 +1,76 @@
+Action=CreateLoadBalancer&Name=a&Subnets.member.1=subnet-1
+200 <?xml version="1.0" encoding="UTF-8"?>
+<CreateLoadBalancerResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><CreateLoadBalancerResult><LoadBalancers><member><LoadBalancerArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/a</LoadBalancerArn><LoadBalancerName>a</LoadBalancerName><DNSName>a-east-1.elb.amazonaws.com</DNSName><CanonicalHostedZoneId>Z35SXDOTRQ7X7K</CanonicalHostedZoneId></CreatedTime><Scheme>internet-facing</Scheme><Type>application</Type><IpAddressType>ipv4</IpAddressType><State><Code>active</Code></State><AvailabilityZones><member><ZoneName>us-east-1a</ZoneName><SubnetId>subnet-1</SubnetId></member></AvailabilityZones></member></LoadBalancers></CreateLoadBalancerResult><ResponseMetadata></RequestId></ResponseMetadata></CreateLoadBalancerResponse>
+
+Action=CreateLoadBalancer&Name=n&Type=network&Scheme=internal&Subnets.member.1=subnet-1
+200 <?xml version="1.0" encoding="UTF-8"?>
+<CreateLoadBalancerResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><CreateLoadBalancerResult><LoadBalancers><member><LoadBalancerArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/n</LoadBalancerArn><LoadBalancerName>n</LoadBalancerName><DNSName>n.elb.us-east-1.amazonaws.com</DNSName><CanonicalHostedZoneId>Z35SXDOTRQ7X7K</CanonicalHostedZoneId></CreatedTime><Scheme>internal</Scheme><Type>network</Type><IpAddressType>ipv4</IpAddressType><State><Code>active</Code></State><AvailabilityZones><member><ZoneName>us-east-1a</ZoneName><SubnetId>subnet-1</SubnetId></member></AvailabilityZones></member></LoadBalancers></CreateLoadBalancerResult><ResponseMetadata></RequestId></ResponseMetadata></CreateLoadBalancerResponse>
+
+Action=CreateLoadBalancer&Subnets.member.1=subnet-1
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>load balancer name is required</Message></Error></RequestId></ErrorResponse>
+
+Action=DescribeLoadBalancers&Names.member.1=a
+200 <?xml version="1.0" encoding="UTF-8"?>
+<DescribeLoadBalancersResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><DescribeLoadBalancersResult><LoadBalancers><member><LoadBalancerArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/a</LoadBalancerArn><LoadBalancerName>a</LoadBalancerName><DNSName>a-east-1.elb.amazonaws.com</DNSName><CanonicalHostedZoneId>Z35SXDOTRQ7X7K</CanonicalHostedZoneId></CreatedTime><Scheme>internet-facing</Scheme><Type>application</Type><IpAddressType>ipv4</IpAddressType><State><Code>active</Code></State><AvailabilityZones><member><ZoneName>us-east-1a</ZoneName><SubnetId>subnet-1</SubnetId></member></AvailabilityZones></member></LoadBalancers></DescribeLoadBalancersResult><ResponseMetadata></RequestId></ResponseMetadata></DescribeLoadBalancersResponse>
+
+Action=DescribeLoadBalancers&Names.member.1=gone&Names.member.2=a
+200 <?xml version="1.0" encoding="UTF-8"?>
+<DescribeLoadBalancersResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><DescribeLoadBalancersResult><LoadBalancers><member><LoadBalancerArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/a</LoadBalancerArn><LoadBalancerName>a</LoadBalancerName><DNSName>a-east-1.elb.amazonaws.com</DNSName><CanonicalHostedZoneId>Z35SXDOTRQ7X7K</CanonicalHostedZoneId></CreatedTime><Scheme>internet-facing</Scheme><Type>application</Type><IpAddressType>ipv4</IpAddressType><State><Code>active</Code></State><AvailabilityZones><member><ZoneName>us-east-1a</ZoneName><SubnetId>subnet-1</SubnetId></member></AvailabilityZones></member></LoadBalancers></DescribeLoadBalancersResult><ResponseMetadata></RequestId></ResponseMetadata></DescribeLoadBalancersResponse>
+
+Action=DescribeLoadBalancers&Names.member.1=gone&Names.member.2=lost
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>LoadBalancerNotFound</Code><Message>load balancer &#34;gone&#34; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=DescribeLoadBalancers&Names.member.1=a&LoadBalancerArns.member.1=arn:gone
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>LoadBalancerNotFound</Code><Message>load balancer &#34;arn:gone&#34; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=CreateTargetGroup&Name=t&Protocol=HTTP&Port=80&VpcId=vpc-1
+200 <?xml version="1.0" encoding="UTF-8"?>
+<CreateTargetGroupResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><CreateTargetGroupResult><TargetGroups><member><TargetGroupArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/t</TargetGroupArn><TargetGroupName>t</TargetGroupName><Protocol>HTTP</Protocol><Port>80</Port><VpcId>vpc-1</VpcId><TargetType>instance</TargetType><HealthCheckProtocol>HTTP</HealthCheckProtocol><HealthCheckPort>traffic-port</HealthCheckPort><HealthCheckPath>/</HealthCheckPath><HealthCheckEnabled>true</HealthCheckEnabled><HealthCheckIntervalSeconds>30</HealthCheckIntervalSeconds><HealthCheckTimeoutSeconds>6</HealthCheckTimeoutSeconds><HealthyThresholdCount>5</HealthyThresholdCount><UnhealthyThresholdCount>2</UnhealthyThresholdCount><Matcher><HttpCode>200</HttpCode></Matcher></member></TargetGroups></CreateTargetGroupResult><ResponseMetadata></RequestId></ResponseMetadata></CreateTargetGroupResponse>
+
+Action=CreateTargetGroup&Name=l&TargetType=lambda
+200 <?xml version="1.0" encoding="UTF-8"?>
+<CreateTargetGroupResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><CreateTargetGroupResult><TargetGroups><member><TargetGroupArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/l</TargetGroupArn><TargetGroupName>l</TargetGroupName><TargetType>lambda</TargetType><HealthCheckEnabled>false</HealthCheckEnabled><HealthCheckIntervalSeconds>35</HealthCheckIntervalSeconds><HealthCheckTimeoutSeconds>30</HealthCheckTimeoutSeconds><HealthyThresholdCount>5</HealthyThresholdCount><UnhealthyThresholdCount>5</UnhealthyThresholdCount></member></TargetGroups></CreateTargetGroupResult><ResponseMetadata></RequestId></ResponseMetadata></CreateTargetGroupResponse>
+
+Action=DescribeTargetGroups&Names.member.1=t
+200 <?xml version="1.0" encoding="UTF-8"?>
+<DescribeTargetGroupsResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><DescribeTargetGroupsResult><TargetGroups><member><TargetGroupArn>arn:aws:elasticloadbalancing:us-east-1:123456789012:targetgroup/t</TargetGroupArn><TargetGroupName>t</TargetGroupName><Protocol>HTTP</Protocol><Port>80</Port><VpcId>vpc-1</VpcId><TargetType>instance</TargetType><HealthCheckProtocol>HTTP</HealthCheckProtocol><HealthCheckPort>traffic-port</HealthCheckPort><HealthCheckPath>/</HealthCheckPath><HealthCheckEnabled>true</HealthCheckEnabled><HealthCheckIntervalSeconds>30</HealthCheckIntervalSeconds><HealthCheckTimeoutSeconds>6</HealthCheckTimeoutSeconds><HealthyThresholdCount>5</HealthyThresholdCount><UnhealthyThresholdCount>2</UnhealthyThresholdCount><Matcher><HttpCode>200</HttpCode></Matcher></member></TargetGroups></DescribeTargetGroupsResult><ResponseMetadata></RequestId></ResponseMetadata></DescribeTargetGroupsResponse>
+
+Action=DescribeTargetGroups&Names.member.1=gone
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TargetGroupNotFound</Code><Message>target group &#34;gone&#34; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=AddTrustStoreRevocations&TrustStoreArn=arn:gone
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>RevocationContents must contain at least one revocation file</Message></Error></RequestId></ErrorResponse>
+
+Action=AddTrustStoreRevocations&TrustStoreArn=arn:gone&RevocationContents.member.1.RevocationType=PEM
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>RevocationType &#39;PEM&#39; must be CRL</Message></Error></RequestId></ErrorResponse>
+
+Action=AddTrustStoreRevocations&TrustStoreArn=arn:gone&RevocationContents.member.1.RevocationType=CRL
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotFound</Code><Message>Trust store &#39;arn:gone&#39; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=AddTrustStoreRevocations&TrustStoreArn=arn:gone&RevocationContents.member.1.S3Bucket=b
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotFound</Code><Message>Trust store &#39;arn:gone&#39; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=RemoveTrustStoreRevocations&TrustStoreArn=arn:gone
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>RevocationIds must contain at least one revocation id</Message></Error></RequestId></ErrorResponse>
+
+Action=RemoveTrustStoreRevocations&TrustStoreArn=arn:gone&RevocationIds.member.1=x
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>ValidationError</Code><Message>RevocationIds &#39;x&#39; is not a valid revocation id</Message></Error></RequestId></ErrorResponse>
+
+Action=RemoveTrustStoreRevocations&TrustStoreArn=arn:gone&RevocationIds.member.1=1
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotFound</Code><Message>Trust store &#39;arn:gone&#39; not found</Message></Error></RequestId></ErrorResponse>
+
+Action=DescribeTrustStoreRevocations&TrustStoreArn=arn:gone
+400 <?xml version="1.0" encoding="UTF-8"?>
+<ErrorResponse xmlns="http://elasticloadbalancing.amazonaws.com/doc/2015-12-01/"><Error><Type>Sender</Type><Code>TrustStoreNotFound</Code><Message>Trust store &#39;arn:gone&#39; not found</Message></Error></RequestId></ErrorResponse>
+

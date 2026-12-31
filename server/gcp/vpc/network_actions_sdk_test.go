@@ -91,6 +91,7 @@ func TestSDKSwitchToCustomMode(t *testing.T) {
 
 func TestSystemRoutes(t *testing.T) {
 	ts := newGCPNetServer(t)
+	deleteDefaultNetwork(t, ts)
 
 	if st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`); st != 200 {
 		t.Fatalf("seed: %d %v", st, b)

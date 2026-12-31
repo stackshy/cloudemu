@@ -347,3 +347,54 @@ func TestBuiltinConnectors(t *testing.T) {
 	_, err = m.DescribeConnector(ctx, "Bogus", "")
 	requireException(t, err, driver.ExValidation)
 }
+
+func TestCreateConnectorProfileRequiresRegisteredCustomConnector(t *testing.T) {
+	ctx := context.Background()
+	m, _ := withConnector(t)
+
+	// A label that was never registered is refused the way AWS refuses it,
+	// and no profile is stored.
+	_, err := m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "ghost", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "never-registered",
+	})
+	requireException(t, err, driver.ExResourceNotFound)
+
+	profiles, _, err := m.DescribeConnectorProfiles(ctx, []string{"ghost"}, "", driver.Page{})
+	requireNoError(t, err)
+
+	if len(profiles) != 0 {
+		t.Fatalf("unregistered custom connector left a profile behind: %+v", profiles)
+	}
+
+	// A CustomConnector profile without a label is refused too.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "nolabel", ConnectorType: driver.ConnectorTypeCustom,
+	})
+	requireException(t, err, driver.ExValidation)
+
+	// A connector AWS provides under CustomConnector needs no registration:
+	// its label alone creates the profile.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "hubspot", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "HubSpot",
+	})
+	requireNoError(t, err)
+
+	// The same holds for the custom connectors in AWS's cdk-appflow library.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "sharepoint", ConnectorType: driver.ConnectorTypeCustom,
+		ConnectorLabel: "MicrosoftSharePointOnline",
+	})
+	requireNoError(t, err)
+
+	// The registered label from withConnector still works, as does a
+	// built-in connector type with no label.
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "p2", ConnectorType: driver.ConnectorTypeCustom, ConnectorLabel: "c1",
+	})
+	requireNoError(t, err)
+
+	_, err = m.CreateConnectorProfile(ctx, &driver.CreateConnectorProfileInput{
+		ConnectorProfileName: "sf2", ConnectorType: "Salesforce",
+	})
+	requireNoError(t, err)
+}

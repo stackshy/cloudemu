@@ -7,6 +7,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // wantSubPrefix is the ARM id prefix a resource created under testSub must
@@ -70,7 +72,7 @@ func TestSDKWorkspaceChildIDReflectsSubscription(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	pecClient, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, fakeCred{}, opts)
+	pecClient, err := armdatabricks.NewPrivateEndpointConnectionsClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new PEC client: %v", err)
 	}

@@ -2,7 +2,6 @@ package eventarc
 
 import (
 	"net/http"
-	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -15,7 +14,6 @@ import (
 const (
 	providersSeg        = "providers"
 	verbListEnrollments = "listEnrollments"
-	typeURLPrefix       = "type.googleapis.com/google.cloud.eventarc.v1."
 	maxPageSize         = 1000
 )
 
@@ -84,7 +82,7 @@ func serveCRUD(w http.ResponseWriter, r *http.Request, rt *route, c crud) {
 	}
 
 	if fn == nil {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported "+rt.collection+" operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported "+rt.collection+" operation"))
 		return
 	}
 
@@ -107,7 +105,7 @@ func (h *Handler) serveResourceVerb(w http.ResponseWriter, r *http.Request, rt *
 	case rt.verb == verbListEnrollments && rt.collection == ebdriver.EventarcMessageBus && r.Method == http.MethodGet:
 		h.listBusEnrollments(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported method "+rt.verb)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported method "+rt.verb))
 	}
 }
 
@@ -128,14 +126,15 @@ func (h *Handler) listBusEnrollments(w http.ResponseWriter, r *http.Request, rt 
 		}
 	}
 
-	writePage(w, r, "enrollments", names, func(a, b string) bool { return a < b })
+	writePage(w, r, "enrollments", names, func(n string) string { return n })
 }
 
-// writePage writes one page of items, already ordered by less, under key.
-func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, less func(a, b T) bool) {
-	page, err := pagination.PaginateSorted(items, less, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
+// writePage writes one page of items, in name order, under key.
+func writePage[T any](w http.ResponseWriter, r *http.Request, key string, items []T, name func(T) string) {
+	page, err := pagination.KeyedPage(items, func(it T) []string { return []string{name(it)} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), pageSize(r, maxPageSize))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -209,11 +208,10 @@ func (h *Handler) listResources(w http.ResponseWriter, r *http.Request, rt *rout
 		items = append(items, resourceJSON(&all[i]))
 	}
 
-	writePage(w, r, rt.collection, items, func(a, b map[string]any) bool {
-		x, _ := a["name"].(string)
-		y, _ := b["name"].(string)
+	writePage(w, r, rt.collection, items, func(res map[string]any) string {
+		name, _ := res["name"].(string)
 
-		return x < y
+		return name
 	})
 }
 
@@ -232,7 +230,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 
 	rt.id = r.URL.Query().Get(typ.idParam)
 	if rt.id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", typ.idParam+" is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, typ.idParam+" is required"))
 		return
 	}
 
@@ -259,14 +257,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt *rou
 		}
 	}
 
-	h.writeResourceOp(w, rt, "create", res)
-}
-
-func (h *Handler) writeResourceOp(w http.ResponseWriter, rt *route, verb string, res *ebdriver.EventarcResource) {
-	typ, _ := resourceTypeOf(rt.collection)
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt, res.Ref.Name(), verb,
-		typedResponse(typeURLPrefix+typ.message, resourceJSON(res))))
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -288,7 +279,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 		return
 	}
 
-	h.writeResourceOp(w, rt, "update", res)
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -305,14 +296,14 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 	}
 
 	if !validateOnly {
-		h.iam.Delete(rt.ref().Name())
+		gcpiam.DeletePolicies(r.Context(), h.iam, rt.ref().Name())
 
 		if res.PubsubTopic != "" && h.transport != nil {
 			h.transport.DeleteManagedTopic(r.Context(), res.PubsubTopic)
 		}
 	}
 
-	h.writeResourceOp(w, rt, "delete", res)
+	writeResourceOp(w, r, res)
 }
 
 func (h *Handler) serveGoogleChannelConfig(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -334,37 +325,37 @@ func (h *Handler) serveGoogleChannelConfig(w http.ResponseWriter, r *http.Reques
 
 		gcprest.WriteJSON(w, http.StatusOK, resourceJSON(res))
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported googleChannelConfig operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported googleChannelConfig operation"))
 	}
 }
 
 func (h *Handler) serveProviders(w http.ResponseWriter, r *http.Request, rt *route) {
 	if r.Method != http.MethodGet || rt.verb != "" {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported providers operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported providers operation"))
 		return
 	}
 
 	base := "projects/" + rt.project + "/locations/" + rt.location + "/providers/"
-	all := h.resources.EventarcProviders(r.Context())
 
 	if rt.id != "" {
-		i := slices.IndexFunc(all, func(p ebdriver.EventarcProvider) bool { return p.ID == rt.id })
-		if i < 0 {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "Resource '"+base+rt.id+"' was not found")
+		p, err := h.resources.GetEventarcProvider(r.Context(), rt.ref())
+		if err != nil {
+			gcprest.WriteCErr(w, err)
 			return
 		}
 
-		gcprest.WriteJSON(w, http.StatusOK, toProviderJSON(base, &all[i]))
+		gcprest.WriteJSON(w, http.StatusOK, toProviderJSON(base, p))
 
 		return
 	}
 
+	all := h.resources.EventarcProviders(r.Context())
 	items := make([]providerJSON, 0, len(all))
 	for i := range all {
 		items = append(items, toProviderJSON(base, &all[i]))
 	}
 
-	writePage(w, r, providersSeg, items, func(a, b providerJSON) bool { return a.Name < b.Name })
+	writePage(w, r, providersSeg, items, func(p providerJSON) string { return p.Name })
 }
 
 // maskFields splits an updateMask into field names, accepting snake_case paths.

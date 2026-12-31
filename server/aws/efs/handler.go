@@ -5,7 +5,7 @@
 // in-memory driver.
 //
 // EFS uses path + HTTP-method routing under a fixed API-version prefix
-// (/2015-02-01/...). Matches claims only that prefix, so it never shadows the
+// (/2015-02-01/...). The route claims only that prefix, so it never shadows the
 // S3 catch-all; ServeHTTP dispatches on the path shape below the prefix.
 package efs
 
@@ -13,6 +13,8 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
 )
 
@@ -41,10 +43,18 @@ func New(d driver.EFS) *Handler {
 	return &Handler{efs: d}
 }
 
-// Matches claims requests under the EFS API-version prefix whose first segment
-// is a known EFS collection root. The version prefix makes this unambiguous
-// with the S3 catch-all (no real bucket path begins with /2015-02-01/).
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "elasticfilesystem"
+
+// Routes declares EFS's REST API, every path under its version prefix.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{PathPrefix: apiPrefix}, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, apiPrefix) {
 		return false
 	}
@@ -102,4 +112,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "elasticfilesystem" }
+func (*Handler) IAMService() string { return signingName }

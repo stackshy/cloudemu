@@ -4,8 +4,9 @@ import (
 	"net/http"
 	"time"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // serveRetentionRules routes /retentionRules and /retentionRules/{ruleId}.
@@ -102,17 +103,17 @@ func (h *Handler) deleteRetentionRule(w http.ResponseWriter, r *http.Request, bu
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func decodeRule(w http.ResponseWriter, r *http.Request) (osprovider.RetentionRuleSpec, bool) {
+func decodeRule(w http.ResponseWriter, r *http.Request) (driver.OCIRetentionRuleSpec, bool) {
 	var req retentionRuleRequestBody
 
 	if !ocirest.DecodeJSON(w, r, &req) {
-		return osprovider.RetentionRuleSpec{}, false
+		return driver.OCIRetentionRuleSpec{}, false
 	}
 
-	spec := osprovider.RetentionRuleSpec{DisplayName: req.DisplayName}
+	spec := driver.OCIRetentionRuleSpec{DisplayName: req.DisplayName}
 
 	if req.Duration != nil {
-		spec.Duration = &osprovider.RetentionDuration{
+		spec.Duration = &driver.OCIRetentionDuration{
 			TimeAmount: req.Duration.TimeAmount,
 			TimeUnit:   req.Duration.TimeUnit,
 		}
@@ -121,10 +122,9 @@ func decodeRule(w http.ResponseWriter, r *http.Request) (osprovider.RetentionRul
 	if req.TimeRuleLocked != "" {
 		locked, err := time.Parse(time.RFC3339, req.TimeRuleLocked)
 		if err != nil {
-			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-				"timeRuleLocked must be an RFC3339 timestamp: "+err.Error())
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "timeRuleLocked must be an RFC3339 timestamp: "+err.Error()))
 
-			return osprovider.RetentionRuleSpec{}, false
+			return driver.OCIRetentionRuleSpec{}, false
 		}
 
 		spec.TimeRuleLocked = &locked
@@ -133,7 +133,7 @@ func decodeRule(w http.ResponseWriter, r *http.Request) (osprovider.RetentionRul
 	return spec, true
 }
 
-func toRuleBody(rule *osprovider.RetentionRule) retentionRuleBody {
+func toRuleBody(rule *driver.OCIRetentionRule) retentionRuleBody {
 	out := retentionRuleBody{
 		ID:             rule.ID,
 		DisplayName:    rule.DisplayName,

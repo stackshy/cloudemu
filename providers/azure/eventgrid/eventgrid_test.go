@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -833,4 +835,39 @@ func TestMetricsEmission(t *testing.T) {
 		_, err := m.PutEvents(ctx, events)
 		require.NoError(t, err)
 	})
+}
+
+// TestDisableLocalAuth: an update without the setting keeps it, and a snapshot
+// carries it.
+func TestDisableLocalAuth(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	on, off := true, false
+
+	disabled := func(m *Mock) bool {
+		t.Helper()
+
+		info, err := m.GetEventBus(ctx, "orders")
+		require.NoError(t, err)
+
+		return info.DisableLocalAuth
+	}
+
+	_, err := m.CreateEventBus(ctx, driver.EventBusConfig{Name: "orders", DisableLocalAuth: &on})
+	require.NoError(t, err)
+
+	_, err = m.UpdateEventBus(ctx, driver.EventBusConfig{Name: "orders", Tags: map[string]string{"a": "b"}})
+	require.NoError(t, err)
+	assert.True(t, disabled(m))
+
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	restored, _ := newTestMock()
+	require.NoError(t, restored.Restore(ctx, raw))
+	assert.True(t, disabled(restored))
+
+	_, err = m.UpdateEventBus(ctx, driver.EventBusConfig{Name: "orders", DisableLocalAuth: &off})
+	require.NoError(t, err)
+	assert.False(t, disabled(m))
 }

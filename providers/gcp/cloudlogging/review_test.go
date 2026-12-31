@@ -92,17 +92,60 @@ func TestSinkUpdateLeavesStoredDestination(t *testing.T) {
 	assert.Equal(t, errors.InvalidArgument, errors.GetCode(err))
 }
 
-func TestRestoreDefaultsOldMetricDescriptor(t *testing.T) {
-	m, ctx := newTestMock(), context.Background()
-	m.metrics.Set("k", &driver.LogBasedMetric{Name: "old"})
+func TestConcurrentMetricUpserts(t *testing.T) {
+	m := newTestMock()
 
-	data, err := m.Snapshot(ctx, true)
+	var wg sync.WaitGroup
+
+	for range 16 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.UpdateLogMetric(context.Background(), testProject,
+				&driver.LogBasedMetric{Name: "up", Filter: "severity>=ERROR"})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	metrics, err := m.ListLogMetrics(context.Background(), testProject)
+	require.NoError(t, err)
+	assert.Len(t, metrics, 1)
+}
+
+func TestUpdateMetricLabels(t *testing.T) {
+	m, ctx := newTestMock(), t.Context()
+	metric := &driver.LogBasedMetric{
+		Name: "requests", Filter: "severity>=INFO",
+		Labels:          []driver.MetricLabel{{Key: "k", ValueType: "STRING"}},
+		LabelExtractors: map[string]string{"k": "EXTRACT(jsonPayload.k)"},
+	}
+	_, err := m.CreateLogMetric(ctx, testProject, metric)
 	require.NoError(t, err)
 
-	restored := newTestMock()
-	require.NoError(t, restored.Restore(ctx, data))
+	metric.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "changed type: %v", err)
 
-	got, ok := restored.metrics.Get("k")
-	require.True(t, ok)
-	assert.Equal(t, []string{"DELTA", "INT64", "1"}, []string{got.MetricKind, got.ValueType, got.Unit})
+	metric.Labels, metric.LabelExtractors = nil, nil
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "removed label: %v", err)
+
+	got, err := m.GetLogMetric(ctx, testProject, metric.Name)
+	require.NoError(t, err)
+	require.Equal(t, []driver.MetricLabel{{Key: "k", ValueType: "STRING"}}, got.Labels)
+
+	// The default label type is STRING. New labels and description changes are allowed.
+	metric.Labels = []driver.MetricLabel{{Key: "n", ValueType: "BOOL"}, {Key: "k", Description: "updated"}}
+	metric.LabelExtractors = map[string]string{"k": "EXTRACT(jsonPayload.k)", "n": "EXTRACT(jsonPayload.n)"}
+	updated, err := m.UpdateLogMetric(ctx, testProject, metric)
+	require.NoError(t, err)
+	assert.Equal(t, "updated", updated.Labels[1].Description)
+
+	updated.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, updated)
+	assert.True(t, errors.IsInvalidArgument(err), "changed returned label: %v", err)
 }

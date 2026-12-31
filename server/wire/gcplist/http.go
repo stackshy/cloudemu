@@ -3,6 +3,7 @@ package gcplist
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -14,15 +15,15 @@ func listQuery(w http.ResponseWriter, r *http.Request) (*gcpfilter.Filter, Param
 
 	f, err := gcpfilter.Compile(q.Get("filter"))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'filter': '"+q.Get("filter")+"'. Invalid list filter expression.")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Invalid value for field 'filter': '"+q.Get("filter")+"'. Invalid list filter expression."))
 
 		return nil, Params{}, false
 	}
 
 	p, err := Compute(q)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, Params{}, false
 	}
 
@@ -49,7 +50,7 @@ func FilterPage[T any](
 
 	page, next, err := Page(kept, name, p)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, "", false
 	}
 
@@ -83,7 +84,7 @@ func AggregatedPage[T any](
 
 	page, next, err := Page(kept, func(s Scoped[T]) string { return s.Scope + "\x00" + name(s.Item) }, p)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, "", false
 	}
 

@@ -1,12 +1,11 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) securityListOps() crud {
@@ -26,31 +25,24 @@ func (h *Handler) createSecurityList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	info, err := h.net.CreateNetworkACL(r.Context(), req.VCNID,
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateNetworkACL(ctx, req.VCNID,
 		withInternal(req.FreeformTags, tagDisplayName, req.DisplayName))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.place(info.ID, req.CompartmentID)
-
-	rules := securityListRules(&req)
-	if err := h.extras.ReplaceNetworkACLRules(r.Context(), info.ID, rules); err != nil {
+	if err = h.extras.ReplaceNetworkACLRules(r.Context(), info.ID, securityListRules(&req)); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	info.Rules = rules
+	info, err = h.extras.GetSecurityList(r.Context(), info.ID)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toSecurityListResponse(info))
 }
@@ -73,7 +65,7 @@ func (h *Handler) listSecurityLists(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getSecurityList(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findSecurityList(r.Context(), id)
+	info, err := h.extras.GetSecurityList(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -84,7 +76,7 @@ func (h *Handler) getSecurityList(w http.ResponseWriter, r *http.Request, id str
 
 // updateSecurityList replaces the whole rule set, as OCI's update does.
 func (h *Handler) updateSecurityList(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findSecurityList(r.Context(), id)
+	info, err := h.extras.GetSecurityList(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -104,15 +96,17 @@ func (h *Handler) updateSecurityList(w http.ResponseWriter, r *http.Request, id 
 	}
 
 	if req.IngressSecurityRules != nil || req.EgressSecurityRules != nil {
-		info.Rules = securityListRules(&req)
-
-		if err := h.extras.ReplaceNetworkACLRules(r.Context(), id, info.Rules); err != nil {
+		if err = h.extras.ReplaceNetworkACLRules(r.Context(), id, securityListRules(&req)); err != nil {
 			ocirest.WriteDriverError(w, r, err)
 			return
 		}
 	}
 
-	info.Tags = tags
+	info, err = h.extras.GetSecurityList(r.Context(), id)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toSecurityListResponse(info))
 }
@@ -155,21 +149,6 @@ func toACLRule(r *securityRule, number int, egress bool) netdriver.NetworkACLRul
 		ToPort:     rule.ToPort,
 		Egress:     egress,
 	}
-}
-
-// findSecurityList reads one security list, reporting OCI's not-found for an
-// unknown OCID.
-func (h *Handler) findSecurityList(ctx context.Context, id string) (*netdriver.NetworkACL, error) {
-	infos, err := h.net.DescribeNetworkACLs(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "securityList %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toSecurityListResponse(info *netdriver.NetworkACL) securityListResponse {

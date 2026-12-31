@@ -77,5 +77,5 @@ func (h *Handler) listDomainVerifications(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeItems(w, r, ds, domainVerificationToWire)
+	writeItems(w, r, ds, func(v driver.DomainVerification) []string { return []string{v.ID} }, domainVerificationToWire)
 }

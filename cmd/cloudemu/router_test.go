@@ -51,6 +51,8 @@ func TestServeRouter(t *testing.T) {
 		{Name: "gcp/router/storage-namespace", Run: gcpStorageNamespace},
 		{Name: "azure/router/storage-namespace", Run: azureStorageNamespace},
 		{Name: "azure/router/unknown-provider", Run: azureUnknownProvider},
+		{Name: "gcp/router/unknown-api", Run: gcpUnknownAPI},
+		{Name: "oci/router/unknown-path", Opts: []servetest.Option{servetest.WithProviders(servetest.OCI)}, Run: ociUnknownPath},
 		{Name: "k8s/router/unknown-group", Opts: []servetest.Option{servetest.WithProviders(servetest.AWS, servetest.K8s)}, Run: k8sUnknownGroup},
 		{Name: "azure/router/blob-path-style", Run: azureBlobPathStyle},
 		{Name: "gcp/router/gcs-json-and-xml", Run: gcpGCSJSONAndXML},
@@ -176,6 +178,48 @@ func azureStorageNamespace(t *testing.T, inst *servetest.Instance) error {
 	return bodyContains(resp, "<Code>ContainerNotFound</Code>")
 }
 
+// gcpUnknownAPI is R04: a project path no Google API has answers 501
+// UNIMPLEMENTED. The project exists, so its own check cannot answer first.
+func gcpUnknownAPI(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodGet, inst.URL[servetest.GCP]+"/v1/projects/"+gcpProject+"/frobs/x", "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET frobs/x", http.StatusNotImplemented); err != nil {
+		return err
+	}
+
+	if got := resp.jsonField("error.status"); got != "UNIMPLEMENTED" {
+		return fmt.Errorf("%w: error.status %v, want UNIMPLEMENTED: %s", errUnexpected, got, resp.Body)
+	}
+
+	return nil
+}
+
+// ociUnknownPath is R08: a path no OCI service has answers 501 in OCI's JSON
+// error shape, with a request id.
+func ociUnknownPath(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodGet, inst.URL[servetest.OCI]+"/20160918/frobs", "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("GET frobs", http.StatusNotImplemented); err != nil {
+		return err
+	}
+
+	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/json") {
+		return fmt.Errorf("%w: Content-Type %q, want application/json", errUnexpected, got)
+	}
+
+	if got := resp.jsonField("code"); got != "NotImplemented" || resp.Header.Get("opc-request-id") == "" {
+		return fmt.Errorf("%w: code %v, opc-request-id %q", errUnexpected, got, resp.Header.Get("opc-request-id"))
+	}
+
+	return nil
+}
+
 // azureUnknownProvider is R07: an ARM request for a resource provider serve
 // does not implement answers 501 NotImplemented in the ARM error envelope.
 func azureUnknownProvider(t *testing.T, inst *servetest.Instance) error {
@@ -195,13 +239,13 @@ func azureUnknownProvider(t *testing.T, inst *servetest.Instance) error {
 		return err
 	}
 
-	resp, err = rawCall(ctx, inst, http.MethodPut, armURL(inst, rg+"/providers/Microsoft.Frob/things/x", "2023-01-01"),
+	resp, err = rawCall(ctx, inst, http.MethodPut, armURL(inst, rg+"/providers/Microsoft.Quantum/workspaces/x", "2025-12-15-preview"),
 		`{"location":"eastus"}`, armHeaders())
 	if err != nil {
 		return err
 	}
 
-	if err := resp.want("PUT Microsoft.Frob/things", http.StatusNotImplemented); err != nil {
+	if err := resp.want("PUT Microsoft.Quantum/workspaces", http.StatusNotImplemented); err != nil {
 		return err
 	}
 

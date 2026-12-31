@@ -8,10 +8,11 @@ import (
 	"encoding/hex"
 	"encoding/pem"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 )
 
 const (
@@ -50,6 +51,46 @@ func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificate
 	return &info, nil
 }
 
+// EnsureSystemManagedKey returns the account's Google-managed key, or stores
+// the candidate as that key when it has none. The lookup and the insert share
+// the lifecycle lock, so concurrent first signatures agree on one key. The
+// caller makes the candidate outside the lock, since key generation is slow.
+func (m *Mock) EnsureSystemManagedKey(_ context.Context, userName, accessKeyID, secretAccessKey string) (*driver.AccessKeyInfo, error) {
+	if accessKeyID == "" || !strings.Contains(secretAccessKey, systemKeyMarker) {
+		return nil, cerrors.New(cerrors.InvalidArgument, "a Google-managed key needs an id and system-managed key material")
+	}
+
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	if !m.users.Has(userName) {
+		return nil, cerrors.Newf(cerrors.NotFound, "service account %q not found", userName)
+	}
+
+	for _, ak := range m.accessKeys.SortedValues() {
+		if ak.UserName == userName && strings.Contains(ak.SecretAccessKey, systemKeyMarker) {
+			info := toAccessKeyInfo(ak)
+			return &info, nil
+		}
+	}
+
+	ak := &accessKeyData{
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		UserName:        userName,
+		Status:          keyStatusActive,
+		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
+	}
+
+	if !m.accessKeys.SetIfAbsent(accessKeyID, ak) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "access key %q already exists", accessKeyID)
+	}
+
+	info := toAccessKeyInfo(ak)
+
+	return &info, nil
+}
+
 // rsaCertificate checks that data is a PEM X.509 v3 certificate of an RSA key
 // and returns it without PEM headers or surrounding text.
 func rsaCertificate(data []byte) (string, error) {
@@ -70,6 +111,29 @@ func rsaCertificate(data []byte) (string, error) {
 	return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: block.Bytes})), nil
 }
 
+// uploadedCertificate parses the certificate stored for an uploaded key. It
+// returns nil for a key that was not uploaded as a certificate.
+func uploadedCertificate(secret string) *x509.Certificate {
+	block, _ := pem.Decode([]byte(secret))
+	if block == nil || block.Type != certificatePEMType {
+		return nil
+	}
+
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return nil
+	}
+
+	return cert
+}
+
+// certificateExpired reports whether secret is an uploaded certificate outside
+// its validity period at now.
+func certificateExpired(secret string, now time.Time) bool {
+	cert := uploadedCertificate(secret)
+	return cert != nil && (now.Before(cert.NotBefore) || now.After(cert.NotAfter))
+}
+
 func errPublicKeyData() error {
 	return cerrors.New(cerrors.InvalidArgument,
 		"Invalid value for publicKeyData: it must be an RSA public key that is wrapped in a PEM-encoded X.509 v3 certificate.")
@@ -84,7 +148,7 @@ func (*Mock) ValidateTokenScopes(scopes string) error {
 
 	valid := len(requested) > 0
 	for _, s := range requested {
-		valid = valid && catalog.ValidScope(s)
+		valid = valid && gcproles.ValidScope(s)
 	}
 
 	if !valid {

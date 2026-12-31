@@ -4,15 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
 )
-
-// runtimeLister is the backend's runtime catalog, which has no equivalent in
-// the portable serverless driver.
-type runtimeLister interface {
-	Runtimes() []cfprov.Runtime
-}
 
 type runtimeResource struct {
 	Name             string      `json:"name"`
@@ -42,18 +35,17 @@ func (h *Handler) listRuntimes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lister, ok := h.fn.(runtimeLister)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "runtimes are not available from this backend")
-		return
-	}
-
 	filter, ok := compileFilter(w, r)
 	if !ok {
 		return
 	}
 
-	all := lister.Runtimes()
+	all, err := h.gcp.ListRuntimes(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := listRuntimesResponse{Runtimes: make([]runtimeResource, 0, len(all))}
 
 	for i := range all {

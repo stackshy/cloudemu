@@ -34,22 +34,27 @@ func (m *Mock) PutClusterPolicy(_ context.Context, clusterARN string, body json.
 		return "", badRequest("policy is required")
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var out string
 
-	if err := m.requireActive(cd); err != nil {
-		return "", err
-	}
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
+		}
 
-	if req.CurrentVersion != "" && req.CurrentVersion != cd.policyVersion {
-		return "", badRequest(
-			"currentVersion %q does not match policy version %q", req.CurrentVersion, cd.policyVersion)
-	}
+		if req.CurrentVersion != "" && req.CurrentVersion != cd.policyVersion {
+			return badRequest(
+				"currentVersion %q does not match policy version %q", req.CurrentVersion, cd.policyVersion)
+		}
 
-	cd.policy = req.Policy
-	cd.policyVersion = "KTP" + idgen.GenerateID("")
+		cd.policy = req.Policy
+		cd.policyVersion = "KTP" + idgen.GenerateID("")
 
-	return cd.policyVersion, nil
+		out = cd.policyVersion
+
+		return nil
+	})
+
+	return out, editErr
 }
 
 // GetClusterPolicy returns a cluster's stored policy and version. When no policy
@@ -63,9 +68,6 @@ func (m *Mock) GetClusterPolicy(
 		return "", "", err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	return cd.policyVersion, cd.policy, nil
 }
 
@@ -76,15 +78,14 @@ func (m *Mock) DeleteClusterPolicy(_ context.Context, clusterARN string) error {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
+		}
 
-	if err := m.requireActive(cd); err != nil {
-		return err
-	}
+		cd.policy = ""
+		cd.policyVersion = ""
 
-	cd.policy = ""
-	cd.policyVersion = ""
-
-	return nil
+		return nil
+	})
 }

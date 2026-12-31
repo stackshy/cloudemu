@@ -11,7 +11,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	spprov "github.com/stackshy/cloudemu/v2/providers/aws/savingsplans"
+	"github.com/stackshy/cloudemu/v2/services/savingsplans/driver"
 )
 
 const (
@@ -56,11 +58,11 @@ func describePage(t *testing.T, h *Handler, body string) (ids []string, next str
 func putPlans(t *testing.T, sp *spprov.Mock, now time.Time, ids ...string) {
 	t.Helper()
 
-	plans := map[string]*spprov.Plan{}
+	plans := map[string]driver.Plan{}
 	for _, id := range ids {
-		plans[id] = &spprov.Plan{
+		plans[id] = driver.Plan{
 			ID: id, ARN: "arn:aws:savingsplans::" + storeTestAccount + ":savingsplan/" + id, OfferingID: storeTestOffering,
-			Commitment: "1", Currency: spprov.CurrencyUSD, Region: storeTestRegion, PlanType: "Compute",
+			Commitment: "1", Currency: driver.CurrencyUSD, Region: storeTestRegion, PlanType: "Compute",
 			TermSeconds: int64(time.Hour / time.Second), Start: now, End: now.Add(time.Hour), State: "active",
 		}
 	}
@@ -70,7 +72,7 @@ func putPlans(t *testing.T, sp *spprov.Mock, now time.Time, ids ...string) {
 		t.Fatalf("marshal: %v", err)
 	}
 
-	if err := sp.Restore(context.Background(), raw); err != nil {
+	if err := sp.Restore(context.Background(), snapshot.Segment{State: raw}); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 }
@@ -102,7 +104,7 @@ func TestDescribeSavingsPlansPagesStayStableAcrossInserts(t *testing.T) {
 
 func TestPaginate(t *testing.T) {
 	items := []string{"a", "b", "c", "d", "e"}
-	key := func(s string) string { return s }
+	key := func(s *string) string { return *s }
 	pr := func(n int, token string) pageRequest {
 		return pageRequest{maxResults: n, minResults: 1, set: true, nextToken: token}
 	}

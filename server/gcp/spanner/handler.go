@@ -22,7 +22,7 @@
 //
 // Path collision with Cloud SQL: Spanner shares the /v1/projects/{p}/instances
 // URL space with Cloud SQL (both real services live on the same collapsed host).
-// Matches keeps the two disjoint by content, not URL alone. A create POST is
+// The route keeps the two disjoint by content, not URL alone. A create POST is
 // claimed only when its body carries the Spanner CreateInstanceRequest shape
 // ({instanceId, instance}); an item/sub-resource request is claimed only when
 // this Spanner store owns the instance (the state-aware pattern GKE uses for its
@@ -40,7 +40,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -95,7 +95,7 @@ type Handler struct {
 }
 
 // New returns a Spanner admin handler backed by db.
-func New(db spdriver.Spanner) *Handler { return &Handler{db: db, iam: resourceiam.New()} }
+func New(db spdriver.Spanner) *Handler { return &Handler{db: db} }
 
 // SetIAMStore makes the handler keep instance and database policies in s, the
 // store shared with the other GCP handlers.
@@ -106,9 +106,9 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches claims the Spanner slice of /v1/projects/{p}/instances traffic while
+// claims accepts the Spanner slice of /v1/projects/{p}/instances traffic while
 // leaving Cloud SQL's untouched (see the package doc for the disambiguation).
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -136,6 +136,15 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return h.matchesItem(r, parts)
 }
 
+// Routes declares the instance configurations and, shared with Cloud SQL, the
+// instances.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.ProjectRoutes(sharedpath.Spanner, h.claims, segInstanceConfigs, segConfigOperations),
+			sharedpath.ProjectInstances().Choose(sharedpath.Spanner, h.claims),
+		))
+}
+
 // matchesItem claims an instance or sub-resource path only when this Spanner
 // store owns the instance, so Cloud SQL's own instance traffic falls through.
 func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
@@ -146,7 +155,7 @@ func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
 		return false
 	}
 
-	return h.ownsInstance(r, parts[0], instanceID) ||
+	return h.db.OwnsInstance(instanceName(parts[0], instanceID)) ||
 		(h.shared && (sharedpath.Is(r, sharedpath.Spanner) || spannerOnlySub(r, parts)))
 }
 
@@ -166,13 +175,6 @@ func (h *Handler) matchesCollection(r *http.Request, project string) bool {
 	default:
 		return false
 	}
-}
-
-// ownsInstance reports whether this Spanner store holds the named instance.
-func (h *Handler) ownsInstance(r *http.Request, project, instanceID string) bool {
-	_, err := h.db.GetInstance(r.Context(), instanceName(project, instanceID))
-
-	return err == nil
 }
 
 // bodyLooksLikeSpanner reports whether a POST /instances body is a Spanner
@@ -309,25 +311,19 @@ func writeOperation(w http.ResponseWriter, op *spdriver.Operation, err error) {
 	gcprest.WriteJSON(w, http.StatusOK, toWireOperation(op))
 }
 
-// writeErr is gcprest.WriteCErr with the 400 real Spanner sends for
-// FAILED_PRECONDITION.
+// writeErr maps a backend error.
 func writeErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }
 
 func writeUnrecognized(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Spanner path")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Spanner path"))
 }
 
 func writeDataPlane(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "the Spanner data plane is not emulated")
+	gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "the Spanner data plane is not emulated"))
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

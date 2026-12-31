@@ -3,15 +3,13 @@ package glue
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// databaseData is a database plus its own lock.
+// databaseData is a database.
 type databaseData struct {
 	db driver.Database
-	mu sync.RWMutex
 }
 
 // CreateDatabase creates a Data Catalog database, claiming the name atomically.
@@ -57,9 +55,6 @@ func (m *Mock) GetDatabase(_ context.Context, catalogID, name string) (*driver.D
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := copyDatabase(dd.db)
 
 	return &out, nil
@@ -69,7 +64,7 @@ func (m *Mock) GetDatabase(_ context.Context, catalogID, name string) (*driver.D
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateDatabase(_ context.Context, catalogID, name string, db driver.Database) error {
-	dd, cat, err := m.getDatabaseData(catalogID, name)
+	stored, cat, err := m.getDatabaseData(catalogID, name)
 	if err != nil {
 		return err
 	}
@@ -78,14 +73,11 @@ func (m *Mock) UpdateDatabase(_ context.Context, catalogID, name string, db driv
 		return invalidInput("database name %q is invalid", db.Name)
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
-
 	// A rename must not collide with an existing database.
 	if db.Name != name {
 		renamed := copyDatabase(db)
 		renamed.CatalogID = cat
-		renamed.CreateTime = dd.db.CreateTime
+		renamed.CreateTime = stored.db.CreateTime
 
 		if !m.databases.SetIfAbsent(nameKey(cat, db.Name), &databaseData{db: renamed}) {
 			return alreadyExists("Database already exists: %s", db.Name)
@@ -96,13 +88,15 @@ func (m *Mock) UpdateDatabase(_ context.Context, catalogID, name string, db driv
 		return nil
 	}
 
-	created := dd.db.CreateTime
-	dd.db = copyDatabase(db)
-	dd.db.CatalogID = cat
-	dd.db.Name = name
-	dd.db.CreateTime = created
+	return edit(m.databases, nameKey(cat, name), func(dd *databaseData) error {
+		created := dd.db.CreateTime
+		dd.db = copyDatabase(db)
+		dd.db.CatalogID = cat
+		dd.db.Name = name
+		dd.db.CreateTime = created
 
-	return nil
+		return nil
+	})
 }
 
 // DeleteDatabase removes a database and every table/UDF it contains, matching
@@ -173,9 +167,7 @@ func (m *Mock) GetDatabases(
 			continue
 		}
 
-		dd.mu.RLock()
 		all = append(all, copyDatabase(dd.db))
-		dd.mu.RUnlock()
 	}
 
 	pageItems, next, err := paginate(all, page)

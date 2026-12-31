@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -21,14 +22,10 @@ import (
 // Compile-time check that Mock implements driver.DNS.
 var _ driver.DNS = (*Mock)(nil)
 
-// Compile-time check for the resource-group purge the ARM wire handler reaches
-// by type assertion.
-var _ interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-} = (*Mock)(nil)
-
 // Mock is an in-memory mock implementation of the Azure DNS service.
 type Mock struct {
+	containers.Reporter
+
 	zones        *memstore.Store[driver.ZoneInfo]
 	records      *memstore.Store[driver.RecordInfo]
 	healthChecks *memstore.Store[driver.HealthCheckInfo]
@@ -77,6 +74,14 @@ func (m *Mock) nextETag(key string) string {
 // rules against it (a CNAME cannot share a name with any other record set).
 const cnameType = "CNAME"
 
+const txtType = "TXT"
+
+// Azure's limits on the records in one record set.
+const (
+	maxRecordsPerSet    = 20
+	maxTXTRecordsPerSet = 400
+)
+
 // recordKey builds the key used to store a record in the memstore.
 // For weighted records (non-empty SetID), the SetID is appended.
 func recordKey(zoneID, name, recordType, setID string) string {
@@ -90,8 +95,20 @@ func recordKey(zoneID, name, recordType, setID string) string {
 
 // CreateZone creates a new Azure DNS zone.
 func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	zone, err := m.newZone(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	m.zones.Set(zone.ID, zone)
+
+	return &zone, nil
+}
+
+// newZone builds the zone cfg describes, without storing it.
+func (m *Mock) newZone(cfg *driver.ZoneConfig) (driver.ZoneInfo, error) {
 	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "zone name is required")
+		return driver.ZoneInfo{}, cerrors.New(cerrors.InvalidArgument, "zone name is required")
 	}
 
 	// Derive the ARM id's subscription/resource group from the request scope,
@@ -111,23 +128,20 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		tags[k] = v
 	}
 
-	zone := driver.ZoneInfo{
+	return driver.ZoneInfo{
 		ID:          id,
 		Name:        cfg.Name,
 		Private:     cfg.Private,
 		RecordCount: 0,
 		Tags:        tags,
 		Scope:       cfg.Scope,
-	}
-
-	m.zones.Set(id, zone)
-	result := zone
-
-	return &result, nil
+	}, nil
 }
 
 // DeleteZone deletes an Azure DNS zone by ID.
-func (m *Mock) DeleteZone(_ context.Context, id string) error {
+func (m *Mock) DeleteZone(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, id)
+
 	if !m.zones.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", id)
 	}
@@ -143,13 +157,13 @@ func (m *Mock) DeleteZone(_ context.Context, id string) error {
 	return nil
 }
 
-// PurgeResourceGroup deletes every zone, and its record sets, recorded under
+// Purge deletes every zone, and its record sets, recorded under
 // the given subscription and resource group. It backs the ARM resource-group
 // delete cascade. An unscoped zone (created through the portable API) is never
 // selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for _, id := range m.zones.Keys() {
-		if z, ok := m.zones.Get(id); ok && z.Scope.InResourceGroup(subscription, resourceGroup) {
+		if z, ok := m.zones.Get(id); ok && z.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			_ = m.DeleteZone(ctx, id)
 		}
 	}
@@ -245,8 +259,8 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 
 // validateRecordCfg checks the invariants every record-set write (create,
 // update, and the atomic upsert) must satisfy: the owning zone exists, a name
-// and type are supplied, and the write does not violate Azure's CNAME
-// coexistence rule.
+// and type are supplied, the set is not larger than Azure allows, and the write
+// does not violate Azure's CNAME coexistence rule.
 func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", cfg.ZoneID)
@@ -260,7 +274,7 @@ func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 		return cerrors.New(cerrors.InvalidArgument, "record type is required")
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := validateRecordValues(cfg); err != nil {
 		return err
 	}
 
@@ -270,6 +284,22 @@ func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 	}
 
 	return nil
+}
+
+// validateRecordValues refuses a record set with more records than Azure allows
+// or with a bad address.
+func validateRecordValues(cfg *driver.RecordConfig) error {
+	limit := maxRecordsPerSet
+	if strings.EqualFold(cfg.Type, txtType) {
+		limit = maxTXTRecordsPerSet
+	}
+
+	if n := len(cfg.Values); n > limit {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"record set %q has %d records, more than the limit of %d for type %s", cfg.Name, n, limit, strings.ToUpper(cfg.Type))
+	}
+
+	return driver.ValidateAddresses(cfg.Type, cfg.Values)
 }
 
 // buildRecordInfo copies cfg's mutable fields into a fresh RecordInfo and
@@ -321,7 +351,9 @@ func (m *Mock) hasCNAMEConflict(zoneID, name, recordType string) bool {
 }
 
 // DeleteRecord deletes a DNS record set from the specified zone.
-func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) error {
+func (m *Mock) DeleteRecord(ctx context.Context, zoneID, name, recordType string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, zoneID+"/"+recordType+"/"+name)
+
 	m.recordsMu.Lock()
 	defer m.recordsMu.Unlock()
 
@@ -329,12 +361,14 @@ func (m *Mock) DeleteRecord(_ context.Context, zoneID, name, recordType string) 
 }
 
 // DeleteRecordAtomic implements Azure DNS RecordSets.Delete's optional If-Match
-// precondition: a non-empty ifMatch rejects the delete with FailedPrecondition
+// precondition: a non-empty ifMatch rejects the delete with Aborted
 // if the record set's current ETag does not equal it, checked and acted on
 // under the same recordsMu lock as every other record-set write so the check
 // cannot be raced by a concurrent update. Like UpsertRecordAtomic, it is
 // Azure-specific and lives outside the shared driver.DNS interface.
-func (m *Mock) DeleteRecordAtomic(_ context.Context, zoneID, name, recordType, ifMatch string) error {
+func (m *Mock) DeleteRecordAtomic(ctx context.Context, zoneID, name, recordType, ifMatch string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, zoneID+"/"+recordType+"/"+name)
+
 	m.recordsMu.Lock()
 	defer m.recordsMu.Unlock()
 
@@ -351,11 +385,15 @@ func (m *Mock) deleteRecordLocked(zoneID, name, recordType, ifMatch string) erro
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", zoneID)
 	}
 
+	if err := checkApex(name, recordType); err != nil {
+		return err
+	}
+
 	key := recordKey(zoneID, name, recordType, "")
 
 	if existing, ok := m.records.Get(key); ok {
 		if ifMatch != "" && existing.ETag != ifMatch {
-			return cerrors.Newf(cerrors.FailedPrecondition,
+			return cerrors.Newf(cerrors.Aborted,
 				"etag mismatch for record set %q of type %q in zone %q", name, recordType, zoneID)
 		}
 
@@ -459,7 +497,7 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "record %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := validateRecordValues(&cfg); err != nil {
 		return nil, err
 	}
 
@@ -478,9 +516,9 @@ const wildcardETag = "*"
 // UpsertRecordAtomic implements Azure DNS RecordSets.CreateOrUpdate's ETag
 // optimistic-concurrency semantics in a single atomic step: an empty
 // ifNoneMatch/ifMatch pair is an unconditional upsert; ifNoneMatch == "*"
-// makes the call create-only, rejecting it with FailedPrecondition if a record
+// makes the call create-only, rejecting it with Aborted if a record
 // set already exists at the key; a non-empty ifMatch makes it a conditional
-// update, rejecting it with FailedPrecondition if the record set is missing or
+// update, rejecting it with Aborted if the record set is missing or
 // its current ETag does not equal ifMatch. It is Azure-specific: If-Match/
 // If-None-Match preconditions are an ARM wire concept with no AWS Route 53 or
 // GCP Cloud DNS equivalent, so it lives outside the shared driver.DNS
@@ -508,7 +546,7 @@ func (m *Mock) UpsertRecordAtomic(
 	existing, exists := m.records.Get(key)
 
 	if ifNoneMatch == wildcardETag && exists {
-		return nil, false, cerrors.Newf(cerrors.FailedPrecondition,
+		return nil, false, cerrors.Newf(cerrors.Aborted,
 			"record set %q of type %q already exists in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 	}
 
@@ -519,7 +557,7 @@ func (m *Mock) UpsertRecordAtomic(
 		}
 
 		if existing.ETag != ifMatch {
-			return nil, false, cerrors.Newf(cerrors.FailedPrecondition,
+			return nil, false, cerrors.Newf(cerrors.Aborted,
 				"etag mismatch for record set %q of type %q in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 		}
 	}

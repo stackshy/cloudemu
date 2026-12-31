@@ -32,14 +32,15 @@ package driver
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // ErrBranchRuleEtagMismatch is returned by PatchBranchRule when the etag sent in
-// the request body differs from the stored branch rule's current etag. The wire
-// layer renders it as HTTP 409 ABORTED.
-var ErrBranchRuleEtagMismatch = errors.New("etag does not match the current branch rule; re-read and retry")
+// the request body differs from the stored branch rule's current etag.
+var ErrBranchRuleEtagMismatch = cerrors.NewReason(cerrors.Aborted, "etagMismatch",
+	"etag does not match the current branch rule; re-read and retry")
 
 // Resource is one Secure Source Manager control-plane resource (an instance or a
 // repository). Name components are stored separately so the full resource name
@@ -84,6 +85,8 @@ type Operation struct {
 
 // SecureSourceManager is the control-plane interface a provider implements. The
 // two resource collections share identical verb/LRO shapes.
+//
+//cloudemu:primary
 type SecureSourceManager interface {
 	// CreateInstance provisions a new instance and returns its completed LRO.
 	// Instances have no update RPC in the real API (labels/kmsKey/privateConfig
@@ -129,4 +132,12 @@ type SecureSourceManager interface {
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.
 	GetOperation(ctx context.Context, name string) (*Operation, error)
+
+	// The Owns methods report whether the named resource exists and the Has
+	// methods whether the project and location hold one. The server routes the
+	// instances and repositories paths, shared with other services, by them.
+	OwnsInstance(project, location, id string) bool
+	HasInstances(project, location string) bool
+	OwnsRepository(project, location, id string) bool
+	HasRepositories(project, location string) bool
 }

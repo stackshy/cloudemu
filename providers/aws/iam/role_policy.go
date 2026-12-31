@@ -14,16 +14,20 @@ func (m *Mock) PutRolePolicy(_ context.Context, roleName, policyName, policyDocu
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
+
+	rd := stored.Clone()
 
 	if rd.inlinePolicies == nil {
 		rd.inlinePolicies = make(map[string]string)
 	}
 
 	rd.inlinePolicies[policyName] = policyDocument
+
+	m.roles.Set(roleName, rd)
 
 	return nil
 }
@@ -51,16 +55,20 @@ func (m *Mock) DeleteRolePolicy(_ context.Context, roleName, policyName string) 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.roles.Get(roleName)
+	stored, ok := m.roles.Get(roleName)
 	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", roleName)
 	}
+
+	rd := stored.Clone()
 
 	if _, ok := rd.inlinePolicies[policyName]; !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found on role %q", policyName, roleName)
 	}
 
 	delete(rd.inlinePolicies, policyName)
+
+	m.roles.Set(roleName, rd)
 
 	return nil
 }

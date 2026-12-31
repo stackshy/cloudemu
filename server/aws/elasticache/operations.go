@@ -1,7 +1,6 @@
 package elasticache
 
 import (
-	"context"
 	"net/http"
 	"net/url"
 	"slices"
@@ -96,6 +95,7 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		NodeType:                form.Get("CacheNodeType"),
 		Engine:                  form.Get("Engine"),
 		EngineVersion:           form.Get("EngineVersion"),
+		AuthToken:               form.Get("AuthToken"),
 		NumCacheNodes:           nodes,
 		Port:                    port,
 		SubnetGroupName:         form.Get("CacheSubnetGroupName"),
@@ -124,14 +124,8 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// cacheModifier is the AWS-specific ModifyCacheCluster surface. It's not part
-// of the portable Cache driver, so the handler type-asserts for it.
-type cacheModifier interface {
-	ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig) (*cachedriver.CacheInfo, error)
-}
-
 func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
-	mod, ok := h.cache.(cacheModifier)
+	mod, ok := h.cache.(cachedriver.CacheModifier)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "ModifyCacheCluster not supported"))
 		return
@@ -174,15 +168,8 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// cacheRebooter is the AWS-specific RebootCacheCluster surface. Like
-// ModifyCache it is not part of the portable Cache driver, so the handler
-// type-asserts for it.
-type cacheRebooter interface {
-	RebootCache(ctx context.Context, name string, nodeIDs ...string) (*cachedriver.CacheInfo, error)
-}
-
 func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
-	rebooter, ok := h.cache.(cacheRebooter)
+	rebooter, ok := h.cache.(cachedriver.CacheRebooter)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "RebootCacheCluster not supported"))
 		return
@@ -192,8 +179,8 @@ func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
 	// list as every node.
 	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
 	if len(nodeIDs) == 0 {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "MissingParameter",
-			"The request must contain the parameter CacheNodeIdsToReboot")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeMissingParameter,
+			"The request must contain the parameter CacheNodeIdsToReboot"))
 
 		return
 	}

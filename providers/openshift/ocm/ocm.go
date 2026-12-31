@@ -13,7 +13,6 @@ package ocm
 
 import (
 	"context"
-	"maps"
 	"regexp"
 	"sync"
 	"time"
@@ -23,6 +22,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
+	"github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
 
 // defaultOCPVersion is the emulated OpenShift release (kube 1.29), matching the
@@ -32,45 +33,19 @@ const (
 	cloudAWS          = "aws"
 )
 
-// Cluster is a stored OCM/ROSA cluster.
-type Cluster struct {
-	ID            string
-	Name          string
-	State         string
-	CloudProvider string
-	Region        string
-	Version       string
-	APIURL        string
-	ConsoleURL    string
-	Product       string
-	CreatedAt     time.Time
-	// Properties are the free-form cluster properties the create body carries;
-	// rosa stores the creator ARN here (rosa_creator_arn) and filters on it.
-	Properties map[string]string `json:",omitempty"`
-	// STSRoleARN and STSSupportRoleARN are aws.sts.role_arn and
-	// aws.sts.support_role_arn from the create body (empty for a non-STS cluster).
-	STSRoleARN        string `json:",omitempty"`
-	STSSupportRoleARN string `json:",omitempty"`
-}
-
-// ClusterInput is the create payload decoded from the OCM cluster body.
-type ClusterInput struct {
-	Name          string
-	CloudProvider string
-	Region        string
-	Version       string
-	Product       string
-	Properties    map[string]string
-	// STSRoleARN and STSSupportRoleARN come from aws.sts in the create body.
-	STSRoleARN        string
-	STSSupportRoleARN string
-}
-
 // Mock is the OCM cluster-management emulator.
 type Mock struct {
 	mu sync.RWMutex
 
-	clusters *memstore.Store[Cluster]
+	clusters *memstore.Store[driver.Cluster]
+
+	tokens        *memstore.Store[driver.AccessToken] // by token id
+	offlineTokens *memstore.Store[bool]               // by tokenKey
+
+	// idps are the identity providers of the clusters, by idpKey. idpMu makes a
+	// change of one and its copy in the cluster one step.
+	idps  *memstore.Store[driver.IdentityProvider]
+	idpMu sync.Mutex
 
 	opts *config.Options
 
@@ -80,10 +55,15 @@ type Mock struct {
 
 // New creates an OCM mock.
 func New(opts *config.Options) *Mock {
+	kubernetes.EnsureClusterCA(opts)
+
 	return &Mock{
-		clusters: memstore.New[Cluster](),
-		opts:     opts,
-		k8sUIDs:  make(map[string]string),
+		clusters:      memstore.New[driver.Cluster](),
+		tokens:        memstore.New[driver.AccessToken](),
+		offlineTokens: memstore.New[bool](),
+		idps:          memstore.New[driver.IdentityProvider](),
+		opts:          opts,
+		k8sUIDs:       make(map[string]string),
 	}
 }
 
@@ -95,11 +75,7 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 }
 
 func (m *Mock) now() time.Time {
-	if m.opts != nil && m.opts.Clock != nil {
-		return m.opts.Clock.Now().UTC()
-	}
-
-	return time.Now().UTC()
+	return m.opts.Clock.Now().UTC()
 }
 
 // clusterNameRE is the ROSA cluster name rule: a lowercase DNS label of at most
@@ -110,12 +86,12 @@ var clusterNameRE = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,52}[a-z0-9])?$`)
 // validateClusterName checks a cluster name against the ROSA rule.
 func validateClusterName(name string) error {
 	if name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "ocm: cluster name is required")
+		return cerrors.Newf(cerrors.InvalidArgument, "cluster name is required")
 	}
 
 	if !clusterNameRE.MatchString(name) {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"ocm: cluster name %q is not valid: it must consist of no more than 54 lowercase alphanumeric "+
+			"cluster name %q is not valid: it must consist of no more than 54 lowercase alphanumeric "+
 				"characters or '-', start with a letter, and end with an alphanumeric character", name)
 	}
 
@@ -126,7 +102,7 @@ func validateClusterName(name string) error {
 // data plane and reports the cluster `ready` with an api.url pointing at it.
 //
 //nolint:gocritic // hugeParam: input mirrors the OCM request body; value is intentional.
-func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, error) {
+func (m *Mock) CreateCluster(_ context.Context, input driver.ClusterInput) (*driver.Cluster, error) {
 	if err := validateClusterName(input.Name); err != nil {
 		return nil, err
 	}
@@ -138,7 +114,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 	// (what `rosa` does for every command) ambiguous.
 	for _, existing := range m.clusters.SortedValues() {
 		if existing.Name == input.Name {
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "ocm: cluster name %q is already in use", input.Name)
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "cluster name %q is already in use", input.Name)
 		}
 	}
 
@@ -162,7 +138,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 	apiURL := "https://api." + input.Name + ".cloudemu.openshiftapps.com:6443"
 
 	if m.k8sAPI != nil {
-		uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+		uid, _ := m.k8sAPI.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 		m.k8sUIDs[id] = uid
 
 		if cloud == cloudAWS {
@@ -176,7 +152,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 		}
 	}
 
-	cluster := Cluster{
+	cluster := driver.Cluster{
 		ID:            id,
 		Name:          input.Name,
 		State:         "ready",
@@ -187,64 +163,59 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 		ConsoleURL:    "https://console-openshift-console.apps." + input.Name + ".cloudemu.openshiftapps.com",
 		Product:       product,
 		CreatedAt:     m.now(),
-		Properties:    maps.Clone(input.Properties),
+		Properties:    input.Properties,
 
 		STSRoleARN:        input.STSRoleARN,
 		STSSupportRoleARN: input.STSSupportRoleARN,
 	}
 
-	m.clusters.Set(id, cluster)
+	m.clusters.Set(id, cluster.Clone())
 
-	out := cloneCluster(cluster)
+	out := cluster.Clone()
 
 	return &out, nil
 }
 
 // GetCluster returns a cluster by ID.
-func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
+func (m *Mock) GetCluster(_ context.Context, id string) (*driver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return nil, clusterNotFound(id)
 	}
 
-	out := cloneCluster(cluster)
+	out := cluster.Clone()
 
 	return &out, nil
 }
 
 // ListClusters returns all clusters sorted by ID.
-func (m *Mock) ListClusters(_ context.Context) []Cluster {
+func (m *Mock) ListClusters(_ context.Context) []driver.Cluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	all := m.clusters.SortedValues()
 	for i := range all {
-		all[i] = cloneCluster(all[i])
+		all[i] = all[i].Clone()
 	}
 
 	return all
-}
-
-// cloneCluster copies c with its own Properties map, so a caller cannot change
-// the stored cluster through a returned value.
-func cloneCluster(c Cluster) Cluster { //nolint:gocritic // hugeParam: value copy is the point.
-	c.Properties = maps.Clone(c.Properties)
-
-	return c
 }
 
 // DeleteCluster tears down a cluster and its data plane. The emulator removes
 // the cluster at once (real OCM passes through an "uninstalling" state first);
 // OCM returns 204.
 func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+	m.idpMu.Lock()
+	defer m.idpMu.Unlock()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.clusters.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return clusterNotFound(id)
 	}
 
 	if uid, ok := m.k8sUIDs[id]; ok && m.k8sAPI != nil {
@@ -254,28 +225,32 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 
 	m.clusters.Delete(id)
 
+	for _, idp := range m.providersOf(id) {
+		m.idps.Delete(idpKey(id, idp.ID))
+	}
+
 	return nil
 }
 
 // Kubeconfig returns the admin kubeconfig for a cluster (the OCM
 // clusters/{id}/credentials response), pointing at the OpenShift data plane when
 // wired.
-func (m *Mock) Kubeconfig(id string) ([]byte, error) {
+func (m *Mock) Kubeconfig(_ context.Context, id string) ([]byte, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	cluster, ok := m.clusters.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
+		return nil, clusterNotFound(id)
 	}
 
 	if m.k8sAPI != nil {
 		if uid, wired := m.k8sUIDs[id]; wired {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid)), nil
+				return kubernetes.RenderKubeconfig(base, uid, cluster.Name, m.k8sAPI.ClusterToken(uid), m.opts.ClusterCAData()), nil
 			}
 		}
 	}
 
-	return nil, cerrors.Newf(cerrors.FailedPrecondition, "ocm: no data plane wired for cluster %s", id)
+	return nil, cerrors.Newf(cerrors.FailedPrecondition, "no data plane wired for cluster %s", id)
 }

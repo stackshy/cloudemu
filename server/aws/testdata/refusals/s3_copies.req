@@ -1,0 +1,252 @@
+# setup a bucket
+PUT s3:/bucket-one
+
+# setup an object
+PUT s3:/bucket-one/src
+hello world
+
+# setup a versioned bucket
+PUT s3:/bucket-ver
+
+# setup versioning
+PUT s3:/bucket-ver?versioning
+<VersioningConfiguration><Status>Enabled</Status></VersioningConfiguration>
+
+# setup a versioned object
+PUT s3:/bucket-ver/k
+v1
+
+# head a bucket
+HEAD s3:/bucket-one
+
+# head a missing bucket
+HEAD s3:/ghost
+
+# the location of a bucket
+GET s3:/bucket-one?location
+
+# the location of a missing bucket
+GET s3:/ghost?location
+
+# the ACL of a bucket
+GET s3:/bucket-one?acl
+
+# the ACL of a missing bucket
+GET s3:/ghost?acl
+
+# set the ACL of a bucket
+PUT s3:/bucket-one?acl
+
+# set the ACL of a missing bucket
+PUT s3:/ghost?acl
+
+# create the bucket again
+PUT s3:/bucket-one
+
+# setup a bucket in another region
+PUT s3:/bucket-eu
+<CreateBucketConfiguration><LocationConstraint>eu-west-1</LocationConstraint></CreateBucketConfiguration>
+
+# the location of the bucket in another region
+GET s3:/bucket-eu?location
+
+# head the bucket in another region
+HEAD s3:/bucket-eu
+
+# create the bucket in another region again
+PUT s3:/bucket-eu
+
+# complete a missing upload of a missing bucket without parts
+POST s3:/ghost/k?uploadId=none
+<CompleteMultipartUpload></CompleteMultipartUpload>
+
+# part 0 with a wrong digest
+PUT s3:/bucket-one/k?partNumber=0&uploadId=none
+Content-MD5: AAAA
+x
+
+# copy an object onto itself
+PUT s3:/bucket-one/src
+X-Amz-Copy-Source: /bucket-one/src
+
+# copy an object onto itself with broken tags
+PUT s3:/bucket-one/src
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Tagging-Directive: REPLACE
+X-Amz-Tagging: %zz
+
+# copy a missing object onto itself
+PUT s3:/bucket-one/none
+X-Amz-Copy-Source: /bucket-one/none
+
+# copy an object of a missing bucket onto itself
+PUT s3:/ghost/k
+X-Amz-Copy-Source: /ghost/k
+
+# copy an object onto itself with a failed condition
+PUT s3:/bucket-one/src
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Match: "x"
+
+# copy a missing object onto itself with a storage class
+PUT s3:/bucket-one/none
+X-Amz-Copy-Source: /bucket-one/none
+X-Amz-Storage-Class: STANDARD_IA
+
+# copy an object onto itself with a new redirect and a missing version
+PUT s3:/bucket-one/src
+X-Amz-Copy-Source: /bucket-one/src?versionId=none
+
+# copy without a key
+PUT s3:/bucket-one/dst
+X-Amz-Copy-Source: /bucket-one
+
+# copy with broken tags
+PUT s3:/bucket-one/dst
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Tagging-Directive: REPLACE
+X-Amz-Tagging: %zz
+
+# copy part 0
+PUT s3:/bucket-one/part?partNumber=0&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+
+# copy part 10001 from nowhere
+PUT s3:/bucket-one/part?partNumber=10001&uploadId=none
+X-Amz-Copy-Source: x
+
+# copy an unreadable part number
+PUT s3:/bucket-one/part?partNumber=x&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+
+# copy a part from nowhere
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: x
+
+# copy a part of a missing bucket
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /ghost/src
+
+# copy a part of a missing object
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/none
+
+# copy a part of a missing object with a broken range
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/none
+X-Amz-Copy-Source-Range: x
+
+# copy a part of a missing version
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-ver/k?versionId=none
+
+# copy a part of a missing version of a missing bucket
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /ghost/k?versionId=none
+
+# copy a part to a missing upload
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+
+# copy a part to a missing bucket
+PUT s3:/ghost/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+
+# copy a part, if-match fails
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Match: "x"
+
+# copy a part, if-match fails, with a broken range
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Match: "x"
+X-Amz-Copy-Source-Range: x
+
+# copy a part, if-match holds
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Match: "5eb63bbbe01eeed093cb22bb8f5acdc3"
+
+# copy a part, if-none-match fails
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-None-Match: "5eb63bbbe01eeed093cb22bb8f5acdc3"
+
+# copy a part, any if-none-match fails
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-None-Match: *
+
+# copy a part, if-unmodified-since fails
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Unmodified-Since: Wed, 01 Jan 2020 00:00:00 GMT
+
+# copy a part, if-unmodified-since fails, if-match holds
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Match: *
+X-Amz-Copy-Source-If-Unmodified-Since: Wed, 01 Jan 2020 00:00:00 GMT
+
+# copy a part, if-modified-since fails
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Modified-Since: Fri, 01 Jan 2027 00:00:00 GMT
+
+# copy a part, an unreadable if-modified-since
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-If-Modified-Since: yesterday
+
+# copy a part, range bytes=0-4
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=0-4
+
+# copy a part, range bytes=0-10
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=0-10
+
+# copy a part, range bytes=0-11
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=0-11
+
+# copy a part, range bytes=5-1
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=5-1
+
+# copy a part, range bytes=-5
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=-5
+
+# copy a part, range bytes=3-
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=3-
+
+# copy a part, range 0-4
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: 0-4
+
+# copy a part, range bytes=a-b
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=a-b
+
+# copy a part, range bytes=0
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-one/src
+X-Amz-Copy-Source-Range: bytes=0
+
+# setup delete the versioned object
+DELETE s3:/bucket-ver/k
+
+# copy a part of a deleted object
+PUT s3:/bucket-one/part?partNumber=1&uploadId=none
+X-Amz-Copy-Source: /bucket-ver/k

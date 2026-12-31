@@ -22,7 +22,7 @@
 // GCP LRO poller owns, so this handler serves its own operation polls. The
 // /v1/projects/{p}/regions/{r}/ prefix looks superficially like regional Compute
 // (/regions/{r}/), but Compute is served under the /compute/v1/ prefix, so the
-// two never collide; Matches additionally narrows on the 4th path segment
+// two never collide; the route additionally narrows on the 4th path segment
 // (clusters|operations) so nothing else in the /v1/projects/ space is claimed.
 package dataproc
 
@@ -34,6 +34,9 @@ import (
 	dp "google.golang.org/api/dataproc/v1"
 	"google.golang.org/api/googleapi"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dpdriver "github.com/stackshy/cloudemu/v2/services/dataproc/driver"
 )
@@ -74,12 +77,12 @@ func trimParts(urlPath string) []string {
 	return strings.Split(strings.TrimPrefix(urlPath, pathPrefix), "/")
 }
 
-// Matches claims only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]
+// claims accepts only /v1/projects/{p}/regions/{r}/{clusters|operations}[/…]
 // paths. The 4th-segment narrowing keeps every other /v1/projects/ handler
 // (Firestore, Cloud SQL, Spanner, …) and any other region-scoped resource
 // untouched, and the /compute/v1/ Compute handler is on a different prefix
 // entirely.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -97,11 +100,19 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the clusters and operations of a region.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("dataproc", h.claims,
+		pathPrefix+"{project}/"+segRegions+"/{region}/"+segClusters+"/**",
+		pathPrefix+"{project}/"+segRegions+"/{region}/"+segOperations+"/**",
+	))
+}
+
 // ServeHTTP routes a matched Dataproc request.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := trimParts(r.URL.Path)
 	if len(parts) < partsCollection || parts[idxRegionsKw] != segRegions {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Dataproc path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Dataproc path"))
 		return
 	}
 
@@ -113,7 +124,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segOperations:
 		h.serveOperation(w, r)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Dataproc path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Dataproc path"))
 	}
 }
 
@@ -236,5 +247,5 @@ func clusterResponseAny(c *dp.Cluster) json.RawMessage {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

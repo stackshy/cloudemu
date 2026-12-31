@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -15,7 +16,7 @@ const (
 
 // pageParams reads the ?pageSize / ?pageToken list query params. An absent,
 // non-numeric, or non-positive pageSize falls back to the default; larger
-// values are capped. token is the opaque offset cursor (empty for the first
+// values are capped. token is the opaque cursor (empty for the first
 // page).
 func pageParams(r *http.Request) (size int, token string) {
 	size = defaultPageSize
@@ -31,16 +32,18 @@ func pageParams(r *http.Request) (size int, token string) {
 	return size, r.URL.Query().Get("pageToken")
 }
 
-// paginate slices one page out of items (which the driver already returns in a
-// stable name order) using the request's pageSize/pageToken. It returns the
+// paginate slices one page out of items, in name order, using the request's
+// pageSize/pageToken. It returns the
 // page items and the nextPageToken (empty on the last page). On a malformed
 // token it writes a 400 and returns ok=false.
-func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T, nextPageToken string, ok bool) {
+func paginate[T any](
+	w http.ResponseWriter, r *http.Request, items []T, name func(T) string,
+) (page []T, nextPageToken string, ok bool) {
 	size, token := pageParams(r)
 
-	p, err := pagination.Paginate(items, token, size)
+	p, err := pagination.KeyedPage(items, func(it T) []string { return []string{name(it)} }, pagination.Ascending, token, size)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return nil, "", false
 	}
 

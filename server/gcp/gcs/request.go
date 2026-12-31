@@ -11,13 +11,6 @@ import (
 // downloadAPIPrefix is the media download form of the JSON API path.
 const downloadAPIPrefix = "/download" + jsonAPIPrefix
 
-// IsJSONAPIPath reports whether path is on the JSON API: its metadata, upload,
-// resumable upload or download form.
-func IsJSONAPIPath(path string) bool {
-	return strings.HasPrefix(path, jsonAPIPrefix) || strings.HasPrefix(path, downloadAPIPrefix) ||
-		strings.HasPrefix(strings.TrimPrefix(path, resumablePathPrefix), uploadAPIPrefix)
-}
-
 // queryBool reads a boolean query parameter; gcloud sends "True".
 func queryBool(q url.Values, name string) bool {
 	v, err := strconv.ParseBool(q.Get(name))

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
@@ -902,4 +903,43 @@ func assertNotEmpty(t *testing.T, s string) {
 	if s == "" {
 		t.Error("expected non-empty string")
 	}
+}
+
+// TestCreateDefaults: a load balancer without type and scheme is an
+// internet-facing application load balancer.
+func TestCreateDefaults(t *testing.T) {
+	lb, err := newTestMock().CreateLoadBalancer(context.Background(), driver.LBConfig{Name: "plain"})
+	requireNoError(t, err)
+	assertEqual(t, "application", lb.Type)
+	assertEqual(t, "internet-facing", lb.Scheme)
+}
+
+// TestDescribeByName: names and ARNs add up, and names that find nothing are
+// not found instead of selecting everything.
+func TestDescribeByName(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	a, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "a"})
+	requireNoError(t, err)
+
+	_, err = m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "b"})
+	requireNoError(t, err)
+
+	lbs, err := m.DescribeLoadBalancersByName(ctx, []string{a.ARN}, []string{"gone", "b"})
+	requireNoError(t, err)
+	assertEqual(t, 2, len(lbs))
+
+	_, err = m.DescribeLoadBalancersByName(ctx, nil, []string{"gone"})
+	assertEqual(t, true, errors.IsNotFound(err))
+
+	_, err = m.CreateTargetGroup(ctx, driver.TargetGroupConfig{Name: "t", Protocol: "HTTP", Port: 80})
+	requireNoError(t, err)
+
+	tgs, err := m.DescribeTargetGroupsByName(ctx, nil, []string{"t"})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(tgs))
+
+	_, err = m.DescribeTargetGroupsByName(ctx, nil, []string{"gone"})
+	assertEqual(t, true, errors.IsNotFound(err))
 }

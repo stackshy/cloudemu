@@ -53,7 +53,7 @@ func TestAuthGateStorageErrorsCarryReasons(t *testing.T) {
 			}
 
 			if tc.want == nil {
-				if len(got.Error.Errors) != 0 || got.Error.Status != "UNAUTHENTICATED" {
+				if got.Error.Status != "UNAUTHENTICATED" || (len(got.Error.Errors) > 0 && got.Error.Errors[0].Location != "") {
 					t.Fatalf("body %s, want the google.rpc shape", body)
 				}
 

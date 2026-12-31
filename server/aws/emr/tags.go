@@ -19,8 +19,8 @@ type removeTagsInput struct {
 
 // addTagsHandler handles AddTags.
 func (h *Handler) addTagsHandler(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addTagsInput) (any, error) {
-		if err := h.store.AddTags(deref(in.ResourceID), in.Tags); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *addTagsInput) (any, error) {
+		if err := h.store.AddTags(ctx, deref(in.ResourceID), in.Tags); err != nil {
 			return nil, err
 		}
 
@@ -30,8 +30,8 @@ func (h *Handler) addTagsHandler(w http.ResponseWriter, r *http.Request) {
 
 // removeTagsHandler handles RemoveTags.
 func (h *Handler) removeTagsHandler(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *removeTagsInput) (any, error) {
-		if err := h.store.RemoveTags(deref(in.ResourceID), in.TagKeys); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *removeTagsInput) (any, error) {
+		if err := h.store.RemoveTags(ctx, deref(in.ResourceID), in.TagKeys); err != nil {
 			return nil, err
 		}
 

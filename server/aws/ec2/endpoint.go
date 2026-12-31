@@ -10,10 +10,6 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// defaultVPCEndpointType is what real EC2 assumes when CreateVpcEndpoint omits
-// VpcEndpointType.
-const defaultVPCEndpointType = "Gateway"
-
 type vpcEndpointXML struct {
 	VpcEndpointID       string      `xml:"vpcEndpointId"`
 	VpcEndpointType     string      `xml:"vpcEndpointType"`
@@ -46,15 +42,10 @@ func (h *Handler) routeVPCEndpoints(w http.ResponseWriter, r *http.Request, acti
 }
 
 func (h *Handler) createVPCEndpoint(w http.ResponseWriter, r *http.Request) {
-	endpointType := r.Form.Get("VpcEndpointType")
-	if endpointType == "" {
-		endpointType = defaultVPCEndpointType
-	}
-
 	ep, err := h.vpc.CreateVPCEndpoint(r.Context(), netdriver.VPCEndpointConfig{
 		VPCID:            r.Form.Get("VpcId"),
 		ServiceName:      r.Form.Get("ServiceName"),
-		EndpointType:     endpointType,
+		EndpointType:     r.Form.Get("VpcEndpointType"),
 		SubnetIDs:        awsquery.ListStrings(r.Form, "SubnetId"),
 		SecurityGroupIDs: awsquery.ListStrings(r.Form, "SecurityGroupId"),
 		RouteTableIDs:    awsquery.ListStrings(r.Form, "RouteTableId"),
@@ -97,21 +88,14 @@ func (h *Handler) deleteVPCEndpoints(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeVPCEndpoints(w http.ResponseWriter, r *http.Request) {
-	items, err := h.vpc.DescribeVPCEndpoints(r.Context(), awsquery.ListStrings(r.Form, "VpcEndpointId"))
+	items, err := describeNetwork(h, r, awsquery.ListStrings(r.Form, "VpcEndpointId"),
+		h.vpc.DescribeVPCEndpoints, netdriver.FilteredDescriber.DescribeVPCEndpointsFiltered)
 	if err != nil {
 		writeVPCEndpointErr(w, err)
 		return
 	}
 
-	filters := awsquery.Filters(r.Form)
-
-	out := make([]vpcEndpointXML, 0, len(items))
-
-	for i := range items {
-		if vpcEndpointMatchesFilters(&items[i], filters) {
-			out = append(out, h.toVPCEndpointXML(r.Context(), &items[i]))
-		}
-	}
+	out := mapXML(items, func(e *netdriver.VPCEndpoint) vpcEndpointXML { return h.toVPCEndpointXML(r.Context(), e) })
 
 	page, next := pageNetworkingXML(out, r, func(e vpcEndpointXML) string { return e.VpcEndpointID })
 
@@ -204,37 +188,6 @@ func applySetMutation(cur []string, r *http.Request, addParam, removeParam strin
 	return out
 }
 
-func vpcEndpointMatchesFilters(ep *netdriver.VPCEndpoint, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !vpcEndpointMatchesFilter(ep, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-func vpcEndpointMatchesFilter(ep *netdriver.VPCEndpoint, f awsquery.Filter) bool {
-	if matched, isTag := matchStorageTagFilter(ep.Tags, f); isTag {
-		return matched
-	}
-
-	switch f.Name {
-	case filterVPCID:
-		return containsString(f.Values, ep.VPCID)
-	case "service-name":
-		return containsString(f.Values, ep.ServiceName)
-	case "vpc-endpoint-id":
-		return containsString(f.Values, ep.ID)
-	case "vpc-endpoint-type":
-		return containsString(f.Values, ep.EndpointType)
-	case "vpc-endpoint-state":
-		return containsString(f.Values, ep.State)
-	default:
-		return false
-	}
-}
-
 // toVPCEndpointXML renders ep. Real EC2 types VpcEndpoint.Groups as
 // SecurityGroupIdentifier, so each <groupSet><item> carries <groupId> and,
 // when the group exists, its resolved <groupName>.
@@ -248,7 +201,7 @@ func (h *Handler) toVPCEndpointXML(ctx context.Context, ep *netdriver.VPCEndpoin
 
 	return vpcEndpointXML{
 		VpcEndpointID:       ep.ID,
-		VpcEndpointType:     nonEmpty(ep.EndpointType, defaultVPCEndpointType),
+		VpcEndpointType:     ep.EndpointType,
 		VpcID:               ep.VPCID,
 		ServiceName:         ep.ServiceName,
 		State:               nonEmpty(ep.State, stateAvailable),
@@ -265,7 +218,7 @@ func writeVPCEndpointErr(w http.ResponseWriter, err error) {
 	// The only AlreadyExists an endpoint call raises is a second endpoint route
 	// for the same service in one route table.
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "RouteAlreadyExists", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "RouteAlreadyExists", cerrors.Message(err)))
 		return
 	}
 

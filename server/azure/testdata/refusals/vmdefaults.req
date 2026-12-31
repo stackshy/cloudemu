@@ -1,0 +1,69 @@
+# setup create a network
+PUT rg:Microsoft.Network/virtualNetworks/v?api-version=2023-09-01
+{"location":"westus","properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]},"subnets":[{"name":"s","properties":{"addressPrefix":"10.0.0.0/24"}}]}}
+
+# setup create interface 1
+PUT rg:Microsoft.Network/networkInterfaces/n1?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.11","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create interface 2
+PUT rg:Microsoft.Network/networkInterfaces/n2?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.12","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create interface 3
+PUT rg:Microsoft.Network/networkInterfaces/n3?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.13","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create interface 4
+PUT rg:Microsoft.Network/networkInterfaces/n4?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.14","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create interface 5
+PUT rg:Microsoft.Network/networkInterfaces/n5?api-version=2023-09-01
+{"location":"eastus","properties":{"ipConfigurations":[{"name":"one","properties":{"subnet":{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/s"},"privateIPAddress":"10.0.0.15","privateIPAllocationMethod":"Static"}}]}}
+
+# setup create a machine with an unnamed disk
+PUT rg:Microsoft.Compute/virtualMachines/m1?api-version=2023-09-01
+{"location":"westus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"18.04-LTS","version":"latest"},"osDisk":{"diskSizeGB":40}},"osProfile":{"computerName":"m","adminUsername":"u","adminPassword":"Passw0rd!x"},"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n1"}]}}}
+
+# the disks of the group
+GET rg:Microsoft.Compute/disks?api-version=2023-10-02
+
+# the unnamed disk
+GET rg:Microsoft.Compute/disks/m1_osdisk?api-version=2023-10-02
+
+# setup create a machine with a named disk
+PUT rg:Microsoft.Compute/virtualMachines/m2?api-version=2023-09-01
+{"location":"westus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"18.04-LTS","version":"latest"},"osDisk":{"name":"mine","createOption":"fromImage","diskSizeGB":40}},"osProfile":{"computerName":"m","adminUsername":"u","adminPassword":"Passw0rd!x"},"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n2"}]}}}
+
+# the named disk
+GET rg:Microsoft.Compute/disks/mine?api-version=2023-10-02
+
+# attach a system disk without an id
+PUT rg:Microsoft.Compute/virtualMachines/m3?api-version=2023-09-01
+{"location":"westus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"18.04-LTS","version":"latest"},"osDisk":{"createOption":"Attach"}},"osProfile":{"computerName":"m","adminUsername":"u","adminPassword":"Passw0rd!x"},"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n3"}]}}}
+
+# attach a data disk without an id
+PUT rg:Microsoft.Compute/virtualMachines/m4?api-version=2023-09-01
+{"location":"westus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"18.04-LTS","version":"latest"},"dataDisks":[{"lun":3,"createOption":"attach"}]},"osProfile":{"computerName":"m","adminUsername":"u","adminPassword":"Passw0rd!x"},"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n4"}]}}}
+
+# setup create a machine without a location
+PUT rg:Microsoft.Compute/virtualMachines/m5?api-version=2023-09-01
+{"properties":{"hardwareProfile":{"vmSize":"Standard_B1s"},"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"18.04-LTS","version":"latest"},"osDisk":{"diskSizeGB":40}},"osProfile":{"computerName":"m","adminUsername":"u","adminPassword":"Passw0rd!x"},"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/n5"}]}}}
+
+# the disk of the machine without a location
+GET rg:Microsoft.Compute/disks/m5_osdisk?api-version=2023-10-02
+
+# setup power off
+POST rg:Microsoft.Compute/virtualMachines/m1/powerOff?api-version=2023-09-01
+
+# setup generalize
+POST rg:Microsoft.Compute/virtualMachines/m1/generalize?api-version=2023-09-01
+
+# capture without a prefix
+POST rg:Microsoft.Compute/virtualMachines/m1/capture?api-version=2023-09-01
+{"destinationContainerName":"c","overwriteVhds":true}
+
+# capture with a prefix
+POST rg:Microsoft.Compute/virtualMachines/m1/capture?api-version=2023-09-01
+{"destinationContainerName":"c","vhdPrefix":"p","overwriteVhds":true}

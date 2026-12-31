@@ -3,24 +3,13 @@ package iam
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const wildcardProject = "-"
-
-// invalidPermission returns the first permission no custom role may include,
-// or "" when all are valid.
-func invalidPermission(perms []string) string {
-	for _, p := range perms {
-		if !rolecatalog.Valid(p) {
-			return p
-		}
-	}
-
-	return ""
-}
 
 // resolveAccountRequest resolves the account a request names, by email or
 // uniqueId, and its owning project. Collection calls, undelete (the account is
@@ -45,11 +34,16 @@ func (h *Handler) resolveAccountRequest(w http.ResponseWriter, r *http.Request, 
 // account is a 404. It returns the request carrying the resolved project, or
 // nil after writing the error.
 func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, rt *route) *http.Request {
-	user, err := h.iam.GetUser(r.Context(), rt.name)
+	user, err := h.iam.GetUser(r.Context(), "projects/"+rt.project+"/serviceAccounts/"+rt.name)
+	if cerrors.ReasonOf(err) == iamdriver.ReasonForeignAccount {
+		writeCErr(w, err)
+		return nil
+	}
+
 	if err != nil {
 		if rt.project == wildcardProject {
-			writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
-				"Permission 'iam.serviceAccounts.get' denied on resource (or it may not exist).")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.PermissionDenied,
+				"Permission 'iam.serviceAccounts.get' denied on resource (or it may not exist)."))
 
 			return nil
 		}
@@ -61,13 +55,9 @@ func (h *Handler) resolveAccountProject(w http.ResponseWriter, r *http.Request, 
 		return r
 	}
 
-	switch {
-	case rt.project == wildcardProject:
+	if rt.project == wildcardProject {
 		rt.project = user.Path
-	case rt.project != user.Path:
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "Unknown service account")
-		return nil
 	}
 
-	return r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	return r.WithContext(scope.WithProject(r.Context(), rt.project))
 }

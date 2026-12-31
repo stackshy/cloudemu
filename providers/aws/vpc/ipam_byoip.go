@@ -38,11 +38,10 @@ func (m *Mock) DeprovisionIpamByoasn(_ context.Context, _, asn string) (*driver.
 		return nil, errors.Newf(errors.NotFound, "byoasn %q not found", asn)
 	}
 
-	b.State = ipamStateDeprovisioned
-
 	m.ipamByoasns.Delete(asn)
 
 	out := *b
+	out.State = ipamStateDeprovisioned
 
 	return &out, nil
 }
@@ -71,13 +70,15 @@ func (m *Mock) AssociateIpamByoasn(_ context.Context, asn, cidr string) (*driver
 		return nil, errors.Newf(errors.InvalidArgument, "byoasn %q not found", asn)
 	}
 
-	bc, ok := m.ipamByoipCidrs.Get(cidr)
-	if !ok {
+	assoc := driver.AsnAssociation{Asn: asn, CIDR: cidr, State: stateAssociated}
+
+	if found, _ := m.ipamByoipCidrs.Mutate(cidr, func(p **driver.ByoipCidr) error {
+		(*p).AsnAssociations = append((*p).AsnAssociations, assoc)
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.InvalidArgument, "byoip cidr %q not provisioned", cidr)
 	}
-
-	assoc := driver.AsnAssociation{Asn: asn, CIDR: cidr, State: "associated"}
-	bc.AsnAssociations = append(bc.AsnAssociations, assoc)
 
 	return &assoc, nil
 }
@@ -93,7 +94,8 @@ func (m *Mock) DisassociateIpamByoasn(_ context.Context, asn, cidr string) (*dri
 
 	assoc := driver.AsnAssociation{Asn: asn, CIDR: cidr, State: "disassociated"}
 
-	if bc, ok := m.ipamByoipCidrs.Get(cidr); ok {
+	_, _ = m.ipamByoipCidrs.Mutate(cidr, func(p **driver.ByoipCidr) error {
+		bc := *p
 		kept := bc.AsnAssociations[:0:0]
 
 		for _, a := range bc.AsnAssociations {
@@ -103,7 +105,9 @@ func (m *Mock) DisassociateIpamByoasn(_ context.Context, asn, cidr string) (*dri
 		}
 
 		bc.AsnAssociations = kept
-	}
+
+		return nil
+	})
 
 	return &assoc, nil
 }
@@ -120,7 +124,7 @@ func (m *Mock) ProvisionByoipCidr(_ context.Context, cidr, description string) (
 	bc := &driver.ByoipCidr{CIDR: cidr, Description: description, State: "provisioned"}
 	m.ipamByoipCidrs.Set(cidr, bc)
 
-	out := cloneByoipCidr(bc)
+	out := *bc.Clone()
 
 	return &out, nil
 }
@@ -139,11 +143,10 @@ func (m *Mock) DeprovisionByoipCidr(_ context.Context, cidr string) (*driver.Byo
 		return nil, errors.Newf(errors.FailedPrecondition, "byoip cidr %q is advertised", cidr)
 	}
 
-	bc.State = ipamStateDeprovisioned
-
 	m.ipamByoipCidrs.Delete(cidr)
 
-	out := cloneByoipCidr(bc)
+	out := *bc.Clone()
+	out.State = ipamStateDeprovisioned
 
 	return &out, nil
 }
@@ -163,7 +166,7 @@ func (m *Mock) MoveByoipCidrToIpam(_ context.Context, cidr, ipamPoolID string) (
 		m.ipamByoipCidrs.Set(cidr, bc)
 	}
 
-	out := cloneByoipCidr(bc)
+	out := *bc.Clone()
 
 	return &out, nil
 }
@@ -177,7 +180,7 @@ func (m *Mock) DescribeByoipCidrs(_ context.Context) ([]driver.ByoipCidr, error)
 	out := make([]driver.ByoipCidr, 0, len(all))
 
 	for _, bc := range all {
-		out = append(out, cloneByoipCidr(bc))
+		out = append(out, *bc.Clone())
 	}
 
 	return out, nil
@@ -197,21 +200,16 @@ func (m *Mock) setByoipAdvertisement(cidr, advertisement string) (*driver.ByoipC
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	bc, ok := m.ipamByoipCidrs.Get(cidr)
-	if !ok {
+	var out driver.ByoipCidr
+
+	if found, _ := m.ipamByoipCidrs.Mutate(cidr, func(p **driver.ByoipCidr) error {
+		(*p).AdvertisementType = advertisement
+		out = *(*p).Clone()
+
+		return nil
+	}); !found {
 		return nil, errors.Newf(errors.NotFound, "byoip cidr %q not found", cidr)
 	}
 
-	bc.AdvertisementType = advertisement
-
-	out := cloneByoipCidr(bc)
-
 	return &out, nil
-}
-
-func cloneByoipCidr(bc *driver.ByoipCidr) driver.ByoipCidr {
-	out := *bc
-	out.AsnAssociations = append([]driver.AsnAssociation(nil), bc.AsnAssociations...)
-
-	return out
 }

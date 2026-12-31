@@ -1,12 +1,16 @@
 package compute
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/compute/driver"
+)
 
 // seedShapes fills the shape catalog. Real OCI's ListShapes reports what a
 // compartment may launch; CloudEmu offers a fixed slice of the commercial
 // realm's catalog, enough that an SDK picking a shape by name finds one.
 func (m *Mock) seedShapes() {
-	shapes := []Shape{
+	shapes := []driver.OCIShape{
 		{
 			Name: "VM.Standard.E4.Flex", ProcessorDescription: "2.55 GHz AMD EPYC 7J13 (Milan)",
 			OCPUs: 1, MemoryInGBs: 16, NetworkingBandwidthInGbps: 1, MaxVNICAttachments: 2,
@@ -60,7 +64,7 @@ func (m *Mock) seedShapes() {
 // ListShapes returns the shapes a compartment may launch. Real OCI narrows the
 // list by image when imageId is given; CloudEmu's platform images run on every
 // shape it publishes, so the parameter is validated and then does not narrow.
-func (m *Mock) ListShapes(_ context.Context, imageID string) ([]Shape, error) {
+func (m *Mock) ListShapes(_ context.Context, imageID string) ([]driver.OCIShape, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -72,7 +76,7 @@ func (m *Mock) ListShapes(_ context.Context, imageID string) ([]Shape, error) {
 }
 
 // Shape returns one shape by name.
-func (m *Mock) Shape(name string) (Shape, bool) {
+func (m *Mock) Shape(name string) (driver.OCIShape, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 

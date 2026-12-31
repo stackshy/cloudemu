@@ -23,15 +23,19 @@ package queue
 import (
 	"encoding/xml"
 	"io"
-	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -47,10 +51,6 @@ const (
 	// segMessages is the path segment of the queue message surface.
 	segMessages = "messages"
 
-	// maxUpdateVisibilityTimeout is the Azure ceiling for a message's visibility
-	// timeout (7 days, in seconds).
-	maxUpdateVisibilityTimeout = 7 * 24 * 60 * 60
-
 	// minNumOfMessages / maxNumOfMessages bound the numofmessages query parameter
 	// for Get Messages and Peek Messages. Azure rejects anything outside [1, 32].
 	minNumOfMessages = 1
@@ -59,26 +59,11 @@ const (
 	// maxEnqueueBodyBytes caps a single enqueued message body. Azure allows up
 	// to 64 KiB; we use a generous 1 MiB cap.
 	maxEnqueueBodyBytes = 1 << 20
-
-	// defaultMessageTTLSeconds is the message time-to-live Put Message applies
-	// when the messagettl query parameter is omitted.
-	defaultMessageTTLSeconds = 7 * 24 * 60 * 60
-
-	// defaultVisibilityTimeoutSeconds is the visibility timeout Get Messages applies
-	// when the visibilitytimeout query parameter is omitted, matching the driver's
-	// effective default; used only to report TimeNextVisible on the dequeue response.
-	defaultVisibilityTimeoutSeconds = 30
-
-	// neverExpireTTL is the messagettl value meaning "the message never expires".
-	neverExpireTTL = -1
-
-	// neverExpireHorizon is how far in the future the wire response reports a
-	// message's expiration when it never expires. Azure caps a "never expire"
-	// message's DateTime at a maximal value; a century is comfortably beyond
-	// any real workload's concern while still formatting as a valid RFC1123
-	// timestamp.
-	neverExpireHorizon = 100 * 365 * 24 * time.Hour
 )
+
+// neverExpires is the ExpirationTime Azure reports for a message that never
+// expires: the maximal DateTime, 9999-12-31T23:59:59Z.
+func neverExpires() time.Time { return time.Date(9999, time.December, 31, 23, 59, 59, 0, time.UTC) }
 
 // Handler serves Azure Queue Storage REST requests against a messagequeue
 // driver.
@@ -92,7 +77,7 @@ func New(mq mqdriver.MessageQueue) *Handler {
 	return &Handler{mq: mq}
 }
 
-// Matches returns true for requests that look like Azure Queue Storage calls.
+// claims returns true for requests that look like Azure Queue Storage calls.
 // These are non-ARM data-plane URLs; the detection signals are disjoint from
 // the Blob fallback:
 //
@@ -110,13 +95,13 @@ func New(mq mqdriver.MessageQueue) *Handler {
 //     (?restype=service|account): these shapes are byte-for-byte identical to
 //     Blob's, and Azure tells them apart by hostname. The Queue handler claims
 //     them on an {account}.queue host, and on a bare host only for a Queue
-//     client (see isQueueClient). Every other root request goes to Blob.
+//     client (see IsClient). Every other root request goes to Blob.
 //
 // A path-style /{account}/ prefix naming an existing storage account is
 // peeled before the shape checks (see resolve).
 //
 // Registered before the permissive Blob fallback so these shapes win.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
@@ -128,7 +113,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	_, path := h.resolve(r)
+	_, path := h.Address(r)
 	queue, sub, _ := parseQueuePath(path)
 	q := r.URL.Query()
 
@@ -147,6 +132,27 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return matchesQueueOp(r.Method, q.Get("comp"))
 }
 
+// Routes declares Queue Storage on a queue host, which names the service, and
+// as a member of the bare-host storage group: there the account a path names
+// shows only in stored state.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurestorage.Storage(errorTable()), []server.Route{
+		{
+			Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceQueue)},
+			Owns:  azurearm.OutsideSubscriptions,
+		},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	})
+}
+
+// AuthScheme is how the callers of the queue service sign in.
+const AuthScheme server.AuthScheme = "azure-queue"
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
+
 // matchesRootOp reports whether an account-root request is a Queue call: List
 // Queues or an account-level service call, on a queue host or from a Queue
 // client.
@@ -154,7 +160,7 @@ func matchesRootOp(r *http.Request, queueHost bool) bool {
 	q := r.URL.Query()
 	listQueues := r.Method == http.MethodGet && q.Get("comp") == compList && q.Get("restype") == ""
 
-	return (listQueues || azurearm.IsStorageServiceOp(q)) && (queueHost || isQueueClient(r))
+	return (listQueues || azurearm.IsStorageServiceOp(q)) && (queueHost || IsClient(r))
 }
 
 // matchesQueueOp reports whether a bare /{queue} request is a queue create,
@@ -178,7 +184,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
 	azurearm.SetStorageRequestIDs(w, r)
 
-	account, path := h.resolve(r)
+	account, path := h.Address(r)
 	queue, sub, msgID := parseQueuePath(path)
 	q := r.URL.Query()
 
@@ -192,7 +198,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case queue == "" && azurearm.IsStorageServiceOp(q):
 		azurearm.ServeStorageServiceOp(w, r)
 	case queue == "":
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "operation not supported on root")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "operation not supported on root"))
 	case sub == segMessages && msgID == "":
 		h.messagesOp(w, r, queue)
 	case sub == segMessages:
@@ -200,7 +206,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case sub == "":
 		h.queueOp(w, r, queue)
 	default:
-		writeError(w, http.StatusBadRequest, "InvalidUri", "unrecognized queue path")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidURI, "unrecognized queue path"))
 	}
 }
 
@@ -240,7 +246,7 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, queue string) 
 	case http.MethodDelete:
 		h.deleteQueue(w, r, queue)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -248,11 +254,11 @@ func (h *Handler) queueOp(w http.ResponseWriter, r *http.Request, queue string) 
 func (h *Handler) metadataOp(w http.ResponseWriter, r *http.Request, queue string) {
 	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "queue metadata is not supported by this queue driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "queue metadata is not supported by this queue driver"))
 		return
 	}
 
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -260,11 +266,11 @@ func (h *Handler) metadataOp(w http.ResponseWriter, r *http.Request, queue strin
 
 	switch r.Method {
 	case http.MethodGet, http.MethodHead:
-		getQueueMetadata(w, r, svc, url)
+		getQueueMetadata(w, r, svc, queueURL)
 	case http.MethodPut:
-		setQueueMetadata(w, r, svc, url)
+		setQueueMetadata(w, r, svc, queueURL)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -292,14 +298,13 @@ func setQueueMetadata(w http.ResponseWriter, r *http.Request, svc mqdriver.Azure
 }
 
 func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue string) {
-	if _, name := storagedriver.SplitAzureContainerKey(queue); !storagedriver.ValidAzureQueueName(name) {
-		if !storagedriver.AzureStorageNameLengthOK(name) {
-			writeError(w, http.StatusBadRequest, "OutOfRangeInput", "The specified resource name length is not within the permissible limits.")
-			return
-		}
+	svc, ok := h.storage(w)
+	if !ok {
+		return
+	}
 
-		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
-
+	if err := svc.CheckStorageQueueName(queue); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -308,7 +313,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue stri
 	_, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: queue, Metadata: metadata})
 	if err != nil {
 		if cerrors.IsAlreadyExists(err) {
-			h.handleDuplicateCreate(w, r, queue, metadata)
+			handleDuplicateCreate(w, svc, queue, metadata)
 			return
 		}
 
@@ -320,44 +325,15 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue stri
 	w.WriteHeader(http.StatusCreated)
 }
 
-// handleDuplicateCreate resolves the idempotency of a Create Queue on a name that
-// already exists: Azure returns 204 No Content when the requested metadata matches
-// the existing queue's, and 409 QueueAlreadyExists when it differs.
-func (h *Handler) handleDuplicateCreate(w http.ResponseWriter, r *http.Request, queue string, requested map[string]string) {
-	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
-	if !ok {
-		w.WriteHeader(http.StatusNoContent)
-		return
+// handleDuplicateCreate answers a Create Queue on a name that already exists:
+// 204 when nothing would change, else the refusal of the backend.
+func handleDuplicateCreate(w http.ResponseWriter, svc mqdriver.AzureQueueStorage, queue string, requested map[string]string) {
+	queueURL, err := svc.StorageQueueURL(queue)
+	if err == nil {
+		err = svc.CheckStorageQueueAgain(queueURL, requested)
 	}
 
-	url, err := h.resolveQueueURL(r, queue)
 	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	meta, err := svc.GetQueueMetadata(r.Context(), url)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if maps.Equal(requested, meta.Metadata) {
-		w.WriteHeader(http.StatusNoContent)
-		return
-	}
-
-	writeError(w, http.StatusConflict, "QueueAlreadyExists", "The specified queue already exists.")
-}
-
-func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(r, queue)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.mq.DeleteQueue(r.Context(), url); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -365,13 +341,34 @@ func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue stri
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue string) {
+	queueURL, err := h.resolveQueueURL(queue)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.mq.DeleteQueue(r.Context(), queueURL); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// IsPeek reports whether a read of messages with the query q only looks at
+// them. The authenticate stage asks here too, so a token that may only read
+// never dequeues. The REST reference names no other spelling than true; the
+// case is ignored.
+func IsPeek(q url.Values) bool { return strings.EqualFold(q.Get("peekonly"), "true") }
+
 // messagesOp handles POST (enqueue) and GET (dequeue) on /{queue}/messages.
 func (h *Handler) messagesOp(w http.ResponseWriter, r *http.Request, queue string) {
 	switch r.Method {
 	case http.MethodPost:
 		h.enqueue(w, r, queue)
 	case http.MethodGet:
-		if r.URL.Query().Get("peekonly") == "true" {
+		if IsPeek(r.URL.Query()) {
 			h.peek(w, r, queue)
 			return
 		}
@@ -381,12 +378,12 @@ func (h *Handler) messagesOp(w http.ResponseWriter, r *http.Request, queue strin
 		// DELETE /{queue}/messages with no id = clear queue.
 		h.clearQueue(w, r, queue)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -394,25 +391,25 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxEnqueueBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "could not read body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body"))
 		return
 	}
 
 	var req enqueueRequest
 	if err := xml.Unmarshal(body, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidXmlDocument", "malformed request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument, "malformed request body"))
 		return
 	}
 
 	visTimeout := atoiDefault(r.URL.Query().Get("visibilitytimeout"), 0)
 
-	ttlSeconds, ok := parseMessageTTL(w, r.URL.Query().Get("messagettl"))
+	ttlSeconds, ok := h.messageTTL(w, r.URL.Query().Get("messagettl"))
 	if !ok {
 		return
 	}
 
 	out, err := h.mq.SendMessage(r.Context(), mqdriver.SendMessageInput{
-		QueueURL:          url,
+		QueueURL:          queueURL,
 		Body:              req.MessageText,
 		DelaySeconds:      visTimeout,
 		MessageTTLSeconds: &ttlSeconds,
@@ -422,20 +419,19 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 		return
 	}
 
-	now := time.Now().UTC()
 	resp := messagesList{Messages: []messageXML{{
 		MessageID:       out.MessageID,
-		InsertionTime:   now.Format(http.TimeFormat),
+		InsertionTime:   out.InsertedAt.UTC().Format(http.TimeFormat),
 		ExpirationTime:  displayExpiry(out.ExpiresAt).UTC().Format(http.TimeFormat),
 		PopReceipt:      encodePopReceipt(out.PopReceipt),
-		TimeNextVisible: now.Add(time.Duration(visTimeout) * time.Second).Format(http.TimeFormat),
+		TimeNextVisible: out.VisibleAt.UTC().Format(http.TimeFormat),
 	}}}
 
 	writeXML(w, http.StatusCreated, resp)
 }
 
 func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -450,21 +446,12 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 
 	visTimeout := atoiDefault(q.Get("visibilitytimeout"), 0)
 
-	msgs, err := h.dequeueMessages(r, url, maxMsgs, visTimeout)
+	msgs, err := h.dequeueMessages(r, queueURL, maxMsgs, visTimeout)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	now := time.Now().UTC()
-	// The driver defaults an omitted visibilitytimeout to 30s; mirror that so the
-	// reported TimeNextVisible matches when the message actually reappears.
-	effectiveVis := visTimeout
-	if effectiveVis == 0 {
-		effectiveVis = defaultVisibilityTimeoutSeconds
-	}
-
-	timeNextVisible := now.Add(time.Duration(effectiveVis) * time.Second).Format(http.TimeFormat)
 	out := messagesList{}
 
 	for i := range msgs {
@@ -474,7 +461,7 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 			InsertionTime:   m.InsertedAt.UTC().Format(http.TimeFormat),
 			ExpirationTime:  displayExpiry(m.ExpiresAt).UTC().Format(http.TimeFormat),
 			PopReceipt:      encodePopReceipt(m.ReceiptHandle),
-			TimeNextVisible: timeNextVisible,
+			TimeNextVisible: m.LockedUntil.UTC().Format(http.TimeFormat),
 			DequeueCount:    int64(m.ReceiveCount),
 			MessageText:     m.Body,
 		})
@@ -503,11 +490,11 @@ func (h *Handler) dequeueMessages(r *http.Request, url string, maxMsgs, visTimeo
 func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "peek is not supported by this queue driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "peek is not supported by this queue driver"))
 		return
 	}
 
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -518,7 +505,7 @@ func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 		return
 	}
 
-	msgs, err := svc.PeekMessages(r.Context(), url, maxMsgs)
+	msgs, err := svc.PeekMessages(r.Context(), queueURL, maxMsgs)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -539,13 +526,13 @@ func (h *Handler) peek(w http.ResponseWriter, r *http.Request, queue string) {
 }
 
 func (h *Handler) clearQueue(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	if err := h.mq.PurgeQueue(r.Context(), url); err != nil {
+	if err := h.mq.PurgeQueue(r.Context(), queueURL); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -561,29 +548,33 @@ func (h *Handler) messageIDOp(w http.ResponseWriter, r *http.Request, queue, msg
 	case http.MethodPut:
 		h.updateMessage(w, r, queue, msgID)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 // deleteMessage handles DELETE /{queue}/messages/{messageid}?popreceipt=….
 func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue string) {
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	popReceipt := r.URL.Query().Get("popreceipt")
-	if popReceipt == "" {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue", "popreceipt is required")
+	svc, ok := h.storage(w)
+	if !ok {
 		return
 	}
 
-	if err := h.mq.DeleteMessage(r.Context(), url, decodePopReceipt(popReceipt)); err != nil {
+	popReceipt := r.URL.Query().Get("popreceipt")
+	if err = svc.CheckPopReceipt(popReceipt); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := h.mq.DeleteMessage(r.Context(), queueURL, decodePopReceipt(popReceipt)); err != nil {
 		// The queue was already resolved, so a NotFound here means the message or
-		// its pop receipt did not match: Azure returns 404 MessageNotFound.
 		if cerrors.IsNotFound(err) {
-			writeError(w, http.StatusNotFound, "MessageNotFound", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, azurestorage.ReasonMessageNotFound))
 			return
 		}
 
@@ -601,11 +592,11 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue st
 func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, msgID string) {
 	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "NotImplemented", "update message is not supported by this queue driver")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "update message is not supported by this queue driver"))
 		return
 	}
 
-	url, err := h.resolveQueueURL(r, queue)
+	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -614,8 +605,8 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 	q := r.URL.Query()
 
 	popReceipt := q.Get("popreceipt")
-	if popReceipt == "" {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue", "popreceipt is required")
+	if err = svc.CheckPopReceipt(popReceipt); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -626,16 +617,16 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 
 	body, err := readMessageText(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidXmlDocument", "malformed request body")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidXMLDocument, "malformed request body"))
 		return
 	}
 
-	res, err := svc.UpdateMessage(r.Context(), url, msgID, decodePopReceipt(popReceipt), visTimeout, body)
+	res, err := svc.UpdateMessage(r.Context(), queueURL, msgID, decodePopReceipt(popReceipt), visTimeout, body)
 	if err != nil {
 		// The queue was already resolved, so a NotFound here means the message
 		// or its pop receipt did not match.
 		if cerrors.IsNotFound(err) {
-			writeError(w, http.StatusNotFound, "MessageNotFound", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, azurestorage.ReasonMessageNotFound))
 			return
 		}
 
@@ -649,22 +640,25 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// resolveQueueURL maps an Azure queue name to the driver's internal queue URL
-// via ListQueues. The messagequeue driver keys queues by an opaque URL rather
-// than by name, so we look the name up.
-func (h *Handler) resolveQueueURL(r *http.Request, queue string) (string, error) {
-	queues, err := h.mq.ListQueues(r.Context(), "")
-	if err != nil {
-		return "", err
+// storage returns the Queue Storage surface of the backend, or writes that it
+// has none.
+func (h *Handler) storage(w http.ResponseWriter) (mqdriver.AzureQueueStorage, bool) {
+	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "Queue Storage is not supported by this queue driver"))
 	}
 
-	for _, qi := range queues {
-		if qi.Name == queue {
-			return qi.URL, nil
-		}
+	return svc, ok
+}
+
+// resolveQueueURL maps an Azure queue name to the driver's internal queue URL.
+func (h *Handler) resolveQueueURL(queue string) (string, error) {
+	svc, ok := h.mq.(mqdriver.AzureQueueStorage)
+	if !ok {
+		return "", cerrors.New(cerrors.Unimplemented, "Queue Storage is not supported by this queue driver")
 	}
 
-	return "", cerrors.Newf(cerrors.NotFound, "queue %q not found", queue)
+	return svc.StorageQueueURL(queue)
 }
 
 func atoiDefault(s string, def int) int {
@@ -679,76 +673,76 @@ func atoiDefault(s string, def int) int {
 	return def
 }
 
-// parseVisibilityTimeout validates the required visibilitytimeout parameter for
-// Update Message: a non-negative integer no larger than 7 days. It writes a 400
-// and returns ok=false on a bad value.
+// parseVisibilityTimeout reads the required visibilitytimeout parameter of
+// Update Message.
 func parseVisibilityTimeout(w http.ResponseWriter, raw string) (int, bool) {
 	if raw == "" {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue", "visibilitytimeout is required")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue, "visibilitytimeout is required"))
 		return 0, false
 	}
 
-	v, err := strconv.Atoi(raw)
-	if err != nil || v < 0 || v > maxUpdateVisibilityTimeout {
-		writeError(w, http.StatusBadRequest, "OutOfRangeQueryParameterValue", "visibilitytimeout is out of range")
-		return 0, false
-	}
-
-	return v, true
+	// The backend refuses what is out of range, and Queue Storage answers the
+	// same for what is no number.
+	return atoiDefault(raw, -1), true
 }
 
-// parseMessageTTL validates the optional messagettl parameter for Put Message:
-// a positive number of seconds, or -1 meaning the message never expires. An
-// absent value returns Azure's documented default of 7 days. It writes a 400
-// and returns ok=false on a bad value.
-func parseMessageTTL(w http.ResponseWriter, raw string) (int, bool) {
-	if raw == "" {
-		return defaultMessageTTLSeconds, true
+// messageTTL reads the optional messagettl parameter of Put Message.
+func (h *Handler) messageTTL(w http.ResponseWriter, raw string) (int, bool) {
+	svc, ok := h.storage(w)
+	if !ok {
+		return 0, false
 	}
 
-	v, err := strconv.Atoi(raw)
+	var requested *int
+
+	if raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil {
+			writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue,
+				"Value for one of the query parameters specified in the request URI is invalid."))
+
+			return 0, false
+		}
+
+		requested = &v
+	}
+
+	ttl, err := svc.StorageMessageTTL(requested)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue",
-			"Value for one of the query parameters specified in the request URI is invalid.")
-
+		writeErr(w, err)
 		return 0, false
 	}
 
-	if v != neverExpireTTL && v < 1 {
-		writeError(w, http.StatusBadRequest, "OutOfRangeQueryParameterValue", "messagettl is out of range")
-		return 0, false
-	}
-
-	return v, true
+	return ttl, true
 }
 
 // displayExpiry returns t, or, for a message that never expires (the zero
-// time.Time internal marker), a far-future timestamp so the wire response's
-// ExpirationTime element reads as "effectively unbounded" rather than
-// formatting the zero time as year 0001 (which would look already expired).
+// time.Time internal marker), the maximal DateTime Azure reports for it,
+// rather than formatting the zero time as year 0001 (which would look already
+// expired).
 func displayExpiry(t time.Time) time.Time {
 	if t.IsZero() {
-		return time.Now().UTC().Add(neverExpireHorizon)
+		return neverExpires()
 	}
 
 	return t
 }
 
 // parseNumOfMessages validates the optional numofmessages parameter for Get
-// Messages and Peek Messages. An absent value defaults to 1; a present value
+// Messages and Peek Messages. A present value
 // must be an integer in [1, 32]. A non-integer is a 400 InvalidQueryParameterValue
 // and an out-of-range integer is a 400 OutOfRangeQueryParameterValue carrying the
 // permissible bounds, matching real Azure Queue Storage. It writes the error and
 // returns ok=false on a bad value.
 func parseNumOfMessages(w http.ResponseWriter, raw string) (int, bool) {
 	if raw == "" {
-		return minNumOfMessages, true
+		return 0, true // the backend's default
 	}
 
 	n, err := strconv.Atoi(raw)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidQueryParameterValue",
-			"Value for one of the query parameters specified in the request URI is invalid.")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidQueryParameterValue,
+			"Value for one of the query parameters specified in the request URI is invalid."))
 
 		return 0, false
 	}
@@ -793,44 +787,22 @@ func writeXML(w http.ResponseWriter, status int, v any) {
 	_ = xml.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(status)
-	_, _ = w.Write([]byte(xml.Header))
-	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
-}
-
 // writeQueryParameterRangeError emits the Azure Queue Storage 400
 // OutOfRangeQueryParameterValue error, including the offending parameter's name
 // and value plus the permitted [min, max] bounds, as real Queue Storage does.
 func writeQueryParameterRangeError(w http.ResponseWriter, name, value string, minVal, maxVal int) {
-	const code = "OutOfRangeQueryParameterValue"
+	e := errorTable().Reasons[azurestorage.ReasonOutOfRangeQueryParameterValue]
 
 	w.Header().Set("Content-Type", contentTypeXML)
-	w.Header().Set("X-Ms-Error-Code", code)
-	w.WriteHeader(http.StatusBadRequest)
+	w.Header().Set("X-Ms-Error-Code", e.Code)
+	w.WriteHeader(e.Status)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(queryParamRangeErrorXML{
-		Code:                code,
+		Code:                e.Code,
 		Message:             "One of the query parameters specified in the request URI is outside the permissible range.",
 		QueryParameterName:  name,
 		QueryParameterValue: value,
 		MinimumAllowed:      strconv.Itoa(minVal),
 		MaximumAllowed:      strconv.Itoa(maxVal),
 	})
-}
-
-// writeErr maps CloudEmu canonical errors to Azure Queue HTTP errors.
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "QueueNotFound", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "QueueAlreadyExists", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "InvalidInput", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
-	}
 }

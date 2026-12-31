@@ -18,15 +18,17 @@ import (
 
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	kubeserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 const adminToken = "admin-token"
 
-// gated starts the data plane behind the stage and returns its URL.
+// gated starts the data plane under authentication and returns its URL.
 func gated(t *testing.T, api *k8s.APIServer, verifiers *kubeserver.Verifiers) string {
 	t.Helper()
 
-	ts := httptest.NewServer(kubeserver.NewGate(api, adminToken, verifiers).Server())
+	ts := httptest.NewServer(kubeserver.NewServer(api,
+		kubeserver.Access{EnforceAuth: true, AdminToken: adminToken, Verifiers: verifiers}))
 	t.Cleanup(ts.Close)
 
 	return ts.URL
@@ -53,17 +55,21 @@ func TestAnonymousStatusPerFlavor(t *testing.T) {
 	base := gated(t, api, &kubeserver.Verifiers{})
 
 	for _, c := range []struct {
-		dist        k8s.Distribution
+		dist        k8sdriver.Distribution
+		version     string
 		forbidden   bool // 403 rather than 401
 		versionOpen bool
 	}{
-		{k8s.DistributionEKS, false, false},
-		{k8s.DistributionAKS, true, true},
-		{k8s.DistributionGKE, true, true},
-		{k8s.DistributionUpstream, true, true},
+		{k8sdriver.DistributionEKS, "1.33.1", false, false},
+		{k8sdriver.DistributionEKS, "1.32.0", false, false},
+		{k8sdriver.DistributionEKS, "1.31.9", true, true}, // anonymous access was limited in 1.32
+		{k8sdriver.DistributionAKS, "1.33.1", true, true},
+		{k8sdriver.DistributionGKE, "1.33.1", true, true},
+		{k8sdriver.DistributionUpstream, "1.33.1", true, true},
 	} {
 		uid, _ := api.RegisterCluster()
 		require.True(t, api.SetClusterOwner(uid, c.dist, "c-"+string(c.dist)))
+		require.True(t, api.SetClusterVersion(uid, c.dist, c.version))
 
 		anon := clientset(t, base, uid, "")
 		err := listNamespaces(t.Context(), anon)
@@ -108,29 +114,34 @@ func TestClusterTokenAuthenticates(t *testing.T) {
 func TestVerifierPerDistribution(t *testing.T) {
 	api := k8s.NewAPIServer()
 	verifiers := &kubeserver.Verifiers{}
-	verifiers.Register(k8s.DistributionGKE, func(_ *http.Request, c k8s.ClusterCredentials, token string) bool {
+	verifiers.Register(k8sdriver.DistributionGKE, func(_ *http.Request, c k8sdriver.ClusterCredentials, token string) bool {
 		return token == "google-token" && c.Name == "gke-1"
 	})
 
 	base := gated(t, api, verifiers)
 
 	gke, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(gke, k8s.DistributionGKE, "gke-1"))
+	require.True(t, api.SetClusterOwner(gke, k8sdriver.DistributionGKE, "gke-1"))
 
 	eks, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(eks, k8s.DistributionEKS, "eks-1"))
+	require.True(t, api.SetClusterOwner(eks, k8sdriver.DistributionEKS, "eks-1"))
 
 	require.NoError(t, listNamespaces(t.Context(), clientset(t, base, gke, "google-token")), "the GKE adapter's token")
 
 	err := listNamespaces(t.Context(), clientset(t, base, eks, "google-token"))
 	assert.True(t, apierrors.IsUnauthorized(err), "a GKE token on an EKS cluster: %v", err)
+
+	for _, uid := range []string{gke, eks} {
+		err := listNamespaces(t.Context(), clientset(t, base, uid, api.ClusterToken(uid)))
+		assert.True(t, apierrors.IsUnauthorized(err), "EKS and GKE clusters have no static token: %v", err)
+	}
 }
 
 func TestOpenShiftOAuthIsPublic(t *testing.T) {
 	api := k8s.NewAPIServer()
 	base := gated(t, api, &kubeserver.Verifiers{})
 
-	ocp, _ := api.RegisterClusterWithFlavor(k8s.FlavorOpenShift)
+	ocp, _ := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 	plain, _ := api.RegisterCluster()
 
 	assert.Equal(t, http.StatusOK, status(t, base+"/k8s/"+ocp+"/.well-known/oauth-authorization-server", ""))
@@ -144,7 +155,8 @@ func TestPathsOutsideAClusterNeedTheAdminToken(t *testing.T) {
 
 	assert.Equal(t, http.StatusUnauthorized, status(t, base+"/openapi/v3", ""))
 	assert.Equal(t, http.StatusOK, status(t, base+"/openapi/v3", adminToken))
-	assert.Equal(t, http.StatusNotFound, status(t, base+"/k8s/missing/api", ""), "an unknown cluster")
+	assert.Equal(t, http.StatusUnauthorized, status(t, base+"/k8s/missing/api", ""), "an unknown cluster, anonymous")
+	assert.Equal(t, http.StatusNotFound, status(t, base+"/k8s/missing/api", "other"), "an unknown cluster, with a token")
 }
 
 // status sends a GET with bearer token ("" sends none) and returns the status.
@@ -170,7 +182,7 @@ func status(t *testing.T, u, token string) int {
 func TestGateConcurrent(t *testing.T) {
 	api := k8s.NewAPIServer()
 	verifiers := &kubeserver.Verifiers{}
-	verifiers.Register(k8s.DistributionGKE, func(*http.Request, k8s.ClusterCredentials, string) bool { return false })
+	verifiers.Register(k8sdriver.DistributionGKE, func(_ *http.Request, _ k8sdriver.ClusterCredentials, token string) bool { return token == "google" })
 	base := gated(t, api, verifiers)
 
 	var wg sync.WaitGroup
@@ -178,8 +190,8 @@ func TestGateConcurrent(t *testing.T) {
 	for range 4 {
 		wg.Go(func() {
 			uid, _ := api.RegisterCluster()
-			api.SetClusterOwner(uid, k8s.DistributionGKE, "gke-"+uid)
-			assert.Equal(t, http.StatusOK, status(t, base+"/k8s/"+uid+"/api/v1/namespaces", api.ClusterToken(uid)))
+			api.SetClusterOwner(uid, k8sdriver.DistributionGKE, "gke-"+uid)
+			assert.Equal(t, http.StatusOK, status(t, base+"/k8s/"+uid+"/api/v1/namespaces", "google"))
 			assert.Equal(t, http.StatusUnauthorized, status(t, base+"/k8s/"+uid+"/api/v1/namespaces", "other"))
 		})
 	}
@@ -194,7 +206,7 @@ func TestAnonymousForbiddenNamesTheResource(t *testing.T) {
 	api := k8s.NewAPIServer()
 	base := gated(t, api, &kubeserver.Verifiers{})
 	uid, _ := api.RegisterCluster()
-	require.True(t, api.SetClusterOwner(uid, k8s.DistributionAKS, "aks"))
+	require.True(t, api.SetClusterOwner(uid, k8sdriver.DistributionAKS, "aks"))
 
 	err := listNamespaces(t.Context(), clientset(t, base, uid, ""))
 	assert.EqualError(t, err,

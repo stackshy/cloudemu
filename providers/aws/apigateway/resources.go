@@ -21,40 +21,45 @@ func (m *Mock) CreateResource(_ context.Context, restAPIID, parentID, pathPart s
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Resource
 
-	parent, ok := ad.resources[parentID]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
-
-	fullPath := joinPath(parent.Path, pathPart)
-	if existing := findByPath(ad.resources, fullPath); existing != nil {
-		return nil, cerrors.Newf(cerrors.AlreadyExists,
-			"Another resource with the same parent already has this name: %s", pathPart)
-	}
-
-	// A parent may have at most one variable (path-parameter) child. Real API
-	// Gateway rejects a second variable sibling with a different name as a
-	// ConflictException; allowing both ({id} then {name}) would make matchRoute
-	// nondeterministic (it depends on Go map iteration order).
-	if isPathParam(pathPart) {
-		if sib := findVariableSibling(ad.resources, parentID); sib != nil && sib.PathPart != pathPart {
-			return nil, cerrors.Newf(cerrors.AlreadyExists,
-				"A sibling (%s) of this resource already has a variable path part -- only one is allowed", sib.PathPart)
+	err = m.editAPI(ad, func(ad *apiData) error {
+		parent, ok := ad.resources[parentID]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
 		}
-	}
 
-	res := &driver.Resource{
-		ID: genID(), RestAPIID: restAPIID, ParentID: parentID,
-		PathPart: pathPart, Path: fullPath, Methods: map[string]*driver.Method{},
-	}
-	ad.resources[res.ID] = res
+		fullPath := joinPath(parent.Path, pathPart)
+		if existing := findByPath(ad.resources, fullPath); existing != nil {
+			return cerrors.Newf(cerrors.AlreadyExists,
+				"Another resource with the same parent already has this name: %s", pathPart)
+		}
 
-	out := copyResource(res)
+		// A parent may have at most one variable (path-parameter) child. Real API
+		// Gateway rejects a second variable sibling with a different name as a
+		// ConflictException; allowing both ({id} then {name}) would make matchRoute
+		// nondeterministic (it depends on Go map iteration order).
+		if isPathParam(pathPart) {
+			if sib := findVariableSibling(ad.resources, parentID); sib != nil && sib.PathPart != pathPart {
+				return cerrors.Newf(cerrors.AlreadyExists,
+					"A sibling (%s) of this resource already has a variable path part -- only one is allowed", sib.PathPart)
+			}
+		}
 
-	return &out, nil
+		res := &driver.Resource{
+			ID: genID(), RestAPIID: restAPIID, ParentID: parentID,
+			PathPart: pathPart, Path: fullPath, Methods: map[string]*driver.Method{},
+		}
+		ad.resources[res.ID] = res
+
+		out := copyResource(res)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetResources lists every resource of a REST API.
@@ -65,9 +70,6 @@ func (m *Mock) GetResources(_ context.Context, restAPIID string) ([]driver.Resou
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := make([]driver.Resource, 0, len(ad.resources))
 	for _, r := range ad.resources {
@@ -89,22 +91,21 @@ func (m *Mock) DeleteResource(_ context.Context, restAPIID, resourceID string) e
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.resources[resourceID]; !ok {
+			return cerrors.New(cerrors.NotFound, msgResourceNotFound)
+		}
 
-	if _, ok := ad.resources[resourceID]; !ok {
-		return cerrors.New(cerrors.NotFound, msgResourceNotFound)
-	}
+		if resourceID == ad.api.RootResourceID {
+			return cerrors.New(cerrors.InvalidArgument, "Cannot remove the root resource of the RestApi")
+		}
 
-	if resourceID == ad.api.RootResourceID {
-		return cerrors.New(cerrors.InvalidArgument, "Cannot remove the root resource of the RestApi")
-	}
+		for _, id := range descendants(ad.resources, resourceID) {
+			delete(ad.resources, id)
+		}
 
-	for _, id := range descendants(ad.resources, resourceID) {
-		delete(ad.resources, id)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // descendants returns resourceID plus every resource beneath it in the tree
@@ -137,9 +138,6 @@ func (m *Mock) GetResource(_ context.Context, restAPIID, resourceID string) (*dr
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	r, ok := ad.resources[resourceID]
 	if !ok {

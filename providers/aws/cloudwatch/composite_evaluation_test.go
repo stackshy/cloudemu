@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -471,7 +473,7 @@ func TestCompositeSnapshotKeepsSuppressor(t *testing.T) {
 	suppressed(t, m, 30, 40)
 	requireNoError(t, m.SetAlarmState(ctx, "a", stateAlarm, "breach"))
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored, _, _ := newClockMock()

@@ -23,6 +23,7 @@ func TestConcurrentTagsSDK(t *testing.T) {
 	const writers, readers, rounds = 4, 4, 15
 
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines}))
 	t.Cleanup(ts.Close)
 
@@ -118,6 +119,7 @@ func TestPowerNextToTagPatchSDK(t *testing.T) {
 	const rounds = 200
 
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines}))
 	t.Cleanup(ts.Close)
 

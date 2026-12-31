@@ -2,7 +2,6 @@ package grafana
 
 import (
 	"context"
-	"errors"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
@@ -68,8 +67,7 @@ func (m *Mock) changeLicense(id, status string, change func(*driver.Workspace) e
 // withoutConflict turns a ConflictException into a ValidationException, for the
 // operations that do not declare the first. It returns other errors as they are.
 func withoutConflict(err error) error {
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) && apiErr.Exception == driver.ExConflict {
+	if cerrors.ReasonOf(err) == driver.ExConflict {
 		return validation("workspaceId", "%s", cerrors.Message(err))
 	}
 

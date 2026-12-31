@@ -148,15 +148,11 @@ func (h *Handler) publishedKeys(ctx context.Context, email string) ([]publishedK
 }
 
 // toPublishedKey returns the public half of a stored key. It returns false for
-// a key that may not sign: a disabled one, or an uploaded one outside the
-// validity period of its certificate.
+// a key that may not sign: a disabled one, or one the provider marks Inactive
+// (such as an uploaded certificate outside its validity period).
 func (h *Handler) toPublishedKey(k *iamdriver.AccessKeyInfo) (publishedKey, bool) {
 	pk, ok := publicMaterial(k)
-	if !ok || h.isKeyDisabled(k.AccessKeyID) {
-		return publishedKey{}, false
-	}
-
-	if now := h.clock.Now(); pk.cert != nil && (now.Before(pk.cert.NotBefore) || now.After(pk.cert.NotAfter)) {
+	if !ok || k.Status == "Inactive" || h.isKeyDisabled(k.AccessKeyID) {
 		return publishedKey{}, false
 	}
 

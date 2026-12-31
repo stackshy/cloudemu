@@ -110,22 +110,16 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 }
 
 // highAvailability renders the server's HA configuration for an ARM response.
-// The mode defaults to Disabled so GET always reports HA faithfully; State is
-// Healthy while a standby is active (the mock provisions synchronously) and
-// NotEnabled otherwise.
+// State is Healthy while a standby is active (the mock provisions
+// synchronously) and NotEnabled otherwise.
 func highAvailability(inst *rdsdriver.Instance) *armHighAvailability {
-	mode := inst.HighAvailabilityMode
-	if mode == "" {
-		mode = rdsdriver.HAModeDisabled
-	}
-
 	state := "NotEnabled"
-	if rdsdriver.HAEnabled(mode) {
+	if rdsdriver.HAEnabled(inst.HighAvailabilityMode) {
 		state = "Healthy"
 	}
 
 	return &armHighAvailability{
-		Mode:                    mode,
+		Mode:                    inst.HighAvailabilityMode,
 		StandbyAvailabilityZone: inst.StandbyAvailabilityZone,
 		State:                   state,
 	}

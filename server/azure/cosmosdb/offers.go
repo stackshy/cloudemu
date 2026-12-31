@@ -7,7 +7,9 @@ import (
 	"strings"
 	"time"
 
-	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // offerState is the provisioned throughput recorded for a container.
@@ -15,6 +17,8 @@ type offerState struct {
 	manualThroughput int32
 	autoscaleMax     int32
 	autoscale        bool
+	// updatedAt is the provider's last write time of the offer.
+	updatedAt time.Time
 }
 
 // resourceRID is the "_rid" of the database or container named by key (a
@@ -36,48 +40,44 @@ func (h *Handler) recordOffer(key string, r *http.Request) {
 		return
 	}
 
-	h.meta.SetOffer(key, st.toOffer())
+	h.db.Meta().SetOffer(key, st.toOffer())
 }
 
 // setOffer stores the provisioned throughput for the resource named by key (a
 // container's qualified table name, or a database's dbNS). This is how the ARM
 // control plane's throughput write becomes visible to the data plane and vice
-// versa: both planes share the one offer store.
-func (h *Handler) setOffer(key string, st offerState) {
-	h.meta.SetOffer(key, st.toOffer())
+// versa: both planes share the one offer store. It returns the offer as stored,
+// with its write time.
+func (h *Handler) setOffer(key string, st offerState) offerState {
+	return fromOffer(h.db.Meta().SetOffer(key, st.toOffer()))
 }
 
 // getOffer returns the provisioned throughput for the resource named by key, or
 // ok=false when none is provisioned (a shared/serverless resource).
 func (h *Handler) getOffer(key string) (offerState, bool) {
-	o, ok := h.meta.Offer(key)
+	o, ok := h.db.Meta().Offer(key)
 
-	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale}, ok
+	return fromOffer(o), ok
 }
 
-// offerKeyByRID resolves an offer's resource id back to the resource key.
-func (h *Handler) offerKeyByRID(rid string) (string, bool) {
-	for _, key := range h.meta.OfferKeys() {
+func fromOffer(o dbdriver.CosmosOffer) offerState {
+	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale, updatedAt: o.UpdatedAt}
+}
+
+// offerKeyByRID resolves an offer's resource id back to the resource key, or
+// "" when no offer has it.
+func (h *Handler) offerKeyByRID(rid string) string {
+	for _, key := range h.db.Meta().OfferKeys() {
 		if resourceRID(key) == rid {
-			return key, true
+			return key
 		}
 	}
 
-	return "", false
+	return ""
 }
 
-// offerByID returns the offer of the resource whose _rid is rid.
-func (h *Handler) offerByID(rid string) (offerState, bool) {
-	key, ok := h.offerKeyByRID(rid)
-	if !ok {
-		return offerState{}, false
-	}
-
-	return h.getOffer(key)
-}
-
-func (st offerState) toOffer() cosmosprov.Offer {
-	return cosmosprov.Offer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
+func (st offerState) toOffer() dbdriver.CosmosOffer {
+	return dbdriver.CosmosOffer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
 }
 
 // parseOfferHeaders reads the manual (x-ms-offer-throughput) or autoscale
@@ -111,7 +111,7 @@ func parseOfferHeaders(r *http.Request) (offerState, bool) {
 func (h *Handler) serveOffers(w http.ResponseWriter, r *http.Request, path string) {
 	if path == offersPath {
 		if r.Method != http.MethodPost {
-			writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -128,7 +128,7 @@ func (h *Handler) serveOffers(w http.ResponseWriter, r *http.Request, path strin
 	case http.MethodPut:
 		h.replaceOffer(w, r, rid)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -147,7 +147,7 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 	offers := []map[string]any{}
 
 	if rid != "" {
-		if st, found := h.offerByID(rid); found {
+		if st, found := h.getOffer(h.offerKeyByRID(rid)); found {
 			offers = append(offers, offerDocument(rid, st))
 		}
 	}
@@ -160,19 +160,21 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
-	st, found := h.offerByID(rid)
-	if !found {
-		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
+	key := h.offerKeyByRID(rid)
+	if err := h.db.Meta().CheckOffer(key); err != nil {
+		writeErr(w, err)
 		return
 	}
+
+	st, _ := h.getOffer(key)
 
 	writeJSON(w, http.StatusOK, offerDocument(rid, st))
 }
 
 func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid string) {
-	key, found := h.offerKeyByRID(rid)
-	if !found {
-		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
+	key := h.offerKeyByRID(rid)
+	if err := h.db.Meta().CheckOffer(key); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -181,9 +183,7 @@ func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid strin
 		return
 	}
 
-	st := offerFromBody(item)
-
-	h.meta.SetOffer(key, st.toOffer())
+	st := h.setOffer(key, offerFromBody(item))
 
 	writeJSON(w, http.StatusOK, offerDocument(rid, st))
 }
@@ -226,7 +226,7 @@ func offerDocument(rid string, st offerState) map[string]any {
 		"_rid":            rid,
 		"_self":           self,
 		"_etag":           `"` + rid + `"`,
-		"_ts":             time.Now().Unix(),
+		sysTS:             tsOf(st.updatedAt),
 		"resource":        "colls/" + rid + "/",
 		"offerResourceId": rid,
 		"offerType":       "Invalid",

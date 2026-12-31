@@ -1,0 +1,98 @@
+# setup create nsg
+PUT rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+{"location": "eastus"}
+
+# setup create rt
+PUT rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+{"location": "eastus"}
+
+# setup create nat
+PUT rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+{"location": "eastus"}
+
+# setup create pip
+PUT rg:Microsoft.Network/publicIPAddresses/pip?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Static"}}
+
+# setup create natpip
+PUT rg:Microsoft.Network/publicIPAddresses/natpip?api-version=2023-09-01
+{"location": "eastus", "sku": {"name": "Standard"}, "properties": {"publicIPAllocationMethod": "Static"}}
+
+# setup bind natpip
+PUT rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+{"location": "eastus", "properties": {"publicIpAddresses": [{"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/natpip"}]}}
+
+# setup create the network
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}, "subnets": [{"name": "s", "properties": {"addressPrefix": "10.0.1.0/24", "networkSecurityGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg"}, "routeTable": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/routeTables/rt"}, "natGateway": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/natGateways/nat"}}}]}}
+
+# setup create the interface
+PUT rg:Microsoft.Network/networkInterfaces/nic?api-version=2023-09-01
+{"location": "eastus", "properties": {"networkSecurityGroup": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/networkSecurityGroups/nsg"}, "ipConfigurations": [{"name": "ipc", "properties": {"subnet": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/vn/subnets/s"}, "publicIPAddress": {"id": "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/publicIPAddresses/pip"}}}]}}
+
+# delete a network in use
+DELETE rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+
+# delete a subnet in use
+DELETE rg:Microsoft.Network/virtualNetworks/vn/subnets/s?api-version=2023-09-01
+
+# leave a subnet in use out of its network
+PUT rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+{"location": "eastus", "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}, "subnets": []}}
+
+# delete nsg in use
+DELETE rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+
+# delete rt in use
+DELETE rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+
+# delete nat in use
+DELETE rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+
+# delete pip in use
+DELETE rg:Microsoft.Network/publicIPAddresses/pip?api-version=2023-09-01
+
+# delete natpip in use
+DELETE rg:Microsoft.Network/publicIPAddresses/natpip?api-version=2023-09-01
+
+# setup delete the interface
+DELETE rg:Microsoft.Network/networkInterfaces/nic?api-version=2023-09-01
+
+# delete nsg used by a subnet
+DELETE rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+
+# setup delete the network
+DELETE rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
+
+# setup delete nsg
+DELETE rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+
+# delete nsg again
+DELETE rg:Microsoft.Network/networkSecurityGroups/nsg?api-version=2023-09-01
+
+# setup delete rt
+DELETE rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+
+# delete rt again
+DELETE rg:Microsoft.Network/routeTables/rt?api-version=2023-09-01
+
+# setup delete nat
+DELETE rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+
+# delete nat again
+DELETE rg:Microsoft.Network/natGateways/nat?api-version=2023-09-01
+
+# setup delete pip
+DELETE rg:Microsoft.Network/publicIPAddresses/pip?api-version=2023-09-01
+
+# delete pip again
+DELETE rg:Microsoft.Network/publicIPAddresses/pip?api-version=2023-09-01
+
+# setup delete natpip
+DELETE rg:Microsoft.Network/publicIPAddresses/natpip?api-version=2023-09-01
+
+# delete natpip again
+DELETE rg:Microsoft.Network/publicIPAddresses/natpip?api-version=2023-09-01
+
+# delete a missing network
+DELETE rg:Microsoft.Network/virtualNetworks/vn?api-version=2023-09-01
