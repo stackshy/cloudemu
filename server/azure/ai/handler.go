@@ -40,6 +40,7 @@ const (
 	collRaiBlocklists   = "raiBlocklists"
 	collCommitmentPlans = "commitmentPlans"
 	collPEC             = "privateEndpointConnections"
+	collCSConnections   = "connections"
 
 	typeDeletedAccounts = "deletedAccounts"
 	typeLocations       = "locations"
@@ -118,6 +119,18 @@ func (h *CognitiveServicesHandler) ServeHTTP(w http.ResponseWriter, r *http.Requ
 
 	if rp.SubResource == collRaiBlocklists {
 		h.serveRaiBlocklists(w, r, &rp)
+
+		return
+	}
+
+	if rp.SubResource == collCSConnections {
+		h.serveAccountConnections(w, r, &rp)
+
+		return
+	}
+
+	if rp.SubResource == collProjects && rp.SubResourceAction == collCSConnections {
+		h.serveProjectConnections(w, r, &rp)
 
 		return
 	}
