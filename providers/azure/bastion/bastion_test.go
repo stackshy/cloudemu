@@ -26,11 +26,18 @@ const bastionSubnet = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.Ne
 
 func ptr(b bool) *bool { return &b }
 
+func validIPConfigs() []driver.BastionHostIPConfig {
+	return []driver.BastionHostIPConfig{{Name: "c1", SubnetID: bastionSubnet}}
+}
+
 func TestCreateInjectsDefaults(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	stored, created, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{Location: "eastus"})
+	stored, created, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		Location:         "eastus",
+		IPConfigurations: validIPConfigs(),
+	})
 	requireNoError(t, err)
 
 	if !created {
@@ -54,17 +61,29 @@ func TestCreateHonorsExplicitValues(t *testing.T) {
 	m := newMock()
 
 	stored, _, err := m.CreateOrUpdateBastionHost(context.Background(), "rg", "b1", driver.BastionHost{
-		SKUName:    "Basic",
-		ScaleUnits: 5,
+		SKUName:          "Standard",
+		ScaleUnits:       5,
+		IPConfigurations: validIPConfigs(),
 	})
 	requireNoError(t, err)
 
-	if stored.SKUName != "Basic" {
-		t.Errorf("sku = %q, want Basic", stored.SKUName)
+	if stored.SKUName != "Standard" {
+		t.Errorf("sku = %q, want Standard", stored.SKUName)
 	}
 
 	if stored.ScaleUnits != 5 {
 		t.Errorf("scaleUnits = %d, want 5", stored.ScaleUnits)
+	}
+
+	basic, _, err := m.CreateOrUpdateBastionHost(context.Background(), "rg", "b2", driver.BastionHost{
+		SKUName:          "Basic",
+		ScaleUnits:       2,
+		IPConfigurations: validIPConfigs(),
+	})
+	requireNoError(t, err)
+
+	if basic.SKUName != "Basic" || basic.ScaleUnits != 2 {
+		t.Errorf("basic = (%q, %d), want (Basic, 2)", basic.SKUName, basic.ScaleUnits)
 	}
 }
 
@@ -72,12 +91,18 @@ func TestDNSNameStableAcrossUpdate(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	first, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{ScaleUnits: 2})
+	first, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		ScaleUnits:       2,
+		IPConfigurations: validIPConfigs(),
+	})
 	requireNoError(t, err)
 
 	dns := first.DNSName
 
-	second, created, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{ScaleUnits: 4})
+	second, created, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		ScaleUnits:       4,
+		IPConfigurations: validIPConfigs(),
+	})
 	requireNoError(t, err)
 
 	if created {
@@ -91,10 +116,12 @@ func TestDNSNameStableAcrossUpdate(t *testing.T) {
 
 func TestDNSNameDeterministic(t *testing.T) {
 	// Two independent stores must derive the same dnsName for the same identity.
-	a, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b1", driver.BastionHost{})
+	in := driver.BastionHost{IPConfigurations: validIPConfigs()}
+
+	a, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b1", in)
 	requireNoError(t, err)
 
-	b, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b1", driver.BastionHost{})
+	b, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b1", in)
 	requireNoError(t, err)
 
 	if a.DNSName != b.DNSName {
@@ -102,7 +129,7 @@ func TestDNSNameDeterministic(t *testing.T) {
 	}
 
 	// A different name must derive a different dnsName.
-	c, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b2", driver.BastionHost{})
+	c, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b2", in)
 	requireNoError(t, err)
 
 	if a.DNSName == c.DNSName {
@@ -116,6 +143,7 @@ func TestFlagsPreserved(t *testing.T) {
 	stored, _, err := m.CreateOrUpdateBastionHost(context.Background(), "rg", "b1", driver.BastionHost{
 		DisableCopyPaste: ptr(false),
 		EnableTunneling:  ptr(true),
+		IPConfigurations: validIPConfigs(),
 	})
 	requireNoError(t, err)
 
@@ -183,7 +211,7 @@ func TestDelete(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{})
+	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{IPConfigurations: validIPConfigs()})
 	requireNoError(t, err)
 
 	requireNoError(t, m.DeleteBastionHost(ctx, "rg", "b1"))
@@ -198,11 +226,11 @@ func TestListScopedAndSorted(t *testing.T) {
 	ctx := context.Background()
 
 	for _, n := range []string{"b-c", "b-a", "b-b"} {
-		_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg1", n, driver.BastionHost{})
+		_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg1", n, driver.BastionHost{IPConfigurations: validIPConfigs()})
 		requireNoError(t, err)
 	}
 
-	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg2", "other", driver.BastionHost{})
+	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg2", "other", driver.BastionHost{IPConfigurations: validIPConfigs()})
 	requireNoError(t, err)
 
 	scoped, err := m.ListBastionHosts(ctx, "rg1")
@@ -235,5 +263,242 @@ func TestCreateNeedsTheBastionSubnet(t *testing.T) {
 	})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Errorf("create in another subnet = %v, want InvalidArgument", err)
+	}
+}
+
+func TestCreateRejectsInvalidSKUAndSettings(t *testing.T) {
+	cases := map[string]driver.BastionHost{
+		"unknown sku": {
+			SKUName:          "Ultra",
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard scaleUnits 1": {
+			SKUName:          "Standard",
+			ScaleUnits:       1,
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard scaleUnits negative": {
+			SKUName:          "Standard",
+			ScaleUnits:       -1,
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard scaleUnits 51": {
+			SKUName:          "Standard",
+			ScaleUnits:       51,
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard scaleUnits 99": {
+			SKUName:          "Standard",
+			ScaleUnits:       99,
+			IPConfigurations: validIPConfigs(),
+		},
+		"premium scaleUnits 1": {
+			SKUName:          "Premium",
+			ScaleUnits:       1,
+			IPConfigurations: validIPConfigs(),
+		},
+		"premium scaleUnits 51": {
+			SKUName:          "Premium",
+			ScaleUnits:       51,
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic scaleUnits 5": {
+			SKUName:          "Basic",
+			ScaleUnits:       5,
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic scaleUnits 1": {
+			SKUName:          "Basic",
+			ScaleUnits:       1,
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic scaleUnits 99": {
+			SKUName:          "Basic",
+			ScaleUnits:       99,
+			IPConfigurations: validIPConfigs(),
+		},
+		"developer scaleUnits 5": {
+			SKUName:    "Developer",
+			ScaleUnits: 5,
+		},
+		"basic enableTunneling": {
+			SKUName:          "Basic",
+			EnableTunneling:  ptr(true),
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic enableShareableLink": {
+			SKUName:             "Basic",
+			EnableShareableLink: ptr(true),
+			IPConfigurations:    validIPConfigs(),
+		},
+		"basic enableIpConnect": {
+			SKUName:          "Basic",
+			EnableIPConnect:  ptr(true),
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic enableFileCopy": {
+			SKUName:          "Basic",
+			EnableFileCopy:   ptr(true),
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic disableCopyPaste": {
+			SKUName:          "Basic",
+			DisableCopyPaste: ptr(true),
+			IPConfigurations: validIPConfigs(),
+		},
+		"developer enableTunneling": {
+			SKUName:         "Developer",
+			EnableTunneling: ptr(true),
+		},
+		"developer enableShareableLink": {
+			SKUName:             "Developer",
+			EnableShareableLink: ptr(true),
+		},
+		"standard sessionRecording": {
+			SKUName:          "Standard",
+			OtherProps:       map[string]any{"enableSessionRecording": true},
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic sessionRecording": {
+			SKUName:          "Basic",
+			OtherProps:       map[string]any{"enableSessionRecording": true},
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard privateOnly": {
+			SKUName:          "Standard",
+			OtherProps:       map[string]any{"enablePrivateOnlyBastion": true},
+			IPConfigurations: validIPConfigs(),
+		},
+		"basic privateOnly": {
+			SKUName:          "Basic",
+			OtherProps:       map[string]any{"enablePrivateOnlyBastion": true},
+			IPConfigurations: validIPConfigs(),
+		},
+		"default missing ipConfigurations": {},
+		"basic missing ipConfigurations":   {SKUName: "Basic"},
+		"standard missing ipConfigurations": {
+			SKUName: "Standard",
+		},
+		"premium missing ipConfigurations": {
+			SKUName: "Premium",
+		},
+	}
+
+	for name, in := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := newMock().CreateOrUpdateBastionHost(context.Background(), "rg", "b1", in)
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("err = %v, want InvalidArgument", err)
+			}
+		})
+	}
+}
+
+func TestCreateAcceptsValidSKUConfigurations(t *testing.T) {
+	ctx := context.Background()
+
+	cases := []struct {
+		name      string
+		host      driver.BastionHost
+		wantSKU   string
+		wantUnits int
+	}{
+		{
+			name: "developer without ipConfigurations",
+			host: driver.BastionHost{
+				SKUName:        "Developer",
+				EnableKerberos: ptr(true),
+			},
+			wantSKU:   "Developer",
+			wantUnits: 2,
+		},
+		{
+			name: "basic with false standard flags and kerberos",
+			host: driver.BastionHost{
+				SKUName:             "Basic",
+				ScaleUnits:          2,
+				EnableTunneling:     ptr(false),
+				EnableShareableLink: ptr(false),
+				DisableCopyPaste:    ptr(false),
+				EnableKerberos:      ptr(true),
+				IPConfigurations:    validIPConfigs(),
+			},
+			wantSKU:   "Basic",
+			wantUnits: 2,
+		},
+		{
+			name: "standard max scale and all standard features",
+			host: driver.BastionHost{
+				SKUName:             "Standard",
+				ScaleUnits:          50,
+				EnableTunneling:     ptr(true),
+				EnableShareableLink: ptr(true),
+				EnableIPConnect:     ptr(true),
+				EnableFileCopy:      ptr(true),
+				DisableCopyPaste:    ptr(true),
+				IPConfigurations:    validIPConfigs(),
+			},
+			wantSKU:   "Standard",
+			wantUnits: 50,
+		},
+		{
+			name: "premium with premium features",
+			host: driver.BastionHost{
+				SKUName:          "Premium",
+				ScaleUnits:       50,
+				OtherProps:       map[string]any{"enableSessionRecording": true, "enablePrivateOnlyBastion": true},
+				IPConfigurations: validIPConfigs(),
+			},
+			wantSKU:   "Premium",
+			wantUnits: 50,
+		},
+		{
+			name: "case insensitive sku normalization",
+			host: driver.BastionHost{
+				SKUName:          "standard",
+				IPConfigurations: validIPConfigs(),
+			},
+			wantSKU:   "Standard",
+			wantUnits: 2,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			stored, _, err := newMock().CreateOrUpdateBastionHost(ctx, "rg", "b1", tc.host)
+			requireNoError(t, err)
+
+			if stored.SKUName != tc.wantSKU || stored.ScaleUnits != tc.wantUnits {
+				t.Errorf("got (%q, %d), want (%q, %d)", stored.SKUName, stored.ScaleUnits, tc.wantSKU, tc.wantUnits)
+			}
+		})
+	}
+}
+
+func TestInvalidUpdatePreservesExistingHost(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		SKUName:          "Standard",
+		ScaleUnits:       4,
+		IPConfigurations: validIPConfigs(),
+	})
+	requireNoError(t, err)
+
+	_, _, err = m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		SKUName:          "Standard",
+		ScaleUnits:       99,
+		IPConfigurations: validIPConfigs(),
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("invalid update err = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetBastionHost(ctx, "rg", "b1")
+	requireNoError(t, err)
+
+	if got.ScaleUnits != 4 {
+		t.Errorf("scaleUnits = %d after rejected update, want 4", got.ScaleUnits)
 	}
 }

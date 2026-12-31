@@ -20,11 +20,16 @@ import (
 var _ driver.BastionHosts = (*Mock)(nil)
 
 const (
+	skuDeveloper = "Developer"
+	skuBasic     = "Basic"
 	// skuStandard is the sku Azure applies when a request omits it.
 	skuStandard = "Standard"
+	skuPremium  = "Premium"
 	// defaultScaleUnits is the scale-unit count Azure applies when a request
-	// omits scaleUnits (the Standard-sku minimum).
+	// omits scaleUnits (the fixed Basic count and the Standard/Premium minimum).
 	defaultScaleUnits = 2
+	minScaleUnits     = 2
+	maxScaleUnits     = 50
 	// subnetName is the only name Azure accepts for the subnet of a host.
 	subnetName = "AzureBastionSubnet"
 	// dnsNamePrefix / dnsNameSuffix bracket the computed, globally-addressable
@@ -82,15 +87,26 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "bastion host name is required")
 	}
 
-	if err := checkSubnets(host.IPConfigurations); err != nil {
+	stored := cloneHost(host)
+	stored.Name = name
+	stored.ResourceGroup = rg
+
+	sku, err := canonicalSKU(stored.SKUName)
+	if err != nil {
+		return nil, false, err
+	}
+
+	stored.SKUName = sku
+
+	if stored.ScaleUnits == 0 {
+		stored.ScaleUnits = defaultScaleUnits
+	}
+
+	if err = validateHost(&stored); err != nil {
 		return nil, false, err
 	}
 
 	existing, existed := m.hosts.Get(key(rg, name))
-
-	stored := cloneHost(host)
-	stored.Name = name
-	stored.ResourceGroup = rg
 
 	switch {
 	case existed && existing.DNSName != "":
@@ -99,19 +115,115 @@ func (m *Mock) CreateOrUpdateBastionHost(
 		stored.DNSName = bastionDNSName(key(rg, name))
 	}
 
-	if stored.SKUName == "" {
-		stored.SKUName = skuStandard
-	}
-
-	if stored.ScaleUnits == 0 {
-		stored.ScaleUnits = defaultScaleUnits
-	}
-
 	m.hosts.Set(key(rg, name), stored)
 
 	out := cloneHost(stored)
 
 	return &out, !existed, nil
+}
+
+func canonicalSKU(name string) (string, error) {
+	switch {
+	case name == "" || strings.EqualFold(name, skuStandard):
+		return skuStandard, nil
+	case strings.EqualFold(name, skuDeveloper):
+		return skuDeveloper, nil
+	case strings.EqualFold(name, skuBasic):
+		return skuBasic, nil
+	case strings.EqualFold(name, skuPremium):
+		return skuPremium, nil
+	default:
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid Bastion host sku %q. Allowed values are Developer, Basic, Standard, Premium.", name)
+	}
+}
+
+func validateHost(host *driver.BastionHost) error {
+	if err := checkScaleUnits(host.SKUName, host.ScaleUnits); err != nil {
+		return err
+	}
+
+	if err := checkStandardFeatures(host); err != nil {
+		return err
+	}
+
+	if err := checkPremiumFeatures(host); err != nil {
+		return err
+	}
+
+	return checkIPConfigurations(host)
+}
+
+func checkScaleUnits(sku string, units int) error {
+	if units < minScaleUnits || units > maxScaleUnits {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"scaleUnits must be between %d and %d, got %d.", minScaleUnits, maxScaleUnits, units)
+	}
+
+	if sku != skuStandard && sku != skuPremium && units != defaultScaleUnits {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"scaleUnits cannot be set to %d for Bastion host sku %s; host scaling requires Standard or Premium.", units, sku)
+	}
+
+	return nil
+}
+
+func checkStandardFeatures(host *driver.BastionHost) error {
+	if host.SKUName == skuStandard || host.SKUName == skuPremium {
+		return nil
+	}
+
+	for _, f := range []struct {
+		name    string
+		enabled bool
+	}{
+		{"enableTunneling", flagEnabled(host.EnableTunneling)},
+		{"enableShareableLink", flagEnabled(host.EnableShareableLink)},
+		{"enableIpConnect", flagEnabled(host.EnableIPConnect)},
+		{"enableFileCopy", flagEnabled(host.EnableFileCopy)},
+		{"disableCopyPaste", flagEnabled(host.DisableCopyPaste)},
+	} {
+		if f.enabled {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s requires Bastion host sku Standard or Premium, not %s.", f.name, host.SKUName)
+		}
+	}
+
+	return nil
+}
+
+func checkPremiumFeatures(host *driver.BastionHost) error {
+	if host.SKUName == skuPremium {
+		return nil
+	}
+
+	for _, prop := range []string{"enableSessionRecording", "enablePrivateOnlyBastion"} {
+		if otherPropTrue(host.OtherProps, prop) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"%s requires Bastion host sku Premium, not %s.", prop, host.SKUName)
+		}
+	}
+
+	return nil
+}
+
+func checkIPConfigurations(host *driver.BastionHost) error {
+	if host.SKUName != skuDeveloper && len(host.IPConfigurations) == 0 {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Bastion host sku %s requires at least one ipConfiguration.", host.SKUName)
+	}
+
+	return checkSubnets(host.IPConfigurations)
+}
+
+func flagEnabled(p *bool) bool {
+	return p != nil && *p
+}
+
+func otherPropTrue(props map[string]any, name string) bool {
+	v, ok := props[name].(bool)
+
+	return ok && v
 }
 
 // checkSubnets refuses a subnet that does not have the name Azure requires.
