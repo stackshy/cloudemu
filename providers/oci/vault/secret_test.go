@@ -106,6 +106,51 @@ func TestCreateOCISecretRejections(t *testing.T) {
 	}
 }
 
+func TestCreateOCISecretRejectsAsymmetricKey(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+
+	shapes := []struct {
+		name   string
+		shape  driver.OCIKeyShape
+		expect cerrors.Code
+	}{
+		{name: "RSA key", shape: rsaShape, expect: cerrors.InvalidArgument},
+		{name: "ECDSA key", shape: p256Shape, expect: cerrors.InvalidArgument},
+		{name: "AES key", shape: aesShape, expect: cerrors.OK},
+	}
+
+	for _, tc := range shapes {
+		t.Run(tc.name, func(t *testing.T) {
+			v, err := m.CreateVault(ctx, &driver.OCIVaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
+			require.NoError(t, err)
+
+			k, err := m.CreateKey(ctx, &driver.OCIKeySpec{
+				CompartmentID: testCompartment,
+				VaultID:       v.ID,
+				DisplayName:   "k",
+				Shape:         tc.shape,
+			})
+			require.NoError(t, err)
+
+			_, err = m.CreateOCISecret(ctx, &driver.OCISecretSpec{
+				CompartmentID: testCompartment,
+				VaultID:       v.ID,
+				KeyID:         k.ID,
+				Name:          "s",
+				Content:       []byte("v"),
+			})
+
+			if tc.expect == cerrors.OK {
+				require.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Equal(t, tc.expect, cerrors.GetCode(err))
+		})
+	}
+}
+
 func TestListOCISecretsFiltersByCompartmentVaultAndName(t *testing.T) {
 	ctx := t.Context()
 	m := newTestMock()
