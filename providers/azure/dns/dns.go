@@ -95,8 +95,20 @@ func recordKey(zoneID, name, recordType, setID string) string {
 
 // CreateZone creates a new Azure DNS zone.
 func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	zone, err := m.newZone(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	m.zones.Set(zone.ID, zone)
+
+	return &zone, nil
+}
+
+// newZone builds the zone cfg describes, without storing it.
+func (m *Mock) newZone(cfg *driver.ZoneConfig) (driver.ZoneInfo, error) {
 	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "zone name is required")
+		return driver.ZoneInfo{}, cerrors.New(cerrors.InvalidArgument, "zone name is required")
 	}
 
 	// Derive the ARM id's subscription/resource group from the request scope,
@@ -116,19 +128,14 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		tags[k] = v
 	}
 
-	zone := driver.ZoneInfo{
+	return driver.ZoneInfo{
 		ID:          id,
 		Name:        cfg.Name,
 		Private:     cfg.Private,
 		RecordCount: 0,
 		Tags:        tags,
 		Scope:       cfg.Scope,
-	}
-
-	m.zones.Set(id, zone)
-	result := zone
-
-	return &result, nil
+	}, nil
 }
 
 // DeleteZone deletes an Azure DNS zone by ID.

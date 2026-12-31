@@ -11378,6 +11378,10 @@
             "doc": "CheckRecordSetDelete refuses the SOA and NS record sets at the apex, which"
           },
           {
+            "name": "CreateZoneIfAbsent",
+            "doc": "CreateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
+          },
+          {
             "name": "DeleteRecordAtomic",
             "doc": "DeleteRecordAtomic deletes a record set whose ETag is ifMatch."
           },
