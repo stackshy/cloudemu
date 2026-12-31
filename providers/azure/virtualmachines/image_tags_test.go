@@ -16,6 +16,7 @@ func TestUpdateImageTagsNilEmptyAndReplace(t *testing.T) {
 	img, err := m.CreateImage(ctx, driver.ImageConfig{
 		Name:     "img-1",
 		OSDiskID: "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/disks/os-disk-1",
+		OSType:   "Linux", OSState: "Generalized",
 		Tags: map[string]string{
 			"keep":                    "me",
 			"cloudemu:azureImageName": "img-1",

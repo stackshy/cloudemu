@@ -158,7 +158,15 @@ PUT rg2:Microsoft.Compute/images/i?api-version=2023-09-01
 
 # create an image from a disk
 PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
-{"properties":{"storageProfile":{"osDisk":{"managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk without osType
+PUT rg:Microsoft.Compute/images/noostype?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk with an unknown osState
+PUT rg:Microsoft.Compute/images/badosstate?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Bogus","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
 
 # create an image from a snapshot
 PUT rg:Microsoft.Compute/images/snap?api-version=2023-09-01
