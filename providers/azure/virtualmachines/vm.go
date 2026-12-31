@@ -42,6 +42,7 @@ var (
 	_ driver.KeyPairGenerator        = (*Mock)(nil)
 	_ driver.AzureDiskAccessor       = (*Mock)(nil)
 	_ driver.AzureSSHKeyUpdater      = (*Mock)(nil)
+	_ driver.AzureScopedSSHKeys      = (*Mock)(nil)
 	_ driver.AzureDiskDeleteOptioner = (*Mock)(nil)
 )
 
@@ -236,7 +237,11 @@ type Mock struct {
 	// treeMu makes each parent/child check and its write one step for host
 	// groups, reservation groups and galleries, so a child create cannot land
 	// in a parent that a concurrent delete has just found empty.
-	treeMu      sync.Mutex
+	treeMu sync.Mutex
+	// keyPairMu makes a scoped SSH key create-or-replace (existence check
+	// plus write) one step, so concurrent PUTs of one name cannot interleave
+	// their checks and writes.
+	keyPairMu   sync.Mutex
 	sm          *statemachine.Machine
 	opts        *config.Options
 	ipCounter   atomic.Int64

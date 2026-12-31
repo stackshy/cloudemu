@@ -15,6 +15,9 @@ import (
 // test needs key material Azure would accept.
 const validTestKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv updated@cloudemu"
 
+// validTestKeyB is a second valid ed25519 line, for replace transitions.
+const validTestKeyB = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAINy3X3H0rY6nziWFtSMRfv58ReXKe8wnX2NdCOHeqwz6 other@cloudemu"
+
 func TestGeneralizeInstance(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
@@ -191,4 +194,84 @@ func TestUpdateKeyPairRejectsInvalidPublicKey(t *testing.T) {
 
 	_, hadTeam := after.Tags["team"]
 	assert.False(t, hadTeam, "refused update changed the tags")
+}
+
+// TestCreateOrUpdateKeyPairScoped pins the scoped PUT operation: it creates
+// or replaces in one call, validates the supplied key before mutating (a
+// refused call leaves a stored key and its tags exactly as they were), and
+// a keyless call stores no key material (a keyless replace drops the
+// previously supplied key).
+func TestCreateOrUpdateKeyPairScoped(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const (
+		sub = "sub-1"
+		rg  = "rg-1"
+	)
+
+	bad := "hello"
+
+	// Invalid key on a new name: refused, nothing stored.
+	_, err := m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "kbad", &bad, map[string]string{"env": "test"})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v, want InvalidArgument", err)
+
+	_, err = m.GetKeyPairScoped(ctx, sub, rg, "kbad")
+	assert.True(t, cerrors.IsNotFound(err), "refused create stored a key: %v", err)
+
+	// Create with a valid key: scope and key are recorded in the tags.
+	keyA := validTestKey
+
+	created, err := m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", &keyA, map[string]string{"env": "test"})
+	require.NoError(t, err)
+	assert.Equal(t, validTestKey, created.Tags[publicKeyTagName])
+	assert.Equal(t, "test", created.Tags["env"])
+	assert.Equal(t, sub, created.Tags[subTag])
+	assert.Equal(t, rg, created.Tags[rgTag])
+
+	before, err := m.GetKeyPairScoped(ctx, sub, rg, "k1")
+	require.NoError(t, err)
+
+	// Invalid (and multiline) replaces are refused with the stored key and
+	// tags untouched.
+	for _, refused := range []string{bad, "hello\n" + validTestKey} {
+		_, err = m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", &refused, map[string]string{"team": "infra"})
+		require.Error(t, err)
+		assert.True(t, cerrors.IsInvalidArgument(err), "got %v, want InvalidArgument", err)
+
+		after, gerr := m.GetKeyPairScoped(ctx, sub, rg, "k1")
+		require.NoError(t, gerr)
+		assert.Equal(t, before.PublicKey, after.PublicKey)
+		assert.Equal(t, before.Tags, after.Tags)
+	}
+
+	// A valid replace updates the key material and replaces the tags.
+	keyB := validTestKeyB
+
+	replaced, err := m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", &keyB, map[string]string{"team": "infra"})
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, replaced.PublicKey)
+	assert.Equal(t, validTestKeyB, replaced.Tags[publicKeyTagName])
+	assert.Equal(t, "infra", replaced.Tags["team"])
+
+	_, hasEnv := replaced.Tags["env"]
+	assert.False(t, hasEnv, "replace must replace tags wholesale: %v", replaced.Tags)
+
+	// A keyless replace drops the supplied key material entirely.
+	replaced, err = m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", nil, map[string]string{"team": "x"})
+	require.NoError(t, err)
+
+	_, hasKey := replaced.Tags[publicKeyTagName]
+	assert.False(t, hasKey, "keyless replace kept the publicKey tag: %v", replaced.Tags)
+	assert.Equal(t, "mock-public-key-k1", replaced.PublicKey)
+	assert.Equal(t, "x", replaced.Tags["team"])
+
+	// A keyless create works and stores no key material.
+	created, err = m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k2", nil, map[string]string{"env": "test"})
+	require.NoError(t, err)
+
+	_, hasKey = created.Tags[publicKeyTagName]
+	assert.False(t, hasKey, "keyless create stored a publicKey tag: %v", created.Tags)
+	assert.Equal(t, "mock-public-key-k2", created.PublicKey)
 }

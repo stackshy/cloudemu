@@ -133,37 +133,27 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	cfg := computedriver.KeyPairConfig{
-		Name:    rp.ResourceName,
-		KeyType: "rsa",
-		Tags:    mergeTags(req.Tags, rp.ResourceName, req.Properties.PublicKey, rp.ResourceGroup, rp.Subscription),
-	}
-
 	// ARM CreateOrUpdate is idempotent: a repeated PUT replaces the resource
-	// in place rather than failing with AlreadyExists. Names are unique per
-	// resource group, so only this group's key is replaced. When the PUT
-	// carries a new publicKey over an existing key, update in place through
-	// the scoped provider call: it validates the key before mutating
-	// anything, so a refused PUT leaves the old key untouched and the handler
-	// needs no copy of the provider's key parsing. Without a carried key the
-	// replace keeps the delete+create shape; the merged tags then carry no
-	// caller-supplied key material, so that create cannot fail validation.
-	var key *computedriver.KeyPairInfo
-
-	var err error
-
-	if _, findErr := h.find(r.Context(), rp); findErr == nil && req.Properties.PublicKey != "" {
-		scoped, _ := h.keys() // find succeeded above, so the scoped calls are available
-		publicKey := req.Properties.PublicKey
-		key, err = scoped.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, &publicKey, cfg.Tags)
-	} else {
-		if findErr == nil {
-			_ = h.deleteKey(r.Context(), rp)
-		}
-
-		key, err = h.compute.CreateKeyPair(r.Context(), cfg)
+	// rather than failing with AlreadyExists. Names are unique per resource
+	// group, so only this group's key is replaced. The whole decision —
+	// create or replace, and validating any carried publicKey before
+	// mutating — is one provider operation; the handler only translates.
+	scoped, scopedErr := h.keys()
+	if scopedErr != nil {
+		azurearm.WriteCErr(w, scopedErr)
+		return
 	}
 
+	var publicKey *string
+
+	if req.Properties.PublicKey != "" {
+		publicKey = &req.Properties.PublicKey
+	}
+
+	key, err := scoped.CreateOrUpdateKeyPairScoped(
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, publicKey,
+		mergeTags(req.Tags, rp.ResourceName, req.Properties.PublicKey, rp.ResourceGroup, rp.Subscription),
+	)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

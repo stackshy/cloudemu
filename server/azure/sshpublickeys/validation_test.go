@@ -1,14 +1,22 @@
 package sshpublickeys_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -22,10 +30,14 @@ const (
 func newKeyValidationServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	// A FakeClock on both the provider and the server, so nothing in this
+	// suite depends on the real time.
+	clk := config.NewFakeClock(time.Date(2026, 12, 31, 0, 0, 0, 0, time.UTC))
+	cloudP := cloudemu.NewAzure(config.WithClock(clk))
 	srv := azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines,
 		SSHPublicKeys:   cloudP.VirtualMachines,
+		Clock:           clk,
 	})
 
 	ts := httptest.NewTLSServer(srv)
@@ -156,13 +168,27 @@ func TestSSHKeyValidationRefusesNonKey(t *testing.T) {
 	}
 
 	// Creating without a publicKey keeps working, and a tags-only PATCH on
-	// such a key is not refused.
+	// such a key is not refused: the tag is stored and the (provider-minted)
+	// key material is left exactly as it was.
 	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("nokey"), `{"location":"eastus"}`); status != http.StatusOK {
 		t.Fatalf("PUT without publicKey status = %d, want 200", status)
 	}
 
+	keyBefore := storedPublicKey(t, ts, "nokey")
+
 	if status, _ := doKeyReq(t, ts, http.MethodPatch, keyPath("nokey"), `{"tags":{"team":"infra"}}`); status != http.StatusOK {
 		t.Fatalf("tags-only PATCH status = %d, want 200", status)
+	}
+
+	_, getBody := doKeyReq(t, ts, http.MethodGet, keyPath("nokey"), "")
+
+	tags, _ := getBody["tags"].(map[string]any)
+	if tags["team"] != "infra" {
+		t.Errorf("tags after tags-only PATCH = %v, want team=infra stored", tags)
+	}
+
+	if got := storedPublicKey(t, ts, "nokey"); got != keyBefore {
+		t.Errorf("publicKey after tags-only PATCH = %q, want unchanged %q", got, keyBefore)
 	}
 }
 
@@ -289,5 +315,95 @@ func TestSSHKeyValidationRefusesMultilineKey(t *testing.T) {
 
 	if got := storedPublicKey(t, ts, "k1"); got != validKeyB+"\n" {
 		t.Errorf("after trailing-newline PATCH publicKey = %q, want stored verbatim %q", got, validKeyB+"\n")
+	}
+}
+
+// assertSDKInvalidParameter proves err is the SDK surface of Azure's refusal:
+// an *azcore.ResponseError with HTTP 400 and error code InvalidParameter.
+func assertSDKInvalidParameter(t *testing.T, err error, what string) {
+	t.Helper()
+
+	if err == nil {
+		t.Fatalf("%s: SDK call succeeded, want 400 InvalidParameter", what)
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("%s: error = %T %v, want *azcore.ResponseError", what, err, err)
+	}
+
+	if respErr.StatusCode != http.StatusBadRequest {
+		t.Errorf("%s: status = %d, want 400", what, respErr.StatusCode)
+	}
+
+	if respErr.ErrorCode != "InvalidParameter" {
+		t.Errorf("%s: error code = %q, want InvalidParameter", what, respErr.ErrorCode)
+	}
+}
+
+// TestSDKSSHKeyValidationRefusesInvalidPUTAndPATCH proves the refusal reaches
+// real armcompute SDK callers (not just raw HTTP): an invalid publicKey on
+// PUT (Create) and PATCH (Update) over an existing key surfaces as HTTP 400
+// InvalidParameter, and the stored key and tags are unchanged afterwards.
+func TestSDKSSHKeyValidationRefusesInvalidPUTAndPATCH(t *testing.T) {
+	ts := newKeyValidationServer(t)
+	client := newSSHClient(t, ts)
+	ctx := context.Background()
+
+	if _, err := client.Create(ctx, "rg-1", "sdkk", armcompute.SSHPublicKeyResource{
+		Location:   to.Ptr("eastus"),
+		Tags:       map[string]*string{"env": to.Ptr("test")},
+		Properties: &armcompute.SSHPublicKeyResourceProperties{PublicKey: to.Ptr(validKeyA)},
+	}, nil); err != nil {
+		t.Fatalf("SDK create valid key: %v", err)
+	}
+
+	assertUnchanged := func(what string) {
+		t.Helper()
+
+		got, err := client.Get(ctx, "rg-1", "sdkk", nil)
+		if err != nil {
+			t.Fatalf("%s: SDK Get after refused call: %v", what, err)
+		}
+
+		if got.Properties == nil || got.Properties.PublicKey == nil || *got.Properties.PublicKey != validKeyA {
+			t.Errorf("%s: stored publicKey = %v, want unchanged %q", what, got.Properties, validKeyA)
+		}
+
+		if got.Tags["env"] == nil || *got.Tags["env"] != "test" {
+			t.Errorf("%s: stored tags = %v, want env=test unchanged", what, got.Tags)
+		}
+
+		if _, ok := got.Tags["team"]; ok {
+			t.Errorf("%s: refused call changed tags: %v", what, got.Tags)
+		}
+	}
+
+	// Invalid PUT over the existing key.
+	_, err := client.Create(ctx, "rg-1", "sdkk", armcompute.SSHPublicKeyResource{
+		Location:   to.Ptr("eastus"),
+		Tags:       map[string]*string{"team": to.Ptr("infra")},
+		Properties: &armcompute.SSHPublicKeyResourceProperties{PublicKey: to.Ptr("hello")},
+	}, nil)
+	assertSDKInvalidParameter(t, err, "SDK PUT invalid over existing")
+	assertUnchanged("after refused SDK PUT")
+
+	// Invalid PATCH over the existing key.
+	_, err = client.Update(ctx, "rg-1", "sdkk", armcompute.SSHPublicKeyUpdateResource{
+		Tags:       map[string]*string{"team": to.Ptr("infra")},
+		Properties: &armcompute.SSHPublicKeyResourceProperties{PublicKey: to.Ptr("hello")},
+	}, nil)
+	assertSDKInvalidParameter(t, err, "SDK PATCH invalid over existing")
+	assertUnchanged("after refused SDK PATCH")
+
+	// Invalid PUT on a new name creates nothing.
+	_, err = client.Create(ctx, "rg-1", "sdkbad", armcompute.SSHPublicKeyResource{
+		Location:   to.Ptr("eastus"),
+		Properties: &armcompute.SSHPublicKeyResourceProperties{PublicKey: to.Ptr("hello")},
+	}, nil)
+	assertSDKInvalidParameter(t, err, "SDK PUT invalid on new key")
+
+	if _, err := client.Get(ctx, "rg-1", "sdkbad", nil); err == nil {
+		t.Error("SDK Get refused new key succeeded, want error (nothing created)")
 	}
 }

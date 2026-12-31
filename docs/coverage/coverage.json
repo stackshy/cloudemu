@@ -6825,6 +6825,10 @@
         "doc": "AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique",
         "operations": [
           {
+            "name": "CreateOrUpdateKeyPairScoped",
+            "doc": "CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one"
+          },
+          {
             "name": "DeleteKeyPairScoped"
           },
           {
