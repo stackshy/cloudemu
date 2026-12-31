@@ -128,11 +128,11 @@ curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot -T backup.json
 The server can also keep save points in its memory. Save one, empty the server, and go back:
 
 ```sh
-aws s3 mb s3://demo
+aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before
 curl -X POST http://127.0.0.1:4566/_cloudemu/reset
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before/rewind
-aws s3 ls # demo is there again
+aws --endpoint-url http://127.0.0.1:4566 s3 ls # demo is there again
 ```
 
 You can also copy, list and delete them:
