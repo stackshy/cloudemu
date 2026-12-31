@@ -243,8 +243,9 @@ type Mock struct {
 	// in a parent that a concurrent delete has just found empty.
 	treeMu sync.Mutex
 	// keyPairMu makes a scoped SSH key create-or-replace (existence check
-	// plus write) one step, so concurrent PUTs of one name cannot interleave
-	// their checks and writes.
+	// plus write) and a scoped update one step, so concurrent PUTs of one
+	// name cannot interleave their checks and writes, and a tags-only
+	// update cannot restore a stale publicKey tag over a concurrent PUT.
 	keyPairMu   sync.Mutex
 	sm          *statemachine.Machine
 	opts        *config.Options
@@ -1758,16 +1759,24 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 // ssh.ParseAuthorizedKey alone is not enough: it reads a whole
 // authorized_keys file — skipping lines it cannot read and stopping after
 // the first key — so "hello\nssh-ed25519 ..." would pass and the junk would
-// be stored with the key. A publicKey is a single key line: past trailing
-// newlines (the form ssh.MarshalAuthorizedKey emits) it must contain no
-// further line breaks, parse with no authorized_keys options, and leave no
-// remainder.
+// be stored with the key. A publicKey is a single key line: past one
+// trailing line ending (the form ssh.MarshalAuthorizedKey emits) it must
+// contain no further line breaks, parse with no authorized_keys options,
+// and leave no remainder.
 func validateSSHPublicKey(publicKey string) error {
 	if publicKey == "" {
 		return nil
 	}
 
-	line := strings.TrimRight(publicKey, "\r\n")
+	line := publicKey
+
+	switch {
+	case strings.HasSuffix(line, "\r\n"):
+		line = line[:len(line)-len("\r\n")]
+	case strings.HasSuffix(line, "\n"), strings.HasSuffix(line, "\r"):
+		line = line[:len(line)-1]
+	}
+
 	if line == "" || strings.ContainsAny(line, "\r\n") {
 		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
 	}
@@ -1800,12 +1809,20 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 		keyType = keyTypeRSA
 	}
 
+	// A supplied key (carried in the publicKeyTag tag, validated above) is
+	// the stored PublicKey, so a direct create and a later update with the
+	// same key agree; without one the provider mints its placeholder.
+	publicKey := "mock-public-key-" + cfg.Name
+	if supplied := cfg.Tags[publicKeyTag]; supplied != "" {
+		publicKey = supplied
+	}
+
 	kp := &driver.KeyPairInfo{
 		ID:          idgen.AzureID("sub", "rg", "Microsoft.Compute", "sshPublicKeys", cfg.Name),
 		Name:        cfg.Name,
 		Fingerprint: "fp-" + cfg.Name,
 		KeyType:     keyType,
-		PublicKey:   "mock-public-key-" + cfg.Name,
+		PublicKey:   publicKey,
 		PrivateKey:  "mock-private-key-" + cfg.Name,
 		CreatedAt:   m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
 		Tags:        copyTags(cfg.Tags),
@@ -1844,11 +1861,20 @@ func (m *Mock) generateKeyPairAt(key, name, keyType string) (*driver.KeyPairInfo
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
+	// The write runs under keyPairMu, like a scoped create-or-replace and a
+	// scoped update, and the publicKey tag is synced to the generated key
+	// in the same step: readers prefer the tag over PublicKey, so leaving
+	// it in place would keep returning the replaced key.
+	m.keyPairMu.Lock()
+	defer m.keyPairMu.Unlock()
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		kp.KeyType = keyType
 		kp.PublicKey = pub
 		kp.PrivateKey = priv
 		kp.Fingerprint = "fp-" + name
+
+		syncPublicKeyTag(kp)
 	})
 }
 
