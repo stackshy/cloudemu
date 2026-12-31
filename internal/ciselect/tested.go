@@ -128,7 +128,6 @@ type history struct {
 
 var (
 	errOtherFiles = errors.New("the files are not those of its head")
-	errNoGreen    = errors.New("no green run")
 	errStillRuns  = fmt.Errorf("it did not end in %s", testedEnds)
 )
 
