@@ -147,6 +147,10 @@ func (s *ClusterState) updateConfigMap(req *Request, namespace, name string) (*R
 		return nil, err
 	}
 
+	if err := configMapImmutableError(cur, &in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -204,6 +208,10 @@ func (s *ClusterState) patchConfigMap(req *Request, namespace, name string) (*Re
 	patched.ResourceVersion = s.rvForLocked(req)
 
 	if err := newFinalizersError("", "ConfigMap", cur, patched); err != nil {
+		return nil, err
+	}
+
+	if err := configMapImmutableError(cur, patched); err != nil {
 		return nil, err
 	}
 
