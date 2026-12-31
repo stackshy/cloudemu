@@ -123,6 +123,38 @@ func TestTickCronJobs_FiresOnceAtBoundary(t *testing.T) {
 	}
 }
 
+// TestTickCronJobs_FollowsUTC ticks on a machine in another time zone. The run is
+// counted from the creation time first, then from a lastScheduleTime that was
+// written with an offset.
+func TestTickCronJobs_FollowsUTC(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("UTC+05:30", 5*60*60+30*60)
+
+	t.Cleanup(func() { time.Local = local })
+
+	for name, last := range map[string]string{
+		"from the creation time":    "",
+		"from the lastScheduleTime": "2026-01-01T05:31:00+05:30",
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, clock := newCronFixture(t)
+			cj := putCronJob(t, state, "daily", "0 9 * * *", "", 0)
+
+			if last != "" {
+				_ = unstructured.SetNestedField(cj.Object, last, "status", "lastScheduleTime")
+			}
+
+			clock.Advance(10 * time.Hour)
+			state.TickCronJobs()
+
+			got, _, _ := unstructured.NestedString(cj.Object, "status", "lastScheduleTime")
+			if want := "2026-01-01T09:00:00Z"; got != want {
+				t.Fatalf("ran for %s, want %s", got, want)
+			}
+		})
+	}
+}
+
 func TestTickCronJobs_NotDue(t *testing.T) {
 	state, _ := newCronFixture(t)
 	putCronJob(t, state, "nightly", "0 0 * * *", "", 0)
