@@ -6922,6 +6922,10 @@
         "doc": "ListEnvironments returns every environment in a project+location."
       },
       {
+        "name": "ListImageVersions",
+        "doc": "ListImageVersions lists the images offered in a location."
+      },
+      {
         "name": "UpdateEnvironment",
         "doc": "UpdateEnvironment applies a masked update from desired and returns a"
       }

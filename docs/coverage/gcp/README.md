@@ -23,7 +23,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [CloudRun](./cloudrun.md): 30 operations
 - [CloudSQL](./cloudsql.md): 21 operations
 - [CloudTasks](./cloudtasks.md): 16 operations
-- [Composer](./composer.md): 6 operations
+- [Composer](./composer.md): 7 operations
 - [DataCatalog](./datacatalog.md): 21 operations
 - [DataFusion](./datafusion.md): 9 operations
 - [Dataform](./dataform.md): 7 operations

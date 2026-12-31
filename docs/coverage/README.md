@@ -57,7 +57,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `codeartifact`: AWS [CodeArtifact](./aws/codeartifact.md) (15 operations)
 - `cognito`: AWS [Cognito](./aws/cognito.md) (50 operations)
 - `communication`: Azure [Communication](./azure/communication.md) (5 operations)
-- `composer`: GCP [Composer](./gcp/composer.md) (6 operations)
+- `composer`: GCP [Composer](./gcp/composer.md) (7 operations)
 - `compute`: AWS [EC2](./aws/ec2.md), Azure [VirtualMachines](./azure/virtualmachines.md), GCP [GCE](./gcp/gce.md), OCI [Compute](./oci/compute.md) (37 operations)
 - `configservice`: AWS [Config](./aws/config.md) (102 operations)
 - `containerapps`: Azure [ContainerApps](./azure/containerapps.md) (38 operations)

@@ -3,13 +3,14 @@
 
 This page lists what CloudEmu can do for Composer on GCP. In Go, it is the interface `driver.Composer` of the `composer` service. See also [all GCP services](./README.md).
 
-## Operations (6)
+## Operations (7)
 
 - `CreateEnvironment`: CreateEnvironment provisions a new RUNNING environment (returns a completed
 - `DeleteEnvironment`: DeleteEnvironment removes an environment (returns a completed LRO).
 - `GetEnvironment`: GetEnvironment returns an environment by project/location/id.
 - `GetOperation`: GetOperation resolves a (done) long-running operation by name.
 - `ListEnvironments`: ListEnvironments returns every environment in a project+location.
+- `ListImageVersions`: ListImageVersions lists the images offered in a location.
 - `UpdateEnvironment`: UpdateEnvironment applies a masked update from desired and returns a
 
 ## Not in scope
