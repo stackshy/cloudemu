@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/crypto/ssh"
+
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
@@ -107,5 +109,63 @@ func TestGenerateKeyPairReturnsPrivateKey(t *testing.T) {
 
 	if got.Properties.PublicKey != out.PublicKey {
 		t.Errorf("resource publicKey=%q not persisted from generateKeyPair (%q)", got.Properties.PublicKey, out.PublicKey)
+	}
+}
+
+// TestGenerateKeyPairEncryptionType verifies that encryptionType picks the key
+// type, that RSA stays the default, and that both halves belong together.
+func TestGenerateKeyPairEncryptionType(t *testing.T) {
+	ts := newSSHServer(t)
+	putSSHKey(t, ts, "key-type")
+
+	generate := func(body string) (status int, publicKey, privateKey string) {
+		t.Helper()
+
+		resp, err := ts.Client().Post(ts.URL+sshKeyPath("key-type")+"/generateKeyPair"+apiVersion, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		var out struct {
+			PublicKey  string `json:"publicKey"`
+			PrivateKey string `json:"privateKey"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+			t.Fatal(err)
+		}
+
+		return resp.StatusCode, out.PublicKey, out.PrivateKey
+	}
+
+	for body, want := range map[string]string{
+		`{"encryptionType":"Ed25519"}`: "ssh-ed25519",
+		`{"encryptionType":"RSA"}`:     "ssh-rsa",
+		`{}`:                           "ssh-rsa",
+		"":                             "ssh-rsa",
+	} {
+		status, pub, priv := generate(body)
+		if status != http.StatusOK {
+			t.Fatalf("body %q: status = %d, want 200", body, status)
+		}
+
+		signer, err := ssh.ParsePrivateKey([]byte(priv))
+		if err != nil {
+			t.Fatalf("body %q: private key does not parse: %v", body, err)
+		}
+
+		if got := signer.PublicKey().Type(); got != want {
+			t.Errorf("body %q: key type = %s, want %s", body, got, want)
+		}
+
+		if got := string(ssh.MarshalAuthorizedKey(signer.PublicKey())); got != pub {
+			t.Errorf("body %q: public key %q does not match the private key", body, pub)
+		}
+	}
+
+	for _, body := range []string{`{"encryptionType":"DSA"}`, `{`} {
+		if status, _, _ := generate(body); status != http.StatusBadRequest {
+			t.Errorf("body %q: status = %d, want 400", body, status)
+		}
 	}
 }

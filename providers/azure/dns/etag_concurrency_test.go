@@ -11,7 +11,7 @@ import (
 
 // TestUpsertRecordAtomicIfNoneMatchCreateOnly locks Azure DNS's create-only
 // precondition: If-None-Match:"*" must succeed the first time a record set is
-// written and fail FailedPrecondition on a second call at the same key, since
+// written and fail Aborted on a second call at the same key, since
 // the record set already exists by then.
 func TestUpsertRecordAtomicIfNoneMatchCreateOnly(t *testing.T) {
 	m := newTestMock()
@@ -36,13 +36,13 @@ func TestUpsertRecordAtomicIfNoneMatchCreateOnly(t *testing.T) {
 	}
 
 	_, _, err = m.UpsertRecordAtomic(ctx, cfg, "", wildcardETag)
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("second create-only upsert: err=%v, want FailedPrecondition", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("second create-only upsert: err=%v, want Aborted", err)
 	}
 }
 
 // TestUpsertRecordAtomicIfMatch locks Azure DNS's conditional-update
-// precondition: a stale If-Match is rejected FailedPrecondition without
+// precondition: a stale If-Match is rejected Aborted without
 // mutating the record, and the current etag succeeds and mints a new one.
 func TestUpsertRecordAtomicIfMatch(t *testing.T) {
 	m := newTestMock()
@@ -64,8 +64,8 @@ func TestUpsertRecordAtomicIfMatch(t *testing.T) {
 	cfg.Values = []string{"192.0.2.99"}
 
 	_, _, err = m.UpsertRecordAtomic(ctx, cfg, "not-the-current-etag", "")
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match: err=%v, want FailedPrecondition", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match: err=%v, want Aborted", err)
 	}
 
 	unchanged, err := m.GetRecord(ctx, zone.ID, "www", "A")
@@ -89,7 +89,7 @@ func TestUpsertRecordAtomicIfMatch(t *testing.T) {
 	}
 
 	// If-Match against a record set that does not exist at all is NotFound, not
-	// FailedPrecondition.
+	// Aborted.
 	missingCfg := driver.RecordConfig{ZoneID: zone.ID, Name: "missing", Type: "A", TTL: 300, Values: []string{"192.0.2.1"}}
 	if _, _, err = m.UpsertRecordAtomic(ctx, missingCfg, "some-etag", ""); !cerrors.IsNotFound(err) {
 		t.Fatalf("If-Match on missing record: err=%v, want NotFound", err)
@@ -115,8 +115,8 @@ func TestDeleteRecordAtomicIfMatch(t *testing.T) {
 		t.Fatalf("create record: %v", err)
 	}
 
-	if err = m.DeleteRecordAtomic(ctx, zone.ID, "www", "A", "stale-etag"); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match delete: err=%v, want FailedPrecondition", err)
+	if err = m.DeleteRecordAtomic(ctx, zone.ID, "www", "A", "stale-etag"); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match delete: err=%v, want Aborted", err)
 	}
 
 	if _, err = m.GetRecord(ctx, zone.ID, "www", "A"); err != nil {
@@ -136,7 +136,7 @@ func TestDeleteRecordAtomicIfMatch(t *testing.T) {
 // the ETag CAS: N goroutines race UpsertRecordAtomic with If-None-Match:"*" at
 // the same record-set key starting from an empty store. Exactly one may
 // succeed (the whole point of the create-only precondition) and every loser
-// must see FailedPrecondition, never a silent double-create or a lost update.
+// must see Aborted, never a silent double-create or a lost update.
 // Run with -race -count=20 to catch the TOCTOU class of bug a separate
 // check-then-write (rather than one lock covering both) would allow.
 func TestUpsertRecordAtomicConcurrencyCreateOnly(t *testing.T) {
@@ -176,7 +176,7 @@ func TestUpsertRecordAtomicConcurrencyCreateOnly(t *testing.T) {
 			switch {
 			case uerr == nil:
 				succeeds++
-			case cerrors.IsFailedPrecondition(uerr):
+			case cerrors.GetCode(uerr) == cerrors.Aborted:
 				fails++
 			default:
 				t.Errorf("unexpected error: %v", uerr)

@@ -98,7 +98,7 @@ func TestSDKSameInstanceIDPerLocationAndProject(t *testing.T) {
 	parents := []string{
 		"projects/demo/locations/us-central1",
 		"projects/demo/locations/europe-west1",
-		"projects/other/locations/us-central1",
+		"projects/" + otherProject + "/locations/us-central1",
 	}
 
 	for i, p := range parents {

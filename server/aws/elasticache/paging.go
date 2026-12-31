@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 // Describe* list calls take MaxRecords (20-100, default 100) and an opaque
@@ -18,11 +18,11 @@ const (
 	minListRecords     = 20
 	maxListRecords     = 100
 	markerPrefix       = "ec-off:"
-	faultInvalidParamV = ecprovider.FaultInvalidParameterValue
+	faultInvalidParamV = cachedriver.FaultInvalidParameterValue
 )
 
 func paramValueError(format string, args ...any) error {
-	return ecprovider.NewFault(cerrors.InvalidArgument, faultInvalidParamV, format, args...)
+	return cerrors.NewReasonf(cerrors.InvalidArgument, faultInvalidParamV, format, args...)
 }
 
 // pageOf applies MaxRecords/Marker to a fully materialized list and returns the

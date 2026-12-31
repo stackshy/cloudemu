@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // Curves an ECDSA key can name.
@@ -47,7 +48,7 @@ var curveOfLength = map[int]string{
 // newMaterial generates the key a version of the given shape holds: raw bytes
 // for AES, PKCS#8 DER for RSA and ECDSA. RSA generation is slow, so callers do
 // not hold mu.
-func newMaterial(shape KeyShape) ([]byte, error) {
+func newMaterial(shape driver.OCIKeyShape) ([]byte, error) {
 	var (
 		priv crypto.PrivateKey
 		err  error
@@ -124,7 +125,7 @@ func randomBytes(n int) []byte {
 type cryptoKey struct {
 	keyID     string
 	versionID string
-	shape     KeyShape
+	shape     driver.OCIKeyShape
 	material  []byte
 	rotated   bool // the key has more than one version
 }
@@ -133,34 +134,9 @@ type cryptoKey struct {
 // current one when versionID is empty.
 func (m *Mock) cryptoKeyFor(keyID, versionID string) (*cryptoKey, error) {
 	m.mu.RLock()
-	ck, err := m.usableKeyLocked(keyID, versionID)
-	m.mu.RUnlock()
+	defer m.mu.RUnlock()
 
-	if err != nil || ck.material != nil {
-		return ck, err
-	}
-
-	// The version came from a snapshot taken before versions held material.
-	material, err := newMaterial(ck.shape)
-	if err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	kv, err := m.keyVersionLocked(keyID, ck.versionID)
-	if err != nil {
-		return nil, err
-	}
-
-	if kv.Material == nil {
-		kv.Material = material
-	}
-
-	ck.material = kv.Material
-
-	return ck, nil
+	return m.usableKeyLocked(keyID, versionID)
 }
 
 // usableKeyLocked checks that a key, its vault and the version asked for can
@@ -206,16 +182,6 @@ func (m *Mock) rotatedLocked(keyID string) bool {
 	}
 
 	return versions > 1
-}
-
-// fixCurvesLocked corrects the curve of ECDSA keys from a snapshot taken before
-// CreateKey checked it, so a key reports the curve its length gives it.
-func (m *Mock) fixCurvesLocked() {
-	for _, k := range m.keys.All() {
-		if curve, ok := curveOfLength[k.Shape.Length]; ok && k.Shape.Algorithm == AlgorithmECDSA {
-			k.Shape.CurveID = curve
-		}
-	}
 }
 
 // requireAlgorithm checks that the key is one of the algorithms an operation

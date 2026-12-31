@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,7 +26,7 @@ func newKeysClient(t *testing.T) *azkeys.Client {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
-	client, err := azkeys.NewClient(ts.URL+"/default", fakeCred{}, &azkeys.ClientOptions{
+	client, err := azkeys.NewClient(ts.URL+"/default", sdkconfig.AzureCredential(), &azkeys.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},

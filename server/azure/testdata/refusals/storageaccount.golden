@@ -1,0 +1,111 @@
+== an invalid account name
+400 application/json
+{"error":{"code":"AccountNameInvalid","message":"Bad-Name is not a valid storage account name. Storage account name must be between 3 and 24 characters in length and use numbers and lower-case letters only."}}
+== an account without a sku
+400 application/json
+{"error":{"code":"MissingRequiredParameter","message":"Required parameter sku is missing (null)."}}
+== an account with an unknown sku
+400 application/json
+{"error":{"code":"InvalidSkuName","message":"The sku name 'Nope' is not a valid storage account sku."}}
+== setup an account without a location
+200
+== availability of an invalid name
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-01-01' for type 'subscriptions/Microsoft.Storage'. The supported api-versions are '2015-11-01, 2016-02-01, 2016-06-01, 2016-07-01, 2016-09-01, 2017-05-10, 2018-02-01, 2018-05-01, 2018-06-01, 2019-03-01, 2019-05-01, 2019-05-10, 2019-06-01, 2019-07-01, 2019-08-01, 2019-10-01, 2019-11-01, 2020-01-01, 2020-06-01, 2020-08-01, 2020-10-01, 2021-01-01, 2021-04-01, 2022-09-01, 2022-12-01, 2023-07-01, 2024-03-01, 2024-07-01, 2024-11-01, 2025-03-01, 2025-04-01'."}}
+== availability of a taken name
+400 application/json
+{"error":{"code":"NoRegisteredProviderFound","message":"No registered resource provider found for API version '2023-01-01' for type 'subscriptions/Microsoft.Storage'. The supported api-versions are '2015-11-01, 2016-02-01, 2016-06-01, 2016-07-01, 2016-09-01, 2017-05-10, 2018-02-01, 2018-05-01, 2018-06-01, 2019-03-01, 2019-05-01, 2019-05-10, 2019-06-01, 2019-07-01, 2019-08-01, 2019-10-01, 2019-11-01, 2020-01-01, 2020-06-01, 2020-08-01, 2020-10-01, 2021-01-01, 2021-04-01, 2022-09-01, 2022-12-01, 2023-07-01, 2024-03-01, 2024-07-01, 2024-11-01, 2025-03-01, 2025-04-01'."}}
+== change the sku to an unknown one
+400 application/json
+{"error":{"code":"InvalidSkuName","message":"The sku name 'Nope' is not a valid storage account sku."}}
+== the account from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/first' under resource group 'rg2' was not found."}}
+== a missing account
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/ghost' under resource group 'rg' was not found."}}
+== create over the name of another resource group
+409 application/json
+{"error":{"code":"StorageAccountInAnotherResourceGroup","message":"The account first is already in another resource group in this subscription."}}
+== create over the default account
+409 application/json
+{"error":{"code":"StorageAccountAlreadyTaken","message":"The storage account named cloudemu is already taken."}}
+== an account sas without services
+400 application/json
+{"error":{"code":"MissingRequiredParameter","message":"Required parameter signedServices is missing (null)."}}
+== an account sas without permission or expiry
+400 application/json
+{"error":{"code":"MissingRequiredParameter","message":"Required parameter signedExpiry is missing (null)."}}
+== an account sas with an unknown key
+400 application/json
+{"error":{"code":"InvalidValuesForRequestParameters","message":"Values for request parameters are invalid: keyToSign."}}
+== setup an account sas
+200
+== a service sas without a resource
+400 application/json
+{"error":{"code":"MissingRequiredParameter","message":"Required parameter canonicalizedResource is missing (null)."}}
+== a service sas without permission
+400 application/json
+{"error":{"code":"MissingRequiredParameter","message":"signedPermission and signedExpiry are required without a signedIdentifier."}}
+== setup a service sas with an identifier
+200
+== a container with a short name
+400 application/json
+{"error":{"code":"ContainerOperationFailure","message":"The specified resource name length is not within the permissible limits."}}
+== a container with an invalid name
+400 application/json
+{"error":{"code":"ContainerOperationFailure","message":"The specified resource name contains invalid characters."}}
+== a queue with an invalid name
+400 application/json
+{"error":{"code":"QueueNameInvalid","message":"Queue name must be 3-63 lowercase letters, numbers or hyphens."}}
+== a queue
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/queueServices/default/queues/orders","name":"orders","type":"Microsoft.Storage/storageAccounts/queueServices/queues","properties":{"metadata":{"a":"b"},"approximateMessageCount":0}}
+== the queue again
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/queueServices/default/queues/orders","name":"orders","type":"Microsoft.Storage/storageAccounts/queueServices/queues","properties":{"metadata":{"a":"b"},"approximateMessageCount":0}}
+== a missing queue
+404 application/json
+{"error":{"code":"QueueNotFound","message":"The specified queue does not exist."}}
+== delete a missing queue
+204 application/json
+
+== queues
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/queueServices/default/queues/orders","name":"orders","type":"Microsoft.Storage/storageAccounts/queueServices/queues","properties":{"metadata":{"a":"b"}}}]}
+== a table with an invalid name
+400 application/json
+{"error":{"code":"OutOfRangeInput","message":"Table name must be 3-63 letters or numbers and start with a letter."}}
+== a table
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/tableServices/default/tables/people","name":"people","type":"Microsoft.Storage/storageAccounts/tableServices/tables","properties":{"tableName":"people"}}
+== a missing table
+404 application/json
+{"error":{"code":"TableNotFound","message":"The table specified does not exist."}}
+== tables
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Storage/storageAccounts/first/tableServices/default/tables/people","name":"people","type":"Microsoft.Storage/storageAccounts/tableServices/tables","properties":{"tableName":"people"}}]}
+== a missing management policy
+404 application/json
+{"error":{"code":"ManagementPolicyNotFound","message":"No ManagementPolicy found for account first"}}
+== a management policy without a policy
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The management policy requires properties.policy."}}
+== a management policy that is null
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"The management policy requires properties.policy."}}
+== a management policy with properties that are no object
+400 application/json
+{"error":{"code":"InvalidRequestContent","message":"properties must be an object"}}
+== delete a missing management policy
+204 application/json
+
+== a service that is not the default
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"The Resource 'Microsoft.Storage/storageAccounts/first/queueServices/other' under resource group 'rg' was not found."}}
+== an unknown child of a service
+404 application/json
+{"error":{"code":"InvalidResourceType","message":"The resource type 'storageAccounts/queueServices/nope' could not be found in the namespace 'Microsoft.Storage' for api version '2023-01-01'."}}
+== a management policy with another name
+404 application/json
+{"error":{"code":"ManagementPolicyNotFound","message":"No ManagementPolicy found for account first"}}

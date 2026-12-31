@@ -1,14 +1,10 @@
 package memorystore
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -16,10 +12,7 @@ import (
 const (
 	defaultRedisPort    = 6379
 	defaultRedisVersion = "REDIS_6_X"
-	defaultTier         = "BASIC"
 	tierStandardHA      = "STANDARD_HA"
-	defaultConnectMode  = "DIRECT_PEERING"
-	defaultNetwork      = "default"
 	defaultZoneSuffix   = "-a"
 	defaultMemorySizeGb = 1
 	// readReplicasEnabled is the readReplicasMode that makes Memorystore expose a
@@ -83,34 +76,14 @@ type listInstancesResponse struct {
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON mirrors google.longrunning.Operation. Mutating ops complete
-// inline, so `done` is always true; `response` carries the resulting resource.
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Done     bool            `json:"done"`
-	Response json.RawMessage `json:"response,omitempty"`
-}
-
 // instanceResourceName builds the full API resource name for an instance.
 func instanceResourceName(project, location, instanceID string) string {
 	return "projects/" + project + "/locations/" + location + "/instances/" + instanceID
 }
 
-// instanceName is the full resource name of the instance a request addresses,
-// which is also its name in the cache driver.
-func (rt *route) instanceName() string {
-	return instanceResourceName(rt.project, rt.location, rt.name)
-}
-
-// operationResourceName builds the full API resource name for an operation.
-func operationResourceName(project, location, operationID string) string {
-	return "projects/" + project + "/locations/" + location + "/operations/" + operationID
-}
-
 // resolveLocation returns the instance's stored region (the create-time location
-// tag), falling back to the request-path location for instances created before
-// the tag existed (or restored snapshots that predate it).
+// tag), falling back to the request-path location for an instance created
+// through the Go API, which has no tag.
 func resolveLocation(fallback string, tags map[string]string) string {
 	if v := tags[locationTag]; v != "" {
 		return v
@@ -156,23 +129,18 @@ func hostAndPort(endpoint string) (string, int64) {
 func toInstanceJSON(project, location, instanceID string, info *cachedriver.CacheInfo) instanceJSON {
 	host, port := hostAndPort(info.Endpoint)
 
-	tier := defaultTier
-	if info.NodeType != "" {
-		tier = info.NodeType
-	}
-
 	// The instance's true location is authoritative for the resource name and zone
 	// (the request path may be a wildcard, or a scoping check that has already
-	// passed). Legacy instances without the tag fall back to the request location.
+	// passed). An instance without the tag falls back to the request location.
 	location = resolveLocation(location, info.Tags)
 	zone := zoneForLocation(location, info.Tags[locationIDTag])
-	standby := alternativeZone(location, zone, tier, info.Tags)
+	standby := alternativeZone(location, zone, info.NodeType, info.Tags)
 	spec := storedSpec(info)
 
 	inst := instanceJSON{
 		Name:               instanceResourceName(project, location, instanceID),
 		DisplayName:        info.Tags[displayNameTag],
-		Tier:               tier,
+		Tier:               info.NodeType,
 		MemorySizeGb:       int64(spec.MemorySizeGB),
 		RedisVersion:       redisVersion(info),
 		State:              stateOrReady(info.Status),
@@ -184,8 +152,8 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		AlternativeZone:    standby,
 		CurrentLocationID:  currentZone(zone, standby, info),
 		ReservedIPRng:      spec.ReservedIPRange,
-		AuthorizedNetwork:  authorizedNetworkOrDefault(project, spec.AuthorizedNetwork),
-		ConnectMode:        connectModeOrDefault(spec.ConnectMode),
+		AuthorizedNetwork:  networkName(project, info.AuthorizedNetwork),
+		ConnectMode:        info.ConnectMode,
 		PersistenceIAMID:   persistenceIAMIdentity(project),
 		RedisConfigs:       spec.RedisConfigs,
 		AuthEnabled:        info.AuthTokenEnabled,
@@ -241,29 +209,14 @@ func currentZone(zone, standby string, info *cachedriver.CacheInfo) string {
 	return zone
 }
 
-// authorizedNetworkOrDefault normalizes the instance's authorized VPC network to
-// the full projects/{p}/global/networks/{n} form real Memorystore returns,
-// defaulting to the "default" network when unspecified.
-func authorizedNetworkOrDefault(project, network string) string {
-	if network == "" {
-		network = defaultNetwork
-	}
-
+// networkName normalizes the instance's authorized VPC network to the full
+// projects/{p}/global/networks/{n} form real Memorystore returns.
+func networkName(project, network string) string {
 	if strings.Contains(network, "/") {
 		return network
 	}
 
 	return "projects/" + project + "/global/networks/" + network
-}
-
-// connectModeOrDefault defaults the connect mode to DIRECT_PEERING, as real
-// Memorystore does when the field is omitted at create time.
-func connectModeOrDefault(mode string) string {
-	if mode == "" {
-		return defaultConnectMode
-	}
-
-	return mode
 }
 
 // persistenceIAMIdentity returns the output-only service-account identity
@@ -300,7 +253,7 @@ const (
 	// created in, so Get/List scope by location and reconstruct the resource name
 	// from the instance's true location rather than the request path. Real
 	// Memorystore instance names are unique per (project, location).
-	locationTag = "cloudemu:gcpLocation"
+	locationTag = cachedriver.RedisLocationTag
 )
 
 // fieldMask is the set of instance fields a PATCH updateMask selects. A nil mask
@@ -397,9 +350,10 @@ func (m fieldMask) mapMode(field string) mapFieldMode {
 // stringTagField pairs an updateMask field path with the reserved tag key and
 // request value that back it, so simple string fields fold in via one loop.
 type stringTagField struct {
-	field string
-	tag   string
-	value string
+	field     string
+	tag       string
+	value     string
+	patchable bool // instances.patch can change it
 }
 
 // instanceTags folds the GCP-specific request fields into the tag map. A non-nil
@@ -456,7 +410,7 @@ func applyLabels(out map[string]string, body *instanceJSON, mask fieldMask) {
 // applyStringTags folds the simple string fields in, honoring the mask.
 func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, patch bool) {
 	for _, f := range stringTagFields(body) {
-		if patch && !updatableField(f.field) {
+		if patch && !f.patchable {
 			continue
 		}
 
@@ -468,10 +422,10 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
-		{fieldDisplayName, displayNameTag, body.DisplayName},
-		{"locationId", locationIDTag, body.LocationID},
-		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
-		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},
+		{fieldDisplayName, displayNameTag, body.DisplayName, true},
+		{"locationId", locationIDTag, body.LocationID, false},
+		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone, false},
+		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion, true},
 	}
 }
 
@@ -519,77 +473,9 @@ func stateOrReady(status string) string {
 	return status
 }
 
-// emptyResponse is google.protobuf.Empty wrapped as an Any, a delete
-// operation's response.
-//
-//nolint:gochecknoglobals // immutable wire constant
-var emptyResponse = json.RawMessage(`{"@type":"type.googleapis.com/google.protobuf.Empty"}`)
-
-// instanceResponseAny encodes inst as the google.protobuf.Any a create or
-// update operation's response carries. The gapic Wait unpacks the response by
-// its "@type", so without it the call fails with a mismatched message type.
-//
-//nolint:gocritic // instanceJSON is the response value, encoded once per operation.
-func instanceResponseAny(inst instanceJSON) (json.RawMessage, error) {
-	return json.Marshal(struct {
-		Type string `json:"@type"`
-		instanceJSON
-	}{Type: "type.googleapis.com/google.cloud.redis.v1.Instance", instanceJSON: inst})
-}
-
-// operationMetadata is google.cloud.redis.v1.OperationMetadata as an Any.
-func (h *Handler) operationMetadata(target, verb string) json.RawMessage {
-	now := h.clock.Now().UTC().Format(time.RFC3339Nano)
-
-	raw, err := json.Marshal(map[string]string{
-		"@type":      "type.googleapis.com/google.cloud.redis.v1.OperationMetadata",
-		"createTime": now,
-		"endTime":    now,
-		"target":     target,
-		"verb":       verb,
-		"apiVersion": "v1",
-	})
-	if err != nil {
-		return nil
-	}
-
-	return raw
-}
-
-// writeOperation answers a mutation with a completed google.longrunning.Operation
-// and records it with the shared LRO poller, so a client polling the returned
-// name resolves the same done operation in the full server.
-func (h *Handler) writeOperation(w http.ResponseWriter, rt *route, instanceID, verb string, resp json.RawMessage) {
-	name := operationResourceName(rt.project, rt.location, opmeta.NewID(h.clock.Now()))
-	meta := h.operationMetadata(instanceResourceName(rt.project, rt.location, instanceID), verb)
-
-	h.ops.RegisterWithMetadata(name, resp, meta)
-
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: name, Metadata: meta, Done: true, Response: resp})
-}
-
-// writeInstanceOperation is writeOperation with the instance as the response.
-func (h *Handler) writeInstanceOperation(
-	w http.ResponseWriter, rt *route, instanceID, verb string, info *cachedriver.CacheInfo,
-) {
-	raw, err := instanceResponseAny(toInstanceJSON(rt.project, rt.location, instanceID, info))
-	if err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
-		return
-	}
-
-	h.writeOperation(w, rt, instanceID, verb, raw)
-}
-
-// lookup fetches the addressed instance, answering a miss in this project and
-// location with the full resource name.
+// lookup fetches the addressed instance.
 func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
-	info, err := h.cache.GetCache(r.Context(), rt.instanceName())
-	if cerrors.IsNotFound(err) {
-		writeInstanceNotFound(w, *rt)
-		return nil, false
-	}
-
+	info, err := h.cache.GetCache(r.Context(), rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return nil, false
@@ -598,13 +484,7 @@ func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*ca
 	return info, true
 }
 
-// writeError maps a driver error to the Google shape. FAILED_PRECONDITION is a
-// 400 on this API.
+// writeError maps a driver error to the Google shape.
 func writeError(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-		return
-	}
-
 	gcprest.WriteCErr(w, err)
 }

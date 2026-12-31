@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -99,6 +100,12 @@ func TestAccountChildPathsNeverReachTheAccount(t *testing.T) {
 			http.StatusOK, `"name":"default"`},
 		{http.MethodDelete, "/fileServices/default", "", http.StatusMethodNotAllowed, ""},
 		{http.MethodGet, "/fileServices/other", "", http.StatusNotFound, "ResourceNotFound"},
+		{http.MethodPut, "/blobServices/other", `{"properties":{"isVersioningEnabled":true}}`, http.StatusBadRequest, "other"},
+		{http.MethodPut, "/blobServices/default", `{"properties":{"deleteRetentionPolicy":{"enabled":true,"days":400}}}`,
+			http.StatusBadRequest, "between 1 and 365"},
+		{http.MethodPut, "/blobServices/default", `{"properties":{"deleteRetentionPolicy":{"enabled":false}}}`,
+			http.StatusOK, `"name":"default"`},
+		{http.MethodGet, "/blobServices/default", "", http.StatusOK, `"isVersioningEnabled":false`},
 		{http.MethodGet, "/fileServices/default/shares", "", http.StatusOK, `"value":[]`},
 		{http.MethodGet, "/queueServices/default/queues/q1", "", http.StatusNotFound, "ResourceNotFound"},
 		{http.MethodPut, "/tableServices/default/tables/t1", "{}", http.StatusNotImplemented, "NotImplemented"},
@@ -160,7 +167,7 @@ func TestSDKManagementPolicyLifecycle(t *testing.T) {
 	ctx := context.Background()
 	s := newSettingsServer(t)
 
-	client, err := armstorage.NewManagementPoliciesClient("sub-1", fakeCred{}, s.armOptions())
+	client, err := armstorage.NewManagementPoliciesClient("sub-1", sdkconfig.AzureCredential(), s.armOptions())
 	require.NoError(t, err)
 
 	rule := func(days float32) armstorage.ManagementPolicy {
@@ -202,7 +209,7 @@ func TestSDKManagementPolicyLifecycle(t *testing.T) {
 func TestSDKFileServicesDefaults(t *testing.T) {
 	s := newSettingsServer(t)
 
-	client, err := armstorage.NewFileServicesClient("sub-1", fakeCred{}, s.armOptions())
+	client, err := armstorage.NewFileServicesClient("sub-1", sdkconfig.AzureCredential(), s.armOptions())
 	require.NoError(t, err)
 
 	got, err := client.GetServiceProperties(context.Background(), "rg-1", "stset1", nil)

@@ -357,3 +357,34 @@ func TestConcurrentCreateKeepsWinnersEngine(t *testing.T) {
 	assert.Equal(t, 1, engine.provisioned, "only the winner starts a server")
 	assert.Len(t, engine.running, 1, "the winner's server is still running: %s", info.Endpoint)
 }
+
+// A full name finds an instance in its own project and location only.
+func TestInstanceByFullName(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c", Engine: "redis", Tags: map[string]string{driver.RedisLocationTag: "europe-west4"}})
+	require.NoError(t, err)
+
+	const own, foreign = "projects/test-project/locations/europe-west4/instances/c", "projects/test-project/locations/us-east1/instances/c"
+
+	for name, call := range map[string]func(name string) error{
+		"get":      func(name string) error { _, err := m.GetCache(ctx, name); return err },
+		"update":   func(name string) error { _, err := m.UpdateCache(ctx, driver.CacheConfig{Name: name}); return err },
+		"upgrade":  func(name string) error { _, err := m.UpgradeRedisVersion(ctx, name, "REDIS_7_2"); return err },
+		"auth":     func(name string) error { _, err := m.AuthString(ctx, name); return err },
+		"failover": func(name string) error { _, err := m.FailoverCache(ctx, name, ""); return err },
+		"delete":   func(name string) error { return m.DeleteCache(ctx, name) },
+	} {
+		err := call(foreign)
+		assert.True(t, errors.IsNotFound(err), "%s: %v", name, err)
+		assert.Equal(t, "instance "+foreign+" not found", errors.Message(err), name)
+	}
+
+	_, err = m.GetCache(ctx, own)
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteCache(ctx, own))
+
+	_, err = m.GetCache(ctx, "c")
+	assert.True(t, errors.IsNotFound(err), "%v", err)
+}

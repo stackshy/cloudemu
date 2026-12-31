@@ -109,13 +109,6 @@ func (m metadataXML) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
 	return e.EncodeToken(xml.EndElement{Name: start.Name})
 }
 
-// errorXML is the Azure Blob error envelope.
-type errorXML struct {
-	XMLName xml.Name `xml:"Error"`
-	Code    string   `xml:"Code"`
-	Message string   `xml:"Message"`
-}
-
 // blockListResult is the body for GET /{container}/{blob}?comp=blocklist.
 type blockListResult struct {
 	XMLName           xml.Name   `xml:"BlockList"`

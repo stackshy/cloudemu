@@ -24,6 +24,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -61,8 +63,8 @@ const (
 // Handler serves API Gateway requests against a driver.
 type Handler struct {
 	ag driver.APIGateway
-	// dataPlaneOnly restricts Matches to API invocations. The server registers one
-	// such handler ahead of the query-protocol handlers.
+	// dataPlaneOnly restricts the route to API invocations. The server registers
+	// one such handler ahead of the query-protocol handlers.
 	dataPlaneOnly bool
 }
 
@@ -71,27 +73,67 @@ func New(d driver.APIGateway) *Handler {
 	return &Handler{ag: d}
 }
 
-// NewDataPlane returns a handler that claims only API invocations (an execute-api
-// Host, a /_user_request_/ path or a registered custom domain). Registered ahead
-// of the query-protocol handlers it keeps form-encoded invocations from being
-// mistaken for their requests; the full handler registered later serves the
-// control plane.
+// NewDataPlane returns a handler that claims only API invocations (an
+// execute-api Host, a /_user_request_/ path or a registered custom domain).
+// It keeps form-encoded invocations from being mistaken for query-protocol
+// requests; the full handler serves the control plane.
 func NewDataPlane(d driver.APIGateway) *Handler {
 	return &Handler{ag: d, dataPlaneOnly: true}
 }
 
-// Matches claims control-plane requests under /restapis and data-plane requests
-// addressed to an execute-api host. It must register before S3's REST catch-all;
-// an S3 bucket literally named "restapis" would be shadowed (documented, and not
-// a real bucket name).
-func (h *Handler) Matches(r *http.Request) bool {
-	p := r.URL.Path
+// Route groups shared with the HTTP API (v2) data plane, which registers
+// first: whether a request is an HTTP API's or a REST API's shows only in
+// stored state.
+const (
+	groupExecuteAPI   = "execute-api"
+	groupCustomDomain = "custom-domain"
+)
 
+// Routes declares the invocations for the data plane (NewDataPlane) and the
+// control plane paths for the full handler. An execute-api host is a REST
+// API's when the HTTP API data plane declines it, so this data plane is that
+// group's fallback; a host is a custom domain only when one is registered.
+func (h *Handler) Routes() []server.Route {
 	if h.dataPlaneOnly {
-		return h.isInvocation(r)
+		routes := []server.Route{
+			{
+				Service: invokeService, Group: groupExecuteAPI,
+				Match: server.Match{Hosts: []string{"*" + executeAPIMarker + "*"}}, Owns: isHostDataPlane,
+			},
+			{Service: invokeService, Group: groupCustomDomain, Match: server.Match{Hosts: []string{"*"}}, Probe: h.isCustomDomain},
+			{
+				Service: invokeService,
+				Match:   server.Match{Template: controlPrefix + "/{api}/{stage}/" + userRequestMark + "/**"},
+				Owns:    isPathDataPlane,
+			},
+		}
+
+		for i := range routes {
+			routes[i].Codec, routes[i].Public = invocationCodec{h}, h.isOpenInvocation
+		}
+
+		return routes
 	}
 
-	return ownsControlPath(p) || strings.Contains(r.Host, executeAPIMarker) || h.isCustomDomain(r)
+	routes := []server.Route{}
+	for _, p := range []string{controlPrefix, certsPrefix, accountPath, apiKeysPrefix, usagePlansPrefix, domainNamesPrefix, vpcLinksPrefix} {
+		routes = append(routes, server.Route{Service: controlService, Match: server.Match{PathPrefix: p}, Owns: isControlRequest})
+	}
+
+	// /tags is shared with other services, so a tag call is a predicate the
+	// router tries in declared order.
+	return server.WithCodec(awsjson.REST(errorTable()), append(routes, server.Route{Service: controlService, Owns: isControlRequest}))
+}
+
+// SigV4 signing names of the control plane and of API invocation.
+const (
+	controlService = "apigateway"
+	invokeService  = "execute-api"
+)
+
+// isControlRequest reports whether r is addressed to a control-plane path.
+func isControlRequest(r *http.Request) bool {
+	return ownsControlPath(r.URL.Path)
 }
 
 // ownsControlPath reports whether p is a control-plane path of this service.
@@ -119,10 +161,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PublicRequest reports whether r is an API invocation the caller need not sign:
+// isOpenInvocation reports whether r is an API invocation the caller need not sign:
 // every one except a call to an AWS_IAM method. Control-plane requests always
 // need SigV4.
-func (h *Handler) PublicRequest(r *http.Request) bool {
+func (h *Handler) isOpenInvocation(r *http.Request) bool {
 	if !h.isInvocation(r) {
 		return false
 	}
@@ -184,7 +226,7 @@ func (h *Handler) serveControlPlane(w http.ResponseWriter, r *http.Request) {
 	case segsIntegResp:
 		h.serveIntegrationResponse(w, r, segs)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 	}
 }
 
@@ -327,7 +369,7 @@ func (h *Handler) serveAPISub(w http.ResponseWriter, r *http.Request, id, sub st
 		h.serveStages(w, r, id)
 	default:
 		if !h.serveAPIChild(w, r, id, sub, "") {
-			writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		}
 	}
 }
@@ -373,7 +415,7 @@ func (h *Handler) serveAPISubItem(w http.ResponseWriter, r *http.Request, segs [
 		h.serveDocCollection(w, r, id, item)
 	default:
 		if !h.serveAPIChild(w, r, id, sub, item) {
-			writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+			writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		}
 	}
 }
@@ -507,7 +549,7 @@ func (h *Handler) serveMethod(w http.ResponseWriter, r *http.Request, segs []str
 // PUT=PutIntegration, GET=GetIntegration.
 func (h *Handler) serveIntegration(w http.ResponseWriter, r *http.Request, segs []string) {
 	if segs[5] != segIntegration {
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported API Gateway path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported API Gateway path"))
 		return
 	}
 
@@ -733,7 +775,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -747,29 +789,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "BadRequestException", "method not allowed")
-}
-
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg, "Message": msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "BadRequestException", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "ApiGatewayException", msg)
-	}
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

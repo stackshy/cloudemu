@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -9,7 +10,7 @@ import (
 
 // CreateSecurityConfiguration stores a new security configuration. A duplicate name or
 // missing name/body is rejected with the InvalidRequestException EMR returns.
-func (s *Mock) CreateSecurityConfiguration(name, config string) (time.Time, error) {
+func (s *Mock) CreateSecurityConfiguration(ctx context.Context, name, config string) (time.Time, error) {
 	if name == "" {
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration name is required.")
 	}
@@ -18,10 +19,9 @@ func (s *Mock) CreateSecurityConfiguration(name, config string) (time.Time, erro
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration is required.")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, now, done := s.begin(ctx)
+	defer done()
 
-	now := s.clock.Now().UTC()
 	if !s.secConfig.SetIfAbsent(name, &driver.SecurityConfig{Name: name, Config: config, Created: now}) {
 		return time.Time{}, cerrors.Newf(cerrors.InvalidArgument, "Security configuration with name '%s' already exists.", name)
 	}
@@ -32,7 +32,7 @@ func (s *Mock) CreateSecurityConfiguration(name, config string) (time.Time, erro
 }
 
 // DescribeSecurityConfiguration returns a security configuration by name.
-func (s *Mock) DescribeSecurityConfiguration(name string) (*driver.SecurityConfig, error) {
+func (s *Mock) DescribeSecurityConfiguration(_ context.Context, name string) (*driver.SecurityConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -47,7 +47,7 @@ func (s *Mock) DescribeSecurityConfiguration(name string) (*driver.SecurityConfi
 }
 
 // DeleteSecurityConfiguration removes a security configuration by name.
-func (s *Mock) DeleteSecurityConfiguration(name string) error {
+func (s *Mock) DeleteSecurityConfiguration(_ context.Context, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -69,7 +69,7 @@ func (s *Mock) DeleteSecurityConfiguration(name string) error {
 }
 
 // ListSecurityConfigurations returns configuration summaries newest-first.
-func (s *Mock) ListSecurityConfigurations() []driver.SecurityConfigurationSummary {
+func (s *Mock) ListSecurityConfigurations(_ context.Context) ([]driver.SecurityConfigurationSummary, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -84,7 +84,7 @@ func (s *Mock) ListSecurityConfigurations() []driver.SecurityConfigurationSummar
 		out = append(out, driver.SecurityConfigurationSummary{Name: sc.Name, Created: sc.Created})
 	}
 
-	return out
+	return out, nil
 }
 
 // secConfigNotFound builds the InvalidRequestException EMR returns for an

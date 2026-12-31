@@ -1,24 +1,17 @@
 package secretsmanager
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // msgInvalidNextToken is the InvalidNextTokenException description from the
 // Secrets Manager common errors.
 const msgInvalidNextToken = "The NextToken value is invalid."
-
-// secretLister is the AWS ListSecrets surface (filtering, ordering and paging
-// live in the provider so the Go library and this handler behave the same).
-type secretLister interface {
-	ListSecretsPage(ctx context.Context, opts *secretsdriver.ListSecretsOptions) (*secretsdriver.ListSecretsResult, error)
-}
 
 // listOptions converts a ListSecrets request to the driver options.
 func listOptions(req *listSecretsRequest) *secretsdriver.ListSecretsOptions {
@@ -44,7 +37,7 @@ func driverFilters(filters []secretFilter) []secretsdriver.ListSecretFilter {
 // listPage runs the ListSecrets query. Drivers without the AWS surface fall
 // back to the portable unfiltered list.
 func (h *Handler) listPage(r *http.Request, opts *secretsdriver.ListSecretsOptions) (*secretsdriver.ListSecretsResult, error) {
-	if l, ok := h.secrets.(secretLister); ok {
+	if l, ok := h.secrets.(secretsdriver.SecretPageLister); ok {
 		return l.ListSecretsPage(r.Context(), opts)
 	}
 
@@ -63,9 +56,9 @@ func writeListErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, secretsdriver.ErrInvalidListInput):
 		// The provider wraps the modeled constraint text after the sentinel.
 		msg := strings.TrimPrefix(err.Error(), secretsdriver.ErrInvalidListInput.Error()+": ")
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "ValidationException", msg))
 	case errors.Is(err, secretsdriver.ErrInvalidNextToken):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidNextTokenException", msgInvalidNextToken)
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "InvalidNextTokenException", msgInvalidNextToken))
 	default:
 		writeErr(w, err)
 	}

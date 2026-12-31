@@ -8,7 +8,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -26,19 +25,6 @@ const (
 	maxEventRecords  = 100
 	maxEventDuration = 20160 // minutes, 14 days
 )
-
-// eventSourceTypes are the SourceType values ElastiCache accepts.
-var eventSourceTypes = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	"cache-cluster":             {},
-	"cache-parameter-group":     {},
-	"cache-security-group":      {},
-	"cache-subnet-group":        {},
-	"replication-group":         {},
-	"serverless-cache":          {},
-	"serverless-cache-snapshot": {},
-	"user":                      {},
-	"user-group":                {},
-}
 
 type eventXML struct {
 	SourceIdentifier string `xml:"SourceIdentifier,omitempty"`
@@ -62,7 +48,7 @@ type eventsResult struct {
 // describeEvents checks the inputs and returns the events the driver recorded.
 func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 	if msg := validateDescribeEvents(r); msg != "" {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", msg)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, msg))
 		return
 	}
 
@@ -111,7 +97,7 @@ func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
 
 	if d := form.Get("Duration"); d != "" {
 		if form.Has("StartTime") || form.Has("EndTime") {
-			return f, ecprovider.NewFault(cerrors.InvalidArgument, ecprovider.FaultInvalidParameterCombination,
+			return f, cerrors.NewReason(cerrors.InvalidArgument, cachedriver.FaultInvalidParameterCombination,
 				"Duration cannot be combined with StartTime or EndTime")
 		}
 
@@ -126,10 +112,6 @@ func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
 
 	if f.End, err = parseTimeParam(form, "EndTime"); err != nil {
 		return f, err
-	}
-
-	if !f.Start.IsZero() && !f.End.IsZero() && f.Start.After(f.End) {
-		return f, paramValueError("StartTime must be before EndTime")
 	}
 
 	return f, nil
@@ -151,12 +133,6 @@ func parseTimeParam(form url.Values, key string) (time.Time, error) {
 
 // validateDescribeEvents returns an error message, or "" when the input is valid.
 func validateDescribeEvents(r *http.Request) string {
-	if st := r.Form.Get("SourceType"); st != "" {
-		if _, ok := eventSourceTypes[st]; !ok {
-			return "Invalid value for SourceType: " + st
-		}
-	}
-
 	if !intInRange(r.Form.Get("MaxRecords"), minEventRecords, maxEventRecords) {
 		return "MaxRecords must be between 20 and 100"
 	}

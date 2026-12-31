@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 )
 
@@ -154,7 +156,7 @@ func TestSnapshotRestore(t *testing.T) {
 
 	_, _, _ = m.CreateOrUpdateAzureApplicationGateway(ctx, "rg", "gw", sampleGateway())
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -171,5 +173,26 @@ func TestSnapshotRestore(t *testing.T) {
 
 	if got.SKUCapacity != 2 || got.Collections["backendAddressPools"][0].Name != "pool1" {
 		t.Fatalf("restored gateway = %+v, want capacity 2 and pool1", got)
+	}
+}
+
+func TestGetChildNeedsTheChild(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	if _, _, err := m.CreateOrUpdateAzureApplicationGateway(ctx, "rg", "gw", driver.AzureAppGateway{
+		Collections: map[string][]driver.AzureAppGatewayChild{"frontendPorts": {{Name: "http"}}},
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	child, err := m.GetAzureApplicationGatewayChild(ctx, "rg", "gw", "frontendPorts", "HTTP")
+	if err != nil || child.Name != "http" {
+		t.Fatalf("child = %+v, %v", child, err)
+	}
+
+	_, err = m.GetAzureApplicationGatewayChild(ctx, "rg", "gw", "frontendPorts", "ghost")
+	if !cerrors.IsNotFound(err) || cerrors.ReasonOf(err) != driver.ReasonChildNotFound {
+		t.Errorf("missing child = %v, want NotFound", err)
 	}
 }

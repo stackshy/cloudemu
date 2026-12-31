@@ -4,12 +4,14 @@
 package resourcegroupstaggingapi
 
 import (
-	"fmt"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ec2tags"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -29,6 +31,9 @@ const (
 // resource-not-found.
 const errInvalidParameter = "InvalidParameterException"
 
+// errInternalService is the other error code a failed resource can have.
+const errInternalService = "InternalServiceException"
+
 // tagPageSize is the internal page size for GetTagKeys/GetTagValues, which
 // (unlike GetResources) carry no client-supplied page-size parameter.
 const tagPageSize = 100
@@ -43,9 +48,9 @@ func New(engine *resourcediscovery.Engine) *Handler {
 	return &Handler{engine: engine}
 }
 
-// Matches returns true for an X-Amz-Target of "ResourceGroupsTaggingAPI_20170126.<Op>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: "tagging", Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches by X-Amz-Target operation.
@@ -64,8 +69,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "UntagResources":
 		h.untagResources(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown operation: "+op)
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown operation: "+op))
 	}
 }
 
@@ -150,11 +154,6 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Key == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "Key is required")
-		return
-	}
-
 	vals, err := h.engine.GetTagValues(r.Context(), req.Key)
 	if err != nil {
 		writeErr(w, err)
@@ -179,20 +178,14 @@ func (h *Handler) tagResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validARNList(w, req.ResourceARNList) {
+	errs, err := h.engine.TagResources(r.Context(), req.ResourceARNList, req.Tags)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	failed := map[string]map[string]string{}
-
-	for _, arn := range req.ResourceARNList {
-		if err := h.engine.TagResourceByARN(r.Context(), arn, req.Tags); err != nil {
-			failed[arn] = failedResource(arn, err)
-		}
-	}
-
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failed,
+		failedResourcesKey: failedResources(errs),
 	})
 }
 
@@ -206,41 +199,15 @@ func (h *Handler) untagResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validARNList(w, req.ResourceARNList) {
+	errs, err := h.engine.UntagResources(r.Context(), req.ResourceARNList, req.TagKeys)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
-	failed := map[string]map[string]string{}
-
-	for _, arn := range req.ResourceARNList {
-		if err := h.engine.UntagResourceByARN(r.Context(), arn, req.TagKeys); err != nil {
-			failed[arn] = failedResource(arn, err)
-		}
-	}
-
 	wire.WriteJSON(w, map[string]any{
-		"FailedResourcesMap": failed,
+		failedResourcesKey: failedResources(errs),
 	})
-}
-
-// maxTagARNs is the most ARNs TagResources and UntagResources take in one call.
-const maxTagARNs = 20
-
-// validARNList applies the 1 to 20 bound AWS puts on ResourceARNList.
-func validARNList(w http.ResponseWriter, arns []string) bool {
-	switch {
-	case len(arns) == 0:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"1 validation error detected: ResourceARNList must have at least 1 element")
-	case len(arns) > maxTagARNs:
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			fmt.Sprintf("1 validation error detected: Value at 'resourceARNList' failed to satisfy "+
-				"constraint: Member must have length less than or equal to %d", maxTagARNs))
-	default:
-		return true
-	}
-
-	return false
 }
 
 func matchesTypeFilter(r *resourcediscovery.Resource, filters []string) bool {
@@ -344,36 +311,35 @@ func toTagList(tags map[string]string) []map[string]string {
 	return out
 }
 
-// failedResource renders a FailedResourcesMap entry without leaking internal
-// cerrors phrasing. The ErrorMessage is a stable, AWS-plausible string keyed on
-// the surfaced error code.
-func failedResource(arn string, err error) map[string]string {
-	code := awsErrorCode(err)
+// failedResourcesKey is the answer member of the ARNs that were not changed.
+const failedResourcesKey = "FailedResourcesMap"
 
-	msg := "An internal error occurred while processing the resource"
-	if code == errInvalidParameter {
+// failedResources renders the FailedResourcesMap of errs.
+func failedResources(errs map[string]error) map[string]map[string]string {
+	out := make(map[string]map[string]string, len(errs))
+	for arn, err := range errs {
+		out[arn] = failedResource(arn, err)
+	}
+
+	return out
+}
+
+// failedResource renders a FailedResourcesMap entry without leaking internal
+// cerrors phrasing. The ErrorCode of a resource is InvalidParameterException or
+// InternalServiceException; AWS documents no other. A tag that EC2 refuses keeps
+// its message, since the ARN is fine then.
+func failedResource(arn string, err error) map[string]string {
+	code, msg := errInternalService, "An internal error occurred while processing the resource"
+
+	switch {
+	case ec2tags.Refused(err):
+		code, msg = errInvalidParameter, cerrors.Message(err)
+	case errorTable().Resolve(err).Type == errInvalidParameter:
+		code = errInvalidParameter
 		msg = "The specified resource ARN is not valid or the resource was not found: " + arn
 	}
 
 	return map[string]string{"ErrorCode": code, "ErrorMessage": msg}
-}
-
-func awsErrorCode(err error) string {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		return errInvalidParameter
-	default:
-		return "InternalServiceException"
-	}
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err), cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, errInvalidParameter, err.Error())
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalServiceException", err.Error())
-	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler

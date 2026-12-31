@@ -65,7 +65,7 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 	}
 
 	if rt.verb == authStringSeg {
-		auth, err := ops.AuthString(r.Context(), rt.instanceName())
+		auth, err := ops.AuthString(r.Context(), rt.fullName())
 		if err != nil {
 			writeError(w, err)
 			return
@@ -81,13 +81,13 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *
 		return
 	}
 
-	updated, err := run(r.Context(), ops, rt.instanceName())
+	updated, err := run(r.Context(), ops, rt.fullName())
 	if err != nil {
 		writeError(w, err)
 		return
 	}
 
-	h.writeInstanceOperation(w, rt, rt.name, rt.verb, updated)
+	writeInstanceOperation(w, r, toInstanceJSON(rt.project, rt.location, rt.name, updated))
 }
 
 // decodeVerb reads the request body of a custom method. It writes the error

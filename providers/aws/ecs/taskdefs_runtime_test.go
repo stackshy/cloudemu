@@ -147,9 +147,7 @@ func TestRegisterTaskDefinitionRejectsEmptyContainerName(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsInvalidArgument(err))
 
-	var apiErr *apiError
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, excClient, apiErr.ECSException())
+	assert.Equal(t, excClient, errors.ReasonOf(err))
 }
 
 func TestRegisterTaskDefinitionRejectsDuplicateContainerNames(t *testing.T) {
@@ -165,9 +163,7 @@ func TestRegisterTaskDefinitionRejectsDuplicateContainerNames(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsInvalidArgument(err))
 
-	var apiErr *apiError
-	require.ErrorAs(t, err, &apiErr)
-	assert.Equal(t, excClient, apiErr.ECSException())
+	assert.Equal(t, excClient, errors.ReasonOf(err))
 }
 
 // TestRegisterTaskDefinitionDeepCopyIsolation asserts a returned clone never

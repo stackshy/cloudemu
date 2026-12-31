@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -80,7 +82,7 @@ func TestLazyEvalRuleSetStateReverts(t *testing.T) {
 
 	clk.Advance(time.Minute)
 	assert.Equal(t, "INSUFFICIENT_DATA", ruleState(t, m, "forced"))
-	assert.False(t, m.Tick(clk.Now()))
+	assert.False(t, m.Tick(context.Background(), clk.Now()))
 }
 
 // An Azure alert evaluates only its windowSize aggregation. The CloudWatch
@@ -119,7 +121,7 @@ func TestLazyEvalRuleConcurrency(t *testing.T) {
 				})
 				_, _ = m.DescribeAlarms(ctx, nil)
 				_ = m.SetAlarmState(ctx, "race", "OK", "race")
-				_, _ = m.Snapshot(ctx, false)
+				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 
 				clk.Advance(time.Second)
 			}

@@ -54,7 +54,7 @@ func newUploadServer(t *testing.T) (*httptest.Server, *recordingEngine) {
 	t.Helper()
 
 	eng := newRecordingEngine()
-	cloud := cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithFunctionEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(ts.Close)
 

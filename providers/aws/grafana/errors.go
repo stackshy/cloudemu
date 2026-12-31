@@ -20,51 +20,32 @@ func notFound(id string) error {
 }
 
 func resourceNotFound(resourceType, id string) error {
-	return &driver.APIError{
-		Exception:    driver.ExResourceNotFound,
-		ResourceID:   id,
-		ResourceType: resourceType,
-		Err:          errors.Newf(errors.NotFound, "%s %s not found", resourceType, id),
-	}
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, "%s %s not found", resourceType, id).
+		WithDetails(driver.ErrorDetail{ResourceID: id, ResourceType: resourceType})
 }
 
 // validation builds a ValidationException for an invalid request parameter.
 func validation(field, format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExValidation,
-		Field:     field,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExValidation, format, args...).
+		WithDetails(driver.ErrorDetail{Field: field})
 }
 
 // alreadyExists builds the ConflictException for a name that is taken.
 func alreadyExists(resourceType, name string) error {
-	return &driver.APIError{
-		Exception:    driver.ExConflict,
-		ResourceID:   name,
-		ResourceType: resourceType,
-		Err:          errors.Newf(errors.AlreadyExists, "%s %s already exists", resourceType, name),
-	}
+	return errors.NewReasonf(errors.AlreadyExists, driver.ExConflict, "%s %s already exists", resourceType, name).
+		WithDetails(driver.ErrorDetail{ResourceID: name, ResourceType: resourceType})
 }
 
 // notActive builds the ConflictException for changing a workspace that is still
 // being created, updated or deleted.
 func notActive(id, status string) error {
-	return &driver.APIError{
-		Exception:    driver.ExConflict,
-		ResourceID:   id,
-		ResourceType: resWorkspace,
-		Err:          errors.Newf(errors.FailedPrecondition, "workspace %s is in the %s state", id, status),
-	}
+	return errors.NewReasonf(errors.FailedPrecondition, driver.ExConflict, "workspace %s is in the %s state", id, status).
+		WithDetails(driver.ErrorDetail{ResourceID: id, ResourceType: resWorkspace})
 }
 
 // quotaExceeded builds the ServiceQuotaExceededException for a full workspace.
 func quotaExceeded(workspaceID, resourceType string) error {
-	return &driver.APIError{
-		Exception:    driver.ExQuotaExceeded,
-		ResourceID:   workspaceID,
-		ResourceType: resourceType,
-		Err: errors.Newf(errors.ResourceExhausted,
-			"workspace %s has reached the limit of %d %ss", workspaceID, maxPerWorkspace, resourceType),
-	}
+	return errors.NewReasonf(errors.ResourceExhausted, driver.ExQuotaExceeded,
+		"workspace %s has reached the limit of %d %ss", workspaceID, maxPerWorkspace, resourceType).
+		WithDetails(driver.ErrorDetail{ResourceID: workspaceID, ResourceType: resourceType})
 }

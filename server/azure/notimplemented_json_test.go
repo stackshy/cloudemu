@@ -11,7 +11,7 @@ import (
 func TestUnknownARMRouteIsJSON(t *testing.T) {
 	ts, _ := newFullAzureServerWithProvider(t)
 
-	resp, err := http.Get(ts.URL + "/subscriptions/s1/providers/Microsoft.Nope/widgets?api-version=2024-01-01")
+	resp, err := http.Get(ts.URL + "/subscriptions/s1/providers/Microsoft.Quantum/workspaces?api-version=2025-12-15-preview")
 	if err != nil {
 		t.Fatal(err)
 	}

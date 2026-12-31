@@ -9,13 +9,14 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // TestNewFromProvider verifies that a server built straight from a
 // fully-constructed provider serves real cloud.google.com/go traffic.
 func TestNewFromProvider(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	srv := gcpserver.NewFromProvider(p)
 	if srv == nil {

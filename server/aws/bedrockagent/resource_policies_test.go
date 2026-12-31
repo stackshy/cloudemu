@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	providerba "github.com/stackshy/cloudemu/v2/providers/aws/bedrockagent"
 	serverba "github.com/stackshy/cloudemu/v2/server/aws/bedrockagent"
 )
@@ -76,6 +77,6 @@ func TestMatchesResourcePolicyOnlyForKnowledgeBases(t *testing.T) {
 
 	for path, want := range cases {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
-		assert.Equal(t, want, h.Matches(r), path)
+		assert.Equal(t, want, servetest.Claims(h, r), path)
 	}
 }

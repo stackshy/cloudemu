@@ -64,7 +64,7 @@ func (m *Mock) taggableAccessOrServerless(arn, name string) error {
 	case strings.Contains(arn, ":serverlesscachesnapshot:"):
 		return existsOr(m.serverlessSnaps.Has(name), serverlessSnapshotNotFound(name))
 	default:
-		return newFault(cerrors.NotFound, FaultCacheClusterNotFound, "cache resource %q not found", arn)
+		return newFault(cerrors.NotFound, cachedriver.FaultCacheClusterNotFound, "cache resource %q not found", arn)
 	}
 }
 
@@ -182,7 +182,9 @@ func (m *Mock) RemoveTags(_ context.Context, arn string, keys []string) error {
 }
 
 // CreateCacheParameterGroup registers an ElastiCache cache parameter group.
-func (m *Mock) CreateCacheParameterGroup(_ context.Context, name, family, description string) (*ParameterGroup, error) {
+func (m *Mock) CreateCacheParameterGroup(
+	_ context.Context, name, family, description string,
+) (*cachedriver.ElastiCacheParameterGroup, error) {
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CacheParameterGroupName is required")
 	}
@@ -191,11 +193,11 @@ func (m *Mock) CreateCacheParameterGroup(_ context.Context, name, family, descri
 	defer m.mu.Unlock()
 
 	if _, exists := m.lookupParameterGroup(name); exists {
-		return nil, newFault(cerrors.AlreadyExists, FaultCacheParameterGroupAlreadyExists,
+		return nil, newFault(cerrors.AlreadyExists, cachedriver.FaultCacheParameterGroupAlreadyExists,
 			"cache parameter group %q already exists", name)
 	}
 
-	pg := ParameterGroup{Name: name, Family: family, Description: description, Overrides: map[string]string{}}
+	pg := cachedriver.ElastiCacheParameterGroup{Name: name, Family: family, Description: description, Overrides: map[string]string{}}
 	m.parameterGroups.Set(name, pg)
 
 	return &pg, nil
@@ -203,7 +205,7 @@ func (m *Mock) CreateCacheParameterGroup(_ context.Context, name, family, descri
 
 // DescribeCacheParameterGroups returns the named groups, or all when none given.
 // With no names it lists the built-in default groups too, as ElastiCache does.
-func (m *Mock) DescribeCacheParameterGroups(_ context.Context, names []string) ([]ParameterGroup, error) {
+func (m *Mock) DescribeCacheParameterGroups(_ context.Context, names []string) ([]cachedriver.ElastiCacheParameterGroup, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -220,7 +222,7 @@ func (m *Mock) DescribeCacheParameterGroups(_ context.Context, names []string) (
 		return out, nil
 	}
 
-	out := make([]ParameterGroup, 0, len(names))
+	out := make([]cachedriver.ElastiCacheParameterGroup, 0, len(names))
 
 	for _, name := range names {
 		pg, ok := m.lookupParameterGroup(name)
@@ -253,7 +255,7 @@ func (m *Mock) DeleteCacheParameterGroup(_ context.Context, name string) error {
 		return rg.ParameterGroupName == name
 	})
 	if inUse {
-		return newFault(cerrors.FailedPrecondition, FaultInvalidCacheParameterGroupState,
+		return newFault(cerrors.FailedPrecondition, cachedriver.FaultInvalidCacheParameterGroupState,
 			"cache parameter group %q is in use by %q", name, user)
 	}
 

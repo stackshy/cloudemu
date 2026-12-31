@@ -1,0 +1,78 @@
+[pairs]
+## azurearm.WriteError 400 InvalidResourceGroupName
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceGroupName",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 LocationNotAvailableForResourceGroup
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LocationNotAvailableForResourceGroup",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 400 LocationRequired
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "LocationRequired",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "NotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 404 ResourceGroupNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "ResourceGroupNotFound",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "MethodNotAllowed",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## azurearm.WriteError 409 InvalidResourceGroupLocation
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": "InvalidResourceGroupLocation",
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+

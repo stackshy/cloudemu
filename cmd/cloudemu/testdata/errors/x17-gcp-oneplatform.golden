@@ -1,0 +1,17 @@
+# https://cloud.google.com/apis/design/errors
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "message": "injected x17",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "injected x17",
+    "status": "PERMISSION_DENIED"
+  }
+}

@@ -3,7 +3,6 @@ package cloudsql
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -28,11 +27,6 @@ func (h *Handler) describeOne(w http.ResponseWriter, r *http.Request, p *sqlPath
 	insts, err := h.db.DescribeInstances(r.Context(), []string{p.name})
 	if err != nil {
 		writeInstanceErr(w, err)
-		return nil
-	}
-
-	if len(insts) == 0 {
-		writeInstanceErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
 		return nil
 	}
 

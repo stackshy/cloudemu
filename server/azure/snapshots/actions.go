@@ -4,17 +4,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-)
-
-const (
-	// accessLevelRead is the default SAS access level when none is given.
-	accessLevelRead = "Read"
-
-	// defaultAccessDuration is the SAS lifetime (seconds) applied when the
-	// request omits durationInSeconds (Azure's own default is 3600).
-	defaultAccessDuration = 3600
 )
 
 // actionDepth is the path depth of {name}/{action} after the resource type.
@@ -33,8 +25,8 @@ func isAccessAction(rp *azurearm.ResourcePath) bool {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
-			"method not allowed: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed,
+			"method not allowed: "+r.Method+" "+r.URL.Path))
 
 		return
 	}
@@ -45,7 +37,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurear
 	case "endgetaccess":
 		h.endGetAccess(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "not implemented: action "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: action "+rp.SubResource))
 	}
 }
 
@@ -53,7 +45,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurear
 func (h *Handler) controller(w http.ResponseWriter) (computedriver.AzureSnapshotController, bool) {
 	ctrl, ok := h.compute.(computedriver.AzureSnapshotController)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "snapshot operations not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "snapshot operations not supported"))
 	}
 
 	return ctrl, ok
@@ -66,7 +58,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -78,17 +70,7 @@ func (h *Handler) beginGetAccess(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	access := req.Access
-	if access == "" {
-		access = accessLevelRead
-	}
-
-	duration := req.DurationInSeconds
-	if duration <= 0 {
-		duration = defaultAccessDuration
-	}
-
-	sas, err := ctrl.GrantSnapshotAccess(r.Context(), snap.ID, access, duration)
+	sas, err := ctrl.GrantSnapshotAccess(r.Context(), snap.ID, req.Access, req.DurationInSeconds)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -104,7 +86,7 @@ func (h *Handler) endGetAccess(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -135,7 +117,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)
+	snap, err := h.find(r.Context(), rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

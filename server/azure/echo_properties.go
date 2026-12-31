@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
+	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // propertyOverlay remembers the request properties an ARM handler did not model
@@ -30,15 +30,13 @@ type propertyOverlay struct {
 type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
-	EvictTree(id string)
-	MoveTree(mv scope.Move)
 }
 
 // newPropertyOverlay returns an overlay over store; a nil store gets a private
 // in-memory one.
 func newPropertyOverlay(store PropertyStore) *propertyOverlay {
 	if store == nil {
-		store = armoverlay.New(nil)
+		store = azureprovider.NewPropertyOverlay()
 	}
 
 	return &propertyOverlay{store: store}
@@ -63,8 +61,8 @@ func (o *propertyOverlay) lookup(id string) map[string]any {
 // same overlay entry; without this, the differently-cased read would miss and
 // silently drop unmodeled properties. Only the resource-group segment is
 // touched; the rest of the id (including the resource name) is left byte-for-
-// byte, so distinct resources never collide. Applied identically on capture,
-// lookup and evict, so the internal map key is consistent regardless of the
+// byte, so distinct resources never collide. Applied identically on capture
+// and lookup, so the internal map key is consistent regardless of the
 // casing a request used; the response body's id is never altered.
 func normalizeOverlayKey(id string) string {
 	const marker = "/resourceGroups/"
@@ -86,104 +84,27 @@ func normalizeOverlayKey(id string) string {
 	return id[:start] + strings.ToLower(id[start:end]) + id[end:]
 }
 
-// evictTree drops the entry for id and every entry nested under it. Called when
-// a resource is deleted, so a resource recreated with the same name does not
-// inherit the deleted one's unmodeled properties: deleting a resource group
-// clears every resource in it, and deleting a resource clears its
-// sub-resources. The comparison is fully lowercased and bounded by a trailing
-// slash, so deleting rg1 never touches rg10. normalizeOverlayKey is not used
-// because its marker is case-sensitive and would miss a /resourcegroups/ path.
-func (o *propertyOverlay) evictTree(id string) {
-	if id == "" {
-		return
-	}
-
-	o.store.EvictTree(id)
-}
-
-// moveTree re-keys the entries of a resource that moved to another group, so
-// its unmodeled properties answer at the new id. The new root is normalized
-// the way capture keys entries.
-func (o *propertyOverlay) moveTree(mv scope.Move) {
-	mv.NewRoot = normalizeOverlayKey(mv.NewRoot)
-	o.store.MoveTree(mv)
-}
-
-// echoUnmodeledProperties wraps next so that unmodeled properties on ARM
+// overlayHandler wraps a handler so that unmodeled properties on ARM
 // resource requests survive into the response. It only engages for ARM resource
 // paths (which begin with /subscriptions/) so the storage/table/queue
 // data-plane handlers (which return XML or binary) are never buffered or
 // rewritten. Non-JSON responses, error responses, and responses without a
-// top-level id/properties pair pass through untouched. A successful DELETE also
-// clears what the evicters keep at and under the deleted id (the tags-at-scope
-// sets, Event Grid extension subscriptions), so a resource recreated with the
-// same id starts clean. Every successful write is reported to observers.
-func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, evicters []treeEvicter,
-	observers []resourceWriteObserver,
-) http.Handler {
-	return &overlayHandler{next: next, overlay: overlay, evicters: evicters, observers: observers}
-}
-
-// treeEvicter drops every entry at or under an ARM id. Handlers that keep state
-// attached to other resources by id (Event Grid extension subscriptions)
-// implement it so that state goes away with the resource.
-type treeEvicter interface {
-	EvictTree(id string)
-}
-
-// resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
-// POST) the server answered with a 2xx. Event Grid implements it to publish
-// Resource Manager events.
-type resourceWriteObserver interface {
-	ObserveResourceWrite(r *http.Request)
-}
-
-// collectTreeEvicters returns the handlers that implement treeEvicter, in
-// registration order.
-func collectTreeEvicters[H any](handlers []H) []treeEvicter {
-	var out []treeEvicter
-
-	for _, h := range handlers {
-		if e, ok := any(h).(treeEvicter); ok {
-			out = append(out, e)
-		}
-	}
-
-	return out
-}
-
-// collectWriteObservers returns the handlers that implement
-// resourceWriteObserver, in registration order.
-func collectWriteObservers[H any](handlers []H) []resourceWriteObserver {
-	var out []resourceWriteObserver
-
-	for _, h := range handlers {
-		if o, ok := any(h).(resourceWriteObserver); ok {
-			out = append(out, o)
-		}
-	}
-
-	return out
-}
-
-// overlayHandler is the handler echoUnmodeledProperties returns: next wrapped
-// by the unmodeled-property overlay.
+// top-level id/properties pair pass through untouched. The provider drops the
+// entries of a deleted resource (containers.Registry.PurgeExtensions).
 type overlayHandler struct {
-	next      http.Handler
-	overlay   *propertyOverlay
-	evicters  []treeEvicter
-	observers []resourceWriteObserver
+	server.Handler
+	overlay *propertyOverlay
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
 		isGenericResourceListing(r.URL.Path) {
-		h.next.ServeHTTP(w, r)
+		h.Handler.ServeHTTP(w, r)
 		return
 	}
 
 	// API Management models its whole resource shape, so its responses are
-	// never rewritten, but a delete still clears the overlay and scope tags.
+	// never rewritten.
 	echo := !isAPIManagement(r.URL.Path)
 
 	var reqProps map[string]any
@@ -192,26 +113,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rec := &captureWriter{ResponseWriter: w}
-	h.next.ServeHTTP(rec, r)
-
-	succeeded := rec.status >= 200 && rec.status < 300
-
-	if r.Method == http.MethodDelete && succeeded {
-		id := deletedIDFromPath(r.URL.Path)
-		h.overlay.evictTree(id)
-
-		if id != "" {
-			for _, e := range h.evicters {
-				e.EvictTree(id)
-			}
-		}
-	}
-
-	if succeeded && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		for _, o := range h.observers {
-			o.ObserveResourceWrite(r)
-		}
-	}
+	h.Handler.ServeHTTP(rec, r)
 
 	if !echo || !rec.rewrite(w, r, reqProps, h.overlay) {
 		rec.flush(w)
@@ -258,56 +160,6 @@ func isDeployment(path string) bool {
 // leak them into every response and read.
 func isAPIManagement(path string) bool {
 	return strings.Contains(strings.ToLower(path), "/providers/microsoft.apimanagement/")
-}
-
-// deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or
-// named sub-resource (see resourceIDFromPath), or a resource group
-// (/subscriptions/{sub}/resourceGroups/{rg}, either spelling). It returns ""
-// for any other path, in which case nothing is evicted.
-func deletedIDFromPath(urlPath string) string {
-	if id := resourceIDFromPath(urlPath); id != "" {
-		return id
-	}
-
-	const rgPathParts = 4
-
-	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
-	if len(parts) == rgPathParts && strings.EqualFold(parts[0], "subscriptions") &&
-		strings.EqualFold(parts[2], "resourceGroups") && parts[1] != "" && parts[3] != "" {
-		return "/" + strings.Join(parts, "/")
-	}
-
-	return ""
-}
-
-// resourceIDFromPath reconstructs the ARM resource id from a request path so a
-// DELETE can evict the matching overlay entry (DELETE responses carry no body
-// to read the id from). Handles both a top-level resource
-// (.../{type}/{name}) and a named sub-resource one level down
-// (.../{type}/{name}/{subResource}/{subResourceName}, e.g. a SQL database
-// under its server): the sub-resource id is built the same way the handlers
-// that create these resources build it (see server/azure/sql childID), so it
-// matches the "id" field the overlay was captured under. Returns "" for a path
-// that isn't a single named resource or named sub-resource, in which case
-// nothing is evicted: e.g. a bodiless action like .../failoverGroups/{n}/
-// failover carries a SubResourceAction and is left alone.
-func resourceIDFromPath(urlPath string) string {
-	rp, ok := azurearm.ParsePath(urlPath)
-	if !ok || rp.ResourceName == "" {
-		return ""
-	}
-
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, rp.Provider, rp.ResourceType, rp.ResourceName)
-
-	if rp.SubResource == "" {
-		return id
-	}
-
-	if rp.SubResourceName == "" || rp.SubResourceAction != "" {
-		return ""
-	}
-
-	return id + "/" + rp.SubResource + "/" + rp.SubResourceName
 }
 
 // readRequestProperties returns the request body's top-level "properties"
@@ -359,6 +211,9 @@ type captureWriter struct {
 }
 
 func (c *captureWriter) WriteHeader(status int) { c.status = status }
+
+// Unwrap lets wire.NoteError reach the writer below.
+func (c *captureWriter) Unwrap() http.ResponseWriter { return c.ResponseWriter }
 
 func (c *captureWriter) Write(p []byte) (int, error) {
 	if c.status == 0 {
@@ -422,7 +277,7 @@ func (c *captureWriter) rewrite(
 
 	respProps, _ := resource["properties"].(map[string]any)
 
-	unmodeled := captureUnmodeled(r, id, reqProps, respProps, overlay)
+	unmodeled := captureUnmodeled(r, c.status, id, reqProps, respProps, overlay)
 
 	if len(unmodeled) == 0 {
 		return false
@@ -497,14 +352,20 @@ func (c *captureWriter) rewriteList(
 // unmodeled keys over the stored ones, so a partial update keeps earlier
 // preserved keys it did not resend.
 func captureUnmodeled(
-	r *http.Request, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
+	r *http.Request, status int, id string, reqProps, respProps map[string]any, overlay *propertyOverlay,
 ) map[string]any {
+	// A new resource has nothing of an earlier one with its id. The provider
+	// does not know a private overlay, so it cannot clear that on a delete.
+	if r.Method == http.MethodPut && status == http.StatusCreated {
+		overlay.capture(id, nil)
+	}
+
 	stored := overlay.lookup(id)
 	if len(reqProps) == 0 {
 		return stored
 	}
 
-	fresh := missingProperties(reqProps, respProps, "")
+	fresh := missingProperties(reqProps, respProps, echoScope{resourceID: id})
 	if r.Method == http.MethodPatch {
 		fresh = mergeProperties(fresh, stored)
 	}
@@ -512,6 +373,22 @@ func captureUnmodeled(
 	overlay.capture(id, fresh)
 
 	return fresh
+}
+
+// echoScope says where in a resource's properties a key sits, for the
+// path-aware rules of writeOnlyProperty. parent is the key whose object holds
+// it (empty at the properties root) and grandparent the key above that. An
+// array element has the scope of its array.
+type echoScope struct {
+	resourceID  string
+	parent      string
+	grandparent string
+}
+
+// child returns the scope of the keys inside the object or array stored under
+// key.
+func (s echoScope) child(key string) echoScope {
+	return echoScope{resourceID: s.resourceID, parent: key, grandparent: s.parent}
 }
 
 // writeOnlyProperty reports whether an ARM request-body property key is a
@@ -579,25 +456,36 @@ func captureUnmodeled(
 // over-match every unmodeled "value" elsewhere (env vars, DNS records, tags),
 // silently dropping legitimate round-tripped data.
 //
+// 4. Machine Learning datastore and connection credentials: a key under
+// credentials, or under credentials.secrets, is write-only on those two
+// resources. Azure returns the key only from listSecrets. A preview datastore
+// keytab under credentials.secrets is the same kind of secret. A plain "key"
+// elsewhere, including under another "secrets" object or on another resource,
+// stays ordinary data.
+//
 // The rule is matched case-insensitively at any nesting depth (missingProperties
 // and sanitizeUnmodeled recurse into nested objects and arrays, threading the
-// containing key as parent), and never suppresses a field a handler legitimately
+// containing keys in scope), and never suppresses a field a handler legitimately
 // returns.
-func writeOnlyProperty(parent, key string) bool {
+func writeOnlyProperty(scope echoScope, key string) bool {
 	lower := strings.ToLower(key)
+
+	if machineLearningCredentialSecret(scope, lower) {
+		return true
+	}
 
 	if strings.HasSuffix(lower, "password") || strings.HasSuffix(lower, "secret") {
 		return true
 	}
 
-	if lower == "value" && strings.EqualFold(parent, "secrets") {
+	if lower == "value" && strings.EqualFold(scope.parent, "secrets") {
 		return true
 	}
 
 	// accountKey is write-only only inside the Container Apps environment
 	// storage's azureFile block; a modeled or unmodeled accountKey anywhere else
 	// (a Cosmos or Storage resource echoing a name, say) is ordinary data.
-	if lower == "accountkey" && strings.EqualFold(parent, "azureFile") {
+	if lower == "accountkey" && strings.EqualFold(scope.parent, "azureFile") {
 		return true
 	}
 
@@ -616,6 +504,60 @@ func writeOnlyProperty(parent, key string) bool {
 	}
 }
 
+// secretKeyName is the name of the key member in the credentials of a datastore
+// or a workspace connection.
+const secretKeyName = "key"
+
+// machineLearningCredentialSecret reports whether key, already lowercased, is a
+// write-only secret on a Machine Learning datastore or workspace connection.
+// Azure accepts these on write and returns them only from listSecrets. The
+// match is limited to those two resources so a plain key elsewhere stays data.
+// Password-style names (clientSecret, password) are already covered by the
+// suffix rule in writeOnlyProperty.
+func machineLearningCredentialSecret(scope echoScope, lower string) bool {
+	if !isMachineLearningCredentialResource(scope.resourceID) {
+		return false
+	}
+
+	switch {
+	case strings.EqualFold(scope.parent, "credentials"):
+		switch lower {
+		case secretKeyName, "keys", "sas", "pat", "developertoken", "refreshtoken", "securitytoken", "secretaccesskey":
+			return true
+		}
+	case strings.EqualFold(scope.parent, "secrets") && strings.EqualFold(scope.grandparent, "credentials"):
+		switch lower {
+		case secretKeyName, "sastoken", "certificate", "kerberoskeytab":
+			return true
+		}
+	}
+
+	return false
+}
+
+// isMachineLearningCredentialResource reports whether resourceID names a
+// Machine Learning datastore or workspace connection:
+// .../workspaces/{workspace}/{datastores|connections}/{name}. The segments are
+// matched by position, because a workspace can itself be named "connections".
+func isMachineLearningCredentialResource(resourceID string) bool {
+	const provider = "/providers/microsoft.machinelearningservices/"
+
+	_, path, found := strings.Cut(strings.ToLower(resourceID), provider)
+	if !found {
+		return false
+	}
+
+	// workspaces, workspace name, resource type, resource name.
+	const segmentCount = 4
+
+	segments := strings.Split(path, "/")
+	if len(segments) != segmentCount || segments[0] != "workspaces" {
+		return false
+	}
+
+	return segments[2] == "datastores" || segments[2] == "connections"
+}
+
 // sanitizeUnmodeled deep-copies a captured request value with every write-only
 // secret key (writeOnlyProperty) removed at every depth. It guards the wholesale
 // capture path in missingProperties: when the handler drops an entire object or
@@ -623,28 +565,27 @@ func writeOnlyProperty(parent, key string) bool {
 // slip past the per-key denylist. Both objects (map[string]any) and arrays
 // ([]any, e.g. imageRegistryCredentials[].password) are recursed and deep-copied
 // so no request-owned map or slice is aliased into the overlay store; any other
-// value passes through unchanged. parent is the key of the object/array that
-// holds v, so the path-aware write-only rule (a "value" under "secrets") applies
-// inside verbatim-captured subtrees too; array elements inherit their array's
-// key as parent.
-func sanitizeUnmodeled(v any, parent string) any {
+// value passes through unchanged. scope is the scope of the keys inside v, so the
+// path-aware write-only rules (a "value" under "secrets") apply inside
+// verbatim-captured subtrees too; array elements inherit their array's scope.
+func sanitizeUnmodeled(v any, scope echoScope) any {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 
 		for k, val := range t {
-			if writeOnlyProperty(parent, k) {
+			if writeOnlyProperty(scope, k) {
 				continue
 			}
 
-			out[k] = sanitizeUnmodeled(val, k)
+			out[k] = sanitizeUnmodeled(val, scope.child(k))
 		}
 
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			out[i] = sanitizeUnmodeled(el, parent)
+			out[i] = sanitizeUnmodeled(el, scope)
 		}
 
 		return out
@@ -678,10 +619,10 @@ func isZeroScalarJSON(v any) bool {
 // array element, e.g. a vnet inline subnet or a VM data disk) is still captured.
 // A key present in both as scalars is considered modeled (the handler owns it)
 // and is omitted. Write-only secret keys (writeOnlyProperty) are skipped at
-// every level so they are never captured, persisted, or echoed. parent is the
-// key whose object req is (empty at the properties root), threaded so the
-// path-aware write-only rule can see a key's container.
-func missingProperties(req, resp map[string]any, parent string) map[string]any {
+// every level so they are never captured, persisted, or echoed. scope is the
+// scope of req's keys, threaded so the path-aware write-only rules can see a
+// key's containers.
+func missingProperties(req, resp map[string]any, scope echoScope) map[string]any {
 	if len(req) == 0 {
 		return nil
 	}
@@ -689,12 +630,12 @@ func missingProperties(req, resp map[string]any, parent string) map[string]any {
 	out := map[string]any{}
 
 	for k, reqVal := range req {
-		if writeOnlyProperty(parent, k) {
+		if writeOnlyProperty(scope, k) {
 			continue
 		}
 
 		respVal, present := resp[k]
-		if val, keep := missingEntry(k, reqVal, respVal, present); keep {
+		if val, keep := missingEntry(k, reqVal, respVal, present, scope); keep {
 			out[k] = val
 		}
 	}
@@ -709,8 +650,8 @@ func missingProperties(req, resp map[string]any, parent string) map[string]any {
 // missingEntry decides what a single request key k contributes to its object's
 // diff: it returns the value to store under k and whether to store it. Split out
 // of missingProperties so each shape (absent, nested object, nested array) reads
-// as one branch.
-func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
+// as one branch. scope is the scope of k itself.
+func missingEntry(k string, reqVal, respVal any, present bool, scope echoScope) (any, bool) {
 	if !present {
 		// A request scalar at its JSON zero value (null/""/false/0) that the
 		// response doesn't echo is far more likely a field the handler DOES
@@ -741,7 +682,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 		// keys the loop visits directly, not those buried in a subtree the handler
 		// dropped entirely (e.g. a VM osProfile the response omits, carrying
 		// adminPassword).
-		return sanitizeUnmodeled(reqVal, k), true
+		return sanitizeUnmodeled(reqVal, scope.child(k)), true
 	}
 
 	if reqChild, ok := reqVal.(map[string]any); ok {
@@ -750,7 +691,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 			return nil, false
 		}
 
-		nested := missingProperties(reqChild, respChild, k)
+		nested := missingProperties(reqChild, respChild, scope.child(k))
 
 		return nested, len(nested) > 0
 	}
@@ -761,7 +702,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 			return nil, false
 		}
 
-		nested := missingArrayElements(reqArr, respArr, k)
+		nested := missingArrayElements(reqArr, respArr, scope.child(k))
 
 		return nested, nested != nil
 	}
@@ -784,10 +725,10 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 // request shorter than the response simply leaves the response tail unenriched.
 // Only object elements paired with object elements are diffed; a scalar element
 // present in both is left to the handler (a wholly-unmodeled scalar array is
-// captured verbatim by the caller's !present branch instead). parent is the key
-// this array is stored under, passed to each element's diff so a path-aware
+// captured verbatim by the caller's !present branch instead). scope is the
+// scope inside this array, passed to each element's diff so a path-aware
 // write-only rule (a "value" under "secrets") sees the array's key.
-func missingArrayElements(req, resp []any, parent string) []any {
+func missingArrayElements(req, resp []any, scope echoScope) []any {
 	n := len(resp)
 	if len(req) < n {
 		n = len(req)
@@ -802,7 +743,7 @@ func missingArrayElements(req, resp []any, parent string) []any {
 		respEl, respOK := resp[i].(map[string]any)
 
 		if reqOK && respOK {
-			if nested := missingProperties(reqEl, respEl, parent); len(nested) > 0 {
+			if nested := missingProperties(reqEl, respEl, scope); len(nested) > 0 {
 				out[i] = nested
 				found = true
 			}

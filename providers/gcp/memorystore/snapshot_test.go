@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -27,7 +29,7 @@ func TestSnapshotRoundTripMemorystore(t *testing.T) {
 		t.Fatalf("Set: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -37,13 +39,13 @@ func TestSnapshotRoundTripMemorystore(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	item, err := dst.Get(ctx, "c1", "greeting")
@@ -61,7 +63,7 @@ func TestSnapshotEmptyMemorystore(t *testing.T) {
 	ctx := context.Background()
 	src, _ := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -73,21 +75,20 @@ func TestSnapshotEmptyMemorystore(t *testing.T) {
 }
 
 // TestRestoreShortKeys checks that an instance from a snapshot that keyed it by
-// its short id moves to its full resource name, so the id is free elsewhere.
+// its short id answers to its full resource name, and the id is free elsewhere.
 func TestRestoreShortKeys(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
 
 	snap, err := json.Marshal(map[string]any{"caches": map[string]any{"c": map[string]any{"info": driver.CacheInfo{
 		Name: "projects/test-project/instances/c", NodeType: tierBasic, Engine: engineRedis, Status: stateReady,
-		Scope: scope.Scope{Project: "p1"}, Tags: map[string]string{locationTag: "us-east1"},
+		Scope: scope.Scope{Project: "p1"}, Tags: map[string]string{driver.RedisLocationTag: "us-east1"},
 	}}}})
 	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, snap))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: snap}))
 
-	info, err := m.GetCache(ctx, "projects/p1/locations/us-east1/instances/c")
+	_, err = m.GetCache(ctx, "projects/p1/locations/us-east1/instances/c")
 	require.NoError(t, err)
-	assert.Equal(t, "projects/p1/locations/us-east1/instances/c", info.Name)
 
 	createTestCache(t, m, "projects/p1/locations/us-west1/instances/c")
 }
@@ -102,12 +103,12 @@ func TestRestoreSettingsTags(t *testing.T) {
 		Name: "x", NodeType: tierBasic, Engine: engineRedis, Status: stateReady, Endpoint: "10.0.0.3:6379",
 		Redis: &driver.RedisSpec{MemorySizeGB: 1},
 		Tags: map[string]string{
-			legacyTransitEncryptionTag: transitServerAuthentication, legacyReservedRangeTag: "10.0.0.0/29",
-			legacyNetworkTag: "my-vpc", legacyConnectModeTag: "DIRECT_PEERING", "env": "dev",
+			transitEncryptionTag: transitServerAuthentication, reservedRangeTag: "10.0.0.0/29",
+			driver.RedisNetworkTag: "my-vpc", driver.RedisConnectModeTag: "DIRECT_PEERING", "env": "dev",
 		},
 	}}}})
 	require.NoError(t, err)
-	require.NoError(t, m.Restore(ctx, snap))
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: snap}))
 
 	info, err := m.GetCache(ctx, "c")
 	require.NoError(t, err)

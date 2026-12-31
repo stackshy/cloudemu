@@ -11,20 +11,23 @@ import (
 	redis "google.golang.org/api/redis/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 const (
 	testProject  = "demo"
+	otherProject = "other"
 	testLocation = "us-central1"
 )
 
 func newRedisService(t *testing.T) *redis.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, otherProject))
 	srv := gcpserver.New(gcpserver.Drivers{
 		Memorystore: cloud.Memorystore,
+		Operations:  cloud.Operations,
 		// Firestore also wired so we exercise dispatch precedence: Memorystore's
 		// instances/operations guard must win over Firestore's /v1/projects/
 		// prefix match.

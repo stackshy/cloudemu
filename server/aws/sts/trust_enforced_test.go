@@ -14,13 +14,14 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsiam "github.com/aws/aws-sdk-go-v2/service/iam"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 	ststypes "github.com/aws/aws-sdk-go-v2/service/sts/types"
 	smithy "github.com/aws/smithy-go"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -43,9 +44,9 @@ type enforcedSTS struct {
 func newEnforcedSTS(t *testing.T) *enforcedSTS {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	cloud := cloudemu.NewAWS(config.WithEnforceAuth())
 	ts := newServer(t, awsserver.Drivers{
-		IAM: cloud.IAM, STS: true, AccountID: testAccountID, Region: testRegion, EnforceAuth: true,
+		IAM: cloud.IAM, STS: cloud.STS, AccountID: testAccountID, Region: testRegion, EnforceAuth: true,
 	})
 
 	return &enforcedSTS{t: t, url: ts.URL, cloud: cloud}
@@ -119,7 +120,7 @@ func (e *enforcedSTS) config(c aws.Credentials) aws.Config {
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion(testRegion),
 		awsconfig.WithRetryMaxAttempts(1),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(c.AccessKeyID, c.SecretAccessKey, c.SessionToken)),
+		awsconfig.WithCredentialsProvider(sdkconfig.AWS("", "", c.AccessKeyID, c.SecretAccessKey, c.SessionToken).Credentials),
 	)
 	if err != nil {
 		e.t.Fatalf("aws config: %v", err)

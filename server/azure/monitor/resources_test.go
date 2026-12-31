@@ -25,6 +25,7 @@ func newMonitorServer(t *testing.T) (*httptest.Server, *azureprovider.Provider) 
 	cloudP := cloudemu.NewAzure()
 	srv := azureserver.New(azureserver.Drivers{
 		Monitor:         cloudP.Monitor,
+		Insights:        cloudP.Insights,
 		VirtualMachines: cloudP.VirtualMachines,
 	})
 

@@ -53,9 +53,7 @@ func validateAddresses(version string, addrs []string) error {
 
 func (m *Mock) ipSetByName(scope, name string) bool {
 	for _, sd := range m.ipSets.All() {
-		sd.mu.RLock()
 		match := sd.set.Scope == scope && sd.set.Name == name
-		sd.mu.RUnlock()
 
 		if match {
 			return true
@@ -132,9 +130,6 @@ func (m *Mock) GetIPSet(_ context.Context, ref driver.Ref) (*driver.IPSet, error
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := copyIPSet(&sd.set)
 
 	return &out, nil
@@ -149,34 +144,37 @@ func (m *Mock) UpdateIPSet(_ context.Context, in driver.UpdateIPSetInput) (strin
 		return "", err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out string
 
-	if sd.set.LockToken != in.LockToken {
-		return "", staleLock("stale lock token for IP set %q", in.ID)
-	}
+	err = m.editIPSet(sd, func(sd *ipSetData) error {
+		if sd.set.LockToken != in.LockToken {
+			return staleLock("stale lock token for IP set %q", in.ID)
+		}
 
-	if err = validateAddresses(sd.set.IPAddressVersion, in.Addresses); err != nil {
-		return "", err
-	}
+		if err = validateAddresses(sd.set.IPAddressVersion, in.Addresses); err != nil {
+			return err
+		}
 
-	sd.set.Description = in.Description
-	sd.set.Addresses = copyStrings(in.Addresses)
-	sd.set.LockToken = newLockToken()
+		sd.set.Description = in.Description
+		sd.set.Addresses = copyStrings(in.Addresses)
+		sd.set.LockToken = newLockToken()
 
-	return sd.set.LockToken, nil
+		out = sd.set.LockToken
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteIPSet removes an IP set, enforcing the lock token.
 func (m *Mock) DeleteIPSet(_ context.Context, ref driver.Ref, lockToken string) error {
-	sd, err := m.getIPSetData(ref)
-	if err != nil {
+	if _, err := m.getIPSetData(ref); err != nil {
 		return err
 	}
 
-	return deleteGuarded(&sd.mu, ref.ID, "IP set", lockToken,
-		&sd.set.LockToken, sd.set.ARN, m.itemReferencedByWebACL,
-		func() { m.ipSets.Delete(key(ref.Scope, ref.ID)) })
+	return deleteGuarded(m.ipSets, key(ref.Scope, ref.ID), ref.ID, "IP set", lockToken,
+		func(cur *ipSetData) (token, arn string) { return cur.set.LockToken, cur.set.ARN }, m.itemReferencedByWebACL)
 }
 
 // ListIPSets returns all IP sets in a scope.
@@ -185,11 +183,9 @@ func (m *Mock) ListIPSets(_ context.Context, scope string) ([]driver.IPSet, erro
 	out := make([]driver.IPSet, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if sd.set.Scope == scope {
 			out = append(out, copyIPSet(&sd.set))
 		}
-		sd.mu.RUnlock()
 	}
 
 	return out, nil

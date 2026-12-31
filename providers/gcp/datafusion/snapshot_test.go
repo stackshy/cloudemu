@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafusion/driver"
 )
 
@@ -20,7 +22,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	}))
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newMock()

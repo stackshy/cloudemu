@@ -8,6 +8,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 func pollFast() *runtime.PollUntilDoneOptions { return &runtime.PollUntilDoneOptions{Frequency: 10} }
@@ -33,8 +35,8 @@ func TestSDKDedicatedHostGroupLifecycle(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, fakeCred{}, opts)
-	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, fakeCred{}, opts)
+	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	created, err := groups.CreateOrUpdate(ctx, "rg-1", "hg-1", armcompute.DedicatedHostGroup{
 		Location: to.Ptr("eastus"),
@@ -166,8 +168,8 @@ func TestSDKDedicatedHostErrors(t *testing.T) {
 	ctx := context.Background()
 	opts := sdkClientOptions(ts)
 
-	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, fakeCred{}, opts)
-	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, fakeCred{}, opts)
+	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	_, err := groups.CreateOrUpdate(ctx, "rg-1", "hg-bad", armcompute.DedicatedHostGroup{
 		Location: to.Ptr("eastus"), Properties: &armcompute.DedicatedHostGroupProperties{PlatformFaultDomainCount: to.Ptr[int32](6)},

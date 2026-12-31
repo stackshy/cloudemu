@@ -7,12 +7,15 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 func put(
 	m *apimanagement.Mock, key, name, body string, merge bool,
-) (apimanagement.ChildResource, bool, error) {
+) (driver.ChildResource, bool, error) {
 	return m.PutResource(context.Background(), sub, rg, "res1", key, name, json.RawMessage(body), "", merge)
 }
 
@@ -107,7 +110,7 @@ func TestResourcesSurviveSnapshotAndSoftDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	snap, err := m.Snapshot(context.Background(), false)
+	snap, err := snapshottest.Take(context.Background(), m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

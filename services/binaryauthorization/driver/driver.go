@@ -34,6 +34,8 @@ const (
 // BinaryAuthorization is the control-plane surface for Binary Authorization. The
 // Policy is a per-project singleton addressed as projects/{p}/policy; attestors
 // are addressed by their full resource name projects/{p}/attestors/{id}.
+//
+//cloudemu:primary
 type BinaryAuthorization interface {
 	// GetPolicy returns the project's policy. A project that has never set a
 	// policy gets a sensible default (ALWAYS_ALLOW) seeded and stored on first

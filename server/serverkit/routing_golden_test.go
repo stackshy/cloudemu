@@ -14,7 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	"github.com/stackshy/cloudemu/v2/server"
-	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_golden.txt rows without an expected-after value")
@@ -22,31 +22,26 @@ var updateRoutingGolden = flag.Bool("update", false, "rewrite testdata/routing_g
 // TestRoutingGolden pins which handler answers each request on the AWS port,
 // built the way serve builds it (OCM and the Kubernetes data plane mounted),
 // and what the Kubernetes listener answers. The [aws] rows record the handler
-// type the dispatcher picks; the region mux in front only picks which
-// region's copy of that dispatcher runs. The Kubernetes listener has no
+// type the dispatcher picks; every region has handlers of the same types. The Kubernetes listener has no
 // dispatcher, so its [k8s] rows record what it answers: status and kind, or
 // the document type. {api} in an [aws] host is an HTTP API that exists and
-// {uid} in a [k8s] target a registered cluster. A row must reach every
-// handler of the AWS port.
+// {uid} in a [k8s] target a registered cluster. server/aws checks that a row
+// reaches every handler of the AWS port (TestRoutingGoldenReachesEveryHandler).
 func TestRoutingGolden(t *testing.T) {
 	k8s := kubernetes.NewAPIServer()
 	uid, _ := k8s.RegisterCluster()
 
-	b := (&App{}).newAWSBuild(k8s, func() *awsserver.RegionMux { return nil })
-
-	awsPort, ok := b.server(b.base).(*server.Server)
-	if !ok {
-		t.Fatalf("the AWS port's region server is %T, not *server.Server", b.server(b.base))
-	}
-
+	awsPort := (&App{}).buildAWSMux(kubeFront{api: k8s, server: k8sserver.NewServer(k8s, k8sserver.Access{})}, nil).Server()
 	apiID := seedHTTPAPI(t, awsPort)
 
-	rows := servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
+	servetest.CheckRoutingGolden(t, "testdata/routing_golden.txt", *updateRoutingGolden, func(row servetest.RoutingRow) string {
 		switch row.Section {
 		case "aws":
 			row.Host = strings.ReplaceAll(row.Host, "{api}", apiID)
 
-			return fmt.Sprintf("%T", awsPort.Match(row.Request()))
+			_, _, h := awsPort.Resolve(row.Request())
+
+			return fmt.Sprintf("%T", h)
 		case "k8s":
 			row.Target = strings.ReplaceAll(row.Target, "{uid}", uid)
 
@@ -57,8 +52,6 @@ func TestRoutingGolden(t *testing.T) {
 
 		return ""
 	})
-
-	servetest.CheckRoutingCoverage(t, rows, awsPort.Handlers())
 }
 
 // seedHTTPAPI creates an API Gateway v2 HTTP API on the AWS port and returns
@@ -88,7 +81,7 @@ func seedHTTPAPI(t *testing.T, awsPort http.Handler) string {
 // document type or the media type.
 func k8sAnswer(k8s *kubernetes.APIServer, r *http.Request) string {
 	rec := httptest.NewRecorder()
-	k8s.ServeHTTP(rec, r)
+	k8sserver.New(k8s).ServeHTTP(rec, r)
 
 	what, _, _ := mime.ParseMediaType(rec.Header().Get("Content-Type"))
 
@@ -107,4 +100,37 @@ func k8sAnswer(k8s *kubernetes.APIServer, r *http.Request) string {
 	}
 
 	return "kubernetes:" + strconv.Itoa(rec.Code) + ":" + what
+}
+
+// TestKubernetesRoutesMatchGolden resolves the [k8s] golden rows with a router
+// built from the routes the Kubernetes listener declares: every row must
+// reach its handler.
+func TestKubernetesRoutesMatchGolden(t *testing.T) {
+	k8s := kubernetes.NewAPIServer()
+	uid, _ := k8s.RegisterCluster()
+
+	listener := k8sserver.New(k8s)
+
+	k8sRouter, err := server.NewRouter([]server.Handler{listener})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := servetest.ReadRoutingGolden("testdata/routing_golden.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i := range rows {
+		row := rows[i]
+		if row.Section != "k8s" {
+			continue
+		}
+
+		row.Target = strings.ReplaceAll(row.Target, "{uid}", uid)
+
+		if _, _, h := k8sRouter.Resolve(row.Request()); h != listener {
+			t.Errorf("%s: declared winner %T, want the Kubernetes listener", row.Name(), h)
+		}
+	}
 }

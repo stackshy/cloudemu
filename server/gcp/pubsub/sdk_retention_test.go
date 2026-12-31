@@ -26,7 +26,7 @@ func newClockedService(t *testing.T) (*pubsubv1.Service, *config.FakeClock) {
 	t.Helper()
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 

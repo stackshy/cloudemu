@@ -42,3 +42,32 @@ func TestLinkToMissingVNetRejected(t *testing.T) {
 		t.Fatalf("link to existing vnet: %d %v, want 201", code, body)
 	}
 }
+
+func TestSecondLinkOfVNetRejected(t *testing.T) {
+	ts := newServer(t)
+	mustCreateZone(t, ts)
+
+	vnetID := "/subscriptions/" + testSub + "/resourceGroups/" + testRG +
+		"/providers/Microsoft.Network/virtualNetworks/vnet-twice"
+	if code, _ := doJSON(t, ts, http.MethodPut, vnetID, map[string]any{
+		"location":   "eastus",
+		"properties": map[string]any{"addressSpace": map[string]any{"addressPrefixes": []string{"10.0.0.0/16"}}},
+	}); code/100 != 2 {
+		t.Fatalf("vnet create: %d", code)
+	}
+
+	link := map[string]any{
+		"location":   "global",
+		"properties": map[string]any{"virtualNetwork": map[string]any{"id": vnetID}, "registrationEnabled": false},
+	}
+	links := zonePath(zoneName) + "/virtualNetworkLinks/"
+
+	for _, tt := range []struct {
+		name string
+		want int
+	}{{"first", http.StatusCreated}, {"first", http.StatusOK}, {"second", http.StatusBadRequest}} {
+		if code, body := doJSON(t, ts, http.MethodPut, links+tt.name, link); code != tt.want {
+			t.Errorf("PUT link %s: %d %v, want %d", tt.name, code, body, tt.want)
+		}
+	}
+}

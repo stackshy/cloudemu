@@ -1,13 +1,15 @@
 package compute
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -64,6 +66,7 @@ type instanceData struct {
 // RunInstances launches instances, creating a VNIC for each in the requested
 // subnet and a boot volume from the image.
 //
+//cloudemu:operation workrequest
 //nolint:gocritic // hugeParam: the driver interface fixes the signature.
 func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	// count is caller-controlled and sizes the allocations below, so it is
@@ -97,14 +100,14 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	for range count {
 		// The VNIC is created before m.mu is taken: the VCN mock locks itself
 		// and this must not hold Compute's lock across another service.
-		at, err := m.place(ctx, net, cfg.SubnetID, cfg.Tags[TagDisplayName], "", cfg.SecurityGroups, cfg.Tags)
+		at, err := m.place(ctx, net, cfg.SubnetID, cfg.Tags[driver.OCITagDisplayName], "", cfg.SecurityGroups, cfg.Tags)
 		if err != nil {
 			m.rollbackLaunch(ctx, net, created)
 
 			return nil, err
 		}
 
-		inst, err := m.storeInstance(cfg, at)
+		inst, err := m.storeInstance(m.callCompartment(ctx), cfg, at)
 		if err != nil {
 			unplace(ctx, net, at.VNICID)
 			m.rollbackLaunch(ctx, net, created)
@@ -200,7 +203,7 @@ func validateLaunch(cfg driver.InstanceConfig) error {
 // launchBootVolumeSize reads the boot volume size a launch asked for, or
 // OCI's default when it named none.
 func launchBootVolumeSize(tags map[string]string) (int, error) {
-	raw, ok := tags[TagBootVolumeSizeInGBs]
+	raw, ok := tags[driver.OCITagBootVolumeSizeInGBs]
 	if !ok {
 		return defaultBootVolumeGBs, nil
 	}
@@ -269,11 +272,11 @@ func (m *Mock) bootVolumeFree(id string) error {
 // launch from a boot volume attaches that volume instead of creating one.
 //
 //nolint:gocritic // hugeParam: mirrors RunInstances.
-func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instanceData, error) {
+func (m *Mock) storeInstance(compartmentID string, cfg driver.InstanceConfig, at placement) (*instanceData, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	source := SourceDetails{SourceType: sourceImage, ID: cfg.ImageID}
+	source := driver.OCISourceDetails{SourceType: sourceImage, ID: cfg.ImageID}
 	imageID := cfg.ImageID
 
 	if isBootVolumeID(cfg.ImageID) {
@@ -282,7 +285,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 		}
 
 		bv, _ := m.bootVolumes.Get(cfg.ImageID)
-		source = SourceDetails{SourceType: sourceBootVolume, ID: bv.ID}
+		source = driver.OCISourceDetails{SourceType: sourceBootVolume, ID: bv.ID}
 		imageID = bv.ImageID
 	}
 
@@ -292,8 +295,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	}
 
 	tags := copyTags(cfg.Tags)
-	delete(tags, TagBootVolumeSizeInGBs)
-	delete(tags, TagCompartmentID)
+	delete(tags, driver.OCITagBootVolumeSizeInGBs)
 
 	id := m.newOCID(typeInstance)
 	ad := firstOr(cfg.Zones, m.defaultAD())
@@ -302,7 +304,7 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 		ID:              id,
 		ImageID:         imageID,
 		Shape:           cfg.InstanceType,
-		State:           compute.StateRunning,
+		State:           driver.StateRunning,
 		PrivateIP:       at.PrivateIP,
 		PublicIP:        at.PublicIP,
 		SubnetID:        at.SubnetID,
@@ -320,10 +322,10 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	}
 
 	m.instances.Set(id, inst)
-	m.record(id)
+	m.record(id, compartmentID)
 
-	details := InstanceDetails{
-		DisplayName:        cfg.Tags[TagDisplayName],
+	details := driver.OCIInstanceDetails{
+		DisplayName:        cfg.Tags[driver.OCITagDisplayName],
 		AvailabilityDomain: ad,
 		Metadata:           launchMetadata(cfg.UserData),
 		SourceDetails:      source,
@@ -334,25 +336,22 @@ func (m *Mock) storeInstance(cfg driver.InstanceConfig, at placement) (*instance
 	if source.SourceType == sourceBootVolume {
 		details.BootVolumeID = source.ID
 	} else {
-		details.BootVolumeID = m.newBootVolume(ad, imageID, details.DisplayName, bootSize)
+		details.BootVolumeID = m.newBootVolume(id, ad, imageID, details.DisplayName, bootSize)
 	}
 
-	m.attachBootVolume(id, details.BootVolumeID, ad)
+	m.attachBootVolume(id, details.BootVolumeID, ad, "")
 
 	if at.VNICID != "" {
-		m.addVNICAttachment(id, at, details.DisplayName)
+		m.addVNICAttachment(id, at, details.DisplayName, 0)
 	}
 
 	m.details.Set(id, details)
 
-	if c := cfg.Tags[TagCompartmentID]; c != "" {
-		for _, rid := range append(m.launchedIDsLocked(id), id) {
-			m.scopes.Set(rid, scope.Scope{Compartment: c})
-		}
-	}
-
 	return inst, nil
 }
+
+// metadataUserData is the metadata key OCI reads an instance's user data from.
+const metadataUserData = "user_data"
 
 // launchMetadata carries the portable UserData into OCI's instance metadata,
 // which is where cloud-init reads it from.
@@ -361,30 +360,53 @@ func launchMetadata(userData string) map[string]string {
 		return map[string]string{}
 	}
 
-	return map[string]string{"user_data": userData}
+	return map[string]string{metadataUserData: userData}
 }
 
 // StartInstances starts stopped instances. Starting a running one is a no-op,
 // as OCI's START action is.
+//
+//cloudemu:operation workrequest
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateRunning, "start",
-		[]string{compute.StateRunning}, runningMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateRunning, "start",
+		[]string{driver.StateRunning}, runningMetrics)
 }
 
 // StopInstances stops running instances. OCI's STOP action on an already
 // stopped instance is an IncorrectState conflict rather than the no-op START
 // is, so a stopped instance is rejected instead of skipped.
+//
+//cloudemu:operation workrequest
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateStopped, "stop", nil, stoppedMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateStopped, "stop", nil, stoppedMetrics)
 }
 
 // RebootInstances resets instances, OCI's RESET and SOFTRESET actions.
+//
+//cloudemu:operation workrequest
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
-	return m.transition(ctx, instanceIDs, compute.StateRunning, "reset", nil, runningMetrics)
+	return m.transition(ctx, instanceIDs, driver.StateRunning, "reset", nil, runningMetrics)
+}
+
+// SoftStopInstance is OCI's SOFTSTOP action. A mock with no guest to ask stops
+// the instance like STOP does.
+//
+//cloudemu:operation workrequest
+func (m *Mock) SoftStopInstance(ctx context.Context, id string) error {
+	return m.StopInstances(ctx, []string{id})
+}
+
+// SoftResetInstance is OCI's SOFTRESET action, RESET for a mock with no guest.
+//
+//cloudemu:operation workrequest
+func (m *Mock) SoftResetInstance(ctx context.Context, id string) error {
+	return m.RebootInstances(ctx, []string{id})
 }
 
 // TerminateInstances terminates instances, taking their boot volumes with
 // them. Use TerminateInstance to keep the boot volume.
+//
+//cloudemu:operation workrequest
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	for _, id := range instanceIDs {
 		if err := m.TerminateInstance(ctx, id, false); err != nil {
@@ -398,6 +420,8 @@ func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) err
 // TerminateInstance terminates one instance, deleting its VNIC and — unless
 // the caller preserves it — its boot volume. It is the OCI-shaped terminate:
 // the portable one cannot express preserveBootVolume.
+//
+//cloudemu:operation workrequest
 func (m *Mock) TerminateInstance(ctx context.Context, id string, preserveBootVolume bool) error {
 	net := m.networking()
 	compartmentID := m.compartmentOf(id)
@@ -415,43 +439,6 @@ func (m *Mock) TerminateInstance(ctx context.Context, id string, preserveBootVol
 	}
 
 	return nil
-}
-
-// launchedResourceCount is what a launch creates besides the instance: the boot
-// volume and its attachment, and the VNIC attachment.
-const launchedResourceCount = 3
-
-// LaunchedResourceIDs returns the resources OCI creates alongside an instance:
-// its boot volume and the boot-volume and VNIC attachments. A wire caller
-// places them in the instance's compartment, which a launch cannot know here.
-func (m *Mock) LaunchedResourceIDs(instanceID string) []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return m.launchedIDsLocked(instanceID)
-}
-
-// launchedIDsLocked is LaunchedResourceIDs for a caller holding m.mu.
-func (m *Mock) launchedIDsLocked(instanceID string) []string {
-	out := make([]string, 0, launchedResourceCount)
-
-	if d, ok := m.details.Get(instanceID); ok && d.BootVolumeID != "" {
-		out = append(out, d.BootVolumeID)
-	}
-
-	for _, a := range m.bootAttach.All() {
-		if a.InstanceID == instanceID {
-			out = append(out, a.ID)
-		}
-	}
-
-	for _, a := range m.vnicAttach.All() {
-		if a.InstanceID == instanceID {
-			out = append(out, a.ID)
-		}
-	}
-
-	return out
 }
 
 // GetConsoleOutput returns the console output the configured compute engine
@@ -524,7 +511,7 @@ func (m *Mock) removeInstance(id string, preserveBootVolume bool) (vnicID string
 
 // vmTransitions are the portable VM lifecycle's legal moves, the one source of
 // truth EC2 and Azure VMs check against too.
-var vmTransitions = statemachine.NewTransitionMap(compute.VMTransitions()) //nolint:gochecknoglobals // immutable table
+var vmTransitions = statemachine.NewTransitionMap(driver.VMTransitions()) //nolint:gochecknoglobals // immutable table
 
 // reachable reports whether an instance can move from one state to another,
 // directly or through the transient state OCI passes on the way (STOPPING,
@@ -612,7 +599,9 @@ func (m *Mock) DescribeInstances(
 
 	for _, inst := range all {
 		if matchesFilters(inst, filters) {
-			out = append(out, toInstance(inst))
+			di := toInstance(inst)
+			di.OCPUs, di.MemoryInGBs = m.sizeLocked(inst)
+			out = append(out, di)
 			nsgs = append(nsgs, copyStrings(inst.NSGIDs))
 		}
 	}
@@ -653,6 +642,8 @@ func currentSecurityLists(ctx context.Context, net Networking, subnetID string) 
 // ModifyInstance changes an instance's shape and freeform tags, OCI's
 // UpdateInstance. A running instance may be reshaped: OCI reboots it into the
 // new shape, which CloudEmu settles before returning.
+//
+//cloudemu:operation workrequest
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -681,20 +672,22 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 }
 
 // InstanceDetails returns the OCI-only attributes of an instance.
-func (m *Mock) InstanceDetails(id string) (InstanceDetails, bool) {
+//
+//cloudemu:nointercept a part of an answer; no OCI operation
+func (m *Mock) InstanceDetails(id string) (driver.OCIInstanceDetails, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	d, ok := m.details.Get(id)
 
-	return d, ok
+	return d.Clone(), ok
 }
 
 // SetInstanceDetails records the OCI-only attributes a launch or update
 // carried, which the portable InstanceConfig has no field for.
 //
 //nolint:gocritic // hugeParam: InstanceDetails is the value type being stored.
-func (m *Mock) SetInstanceDetails(id string, d InstanceDetails) error {
+func (m *Mock) SetInstanceDetails(id string, d driver.OCIInstanceDetails) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -703,6 +696,7 @@ func (m *Mock) SetInstanceDetails(id string, d InstanceDetails) error {
 		return instanceNotFound(id)
 	}
 
+	d = d.Clone()
 	// The launch-time facts the caller cannot change are carried over.
 	d.BootVolumeID = held.BootVolumeID
 	d.VNICID = held.VNICID
@@ -734,6 +728,25 @@ func (m *Mock) InstancesInCompartment(compartmentID string) []string {
 	}
 
 	return out
+}
+
+// sizeLocked returns the OCPUs and memory of inst: what a flexible shape was
+// launched with, else the shape's own. Callers hold mu.
+func (m *Mock) sizeLocked(inst *instanceData) (ocpus, memoryInGBs float64) {
+	shape, _ := m.shapes.Get(inst.Shape)
+	ocpus, memoryInGBs = float64(shape.OCPUs), float64(shape.MemoryInGBs)
+
+	if d, ok := m.details.Get(inst.ID); ok && d.ShapeConfig != nil {
+		if d.ShapeConfig.OCPUs > 0 {
+			ocpus = float64(d.ShapeConfig.OCPUs)
+		}
+
+		if d.ShapeConfig.MemoryInGBs > 0 {
+			memoryInGBs = float64(d.ShapeConfig.MemoryInGBs)
+		}
+	}
+
+	return ocpus, memoryInGBs
 }
 
 func toInstance(d *instanceData) driver.Instance {
@@ -847,4 +860,264 @@ func firstOr(values []string, fallback string) string {
 	}
 
 	return fallback
+}
+
+// ResolveInstance returns ref when it is an instance OCID this service holds.
+func (m *Mock) ResolveInstance(_ context.Context, ref string) (string, error) {
+	if !m.instances.Has(ref) {
+		return "", cerrors.Newf(cerrors.NotFound, "instance %s not found", ref)
+	}
+
+	return ref, nil
+}
+
+// Sort keys and orders of an instance listing.
+const (
+	sortByTimeCreated = "TIMECREATED"
+	sortByDisplayName = "DISPLAYNAME"
+	sortAsc           = "ASC"
+	sortDesc          = "DESC"
+)
+
+// LaunchOCIInstance launches one instance and records its OCI-only attributes.
+//
+//cloudemu:operation workrequest
+//nolint:gocritic // hugeParam: the driver interface fixes the signature.
+func (m *Mock) LaunchOCIInstance(ctx context.Context, spec driver.OCILaunch) (*driver.Instance, error) {
+	if err := m.checkLaunch(&spec); err != nil {
+		return nil, err
+	}
+
+	instances, err := m.RunInstances(scope.WithCompartment(ctx, spec.CompartmentID), spec.Config, 1)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.SetInstanceDetails(instances[0].ID, spec.Details); err != nil {
+		return nil, err
+	}
+
+	return &instances[0], nil
+}
+
+// checkLaunch refuses what OCI refuses in a launch request.
+func (m *Mock) checkLaunch(spec *driver.OCILaunch) error {
+	for _, field := range []struct{ name, value string }{
+		{"compartmentId", spec.CompartmentID},
+		{"shape", spec.Config.InstanceType},
+		{"availabilityDomain", spec.Details.AvailabilityDomain},
+		{"createVnicDetails.subnetId", spec.Config.SubnetID},
+	} {
+		if err := ocierr.Required(field.name, field.value); err != nil {
+			return err
+		}
+	}
+
+	if err := m.checkShapeConfig(spec.Config.InstanceType, spec.Details.ShapeConfig); err != nil {
+		return err
+	}
+
+	return ocierr.Required("imageId or sourceDetails", spec.Config.ImageID)
+}
+
+// checkShapeConfig checks a shapeConfig against the bounds of the shape. An
+// unknown shape passes: the launch or update answers 404 for it.
+func (m *Mock) checkShapeConfig(name string, cfg *driver.OCIShapeConfig) error {
+	shape, ok := m.Shape(name)
+	if cfg == nil || !ok {
+		return nil
+	}
+
+	if !shape.IsFlexible {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"shapeConfig is only valid for a flexible shape; %s is fixed", shape.Name)
+	}
+
+	if cfg.OCPUs != 0 && (cfg.OCPUs < shape.MinOCPUs || cfg.OCPUs > shape.MaxOCPUs) {
+		return cerrors.Newf(cerrors.InvalidArgument, "shapeConfig.ocpus %g is outside %g-%g for %s",
+			cfg.OCPUs, shape.MinOCPUs, shape.MaxOCPUs, shape.Name)
+	}
+
+	return checkShapeMemory(&shape, cfg)
+}
+
+func checkShapeMemory(shape *driver.OCIShape, cfg *driver.OCIShapeConfig) error {
+	// Without a choice of OCPUs an instance has the shape's own.
+	ocpus := cmp.Or(cfg.OCPUs, shape.OCPUs)
+
+	switch {
+	case cfg.MemoryInGBs != 0 && (cfg.MemoryInGBs < shape.MinMemoryInGBs || cfg.MemoryInGBs > shape.MaxMemoryInGBs):
+		return cerrors.Newf(cerrors.InvalidArgument, "shapeConfig.memoryInGBs %g is outside %g-%g for %s",
+			cfg.MemoryInGBs, shape.MinMemoryInGBs, shape.MaxMemoryInGBs, shape.Name)
+	case shape.MaxMemoryPerOCPU != 0 && cfg.MemoryInGBs > ocpus*shape.MaxMemoryPerOCPU:
+		return cerrors.Newf(cerrors.InvalidArgument, "shapeConfig.memoryInGBs %g exceeds %g GB per OCPU for %g OCPUs on %s",
+			cfg.MemoryInGBs, shape.MaxMemoryPerOCPU, ocpus, shape.Name)
+	default:
+		return nil
+	}
+}
+
+// GetOCIInstance implements driver.OCICompute.
+func (m *Mock) GetOCIInstance(ctx context.Context, id string) (*driver.Instance, error) {
+	found, err := m.DescribeInstances(ctx, []string{id}, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(found) == 0 {
+		return nil, notFoundf("instance %s not found", id)
+	}
+
+	return &found[0], nil
+}
+
+// UpdateOCIInstance implements driver.OCICompute.
+//
+//cloudemu:operation workrequest
+//nolint:gocritic // hugeParam: the driver interface fixes the signature.
+func (m *Mock) UpdateOCIInstance(ctx context.Context, id string, upd driver.OCIInstanceUpdate) (*driver.Instance, error) {
+	inst, err := m.GetOCIInstance(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.checkShapeConfig(cmp.Or(upd.Shape, inst.InstanceType), upd.ShapeConfig); err != nil {
+		return nil, err
+	}
+
+	if err := m.ModifyInstance(ctx, id, driver.ModifyInstanceInput{InstanceType: upd.Shape, Tags: upd.Tags}); err != nil {
+		return nil, err
+	}
+
+	if err := m.updateDetails(id, &upd); err != nil {
+		return nil, err
+	}
+
+	return m.GetOCIInstance(ctx, id)
+}
+
+// updateDetails folds an update into the stored details and leaves the ones it
+// does not name alone.
+func (m *Mock) updateDetails(id string, upd *driver.OCIInstanceUpdate) error {
+	d, ok := m.InstanceDetails(id)
+	if !ok {
+		return notFoundf("instance %s not found", id)
+	}
+
+	d.DisplayName = cmp.Or(upd.DisplayName, d.DisplayName)
+	d.FaultDomain = cmp.Or(upd.FaultDomain, d.FaultDomain)
+
+	if upd.Metadata != nil {
+		d.Metadata = upd.Metadata
+	}
+
+	if upd.ExtendedMetadata != nil {
+		d.ExtendedMetadata = upd.ExtendedMetadata
+	}
+
+	if upd.ShapeConfig != nil {
+		d.ShapeConfig = upd.ShapeConfig
+	} else if shape, ok := m.Shape(upd.Shape); ok && !shape.IsFlexible {
+		// A move to a fixed shape takes the shape's own OCPUs and memory.
+		d.ShapeConfig = nil
+	}
+
+	if upd.AgentConfig != nil {
+		d.AgentConfig = upd.AgentConfig
+	}
+
+	return m.SetInstanceDetails(id, d)
+}
+
+// FindOCIInstances implements driver.OCICompute.
+//
+//nolint:gocritic // hugeParam: the driver interface fixes the signature.
+func (m *Mock) FindOCIInstances(ctx context.Context, filter driver.OCIInstanceFilter) ([]driver.Instance, error) {
+	compare, err := m.instanceOrder(filter.SortBy, filter.SortOrder)
+	if err != nil {
+		return nil, err
+	}
+
+	found, err := m.DescribeInstances(ctx, nil, filter.Filters)
+	if err != nil {
+		return nil, err
+	}
+
+	wanted := scope.Scope{Compartment: filter.CompartmentID}
+
+	found = slices.DeleteFunc(found, func(i driver.Instance) bool {
+		return !m.Scope(i.ID).Matches(wanted) || filter.DisplayName != "" && m.displayName(&i) != filter.DisplayName
+	})
+	slices.SortStableFunc(found, func(a, b driver.Instance) int { return compare(&a, &b) })
+
+	return found, nil
+}
+
+func (m *Mock) displayName(i *driver.Instance) string {
+	d, _ := m.InstanceDetails(i.ID)
+
+	return cmp.Or(d.DisplayName, i.Tags[driver.OCITagDisplayName])
+}
+
+// instanceOrder returns the comparison a listing is sorted by.
+func (m *Mock) instanceOrder(sortBy, order string) (func(a, b *driver.Instance) int, error) {
+	var compare func(a, b *driver.Instance) int
+
+	switch sortBy {
+	case "", sortByTimeCreated:
+		order = cmp.Or(order, sortDesc)
+		compare = func(a, b *driver.Instance) int {
+			return cmp.Or(cmp.Compare(m.Created(a.ID), m.Created(b.ID)), cmp.Compare(a.ID, b.ID))
+		}
+	case sortByDisplayName:
+		compare = func(a, b *driver.Instance) int { return cmp.Compare(m.displayName(a), m.displayName(b)) }
+	default:
+		return nil, cerrors.New(cerrors.InvalidArgument, "sortBy must be TIMECREATED or DISPLAYNAME")
+	}
+
+	switch order {
+	case "", sortAsc:
+		return compare, nil
+	case sortDesc:
+		return func(a, b *driver.Instance) int { return compare(b, a) }, nil
+	default:
+		return nil, cerrors.New(cerrors.InvalidArgument, "sortOrder must be ASC or DESC")
+	}
+}
+
+// GetOCIVolume implements driver.OCICompute.
+func (m *Mock) GetOCIVolume(ctx context.Context, id string) (*driver.VolumeInfo, error) {
+	found, err := m.DescribeVolumes(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(found) == 0 {
+		return nil, notFoundf("volume %s not found", id)
+	}
+
+	return &found[0], nil
+}
+
+// GetVolumeBackup implements driver.OCICompute.
+func (m *Mock) GetVolumeBackup(ctx context.Context, id string, boot bool) (*driver.SnapshotInfo, error) {
+	found, err := m.DescribeSnapshots(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+
+	if len(found) == 0 {
+		return nil, notFoundf("volume backup %s not found", id)
+	}
+
+	if _, isBoot, _ := m.VolumeBackupDetails(id); isBoot != boot {
+		collection := "volumeBackups"
+		if boot {
+			collection = "bootVolumeBackups"
+		}
+
+		return nil, notFoundf("backup %s is not a %s member", id, collection)
+	}
+
+	return &found[0], nil
 }

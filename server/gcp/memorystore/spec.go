@@ -2,9 +2,7 @@ package memorystore
 
 import (
 	"maps"
-	"slices"
 	"strconv"
-	"strings"
 
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -16,6 +14,8 @@ const (
 	fieldRedisConfigs       = "redisConfigs"
 	fieldSecondaryIPRange   = "secondaryIpRange"
 	fieldMaintenanceVersion = "maintenanceVersion"
+	fieldConnectMode        = "connectMode"
+	fieldTransitEncryption  = "transitEncryptionMode"
 	persistenceField        = "persistenceConfig"
 )
 
@@ -50,40 +50,6 @@ func toPersistenceJSON(in *cachedriver.RedisPersistence) *persistenceJSON {
 type nodeJSON struct {
 	ID   string `json:"id"`
 	Zone string `json:"zone"`
-}
-
-// updatableField reports whether instances.patch can change a field. The rest
-// are immutable or changed through a custom method.
-func updatableField(field string) bool {
-	switch field {
-	case fieldDisplayName, "labels", "memorySizeGb", fieldRedisConfigs, "replicaCount",
-		"authEnabled", policyField, fieldReadReplicasMode, fieldSecondaryIPRange, persistenceField,
-		fieldMaintenanceVersion:
-		return true
-	}
-
-	return false
-}
-
-// checkUpdateMask reports why a mask cannot be applied, empty when it can.
-func checkUpdateMask(mask fieldMask) string {
-	if mask.explicit("redisVersion") {
-		return "redisVersion cannot be changed with patch; use the upgrade method"
-	}
-
-	for _, f := range slices.Sorted(maps.Keys(mask)) {
-		if sub, ok := strings.CutPrefix(f, persistenceField+"."); ok {
-			if persistenceSubfield(sub) {
-				continue
-			}
-		}
-
-		if !updatableField(f) {
-			return "field " + f + " in updateMask cannot be updated"
-		}
-	}
-
-	return ""
 }
 
 // storedSpec is the instance's sizing.
@@ -165,15 +131,6 @@ func patchExtras(spec *cachedriver.RedisSpec, body *instanceJSON, mask fieldMask
 	}
 
 	return touched
-}
-
-func persistenceSubfield(name string) bool {
-	switch name {
-	case "persistenceMode", "rdbSnapshotPeriod", "rdbSnapshotStartTime":
-		return true
-	}
-
-	return false
 }
 
 // patchedPersistence is the persistence config a PATCH asks for. A mask that

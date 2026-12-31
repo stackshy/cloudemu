@@ -2,10 +2,13 @@ package blobstorage
 
 import (
 	"context"
+	"maps"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -994,4 +997,62 @@ func (c *metricsCollector) hasMetric(namespace, metricName string) bool {
 		}
 	}
 	return false
+}
+
+func TestObjectTaggingLimits(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "tag-bucket"))
+	require.NoError(t, m.PutObject(ctx, "tag-bucket", "file.txt", []byte("hello"), "text/plain", nil))
+
+	tenTags := make(map[string]string)
+	for _, k := range strings.Split("abcdefghij", "") {
+		tenTags[k] = "v"
+	}
+
+	elevenTags := maps.Clone(tenTags)
+	elevenTags["k"] = "v"
+
+	allowed := "azAZ09 +-./:=_"
+
+	for name, tags := range map[string]map[string]string{
+		"no tags":              {},
+		"ten tags":             tenTags,
+		"every allowed symbol": {allowed: allowed},
+		"empty value":          {"key": ""},
+		"longest key, value":   {strings.Repeat("k", 128): strings.Repeat("v", 256)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NoError(t, m.PutObjectTagging(ctx, "tag-bucket", "file.txt", tags))
+
+			got, err := m.GetObjectTagging(ctx, "tag-bucket", "file.txt")
+			require.NoError(t, err)
+			assert.Equal(t, tags, got)
+		})
+	}
+
+	kept := map[string]string{"env": "prod"}
+	require.NoError(t, m.PutObjectTagging(ctx, "tag-bucket", "file.txt", kept))
+
+	for name, tags := range map[string]map[string]string{
+		"eleven tags":         elevenTags,
+		"empty key":           {"": "v"},
+		"key too long":        {strings.Repeat("k", 129): "v"},
+		"value too long":      {"key": strings.Repeat("v", 257)},
+		"symbol in key":       {"bad#key": "v"},
+		"symbol in value":     {"key": "bad#value"},
+		"non-ASCII letter":    {"clé": "v"},
+		"control in value":    {"key": "a\tb"},
+		"one bad tag of many": {"env": "dev", "bad&key": "v"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := m.PutObjectTagging(ctx, "tag-bucket", "file.txt", tags)
+			require.Error(t, err)
+			assert.True(t, cerrors.IsInvalidArgument(err), "want InvalidArgument, got %v", err)
+
+			got, err := m.GetObjectTagging(ctx, "tag-bucket", "file.txt")
+			require.NoError(t, err)
+			assert.Equal(t, kept, got, "refused tags must not be stored")
+		})
+	}
 }

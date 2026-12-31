@@ -120,7 +120,7 @@ func (h *Handler) publishPackageVersion(w http.ResponseWriter, r *http.Request) 
 func writeUploadError(w http.ResponseWriter, err error) {
 	var tooBig *http.MaxBytesError
 	if errors.As(err, &tooBig) {
-		writeError(w, http.StatusPaymentRequired, driver.ExServiceQuota, errorBody{
+		writeError(w, errorTable().Reasons[driver.ExServiceQuota], errorBody{
 			Message: "asset exceeds the emulator's " + strconv.Itoa(driver.MaxAssetBytes) + "-byte limit", ResourceType: driver.ResourceTypeAsset,
 		})
 

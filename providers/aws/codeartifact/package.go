@@ -6,19 +6,19 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
-// assetRecord is one stored file of a package version. Content is shared between
-// copies of a version and is never modified after it is stored, so it can be
-// shared safely; reads hand out a copy. After a snapshot taken without assets
-// Stored is false: the metadata survives, the bytes do not.
+// assetRecord is one stored file of a package version. Stored is false after
+// a restore from a snapshot taken without bodies: the metadata survives, the
+// bytes do not.
 type assetRecord struct {
 	Name    string            `json:"name"`
 	Size    int64             `json:"size"`
 	Hashes  map[string]string `json:"hashes"`
-	Content []byte            `json:"content,omitempty"`
-	Stored  bool              `json:"stored"`
+	Content memstore.Body     `json:"-"`
+	Stored  bool              `json:"-"`
 }
 
 // versionRecord is a stored package version.
@@ -195,17 +195,17 @@ func (m *Mock) PutPackageOriginConfiguration(_ context.Context, ref driver.Packa
 
 	key := refKey(&ref)
 
-	p, ok := m.packages.Get(key)
-	if !ok {
-		p = &packageRecord{
-			Domain: ref.Domain, Repository: ref.Repository, Format: ref.Format, Namespace: ref.Namespace, Name: ref.Package,
-			Versions: map[string]*versionRecord{},
-		}
-		m.packages.Set(key, p)
+	p := &packageRecord{
+		Domain: ref.Domain, Repository: ref.Repository, Format: ref.Format, Namespace: ref.Namespace, Name: ref.Package,
+		Versions: map[string]*versionRecord{},
+	}
+	if stored, ok := m.packages.Get(key); ok {
+		p = stored.Clone()
 	}
 
 	p.Restrictions = restrictions
 	p.ExplicitOrigin = true
+	m.packages.Set(key, p)
 
 	return p.toDriver(), nil
 }
@@ -236,11 +236,13 @@ func (m *Mock) deletePackage(ref *driver.PackageRef) (*driver.Package, []version
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	repo, p, err := m.packageLocked(ref)
+	repo, stored, err := m.packageLocked(ref)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	// Event sequence numbers advance on a private copy: the record is deleted.
+	p := stored.Clone()
 	out := p.toDriver()
 
 	events := make([]versionEvent, 0, len(p.Versions))

@@ -25,6 +25,8 @@ const (
 // AzureAI is the full Azure AI surface: both ARM providers plus the data
 // planes. Implementations (the in-memory Mock) satisfy this; individual server
 // handlers take the narrower per-area interface they need.
+//
+//cloudemu:primary
 type AzureAI interface {
 	CognitiveServices
 	MachineLearning

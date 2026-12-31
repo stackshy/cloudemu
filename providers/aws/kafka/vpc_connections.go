@@ -59,9 +59,7 @@ func (m *Mock) CreateVpcConnection(_ context.Context, body json.RawMessage) (*dr
 		return nil, err
 	}
 
-	cd.mu.RLock()
 	clusterType := cd.cluster.ClusterType
-	cd.mu.RUnlock()
 
 	if clusterType != driver.ClusterTypeProvisioned {
 		return nil, badRequest("target cluster %s is not a provisioned cluster", req.TargetClusterArn)
@@ -85,9 +83,7 @@ func (m *Mock) CreateVpcConnection(_ context.Context, body json.RawMessage) (*dr
 		return nil, badRequest("vpc connection already exists: %s", vpc.VpcConnectionARN)
 	}
 
-	vd.mu.RLock()
 	out := m.observedVpcConnectionLocked(vd)
-	vd.mu.RUnlock()
 
 	return &out, nil
 }
@@ -142,9 +138,7 @@ func (m *Mock) DescribeVpcConnection(_ context.Context, arn string) (*driver.Vpc
 		return nil, err
 	}
 
-	vd.mu.RLock()
 	out := m.observedVpcConnectionLocked(vd)
-	vd.mu.RUnlock()
 
 	return &out, nil
 }
@@ -156,9 +150,7 @@ func (m *Mock) DeleteVpcConnection(_ context.Context, arn string) (*driver.VpcCo
 		return nil, err
 	}
 
-	vd.mu.RLock()
 	out := m.observedVpcConnectionLocked(vd)
-	vd.mu.RUnlock()
 
 	m.vpcConns.Delete(arn)
 
@@ -206,9 +198,7 @@ func (m *Mock) snapshotVpcConnections(targetCluster string) []driver.VpcConnecti
 	all := make([]driver.VpcConnection, 0, len(vals))
 
 	for _, vd := range vals {
-		vd.mu.RLock()
 		snap := m.observedVpcConnectionLocked(vd)
-		vd.mu.RUnlock()
 
 		if targetCluster != "" && snap.TargetClusterARN != targetCluster {
 			continue
@@ -248,14 +238,13 @@ func (m *Mock) RejectClientVpcConnection(_ context.Context, clusterARN string, b
 		return err
 	}
 
-	vd.mu.Lock()
-	defer vd.mu.Unlock()
+	return m.editVpcConn(vd, func(vd *vpcConnData) error {
+		if vd.vpc.TargetClusterARN != clusterARN {
+			return badRequest("vpc connection %s does not target cluster %s", req.VpcConnectionArn, clusterARN)
+		}
 
-	if vd.vpc.TargetClusterARN != clusterARN {
-		return badRequest("vpc connection %s does not target cluster %s", req.VpcConnectionArn, clusterARN)
-	}
+		vd.vpc.State = vpcConnStateRejected
 
-	vd.vpc.State = vpcConnStateRejected
-
-	return nil
+		return nil
+	})
 }

@@ -177,6 +177,8 @@ type TagConfig struct {
 
 // DataCatalog is the control-plane interface a provider implements. Every method
 // is synchronous; deleting a parent cascades to its descendants.
+//
+//cloudemu:primary
 type DataCatalog interface {
 	CreateEntryGroup(ctx context.Context, cfg *EntryGroupConfig) (*EntryGroup, error)
 	GetEntryGroup(ctx context.Context, project, location, id string) (*EntryGroup, error)

@@ -1,0 +1,28 @@
+== no trigger
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"Parameter(s) EventPattern or ScheduleExpression must be specified.","__type":"ValidationException"}
+== no trigger, no bus
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"Parameter(s) EventPattern or ScheduleExpression must be specified.","__type":"ValidationException"}
+== leaf is no list
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+{"Message":"Event pattern is not valid. Reason: \"source\" must be an object or an array","__type":"InvalidEventPatternException"}
+== not JSON
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+{"Message":"Event pattern is not valid. Reason: event pattern is not valid JSON","__type":"InvalidEventPatternException"}
+== bad pattern and schedule
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidEventPatternException
+{"Message":"Event pattern is not valid. Reason: event pattern is not valid JSON","__type":"InvalidEventPatternException"}
+== schedule
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ValidationException
+{"Message":"Parameter ScheduleExpression is not valid.","__type":"ValidationException"}
+== no bus
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ResourceNotFoundException
+{"Message":"event bus \"none\" not found","__type":"ResourceNotFoundException"}

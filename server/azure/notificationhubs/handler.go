@@ -31,6 +31,8 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -61,9 +63,9 @@ func New(n notifdriver.Notification) *Handler {
 	return &Handler{notif: n}
 }
 
-// Matches claims ARM URLs targeting Microsoft.NotificationHubs namespaces and
+// claims accepts ARM URLs targeting Microsoft.NotificationHubs namespaces and
 // the subscription-scoped checkNamespaceAvailability action.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok || rp.Provider != providerName {
 		return false
@@ -73,11 +75,16 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, typeCheckNSAvail)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, typeNamespaces, typeCheckNSAvail)
+}
+
 // ServeHTTP routes on the path segments trailing the provider.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -113,7 +120,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 		h.serveNamespaceCollection(w, r, rp)
 	case len(seg) == 1:
 		h.serveNamespace(w, r, rp)
-	case !h.requireParent(w, r, rp, rp.ResourceName, rp.ResourceName):
+	case !h.requireParent(w, r, rp, rp.ResourceName):
 	case len(seg) == 2 && eq(seg[1], actionCheckHubAvail):
 		h.checkHubAvailability(w, r, rp)
 	case len(seg) == 2 && eq(seg[1], subAuthorizationRules):
@@ -131,7 +138,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 	case eq(seg[1], subNotificationHubs):
 		h.routeHubSub(w, r, rp, seg)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Notification Hubs path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported Notification Hubs path"))
 	}
 }
 
@@ -140,7 +147,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 func (h *Handler) routeHubSub(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, seg []string) {
 	hub := seg[2]
 
-	if !h.requireParent(w, r, rp, hubKey(rp.ResourceName, hub), rp.ResourceName+"/"+hub) {
+	if !h.requireParent(w, r, rp, hubKey(rp.ResourceName, hub)) {
 		return
 	}
 
@@ -152,7 +159,7 @@ func (h *Handler) routeHubSub(w http.ResponseWriter, r *http.Request, rp *azurea
 	case eq(seg[3], subAuthorizationRules):
 		h.routeHubAuthRule(w, r, rp, hub, seg)
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Notification Hubs path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported Notification Hubs path"))
 	}
 }
 
@@ -169,7 +176,7 @@ func (h *Handler) routeHubAuthRule(w http.ResponseWriter, r *http.Request, rp *a
 	case len(seg) == segHubThreeSub && eq(seg[5], actionRegenerateKeys):
 		h.hubAuthRuleRegenerate(w, r, rp, hub, seg[4])
 	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Notification Hubs path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "unsupported Notification Hubs path"))
 	}
 }
 
@@ -224,5 +231,5 @@ func (h *Handler) serveHub(w http.ResponseWriter, r *http.Request, rp *azurearm.
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -42,9 +42,6 @@ func (m *Mock) GetTenant(_ context.Context, name string) (*driver.Tenant, error)
 		return nil, err
 	}
 
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-
 	out := d.t
 	out.Tags = copyTags(d.t.Tags)
 
@@ -66,9 +63,7 @@ func (m *Mock) ListTenants(_ context.Context) ([]driver.Tenant, error) {
 	out := make([]driver.Tenant, 0, len(all))
 
 	for _, d := range all {
-		d.mu.RLock()
 		out = append(out, d.t)
-		d.mu.RUnlock()
 	}
 
 	return out, nil
@@ -120,9 +115,7 @@ func (m *Mock) ListResourceTenants(_ context.Context, resourceARN string) ([]dri
 
 	for _, d := range all {
 		if d.resources.Has(resourceARN) {
-			d.mu.RLock()
 			out = append(out, d.t)
-			d.mu.RUnlock()
 		}
 	}
 

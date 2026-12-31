@@ -12,9 +12,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -29,7 +29,6 @@ const (
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
 
 	privateServiceAccess = "PRIVATE_SERVICE_ACCESS"
-	defaultNetwork       = "default"
 
 	autoRange = "auto"
 
@@ -239,9 +238,9 @@ type networkRef struct {
 // instanceNetwork resolves the authorized network of an instance. A bare name
 // is a network of the instance's own project.
 func (m *Mock) instanceNetwork(key, scopeProject string, spec *driver.RedisSpec) networkRef {
-	project, _, _, full := splitName(key)
-	if !full {
-		project = scopeProject
+	project := scopeProject
+	if _, parent := splitName(key); parent != "" {
+		project, _, _ = strings.Cut(strings.TrimPrefix(parent, "projects/"), "/locations/")
 	}
 
 	if project == "" {
@@ -280,7 +279,7 @@ func (m *Mock) subnetRanges(ctx context.Context, network networkRef) ([]netip.Pr
 		return nil, nil
 	}
 
-	ctx = projectctx.WithProject(ctx, network.project)
+	ctx = scope.WithProject(ctx, network.project)
 
 	vpcs, err := m.networking.DescribeVPCs(ctx, nil)
 	if err != nil {
@@ -372,7 +371,9 @@ func (m *Mock) assignAddresses(ctx context.Context, name, project string, spec *
 	}
 
 	host := hostIn(block)
-	m.creating[name] = addressClaim{network: network, ranges: instanceRanges(spec, host)}
+	pending := m.creating[name]
+	pending.addresses = addressClaim{network: network, ranges: instanceRanges(spec, host)}
+	m.creating[name] = pending
 
 	return host.String(), nil
 }
@@ -458,8 +459,8 @@ func (m *Mock) usedRanges(except string, network networkRef) *usedAddresses {
 		}
 	}
 
-	for key, claim := range m.creating {
-		hold(key, claim)
+	for key, pending := range m.creating {
+		hold(key, pending.addresses)
 	}
 
 	for key, cd := range m.caches.All() {
@@ -645,4 +646,41 @@ func cloneSpec(s *driver.RedisSpec) *driver.RedisSpec {
 
 func versionAtLeast(version, floor string) bool {
 	return slices.Index(redisVersions, version) >= slices.Index(redisVersions, floor)
+}
+
+// updatableFields are the fields instances.patch can change. The rest are
+// immutable or changed through a custom method.
+func updatableFields() []string {
+	return []string{
+		"displayName", "labels", "memorySizeGb", "redisConfigs", "replicaCount", "authEnabled", "maintenancePolicy",
+		"readReplicasMode", "secondaryIpRange", "persistenceConfig", "maintenanceVersion",
+	}
+}
+
+// CheckInstanceMask implements driver.RedisInstanceOps.
+func (*Mock) CheckInstanceMask(_ context.Context, fields []string) error {
+	if slices.Contains(fields, "redisVersion") {
+		return errors.New(errors.InvalidArgument, "redisVersion cannot be changed with patch; use the upgrade method")
+	}
+
+	for _, f := range fields {
+		if sub, ok := strings.CutPrefix(f, "persistenceConfig."); ok && persistenceSubfield(sub) {
+			continue
+		}
+
+		if !slices.Contains(updatableFields(), f) {
+			return errors.New(errors.InvalidArgument, "field "+f+" in updateMask cannot be updated")
+		}
+	}
+
+	return nil
+}
+
+func persistenceSubfield(name string) bool {
+	switch name {
+	case "persistenceMode", "rdbSnapshotPeriod", "rdbSnapshotStartTime":
+		return true
+	}
+
+	return false
 }

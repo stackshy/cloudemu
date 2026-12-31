@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,7 +32,7 @@ func TestDefaultUserSeeded(t *testing.T) {
 	assert.Equal(t, "no-password", users[0].AuthType)
 
 	_, err = m.DeleteUser(context.Background(), "default")
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 }
 
 func TestCreateUserValidation(t *testing.T) {
@@ -44,18 +45,18 @@ func TestCreateUserValidation(t *testing.T) {
 		mod  func(*driver.UserConfig)
 		code string
 	}{
-		{"bad engine", func(c *driver.UserConfig) { c.Engine = "mysql" }, FaultInvalidParameterValue},
-		{"bad id", func(c *driver.UserConfig) { c.ID = "1bad" }, FaultInvalidParameterValue},
-		{"double hyphen", func(c *driver.UserConfig) { c.ID = "a--b" }, FaultInvalidParameterValue},
-		{"no name", func(c *driver.UserConfig) { c.Name = "" }, FaultInvalidParameterValue},
-		{"bad access", func(c *driver.UserConfig) { c.AccessString = "bogus" }, FaultInvalidParameterValue},
-		{"blank access", func(c *driver.UserConfig) { c.AccessString = " " }, FaultInvalidParameterValue},
-		{"no auth", func(c *driver.UserConfig) { c.NoPasswordNeeded = false }, FaultInvalidParameterCombination},
-		{"both auth", func(c *driver.UserConfig) { c.Passwords = []string{testPassword} }, FaultInvalidParameterCombination},
-		{"short password", func(c *driver.UserConfig) { c.NoPasswordNeeded, c.Passwords = false, []string{"short"} }, FaultInvalidParameterValue},
+		{"bad engine", func(c *driver.UserConfig) { c.Engine = "mysql" }, driver.FaultInvalidParameterValue},
+		{"bad id", func(c *driver.UserConfig) { c.ID = "1bad" }, driver.FaultInvalidParameterValue},
+		{"double hyphen", func(c *driver.UserConfig) { c.ID = "a--b" }, driver.FaultInvalidParameterValue},
+		{"no name", func(c *driver.UserConfig) { c.Name = "" }, driver.FaultInvalidParameterValue},
+		{"bad access", func(c *driver.UserConfig) { c.AccessString = "bogus" }, driver.FaultInvalidParameterValue},
+		{"blank access", func(c *driver.UserConfig) { c.AccessString = " " }, driver.FaultInvalidParameterValue},
+		{"no auth", func(c *driver.UserConfig) { c.NoPasswordNeeded = false }, driver.FaultInvalidParameterCombination},
+		{"both auth", func(c *driver.UserConfig) { c.Passwords = []string{testPassword} }, driver.FaultInvalidParameterCombination},
+		{"short password", func(c *driver.UserConfig) { c.NoPasswordNeeded, c.Passwords = false, []string{"short"} }, driver.FaultInvalidParameterValue},
 		{"three passwords", func(c *driver.UserConfig) {
 			c.NoPasswordNeeded, c.Passwords = false, []string{testPassword, testPassword + "a", testPassword + "b"}
-		}, FaultInvalidParameterValue},
+		}, driver.FaultInvalidParameterValue},
 	}
 
 	for _, tt := range tests {
@@ -63,21 +64,21 @@ func TestCreateUserValidation(t *testing.T) {
 			cfg := ok
 			tt.mod(&cfg)
 			_, err := m.CreateUser(ctx, &cfg)
-			assert.Equal(t, tt.code, faultCode(err))
+			assert.Equal(t, tt.code, cerrors.ReasonOf(err))
 		})
 	}
 
 	mkUser(t, m, "U1", "n")
 
 	_, err := m.CreateUser(ctx, &ok)
-	assert.Equal(t, FaultUserAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultUserAlreadyExists, cerrors.ReasonOf(err))
 
 	u, err := m.DescribeUsers(ctx, "u1", "")
 	require.NoError(t, err)
 	assert.Equal(t, "u1", u[0].ID)
 
 	_, err = m.DescribeUsers(ctx, "zz", "")
-	assert.Equal(t, FaultUserNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserNotFound, cerrors.ReasonOf(err))
 }
 
 func TestModifyUser(t *testing.T) {
@@ -106,16 +107,16 @@ func TestModifyUser(t *testing.T) {
 	assert.Equal(t, "no-password", u.AuthType)
 
 	_, err = m.ModifyUser(ctx, &driver.UserChange{ID: "u1", AccessString: &acc, AppendAccessString: &app})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUser(ctx, &driver.UserChange{ID: "u1"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUser(ctx, &driver.UserChange{ID: "nope", AccessString: &acc})
-	assert.Equal(t, FaultUserNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUser(ctx, &driver.UserChange{ID: "u1", NoPasswordNeeded: &yes, Passwords: []string{testPassword}})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 }
 
 func TestUserGroups(t *testing.T) {
@@ -126,16 +127,16 @@ func TestUserGroups(t *testing.T) {
 	mkUser(t, m, "app2", "app")
 
 	_, err := m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"app"}})
-	assert.Equal(t, FaultDefaultUserRequired, faultCode(err))
+	assert.Equal(t, driver.FaultDefaultUserRequired, cerrors.ReasonOf(err))
 
 	_, err = m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"dflt", "ghost"}})
-	assert.Equal(t, FaultUserNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserNotFound, cerrors.ReasonOf(err))
 
 	_, err = m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"dflt", "app", "app2"}})
-	assert.Equal(t, FaultDuplicateUserName, faultCode(err))
+	assert.Equal(t, driver.FaultDuplicateUserName, cerrors.ReasonOf(err))
 
 	_, err = m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "nope", UserIDs: []string{"dflt"}})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 
 	g, err := m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "G", Engine: "redis", UserIDs: []string{"default", "app"}})
 	require.NoError(t, err)
@@ -143,27 +144,27 @@ func TestUserGroups(t *testing.T) {
 	assert.Equal(t, "active", g.Status)
 
 	_, err = m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"dflt"}})
-	assert.Equal(t, FaultUserGroupAlreadyExists, faultCode(err))
+	assert.Equal(t, driver.FaultUserGroupAlreadyExists, cerrors.ReasonOf(err))
 
 	u, _ := m.DescribeUsers(ctx, "app", "")
 	assert.Equal(t, []string{"g"}, u[0].UserGroupIDs)
 
 	// Membership changes.
 	g, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "g", UserIDToAdd: []string{"dflt"}})
-	assert.Equal(t, FaultDuplicateUserName, faultCode(err))
+	assert.Equal(t, driver.FaultDuplicateUserName, cerrors.ReasonOf(err))
 	assert.Nil(t, g)
 
 	_, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "g", UserIDToRem: []string{"default"}})
-	assert.Equal(t, FaultDefaultUserRequired, faultCode(err))
+	assert.Equal(t, driver.FaultDefaultUserRequired, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "g", UserIDToRem: []string{"app2"}})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "g"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	_, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "zz", UserIDToRem: []string{"app"}})
-	assert.Equal(t, FaultUserGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserGroupNotFound, cerrors.ReasonOf(err))
 
 	g, err = m.ModifyUserGroup(ctx, driver.UserGroupChange{ID: "g", UserIDToRem: []string{"app"}})
 	require.NoError(t, err)
@@ -194,7 +195,7 @@ func TestDeleteDefaultNamedUserInGroup(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = m.DeleteUser(ctx, "dflt")
-	assert.Equal(t, FaultDefaultUserAssociated, faultCode(err))
+	assert.Equal(t, driver.FaultDefaultUserAssociated, cerrors.ReasonOf(err))
 }
 
 func TestUserGroupOnReplicationGroup(t *testing.T) {
@@ -215,21 +216,21 @@ func TestUserGroupOnReplicationGroup(t *testing.T) {
 	assert.Equal(t, []string{"rg"}, groups[0].ReplicationGroups)
 
 	_, err = m.DeleteUserGroup(ctx, "g")
-	assert.Equal(t, FaultInvalidUserGroupState, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidUserGroupState, cerrors.ReasonOf(err))
 
 	rg, err = m.ModifyReplicationGroupUserGroups(ctx, "rg", nil, []string{"g"})
 	require.NoError(t, err)
 	assert.Empty(t, rg.UserGroupIDs)
 
 	_, err = m.ModifyReplicationGroupUserGroups(ctx, "rg", nil, []string{"g"})
-	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterValue, cerrors.ReasonOf(err))
 
 	rg, err = m.ModifyReplicationGroupUserGroups(ctx, "rg", []string{"g"}, nil)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"g"}, rg.UserGroupIDs)
 
 	_, err = m.ModifyReplicationGroupUserGroups(ctx, "rg", []string{"zz"}, nil)
-	assert.Equal(t, FaultUserGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserGroupNotFound, cerrors.ReasonOf(err))
 
 	require.NoError(t, m.DeleteReplicationGroup(ctx, "rg", driver.DeleteReplicationGroupOptions{}))
 
@@ -238,7 +239,7 @@ func TestUserGroupOnReplicationGroup(t *testing.T) {
 	assert.Equal(t, "deleting", d.Status)
 
 	_, err = m.DeleteUserGroup(ctx, "g")
-	assert.Equal(t, FaultUserGroupNotFound, faultCode(err))
+	assert.Equal(t, driver.FaultUserGroupNotFound, cerrors.ReasonOf(err))
 }
 
 func TestUserAndGroupTags(t *testing.T) {
@@ -283,13 +284,13 @@ func TestUserAuthenticationModes(t *testing.T) {
 	_, err = m.CreateUser(ctx, &driver.UserConfig{
 		ID: "iam2", Name: "other", Engine: "redis", AccessString: "on ~* +@all", AuthType: "iam",
 	})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	_, err = m.CreateUser(ctx, &driver.UserConfig{
 		ID: "mix", Name: "mix", Engine: "redis", AccessString: "on ~* +@all", AuthType: "no-password-required",
 		Passwords: []string{testPassword},
 	})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err))
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err))
 
 	u, err = m.ModifyUser(ctx, &driver.UserChange{ID: "viaflag", Passwords: []string{testPassword}})
 	require.NoError(t, err)
@@ -301,5 +302,5 @@ func TestUserAuthenticationModes(t *testing.T) {
 	assert.Zero(t, u.PasswordCount)
 
 	_, err = m.ModifyUser(ctx, &driver.UserChange{ID: "viaflag", AuthType: "iam"})
-	assert.Equal(t, FaultInvalidParameterCombination, faultCode(err), "name differs from id")
+	assert.Equal(t, driver.FaultInvalidParameterCombination, cerrors.ReasonOf(err), "name differs from id")
 }

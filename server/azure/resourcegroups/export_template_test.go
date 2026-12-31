@@ -41,6 +41,7 @@ func TestExportTemplateEnumeratesGroupResources(t *testing.T) {
 
 	srv := azureserver.New(azureserver.Drivers{
 		ResourceDiscovery: cloudP.ResourceDiscovery,
+		RPRegistration:    cloudP.RPRegistration,
 		SubscriptionID:    cloudP.SubscriptionID,
 	})
 	ts := httptest.NewTLSServer(srv)

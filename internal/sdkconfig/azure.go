@@ -38,15 +38,20 @@ var ErrNoCertificate = errors.New("sdkconfig: CA bundle holds no PEM certificate
 // host it was not built for.
 var ErrUnexpectedHost = errors.New("sdkconfig: request to an unexpected host")
 
-type staticCredential struct{}
+type staticCredential struct{ token string }
 
-func (staticCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: fakeToken, ExpiresOn: time.Now().Add(fakeTokenTTL)}, nil
+func (c staticCredential) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: c.token, ExpiresOn: time.Now().Add(fakeTokenTTL)}, nil
 }
 
 // AzureCredential returns a static token credential for Azure SDK clients
 // pointed at the emulator. It never contacts Azure AD.
-func AzureCredential() azcore.TokenCredential { return staticCredential{} }
+func AzureCredential() azcore.TokenCredential { return staticCredential{token: fakeToken} }
+
+// AzureTokenCredential returns a credential that always presents token, for
+// tests under --enforce-auth that send a token the emulator issued or one
+// they built.
+func AzureTokenCredential(token string) azcore.TokenCredential { return staticCredential{token: token} }
 
 // AzureClientOptions points an ARM client at endpoint with the ARM audience,
 // over hc (the client that trusts the emulator's certificate), with retries
