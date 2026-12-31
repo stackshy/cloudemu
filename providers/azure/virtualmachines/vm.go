@@ -1704,10 +1704,29 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 	return describeResources(m.images, ids), nil
 }
 
+// validateSSHPublicKey refuses a public key value that is not a valid SSH
+// public key, as Azure does. An empty value is allowed: it means no key
+// material was supplied, and the caller mints or keeps its own.
+func validateSSHPublicKey(publicKey string) error {
+	if publicKey == "" {
+		return nil
+	}
+
+	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey)); err != nil {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	return nil
+}
+
 // CreateKeyPair creates a new key pair.
 func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driver.KeyPairInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "key pair name must not be empty")
+	}
+
+	if err := validateSSHPublicKey(cfg.Tags[publicKeyTag]); err != nil {
+		return nil, err
 	}
 
 	key := m.keyPairKey(cfg.Tags[subTag], cfg.Tags[rgTag], cfg.Name)
@@ -1817,6 +1836,12 @@ func (m *Mock) UpdateKeyPair(_ context.Context, name string, publicKey *string, 
 }
 
 func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
+	if publicKey != nil {
+		if err := validateSSHPublicKey(*publicKey); err != nil {
+			return nil, err
+		}
+	}
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		if publicKey != nil {
 			kp.PublicKey = *publicKey

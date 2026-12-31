@@ -20,7 +20,7 @@ const (
 	casSub = "sub-cas"
 	// Newer than any known version: every resource type takes it.
 	casAPI   = "?api-version=2099-01-01"
-	casSSHPK = "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC7 cas@example"
+	casSSHPK = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv cas@example"
 )
 
 type casClient struct {

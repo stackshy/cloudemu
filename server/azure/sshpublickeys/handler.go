@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"strings"
 
+	"golang.org/x/crypto/ssh"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -133,6 +135,17 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
+	// Azure refuses a publicKey that is not a valid SSH public key. Check
+	// before the old key of this name is deleted below, so a refused PUT
+	// leaves the existing key untouched.
+	if req.Properties.PublicKey != "" {
+		if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(req.Properties.PublicKey)); err != nil {
+			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key"))
+
+			return
+		}
+	}
+
 	cfg := computedriver.KeyPairConfig{
 		Name:    rp.ResourceName,
 		KeyType: "rsa",
@@ -192,10 +205,17 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	}
 
 	// PATCH semantics: an omitted publicKey keeps the current key material; an
-	// omitted tags object keeps the current tags.
+	// omitted tags object keeps the current tags. The resolved key still goes
+	// into the merged tags, but only a key the request carries is passed for
+	// update: a nil update leaves the stored material alone (and is not
+	// re-validated against a provider-minted placeholder key).
 	publicKey := tagOr(existing.Tags, publicKeyTag, existing.PublicKey)
+
+	var keyUpdate *string
+
 	if req.Properties.PublicKey != "" {
 		publicKey = req.Properties.PublicKey
+		keyUpdate = &publicKey
 	}
 
 	userTags := stripInternalTags(existing.Tags)
@@ -207,9 +227,9 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 
 	var updated *computedriver.KeyPairInfo
 	if s, ok := h.compute.(computedriver.AzureScopedSSHKeys); ok {
-		updated, err = s.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, &publicKey, merged)
+		updated, err = s.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, keyUpdate, merged)
 	} else {
-		updated, err = updater.UpdateKeyPair(r.Context(), rp.ResourceName, &publicKey, merged)
+		updated, err = updater.UpdateKeyPair(r.Context(), rp.ResourceName, keyUpdate, merged)
 	}
 
 	if err != nil {

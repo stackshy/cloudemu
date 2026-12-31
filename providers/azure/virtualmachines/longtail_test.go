@@ -5,10 +5,15 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// validTestKey is a real OpenSSH authorized_keys line (ed25519), used where a
+// test needs key material Azure would accept.
+const validTestKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv updated@cloudemu"
 
 func TestGeneralizeInstance(t *testing.T) {
 	ctx := context.Background()
@@ -73,7 +78,7 @@ func TestUpdateKeyPair(t *testing.T) {
 	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "k1", Tags: map[string]string{"env": "test"}})
 	require.NoError(t, err)
 
-	newKey := "ssh-rsa AAAAB updated"
+	newKey := validTestKey
 	updated, err := m.UpdateKeyPair(ctx, "k1", &newKey, map[string]string{"team": "infra"})
 	require.NoError(t, err)
 	assert.Equal(t, newKey, updated.PublicKey)
@@ -89,4 +94,64 @@ func TestUpdateKeyPair(t *testing.T) {
 	// Missing key.
 	_, err = m.UpdateKeyPair(ctx, "missing", &newKey, nil)
 	assert.Error(t, err)
+}
+
+// publicKeyTagName mirrors the tag the ARM sshPublicKeys wire handler records
+// the public key under; CreateKeyPair receives the key through it.
+const publicKeyTagName = "cloudemu:publicKey"
+
+// TestCreateKeyPairRejectsInvalidPublicKey proves a create whose public key
+// (carried in the wire tag) is not a valid SSH public key is refused with
+// InvalidArgument and stores nothing, while a valid key — or none at all —
+// is accepted.
+func TestCreateKeyPairRejectsInvalidPublicKey(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{
+		Name: "bad",
+		Tags: map[string]string{publicKeyTagName: "hello"},
+	})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v, want InvalidArgument", err)
+
+	_, err = m.GetKeyPairScoped(ctx, "", "", "bad")
+	assert.True(t, cerrors.IsNotFound(err), "refused create stored a key: %v", err)
+
+	_, err = m.CreateKeyPair(ctx, driver.KeyPairConfig{
+		Name: "good",
+		Tags: map[string]string{publicKeyTagName: validTestKey},
+	})
+	require.NoError(t, err)
+
+	// No public key at all keeps working (the provider mints its own).
+	_, err = m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "nokey"})
+	require.NoError(t, err)
+}
+
+// TestUpdateKeyPairRejectsInvalidPublicKey proves an update with a key that
+// is not a valid SSH public key is refused with InvalidArgument and leaves
+// the stored key material and tags untouched.
+func TestUpdateKeyPairRejectsInvalidPublicKey(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "k1", Tags: map[string]string{"env": "test"}})
+	require.NoError(t, err)
+
+	before, err := m.GetKeyPairScoped(ctx, "", "", "k1")
+	require.NoError(t, err)
+
+	bad := "hello"
+	_, err = m.UpdateKeyPair(ctx, "k1", &bad, map[string]string{"team": "infra"})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v, want InvalidArgument", err)
+
+	after, err := m.GetKeyPairScoped(ctx, "", "", "k1")
+	require.NoError(t, err)
+	assert.Equal(t, before.PublicKey, after.PublicKey)
+	assert.Equal(t, "test", after.Tags["env"])
+
+	_, hadTeam := after.Tags["team"]
+	assert.False(t, hadTeam, "refused update changed the tags")
 }

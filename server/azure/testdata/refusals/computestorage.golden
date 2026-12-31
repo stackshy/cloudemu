@@ -12,13 +12,13 @@
 {"error":{"code":"ResourceNotFound","message":"sshPublicKey \"ghost\" not found"}}
 == create a key without a location
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/key","name":"key","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-rsa AAAA"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/key","name":"key","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
 == create a key in another region
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"westus","properties":{"publicKey":"ssh-rsa AAAA"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"westus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
 == get the key of another region
 200 application/json
-{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-rsa AAAA"}}
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/sshPublicKeys/west","name":"west","type":"Microsoft.Compute/sshPublicKeys","location":"eastus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
 == create an empty disk without a size
 400 application/json
 {"error":{"code":"InvalidParameter","message":"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'."}}
