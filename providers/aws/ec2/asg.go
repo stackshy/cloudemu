@@ -1,6 +1,7 @@
 package ec2
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -20,6 +21,12 @@ const (
 func (m *Mock) CreateAutoScalingGroup(
 	ctx context.Context, cfg driver.AutoScalingGroupConfig,
 ) (*driver.AutoScalingGroup, error) {
+	if err := checkLaunchSource(&cfg); err != nil {
+		return nil, err
+	}
+
+	cfg.InstanceConfig.InstanceType = cmp.Or(cfg.InstanceConfig.InstanceType, defaultASGInstanceType)
+
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "ASG name is required")
 	}
@@ -350,4 +357,23 @@ func copyStrings(src []string) []string {
 	copy(dst, src)
 
 	return dst
+}
+
+// defaultASGInstanceType is the type of an instance of a group whose launch
+// source gives none.
+const defaultASGInstanceType = "t2.micro"
+
+// checkLaunchSource refuses a group that names nothing to launch instances
+// from, when the caller requires one.
+func checkLaunchSource(cfg *driver.AutoScalingGroupConfig) error {
+	named := cfg.LaunchConfigurationName != "" || cfg.LaunchTemplateName != "" || cfg.LaunchTemplateID != "" ||
+		cfg.InstanceID != "" || cfg.MixedInstancesPolicy
+
+	if named || !cfg.RequireLaunchSource {
+		return nil
+	}
+
+	return cerrors.NewReason(cerrors.InvalidArgument, "ValidationError",
+		"Valid requests must contain either a LaunchTemplate, LaunchConfigurationName, "+
+			"InstanceId or MixedInstancesPolicy parameter.")
 }

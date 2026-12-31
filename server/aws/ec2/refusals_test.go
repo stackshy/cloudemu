@@ -32,6 +32,7 @@ func refusalFixture(t *testing.T) (*ec2server.Handler, *strings.Replacer) {
 
 	opts := config.NewOptions()
 	compute, network := ec2provider.New(opts), vpcprovider.New(opts)
+	network.SetInstanceResolver(compute) // as the AWS factory wires them
 	ctx := t.Context()
 
 	vpc, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})

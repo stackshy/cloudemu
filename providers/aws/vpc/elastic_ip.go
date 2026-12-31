@@ -110,11 +110,17 @@ func (m *Mock) DescribeAddresses(
 // instances, so an unknown instance is validated by the caller (the wire
 // layer), not here.
 func (m *Mock) AssociateAddress(
-	_ context.Context, allocationID string, in driver.AssociateAddressInput,
+	ctx context.Context, allocationID string, in driver.AssociateAddressInput,
 ) (string, error) {
 	if in.InstanceID != "" && in.NetworkInterfaceID != "" {
 		return "", errors.NewReason(errors.InvalidArgument, "InvalidParameterCombination",
 			"You may specify an instance ID or a network interface ID, but not both")
+	}
+
+	if in.InstanceID != "" && in.NetworkInterfaceID == "" {
+		if err := m.checkInstanceExists(ctx, in.InstanceID); err != nil {
+			return "", err
+		}
 	}
 
 	m.mu.Lock()

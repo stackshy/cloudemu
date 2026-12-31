@@ -8,7 +8,7 @@ server/aws/cloudwatch	debt	G1	G1-def-server-rules	9
 server/aws/cloudwatchlogs	debt	G1	G1-def-server-rules	8
 server/aws/configservice	debt	G1	G1-def-server-rules	5
 server/aws/dynamodb	debt	G1	G1-def-server-rules	2
-server/aws/ec2	debt	G1	G1-def-server-rules	18
+server/aws/ec2	debt	G1	G1-def-server-rules	16
 server/aws/ecr	debt	G1	G1-def-server-rules	13
 server/aws/eks	debt	G1	G1-def-server-rules
 server/aws/elasticache	debt	G1	G1-def-server-rules	13
@@ -23,7 +23,7 @@ server/aws/lambda	debt	G1	G1-def-server-rules	6
 server/aws/networkfirewall	debt	G1	G1-def-server-rules
 server/aws/rds	debt	G1	G1-def-server-rules
 server/aws/route53	debt	G1	G1-def-server-rules	4
-server/aws/s3	debt	G1	G1-def-server-rules	20
+server/aws/s3	debt	G1	G1-def-server-rules	19
 server/aws/s3control	debt	G1	G1-def-server-rules
 server/aws/sagemaker	debt	G1	G1-def-server-rules
 server/aws/savingsplans	debt	G1	G1-def-server-rules
