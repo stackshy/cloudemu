@@ -226,11 +226,18 @@ func (m *Mock) UpdateCluster(_ context.Context, c *mkdriver.Cluster, mask []stri
 		return nil, nil, err
 	}
 
-	if err := validateDownscale(next.VcpuCount, brokerCount(&stored)); err != nil {
+	oldBrokers := brokerCount(&stored)
+	newBrokers := brokerCount(&next)
+
+	if err := validateDownscale(next.VcpuCount, oldBrokers); err != nil {
 		return nil, nil, err
 	}
 
-	next.BrokerCount = brokerCount(&next)
+	if err := validateUpscaleBrokerDrop(&stored, &next, oldBrokers, newBrokers); err != nil {
+		return nil, nil, err
+	}
+
+	next.BrokerCount = newBrokers
 	next.UpdateTime = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, next)
 

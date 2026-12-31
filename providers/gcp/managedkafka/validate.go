@@ -3,6 +3,7 @@ package managedkafka
 import (
 	"maps"
 	"math"
+	"math/big"
 	"regexp"
 	"slices"
 	"strconv"
@@ -461,6 +462,53 @@ func validateDownscale(vcpu, brokers int64) error {
 	}
 
 	return nil
+}
+
+// validateUpscaleBrokerDrop refuses an upscale that cuts average vCPU or
+// memory per broker by more than 10% (below 90% of the previous average) unless
+// update_options.allow_broker_downscale_on_cluster_upscale is set:
+// https://cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster
+func validateUpscaleBrokerDrop(prev, next *mkdriver.Cluster, oldBrokers, newBrokers int64) error {
+	if next.AllowBrokerDownscaleOnClusterUpscale {
+		return nil
+	}
+
+	if next.VcpuCount <= prev.VcpuCount && next.MemoryBytes <= prev.MemoryBytes {
+		return nil
+	}
+
+	if dropsOver10Pct(prev.VcpuCount, oldBrokers, next.VcpuCount, newBrokers) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"upscaling from %d vCPUs (%d brokers) to %d vCPUs (%d brokers) reduces average vCPU per broker "+
+				"by more than 10%%; set update_options.allow_broker_downscale_on_cluster_upscale to allow",
+			prev.VcpuCount, oldBrokers, next.VcpuCount, newBrokers)
+	}
+
+	if dropsOver10Pct(prev.MemoryBytes, oldBrokers, next.MemoryBytes, newBrokers) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"upscaling from %d memory_bytes (%d brokers) to %d memory_bytes (%d brokers) reduces average memory "+
+				"per broker by more than 10%%; set update_options.allow_broker_downscale_on_cluster_upscale to allow",
+			prev.MemoryBytes, oldBrokers, next.MemoryBytes, newBrokers)
+	}
+
+	return nil
+}
+
+// dropsOver10Pct reports whether newVal/newBrokers < 0.9 * (oldVal/oldBrokers),
+// computed exactly as 10*newVal*oldBrokers < 9*oldVal*newBrokers.
+func dropsOver10Pct(oldVal, oldBrokers, newVal, newBrokers int64) bool {
+	const (
+		newFactor = 10
+		oldFactor = 9
+	)
+
+	lhs := new(big.Int).Mul(big.NewInt(newFactor), big.NewInt(newVal))
+	lhs.Mul(lhs, big.NewInt(oldBrokers))
+
+	rhs := new(big.Int).Mul(big.NewInt(oldFactor), big.NewInt(oldVal))
+	rhs.Mul(rhs, big.NewInt(newBrokers))
+
+	return lhs.Cmp(rhs) < 0
 }
 
 // validateReplication requires a broker for every replica of a partition.

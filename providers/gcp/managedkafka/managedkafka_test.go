@@ -413,6 +413,67 @@ func TestTopicReplicationWithinBrokers(t *testing.T) {
 	}
 }
 
+// TestClusterUpscaleBrokerDropLimit covers Google's 10% limit on per-broker
+// vCPU and memory drops during a cluster upscale, and the override flag.
+func TestClusterUpscaleBrokerDropLimit(t *testing.T) {
+	m, _ := newMock(t)
+	ctx := context.Background()
+
+	c := cluster("scale")
+	c.VcpuCount, c.MemoryBytes = 45, 90*gib
+
+	if _, _, err := m.CreateCluster(ctx, c); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// 45 -> 48 vCPUs adds a 4th broker: avg vCPU drops 15 -> 12 (20%) and avg
+	// memory drops 30 -> 12 (60%).
+	up := cluster("scale")
+	up.VcpuCount, up.MemoryBytes = 48, 48*gib
+
+	if _, _, err := m.UpdateCluster(ctx, up, []string{"capacityConfig"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("45->48 without override: want INVALID_ARGUMENT, got %v", err)
+	}
+
+	if got, err := m.GetCluster(ctx, proj, region, "scale"); err != nil || got.VcpuCount != 45 || got.BrokerCount != 3 {
+		t.Fatalf("refused upscale changed cluster: %+v %v", got, err)
+	}
+
+	// 45 -> 54 vCPUs keeps avg vCPU at 13.5 (exact 10% drop), but holding
+	// memory at 90 GiB drops avg memory from 30 to 22.5 GiB (25%).
+	memDrop := cluster("scale")
+	memDrop.VcpuCount, memDrop.MemoryBytes = 54, 90*gib
+
+	if _, _, err := m.UpdateCluster(ctx, memDrop, []string{"capacityConfig"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("memory drop >10%% without override: want INVALID_ARGUMENT, got %v", err)
+	}
+
+	// At 54 vCPUs / 108 GiB both averages drop exactly 10% (15->13.5, 30->27).
+	edge := cluster("scale")
+	edge.VcpuCount, edge.MemoryBytes = 54, 108*gib
+
+	if _, _, err := m.UpdateCluster(ctx, edge, []string{"capacityConfig"}); err != nil {
+		t.Fatalf("exact 10%% drop should succeed: %v", err)
+	}
+
+	// Reset to a fresh cluster to test the override flag on 45 -> 48.
+	o := cluster("override")
+	o.VcpuCount, o.MemoryBytes = 45, 45*gib
+
+	if _, _, err := m.CreateCluster(ctx, o); err != nil {
+		t.Fatalf("create override: %v", err)
+	}
+
+	oUp := cluster("override")
+	oUp.VcpuCount, oUp.MemoryBytes = 48, 48*gib
+	oUp.AllowBrokerDownscaleOnClusterUpscale = true
+
+	got, _, err := m.UpdateCluster(ctx, oUp, []string{"capacityConfig", "updateOptions.allowBrokerDownscaleOnClusterUpscale"})
+	if err != nil || got.VcpuCount != 48 || got.BrokerCount != 4 {
+		t.Fatalf("45->48 with override: %+v %v", got, err)
+	}
+}
+
 // TestTopicConfigNames: only Kafka topic properties are accepted, on create
 // and on update.
 func TestTopicConfigNames(t *testing.T) {
