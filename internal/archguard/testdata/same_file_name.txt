@@ -459,7 +459,6 @@ providers/azure/blobstorage/eventgrid_events.go	drift	-	predates the rule; docs/
 providers/azure/blobstorage/function_trigger.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/blobstorage/lease.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/blobstorage/snapshot.go	drift	-	predates the rule; docs/architecture.md brings it in line
-providers/azure/blobstorage/softdelete.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/blobstorage/versioning.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/cache/snapshot.go	drift	-	predates the rule; docs/architecture.md brings it in line
 providers/azure/chaosstudio/snapshot.go	drift	-	predates the rule; docs/architecture.md brings it in line
