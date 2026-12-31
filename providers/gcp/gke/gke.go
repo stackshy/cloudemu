@@ -695,15 +695,28 @@ func (m *Mock) UpdateCluster(
 
 	var effectiveNode string
 
-	op, err := m.mutateClusterOp(opType, location, name, func(c *gkedriver.Cluster) {
+	if uerr := m.updateCluster(location, name, func(c *gkedriver.Cluster) error {
 		effectiveNode = m.applyClusterUpdate(c, &input, clusterKey(location, name))
-	})
-	if err != nil {
-		return nil, err
+
+		return nil
+	}); uerr != nil {
+		return nil, uerr
 	}
 
-	if effectiveNode != "" {
-		m.rollNodePoolVersions(location, name, input.NodePoolID, effectiveNode)
+	target := "locations/" + location + "/clusters/" + name
+
+	var op *gkedriver.Operation
+
+	if opType == opTypeUpgradeNodes {
+		now, settleDur := m.opts.Clock.Now().UTC(), m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
+		m.rollNodePoolVersions(location, name, input.NodePoolID, effectiveNode, now, settleDur)
+		op, err = m.recordOperationAsync(opType, location, target, now, settleDur)
+	} else {
+		op, err = m.recordOperation(opType, location, target)
+	}
+
+	if err != nil {
+		return nil, err
 	}
 
 	if len(input.Locations) > 0 {
@@ -867,10 +880,12 @@ func applyClusterBlockUpdates(c *gkedriver.Cluster, in *gkedriver.UpdateClusterI
 	}
 }
 
-// rollNodePoolVersions applies version to the cluster's node pools. When
-// nodePoolID is set only that pool rolls; otherwise every pool in the cluster
-// does.
-func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version string) {
+// rollNodePoolVersions applies version to the cluster's node pools and opens
+// their reconcile settle windows. When nodePoolID is set only that pool rolls;
+// otherwise every pool in the cluster does.
+func (m *Mock) rollNodePoolVersions(
+	location, clusterName, nodePoolID, version string, now time.Time, settleDur time.Duration,
+) {
 	defer m.syncNodes(location, clusterName)
 
 	m.mu.Lock()
@@ -893,6 +908,7 @@ func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version s
 
 		np.Version = version
 		m.nodePools.Set(k, np)
+		m.nodePoolSettle.Begin(k, statusReconciling, now, settleDur)
 	}
 }
 

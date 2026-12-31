@@ -234,6 +234,26 @@ func TestSDKGKECancelOperation(t *testing.T) {
 
 	fc.Advance(time.Minute)
 	wantOp(running, "DONE", 1)
+
+	clusterUpgrade, err := svc.Projects.Locations.Clusters.Update(clusterName(project, loc, "prod"),
+		&container.UpdateClusterRequest{Update: &container.ClusterUpdate{
+			DesiredNodeVersion: "-", DesiredNodePoolId: "default-pool",
+		}}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("clusters.update: %v", err)
+	}
+
+	if clusterUpgrade.Status != "RUNNING" {
+		t.Fatalf("clusters.update status = %s, want RUNNING", clusterUpgrade.Status)
+	}
+
+	if err := cancel(clusterUpgrade); err != nil {
+		t.Fatalf("cancel a running cluster node upgrade: %v", err)
+	}
+
+	wantOp(clusterUpgrade, "ABORTING", 1)
+	fc.Advance(time.Minute)
+	wantOp(clusterUpgrade, "DONE", 1)
 }
 
 // TestSDKGKECreateRejectsDuplicateNodePoolNames proves a create that names one

@@ -210,6 +210,96 @@ func TestAsyncSettleCancelSupersedesWindow(t *testing.T) {
 	}
 }
 
+// TestAsyncSettleClusterNodeUpgrade pins UpdateCluster with NodeVersion: the
+// operation stays RUNNING and the targeted node pool(s) report RECONCILING
+// over the reconcile settle window, so the upgrade can be canceled.
+func TestAsyncSettleClusterNodeUpgrade(t *testing.T) {
+	m, fc, _ := newAsyncMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
+	requireNoError(t, err)
+
+	_, _, err = m.CreateNodePool(ctx, "us-central1", "prod", &gkedriver.NodePoolSpec{Name: "extra"})
+	requireNoError(t, err)
+
+	fc.Advance(settle.DefaultGKEClusterSettle)
+
+	op, err := m.UpdateCluster(ctx, "us-central1", "prod", &gkedriver.UpdateClusterInput{
+		NodeVersion: "-", NodePoolID: "extra",
+	})
+	requireNoError(t, err)
+
+	if op.OperationType != opTypeUpgradeNodes || op.Status != opStatusRunning {
+		t.Fatalf("UpdateCluster targeted op = (%q, %q), want (%q, %q)",
+			op.OperationType, op.Status, opTypeUpgradeNodes, opStatusRunning)
+	}
+
+	extra, err := m.GetNodePool(ctx, "us-central1", "prod", "extra")
+	requireNoError(t, err)
+
+	def, err := m.GetNodePool(ctx, "us-central1", "prod", "default-pool")
+	requireNoError(t, err)
+
+	if extra.Status != statusReconciling || def.Status != statusRunning {
+		t.Fatalf("pool statuses = (extra=%q, default=%q), want (%q, %q)",
+			extra.Status, def.Status, statusReconciling, statusRunning)
+	}
+
+	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
+		t.Fatalf("CancelOperation: %v", err)
+	}
+
+	got, err := m.GetOperation(ctx, "us-central1", op.Name)
+	requireNoError(t, err)
+
+	if got.Status != opStatusAborting || got.ErrorCode != canceledCode {
+		t.Fatalf("after cancel = (%q, %d), want (%q, %d)", got.Status, got.ErrorCode, opStatusAborting, canceledCode)
+	}
+
+	fc.Advance(settle.DefaultGKEReconcileSettle)
+
+	got, err = m.GetOperation(ctx, "us-central1", op.Name)
+	requireNoError(t, err)
+
+	if got.Status != opStatusDone || got.ErrorCode != canceledCode {
+		t.Fatalf("after settle = (%q, %d), want (%q, %d)", got.Status, got.ErrorCode, opStatusDone, canceledCode)
+	}
+
+	extra, err = m.GetNodePool(ctx, "us-central1", "prod", "extra")
+	requireNoError(t, err)
+
+	if extra.Status != statusRunning {
+		t.Fatalf("extra after settle = %q, want %q", extra.Status, statusRunning)
+	}
+
+	// Without NodePoolID, every pool reconciles during the upgrade window.
+	allOp, err := m.UpdateCluster(ctx, "us-central1", "prod", &gkedriver.UpdateClusterInput{NodeVersion: "1.30.1-gke.0"})
+	requireNoError(t, err)
+
+	if allOp.Status != opStatusRunning {
+		t.Fatalf("UpdateCluster all-pools op.Status = %q, want %q", allOp.Status, opStatusRunning)
+	}
+
+	for _, name := range []string{"default-pool", "extra"} {
+		np, gerr := m.GetNodePool(ctx, "us-central1", "prod", name)
+		requireNoError(t, gerr)
+
+		if np.Status != statusReconciling {
+			t.Fatalf("pool %q during all-pools upgrade = %q, want %q", name, np.Status, statusReconciling)
+		}
+	}
+
+	fc.Advance(settle.DefaultGKEReconcileSettle)
+
+	allGot, err := m.GetOperation(ctx, "us-central1", allOp.Name)
+	requireNoError(t, err)
+
+	if allGot.Status != opStatusDone {
+		t.Fatalf("all-pools op after settle = %q, want %q", allGot.Status, opStatusDone)
+	}
+}
+
 // TestAsyncSettleDefaultOff confirms the default (AsyncSettle unset) path is
 // byte-for-byte synchronous: cluster, node pool, and operation report their
 // terminal state immediately, with no transient state.
