@@ -209,6 +209,8 @@ func TestDeployment_SelectorIsImmutable(t *testing.T) {
 }
 
 // TestDeployment_SelectorIsImmutable_Provider calls the provider without a server.
+// Only the selector changes, so it no longer matches the pod template either: one
+// answer has both causes, in the order of the apiserver.
 func TestDeployment_SelectorIsImmutable_Provider(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	uid, _ := api.RegisterCluster()
@@ -240,7 +242,11 @@ func TestDeployment_SelectorIsImmutable_Provider(t *testing.T) {
 
 		details, ok := refused.Details.(metav1.StatusDetails)
 		require.True(t, ok, "details are %T", refused.Details)
-		assertSelectorCause(t, &details)
+		require.Len(t, details.Causes, 2, verb)
+		assert.Equal(t, "spec.template.metadata.labels", details.Causes[0].Field)
+		assert.Contains(t, details.Causes[0].Message, "`selector` does not match template `labels`")
+		assert.Equal(t, "spec.selector", details.Causes[1].Field)
+		assert.Contains(t, details.Causes[1].Message, "field is immutable")
 	}
 }
 
@@ -257,7 +263,8 @@ func TestDeployment_SelectorIsImmutable_ClientGo(t *testing.T) {
 
 	_, updateErr := deployments.Update(ctx, changed, metav1.UpdateOptions{})
 	_, patchErr := deployments.Patch(ctx, "api", types.StrategicMergePatchType,
-		[]byte(`{"spec":{"selector":{"matchLabels":{"app":"other"}}}}`), metav1.PatchOptions{})
+		[]byte(`{"spec":{"selector":{"matchLabels":{"app":"other"}},"template":{"metadata":{"labels":{"app":"other"}}}}}`),
+		metav1.PatchOptions{})
 
 	for _, err := range []error{updateErr, patchErr} {
 		var status *apierrors.StatusError

@@ -264,9 +264,7 @@ func prepareHPA(obj *unstructured.Unstructured) error {
 		errs = append(errs, field.Invalid(path, maxReplicas, "must be greater than or equal to `minReplicas`"))
 	}
 
-	kind := obj.GetKind()
-
-	return invalidFields(kind+"."+apiGroupAutoscaling, kind, obj.GetName(), errs)
+	return invalidFields(obj.GetKind(), apiGroupAutoscaling, obj.GetName(), errs)
 }
 
 func clampReplicas(n, minReplicas, maxReplicas int) int {

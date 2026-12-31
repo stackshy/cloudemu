@@ -254,4 +254,26 @@ type CognitiveServices interface {
 	GetPrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) (*PrivateEndpointConnection, error)
 	DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, account, name string) error
 	ListPrivateEndpointConnections(ctx context.Context, resourceGroup, account string) ([]PrivateEndpointConnection, error)
+
+	// Account connections (accounts/connections).
+	CreateAccountConnection(ctx context.Context, cfg AccountConnectionConfig) (*AccountConnection, error)
+	GetAccountConnection(ctx context.Context, resourceGroup, account, name string) (*AccountConnection, error)
+	UpdateAccountConnection(
+		ctx context.Context, resourceGroup, account, name string, upd AccountConnectionUpdate,
+	) (*AccountConnection, error)
+	DeleteAccountConnection(ctx context.Context, resourceGroup, account, name string) error
+	ListAccountConnections(
+		ctx context.Context, resourceGroup, account string, filter ConnectionListFilter,
+	) ([]AccountConnection, error)
+
+	// Project connections (accounts/projects/connections).
+	CreateProjectConnection(ctx context.Context, cfg AccountConnectionConfig) (*AccountConnection, error)
+	GetProjectConnection(ctx context.Context, resourceGroup, account, project, name string) (*AccountConnection, error)
+	UpdateProjectConnection(
+		ctx context.Context, resourceGroup, account, project, name string, upd AccountConnectionUpdate,
+	) (*AccountConnection, error)
+	DeleteProjectConnection(ctx context.Context, resourceGroup, account, project, name string) error
+	ListProjectConnections(
+		ctx context.Context, resourceGroup, account, project string, filter ConnectionListFilter,
+	) ([]AccountConnection, error)
 }
