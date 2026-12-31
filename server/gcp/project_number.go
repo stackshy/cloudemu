@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -16,18 +17,20 @@ type projectNumbers interface {
 }
 
 // normalizeProjectNumber lets a request name its project by number wherever it
-// may use the ID: in "/v1/projects/{p}/..." and in the project query parameter.
-// The number is replaced with the ID, which is what every service keys on.
+// may use the ID: where the API names the project in the path, and in the
+// project query parameter. The number is replaced with the ID, which is what
+// every service keys on. A signed URL is left as it is: its signature covers
+// the path and the query.
 func normalizeProjectNumber(d *Drivers) server.Normalizer {
 	numbers, ok := d.ResourceManager.(projectNumbers)
 
 	return func(r *http.Request) *http.Request {
-		if !ok {
+		query := r.URL.Query()
+		if !ok || query.Has("X-Goog-Signature") || query.Has("Signature") {
 			return r
 		}
 
-		path, inPath := byProjectID(numbers, r.URL.Path)
-		query := r.URL.Query()
+		escaped, inPath := byProjectID(numbers, r.URL.EscapedPath())
 		id, inQuery := idOfNumber(numbers, query.Get(projectParam))
 
 		if !inPath && !inQuery {
@@ -35,10 +38,14 @@ func normalizeProjectNumber(d *Drivers) server.Normalizer {
 		}
 
 		u := *r.URL
-		u.Path, u.RawPath = path, ""
 
-		if escaped, found := byProjectID(numbers, r.URL.RawPath); found {
-			u.RawPath = escaped
+		if inPath {
+			path, err := url.PathUnescape(escaped)
+			if err != nil {
+				return r
+			}
+
+			u.Path, u.RawPath = path, escaped
 		}
 
 		if inQuery {
@@ -61,31 +68,51 @@ func idOfNumber(numbers projectNumbers, number string) (string, bool) {
 	return numbers.IDForNumber(number)
 }
 
-// byProjectID returns path with the project number that follows "projects"
-// replaced by the project ID.
+// projectSegment is where the escaped path split at "/" names its project:
+// right after "projects" behind the API version that starts the path, alone or
+// after the name of its API. A bucket or object path has none, whatever an
+// object is called.
+func projectSegment(segs []string) (int, bool) {
+	version := 1
+
+	if len(segs) > version && segs[version] == "upload" {
+		version++
+	}
+
+	if len(segs) > version {
+		switch segs[version] {
+		case "bigquery", "compute", "dns", "sql", "storage":
+			version++
+		}
+	}
+
+	i := version + 2
+
+	return i, len(segs) > i && isAPIVersion(segs[version]) && segs[version+1] == projectsSegment
+}
+
+// byProjectID returns the escaped path with the project number that names the
+// project replaced by the project ID.
 func byProjectID(numbers projectNumbers, path string) (string, bool) {
 	segs := strings.Split(path, "/")
 
-	for i := 1; i+1 < len(segs); i++ {
-		if segs[i] != projectsSegment || !isAPIVersion(segs[i-1]) {
-			continue
-		}
-
-		number, verb, hasVerb := strings.Cut(segs[i+1], ":")
-
-		id, ok := idOfNumber(numbers, number)
-		if !ok {
-			return path, false
-		}
-
-		if hasVerb {
-			id += ":" + verb
-		}
-
-		segs[i+1] = id
-
-		return strings.Join(segs, "/"), true
+	i, ok := projectSegment(segs)
+	if !ok {
+		return path, false
 	}
 
-	return path, false
+	number, verb, hasVerb := strings.Cut(segs[i], ":")
+
+	id, ok := idOfNumber(numbers, number)
+	if !ok {
+		return path, false
+	}
+
+	if hasVerb {
+		id += ":" + verb
+	}
+
+	segs[i] = id
+
+	return strings.Join(segs, "/"), true
 }
