@@ -101,13 +101,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // narrowed to one resource when the query names a resourceId.
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID string) {
 	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{
-		Kind:   opdriver.KindWorkRequest,
-		Target: r.URL.Query().Get("resourceId"),
+		Kind: opdriver.KindWorkRequest,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
+
+	ops = forResource(ops, r.URL.Query().Get("resourceId"))
 
 	page, ok := ocirest.Paginate(w, r, ops, "is not a page token this listing issued")
 	if !ok {
@@ -120,6 +121,40 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID str
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, out)
+}
+
+// forResource keeps the work requests that name resourceID. An OCI work
+// request stores only its first resource in Target, so every resource id is
+// checked. An empty resourceID keeps the whole list.
+func forResource(ops []opdriver.Operation, resourceID string) []opdriver.Operation {
+	if resourceID == "" {
+		return ops
+	}
+
+	kept := ops[:0]
+
+	for i := range ops {
+		if namesResource(&ops[i], resourceID) {
+			kept = append(kept, ops[i])
+		}
+	}
+
+	return kept
+}
+
+// namesResource reports whether op worked on resourceID.
+func namesResource(op *opdriver.Operation, resourceID string) bool {
+	if op.Target == resourceID {
+		return true
+	}
+
+	for _, resource := range op.Resources {
+		if resource.ID == resourceID {
+			return true
+		}
+	}
+
+	return false
 }
 
 // parse splits /{version}/workRequests[/{id}[/{sub}]], or the unversioned

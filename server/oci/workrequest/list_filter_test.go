@@ -74,6 +74,19 @@ func TestHandlerListFiltersByResourceID(t *testing.T) {
 		assert.JSONEq(t, `[]`, rec.Body.String())
 	})
 
+	t.Run("second resource", func(t *testing.T) {
+		both, err := s.Record(ociwork.Request(
+			config.NewOptions(config.WithRegion("us-ashburn-1")),
+			"compute", "compartment-a", "STOP_INSTANCE",
+			opdriver.Resource{Type: "instance", Action: ociwork.Updated, ID: "ocid1.instance.oc1..first"},
+			opdriver.Resource{Type: "instance", Action: ociwork.Updated, ID: "ocid1.instance.oc1..second"},
+		))
+		require.NoError(t, err)
+
+		rec := getList(s, url.Values{"compartmentId": {"compartment-a"}, "resourceId": {"ocid1.instance.oc1..second"}})
+		assert.Equal(t, []string{both.Name}, listedIDs(t, rec), "a work request matches every resource it names")
+	})
+
 	t.Run("pages the filtered list", func(t *testing.T) {
 		query := url.Values{"compartmentId": {"compartment-a"}, "resourceId": {"ocid1.volume.oc1..one"}, "limit": {"1"}}
 		rec := getList(s, query)
