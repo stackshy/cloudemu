@@ -36,13 +36,13 @@ func prepareJob(obj *unstructured.Unstructured) error {
 	errs := validateJobSelector(obj)
 	errs = append(errs, validateJobRestartPolicy(obj, "spec")...)
 
-	return invalidBatch(kindJob, obj.GetName(), errs)
+	return invalidFields(kindJob+".batch", kindJob, obj.GetName(), errs)
 }
 
 // prepareCronJob validates the Job template of a new CronJob. It answers 422
 // for an invalid one.
 func prepareCronJob(obj *unstructured.Unstructured) error {
-	return invalidBatch(obj.GetKind(), obj.GetName(), validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
+	return invalidFields(obj.GetKind()+".batch", obj.GetKind(), obj.GetName(), validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
 }
 
 // validateJobRestartPolicy applies the apiserver's rule for the Pods of the
@@ -73,8 +73,9 @@ func validateJobRestartPolicy(obj *unstructured.Unstructured, jobSpec ...string)
 	}
 }
 
-// invalidBatch answers 422 with one cause per error, or nil without errors.
-func invalidBatch(kind, name string, errs field.ErrorList) error {
+// invalidFields answers 422 with one cause per error, or nil without errors.
+// The message starts with groupKind, which is "Job.batch" for the kind "Job".
+func invalidFields(groupKind, kind, name string, errs field.ErrorList) error {
 	if len(errs) == 0 {
 		return nil
 	}
@@ -86,7 +87,7 @@ func invalidBatch(kind, name string, errs field.ErrorList) error {
 		})
 	}
 
-	return invalid(kind, name, kind+".batch \""+name+"\" is invalid: "+errs.ToAggregate().Error(), causes)
+	return invalid(kind, name, groupKind+" \""+name+"\" is invalid: "+errs.ToAggregate().Error(), causes)
 }
 
 // defaultJobSpec fills the JobSpec fields the apiserver defaults.
