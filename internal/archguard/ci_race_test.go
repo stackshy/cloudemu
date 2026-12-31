@@ -15,7 +15,7 @@ import (
 // and logs nothing else. For the load rows it also prints the variables that decide
 // whether they start a serve and build it with -race.
 const fakeGoList = `case "$*" in *TestServeLoad*) echo "load rows: CLOUDEMU_SERVE=$CLOUDEMU_SERVE CLOUDEMU_SERVE_RACE=$CLOUDEMU_SERVE_RACE." ;; esac
-if [ "$1" = list ]; then for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "example.com/m/p$i"; done; fi`
+if [ "$*" = "list ./..." ]; then for i in 1 2 3 4 5 6 7 8 9 10 11 12; do echo "example.com/m/p$i"; done; fi`
 
 // contribRaceSkip is how the Race step leaves the tofu lifecycle rows out of
 // a contrib module's race run: Contrib (terraform) runs them.
@@ -291,6 +291,7 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		"load-rows-skipped":       {`CLOUDEMU_SERVE="" CLOUDEMU_SERVE_RACE=1`, "CLOUDEMU_SERVE_RACE=1", "with the load rows"},
 		"load-rows-no-race":       {"CLOUDEMU_SERVE_RACE=1 ", "", "with the load rows"},
 		"every-shard-whole-tree":  {"go list ./... | mine", "go list ./...", "every package in exactly one shard"},
+		"part-of-the-tree":        {"go list ./... | mine", "go list ./cmd/cloudemu | mine", "every package in exactly one shard"},
 		"a-shard-left-out":        {"% total + 1)) = ", "% total)) = ", "must race each contrib module once"},
 		"subset-at-night":         {`"${AFTERNOON:-}" != true`, `"${AFTERNOON:-}" = x`, "every package in exactly one shard"},
 		"release-without-load":    {`= "$total" ]; then load_rows; fi`, `= 0 ]; then load_rows; fi`, "to master must run the load rows"},

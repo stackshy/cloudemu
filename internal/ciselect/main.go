@@ -157,7 +157,7 @@ func planFor(ctx context.Context, root, base, head string) (plan, int, error) {
 
 	graphs, contrib, err := load(ctx, old, root)
 	if err != nil {
-		return plan{Code: true, Shared: err.Error(), Tests: []string{guards}}, 0, nil //nolint:nilerr // Build shows why the code does not list
+		return plan{Code: true, Shared: err.Error(), Tests: []string{guards}, Compile: true}, 0, nil //nolint:nilerr // the builds show why
 	}
 
 	s, err := readServices(root, graphs[1])
@@ -295,7 +295,7 @@ func changed(ctx context.Context, root, base, head string) ([]change, error) {
 	fields := strings.Split(strings.TrimSuffix(raw, "\x00"), "\x00")
 	for i := 0; i+1 < len(fields); i += 2 {
 		f := fields[i+1]
-		docker := path.Ext(f) == markdown && (dockerDoc(ctx, root, base, f) || dockerDoc(ctx, root, head, f))
+		docker := path.Ext(f) == markdown && !slices.Equal(dockerCommands(ctx, root, base, f), dockerCommands(ctx, root, head, f))
 		embed := slices.ContainsFunc(dirs, func(d string) bool { return under(f, d) })
 		out = append(out, change{file: f, docker: docker, edited: edited(fields[i]), embed: embed})
 	}
@@ -337,11 +337,28 @@ func embedders(ctx context.Context, root, commit string) ([]string, error) {
 	return sorted(out), nil
 }
 
-// dockerDoc reports whether file shows a docker run line at a commit.
-func dockerDoc(ctx context.Context, root, commit, file string) bool {
+// dockerCommands returns the lines of the docker run commands file shows at a
+// commit, with the lines they continue on.
+func dockerCommands(ctx context.Context, root, commit, file string) []string {
 	text, err := git(ctx, root, "show", commit+":"+file)
+	if err != nil {
+		return nil // not there
+	}
 
-	return err == nil && strings.Contains(text, "docker run")
+	var (
+		out  []string
+		more bool
+	)
+
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if more || strings.Contains(line, "docker run") {
+			out = append(out, line)
+			more = strings.HasSuffix(line, `\`)
+		}
+	}
+
+	return out
 }
 
 func git(ctx context.Context, dir string, args ...string) (string, error) {

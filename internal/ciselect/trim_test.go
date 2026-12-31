@@ -45,12 +45,13 @@ func TestPullRequest(t *testing.T) {
 		"other-workflow":    {files: []string{".github/workflows/release.yml"}},
 		"selection":         {files: []string{"internal/ciselect/plan.go"}, tests: []string{"internal/ciselect"}, legs: []string{"aws"}},
 		"unknown":           {files: []string{"somewhere/new.txt"}, legs: []string{"aws"}},
+		"docker-command":    {files: []string{"README.md"}, image: []string{"other"}},
 		"page":              {files: []string{"docs/features.md"}, tests: documentReaders()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var changes []change
 			for _, f := range tc.files {
-				changes = append(changes, change{file: f, edited: true})
+				changes = append(changes, change{file: f, edited: true, docker: name == "docker-command"})
 			}
 
 			p := planOfChange(changes, graphs, contrib, s)

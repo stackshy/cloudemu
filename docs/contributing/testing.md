@@ -124,7 +124,7 @@ go run ./internal/servetest/runcheck -update results
 
 A row cannot be dropped from a list to get green. See [test removals](../../internal/archguard/RULES.md#owner-approved-test-removals).
 
-Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. The run of 15:00 races a small fixed set. No pull request runs the race detector.
+Every night, and when you start the workflow by hand, CI also runs the large sizes, every mode on the image, the load tests on a server with the race detector, and the whole tree with `-race`. The run of 15:00 races a small fixed set. A pull request to `development` does not run the race detector.
 
 ## Settings
 

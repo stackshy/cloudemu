@@ -25,7 +25,7 @@ func (p *plan) trim(changes []change, graphs []*graph, s *services) {
 		return !rows["contrib-"+m] && !rows[m] && !slices.ContainsFunc(changes, func(c change) bool { return under(c.file, "contrib/"+m) })
 	})
 	p.Terraform = p.trimTerraform(rows)
-	p.ImageLegs = slices.DeleteFunc(p.ImageLegs, func(l string) bool { return !rows["realuser-image/"+l] && !rows["realuser-terraform/"+l] })
+	p.ImageLegs = trimImages(p.ImageLegs, rows, dockerLines(changes))
 
 	if len(p.Small) > 0 {
 		return
@@ -40,7 +40,7 @@ func (p *plan) trim(changes []change, graphs []*graph, s *services) {
 	}
 
 	if len(p.Legs) > 0 {
-		p.Legs = trimLegs(p.Legs, dirs, rows, dockerLines(changes))
+		p.Legs = trimLegs(p.Legs, dirs, rows)
 	}
 }
 
@@ -64,20 +64,27 @@ func (s *services) changedIn(changes []change, graphs []*graph) (of, dirs []stri
 	return sorted(of), sorted(dirs)
 }
 
-// trimLegs keeps the leg of each cloud with a changed package, those with a changed
-// list of rows, and the one of the documented commands. A change of shared code has
-// none of them and runs one leg.
-func trimLegs(legs, dirs []string, rows map[string]bool, docker bool) []string {
+// trimLegs keeps the leg of each cloud with a changed package and those with a
+// changed list of rows. A change of shared code has none of them and runs one leg.
+func trimLegs(legs, dirs []string, rows map[string]bool) []string {
 	out := slices.DeleteFunc(slices.Clone(legs), func(l string) bool {
 		changed := slices.ContainsFunc(dirs, func(d string) bool { c := cloudOf(d); return c != "" && cloudLeg(c) == l })
 
-		return !changed && !rows["realuser-binary/"+l] && !(docker && l == string(servetest.LegOther))
+		return !changed && !rows["realuser-binary/"+l]
 	})
 	if len(out) == 0 {
 		return []string{string(servetest.LegAWS)}
 	}
 
 	return out
+}
+
+// trimImages keeps the legs with a changed list of rows on the images, and the one
+// that runs the documented docker run commands when these changed.
+func trimImages(legs []string, rows map[string]bool, docker bool) []string {
+	return slices.DeleteFunc(legs, func(l string) bool {
+		return !rows["realuser-image/"+l] && !rows["realuser-terraform/"+l] && (!docker || l != string(servetest.LegOther))
+	})
 }
 
 // trimTerraform is every leg with a changed list of rows, the legs of the changed
@@ -101,8 +108,8 @@ func (p *plan) trimTerraform(rows map[string]bool) []string {
 	return legs
 }
 
-// dockerLines reports a changed page with a docker run line, whose commands the
-// other leg runs.
+// dockerLines reports a change of the documented docker run commands, which the
+// other leg runs on the images.
 func dockerLines(changes []change) bool {
 	return slices.ContainsFunc(changes, func(c change) bool { return c.docker })
 }

@@ -64,7 +64,7 @@ func TestChoose(t *testing.T) {
 		"engines":              {file: "contrib/realengine/postgres/postgres.go", legs: every, tests: []string{guards}, image: true},
 		"fixture":              {file: "contrib/terraform/fixtures/core-services/main.tf", legs: every, tests: []string{guards}, terraform: terraformLegs()},
 		"document":             {file: "docs/features.md", tests: []string{guards}, left: []string{"cmd/cloudemu"}},
-		"docker-command":       {file: "README.md", docker: true, legs: []string{"other"}, tests: []string{"cmd/cloudemu"}, image: true},
+		"docker-command":       {file: "README.md", docker: true, tests: []string{"cmd/cloudemu"}, image: true},
 		"generated-page":       {file: "docs/coverage/aws.md", tests: []string{"internal/coveragegen"}},
 		"script":               {file: ".github/scripts/ci-passed.sh", tests: []string{guards}, left: []string{"server/aws/s3"}},
 		"other-workflow":       {file: ".github/workflows/release.yml", tests: []string{guards}, left: []string{"server/aws/s3"}},
@@ -442,6 +442,8 @@ func TestChanged(t *testing.T) {
 	}
 
 	write("docker.md", "docker run x")
+	write("kept.md", "docker run x")
+	write("longer.md", "docker run \\\n  -p 1 x\n")
 	write("was/embed.go", "package was\n\n//go:embed page.md\n")
 
 	if err := os.Symlink("edited.md", filepath.Join(dir, "link.md")); err != nil {
@@ -459,6 +461,8 @@ func TestChanged(t *testing.T) {
 	write("edited.md", "new")
 	write("added.md", "new")
 	write("docker.md", "no command")
+	write("kept.md", "other text\ndocker run x")
+	write("longer.md", "docker run \\\n  -p 2 x\n")
 	write("link.md", "a file now")
 	write("is/embed.go", "package is\n\nvar (\n\t//go:embed page.md\n\tpage string\n)\n")
 	write("is/page.md", "new")
@@ -475,7 +479,7 @@ func TestChanged(t *testing.T) {
 	}
 
 	want := map[string]change{
-		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "new.md": {edited: true},
+		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "kept.md": {edited: true}, "longer.md": {edited: true, docker: true}, "new.md": {edited: true},
 		"deleted.md": {}, "old.md": {}, "chmod.md": {}, "linked.md": {}, "link.md": {},
 		"is/page.md": {edited: true, embed: true}, "is/embed.go": {edited: true, embed: true},
 		"was/page.md": {embed: true}, "was/embed.go": {embed: true},
@@ -516,7 +520,7 @@ func TestSinglePages(t *testing.T) {
 		"page-of-a-package": {textChange("providers/aws/s3/NOTES.md"), sorted(append(documentReaders(), "providers/aws/s3")), nil},
 		"contrib-page":      {textChange("contrib/server/NOTES.md"), documentReaders(), nil},
 		"testcontainers":    {textChange("contrib/testcontainers/README.md"), documentReaders(), nil},
-		"docker-line":       {change{file: "README.md", docker: true, edited: true}, nil, []string{"other"}},
+		"docker-line":       {change{file: "README.md", docker: true, edited: true}, nil, nil},
 		"embedded-row":      {change{file: "internal/servetest/runcheck/rows/x.md", edited: true, embed: true}, nil, realUserLegs()},
 	} {
 		t.Run(name, func(t *testing.T) {

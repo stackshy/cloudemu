@@ -111,6 +111,12 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 	tested := map[string][]int{}
 
 	for i := range shards {
+		// Not a full run and a full run: coverage may not decide what is tested.
+		cover := ""
+		if tests == "./..." {
+			cover = "-coverprofile=coverage.out"
+		}
+
 		r := stepRun{
 			script: st.Run,
 			exprs: map[string]string{
@@ -118,7 +124,7 @@ func runShards(t *testing.T, st ciStep, tests string, shards, all []string) []st
 				"matrix.shard": shards[i],
 			},
 			dir:   t.TempDir(),
-			env:   map[string]string{"TESTS": tests, "SKIP": shardSkip, "COVER": "-coverprofile=coverage.out"},
+			env:   map[string]string{"TESTS": tests, "SKIP": shardSkip, "COVER": cover},
 			tools: map[string]string{"go": goTool},
 		}.run(t)
 
@@ -270,6 +276,11 @@ func TestShardsCoverEveryPackageCatches(t *testing.T) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Env["SKIP"] = "TestGuard" })
 			})
 		}, "only with SKIP from the selection"},
+		"nothing-without-coverage": {func(wf *ciWorkflow) {
+			editJob(wf, testLegName, func(j *ciJob) {
+				editRunSteps(j, "go test", func(st *ciStep) { st.Run = "[ -n \"$COVER\" ] || exit 0\n" + st.Run })
+			})
+		}, "want exactly one"},
 		"vet-off": {func(wf *ciWorkflow) {
 			editJob(wf, testLegName, func(j *ciJob) {
 				editRunSteps(j, "go test", func(st *ciStep) { st.Run = strings.Replace(st.Run, "-count=1 "+vetFlag, "-count=1 -vet=off", 1) })

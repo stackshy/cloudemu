@@ -16,7 +16,7 @@ import (
 // What selectCases wants of the jobs of codeJobs.
 const (
 	runNoCode   = "none"     // none runs
-	runForALeg  = "build"    // only Build, because a leg runs its binary
+	runForALeg  = "build"    // only Build, because a leg on the images needs it
 	runData     = "data"     // Build and Lint
 	runModules  = "modules"  // Build, Lint and Contrib compile
 	runCompat   = "compat"   // Build, Lint and Compat matrix
@@ -158,7 +158,7 @@ func checkSelectedJobs(t *testing.T, wf ciWorkflow, selection string) []string {
 			}
 		}
 
-		if c.want == runForALeg && !on[realUserLegName] {
+		if c.want == runForALeg && !on[realUserImageName] {
 			out = append(out, fmt.Sprintf("a pull request with the change %q does not run the documented commands", name))
 		}
 	}

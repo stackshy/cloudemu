@@ -97,8 +97,8 @@ func readers() []string {
 	}
 }
 
-// change is one changed file. docker says it is a document with a docker run
-// line, whose commands the other real-user leg runs. edited says it is an
+// change is one changed file. docker says it is a document whose docker run
+// commands changed: the other real-user leg runs them on the images. edited says it is an
 // ordinary file that was added or changed, not deleted, renamed, linked or made
 // executable. embed says a Go file in a directory above it embeds files.
 type change struct {
@@ -207,8 +207,10 @@ func textOnly(changes []change) bool {
 }
 
 // binary reports whether a job needs the result of Build: the code changed, or
-// a leg runs the binary.
-func (p *plan) binary() bool { return !p.Text || len(p.Legs) > 0 || len(p.Terraform) > 0 }
+// a leg runs.
+func (p *plan) binary() bool {
+	return !p.Text || len(p.Legs) > 0 || len(p.ImageLegs) > 0 || len(p.Terraform) > 0
+}
 
 // chooseByName answers a change whose file names are enough: one of documents only.
 func chooseByName(changes []change) (plan, bool) {
@@ -514,11 +516,8 @@ func (h *hits) plan(graphs []*graph) plan {
 
 	p.Compat = h.compat
 
-	switch {
-	case len(h.clouds) > 0:
+	if len(h.clouds) > 0 {
 		p.Legs = h.legs()
-	case h.docker:
-		p.Legs = []string{string(servetest.LegOther)}
 	}
 
 	// The documented docker run commands need the images, and the engines image is
