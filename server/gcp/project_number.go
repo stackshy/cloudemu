@@ -3,6 +3,7 @@ package gcp
 import (
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -79,11 +80,8 @@ func projectSegment(segs []string) (int, bool) {
 		version++
 	}
 
-	if len(segs) > version {
-		switch segs[version] {
-		case "bigquery", "compute", "dns", "sql", "storage":
-			version++
-		}
+	if len(segs) > version && slices.Contains(strings.Fields("bigquery compute dns sql storage"), segs[version]) {
+		version++
 	}
 
 	i := version + 2
