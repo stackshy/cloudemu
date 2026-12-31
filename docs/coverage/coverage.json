@@ -11610,6 +11610,10 @@
         "name": "DeleteStream"
       },
       {
+        "name": "FetchStaticIPs",
+        "doc": "FetchStaticIPs lists the addresses Datastream connects from in a location."
+      },
+      {
         "name": "GetConnectionProfile"
       },
       {

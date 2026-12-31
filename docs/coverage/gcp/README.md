@@ -29,7 +29,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [Dataform](./dataform.md): 7 operations
 - [Dataplex](./dataplex.md): 16 operations
 - [Dataproc](./dataproc.md): 6 operations
-- [Datastream](./datastream.md): 11 operations
+- [Datastream](./datastream.md): 12 operations
 - [Eventarc](./eventarc.md): 16 operations
 - [FCM](./fcm.md): 9 operations
 - [Filestore](./filestore.md): 8 operations

@@ -75,7 +75,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `datafusion`: GCP [DataFusion](./gcp/datafusion.md) (9 operations)
 - `dataplex`: GCP [Dataplex](./gcp/dataplex.md) (16 operations)
 - `dataproc`: GCP [Dataproc](./gcp/dataproc.md) (6 operations)
-- `datastream`: GCP [Datastream](./gcp/datastream.md) (11 operations)
+- `datastream`: GCP [Datastream](./gcp/datastream.md) (12 operations)
 - `deployments`: Azure [Deployments](./azure/deployments.md) (11 operations)
 - `devcenter`: Azure [DevCenter](./azure/devcenter.md) (5 operations)
 - `digitaltwins`: Azure [DigitalTwins](./azure/digitaltwins.md) (5 operations)
