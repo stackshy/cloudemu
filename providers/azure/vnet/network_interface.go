@@ -134,7 +134,7 @@ func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.
 				return nil, err
 			}
 
-			if err = checkStaticIP(&c, prefixes); err != nil {
+			if err := checkStaticIP(&c, prefixes); err != nil {
 				return nil, err
 			}
 
@@ -161,7 +161,7 @@ func checkStaticIP(c *driver.AzureIPConfig, prefixes []string) error {
 		return nil
 	}
 
-	if ip, err := netip.ParseAddr(c.PrivateIP); err == nil && ip.Is6() {
+	if ip, err := netip.ParseAddr(c.PrivateIP); err == nil && ip.Is6() && !ip.Is4In6() {
 		return nil
 	}
 
