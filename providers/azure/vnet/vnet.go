@@ -3,7 +3,6 @@ package vnet
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -260,9 +259,17 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 		return cerrors.Newf(cerrors.NotFound, "vnet %q not found", id)
 	}
 
-	// Resolve the ARM id while the vnet still exists: private DNS links
-	// point at it by that id (by the driver id when set directly).
+	// Resolve the network's identities while it still exists: private DNS
+	// links point at it by ARM id (by the driver id when set directly),
+	// and link creation accepts an id from any subscription, so the sweep
+	// matches on resource group and name too (see removePrivateDNSLinks).
 	armID := m.vnetID(ctx, id)
+
+	rg, name := "", ""
+
+	if v, ok := m.vpcs.Get(id); ok {
+		rg, name = v.Tags[armVNetRGTag], v.Tags[armVNetNameTag]
+	}
 
 	for sid, s := range m.subnets.All() {
 		if s.VPCID == id {
@@ -272,24 +279,33 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 
 	m.vpcs.Delete(id)
 
-	m.removePrivateDNSLinks(ctx, armID, id)
+	m.removePrivateDNSLinks(ctx, rg, name, armID, id)
 
 	return nil
 }
 
-// removePrivateDNSLinks removes every private DNS link that points at one
-// of the given networks (ARM id and driver id, case-insensitive), as Azure
-// removes a deleted network's links with it: a later zone delete then sees
-// only links to live networks instead of refusing over a dead one. It runs
-// after the network itself is deleted, and a link create re-checks its
-// network after storing it, outside the private DNS store locks, so a link
-// created for this network either landed before the sweep (and is removed
-// here) or is refused and taken back out. Individual failures are ignored:
-// a link deleted concurrently is already gone, which is the state the
-// cascade wants.
-func (m *Mock) removePrivateDNSLinks(ctx context.Context, virtualNetworkIDs ...string) {
+// removePrivateDNSLinks removes every private DNS link that points at the
+// deleted vnet, as Azure removes a deleted network's links with it: a later
+// zone delete then sees only links to live networks instead of refusing
+// over a dead one. It runs after the network itself is deleted, and a link
+// create re-checks its network after storing it, outside the private DNS
+// store locks, so a link created for this network either landed before the
+// sweep (and is removed here) or is refused and taken back out.
+//
+// A link matches the way link creation accepts one (vnetByID): by driver id
+// directly, by the ARM id resolved under the delete's context, or by any
+// ARM id for the same virtualNetworks resource group and name — the
+// subscription is not part of the identity. Removal is conditional on the
+// link's current network still matching, checked atomically by the DNS
+// store, so a link rewritten to a live network after the sweep listed it
+// survives.
+func (m *Mock) removePrivateDNSLinks(ctx context.Context, rg, name, armID, driverID string) {
 	if m.privateDNS == nil {
 		return
+	}
+
+	match := func(linkID string) bool {
+		return linkPointsAtDeletedVNet(linkID, rg, name, armID, driverID)
 	}
 
 	zones, err := m.privateDNS.ListPrivateZones(ctx, "")
@@ -304,17 +320,38 @@ func (m *Mock) removePrivateDNSLinks(ctx context.Context, virtualNetworkIDs ...s
 		}
 
 		for _, link := range links {
-			if link.VirtualNetworkID == "" {
-				continue
-			}
-
-			if slices.ContainsFunc(virtualNetworkIDs, func(id string) bool {
-				return id != "" && strings.EqualFold(link.VirtualNetworkID, id)
-			}) {
-				_ = m.privateDNS.DeleteVirtualNetworkLink(ctx, link.ResourceGroup, link.ZoneName, link.Name)
+			if match(link.VirtualNetworkID) {
+				m.privateDNS.DeleteVirtualNetworkLinkMatching(
+					ctx, link.ResourceGroup, link.ZoneName, link.Name, match)
 			}
 		}
 	}
+}
+
+// linkPointsAtDeletedVNet reports whether a stored link's virtual network
+// id identifies the deleted vnet: by driver id, by the ARM id resolved
+// under the delete's context, or by any ARM id for the same
+// virtualNetworks resource group and name — the identity link creation
+// accepts (vnetByID), subscription aside.
+func linkPointsAtDeletedVNet(linkID, rg, name, armID, driverID string) bool {
+	if linkID == "" {
+		return false
+	}
+
+	for _, id := range []string{driverID, armID} {
+		if id != "" && strings.EqualFold(linkID, id) {
+			return true
+		}
+	}
+
+	if rg == "" || name == "" {
+		return false
+	}
+
+	ref, ok := driver.ParseAzureResourceID(linkID)
+
+	return ok && strings.EqualFold(ref.Type, "virtualNetworks") &&
+		strings.EqualFold(ref.ResourceGroup, rg) && ref.Name == name
 }
 
 // DescribeVPCs returns virtual networks matching the given IDs, or all if ids is empty.

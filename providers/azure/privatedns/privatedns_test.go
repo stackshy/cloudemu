@@ -4,6 +4,7 @@ import (
 	"context"
 	"reflect"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -446,6 +447,223 @@ func TestLinkNeedsTheNetwork(t *testing.T) {
 	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, "rg", "z.test", "l", driver.VirtualNetworkLink{VirtualNetworkID: "/x/ghost"})
 	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
 		t.Errorf("link to a missing network = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+}
+
+// mutableNetworks answers HasVirtualNetwork from a mutable set, invoking
+// onCall (when set) before answering call number n for an id: the hook may
+// mutate the set or land a concurrent link write, so a test can delete a
+// network (or rewrite the link) between a create's two reference checks.
+type mutableNetworks struct {
+	present map[string]bool
+	calls   map[string]int
+	onCall  func(id string, call int)
+}
+
+func (n *mutableNetworks) HasVirtualNetwork(id string) bool {
+	if n.calls == nil {
+		n.calls = map[string]int{}
+	}
+
+	n.calls[id]++
+
+	if n.onCall != nil {
+		n.onCall(id, n.calls[id])
+	}
+
+	return n.present[id]
+}
+
+// TestRefusedLinkUpdateKeepsPreviousLink proves a PUT that is refused by the
+// post-store reference re-check (its new network was deleted while the PUT
+// was in flight) restores the link it overwrote, instead of losing it.
+func TestRefusedLinkUpdateKeepsPreviousLink(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID:    vnetA,
+		RegistrationEnabled: boolPtr(false),
+		Tags:                map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+	nets.onCall = func(id string, call int) {
+		// Call 1 is the pre-store check, call 2 the post-store re-check.
+		if id == vnetB && call == 2 {
+			delete(nets.present, vnetB)
+		}
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link to deleted B = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get link after refused update")
+
+	if got.VirtualNetworkID != vnetA || got.Tags["orig"] != "yes" {
+		t.Errorf("link after refused update = %+v, want the previous link to A intact", got)
+	}
+
+	if got.RegistrationEnabled == nil || *got.RegistrationEnabled {
+		t.Errorf("link registration after refused update = %v, want explicit false", got.RegistrationEnabled)
+	}
+}
+
+// TestRefusedLinkUpdateRemovesRestoredLinkToDeletedNetwork proves the
+// restored previous link is itself re-checked: when its network was deleted
+// while the refused PUT temporarily pointed the link at another network,
+// the restored link goes away instead of pointing at a dead network.
+func TestRefusedLinkUpdateRemovesRestoredLinkToDeletedNetwork(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+	nets.onCall = func(id string, call int) {
+		if id == vnetB && call == 2 {
+			delete(nets.present, vnetB)
+			delete(nets.present, vnetA)
+		}
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link to deleted B = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if _, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("restored link to deleted A still stored: %v", err)
+	}
+}
+
+// TestRefusedLinkCreateKeepsNewerWrite proves the rollback of a refused
+// create undoes only its own write: a newer write of the same link (to the
+// same, recreated network) that landed while the refused create was between
+// its store and its re-check survives the rollback.
+func TestRefusedLinkCreateKeepsNewerWrite(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const vnetB = "/vnets/b"
+
+	nets := &mutableNetworks{present: map[string]bool{vnetB: true}}
+
+	var hookErr error
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		// The post-store re-check of the outer PUT: another caller lands a
+		// newer write of the same link to the same network first (its own
+		// checks still see the network), then the network is deleted, so
+		// the outer re-check below answers false.
+		_, _, hookErr = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+			VirtualNetworkID: vnetB,
+			Tags:             map[string]string{"gen": "newer"},
+		})
+		delete(nets.present, vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"gen": "outer"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("create link = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	requireNoError(t, hookErr, "newer concurrent write")
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get link after refused create")
+
+	if got.Tags["gen"] != "newer" {
+		t.Errorf("link after refused create = %+v, want the newer write intact", got)
+	}
+}
+
+// TestDeleteVirtualNetworkLinkMatching proves the conditional delete removes
+// a link only while its current network still matches: a link rewritten to
+// another network after the caller listed it survives.
+func TestDeleteVirtualNetworkLinkMatching(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	matchA := func(id string) bool { return strings.EqualFold(id, "/vnets/a") }
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: "/vnets/a",
+	})
+	requireNoError(t, err, "create link")
+
+	generation := m.Generation()
+
+	if m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(id string) bool {
+		return strings.EqualFold(id, "/vnets/b")
+	}) {
+		t.Error("matching delete removed a link pointing at another network")
+	}
+
+	if _, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); err != nil {
+		t.Fatalf("link after non-matching delete: %v", err)
+	}
+
+	if !m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", matchA) {
+		t.Fatal("matching delete did not remove the link to A")
+	}
+
+	if _, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after matching delete still stored: %v", err)
+	}
+
+	if m.Generation() <= generation {
+		t.Error("matching delete did not advance the generation")
+	}
+
+	if m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", matchA) {
+		t.Error("matching delete removed an already-gone link")
 	}
 }
 

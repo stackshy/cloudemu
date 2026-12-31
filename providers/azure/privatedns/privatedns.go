@@ -57,6 +57,16 @@ type Mock struct {
 
 	linksMu sync.Mutex // guards the check of a link against the others and its write
 
+	// Link revisions (under linksMu, counted like the links store): every
+	// link write — store, update, delete, rollback restore — takes a fresh
+	// revision for its key, so a create that is refused by its post-store
+	// re-check can undo only its own write. linkRevisions keeps the last
+	// revision per key even after the link is gone (a tombstone), and
+	// sweptLinks records the revision a matching delete removed, which is
+	// how a rollback tells a swept own-write from one a caller deleted.
+	linkRevisions *memstore.Store[uint64]
+	sweptLinks    *memstore.Store[uint64]
+
 	networks Networks // nil stores a link unchecked
 
 	writes *memstore.Counter // of the whole state, for Generation
@@ -68,11 +78,13 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes:  writes,
-		zones:   memstore.New[driver.PrivateZone](counted),
-		links:   memstore.New[driver.VirtualNetworkLink](counted),
-		records: memstore.New[driver.RecordSet](counted),
-		opts:    opts,
+		writes:        writes,
+		zones:         memstore.New[driver.PrivateZone](counted),
+		links:         memstore.New[driver.VirtualNetworkLink](counted),
+		records:       memstore.New[driver.RecordSet](counted),
+		linkRevisions: memstore.New[uint64](counted),
+		sweptLinks:    memstore.New[uint64](counted),
+		opts:          opts,
 	}
 }
 
@@ -181,9 +193,16 @@ func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force boo
 	}
 
 	for _, l := range m.links.SortedValues() {
-		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
-			m.links.Delete(linkKey(l.ResourceGroup, l.ZoneName, l.Name))
+		if !sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
+			continue
 		}
+
+		key := linkKey(l.ResourceGroup, l.ZoneName, l.Name)
+
+		m.linksMu.Lock()
+		m.deleteLinkLocked(key)
+		m.sweptLinks.Delete(key)
+		m.linksMu.Unlock()
 	}
 
 	for _, rs := range m.records.SortedValues() {
@@ -283,7 +302,7 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 //
 //nolint:gocritic // hugeParam: value copied defensively.
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
-	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
+	ctx context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
 	if err := m.invalidLinkReference(&link); err != nil {
 		return nil, false, err
@@ -293,61 +312,228 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}
 
-	// The zone check and the store write are atomic against a concurrent
-	// zone delete (see Mock.mu): after this section the zone either still
-	// exists with the link under it, or the create is refused NotFound.
-	stored, created, err := func() (*driver.VirtualNetworkLink, bool, error) {
-		m.mu.Lock()
-		defer m.mu.Unlock()
-
-		if !m.zones.Has(zoneKey(rg, zone)) {
-			return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
-		}
-
-		storedLink := link.Clone()
-		storedLink.Name = name
-		storedLink.ZoneName = zone
-		storedLink.ResourceGroup = rg
-
-		m.linksMu.Lock()
-		defer m.linksMu.Unlock()
-
-		if err := m.checkLinkConflict(&storedLink); err != nil {
-			return nil, false, err
-		}
-
-		_, existed := m.links.Get(linkKey(rg, zone, name))
-
-		m.links.Set(linkKey(rg, zone, name), storedLink)
-
-		out := storedLink.Clone()
-
-		return &out, !existed, nil
-	}()
+	stored, created, prev, revision, err := m.storeVirtualNetworkLink(rg, zone, name, &link)
 	if err != nil {
 		return nil, false, err
 	}
 
 	// The referenced network is re-checked after the store, outside the
 	// locks: a network deleted while this create was in flight (its delete
-	// cascades to its links) either already swept this link — the undo
-	// below finds nothing — or is gone now, and the just-stored link is
-	// taken back out and the create refused, instead of leaving a link to
-	// a dead network behind. A network still present here is deleted only
-	// after this store, and that delete's sweep sees the link.
+	// cascades to its links) either is gone now — and the create is refused
+	// instead of leaving a link to a dead network behind — or is deleted
+	// only after this store, and that delete's sweep sees the link.
 	if refErr := m.invalidLinkReference(&link); refErr != nil {
-		m.linksMu.Lock()
-
-		if cur, ok := m.links.Get(linkKey(rg, zone, name)); ok && strings.EqualFold(cur.VirtualNetworkID, link.VirtualNetworkID) {
-			m.links.Delete(linkKey(rg, zone, name))
-		}
-
-		m.linksMu.Unlock()
+		m.undoRefusedLinkWrite(ctx, rg, zone, name, &prev, created, revision)
 
 		return nil, false, refErr
 	}
 
 	return stored, created, nil
+}
+
+// storeVirtualNetworkLink stores link as a full replace under an existing
+// zone. The zone check and the store write are atomic against a concurrent
+// zone delete (see Mock.mu): after this the zone either still exists with
+// the link under it, or the store is refused NotFound. The write takes a
+// fresh link revision and reports the value it replaced (previous), so a
+// refusal can undo exactly this write.
+func (m *Mock) storeVirtualNetworkLink(
+	rg, zone, name string, link *driver.VirtualNetworkLink,
+) (stored *driver.VirtualNetworkLink, created bool, previous driver.VirtualNetworkLink, revision uint64, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.zones.Has(zoneKey(rg, zone)) {
+		return nil, false, driver.VirtualNetworkLink{}, 0,
+			cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
+	}
+
+	storedLink := link.Clone()
+	storedLink.Name = name
+	storedLink.ZoneName = zone
+	storedLink.ResourceGroup = rg
+
+	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
+
+	if err := m.checkLinkConflict(&storedLink); err != nil {
+		return nil, false, driver.VirtualNetworkLink{}, 0, err
+	}
+
+	key := linkKey(rg, zone, name)
+
+	previous, existed := m.links.Get(key)
+
+	m.links.Set(key, storedLink)
+
+	rev := m.nextLinkRevisionLocked(key)
+
+	out := storedLink.Clone()
+
+	return &out, !existed, previous, rev, nil
+}
+
+// undoRefusedLinkWrite rolls back a store whose post-store re-check failed:
+// it undoes only that write (restoring previous, or removing the link when
+// the write created it). The restored previous link may itself point at a
+// network deleted while the write temporarily replaced it (the delete's
+// sweep only saw the write): it is re-checked outside the locks and removed
+// if its network is gone.
+func (m *Mock) undoRefusedLinkWrite(
+	ctx context.Context, rg, zone, name string,
+	previous *driver.VirtualNetworkLink, created bool, revision uint64,
+) {
+	var prevArg *driver.VirtualNetworkLink
+	if !created {
+		prevArg = previous
+	}
+
+	restored, restoredRev, ok := m.rollbackLinkWrite(rg, zone, name, revision, prevArg)
+	if !ok {
+		return
+	}
+
+	if m.invalidLinkReference(&restored) != nil {
+		m.deleteLinkIfRevision(ctx, rg, zone, name, restoredRev)
+	}
+}
+
+// nextLinkRevisionLocked takes the next revision for key and records it as
+// the key's current one. The state counter only grows and every link write
+// counts against it, so its current value is fresh for a write that just
+// landed; the max with the stored revision keeps the sequence strictly
+// increasing even between two writes one statement apart. linksMu must be
+// held, and the write being revised must already be in the store.
+func (m *Mock) nextLinkRevisionLocked(key string) uint64 {
+	rev := m.writes.Load()
+
+	if cur, ok := m.linkRevisions.Get(key); ok && cur >= rev {
+		rev = cur + 1
+	}
+
+	m.linkRevisions.Set(key, rev)
+
+	return rev
+}
+
+// linkRevisionLocked returns key's current revision, 0 when none was taken.
+// linksMu must be held.
+func (m *Mock) linkRevisionLocked(key string) uint64 {
+	rev, _ := m.linkRevisions.Get(key)
+
+	return rev
+}
+
+// deleteLinkLocked removes the link at key and tombstones its revision.
+// linksMu must be held.
+func (m *Mock) deleteLinkLocked(key string) bool {
+	if !m.links.Delete(key) {
+		return false
+	}
+
+	m.nextLinkRevisionLocked(key)
+
+	return true
+}
+
+// rollbackLinkWrite undoes the write revision iff it is still the current
+// one: it restores prev (nil prev removes the link again). A newer write, a
+// caller delete, or a matching-delete sweep of somebody else's write in
+// between leaves the current state alone, while a sweep of this very write
+// (recorded in sweptLinks) still rolls back. The restored link and its new
+// revision are returned when one was put back.
+func (m *Mock) rollbackLinkWrite(
+	rg, zone, name string, revision uint64, prev *driver.VirtualNetworkLink,
+) (driver.VirtualNetworkLink, uint64, bool) {
+	key := linkKey(rg, zone, name)
+
+	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
+
+	if _, ok := m.links.Get(key); ok {
+		if m.linkRevisionLocked(key) != revision {
+			return driver.VirtualNetworkLink{}, 0, false
+		}
+	} else if swept, ok := m.sweptLinks.Get(key); !ok || swept != revision {
+		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	m.sweptLinks.Delete(key)
+
+	if prev == nil {
+		if !m.deleteLinkLocked(key) {
+			m.nextLinkRevisionLocked(key)
+		}
+
+		return driver.VirtualNetworkLink{}, 0, false
+	}
+
+	restored := prev.Clone()
+
+	m.links.Set(key, restored)
+
+	restoredRev := m.nextLinkRevisionLocked(key)
+
+	return restored, restoredRev, true
+}
+
+// deleteLinkIfRevision removes the link at (rg, zone, name) only while its
+// current revision is the given one, reporting the delete like a link
+// delete would.
+func (m *Mock) deleteLinkIfRevision(ctx context.Context, rg, zone, name string, revision uint64) {
+	key := linkKey(rg, zone, name)
+
+	m.linksMu.Lock()
+
+	_, ok := m.links.Get(key)
+	current := m.linkRevisionLocked(key)
+
+	if ok && current == revision {
+		m.deleteLinkLocked(key)
+	} else {
+		ok = false
+	}
+
+	m.linksMu.Unlock()
+
+	if !ok {
+		return
+	}
+
+	var err error
+
+	m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+}
+
+// DeleteVirtualNetworkLinkMatching removes the link at (rg, zone, name) only
+// while its current virtual network still matches — the check and the
+// delete are atomic under the same lock that serializes link writes, so a
+// link rewritten to another network after the caller listed it survives. It
+// reports whether it removed the link; a removal is reported to the
+// extensions registry and advances Generation like a plain delete.
+func (m *Mock) DeleteVirtualNetworkLinkMatching(
+	ctx context.Context, rg, zone, name string, match func(virtualNetworkID string) bool,
+) bool {
+	key := linkKey(rg, zone, name)
+
+	m.linksMu.Lock()
+
+	cur, ok := m.links.Get(key)
+	if !ok || match == nil || !match(cur.VirtualNetworkID) {
+		m.linksMu.Unlock()
+
+		return false
+	}
+
+	m.sweptLinks.Set(key, m.linkRevisionLocked(key))
+	m.deleteLinkLocked(key)
+	m.linksMu.Unlock()
+
+	var err error
+
+	m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
+
+	return true
 }
 
 // invalidLinkReference reports the refusal for a link whose virtual network
@@ -451,6 +637,11 @@ func (m *Mock) UpdateVirtualNetworkLink(
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
+	// A partial update is a newer write: a create rollback in flight must
+	// not undo over it. linksMu is held by the caller, and the Mutate above
+	// has landed, so the revision taken here is fresh.
+	m.nextLinkRevisionLocked(linkKey(rg, zone, name))
+
 	return &out, nil
 }
 
@@ -458,7 +649,11 @@ func (m *Mock) UpdateVirtualNetworkLink(
 func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
 
-	if !m.links.Delete(linkKey(rg, zone, name)) {
+	m.linksMu.Lock()
+	deleted := m.deleteLinkLocked(linkKey(rg, zone, name))
+	m.linksMu.Unlock()
+
+	if !deleted {
 		return cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 

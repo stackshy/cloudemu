@@ -114,6 +114,21 @@ func (a *API) DeleteVirtualNetworkLink(ctx context.Context, rg string, zone stri
 		func(ctx context.Context) error { return a.Mock.DeleteVirtualNetworkLink(ctx, rg, zone, name) })
 }
 
+func (a *API) DeleteVirtualNetworkLinkMatching(ctx context.Context, rg string, zone string, name string, match func(virtualNetworkID string) bool) bool {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, name, match)
+	}
+
+	return intercept.Call1N(ctx, a.chain, config.Op{Service: "privatedns", Native: a.native, Operation: "DeleteVirtualNetworkLinkMatching"},
+		func() map[string]any { return map[string]any{"rg": rg, "zone": zone, "name": name, "match": match} },
+		func(ctx context.Context) bool {
+			return a.Mock.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, name, match)
+		})
+}
+
 func (a *API) GetPrivateZone(ctx context.Context, rg string, name string) (*driver.PrivateZone, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
