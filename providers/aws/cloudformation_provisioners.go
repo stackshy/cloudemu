@@ -373,7 +373,7 @@ func (p sqsQueueProvisioner) checkFree(ctx context.Context, name string) error {
 // SQS attribute defaults.
 const (
 	sqsDefaultVisibilityTimeout = 30
-	sqsDefaultMaxMessageSize    = 262144
+	sqsDefaultMaxMessageSize    = 1048576
 	sqsDefaultRetention         = 345600
 )
 

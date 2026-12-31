@@ -578,6 +578,11 @@ func TestQueueMaximumMessageSize(t *testing.T) {
 		})
 		assertCode(t, err, errors.InvalidArgument)
 	})
+
+	t.Run("omitting a custom stored limit still conflicts", func(t *testing.T) {
+		_, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "size-q"})
+		assertCode(t, err, errors.AlreadyExists)
+	})
 }
 
 func TestSetQueueAttributes(t *testing.T) {

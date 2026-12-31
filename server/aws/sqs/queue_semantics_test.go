@@ -175,7 +175,7 @@ func TestSDKSQSMaximumMessageSize(t *testing.T) {
 		t.Fatalf("CreateQueue: %v", err)
 	}
 
-	body := strings.Repeat("x", 300*1024)
+	body := strings.Repeat("x", 300000)
 
 	if _, err = client.SendMessage(ctx, &awssqs.SendMessageInput{
 		QueueUrl:    q.QueueUrl,
