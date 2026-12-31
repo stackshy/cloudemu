@@ -272,15 +272,23 @@ func checkAddressSpace(vnetName string, space []string) error {
 }
 
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out
-// a subnet.
+// a subnet, and a subnet prefix that is not valid. It runs before a virtual
+// network PUT stores anything. A stored subnet is held to the space only, so
+// one saved before a rule existed does not block an update that leaves it alone.
 func (*Mock) CheckSubnetsInSpace(_ context.Context, vnetName string, space []string, subnets []driver.AzureSubnetRange) error {
 	if err := checkAddressSpace(vnetName, space); err != nil {
 		return err
 	}
 
 	for _, subnet := range subnets {
+		if !subnet.Stored {
+			if _, err := parseSubnetPrefix(subnet.Name, subnet.CIDR); err != nil {
+				return err
+			}
+		}
+
 		_, candidate, err := net.ParseCIDR(subnet.CIDR)
-		if err != nil || cidrWithinAny(candidate, space) {
+		if err != nil || len(space) == 0 || cidrWithinAny(candidate, space) {
 			continue
 		}
 

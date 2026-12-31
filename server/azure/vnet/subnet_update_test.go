@@ -2,8 +2,10 @@ package vnet_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
@@ -268,5 +270,65 @@ func TestSDKSubnetNSGCrossRGRejected(t *testing.T) {
 
 	if got := respStatus(t, err); got != 404 {
 		t.Fatalf("cross-RG NSG reference: status = %d, want 404", got)
+	}
+}
+
+// A virtual network PUT with a subnet Azure can't create changes nothing: a new
+// network is not stored, and an existing one keeps its tags and subnets.
+func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	createTestVNet(t, ctx, vnets, "rg-1", "existing", "10.5.0.0/16")
+
+	wantStatus := func(what string, err error, status int) {
+		t.Helper()
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != status {
+			t.Fatalf("%s: want %d, got %v", what, status, err)
+		}
+	}
+
+	space := &armnetwork.AddressSpace{AddressPrefixes: []*string{to.Ptr("10.5.0.0/16")}}
+
+	for _, bad := range []string{"10.5.0.0/30", "10.5.0.5/24"} {
+		put := func(name string, space *armnetwork.AddressSpace) error {
+			_, err := vnets.BeginCreateOrUpdate(ctx, "rg-1", name, armnetwork.VirtualNetwork{
+				Location: to.Ptr("eastus"),
+				Tags:     map[string]*string{"env": to.Ptr("new")},
+				Properties: &armnetwork.VirtualNetworkPropertiesFormat{
+					AddressSpace: space,
+					Subnets: []*armnetwork.Subnet{
+						{Name: to.Ptr("good"), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr("10.5.1.0/24")}},
+						{Name: to.Ptr("bad"), Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr(bad)}},
+					},
+				},
+			}, nil)
+
+			return err
+		}
+
+		wantStatus(bad+" in a new network", put("new", space), 400)
+
+		_, err := vnets.Get(ctx, "rg-1", "new", nil)
+		wantStatus(bad+": get the refused network", err, 404)
+
+		wantStatus(bad+" in an existing network", put("existing", space), 400)
+		wantStatus(bad+" without an address space", put("existing", nil), 400)
+
+		got, err := vnets.Get(ctx, "rg-1", "existing", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if len(got.Tags) != 0 || len(got.Properties.Subnets) != 0 {
+			t.Fatalf("%s: the refused PUT changed the network: tags %v, %d subnets", bad, got.Tags, len(got.Properties.Subnets))
+		}
 	}
 }

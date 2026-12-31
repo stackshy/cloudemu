@@ -71,6 +71,10 @@ type AzureEffectiveRoutes interface {
 type AzureSubnetRange struct {
 	Name string
 	CIDR string
+
+	// Stored marks a subnet the virtual network already has and the request
+	// does not name.
+	Stored bool
 }
 
 // AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
@@ -79,10 +83,13 @@ type AzureSubnetRules interface {
 	// CheckSubnetUnused refuses a subnet that a network interface still uses.
 	CheckSubnetUnused(ctx context.Context, subnetID string) error
 	// CheckSubnetRanges refuses the prefixes of a subnet that are no CIDR
-	// blocks, outside the virtual network, or taken by another subnet of it.
+	// blocks, carry host bits, are IPv4 ranges smaller than /29, lie outside the
+	// virtual network, or are taken by another subnet of it.
 	CheckSubnetRanges(ctx context.Context, vpcID, name string, prefixes []string) error
 	// CheckSubnetsInSpace refuses an address space for the virtual network that
-	// is no list of CIDR blocks or that leaves out one of its subnets.
+	// is no list of CIDR blocks or that leaves out one of its subnets. It also
+	// refuses a subnet prefix that CheckSubnetRanges refuses on its own, except
+	// for a Stored one. An empty space leaves out nothing.
 	CheckSubnetsInSpace(ctx context.Context, vnetName string, space []string, subnets []AzureSubnetRange) error
 }
 

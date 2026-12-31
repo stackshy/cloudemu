@@ -143,6 +143,24 @@ func TestSubnetRanges(t *testing.T) {
 	require.NoError(t, m.UpdateSubnetCIDR(ctx, b, "10.0.2.0/25"), "a subnet does not overlap itself")
 }
 
+func TestCheckSubnetsInSpacePrefixes(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for _, space := range [][]string{{"10.5.0.0/16"}, nil} {
+		for _, bad := range []string{"10.5.0.0/30", "10.5.0.5/24", "10.5"} {
+			err := m.CheckSubnetsInSpace(ctx, "vn", space, []driver.AzureSubnetRange{{Name: "a", CIDR: "10.5.1.0/24"}, {Name: "b", CIDR: bad}})
+			require.True(t, cerrors.IsInvalidArgument(err), "%s: %v", bad, err)
+		}
+	}
+
+	stored := []driver.AzureSubnetRange{{Name: "old", CIDR: "10.5.0.0/30", Stored: true}}
+	require.NoError(t, m.CheckSubnetsInSpace(ctx, "vn", []string{"10.5.0.0/16"}, stored), "a stored subnet is not held to the /29 limit")
+
+	err := m.CheckSubnetsInSpace(ctx, "vn", []string{"10.6.0.0/16"}, stored)
+	require.Equal(t, driver.AzureCodeNetcfgSubnetRangeOutsideVnet, cerrors.ReasonOf(err))
+}
+
 func TestSubnetRangesIPv6(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()

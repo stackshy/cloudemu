@@ -63,7 +63,7 @@ func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs [
 	for i := range stored {
 		if stored[i].VPCID == existing.ID {
 			keep = append(keep, netdriver.AzureSubnetRange{
-				Name: tagOr(stored[i].Tags, armSubnetTag, ""), CIDR: stored[i].CIDRBlock,
+				Name: tagOr(stored[i].Tags, armSubnetTag, ""), CIDR: stored[i].CIDRBlock, Stored: true,
 			})
 		}
 	}
@@ -75,12 +75,13 @@ func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs [
 // subnet the VNet will keep fits the requested address space: the inline
 // subnets of the body, or, when the body leaves properties.subnets out, the
 // subnets already stored. ARM refuses the whole PUT with
-// NetcfgSubnetRangeOutsideVnet when one would fall outside.
+// NetcfgSubnetRangeOutsideVnet when one would fall outside. An inline subnet
+// must also have a valid prefix.
 func (h *Handler) validateSubnetsInSpace(ctx context.Context, rg, vnetName string, prefixes []string,
 	subs []subnetRequest,
 ) error {
 	rules, ok := h.net.(netdriver.AzureSubnetRules)
-	if len(prefixes) == 0 || !ok {
+	if !ok {
 		return nil
 	}
 
