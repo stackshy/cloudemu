@@ -138,12 +138,10 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// Azure refuses a publicKey that is not a valid SSH public key. Check
 	// before the old key of this name is deleted below, so a refused PUT
 	// leaves the existing key untouched.
-	if req.Properties.PublicKey != "" {
-		if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(req.Properties.PublicKey)); err != nil {
-			azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key"))
+	if req.Properties.PublicKey != "" && !validSSHPublicKeyLine(req.Properties.PublicKey) {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key"))
 
-			return
-		}
+		return
 	}
 
 	cfg := computedriver.KeyPairConfig{
@@ -387,6 +385,24 @@ func mergeTags(in map[string]string, name, publicKey, resourceGroup, subscriptio
 	}
 
 	return out
+}
+
+// validSSHPublicKeyLine reports whether value is a single SSH public key
+// line, as Azure requires of a publicKey. It mirrors validateSSHPublicKey in
+// the Azure VM provider: ssh.ParseAuthorizedKey reads whole authorized_keys
+// files (skipping unreadable lines, stopping at the first key), so past
+// trailing newlines the value must be one line with no authorized_keys
+// options and no remainder. The handler checks it before replacing a stored
+// key; the provider enforces it again on create and update.
+func validSSHPublicKeyLine(value string) bool {
+	line := strings.TrimRight(value, "\r\n")
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return false
+	}
+
+	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+
+	return err == nil && len(options) == 0 && strings.TrimSpace(string(rest)) == ""
 }
 
 func tagOr(m map[string]string, key, fallback string) string {

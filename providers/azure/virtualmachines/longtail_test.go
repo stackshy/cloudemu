@@ -100,6 +100,43 @@ func TestUpdateKeyPair(t *testing.T) {
 // the public key under; CreateKeyPair receives the key through it.
 const publicKeyTagName = "cloudemu:publicKey"
 
+// TestValidateSSHPublicKey pins the single-line rule: ssh.ParseAuthorizedKey
+// reads a whole authorized_keys file (skipping junk lines, stopping at the
+// first key), so a value is one key only when, past trailing newlines, it is
+// a single line that parses with no options and no remainder. An empty value
+// (no key material supplied) stays allowed.
+func TestValidateSSHPublicKey(t *testing.T) {
+	cases := []struct {
+		name      string
+		publicKey string
+		wantErr   bool
+	}{
+		{"empty", "", false},
+		{"valid single line", validTestKey, false},
+		{"valid with trailing newline", validTestKey + "\n", false},
+		{"junk line before key", "hello\n" + validTestKey, true},
+		{"two keys", validTestKey + "\n" + validTestKey, true},
+		{"key after blank lines", validTestKey + "\n\n" + validTestKey, true},
+		{"leading newline", "\n" + validTestKey, true},
+		{"only newline", "\n", true},
+		{"authorized_keys options", "restrict,pty " + validTestKey, true},
+		{"not a key", "hello", true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateSSHPublicKey(tc.publicKey)
+			if tc.wantErr && !cerrors.IsInvalidArgument(err) {
+				t.Errorf("validateSSHPublicKey(%q) = %v, want InvalidArgument", tc.publicKey, err)
+			}
+
+			if !tc.wantErr && err != nil {
+				t.Errorf("validateSSHPublicKey(%q) = %v, want nil", tc.publicKey, err)
+			}
+		})
+	}
+}
+
 // TestCreateKeyPairRejectsInvalidPublicKey proves a create whose public key
 // (carried in the wire tag) is not a valid SSH public key is refused with
 // InvalidArgument and stores nothing, while a valid key — or none at all —

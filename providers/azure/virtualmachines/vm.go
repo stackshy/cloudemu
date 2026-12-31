@@ -1707,12 +1707,26 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 // validateSSHPublicKey refuses a public key value that is not a valid SSH
 // public key, as Azure does. An empty value is allowed: it means no key
 // material was supplied, and the caller mints or keeps its own.
+//
+// ssh.ParseAuthorizedKey alone is not enough: it reads a whole
+// authorized_keys file — skipping lines it cannot read and stopping after
+// the first key — so "hello\nssh-ed25519 ..." would pass and the junk would
+// be stored with the key. A publicKey is a single key line: past trailing
+// newlines (the form ssh.MarshalAuthorizedKey emits) it must contain no
+// further line breaks, parse with no authorized_keys options, and leave no
+// remainder.
 func validateSSHPublicKey(publicKey string) error {
 	if publicKey == "" {
 		return nil
 	}
 
-	if _, _, _, _, err := ssh.ParseAuthorizedKey([]byte(publicKey)); err != nil {
+	line := strings.TrimRight(publicKey, "\r\n")
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(options) > 0 || strings.TrimSpace(string(rest)) != "" {
 		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
 	}
 
