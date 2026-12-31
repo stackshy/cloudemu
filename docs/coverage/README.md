@@ -155,7 +155,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `recoveryservices`: Azure [RecoveryServices](./azure/recoveryservices.md) (14 operations)
 - `redisenterprise`: Azure [RedisEnterprise](./azure/redisenterprise.md) (9 operations)
 - `relationaldb`: AWS [Redshift](./aws/redshift.md), Azure [MySQLFlex](./azure/mysqlflex.md), GCP [AlloyDB](./gcp/alloydb.md) (21 operations)
-- `resourceexplorer2`: AWS [ResourceExplorer](./aws/resourceexplorer.md) (15 operations)
+- `resourceexplorer2`: AWS [ResourceExplorer](./aws/resourceexplorer.md) (32 operations)
 - `resourcegraph`: Azure [Resourcegraph](./azure/resourcegraph.md) (3 operations)
 - `resourcegroups`: Azure [ResourceGroups](./azure/resourcegroups.md) (7 operations)
 - `resourcegroupstaggingapi`: AWS [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) (5 operations)

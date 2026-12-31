@@ -24770,8 +24770,16 @@
         "doc": "AssociateDefaultView makes a view the default of the region."
       },
       {
+        "name": "BatchGetView",
+        "doc": "BatchGetView returns the views that exist, and an entry in failed for"
+      },
+      {
         "name": "CreateIndex",
-        "doc": "CreateIndex returns the index of the region, making it when it is"
+        "doc": "CreateIndex creates the index of the region, with tags when given. A"
+      },
+      {
+        "name": "CreateResourceExplorerSetup",
+        "doc": "CreateResourceExplorerSetup creates an index and a view in each listed"
       },
       {
         "name": "CreateView",
@@ -24782,11 +24790,18 @@
         "doc": "DeleteIndex deletes an index with every view of its region, and returns"
       },
       {
+        "name": "DeleteResourceExplorerSetup",
+        "doc": "DeleteResourceExplorerSetup deletes the index and the views of the listed"
+      },
+      {
         "name": "DeleteView",
         "doc": "DeleteView deletes a view. Deleting the default view leaves the region"
       },
       {
         "name": "DisassociateDefaultView"
+      },
+      {
+        "name": "GetAccountLevelServiceConfiguration"
       },
       {
         "name": "GetDefaultView",
@@ -24797,17 +24812,60 @@
         "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
       },
       {
+        "name": "GetManagedView"
+      },
+      {
+        "name": "GetResourceExplorerSetup",
+        "doc": "GetResourceExplorerSetup returns what a task did, ordered by region."
+      },
+      {
+        "name": "GetServiceIndex",
+        "doc": "GetServiceIndex returns the index services use, the one of the region."
+      },
+      {
+        "name": "GetServiceView"
+      },
+      {
         "name": "GetView"
       },
       {
-        "name": "ListIndexes"
+        "name": "ListIndexes",
+        "doc": "ListIndexes returns the indexes of the account in every region, ordered"
+      },
+      {
+        "name": "ListIndexesForMembers",
+        "doc": "ListIndexesForMembers lists the indexes of member accounts of an"
+      },
+      {
+        "name": "ListManagedViews"
+      },
+      {
+        "name": "ListResources",
+        "doc": "ListResources returns every resource that matches both the view and the"
+      },
+      {
+        "name": "ListServiceIndexes"
+      },
+      {
+        "name": "ListServiceViews"
+      },
+      {
+        "name": "ListStreamingAccessForServices"
+      },
+      {
+        "name": "ListSupportedResourceTypes",
+        "doc": "ListSupportedResourceTypes lists the resource types AWS documents as"
       },
       {
         "name": "ListTagsForResource"
       },
       {
         "name": "ListViews",
-        "doc": "ListViews returns the ARNs of the views, sorted."
+        "doc": "ListViews returns the ARNs of the views, sorted. ViewPager has the pages"
+      },
+      {
+        "name": "Search",
+        "doc": "Search returns the resources that match both the view and the query, best"
       },
       {
         "name": "TagResource",
@@ -24817,17 +24875,71 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateIndexType",
+        "doc": "UpdateIndexType makes the index of the region the AGGREGATOR of the"
+      },
+      {
         "name": "UpdateView"
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "AccountServices",
+        "doc": "AccountServices reads what an organization and other AWS services set up in",
+        "operations": [
+          {
+            "name": "GetAccountLevelServiceConfiguration"
+          },
+          {
+            "name": "GetManagedView"
+          },
+          {
+            "name": "GetServiceIndex",
+            "doc": "GetServiceIndex returns the index services use, the one of the region."
+          },
+          {
+            "name": "GetServiceView"
+          },
+          {
+            "name": "ListManagedViews"
+          },
+          {
+            "name": "ListServiceIndexes"
+          },
+          {
+            "name": "ListServiceViews"
+          },
+          {
+            "name": "ListStreamingAccessForServices"
+          }
+        ]
+      },
+      {
+        "name": "IndexCreator",
+        "doc": "IndexCreator is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "CreateIndexWithOptions",
+            "doc": "CreateIndexWithOptions is CreateIndex. Repeating a call with its client"
+          }
+        ]
+      },
+      {
+        "name": "IndexPager",
+        "doc": "IndexPager is an OPTIONAL capability, discovered by type assertion: the index",
+        "operations": [
+          {
+            "name": "ListIndexesPage"
+          }
+        ]
+      },
       {
         "name": "Indexes",
         "doc": "Indexes manages the index of the region.",
         "operations": [
           {
             "name": "CreateIndex",
-            "doc": "CreateIndex returns the index of the region, making it when it is"
+            "doc": "CreateIndex creates the index of the region, with tags when given. A"
           },
           {
             "name": "DeleteIndex",
@@ -24838,7 +24950,52 @@
             "doc": "GetIndex returns the index of the region, NotFound when it was deleted."
           },
           {
-            "name": "ListIndexes"
+            "name": "ListIndexes",
+            "doc": "ListIndexes returns the indexes of the account in every region, ordered"
+          },
+          {
+            "name": "ListIndexesForMembers",
+            "doc": "ListIndexesForMembers lists the indexes of member accounts of an"
+          },
+          {
+            "name": "UpdateIndexType",
+            "doc": "UpdateIndexType makes the index of the region the AGGREGATOR of the"
+          }
+        ]
+      },
+      {
+        "name": "Searches",
+        "doc": "Searches finds resources. The LOCAL index of a region holds the resources of",
+        "operations": [
+          {
+            "name": "ListResources",
+            "doc": "ListResources returns every resource that matches both the view and the"
+          },
+          {
+            "name": "ListSupportedResourceTypes",
+            "doc": "ListSupportedResourceTypes lists the resource types AWS documents as"
+          },
+          {
+            "name": "Search",
+            "doc": "Search returns the resources that match both the view and the query, best"
+          }
+        ]
+      },
+      {
+        "name": "Setups",
+        "doc": "Setups turns Resource Explorer on and off in several regions at once. Each",
+        "operations": [
+          {
+            "name": "CreateResourceExplorerSetup",
+            "doc": "CreateResourceExplorerSetup creates an index and a view in each listed"
+          },
+          {
+            "name": "DeleteResourceExplorerSetup",
+            "doc": "DeleteResourceExplorerSetup deletes the index and the views of the listed"
+          },
+          {
+            "name": "GetResourceExplorerSetup",
+            "doc": "GetResourceExplorerSetup returns what a task did, ordered by region."
           }
         ]
       },
@@ -24859,12 +25016,26 @@
         ]
       },
       {
+        "name": "ViewPager",
+        "doc": "ViewPager is an OPTIONAL capability, discovered by type assertion: the view",
+        "operations": [
+          {
+            "name": "ListViewsPage",
+            "doc": "ListViewsPage returns one page of ListViews."
+          }
+        ]
+      },
+      {
         "name": "Views",
         "doc": "Views manages the views of the region. An unknown view ARN is NotFound.",
         "operations": [
           {
             "name": "AssociateDefaultView",
             "doc": "AssociateDefaultView makes a view the default of the region."
+          },
+          {
+            "name": "BatchGetView",
+            "doc": "BatchGetView returns the views that exist, and an entry in failed for"
           },
           {
             "name": "CreateView",
@@ -24886,7 +25057,7 @@
           },
           {
             "name": "ListViews",
-            "doc": "ListViews returns the ARNs of the views, sorted."
+            "doc": "ListViews returns the ARNs of the views, sorted. ViewPager has the pages"
           },
           {
             "name": "UpdateView"
