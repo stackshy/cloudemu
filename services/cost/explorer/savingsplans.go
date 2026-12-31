@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
@@ -282,7 +283,7 @@ func paginate[T any](items []T, maxResults *int, token *string) (page []T, next 
 		return nil, "", err
 	}
 
-	end := offset + size
+	end := pagination.End(offset, size, len(items))
 	if end >= len(items) {
 		return items[offset:], "", nil
 	}

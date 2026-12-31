@@ -1,0 +1,41 @@
+package gcp_test
+
+import (
+	"encoding/base64"
+	"math"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+// TestHugePageSizeWithAToken: a page size near the largest int together with a
+// page token answers the rest of the list instead of dropping the connection.
+func TestHugePageSizeWithAToken(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "other", "third"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	huge := strconv.Itoa(math.MaxInt)
+	second := base64.StdEncoding.EncodeToString([]byte("1"))
+
+	for _, zone := range []string{"one", "two"} {
+		if code, body := do(t, ts, http.MethodPost, "/dns/v1/projects/demo/managedZones",
+			`{"name":"`+zone+`","dnsName":"`+zone+`.test.","description":"d"}`); code != http.StatusOK {
+			t.Fatalf("create zone: %d %v", code, body)
+		}
+	}
+
+	for _, path := range []string{
+		"/v1/projects?pageSize=" + huge + "&pageToken=1",
+		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second,
+	} {
+		if code, body := do(t, ts, http.MethodGet, path, ""); code != http.StatusOK {
+			t.Errorf("GET %s: %d %v", path, code, body)
+		}
+	}
+}
