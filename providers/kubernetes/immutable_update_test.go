@@ -78,27 +78,28 @@ func TestImmutableConfigMapAndSecret(t *testing.T) {
 			wantStatus(t, do(t, http.MethodPut, url, []byte(`{"metadata":{"name":"demo"}}`)), http.StatusUnprocessableEntity)
 			assert.Equal(t, created, getObject(t, url), "stored after the refused PUT")
 
-			wantStatus(t, do(t, http.MethodPut, url, []byte(k.create)), http.StatusOK)
-			wantStatus(t, mergePatch(t, url, `{"metadata":{"labels":{"l":"1"},"annotations":{"n":"1"}}}`), http.StatusOK)
+			put := wantStored(t, url, do(t, http.MethodPut, url, []byte(k.create)))
+			patched := wantStored(t, url, mergePatch(t, url, `{"metadata":{"labels":{"l":"1"},"annotations":{"n":"1"}}}`))
 
-			stored := getObject(t, url)
-			meta, _ := stored["metadata"].(map[string]any)
+			meta, _ := patched["metadata"].(map[string]any)
 			assert.Equal(t, map[string]any{"l": "1"}, meta["labels"])
 			assert.Equal(t, map[string]any{"n": "1"}, meta["annotations"])
 
 			for _, field := range []string{"data", "binaryData", "immutable"} {
-				assert.Equal(t, created[field], stored[field], field)
+				assert.Equal(t, created[field], put[field], field)
+				assert.Equal(t, created[field], patched[field], field)
 			}
 
 			// Only deleting it makes room for other data.
 			wantStatus(t, do(t, http.MethodDelete, url, nil), http.StatusOK)
 			wantStatus(t, do(t, http.MethodPost, list, []byte(`{"metadata":{"name":"demo"}}`)), http.StatusCreated)
-			wantStatus(t, mergePatch(t, url, `{"data":{"a":"Mg=="}}`), http.StatusOK)
-			wantStatus(t, mergePatch(t, url, `{"immutable":true}`), http.StatusOK)
 
-			stored = getObject(t, url)
-			assert.Equal(t, map[string]any{"a": "Mg=="}, stored["data"])
-			assert.Equal(t, true, stored["immutable"])
+			patched = wantStored(t, url, mergePatch(t, url, `{"data":{"a":"Mg=="}}`))
+			assert.Equal(t, map[string]any{"a": "Mg=="}, patched["data"])
+
+			patched = wantStored(t, url, mergePatch(t, url, `{"immutable":true}`))
+			assert.Equal(t, map[string]any{"a": "Mg=="}, patched["data"])
+			assert.Equal(t, true, patched["immutable"])
 		})
 	}
 }
@@ -162,6 +163,18 @@ func wantInvalidData(t *testing.T, err error) {
 	cause, ok := apierrors.StatusCause(err, metav1.CauseTypeForbidden)
 	require.True(t, ok, "got %v, want a Forbidden cause", err)
 	assert.Equal(t, "data", cause.Field)
+}
+
+// wantStored checks that a write answered 200 with the object now at url, and
+// returns that object.
+func wantStored(t *testing.T, url string, resp *http.Response) map[string]any {
+	t.Helper()
+
+	returned := decodeMap(t, resp.Body)
+	require.Equal(t, http.StatusOK, resp.StatusCode, "%v", returned)
+	assert.Equal(t, getObject(t, url), returned)
+
+	return returned
 }
 
 func getObject(t *testing.T, url string) map[string]any {
