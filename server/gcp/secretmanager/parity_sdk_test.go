@@ -3,8 +3,12 @@ package secretmanager_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	sm "google.golang.org/api/secretmanager/v1"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stretchr/testify/require"
 )
 
 func TestCreateSecretRejectsInvalidID(t *testing.T) {
@@ -94,7 +98,7 @@ func TestRegionalSecrets(t *testing.T) {
 // TestPatchSecretNestedMask: a map entry is not a field mask path, so it is
 // rejected and changes nothing; a message subfield is applied (GCP-217).
 func TestPatchSecretNestedMask(t *testing.T) {
-	svc := newSMService(t)
+	svc := newSMService(t, config.WithClock(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))))
 
 	const (
 		location = "projects/p/locations/us-central1"
@@ -118,12 +122,10 @@ func TestPatchSecretNestedMask(t *testing.T) {
 
 	for _, mask := range []string{
 		"labels.foo", "annotations.foo", "versionAliases.foo", "version_aliases.foo", "topics.name", "ttl.seconds",
-		"rotation.foo", "customerManagedEncryption.foo", "labels,labels.foo",
+		"rotation.foo", "customerManagedEncryption.foo", "labels,labels.foo", "replication", "labels,replication", "name",
 	} {
 		_, err := svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
-		if !isHTTPStatus(err, 400) || !strings.Contains(err.Error(), mask[strings.LastIndex(mask, ",")+1:]) {
-			t.Errorf("mask %q: want a 400 naming the path, got %v", mask, err)
-		}
+		requireSMError(t, err, 400, "INVALID_ARGUMENT", mask[strings.LastIndex(mask, ",")+1:])
 	}
 
 	got, err := svc.Projects.Locations.Secrets.Get(created.Name).Do()
@@ -131,19 +133,22 @@ func TestPatchSecretNestedMask(t *testing.T) {
 		t.Fatalf("rejected masks changed the secret: %+v %v", got, err)
 	}
 
-	for _, mask := range []string{"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"} {
+	for _, mask := range []string{"customerManagedEncryption", "customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"} {
 		got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask(mask).Do()
 		if err != nil || got.CustomerManagedEncryption == nil || got.CustomerManagedEncryption.KmsKeyName != key {
 			t.Errorf("mask %q: key not applied: %+v %v", mask, got, err)
 		}
 
-		if _, err = svc.Projects.Locations.Secrets.Patch(created.Name, &sm.Secret{}).UpdateMask(mask).Do(); err != nil {
-			t.Errorf("mask %q: clear the key: %v", mask, err)
-		}
+		cleared, err := svc.Projects.Locations.Secrets.Patch(created.Name, &sm.Secret{}).UpdateMask(mask).Do()
+		require.NoError(t, err, mask)
+		require.Nil(t, cleared.CustomerManagedEncryption, mask)
+		stored, err := svc.Projects.Locations.Secrets.Get(created.Name).Do()
+		require.NoError(t, err)
+		require.Nil(t, stored.CustomerManagedEncryption, mask)
 	}
 
 	got, err = svc.Projects.Locations.Secrets.Patch(created.Name, body).UpdateMask("rotation.nextRotationTime").Do()
-	if err != nil || got.Rotation == nil || got.Rotation.NextRotationTime == "" {
+	if err != nil || got.Rotation == nil || got.Rotation.NextRotationTime != body.Rotation.NextRotationTime {
 		t.Errorf("rotation.nextRotationTime: %+v %v", got, err)
 	}
 }
@@ -165,26 +170,48 @@ func TestSecretKeyIsRegionalOnly(t *testing.T) {
 	global := withKey("us-central1")
 	global.Replication = &sm.Replication{Automatic: &sm.Automatic{}}
 
-	if _, err := svc.Projects.Secrets.Create("projects/p", global).SecretId("g").Do(); !isHTTPStatus(err, 400) {
-		t.Errorf("create global with a key: want 400, got %v", err)
-	}
+	const globalMessage = "customerManagedEncryption applies only to regional secrets"
+	const regionalMessage = `must be a crypto key in location "us-central1"`
+	_, err := svc.Projects.Secrets.Create("projects/p", global).SecretId("g").Do()
+	requireSMError(t, err, 400, "INVALID_ARGUMENT", globalMessage)
 
-	if _, err := svc.Projects.Secrets.Patch("projects/p/secrets/s", withKey("us-central1")).
-		UpdateMask("customerManagedEncryption").Do(); !isHTTPStatus(err, 400) {
-		t.Errorf("patch global with a key: want 400, got %v", err)
-	}
+	before, err := svc.Projects.Secrets.Get("projects/p/secrets/s").Do()
+	require.NoError(t, err)
+	_, err = svc.Projects.Secrets.Patch(before.Name, withKey("us-central1")).UpdateMask("customerManagedEncryption").Do()
+	requireSMError(t, err, 400, "INVALID_ARGUMENT", globalMessage)
+	after, err := svc.Projects.Secrets.Get(before.Name).Do()
+	require.NoError(t, err)
+	require.Equal(t, before.Etag, after.Etag)
+	require.Nil(t, after.CustomerManagedEncryption)
 
-	if _, err := svc.Projects.Locations.Secrets.Create(location, withKey("europe-west1")).SecretId("r").Do(); !isHTTPStatus(err, 400) {
-		t.Errorf("create regional with a key elsewhere: want 400, got %v", err)
-	}
+	regional := svc.Projects.Locations.Secrets
+	_, err = regional.Create(location, withKey("europe-west1")).SecretId("r").Do()
+	requireSMError(t, err, 400, "INVALID_ARGUMENT", regionalMessage)
 
-	created, err := svc.Projects.Locations.Secrets.Create(location, withKey("us-central1")).SecretId("r").Do()
-	if err != nil || created.CustomerManagedEncryption == nil {
-		t.Fatalf("create regional with its key: %+v %v", created, err)
-	}
+	created, err := regional.Create(location, withKey("us-central1")).SecretId("r").Do()
+	require.NoError(t, err)
+	require.Equal(t, withKey("us-central1").CustomerManagedEncryption, created.CustomerManagedEncryption)
 
-	if _, err := svc.Projects.Locations.Secrets.Patch(created.Name, withKey("asia-east1")).
-		UpdateMask("customerManagedEncryption").Do(); !isHTTPStatus(err, 400) {
-		t.Errorf("patch regional with a key elsewhere: want 400, got %v", err)
+	_, err = regional.Patch(created.Name, withKey("asia-east1")).UpdateMask("customerManagedEncryption").Do()
+	requireSMError(t, err, 400, "INVALID_ARGUMENT", regionalMessage)
+	after, err = regional.Get(created.Name).Do()
+	require.NoError(t, err)
+	require.Equal(t, created.Etag, after.Etag)
+	require.Equal(t, created.CustomerManagedEncryption, after.CustomerManagedEncryption)
+}
+
+func TestSDKVersionAliasRules(t *testing.T) {
+	svc := newSMService(t)
+	name := mustCreateSecret(t, svc, "bad-alias")
+	for _, tc := range []struct{ alias, target, message string }{
+		{"new", "1", `invalid version alias "new"`},
+		{"LATEST", "1", `invalid version alias "LATEST"`},
+		{"prod", "01", `must point to a version number, got "01"`},
+		{"prod", "+1", `must point to a version number, got "+1"`},
+	} {
+		_, err := svc.Projects.Secrets.Patch(name, &sm.Secret{
+			VersionAliases: map[string]string{tc.alias: tc.target},
+		}).UpdateMask("versionAliases").Do()
+		requireSMError(t, err, 400, "INVALID_ARGUMENT", tc.message)
 	}
 }
