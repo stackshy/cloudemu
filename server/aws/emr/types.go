@@ -1,9 +1,8 @@
 package emr
 
 import (
+	"reflect"
 	"time"
-
-	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 // describeClusterInput mirrors the SDK DescribeClusterInput.
@@ -16,6 +15,7 @@ type listClustersInput struct {
 	ClusterStates []string `json:"ClusterStates"`
 	CreatedAfter  *float64 `json:"CreatedAfter"`
 	CreatedBefore *float64 `json:"CreatedBefore"`
+	Marker        *string  `json:"Marker"`
 }
 
 // terminateJobFlowsInput mirrors the SDK TerminateJobFlowsInput.
@@ -49,8 +49,9 @@ type setUnhealthyNodeReplacementInput struct {
 
 // addJobFlowStepsInput mirrors the SDK AddJobFlowStepsInput.
 type addJobFlowStepsInput struct {
-	JobFlowID *string      `json:"JobFlowId"`
-	Steps     []stepConfig `json:"Steps"`
+	JobFlowID        *string      `json:"JobFlowId"`
+	Steps            []stepConfig `json:"Steps"`
+	ExecutionRoleArn *string      `json:"ExecutionRoleArn"`
 }
 
 // listStepsInput mirrors the read members of the SDK ListStepsInput.
@@ -58,6 +59,7 @@ type listStepsInput struct {
 	ClusterID  *string  `json:"ClusterId"`
 	StepStates []string `json:"StepStates"`
 	StepIDs    []string `json:"StepIds"`
+	Marker     *string  `json:"Marker"`
 }
 
 // describeStepInput mirrors the SDK DescribeStepInput.
@@ -70,6 +72,8 @@ type describeStepInput struct {
 type cancelStepsInput struct {
 	ClusterID *string  `json:"ClusterId"`
 	StepIDs   []string `json:"StepIds"`
+
+	StepCancellationOption string `json:"StepCancellationOption"`
 }
 
 // addInstanceGroupsInput mirrors the SDK AddInstanceGroupsInput.
@@ -86,6 +90,7 @@ type modifyInstanceGroupsInput struct {
 // listInstanceGroupsInput mirrors the SDK ListInstanceGroupsInput.
 type listInstanceGroupsInput struct {
 	ClusterID *string `json:"ClusterId"`
+	Marker    *string `json:"Marker"`
 }
 
 // listInstancesInput mirrors the read members of the SDK ListInstancesInput.
@@ -94,6 +99,9 @@ type listInstancesInput struct {
 	InstanceGroupID    *string  `json:"InstanceGroupId"`
 	InstanceGroupTypes []string `json:"InstanceGroupTypes"`
 	InstanceStates     []string `json:"InstanceStates"`
+	InstanceFleetID    *string  `json:"InstanceFleetId"`
+	InstanceFleetType  string   `json:"InstanceFleetType"`
+	Marker             *string  `json:"Marker"`
 }
 
 // listBootstrapActionsInput mirrors the SDK ListBootstrapActionsInput.
@@ -120,11 +128,13 @@ type describeClusterOutput struct {
 // listClustersOutput mirrors the SDK ListClustersOutput.
 type listClustersOutput struct {
 	Clusters []clusterSummaryWire `json:"Clusters"`
+	Marker   string               `json:"Marker,omitempty"`
 }
 
 // listStepsOutput mirrors the SDK ListStepsOutput.
 type listStepsOutput struct {
-	Steps []stepSummaryWire `json:"Steps"`
+	Steps  []stepSummaryWire `json:"Steps"`
+	Marker string            `json:"Marker,omitempty"`
 }
 
 // describeStepOutput mirrors the SDK DescribeStepOutput.
@@ -147,11 +157,13 @@ type addInstanceGroupsOutput struct {
 // listInstanceGroupsOutput mirrors the SDK ListInstanceGroupsOutput.
 type listInstanceGroupsOutput struct {
 	InstanceGroups []instanceGroupWire `json:"InstanceGroups"`
+	Marker         string              `json:"Marker,omitempty"`
 }
 
 // listInstancesOutput mirrors the SDK ListInstancesOutput.
 type listInstancesOutput struct {
 	Instances []instanceWire `json:"Instances"`
+	Marker    string         `json:"Marker,omitempty"`
 }
 
 // listBootstrapActionsOutput mirrors the SDK ListBootstrapActionsOutput.
@@ -172,18 +184,22 @@ type instanceGroupWire struct {
 	RunningInstanceCount   int32      `json:"RunningInstanceCount"`
 	Status                 statusWire `json:"Status"`
 
-	Configurations        []driver.Configuration `json:"Configurations"`
-	ConfigurationsVersion int64                  `json:"ConfigurationsVersion"`
+	CustomAmiID           string                        `json:"CustomAmiId,omitempty"`
+	Configurations        []configuration               `json:"Configurations"`
+	ConfigurationsVersion int64                         `json:"ConfigurationsVersion"`
+	AutoScalingPolicy     *autoScalingPolicyDescription `json:"AutoScalingPolicy,omitempty"`
+	ebsWire
 
-	LastSuccessfullyAppliedConfigurations        []driver.Configuration `json:"LastSuccessfullyAppliedConfigurations"`
-	LastSuccessfullyAppliedConfigurationsVersion int64                  `json:"LastSuccessfullyAppliedConfigurationsVersion"`
+	LastSuccessfullyAppliedConfigurations        []configuration `json:"LastSuccessfullyAppliedConfigurations"`
+	LastSuccessfullyAppliedConfigurationsVersion int64           `json:"LastSuccessfullyAppliedConfigurationsVersion"`
 }
 
 // instanceWire mirrors the members of the SDK Instance this handler populates.
 type instanceWire struct {
 	ID              string     `json:"Id"`
 	Ec2InstanceID   string     `json:"Ec2InstanceId"`
-	InstanceGroupID string     `json:"InstanceGroupId"`
+	InstanceGroupID string     `json:"InstanceGroupId,omitempty"`
+	InstanceFleetID string     `json:"InstanceFleetId,omitempty"`
 	InstanceType    string     `json:"InstanceType,omitempty"`
 	Market          string     `json:"Market,omitempty"`
 	PrivateDNSName  string     `json:"PrivateDnsName,omitempty"`
@@ -225,6 +241,15 @@ type ec2AttributesWire struct {
 	Ec2SubnetID        string `json:"Ec2SubnetId,omitempty"`
 	Ec2KeyName         string `json:"Ec2KeyName,omitempty"`
 	IamInstanceProfile string `json:"IamInstanceProfile,omitempty"`
+
+	Ec2AvailabilityZone            string   `json:"Ec2AvailabilityZone,omitempty"`
+	RequestedEc2AvailabilityZones  []string `json:"RequestedEc2AvailabilityZones,omitempty"`
+	RequestedEc2SubnetIDs          []string `json:"RequestedEc2SubnetIds,omitempty"`
+	EmrManagedMasterSecurityGroup  string   `json:"EmrManagedMasterSecurityGroup,omitempty"`
+	EmrManagedSlaveSecurityGroup   string   `json:"EmrManagedSlaveSecurityGroup,omitempty"`
+	ServiceAccessSecurityGroup     string   `json:"ServiceAccessSecurityGroup,omitempty"`
+	AdditionalMasterSecurityGroups []string `json:"AdditionalMasterSecurityGroups,omitempty"`
+	AdditionalSlaveSecurityGroups  []string `json:"AdditionalSlaveSecurityGroups,omitempty"`
 }
 
 // applicationWire mirrors the SDK Application on the response path.
@@ -262,7 +287,23 @@ type clusterWire struct {
 	Applications             []applicationWire  `json:"Applications,omitempty"`
 	Tags                     []tagWire          `json:"Tags,omitempty"`
 
-	Configurations []driver.Configuration `json:"Configurations,omitempty"`
+	AutoScalingRole         string                   `json:"AutoScalingRole,omitempty"`
+	Configurations          []configuration          `json:"Configurations,omitempty"`
+	CustomAmiID             string                   `json:"CustomAmiId,omitempty"`
+	EbsRootVolumeSize       *int32                   `json:"EbsRootVolumeSize,omitempty"`
+	EbsRootVolumeIops       *int32                   `json:"EbsRootVolumeIops,omitempty"`
+	EbsRootVolumeThroughput *int32                   `json:"EbsRootVolumeThroughput,omitempty"`
+	ExtendedSupport         *bool                    `json:"ExtendedSupport,omitempty"`
+	KerberosAttributes      *kerberosAttributes      `json:"KerberosAttributes,omitempty"`
+	LogEncryptionKmsKeyID   string                   `json:"LogEncryptionKmsKeyId,omitempty"`
+	MonitoringConfiguration *monitoringConfiguration `json:"MonitoringConfiguration,omitempty"`
+	OSReleaseLabel          string                   `json:"OSReleaseLabel,omitempty"`
+	PlacementGroups         []placementGroupConfig   `json:"PlacementGroups,omitempty"`
+	RepoUpgradeOnBoot       string                   `json:"RepoUpgradeOnBoot,omitempty"`
+	RequestedAmiVersion     string                   `json:"RequestedAmiVersion,omitempty"`
+	RunningAmiVersion       string                   `json:"RunningAmiVersion,omitempty"`
+	ScaleDownBehavior       string                   `json:"ScaleDownBehavior,omitempty"`
+	SessionEnabled          *bool                    `json:"SessionEnabled,omitempty"`
 }
 
 // clusterSummaryWire mirrors the SDK ClusterSummary.
@@ -303,6 +344,8 @@ type stepWire struct {
 	Config          *hadoopStepConfigWire `json:"Config,omitempty"`
 	ActionOnFailure string                `json:"ActionOnFailure,omitempty"`
 	Status          stepStatusWire        `json:"Status"`
+
+	ExecutionRoleArn string `json:"ExecutionRoleArn,omitempty"`
 }
 
 // stepSummaryWire mirrors the SDK StepSummary.
@@ -314,14 +357,18 @@ type stepSummaryWire struct {
 	Status          stepStatusWire        `json:"Status"`
 }
 
-// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
-// view. A reconfiguration applies at once, so the last applied one is the current one.
-func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
-	configurations := g.Configurations
-	if configurations == nil {
-		configurations = []driver.Configuration{} // EMR sends an empty list, not null
+// configurationList renders a list EMR sends as empty rather than null.
+func configurationList(in []configuration) []configuration {
+	if in == nil {
+		return []configuration{}
 	}
 
+	return in
+}
+
+// toInstanceGroupWire renders an instance group as its ListInstanceGroups wire
+// view.
+func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 	return instanceGroupWire{
 		ID:                     g.ID,
 		Name:                   g.Name,
@@ -331,15 +378,30 @@ func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 		BidPrice:               g.BidPrice,
 		RequestedInstanceCount: g.Requested,
 		RunningInstanceCount:   g.Running,
-		Status: statusWire{
-			State:    g.State,
-			Timeline: &timelineWire{CreationDateTime: epoch(g.Created), ReadyDateTime: epoch(g.Created)},
-		},
-		Configurations:                               configurations,
-		ConfigurationsVersion:                        g.ConfigurationsVersion,
-		LastSuccessfullyAppliedConfigurations:        configurations,
-		LastSuccessfullyAppliedConfigurationsVersion: g.ConfigurationsVersion,
+		Status:                 nodeStatus(g.State, g.StateChangeCode, g.StateChangeMessage, g.Created, g.Ready, g.End),
+		CustomAmiID:            g.CustomAmiID,
+		Configurations:         configurationList(g.Configurations),
+		ConfigurationsVersion:  g.ConfigurationsVersion,
+		AutoScalingPolicy:      describeAutoScaling(g),
+		ebsWire:                toEbsWire(g.EbsConfiguration, g.EbsBlockDevices),
+
+		LastSuccessfullyAppliedConfigurations:        configurationList(g.LastAppliedConfigurations),
+		LastSuccessfullyAppliedConfigurationsVersion: g.LastAppliedConfigurationsVersion,
 	}
+}
+
+// nodeStatus renders the status shared by instance groups, fleets and instances.
+func nodeStatus(state, code, message string, created time.Time, ready, end *time.Time) statusWire {
+	st := statusWire{
+		State:    state,
+		Timeline: &timelineWire{CreationDateTime: epoch(created), ReadyDateTime: epochPtr(ready), EndDateTime: epochPtr(end)},
+	}
+
+	if code != "" || message != "" {
+		st.StateChangeReason = &stateChangeReasonWire{Code: code, Message: message}
+	}
+
+	return st
 }
 
 // toInstanceWire renders an instance as its ListInstances wire view.
@@ -352,10 +414,8 @@ func toInstanceWire(inst *instance) instanceWire {
 		Market:          inst.Market,
 		PrivateDNSName:  inst.PrivateDNS,
 		PrivateIPAddr:   inst.PrivateIP,
-		Status: statusWire{
-			State:    inst.State,
-			Timeline: &timelineWire{CreationDateTime: epoch(inst.Created), ReadyDateTime: epoch(inst.Created)},
-		},
+		InstanceFleetID: inst.FleetID,
+		Status:          nodeStatus(inst.State, inst.StateChangeCode, inst.StateChangeMessage, inst.Created, inst.Ready, inst.End),
 	}
 }
 
@@ -371,22 +431,31 @@ func toClusterWire(c *cluster) *clusterWire {
 		SecurityConfiguration:    c.SecurityConfiguration,
 		MasterPublicDNSName:      c.MasterPublicDNS,
 		Status:                   toStatusWire(c),
-		InstanceCollectionType:   "INSTANCE_GROUP",
+		InstanceCollectionType:   c.InstanceCollectionType,
 		AutoTerminate:            c.AutoTerminate,
 		TerminationProtected:     c.TerminationProtected,
 		VisibleToAllUsers:        c.VisibleToAll,
 		UnhealthyNodeReplacement: c.UnhealthyNodeReplacement,
-		NormalizedInstanceHours:  0,
+		NormalizedInstanceHours:  c.NormalizedInstanceHours,
 		StepConcurrencyLevel:     c.StepConcurrency,
+		Ec2InstanceAttributes:    toEc2Attributes(c),
+		AutoScalingRole:          c.AutoScalingRole,
 		Configurations:           c.Configurations,
-	}
-
-	if c.Ec2SubnetID != "" || c.Ec2KeyName != "" || c.JobFlowRole != "" {
-		out.Ec2InstanceAttributes = &ec2AttributesWire{
-			Ec2SubnetID:        c.Ec2SubnetID,
-			Ec2KeyName:         c.Ec2KeyName,
-			IamInstanceProfile: c.JobFlowRole,
-		}
+		CustomAmiID:              c.CustomAmiID,
+		EbsRootVolumeSize:        c.EbsRootVolumeSize,
+		EbsRootVolumeIops:        c.EbsRootVolumeIops,
+		EbsRootVolumeThroughput:  c.EbsRootVolumeThroughput,
+		ExtendedSupport:          c.ExtendedSupport,
+		KerberosAttributes:       c.KerberosAttributes,
+		LogEncryptionKmsKeyID:    c.LogEncryptionKmsKeyID,
+		MonitoringConfiguration:  c.MonitoringConfiguration,
+		OSReleaseLabel:           c.OSReleaseLabel,
+		PlacementGroups:          c.PlacementGroups,
+		RepoUpgradeOnBoot:        c.RepoUpgradeOnBoot,
+		RequestedAmiVersion:      c.RequestedAmiVersion,
+		RunningAmiVersion:        c.RunningAmiVersion,
+		ScaleDownBehavior:        c.ScaleDownBehavior,
+		SessionEnabled:           c.SessionEnabled,
 	}
 
 	for _, a := range c.Applications {
@@ -400,6 +469,30 @@ func toClusterWire(c *cluster) *clusterWire {
 	return out
 }
 
+// toEc2Attributes renders a cluster's Ec2InstanceAttributes, or nil when it has
+// none.
+func toEc2Attributes(c *cluster) *ec2AttributesWire {
+	out := ec2AttributesWire{
+		Ec2SubnetID:                    c.Ec2SubnetID,
+		Ec2KeyName:                     c.Ec2KeyName,
+		IamInstanceProfile:             c.JobFlowRole,
+		Ec2AvailabilityZone:            c.AvailabilityZone,
+		RequestedEc2AvailabilityZones:  c.RequestedAvailabilityZones,
+		RequestedEc2SubnetIDs:          c.RequestedSubnetIDs,
+		EmrManagedMasterSecurityGroup:  c.EmrManagedMasterSecurityGroup,
+		EmrManagedSlaveSecurityGroup:   c.EmrManagedSlaveSecurityGroup,
+		ServiceAccessSecurityGroup:     c.ServiceAccessSecurityGroup,
+		AdditionalMasterSecurityGroups: c.AdditionalMasterSecurityGroups,
+		AdditionalSlaveSecurityGroups:  c.AdditionalSlaveSecurityGroups,
+	}
+
+	if reflect.ValueOf(out).IsZero() {
+		return nil
+	}
+
+	return &out
+}
+
 // toClusterSummaryWire renders a cluster as its ListClusters wire view.
 func toClusterSummaryWire(c *cluster) clusterSummaryWire {
 	return clusterSummaryWire{
@@ -407,7 +500,7 @@ func toClusterSummaryWire(c *cluster) clusterSummaryWire {
 		Name:                    c.Name,
 		ClusterArn:              c.ARN,
 		Status:                  toStatusWire(c),
-		NormalizedInstanceHours: 0,
+		NormalizedInstanceHours: c.NormalizedInstanceHours,
 	}
 }
 
@@ -415,11 +508,11 @@ func toClusterSummaryWire(c *cluster) clusterSummaryWire {
 func toStatusWire(c *cluster) statusWire {
 	st := statusWire{
 		State:    c.State,
-		Timeline: &timelineWire{CreationDateTime: epoch(c.Creation), ReadyDateTime: epoch(c.Ready)},
+		Timeline: &timelineWire{CreationDateTime: epoch(c.Creation), EndDateTime: epochPtr(c.End)},
 	}
 
-	if c.End != nil {
-		st.Timeline.EndDateTime = epoch(*c.End)
+	if !c.Ready.IsZero() {
+		st.Timeline.ReadyDateTime = epoch(c.Ready)
 	}
 
 	if c.StateChangeCode != "" || c.StateChangeMessage != "" {
@@ -437,6 +530,8 @@ func toStepWire(st *step) *stepWire {
 		Config:          toStepConfigWire(st),
 		ActionOnFailure: st.ActionOnFailure,
 		Status:          toStepStatusWire(st),
+
+		ExecutionRoleArn: st.ExecutionRoleArn,
 	}
 }
 
@@ -469,14 +564,14 @@ func toStepConfigWire(st *step) *hadoopStepConfigWire {
 	return cfg
 }
 
-// toStepStatusWire renders a step's StepStatus (state + collapsed timeline).
+// toStepStatusWire renders a step's StepStatus (state + timeline).
 func toStepStatusWire(st *step) stepStatusWire {
 	return stepStatusWire{
 		State: st.State,
 		Timeline: &stepTimelineWire{
 			CreationDateTime: epoch(st.Submitted),
-			StartDateTime:    epoch(st.Submitted),
-			EndDateTime:      epoch(st.Submitted),
+			StartDateTime:    epochPtr(st.Started),
+			EndDateTime:      epochPtr(st.Ended),
 		},
 	}
 }
@@ -505,4 +600,13 @@ func epoch(t time.Time) *float64 {
 	secs := float64(t.UnixNano()) / float64(time.Second)
 
 	return &secs
+}
+
+// epochPtr is epoch for a time that may not have happened yet.
+func epochPtr(t *time.Time) *float64 {
+	if t == nil {
+		return nil
+	}
+
+	return epoch(*t)
 }

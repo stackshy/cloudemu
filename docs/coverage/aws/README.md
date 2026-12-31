@@ -33,7 +33,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [EFS](./efs.md): 28 operations
 - [EKS](./eks.md): 34 operations
 - [ELB](./elb.md): 19 operations
-- [EMR](./emr.md): 26 operations
+- [EMR](./emr.md): 53 operations
 - [ElastiCache](./elasticache.md): 17 operations
 - [EventBridge](./eventbridge.md): 16 operations
 - [FIS](./fis.md): 12 operations

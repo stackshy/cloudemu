@@ -85,7 +85,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `efs`: AWS [EFS](./aws/efs.md) (28 operations)
 - `eks`: AWS [EKS](./aws/eks.md) (34 operations)
 - `elasticsan`: Azure [ElasticSan](./azure/elasticsan.md) (5 operations)
-- `emr`: AWS [EMR](./aws/emr.md) (26 operations)
+- `emr`: AWS [EMR](./aws/emr.md) (53 operations)
 - `eventbridgescheduler`: AWS [Scheduler](./aws/scheduler.md) (12 operations)
 - `eventbus`: AWS [EventBridge](./aws/eventbridge.md), Azure [EventGrid](./azure/eventgrid.md), GCP [Eventarc](./gcp/eventarc.md) (16 operations)
 - `eventhub`: Azure [EventHub](./azure/eventhub.md) (22 operations)
