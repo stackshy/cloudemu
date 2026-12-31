@@ -111,7 +111,7 @@ func (p *plan) trimTerraform(rows map[string]bool) []string {
 // dockerLines reports a change of the documented docker run commands, which the
 // other leg runs on the images.
 func dockerLines(changes []change) bool {
-	return slices.ContainsFunc(changes, func(c change) bool { return c.docker })
+	return slices.ContainsFunc(changes, func(c change) bool { return c.docker || c.file == servetest.DockerCommandsFile })
 }
 
 // cloudLeg is the Real-user leg with the rows of a cloud. Its state rows, a leg of
@@ -161,7 +161,7 @@ func (p *plan) special(files []change, graphs []*graph) {
 		case strings.HasPrefix(name, "go."):
 			p.Compile = true
 		case strings.Contains(name, "ocker"):
-			p.ImageLegs = []string{string(servetest.LegAWS)}
+			p.ImageLegs = sorted(append(p.ImageLegs, string(servetest.LegAWS)))
 		}
 
 		p.Contrib = append(p.Contrib, slices.DeleteFunc(contribModules(), func(m string) bool { return !under(c.file, "contrib/"+m) })...)

@@ -169,7 +169,7 @@ func choose(changes []change, graphs []*graph, contrib map[string][]*graph) plan
 	why := ""
 
 	for _, c := range changes {
-		if c.docker {
+		if c.docker || c.file == servetest.DockerCommandsFile {
 			hit.code, hit.docker = true, true
 		}
 

@@ -338,7 +338,7 @@ func embedders(ctx context.Context, root, commit string) ([]string, error) {
 }
 
 // dockerCommands returns the lines of the docker run commands file shows at a
-// commit, with the lines they continue on.
+// commit, with the lines they continue on. A sentence that names docker run is none.
 func dockerCommands(ctx context.Context, root, commit, file string) []string {
 	text, err := git(ctx, root, "show", commit+":"+file)
 	if err != nil {
@@ -352,7 +352,7 @@ func dockerCommands(ctx context.Context, root, commit, file string) []string {
 
 	for line := range strings.Lines(text) {
 		line = strings.TrimSpace(line)
-		if more || strings.Contains(line, "docker run") {
+		if more || strings.HasPrefix(strings.TrimPrefix(line, "$ "), "docker run") {
 			out = append(out, line)
 			more = strings.HasSuffix(line, `\`)
 		}
