@@ -108,6 +108,7 @@ providers/gcp/iam checkKeyQuota | FailedPrecondition |  | 400 failedPrecondition
 providers/gcp/iam liveRoleAt | FailedPrecondition |  | 400 failedPrecondition | ...
 providers/gcp/iam undeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q can no longer be undeleted
 providers/gcp/iam undeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q is not deleted
+providers/gcp/kms CreateCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | %s is importOnly: its versions must be imported, not generated
 providers/gcp/kms DestroyCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | CryptoKeyVersion in state %s cannot be destroyed
 providers/gcp/kms Encrypt | FailedPrecondition |  | 400 failedPrecondition | %s has no primary version
 providers/gcp/kms RestoreCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | only a DESTROY_SCHEDULED version can be restored, not one in state %s
