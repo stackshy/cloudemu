@@ -18353,6 +18353,9 @@
             "name": "CreateBucket"
           },
           {
+            "name": "CreateBucketAsync"
+          },
+          {
             "name": "CreateExclusion"
           },
           {
@@ -18420,6 +18423,9 @@
           },
           {
             "name": "UpdateBucket"
+          },
+          {
+            "name": "UpdateBucketAsync"
           },
           {
             "name": "UpdateExclusion"
