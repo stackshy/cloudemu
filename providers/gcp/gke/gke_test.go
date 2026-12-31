@@ -158,7 +158,7 @@ func TestClusterSetters(t *testing.T) {
 		t.Fatalf("SetMaintenancePolicy: %v", err)
 	}
 
-	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, ""); err != nil {
+	if _, err := m.SetResourceLabels(ctx, loc, name, map[string]string{"team": "core"}, labelFingerprint(nil)); err != nil {
 		t.Fatalf("SetResourceLabels: %v", err)
 	}
 
@@ -326,12 +326,12 @@ func TestOperations(t *testing.T) {
 		t.Fatal("expected at least one operation")
 	}
 
-	if err := m.CancelOperation(ctx, "us-central1", op.Name); err != nil {
-		t.Fatalf("CancelOperation: %v", err)
+	if err := m.CancelOperation(ctx, "us-central1", op.Name); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("CancelOperation of a completed operation = %v, want FailedPrecondition", err)
 	}
 
 	got, _ = m.GetOperation(ctx, "us-central1", op.Name)
-	assertEqual(t, "ABORTING", got.Status)
+	assertEqual(t, "DONE", got.Status)
 
 	if err := m.CancelOperation(ctx, "us-central1", "missing"); err == nil {
 		t.Fatal("expected NotFound on cancel of missing op")
@@ -401,15 +401,20 @@ func TestSetResourceLabelsFingerprintEnforcement(t *testing.T) {
 
 	// Stale fingerprint is rejected.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "stale")
-	if cerrors.GetCode(err) != cerrors.Aborted {
-		t.Fatalf("stale fingerprint err = %v, want Aborted", err)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("stale fingerprint err = %v, want FailedPrecondition", err)
 	}
 
-	// Empty fingerprint skips the check.
+	// So is a missing one.
 	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, "")
-	requireNoError(t, err)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("missing fingerprint err = %v, want FailedPrecondition", err)
+	}
 
 	// Current fingerprint is accepted and the fingerprint changes with labels.
+	_, err = m.SetResourceLabels(ctx, loc, cName, map[string]string{"env": "dev"}, got.LabelFingerprint)
+	requireNoError(t, err)
+
 	cur, err := m.GetCluster(ctx, loc, cName)
 	requireNoError(t, err)
 

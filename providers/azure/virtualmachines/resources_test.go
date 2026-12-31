@@ -29,7 +29,7 @@ func newStorage(t *testing.T) *Mock {
 	require.NoError(t, err)
 
 	_, err = m.CreateImage(ctx, driver.ImageConfig{
-		Name: "i", OSDiskID: vol.ID, Tags: map[string]string{imageNameTag: "i", rgTag: "rg"},
+		Name: "i", OSDiskID: vol.ID, OSType: "Linux", OSState: "Generalized", Tags: map[string]string{imageNameTag: "i", rgTag: "rg"},
 	})
 	require.NoError(t, err)
 
@@ -116,7 +116,17 @@ func TestImageSource(t *testing.T) {
 		assert.True(t, cerrors.IsNotFound(err), "%s: %v", name, err)
 	}
 
-	cfg, err := m.ImageSource(ctx, driver.AzureImageSource{DiskID: computeID + "/disks/d", ResourceGroup: "rg"})
+	// Refused before any stored image is touched: a disk-sourced image must
+	// carry the two OS fields Azure requires, with no default for either.
+	for name, src := range map[string]driver.AzureImageSource{
+		"disk without osType":  {DiskID: computeID + "/disks/d", ResourceGroup: "rg", OSState: "Generalized"},
+		"disk without osState": {DiskID: computeID + "/disks/d", ResourceGroup: "rg", OSType: "Linux"},
+	} {
+		_, err := m.ImageSource(ctx, src)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+	}
+
+	cfg, err := m.ImageSource(ctx, driver.AzureImageSource{DiskID: computeID + "/disks/d", ResourceGroup: "rg", OSType: "Linux", OSState: "Generalized"})
 	require.NoError(t, err)
 	assert.Equal(t, 64, cfg.DiskSizeGB)
 }

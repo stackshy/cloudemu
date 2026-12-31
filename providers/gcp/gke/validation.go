@@ -3,12 +3,18 @@ package gke
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
+
+// masterCIDRBits is the prefix length GKE requires of the control plane's range.
+const masterCIDRBits = 28
 
 // maxClusterNameLen is GKE's cluster and node pool name length limit.
 const maxClusterNameLen = 40
@@ -34,6 +40,65 @@ func validateNodeCount(field string, n *int64) error {
 	if n != nil && *n < 0 {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"Invalid value for field '%s': %d. Node count must be non-negative.", field, *n)
+	}
+
+	return nil
+}
+
+// parseMasterCIDR parses a control plane range, which must be an IPv4 /28.
+func parseMasterCIDR(cidr string) (netip.Prefix, error) {
+	prefix, err := netip.ParsePrefix(cidr)
+	if err != nil || !prefix.Addr().Is4() || prefix.Bits() != masterCIDRBits {
+		return netip.Prefix{}, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid masterIpv4CidrBlock %q: must be an IPv4 CIDR block of size /%d.", cidr, masterCIDRBits)
+	}
+
+	return prefix, nil
+}
+
+// validateControlPlaneAccess checks the authorized networks a request sends, both
+// the top-level block and the one nested in the raw controlPlaneEndpointsConfig.
+func validateControlPlaneAccess(top *gkedriver.MasterAuthorizedNetworksConfig, endpoints json.RawMessage) error {
+	if err := validateAuthorizedNetworks("master_authorized_networks_config", top); err != nil {
+		return err
+	}
+
+	return validateAuthorizedNetworks("control_plane_endpoints_config.ip_endpoints_config.authorized_networks_config",
+		endpointAuthorizedNetworks(endpoints))
+}
+
+// validateAuthorizedNetworks checks that every authorized network is a CIDR block.
+func validateAuthorizedNetworks(field string, cfg *gkedriver.MasterAuthorizedNetworksConfig) error {
+	if cfg == nil {
+		return nil
+	}
+
+	for i, b := range cfg.CIDRBlocks {
+		if _, err := netip.ParsePrefix(b.CIDRBlock); err != nil {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field '%s.cidr_blocks[%d].cidr_block': %q. Must be specified in CIDR notation.",
+				field, i, b.CIDRBlock)
+		}
+	}
+
+	return nil
+}
+
+// validateMasterCIDRPatch checks the control plane range an update's patches set.
+func validateMasterCIDRPatch(patches []gkedriver.FieldPatch) error {
+	for _, p := range patches {
+		if !slices.Equal(p.Path, []string{privateClusterConfigKey, "masterIpv4CidrBlock"}) {
+			continue
+		}
+
+		var cidr string
+		if json.Unmarshal(p.Value, &cidr) != nil || cidr == "" {
+			continue
+		}
+
+		if _, err := parseMasterCIDR(cidr); err != nil {
+			return err
+		}
 	}
 
 	return nil

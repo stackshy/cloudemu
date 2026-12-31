@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -25,9 +26,15 @@ func (m *Mock) wsChildID(resourceGroup, workspace, childPath string) string {
 
 // --- Workspaces ---
 
+// defaultMLSKU is the SKU Azure gives a workspace created without one.
+const defaultMLSKU = "Basic"
+
 func cloneMLWorkspace(w *driver.MLWorkspace) *driver.MLWorkspace {
 	out := *w
 	out.Tags = copyMap(w.Tags)
+	// Filled in on every read, so a workspace saved before SKUs were kept has one too.
+	out.SKUName = cmp.Or(w.SKUName, defaultMLSKU)
+	out.SKUTier = cmp.Or(w.SKUTier, out.SKUName)
 
 	return &out
 }
@@ -54,6 +61,7 @@ func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConf
 		updated := *existing
 		updated.FriendlyName = cfg.FriendlyName
 		updated.Description = cfg.Description
+		updated.SKUName, updated.SKUTier = cfg.SKUName, cfg.SKUTier
 		updated.Tags = copyMap(cfg.Tags)
 		m.mlWorkspaces.Set(k, &updated)
 
@@ -68,6 +76,8 @@ func (m *Mock) CreateMLWorkspace(ctx context.Context, cfg driver.MLWorkspaceConf
 		Kind:              kind,
 		FriendlyName:      cfg.FriendlyName,
 		Description:       cfg.Description,
+		SKUName:           cfg.SKUName,
+		SKUTier:           cfg.SKUTier,
 		DiscoveryURL:      "https://" + orLower(cfg.Location) + ".api.azureml.ms/discovery",
 		ProvisioningState: driver.StateSucceeded,
 		Tags:              copyMap(cfg.Tags),
@@ -136,6 +146,15 @@ func (m *Mock) UpdateMLWorkspace(
 
 	if upd.Description != nil {
 		updated.Description = *upd.Description
+	}
+
+	if upd.SKUName != nil {
+		// The tier follows the name unless the PATCH sends one.
+		updated.SKUName, updated.SKUTier = *upd.SKUName, ""
+	}
+
+	if upd.SKUTier != nil {
+		updated.SKUTier = *upd.SKUTier
 	}
 
 	m.mlWorkspaces.Set(k, &updated)

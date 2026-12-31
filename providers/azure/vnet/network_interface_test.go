@@ -2,6 +2,8 @@ package vnet
 
 import (
 	"context"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -174,6 +176,30 @@ func TestNICDistinctMACAndGUID(t *testing.T) {
 		t.Errorf("both NICs got the same resourceGuid %q; must be distinct", a.ResourceGUID)
 	}
 }
+
+// AZ-052: Azure returns macAddress entirely in upper case, for example
+// 00-0D-3A-55-6B-DF. Lower-case hex digits leaked out of the %08x format.
+func TestNICMACAddressIsUpperCase(t *testing.T) {
+	m := newNICMock(t)
+	ctx := context.Background()
+
+	for _, name := range []string{"nic-a", "nic-b", "nic-c", "nic-d"} {
+		nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", name, dynamicConfig("subnet-1"))
+		if err != nil {
+			t.Fatalf("create %s: %v", name, err)
+		}
+
+		if nic.MACAddress != strings.ToUpper(nic.MACAddress) {
+			t.Errorf("%s: macAddress %q has lower-case letters; Azure returns it in upper case", name, nic.MACAddress)
+		}
+
+		if !nicMACPattern.MatchString(nic.MACAddress) {
+			t.Errorf("%s: macAddress %q is not six upper-case hex octets separated by dashes", name, nic.MACAddress)
+		}
+	}
+}
+
+var nicMACPattern = regexp.MustCompile(`^00-0D-3A(-[0-9A-F]{2}){3}$`)
 
 func TestNICSubnetExhaustedIsResourceExhausted(t *testing.T) {
 	m := newNICMock(t)

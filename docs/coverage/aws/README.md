@@ -58,7 +58,7 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [OpenSearch](./opensearch.md): 96 operations
 - [RDS](./rds.md): 21 operations
 - [Redshift](./redshift.md): 21 operations
-- [ResourceExplorer](./resourceexplorer.md): 15 operations
+- [ResourceExplorer](./resourceexplorer.md): 32 operations
 - [Resourcegroupstaggingapi](./resourcegroupstaggingapi.md): 5 operations
 - [Route53](./route53.md): 16 operations
 - [Route53Resolver](./route53resolver.md): 72 operations

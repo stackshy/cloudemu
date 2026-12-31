@@ -2,7 +2,6 @@ package gke
 
 import (
 	"encoding/json"
-	"net/netip"
 	"regexp"
 	"strconv"
 	"strings"
@@ -165,6 +164,10 @@ func applyFeatures(c *gkedriver.Cluster, f *gkedriver.ClusterFeatures) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", f.ReleaseChannel.Channel)
 	}
 
+	if err := validateControlPlaneAccess(f.MasterAuthorizedNetworksConfig, f.Extra[controlPlaneEndpointsKey]); err != nil {
+		return err
+	}
+
 	c.ReleaseChannel = f.ReleaseChannel
 	c.WorkloadIdentityConfig = f.WorkloadIdentityConfig
 	c.Autopilot = f.Autopilot
@@ -226,9 +229,9 @@ func applyPrivateConfig(c *gkedriver.Cluster, in *gkedriver.PrivateClusterConfig
 	p := *in
 
 	if p.MasterIPv4CIDRBlock != "" {
-		prefix, err := netip.ParsePrefix(p.MasterIPv4CIDRBlock)
-		if err != nil || !prefix.Addr().Is4() {
-			return cerrors.Newf(cerrors.InvalidArgument, "Invalid masterIpv4CidrBlock %q.", p.MasterIPv4CIDRBlock)
+		prefix, err := parseMasterCIDR(p.MasterIPv4CIDRBlock)
+		if err != nil {
+			return err
 		}
 
 		// GKE reserves the first usable address of the control-plane range for
@@ -255,20 +258,25 @@ const controlPlaneEndpointsKey = "controlPlaneEndpointsConfig"
 // controlPlaneEndpointsConfig (the form newer Terraform providers send) into
 // the top-level masterAuthorizedNetworksConfig GKE also reports.
 func syncAuthorizedNetworks(c *gkedriver.Cluster) {
-	raw, ok := c.Extra[controlPlaneEndpointsKey]
-	if !ok {
-		return
+	if cfg := endpointAuthorizedNetworks(c.Extra[controlPlaneEndpointsKey]); cfg != nil {
+		c.MasterAuthorizedNetworksConfig = cfg
 	}
+}
 
+// endpointAuthorizedNetworks returns the authorizedNetworksConfig nested in a raw
+// controlPlaneEndpointsConfig, nil when it carries none.
+func endpointAuthorizedNetworks(raw json.RawMessage) *gkedriver.MasterAuthorizedNetworksConfig {
 	var cp struct {
 		IPEndpointsConfig struct {
 			AuthorizedNetworksConfig *gkedriver.MasterAuthorizedNetworksConfig `json:"authorizedNetworksConfig"`
 		} `json:"ipEndpointsConfig"`
 	}
 
-	if json.Unmarshal(raw, &cp) == nil && cp.IPEndpointsConfig.AuthorizedNetworksConfig != nil {
-		c.MasterAuthorizedNetworksConfig = cp.IPEndpointsConfig.AuthorizedNetworksConfig
+	if json.Unmarshal(raw, &cp) != nil {
+		return nil
 	}
+
+	return cp.IPEndpointsConfig.AuthorizedNetworksConfig
 }
 
 // setControlPlaneEndpoints replaces the stored controlPlaneEndpointsConfig.

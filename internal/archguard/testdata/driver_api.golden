@@ -481,22 +481,30 @@ services/athena/driver.Athena embeds workGroupAPI
 services/azureai/driver.AzureAI embeds CognitiveServices
 services/azureai/driver.AzureAI embeds DataPlane
 services/azureai/driver.AzureAI embeds MachineLearning
+services/azureai/driver.CognitiveServices.BatchAddRaiBlocklistItems(context.Context, string, string, string, []RaiBlocklistItemConfig) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.BatchDeleteRaiBlocklistItems(context.Context, string, string, string, []string) error
 services/azureai/driver.CognitiveServices.CreateAccount(context.Context, AccountConfig) (*Account, error)
 services/azureai/driver.CognitiveServices.CreateCommitmentPlan(context.Context, CommitmentPlanConfig) (*CommitmentPlan, error)
 services/azureai/driver.CognitiveServices.CreateDeployment(context.Context, DeploymentConfig) (*Deployment, error)
 services/azureai/driver.CognitiveServices.CreateProject(context.Context, ProjectConfig) (*Project, error)
+services/azureai/driver.CognitiveServices.CreateRaiBlocklist(context.Context, RaiBlocklistConfig) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.CreateRaiBlocklistItem(context.Context, RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.CreateRaiPolicy(context.Context, RaiPolicyConfig) (*RaiPolicy, error)
 services/azureai/driver.CognitiveServices.DeleteAccount(context.Context, string, string) error
 services/azureai/driver.CognitiveServices.DeleteCommitmentPlan(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteDeployment(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeletePrivateEndpointConnection(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteProject(context.Context, string, string, string) error
+services/azureai/driver.CognitiveServices.DeleteRaiBlocklist(context.Context, string, string, string) error
+services/azureai/driver.CognitiveServices.DeleteRaiBlocklistItem(context.Context, string, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteRaiPolicy(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.GetAccount(context.Context, string, string) (*Account, error)
 services/azureai/driver.CognitiveServices.GetCommitmentPlan(context.Context, string, string, string) (*CommitmentPlan, error)
 services/azureai/driver.CognitiveServices.GetDeployment(context.Context, string, string, string) (*Deployment, error)
 services/azureai/driver.CognitiveServices.GetPrivateEndpointConnection(context.Context, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.GetProject(context.Context, string, string, string) (*Project, error)
+services/azureai/driver.CognitiveServices.GetRaiBlocklist(context.Context, string, string, string) (*RaiBlocklist, error)
+services/azureai/driver.CognitiveServices.GetRaiBlocklistItem(context.Context, string, string, string, string) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.GetRaiPolicy(context.Context, string, string, string) (*RaiPolicy, error)
 services/azureai/driver.CognitiveServices.ListAccountKeys(context.Context, string, string) (*AccountKeys, error)
 services/azureai/driver.CognitiveServices.ListAccountModels(context.Context, string, string) ([]AccountModel, error)
@@ -508,6 +516,8 @@ services/azureai/driver.CognitiveServices.ListCommitmentPlans(context.Context, s
 services/azureai/driver.CognitiveServices.ListDeployments(context.Context, string, string) ([]Deployment, error)
 services/azureai/driver.CognitiveServices.ListPrivateEndpointConnections(context.Context, string, string) ([]PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.ListProjects(context.Context, string, string) ([]Project, error)
+services/azureai/driver.CognitiveServices.ListRaiBlocklistItems(context.Context, string, string, string) ([]RaiBlocklistItem, error)
+services/azureai/driver.CognitiveServices.ListRaiBlocklists(context.Context, string, string) ([]RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.ListRaiPolicies(context.Context, string, string) ([]RaiPolicy, error)
 services/azureai/driver.CognitiveServices.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.RegenerateAccountKey(context.Context, string, string, string) (*AccountKeys, error)
@@ -5166,17 +5176,40 @@ services/relationaldb/driver.VNetRules.DeleteVNetRule(context.Context, string, s
 services/relationaldb/driver.VNetRules.GetVNetRule(context.Context, string, string) (*VNetRule, error)
 services/relationaldb/driver.VNetRules.ListVNetRules(context.Context, string) ([]VNetRule, error)
 services/relationaldb/driver.VulnerabilityAssessments.GetVulnerabilityAssessment(context.Context, string) (*VulnerabilityAssessment, error)
+services/resourceexplorer2/driver.AccountServices.GetAccountLevelServiceConfiguration(context.Context) (*OrgConfiguration, error)
+services/resourceexplorer2/driver.AccountServices.GetManagedView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceIndex(context.Context) (*Index, error)
+services/resourceexplorer2/driver.AccountServices.GetServiceView(context.Context, string) (*View, error)
+services/resourceexplorer2/driver.AccountServices.ListManagedViews(context.Context, ListManagedViewsInput) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceIndexes(context.Context, ListServiceIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.AccountServices.ListServiceViews(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.AccountServices.ListStreamingAccessForServices(context.Context, Page) ([]string, string, error)
+services/resourceexplorer2/driver.IndexCreator.CreateIndexWithOptions(context.Context, CreateIndexInput) (*Index, error)
+services/resourceexplorer2/driver.IndexPager.ListIndexesPage(context.Context, ListIndexesInput) ([]Index, string, error)
 services/resourceexplorer2/driver.Indexes.CreateIndex(context.Context, map[string]string) (*Index, error)
 services/resourceexplorer2/driver.Indexes.DeleteIndex(context.Context, string) (*Index, time.Time, error)
 services/resourceexplorer2/driver.Indexes.GetIndex(context.Context) (*Index, error)
 services/resourceexplorer2/driver.Indexes.ListIndexes(context.Context) ([]Index, error)
+services/resourceexplorer2/driver.Indexes.ListIndexesForMembers(context.Context, ListMemberIndexesInput) ([]Index, string, error)
+services/resourceexplorer2/driver.Indexes.UpdateIndexType(context.Context, string, string) (*Index, error)
+services/resourceexplorer2/driver.ResourceExplorer embeds AccountServices
 services/resourceexplorer2/driver.ResourceExplorer embeds Indexes
+services/resourceexplorer2/driver.ResourceExplorer embeds Searches
+services/resourceexplorer2/driver.ResourceExplorer embeds Setups
 services/resourceexplorer2/driver.ResourceExplorer embeds Tags
 services/resourceexplorer2/driver.ResourceExplorer embeds Views
+services/resourceexplorer2/driver.Searches.ListResources(context.Context, ListResourcesInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Searches.ListSupportedResourceTypes(context.Context, Page) ([]SupportedResourceType, string, error)
+services/resourceexplorer2/driver.Searches.Search(context.Context, SearchInput) (*SearchOutput, error)
+services/resourceexplorer2/driver.Setups.CreateResourceExplorerSetup(context.Context, CreateSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.DeleteResourceExplorerSetup(context.Context, DeleteSetupInput) (string, error)
+services/resourceexplorer2/driver.Setups.GetResourceExplorerSetup(context.Context, GetSetupInput) ([]RegionStatus, string, error)
 services/resourceexplorer2/driver.Tags.ListTagsForResource(context.Context, string) (map[string]string, error)
 services/resourceexplorer2/driver.Tags.TagResource(context.Context, string, map[string]string) error
 services/resourceexplorer2/driver.Tags.UntagResource(context.Context, string, []string) error
+services/resourceexplorer2/driver.ViewPager.ListViewsPage(context.Context, Page) ([]string, string, error)
 services/resourceexplorer2/driver.Views.AssociateDefaultView(context.Context, string) error
+services/resourceexplorer2/driver.Views.BatchGetView(context.Context, []string) ([]View, []ViewError, error)
 services/resourceexplorer2/driver.Views.CreateView(context.Context, ViewInput) (*View, error)
 services/resourceexplorer2/driver.Views.DeleteView(context.Context, string) error
 services/resourceexplorer2/driver.Views.DisassociateDefaultView(context.Context) error
