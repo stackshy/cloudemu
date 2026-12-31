@@ -322,6 +322,72 @@ func TestRunStopStaleState(t *testing.T) {
 	}
 }
 
+// TestHelpAndUnknownOptionsChangeNothing: --help prints and an unknown option or
+// a stray argument is refused, before a command touches the run dir.
+func TestHelpAndUnknownOptionsChangeNothing(t *testing.T) {
+	verbs := map[string]func([]string) error{
+		cmdStop: runStop, cmdStatus: runStatus, cmdLogs: runLogs, cmdDelete: runDelete, cmdCost: runCost,
+	}
+
+	for name, run := range verbs {
+		for _, tc := range []struct {
+			args    []string
+			wantErr bool
+		}{
+			{args: []string{"--help"}},
+			{args: []string{"-h"}},
+			{args: []string{"--jsn"}, wantErr: true},
+			{args: []string{"stray"}, wantErr: true},
+			{args: []string{"--home"}, wantErr: true},
+		} {
+			t.Run(name+" "+tc.args[0], func(t *testing.T) {
+				// The default run dir, so that a --home without a value is covered too.
+				t.Setenv("HOME", t.TempDir())
+
+				dir, err := runDir("")
+				if err != nil {
+					t.Fatal(err)
+				}
+
+				if err := os.MkdirAll(dir, dirPerm); err != nil {
+					t.Fatal(err)
+				}
+
+				// A state that stop would clean up, and what delete would remove.
+				if err := writeState(dir, daemonState{PID: -1}); err != nil {
+					t.Fatal(err)
+				}
+
+				kept := []string{statePath(dir), logPath(dir), persistPath(dir)}
+				for _, p := range kept[1:] {
+					if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+
+				if err := run(tc.args); (err != nil) != tc.wantErr {
+					t.Errorf("%s %v = %v, want an error: %v", name, tc.args, err, tc.wantErr)
+				}
+
+				for _, p := range kept {
+					if _, err := os.Stat(p); err != nil {
+						t.Errorf("%s %v touched the run dir: %v", name, tc.args, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestLogsFollowFlags(t *testing.T) {
+	for _, f := range []string{"-f", "-follow", "--follow"} {
+		// Without a log the command ends at once, so an accepted flag shows as that error.
+		if err := runLogs([]string{f, "--home", t.TempDir()}); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("runLogs(%s) = %v, want the missing log", f, err)
+		}
+	}
+}
+
 func TestRunStartAlreadyRunning(t *testing.T) {
 	dir := t.TempDir()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) }))

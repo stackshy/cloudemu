@@ -56,6 +56,17 @@ func TestParseSnapshotFlags(t *testing.T) {
 	}
 }
 
+// TestSnapshotRefusesUnknownOptions: an option is never taken for a name.
+func TestSnapshotRefusesUnknownOptions(t *testing.T) {
+	for _, args := range [][]string{
+		{"save", "--help"}, {"load", "-h"}, {"delete", "--forse"}, {"list", "--jsn"}, {"save", "a", "--forse"},
+	} {
+		if err := runSnapshot(append(args, "--home", t.TempDir())); !errors.Is(err, errSnapUsage) {
+			t.Errorf("runSnapshot(%v) = %v, want the usage", args, err)
+		}
+	}
+}
+
 func TestSnapshotSaveListLoadDelete(t *testing.T) {
 	var (
 		posted []byte
