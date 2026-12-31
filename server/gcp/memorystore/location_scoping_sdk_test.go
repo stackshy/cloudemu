@@ -4,9 +4,16 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+
 	"google.golang.org/api/googleapi"
+	"google.golang.org/api/option"
 	redis "google.golang.org/api/redis/v1"
 )
 
@@ -254,5 +261,67 @@ func assertListNames(t *testing.T, svc *redis.Service, parent string, want []str
 		if got[i] != want[i] {
 			t.Errorf("List(%s)[%d]: got %q want %q (full %v)", parent, i, got[i], want[i], got)
 		}
+	}
+}
+
+// TestSDKMemorystoreLocationsAndOperations covers the calls behind gcloud redis
+// regions describe, zones list and operations list on a server that GKE shares.
+func TestSDKMemorystoreLocationsAndOperations(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+		Memorystore: cloud.Memorystore, GKE: cloud.GKE, CloudFunctions: cloud.CloudFunctions,
+		Operations: cloud.Operations,
+	}))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+
+	svc, err := redis.NewService(ctx,
+		option.WithEndpoint(ts.URL+"/redis.googleapis.com/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("redis.NewService: %v", err)
+	}
+
+	parent := "projects/" + testProject + "/locations/us-central1"
+
+	_, err = svc.Projects.Locations.Instances.Create(parent, &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("ops").Do()
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	ops, err := svc.Projects.Locations.Operations.List(parent).Do()
+	if err != nil {
+		t.Fatalf("Operations.List: %v", err)
+	}
+
+	if len(ops.Operations) != 1 || !strings.HasPrefix(ops.Operations[0].Name, parent+"/operations/") ||
+		!ops.Operations[0].Done || !strings.Contains(string(ops.Operations[0].Metadata), "create") {
+		t.Fatalf("Operations.List = %+v", ops.Operations)
+	}
+
+	loc, err := svc.Projects.Locations.Get(parent).Do()
+	if err != nil {
+		t.Fatalf("Locations.Get: %v", err)
+	}
+
+	if loc.LocationId != "us-central1" || !strings.Contains(string(loc.Metadata), "us-central1-a") {
+		t.Fatalf("Locations.Get = %+v, metadata %s", loc, loc.Metadata)
+	}
+
+	list, err := svc.Projects.Locations.List("projects/" + testProject).Do()
+	if err != nil {
+		t.Fatalf("Locations.List: %v", err)
+	}
+
+	if len(list.Locations) == 0 || !strings.Contains(string(list.Locations[0].Metadata), "availableZones") {
+		t.Fatalf("Locations.List = %+v", list.Locations)
+	}
+
+	_, err = svc.Projects.Locations.Get("projects/" + testProject + "/locations/mars-north1").Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
+		t.Fatalf("Locations.Get of an unknown region: %v, want 404", err)
 	}
 }

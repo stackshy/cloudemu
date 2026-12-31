@@ -112,3 +112,19 @@ type RedisInstanceOps interface {
 	// AuthString returns the AUTH string, empty when AUTH is disabled.
 	AuthString(ctx context.Context, name string) (string, error)
 }
+
+// RedisLocation is a region Memorystore for Redis is offered in.
+type RedisLocation struct {
+	ID    string
+	Zones []string
+}
+
+// RedisLocations is an OPTIONAL capability, discovered by type assertion, for
+// the locations of GCP Memorystore for Redis. Other clouds do not implement it.
+type RedisLocations interface {
+	// ListRedisLocations returns the locations, ordered by id.
+	ListRedisLocations(ctx context.Context) ([]RedisLocation, error)
+
+	// GetRedisLocation returns the location named id, or NotFound.
+	GetRedisLocation(ctx context.Context, id string) (*RedisLocation, error)
+}

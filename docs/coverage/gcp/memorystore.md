@@ -39,6 +39,13 @@ RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for
 - `RescheduleMaintenance`: RescheduleMaintenance moves the instance's pending maintenance. scheduleTime
 - `UpgradeRedisVersion`: UpgradeRedisVersion moves an instance to a newer Redis version. A version
 
+### RedisLocations
+
+RedisLocations is an OPTIONAL capability, discovered by type assertion, for
+
+- `GetRedisLocation`: GetRedisLocation returns the location named id, or NotFound.
+- `ListRedisLocations`: ListRedisLocations returns the locations, ordered by id.
+
 ## Not in scope
 
 - AWS: ElastiCache clusters, replication groups, and subnet and parameter groups share one id namespace across regions, so the same id cannot exist in two regions at once (#1693).
@@ -47,3 +54,5 @@ RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for
 - AWS: a persisted snapshot (`--persist`, `/_cloudemu/snapshot`) leaves out ElastiCache clusters and replication groups that are still `creating` or `deleting` with a real engine, so they are not restored.
 - AWS: while a replication group is `deleting` with a real engine, its member clusters (`<groupId>-001`, …) are already gone from DescribeCacheClusters, though the group itself still shows `deleting`.
 - GCP: a Memorystore instance with in-transit encryption reports port 6378 and a server CA certificate, but cloudemu runs no TLS server behind them. With a real cache engine the instance reports the engine's plain host and port instead.
+- GCP: Memorystore's `operations.list`, `locations.list` and zones are served only for a request that names `redis.googleapis.com`, because other services share those paths on the emulator's one port. Send the host header, or use an endpoint such as `http://localhost:4569/redis.googleapis.com/`. A single `locations.get` also works without it. Without the name, `gcloud redis operations list` gets the GKE list.
+- GCP: Memorystore lists a fixed set of regions, each with the zones `a`, `b` and `c`. An instance can also be created in a region or zone that is not listed.

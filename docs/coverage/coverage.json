@@ -4767,6 +4767,20 @@
         ]
       },
       {
+        "name": "RedisLocations",
+        "doc": "RedisLocations is an OPTIONAL capability, discovered by type assertion, for",
+        "operations": [
+          {
+            "name": "GetRedisLocation",
+            "doc": "GetRedisLocation returns the location named id, or NotFound."
+          },
+          {
+            "name": "ListRedisLocations",
+            "doc": "ListRedisLocations returns the locations, ordered by id."
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroupDescriptionModifier",
         "doc": "ReplicationGroupDescriptionModifier is an OPTIONAL capability, discovered by",
         "operations": [

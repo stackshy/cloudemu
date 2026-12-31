@@ -210,6 +210,19 @@ func (a *API) GetCache(ctx context.Context, name string) (*driver.CacheInfo, err
 		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.GetCache(ctx, name) })
 }
 
+func (a *API) GetRedisLocation(ctx context.Context, id string) (*driver.RedisLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRedisLocation(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "GetRedisLocation", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.RedisLocation, error) { return a.Mock.GetRedisLocation(ctx, id) })
+}
+
 func (a *API) GetTTL(ctx context.Context, cacheName string, key string) (time.Duration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -289,6 +302,19 @@ func (a *API) ListCaches(ctx context.Context, filter scope.Scope) ([]driver.Cach
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ListCaches", CanFail: true},
 		func() map[string]any { return map[string]any{"filter": filter} },
 		func(ctx context.Context) ([]driver.CacheInfo, error) { return a.Mock.ListCaches(ctx, filter) })
+}
+
+func (a *API) ListRedisLocations(ctx context.Context) ([]driver.RedisLocation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRedisLocations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ListRedisLocations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.RedisLocation, error) { return a.Mock.ListRedisLocations(ctx) })
 }
 
 func (a *API) Persist(ctx context.Context, cacheName string, key string) error {
