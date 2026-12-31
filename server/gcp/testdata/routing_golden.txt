@@ -351,10 +351,13 @@ GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instanc
 GET cloudresourcemanager.googleapis.com /v1/projects/demo -> *resourcemanager.Handler
 GET firestore.googleapis.com /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 
-# Cloud Functions and Cloud Run share the locations list: gcloud names its
-# command in the user agent.
+# Cloud Functions, Cloud Run and Memorystore share the locations list, and GKE
+# shares operations list: gcloud names its command in the user agent.
 GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.run.regions.list` -> *cloudrun.Handler
 GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.functions.regions.list` -> *cloudfunctions.Handler
+GET - /v1/projects/demo/locations `User-Agent:google-cloud-sdk command/gcloud.redis.zones.list` -> *memorystore.Handler
+GET - /v1/projects/demo/locations/us-central1/operations `User-Agent:google-cloud-sdk command/gcloud.redis.operations.list` -> *memorystore.OperationsHandler
+GET - /v1/projects/demo/locations/us-central1 -> *memorystore.Handler
 
 # An API serve does not have reaches no route and is answered 501
 # UNIMPLEMENTED.

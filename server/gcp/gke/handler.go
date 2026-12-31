@@ -141,7 +141,7 @@ func (h *Handler) claims(r *http.Request) bool {
 		}
 
 		// A list addressed to redis is Memorystore's.
-		if sharedpath.Is(r, sharedpath.Redis) {
+		if sharedpath.Is(r, sharedpath.Redis) || strings.Contains(r.UserAgent(), "gcloud.redis.") {
 			return false
 		}
 

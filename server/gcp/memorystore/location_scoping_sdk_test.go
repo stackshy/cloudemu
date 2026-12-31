@@ -3,6 +3,7 @@ package memorystore_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -323,5 +324,31 @@ func TestSDKMemorystoreLocationsAndOperations(t *testing.T) {
 	var apiErr *googleapi.Error
 	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound {
 		t.Fatalf("Locations.Get of an unknown region: %v, want 404", err)
+	}
+
+	// gcloud redis sends its command in User-Agent without a host hint.
+	for _, tc := range []struct{ path, ua, want string }{
+		{parent + "/operations", "google-cloud-sdk command/gcloud.redis.operations.list", parent + "/operations/"},
+		{"projects/" + testProject + "/locations", "google-cloud-sdk command/gcloud.redis.zones.list", "availableZones"},
+		{parent, "google-cloud-sdk command/gcloud.redis.regions.describe", "us-central1-a"},
+	} {
+		req, reqErr := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v1/"+tc.path, http.NoBody)
+		if reqErr != nil {
+			t.Fatalf("NewRequest(%s): %v", tc.path, reqErr)
+		}
+
+		req.Header.Set("User-Agent", tc.ua)
+
+		resp, doErr := http.DefaultClient.Do(req)
+		if doErr != nil {
+			t.Fatalf("GET %s: %v", tc.path, doErr)
+		}
+
+		body, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if readErr != nil || resp.StatusCode != http.StatusOK || !strings.Contains(string(body), tc.want) {
+			t.Fatalf("GET %s (%s): status=%d err=%v body=%s, want %q", tc.path, tc.ua, resp.StatusCode, readErr, body, tc.want)
+		}
 	}
 }

@@ -37,7 +37,7 @@ func (h *OperationsHandler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return !h.shared || sharedpath.Is(r, sharedpath.Redis)
+	return !h.shared || sharedpath.Is(r, sharedpath.Redis) || strings.Contains(r.UserAgent(), "gcloud.redis.")
 }
 
 // Routes declares the location operations collection, shared with other services.
@@ -50,12 +50,15 @@ func (h *OperationsHandler) Routes() []server.Route {
 // operationsParent is the location of /v1/projects/{p}/locations/{l}/operations.
 func operationsParent(urlPath string) (string, bool) {
 	rest, ok := strings.CutPrefix(urlPath, pathPrefix)
-	if !ok {
+	if !ok || strings.Contains(rest, ":") {
 		return "", false
 	}
 
 	parts := strings.Split(rest, "/")
-	if len(parts) != 4 || parts[1] != locationsSeg || parts[3] != operationsSeg {
+
+	const want = 4
+
+	if len(parts) != want || parts[0] == "" || parts[1] != locationsSeg || parts[2] == "" || parts[3] != operationsSeg {
 		return "", false
 	}
 
@@ -89,9 +92,9 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	items := make([]map[string]any, len(page.Items))
 
 	for i := range page.Items {
-		response, metadata, err := OperationRenderer{}.RenderOperationResult(&page.Items[i])
-		if err != nil {
-			gcprest.WriteCErr(w, err)
+		response, metadata, renderErr := OperationRenderer{}.RenderOperationResult(&page.Items[i])
+		if renderErr != nil {
+			gcprest.WriteCErr(w, renderErr)
 			return
 		}
 

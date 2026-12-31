@@ -39,9 +39,9 @@ func parseLocationsPath(urlPath string) (project, location string, ok bool) {
 	parts := strings.Split(rest, "/")
 
 	switch {
-	case len(parts) == 2 && parts[1] == locationsSeg:
+	case len(parts) == 2 && parts[0] != "" && parts[1] == locationsSeg:
 		return parts[0], "", true
-	case len(parts) == 3 && parts[1] == locationsSeg && parts[2] != "":
+	case len(parts) == 3 && parts[0] != "" && parts[1] == locationsSeg && parts[2] != "":
 		return parts[0], parts[2], true
 	default:
 		return "", "", false
@@ -57,7 +57,7 @@ func (h *Handler) claimsLocations(r *http.Request) bool {
 		return false
 	}
 
-	if !h.shared || sharedpath.Is(r, sharedpath.Redis) {
+	if !h.shared || sharedpath.Is(r, sharedpath.Redis) || strings.Contains(r.UserAgent(), "gcloud.redis.") {
 		return true
 	}
 
