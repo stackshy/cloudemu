@@ -25,13 +25,13 @@ func NewOperations(ops opdriver.Operations, sharedWithRun bool) *OperationsHandl
 
 // Routes declares the shared project path and the other Logging parents.
 func (h *OperationsHandler) Routes() []server.Route {
-	routes := sharedpath.Routes("logging", h.claims,
+	routes := sharedpath.Routes(logdriver.BucketOperationService, h.claims,
 		"/v2/organizations/{org}/locations/{location}/operations/**",
 		"/v2/folders/{folder}/locations/{location}/operations/**",
 		"/v2/billingAccounts/{account}/locations/{location}/operations/**",
 	)
 
-	return server.WithCodec(gcprest.OnePlatform, append(routes, sharedpath.LocationOperations().Choose("logging", h.claims)))
+	return server.WithCodec(gcprest.OnePlatform, append(routes, sharedpath.LocationOperations().Choose(logdriver.BucketOperationService, h.claims)))
 }
 
 // The operation ID identifies Logging on the shared v2 path. A regional
@@ -45,16 +45,18 @@ func (h *OperationsHandler) claims(r *http.Request) bool {
 	}
 
 	parts := strings.Split(name, "/")
+	shared := h.sharedWithRun && parts[0] == projectsSeg && r.Host != "logging.googleapis.com"
+
 	switch len(parts) {
 	case collectionParts:
-		return !h.sharedWithRun || parts[0] != projectsSeg || parts[3] == "global" || r.Host == "logging.googleapis.com"
+		return !shared || parts[3] == "global"
 	case collectionParts + 1:
 		id, verb, _ := strings.Cut(parts[collectionParts], ":")
 		if strings.HasPrefix(id, logdriver.BucketOperationPrefix) {
 			return verb == "" || verb == "cancel"
 		}
 
-		return verb == "" && (!h.sharedWithRun || parts[0] != projectsSeg || r.Host == "logging.googleapis.com")
+		return verb == "" && !shared
 	default:
 		return false
 	}
@@ -65,10 +67,12 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimPrefix(r.URL.Path, basePrefix)
 
 	if target, cancel := strings.CutSuffix(name, ":cancel"); cancel {
-		if allow(w, r, http.MethodPost) {
-			_, err := h.ops.CancelOperation(r.Context(), target)
-			respondEmpty(w, err)
+		if !allow(w, r, http.MethodPost) {
+			return
 		}
+
+		_, err := h.ops.CancelOperation(r.Context(), target)
+		respondEmpty(w, err)
 
 		return
 	}

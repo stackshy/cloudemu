@@ -298,8 +298,8 @@ func (m *Mock) replaceMetric(project string, metric *driver.LogBasedMetric) (upd
 			return errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
 		}
 
-		if err := checkLabelUpdate(old.Labels, next.Labels); err != nil {
-			return err
+		if labelErr := checkLabelUpdate(old.Labels, next.Labels); labelErr != nil {
+			return labelErr
 		}
 
 		next.CreatedAt = old.CreatedAt
