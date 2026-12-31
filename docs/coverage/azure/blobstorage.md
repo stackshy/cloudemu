@@ -177,6 +177,7 @@ AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 - `CheckManagementPolicyName`: CheckManagementPolicyName returns NotFound for any policy but "default".
 - `CheckQueueResource`
 - `CheckServiceSAS`
+- `CheckStorageAccountLocation`: CheckStorageAccountLocation refuses a location that is no Azure region.
 - `CheckStorageAccountName`: CheckStorageAccountName refuses a name no storage account can have.
 - `CheckStorageAccountSKU`: CheckStorageAccountSKU refuses a missing or unknown SKU name.
 - `CheckTableResource`
