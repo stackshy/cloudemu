@@ -991,12 +991,16 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 
 		// A snapshot from before these fields were stored has no value yet.
 		// Record the first PATCH that names one, then refuse a later change.
-		if patch.ComputerName != nil && inst.ComputerName == "" {
-			inst.ComputerName = *patch.ComputerName
-		}
+		// SkipOSProfileRecord leaves that record until the caller knows the
+		// rest of the request succeeded.
+		if !patch.SkipOSProfileRecord {
+			if patch.ComputerName != nil && inst.ComputerName == "" {
+				inst.ComputerName = *patch.ComputerName
+			}
 
-		if patch.AdminUsername != nil && inst.AdminUsername == "" {
-			inst.AdminUsername = *patch.AdminUsername
+			if patch.AdminUsername != nil && inst.AdminUsername == "" {
+				inst.AdminUsername = *patch.AdminUsername
+			}
 		}
 
 		return nil

@@ -904,6 +904,10 @@ type AzureVMPatch struct {
 	// AdminUsername, when non-nil, is the osProfile.adminUsername the PATCH sent.
 	// A value different from the one fixed at create is refused.
 	AdminUsername *string
+	// SkipOSProfileRecord leaves a legacy empty computer name or admin user
+	// unset. The HTTP PATCH handler sets it until the rest of the request
+	// succeeds, then records the names with a second call.
+	SkipOSProfileRecord bool
 }
 
 // AzureDiskUpdater is an optional Azure-only capability for an in-place managed
