@@ -76,6 +76,29 @@ func TestSDKSubnetValidationCodes(t *testing.T) {
 	if err == nil || errCode(t, err) != "NetcfgSubnetRangesOverlap" {
 		t.Fatalf("overlap: want NetcfgSubnetRangesOverlap, got %v", err)
 	}
+
+	err = put("host-bits", "10.0.202.5/24")
+	if err == nil || errCode(t, err) != "InvalidCIDRNotation" {
+		t.Fatalf("host bits: want InvalidCIDRNotation, got %v", err)
+	}
+
+	for _, cidr := range []string{"10.0.200.0/30", "10.0.201.0/32"} {
+		var respErr *azcore.ResponseError
+		if err := put("small", cidr); !errors.As(err, &respErr) || respErr.StatusCode != 400 {
+			t.Fatalf("%s: want 400, got %v", cidr, err)
+		}
+	}
+
+	for _, name := range []string{"host-bits", "small"} {
+		var respErr *azcore.ResponseError
+		if _, err := subnets.Get(ctx, "rg-1", "vn", name, nil); !errors.As(err, &respErr) || respErr.StatusCode != 404 {
+			t.Fatalf("%s: a refused subnet must not exist, got %v", name, err)
+		}
+	}
+
+	if err := put("smallest", "10.0.200.0/29"); err != nil {
+		t.Fatalf("the smallest subnet: %v", err)
+	}
 }
 
 func parityNICBody(pools []*armnetwork.BackendAddressPool) armnetwork.Interface {
