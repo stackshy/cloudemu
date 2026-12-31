@@ -31,7 +31,9 @@ func (h *OperationsHandler) Routes() []server.Route {
 		"/v2/billingAccounts/{account}/locations/{location}/operations/**",
 	)
 
-	return server.WithCodec(gcprest.OnePlatform, append(routes, sharedpath.LocationOperations().Choose(logdriver.BucketOperationService, h.claims)))
+	project := sharedpath.LocationOperations().Choose(logdriver.BucketOperationService, h.claims)
+
+	return server.WithCodec(gcprest.OnePlatform, append(routes, project))
 }
 
 // The operation ID identifies Logging on the shared v2 path. A regional
@@ -126,7 +128,9 @@ type OperationRenderer struct{}
 // RenderOperationResult implements gcprest.ResultRenderer.
 func (OperationRenderer) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
 	var b logdriver.LogBucket
-	if err = json.Unmarshal(op.Result, &b); err != nil {
+	err = json.Unmarshal(op.Result, &b)
+
+	if err != nil {
 		return nil, nil, err
 	}
 
@@ -145,7 +149,8 @@ func bucketMessages(op *opdriver.Operation, parent string, b *logdriver.LogBucke
 
 	state := "OPERATION_STATE_SUCCEEDED"
 	if op.Canceled {
-		state = "OPERATION_STATE_CANCELLED"
+		// Google's enum ends in the same word as the shared driver's status.
+		state = "OPERATION_STATE_" + logdriver.ExportTaskCancelled
 	}
 
 	metadata, err = gcprest.TypedAny(map[string]string{
