@@ -387,6 +387,16 @@ func TestNextAfter_NamesAndMacros(t *testing.T) {
 		"0 0 ? * MON":       "2026-01-05T00:00:00Z",
 		"0 0 15 * ?":        "2026-01-15T00:00:00Z",
 		"?/30 ? ? ? ?":      "2026-01-01T00:30:00Z",
+		// A wildcard with a step of one, or in a list, leaves the day to the other field.
+		"0 0 ?/1 * MON": "2026-01-05T00:00:00Z",
+		"0 0 */1 * MON": "2026-01-05T00:00:00Z",
+		"0 0 5,* * MON": "2026-01-05T00:00:00Z",
+		"0 0 15 * ?/1":  "2026-01-15T00:00:00Z",
+		"0 0 15 * */1":  "2026-01-15T00:00:00Z",
+		"0 0 15 * 1,?":  "2026-01-15T00:00:00Z",
+		// A larger step restricts the field, so either field picks the day.
+		"0 0 ?/2 * MON": "2026-01-03T00:00:00Z",
+		"0 0 15 * */2":  "2026-01-03T00:00:00Z",
 	}
 
 	for spec, want := range tests {
