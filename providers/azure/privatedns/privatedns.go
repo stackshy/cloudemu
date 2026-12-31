@@ -349,7 +349,7 @@ func (m *Mock) CreateOrUpdateRecordSet(
 		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
 	}
 
-	if err := validateAddresses(recordType, rs.RecordData); err != nil {
+	if err := validateRecordData(recordType, rs.RecordData); err != nil {
 		return nil, false, err
 	}
 
@@ -389,7 +389,7 @@ func (m *Mock) UpdateRecordSet(
 
 	found, err := m.records.Mutate(recordKey(rg, zone, recordType, name), func(rs *driver.RecordSet) error {
 		if len(upd.RecordData) > 0 {
-			if verr := validateAddresses(recordType, upd.RecordData); verr != nil {
+			if verr := validateRecordData(recordType, upd.RecordData); verr != nil {
 				return verr
 			}
 
