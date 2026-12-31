@@ -27436,11 +27436,11 @@
       },
       {
         "name": "PauseJob",
-        "doc": "PauseJob transitions a job to PAUSED and returns it."
+        "doc": "PauseJob transitions an ENABLED job to PAUSED and returns it."
       },
       {
         "name": "ResumeJob",
-        "doc": "ResumeJob transitions a job to ENABLED and returns it."
+        "doc": "ResumeJob transitions a PAUSED job to ENABLED and returns it."
       },
       {
         "name": "RunJob",
