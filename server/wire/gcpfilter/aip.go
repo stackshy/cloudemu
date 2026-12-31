@@ -17,7 +17,8 @@ type AIPFilter struct {
 }
 
 // CompileAIP parses expr and rejects a comparison on a field whose first
-// segment is not in fields.
+// segment is not in fields. Without fields every name is taken, and one the
+// item does not have matches nothing.
 func CompileAIP(expr string, fields ...string) (*AIPFilter, error) {
 	f, err := compile(expr, true)
 	if err != nil || f == nil {
@@ -29,7 +30,7 @@ func CompileAIP(expr string, fields ...string) (*AIPFilter, error) {
 		allowed[foldField(name)] = true
 	}
 
-	if !onlyFields(f.root, allowed) {
+	if len(fields) > 0 && !onlyFields(f.root, allowed) {
 		return nil, ErrInvalid
 	}
 
