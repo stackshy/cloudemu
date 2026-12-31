@@ -830,3 +830,52 @@ func TestUnknownHTTPMethodRejected(t *testing.T) {
 		}
 	}
 }
+
+// TestPatchKeepsExactlyOneTarget: a masked patch that would leave a job with
+// zero or two targets is refused and leaves the stored job unchanged.
+func TestPatchKeepsExactlyOneTarget(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/oneof"
+
+	base := driver.JobConfig{
+		Name:         name,
+		Schedule:     "0 * * * *",
+		PubsubTarget: &driver.PubsubTarget{TopicName: "projects/p/topics/t"},
+	}
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	// Adding a second target leaves two targets.
+	two := driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{URI: "https://b.example"}}
+	if _, err := m.PatchJob(ctx, two, []string{"httpTarget.uri"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob adding second target err = %v, want InvalidArgument", err)
+	}
+
+	// Clearing the only target leaves zero targets.
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name}, []string{"pubsubTarget"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob clearing only target err = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if got.PubsubTarget == nil || got.HTTPTarget != nil || got.AppEngineHTTPTarget != nil {
+		t.Fatalf("stored job changed by refused patch: %+v", got)
+	}
+
+	// A missing field on an absent target keeps the existing target intact.
+	kept, err := m.PatchJob(ctx, driver.JobConfig{Name: name}, []string{"httpTarget.uri"})
+	if err != nil || kept.PubsubTarget == nil || kept.HTTPTarget != nil {
+		t.Fatalf("PatchJob absent target field = %+v, %v; want pubsubTarget kept", kept, err)
+	}
+
+	// Switching targets by masking both the new and old target succeeds.
+	switched, err := m.PatchJob(ctx, two, []string{"httpTarget", "pubsubTarget"})
+	if err != nil || switched.HTTPTarget == nil || switched.PubsubTarget != nil {
+		t.Fatalf("PatchJob switch target = %+v, %v; want only httpTarget", switched, err)
+	}
+}

@@ -158,6 +158,14 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 		return nil, err
 	}
 
+	if err := validateTargets(&driver.JobConfig{
+		HTTPTarget:          job.HTTPTarget,
+		PubsubTarget:        job.PubsubTarget,
+		AppEngineHTTPTarget: job.AppEngineHTTPTarget,
+	}); err != nil {
+		return nil, err
+	}
+
 	// A patch that leaves both fields alone (e.g. only description) is not
 	// blocked by a schedule stored before validation existed.
 	if maskHas(mask, pathSchedule) || maskHas(mask, pathTimeZone) {
