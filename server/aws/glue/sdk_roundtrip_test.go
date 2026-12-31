@@ -557,3 +557,49 @@ func TestSDKJobFieldsRoundTrip(t *testing.T) {
 
 // smithyAPIError is asserted to ensure our error type is a modeled smithy error.
 var _ smithy.APIError = (*gluetypes.EntityNotFoundException)(nil)
+
+// A malformed AVRO or JSON definition is a 200 with Valid false and the reason
+// in Error, which the SDK decodes into its own output; Protobuf is not JSON and
+// keeps its definition accepted. The answer must not be an error response.
+func TestSDKCheckSchemaVersionValidity(t *testing.T) {
+	ctx := context.Background()
+	c := newGlueClient(t)
+
+	const jsonSchema = `{"type":"record","name":"a","fields":[]}`
+
+	cases := []struct {
+		name, definition string
+		format           gluetypes.DataFormat
+		valid            bool
+	}{
+		{"avro not json", "{not json", gluetypes.DataFormatAvro, false},
+		{"json not json", "{not json", gluetypes.DataFormatJson, false},
+		{"avro json", jsonSchema, gluetypes.DataFormatAvro, true},
+		{"json json", jsonSchema, gluetypes.DataFormatJson, true},
+		{"protobuf not json", "{not json", gluetypes.DataFormatProtobuf, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := c.CheckSchemaVersionValidity(ctx, &awsglue.CheckSchemaVersionValidityInput{
+				DataFormat:       tc.format,
+				SchemaDefinition: aws.String(tc.definition),
+			})
+			if err != nil {
+				t.Fatalf("CheckSchemaVersionValidity: %v", err)
+			}
+
+			if out.Valid != tc.valid {
+				t.Fatalf("Valid = %v (%q), want %v", out.Valid, aws.ToString(out.Error), tc.valid)
+			}
+
+			if tc.valid && aws.ToString(out.Error) != "" {
+				t.Fatalf("accepted definition carries reason %q", aws.ToString(out.Error))
+			}
+
+			if !tc.valid && aws.ToString(out.Error) == "" {
+				t.Fatal("refused definition carries no reason")
+			}
+		})
+	}
+}
