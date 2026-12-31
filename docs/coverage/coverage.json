@@ -6904,6 +6904,10 @@
             "name": "DeleteKeyPairScoped"
           },
           {
+            "name": "GenerateKeyPairOfType",
+            "doc": "GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given"
+          },
+          {
             "name": "GenerateKeyPairScoped"
           },
           {

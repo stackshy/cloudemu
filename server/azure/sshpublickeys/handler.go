@@ -4,6 +4,9 @@ package sshpublickeys
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -273,24 +276,15 @@ func (h *Handler) generateKeyPair(w http.ResponseWriter, r *http.Request, rp azu
 		return
 	}
 
-	gen, ok := h.compute.(computedriver.KeyPairGenerator)
-	if !ok {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "generateKeyPair not supported"))
+	// The body is optional, and so is the type in it.
+	var req generateKeyPairRequest
 
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
-	var (
-		key *computedriver.KeyPairInfo
-		err error
-	)
-
-	if s, ok := h.compute.(computedriver.AzureScopedSSHKeys); ok {
-		key, err = s.GenerateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	} else {
-		key, err = gen.GenerateKeyPair(r.Context(), rp.ResourceName)
-	}
-
+	key, err := h.newKeyPair(r.Context(), rp, req.EncryptionType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -301,6 +295,27 @@ func (h *Handler) generateKeyPair(w http.ResponseWriter, r *http.Request, rp azu
 		PublicKey:  key.PublicKey,
 		PrivateKey: key.PrivateKey,
 	})
+}
+
+// newKeyPair generates a key pair of the given type, or of the default type if
+// there is none.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) newKeyPair(ctx context.Context, rp azurearm.ResourcePath, encryptionType string) (*computedriver.KeyPairInfo, error) {
+	if s, ok := h.compute.(computedriver.AzureScopedSSHKeys); ok {
+		if encryptionType == "" {
+			return s.GenerateKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+		}
+
+		return s.GenerateKeyPairOfType(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName, encryptionType)
+	}
+
+	gen, ok := h.compute.(computedriver.KeyPairGenerator)
+	if !ok || encryptionType != "" {
+		return nil, cerrors.New(cerrors.Unimplemented, "generateKeyPair not supported")
+	}
+
+	return gen.GenerateKeyPair(ctx, rp.ResourceName)
 }
 
 // keys returns the calls that name a key within its resource group.
