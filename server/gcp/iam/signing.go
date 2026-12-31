@@ -133,13 +133,15 @@ func (h *Handler) ensureSystemKey(ctx context.Context, email string) (string, *r
 	}
 
 	s, ok := h.iam.(iamdriver.GCPExtras)
-	if !ok {
+	maker, makes := h.iam.(iamdriver.GCPKeyMaker)
+
+	if !ok || !makes {
 		return "", nil, errNoKeyImporter
 	}
 
 	// The candidate is made outside any lock; the provider keeps the first one
 	// stored, so concurrent first signatures agree on one key.
-	keyID, _, stored, err := newKeyMaterial(iamdriver.GCPKeyAlgRSA2048, keyTypeSystemManaged)
+	keyID, _, stored, err := maker.NewServiceAccountKeyMaterial(iamdriver.GCPKeyAlgRSA2048, keyTypeSystemManaged)
 	if err != nil {
 		return "", nil, err
 	}

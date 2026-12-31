@@ -3170,6 +3170,8 @@ services/iam/driver.GCPExtras.UpdateRole(context.Context, string, string) (*Role
 services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]string) (*UserInfo, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
+services/iam/driver.GCPKeyMaker.NewServiceAccountKeyMaterial(string, string) (string, string, string, error)
+services/iam/driver.GCPKeyMaker.StoredServiceAccountKey(context.Context, string, string) (*AccessKeyInfo, error)
 services/iam/driver.GCPSigningKeys.SigningKeys(context.Context, string) (SigningKeys, bool)
 services/iam/driver.GroupMemberLister.ListGroupMembers(context.Context, string) ([]UserInfo, error)
 services/iam/driver.GroupPolicies.AttachGroupPolicy(context.Context, string, string) error

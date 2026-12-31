@@ -122,6 +122,10 @@ func (m *Mock) batchedWrites(project, database string, writes []driver.Firestore
 // checkedWrites checks the database and the names of writes and returns them
 // with their documents. Caller must hold m.mu.
 func (m *Mock) checkedWrites(project, database string, writes []driver.FirestoreWrite) ([]driver.FirestoreWrite, error) {
+	if err := checkWriteArrays(writes); err != nil {
+		return nil, err
+	}
+
 	if err := m.checkDatabase(project, database); err != nil {
 		return nil, err
 	}
