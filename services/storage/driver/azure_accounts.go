@@ -154,6 +154,8 @@ type AzureStorageAccounts interface {
 	CheckManagementPolicy(account string) error
 	// CheckManagementPolicyName returns NotFound for any policy but "default".
 	CheckManagementPolicyName(account, name string) error
+	// CheckBlobServiceName refuses any blob service name but "default".
+	CheckBlobServiceName(name string) error
 }
 
 // AzureSASRequest holds the parameters that ListAccountSas and ListServiceSas
