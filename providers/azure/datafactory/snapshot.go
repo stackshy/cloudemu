@@ -27,7 +27,7 @@ func (m *Mock) Generation() uint64 { return m.writes.Load() }
 // the factory mock holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
-	seq := m.etagSeq
+	seq := m.etagSeq.Load()
 	f, err := m.factories.Snapshot()
 	m.mu.Unlock()
 
@@ -63,7 +63,11 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	m.etagSeq = snap.ETagSeq
+	_ = m.etagSeq.Mutate(func(v *uint64) error {
+		*v = snap.ETagSeq
+
+		return nil
+	})
 
 	return nil
 }

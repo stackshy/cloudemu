@@ -47,7 +47,7 @@ type Mock struct {
 	containers.Reporter
 
 	mu        sync.Mutex
-	etagSeq   uint64
+	etagSeq   *memstore.Cell[uint64]
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
 
@@ -61,9 +61,23 @@ func New(opts *config.Options) *Mock {
 
 	return &Mock{
 		writes:    writes,
+		etagSeq:   memstore.NewCell[uint64](0, counted),
 		factories: memstore.New[driver.Factory](counted),
 		opts:      opts,
 	}
+}
+
+func (m *Mock) nextETagSeq() uint64 {
+	var seq uint64
+
+	_ = m.etagSeq.Mutate(func(v *uint64) error {
+		*v++
+		seq = *v
+
+		return nil
+	})
+
+	return seq
 }
 
 // key keys the store by (resourceGroup, name). ARM names are case-insensitive, so
@@ -164,8 +178,7 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 		f.CreateTime = m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.0000000Z07:00")
 	}
 
-	m.etagSeq++
-	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag, m.etagSeq)
+	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag, m.nextETagSeq())
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), !existed, nil
@@ -246,8 +259,7 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 		f.PublicNetworkAccess = *upd.PublicNetworkAccess
 	}
 
-	m.etagSeq++
-	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag, m.etagSeq)
+	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag, m.nextETagSeq())
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), nil
