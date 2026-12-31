@@ -17,19 +17,21 @@ func TestWelcomeScript(t *testing.T) {
 
 	script := filepath.Join(repo(t).root, filepath.FromSlash(welcomeScript))
 
+	const star = "⭐ **If you like CloudEmu, please give it a [star](https://github.com/stackshy/cloudemu).** It helps other people find the project."
+
 	for name, tc := range map[string]struct {
 		what, found, issue, assigned string
 		says                         string // part of the comment, empty when it says nothing
 		assigns                      bool
 	}{
-		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!\n\nCodeRabbit writes a first review"},
-		"first one not in the search":    {what: "pull-request", found: "0", says: "a [star](https://github.com/stackshy/cloudemu) helps other people find it."},
+		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!\n\n" + star + "\n\nCodeRabbit writes a first review"},
+		"first one not in the search":    {what: "pull-request", found: "0", says: star},
 		"second pull request":            {what: "pull-request", found: "2"},
-		"first merge":                    {what: "merged", found: "1", says: "Your first contribution to CloudEmu is merged."},
+		"first merge":                    {what: "merged", found: "1", says: star + "\n\n**Keep contributing and qualify"},
 		"second merge":                   {what: "merged", found: "2"},
-		"first issue":                    {what: "issue", found: "1", says: "Thanks for your first issue, @ada!"},
+		"first issue":                    {what: "issue", found: "1", says: "Thanks for your first issue, @ada! A maintainer will look at it.\n\n" + star},
 		"second issue":                   {what: "issue", found: "2"},
-		"take a free issue":              {what: "take", found: "0", issue: "open ", assigned: "ada", says: "It's yours, @ada.", assigns: true},
+		"take a free issue":              {what: "take", found: "0", issue: "open ", assigned: "ada", says: "someone else can take it.\n\n" + star, assigns: true},
 		"take one GitHub can't assign":   {what: "take", found: "0", issue: "open ", says: "I couldn't assign you", assigns: true},
 		"take one of somebody else":      {what: "take", found: "0", issue: "open bob", says: "bob is already working on this one"},
 		"take your own again":            {what: "take", found: "1", issue: "open ada"},
@@ -55,6 +57,10 @@ func TestWelcomeScript(t *testing.T) {
 
 			if said := strings.Contains(calls, "issues/7/comments"); said != (tc.says != "") || !strings.Contains(calls, tc.says) {
 				t.Errorf("gh calls = %q, want a comment with %q", calls, tc.says)
+			}
+
+			if strings.Contains(calls, star) && !strings.Contains(tc.says, star) {
+				t.Errorf("gh calls = %q, want no second question for a star", calls)
 			}
 
 			if got := strings.Contains(calls, "assignees[]=ada"); got != tc.assigns {
