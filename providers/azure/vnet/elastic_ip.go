@@ -114,7 +114,7 @@ const publicIPHostOctets = 254
 // already handed out. The result is stored on the allocation, so it is stable
 // across reads and survives a snapshot restore. Callers must hold m.pipMu until
 // the allocation carrying the address is stored.
-func (m *Mock) publicAddress(allocID string) string {
+func (m *Mock) publicAddress(allocID, ipVersion string) string {
 	inUse := make(map[string]bool)
 	for _, e := range m.eips.All() {
 		inUse[e.PublicIP] = true
@@ -128,6 +128,9 @@ func (m *Mock) publicAddress(allocID string) string {
 		// Last octet stays in 1..254 so the address is never a network or
 		// broadcast-looking .0/.255.
 		addr := fmt.Sprintf("%d.%d.%d.%d", publicIPFirstOctet, b[1], b[2], int(b[3])%publicIPHostOctets+1)
+		if ipVersion == "IPv6" {
+			addr = fmt.Sprintf("2603:1000:%x:%x::%x", b[1], b[2], b[3])
+		}
 		if !inUse[addr] {
 			return addr
 		}
@@ -156,7 +159,7 @@ func (m *Mock) AllocateAddress(
 
 	eip := &eipData{
 		AllocationID:       allocID,
-		PublicIP:           m.publicAddress(allocID),
+		PublicIP:           m.publicAddress(allocID, cfg.IPVersion),
 		Tags:               copyTags(cfg.Tags),
 		SKU:                cfg.SKU,
 		SKUTier:            cfg.SKUTier,
