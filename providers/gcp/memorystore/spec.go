@@ -2,6 +2,7 @@ package memorystore
 
 import (
 	"context"
+	"encoding/json"
 	"hash/fnv"
 	"maps"
 	"math"
@@ -31,6 +32,8 @@ const (
 	privateServiceAccess = "PRIVATE_SERVICE_ACCESS"
 
 	autoRange = "auto"
+
+	fieldSecondaryIPRange = "secondaryIpRange"
 
 	// instancePrefix is the smallest range an instance fits in, replicaPrefix the
 	// smallest with read replicas and for a secondary range.
@@ -212,18 +215,36 @@ func checkRanges(spec, old *driver.RedisSpec) error {
 		return nil
 	}
 
-	return checkRange("secondaryIpRange", spec.SecondaryIPRange, spec.ConnectMode, replicaPrefix)
+	return checkRange(fieldSecondaryIPRange, spec.SecondaryIPRange, spec.ConnectMode, replicaPrefix)
 }
 
-// checkRange takes an IPv4 CIDR with a prefix of at most maxBits or, with
-// private service access, the name of an allocated range.
+// checkRange checks one range against the connect mode. With private service
+// access it names an allocated range, never a CIDR. With direct peering it is an
+// IPv4 CIDR: the secondary range exactly a /28, the reserved range large enough
+// for the instance.
 func checkRange(field, r, connectMode string, maxBits int) error {
-	if r == "" || (connectMode == privateServiceAccess && !strings.Contains(r, "/")) {
+	if r == "" {
+		return nil
+	}
+
+	if connectMode == privateServiceAccess {
+		if strings.Contains(r, "/") {
+			return errors.Newf(errors.InvalidArgument,
+				"%s %q must be the name of an allocated IP address range with %s", field, r, privateServiceAccess)
+		}
+
 		return nil
 	}
 
 	prefix, err := netip.ParsePrefix(r)
-	if err != nil || !prefix.Addr().Is4() || prefix.Bits() > maxBits {
+	valid := err == nil && prefix.Addr().Is4()
+
+	switch {
+	case field == fieldSecondaryIPRange:
+		if !valid || prefix.Bits() != replicaPrefix {
+			return errors.Newf(errors.InvalidArgument, "%s %q must be an IPv4 CIDR range of size /%d or \"auto\"", field, r, replicaPrefix)
+		}
+	case !valid || prefix.Bits() > maxBits:
 		return errors.Newf(errors.InvalidArgument, "%s %q must be an IPv4 CIDR range of /%d or larger", field, r, maxBits)
 	}
 
@@ -299,13 +320,36 @@ func (m *Mock) subnetRanges(ctx context.Context, network networkRef) ([]netip.Pr
 		}
 
 		for j := range subnets {
-			if p, err := netip.ParsePrefix(subnets[j].CIDRBlock); err == nil && subnets[j].VPCID == vpcs[i].ID {
-				ranges = append(ranges, p)
+			if subnets[j].VPCID == vpcs[i].ID {
+				ranges = append(ranges, subnetPrefixes(&subnets[j])...)
 			}
 		}
 	}
 
 	return ranges, nil
+}
+
+// subnetPrefixes lists the primary and the secondary ranges of a subnet.
+func subnetPrefixes(subnet *netdriver.SubnetInfo) []netip.Prefix {
+	var secondary []netdriver.GCPSecondaryRange
+
+	// A subnet without secondary ranges has no tag to decode.
+	_ = json.Unmarshal([]byte(subnet.Tags[netdriver.GCPSubnetSecondaryTag]), &secondary)
+
+	cidrs := []string{subnet.CIDRBlock}
+	for i := range secondary {
+		cidrs = append(cidrs, secondary[i].IPCIDRRange)
+	}
+
+	var ranges []netip.Prefix
+
+	for _, cidr := range cidrs {
+		if p, err := netip.ParsePrefix(cidr); err == nil {
+			ranges = append(ranges, p)
+		}
+	}
+
+	return ranges
 }
 
 // addressClaim is the address space an instance holds in its network.
@@ -314,25 +358,22 @@ type addressClaim struct {
 	ranges  []netip.Prefix
 }
 
-// usedAddresses is the address space an instance's ranges are checked against.
+// usedAddresses is the address space taken in an instance's authorized network,
+// which its ranges must stay clear of. Other networks have their own.
 type usedAddresses struct {
 	network networkRef
-	// inNetwork is what is taken in the instance's own network, which a requested
-	// range must not overlap. anywhere adds the instances of other networks, which
-	// a range picked by cloudemu avoids too.
-	inNetwork, anywhere []netip.Prefix
+	ranges  []netip.Prefix
 }
 
 func (u *usedAddresses) add(ranges ...netip.Prefix) {
-	u.inNetwork = append(u.inNetwork, ranges...)
-	u.anywhere = append(u.anywhere, ranges...)
+	u.ranges = append(u.ranges, ranges...)
 }
 
 // checkUnused refuses a requested CIDR range that overlaps a used one.
 func (u *usedAddresses) checkUnused(field string, r netip.Prefix) error {
-	if i := slices.IndexFunc(u.inNetwork, r.Overlaps); i >= 0 {
+	if i := slices.IndexFunc(u.ranges, r.Overlaps); i >= 0 {
 		return errors.Newf(errors.InvalidArgument, "%s %q overlaps %s, which is already in use in network %q",
-			field, r, u.inNetwork[i], u.network.name)
+			field, r, u.ranges[i], u.network.name)
 	}
 
 	return nil
@@ -387,7 +428,13 @@ func assignReservedRange(name string, spec *driver.RedisSpec, used *usedAddresse
 		return block, used.checkUnused("reservedIpRange", block)
 	}
 
-	block, err := freeBlock(name, primaryOffset, reservedBits(spec), used.anywhere)
+	// A picked block also leaves the secondary range the request names alone.
+	taken := used.ranges
+	if secondary, err := netip.ParsePrefix(spec.SecondaryIPRange); err == nil {
+		taken = append(slices.Clip(taken), secondary)
+	}
+
+	block, err := freeBlock(name, primaryOffset, reservedBits(spec), taken)
 	if err == nil && spec.ReservedIPRange == "" {
 		spec.ReservedIPRange = block.String()
 	}
@@ -434,7 +481,7 @@ func assignSecondaryRange(name string, spec *driver.RedisSpec, used *usedAddress
 		return nil
 	}
 
-	block, err := freeBlock(name, secondaryOffset, replicaPrefix, used.anywhere)
+	block, err := freeBlock(name, secondaryOffset, replicaPrefix, used.ranges)
 	if err != nil {
 		return err
 	}
@@ -450,12 +497,8 @@ func (m *Mock) usedRanges(except string, network networkRef) *usedAddresses {
 	used := &usedAddresses{network: network}
 
 	hold := func(key string, claim addressClaim) {
-		switch {
-		case key == except:
-		case claim.network == network:
+		if key != except && claim.network == network {
 			used.add(claim.ranges...)
-		default:
-			used.anywhere = append(used.anywhere, claim.ranges...)
 		}
 	}
 

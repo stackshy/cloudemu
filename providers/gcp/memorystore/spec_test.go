@@ -138,11 +138,13 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 		ok          bool
 	}{
 		{"10.0.0.0/28", "", true},
+		{"10.0.0.0/27", "", false},
 		{"10.0.0.0/29", "", false},
 		{"10.0.0.0/99", "", false},
 		{"my-allocated-range", "", false},
 		{"my-allocated-range", privateServiceAccess, true},
 		{"10.0.0.0/29", privateServiceAccess, false},
+		{"10.0.0.0/28", privateServiceAccess, false},
 	} {
 		err := checkRange("secondaryIpRange", tc.value, tc.mode, replicaPrefix)
 		assert.Equal(t, tc.ok, err == nil, "%+v: %v", tc, err)
@@ -210,6 +212,95 @@ func TestCheckInstanceMask(t *testing.T) {
 
 	for _, f := range []string{"redisVersion", "tier", "persistenceConfig.bad"} {
 		assert.ErrorContains(t, m.CheckInstanceMask(t.Context(), []string{"labels", f}), f)
+	}
+}
+
+// TestReservedRangeRulesPerConnectMode checks what each connect mode takes as
+// reservedIpRange: an allocated range name or a CIDR.
+func TestReservedRangeRulesPerConnectMode(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	for i, tc := range []struct {
+		value, mode string
+		ok          bool
+	}{
+		{"10.0.0.0/29", privateServiceAccess, false},
+		{"my-allocated-range", privateServiceAccess, true},
+		{"10.1.0.0/24", "", true},
+		{"my-allocated-range", "", false},
+	} {
+		_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c" + strconv.Itoa(i), NodeType: tierBasic,
+			Redis: &driver.RedisSpec{MemorySizeGB: 1, ReservedIPRange: tc.value, ConnectMode: tc.mode}})
+		assert.Equal(t, tc.ok, err == nil, "%+v: %v", tc, err)
+	}
+}
+
+// TestPickedRangeAvoidsRequestedSecondary checks that the block cloudemu picks
+// does not take the secondary range the same request names.
+func TestPickedRangeAvoidsRequestedSecondary(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	spec := driver.RedisSpec{MemorySizeGB: 5, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "auto"}
+	create := func() (*driver.CacheInfo, error) {
+		req := spec
+
+		return m.CreateCache(ctx, driver.CacheConfig{Name: "retry", NodeType: tierStandardHA, Redis: &req})
+	}
+
+	first, err := create()
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteCache(ctx, "retry"))
+
+	// The freed primary block of the same name is now asked for as secondary.
+	spec.SecondaryIPRange = first.Redis.ReservedIPRange
+
+	info, err := create()
+	require.NoError(t, err)
+	assert.False(t, netip.MustParsePrefix(info.Redis.ReservedIPRange).Overlaps(
+		netip.MustParsePrefix(info.Redis.SecondaryIPRange)), info.Redis.ReservedIPRange)
+}
+
+// TestOtherNetworksDoNotUseUpRanges checks that each project's network has its
+// own address space.
+func TestOtherNetworksDoNotUseUpRanges(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "big", NodeType: tierBasic, Scope: scope.Scope{Project: "other"},
+		Redis: &driver.RedisSpec{MemorySizeGB: 1, ReservedIPRange: "10.0.0.0/8"}})
+	require.NoError(t, err)
+
+	createTestCache(t, m, "mine")
+
+	_, err = m.CreateCache(ctx, driver.CacheConfig{Name: "full", NodeType: tierBasic, Scope: scope.Scope{Project: "other"}})
+	assert.Equal(t, errors.ResourceExhausted, errors.GetCode(err), "%v", err)
+}
+
+// TestRangesAvoidSecondarySubnetRanges checks the secondary ranges of a subnet
+// count as used.
+func TestRangesAvoidSecondarySubnetRanges(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+	net := vpc.New(m.opts)
+	m.SetNetworking(net)
+
+	network, err := net.CreateVPC(ctx, netdriver.VPCConfig{
+		CIDRBlock: "172.16.0.0/12", Tags: map[string]string{netdriver.GCPNetworkNameTag: "my-vpc"},
+	})
+	require.NoError(t, err)
+
+	_, err = net.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: network.ID, CIDRBlock: "172.21.0.0/24",
+		Tags: map[string]string{netdriver.GCPSubnetSecondaryTag: `[{"rangeName":"pods","ipCidrRange":"172.22.0.0/24"}]`}})
+	require.NoError(t, err)
+
+	for _, spec := range []driver.RedisSpec{
+		{MemorySizeGB: 5, AuthorizedNetwork: "my-vpc", ReservedIPRange: "172.22.0.0/29"},
+		{MemorySizeGB: 5, AuthorizedNetwork: "my-vpc", SecondaryIPRange: "172.22.0.16/28"},
+	} {
+		_, err = m.CreateCache(ctx, driver.CacheConfig{Name: "c", NodeType: tierStandardHA, Redis: &spec})
+		assert.ErrorContains(t, err, "overlaps 172.22.0.0/24")
 	}
 }
 
