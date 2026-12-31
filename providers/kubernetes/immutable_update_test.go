@@ -5,7 +5,12 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 )
 
 // TestImmutableConfigMapAndSecret changes an immutable object by PATCH and PUT:
@@ -49,6 +54,8 @@ func TestImmutableConfigMapAndSecret(t *testing.T) {
 
 			wantStatus(t, do(t, http.MethodPost, list, []byte(k.create)), http.StatusCreated)
 
+			created := getObject(t, url)
+
 			for patch, wantField := range k.refused {
 				var status metav1.Status
 
@@ -63,20 +70,104 @@ func TestImmutableConfigMapAndSecret(t *testing.T) {
 					len(status.Details.Causes) != 1 || status.Details.Causes[0].Field != wantField {
 					t.Errorf("patch %s: got status %+v, want Invalid for %s", patch, status, wantField)
 				}
+
+				assert.Equal(t, created, getObject(t, url), "stored after %s", patch)
 			}
 
 			// A PUT that leaves out the data and immutable clears them.
 			wantStatus(t, do(t, http.MethodPut, url, []byte(`{"metadata":{"name":"demo"}}`)), http.StatusUnprocessableEntity)
+			assert.Equal(t, created, getObject(t, url), "stored after the refused PUT")
+
 			wantStatus(t, do(t, http.MethodPut, url, []byte(k.create)), http.StatusOK)
 			wantStatus(t, mergePatch(t, url, `{"metadata":{"labels":{"l":"1"},"annotations":{"n":"1"}}}`), http.StatusOK)
+
+			stored := getObject(t, url)
+			meta, _ := stored["metadata"].(map[string]any)
+			assert.Equal(t, map[string]any{"l": "1"}, meta["labels"])
+			assert.Equal(t, map[string]any{"n": "1"}, meta["annotations"])
+
+			for _, field := range []string{"data", "binaryData", "immutable"} {
+				assert.Equal(t, created[field], stored[field], field)
+			}
 
 			// Only deleting it makes room for other data.
 			wantStatus(t, do(t, http.MethodDelete, url, nil), http.StatusOK)
 			wantStatus(t, do(t, http.MethodPost, list, []byte(`{"metadata":{"name":"demo"}}`)), http.StatusCreated)
 			wantStatus(t, mergePatch(t, url, `{"data":{"a":"Mg=="}}`), http.StatusOK)
 			wantStatus(t, mergePatch(t, url, `{"immutable":true}`), http.StatusOK)
+
+			stored = getObject(t, url)
+			assert.Equal(t, map[string]any{"a": "Mg=="}, stored["data"])
+			assert.Equal(t, true, stored["immutable"])
 		})
 	}
+}
+
+// TestImmutableConfigMap_ClientGo checks the error client-go gets for new data.
+func TestImmutableConfigMap_ClientGo(t *testing.T) {
+	ctx := t.Context()
+	configMaps := newDelFixture(t).cs.CoreV1().ConfigMaps("default")
+	immutable := true
+
+	created, err := configMaps.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo"}, Immutable: &immutable, Data: map[string]string{"a": "1"},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	changed := created.DeepCopy()
+	changed.Data["a"] = "2"
+
+	_, err = configMaps.Update(ctx, changed, metav1.UpdateOptions{})
+	wantInvalidData(t, err)
+
+	_, err = configMaps.Patch(ctx, "demo", types.StrategicMergePatchType, []byte(`{"data":{"a":"2"}}`), metav1.PatchOptions{})
+	wantInvalidData(t, err)
+
+	stored, err := configMaps.Get(ctx, "demo", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, created, stored)
+}
+
+// TestImmutableSecret_ClientGo checks the error client-go gets for new data.
+func TestImmutableSecret_ClientGo(t *testing.T) {
+	ctx := t.Context()
+	secrets := newDelFixture(t).cs.CoreV1().Secrets("default")
+	immutable := true
+
+	created, err := secrets.Create(ctx, &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "demo"}, Immutable: &immutable, Data: map[string][]byte{"a": []byte("1")},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	changed := created.DeepCopy()
+	changed.Data["a"] = []byte("2")
+
+	_, err = secrets.Update(ctx, changed, metav1.UpdateOptions{})
+	wantInvalidData(t, err)
+
+	_, err = secrets.Patch(ctx, "demo", types.StrategicMergePatchType, []byte(`{"stringData":{"a":"2"}}`), metav1.PatchOptions{})
+	wantInvalidData(t, err)
+
+	stored, err := secrets.Get(ctx, "demo", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, created, stored)
+}
+
+// wantInvalidData checks that err is the apiserver's Invalid error for data.
+func wantInvalidData(t *testing.T, err error) {
+	t.Helper()
+
+	require.True(t, apierrors.IsInvalid(err), "got %v, want Invalid", err)
+
+	cause, ok := apierrors.StatusCause(err, metav1.CauseTypeForbidden)
+	require.True(t, ok, "got %v, want a Forbidden cause", err)
+	assert.Equal(t, "data", cause.Field)
+}
+
+func getObject(t *testing.T, url string) map[string]any {
+	t.Helper()
+
+	return decodeMap(t, do(t, http.MethodGet, url, nil).Body)
 }
 
 func mergePatch(t *testing.T, url, patch string) *http.Response {
