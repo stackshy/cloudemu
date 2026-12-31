@@ -150,11 +150,6 @@ func TestOperationMethodsPerService(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := fullServer(t)
 
-			if code, body := do(t, ts, http.MethodPost, "/compute/v1/projects/demo/global/networks",
-				`{"name":"default","autoCreateSubnetworks":false}`); code != http.StatusOK {
-				t.Fatalf("create network = %d %s", code, body)
-			}
-
 			_, created := do(t, ts, http.MethodPost, tc.path, tc.body)
 
 			opPrefix := tc.opPrefix
