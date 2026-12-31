@@ -2,10 +2,12 @@ package bastion_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/azure/bastion"
 	"github.com/stackshy/cloudemu/v2/services/bastion/driver"
 )
@@ -50,6 +52,10 @@ func TestCreateInjectsDefaults(t *testing.T) {
 
 	if stored.ScaleUnits != 2 {
 		t.Errorf("scaleUnits = %d, want 2 default", stored.ScaleUnits)
+	}
+
+	if stored.ScaleUnitsSet {
+		t.Error("scaleUnitsSet = true, want false on stored host")
 	}
 
 	if stored.DNSName == "" {
@@ -270,6 +276,12 @@ func TestCreateRejectsInvalidSKUAndSettings(t *testing.T) {
 	cases := map[string]driver.BastionHost{
 		"unknown sku": {
 			SKUName:          "Ultra",
+			IPConfigurations: validIPConfigs(),
+		},
+		"standard scaleUnits explicit 0": {
+			SKUName:          "Standard",
+			ScaleUnits:       0,
+			ScaleUnitsSet:    true,
 			IPConfigurations: validIPConfigs(),
 		},
 		"standard scaleUnits 1": {
@@ -500,5 +512,111 @@ func TestInvalidUpdatePreservesExistingHost(t *testing.T) {
 
 	if got.ScaleUnits != 4 {
 		t.Errorf("scaleUnits = %d after rejected update, want 4", got.ScaleUnits)
+	}
+}
+
+func TestUpdateBastionHostTags(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	if _, err := m.UpdateBastionHostTags(ctx, "rg", "missing", map[string]string{"a": "1"}); !cerrors.IsNotFound(err) {
+		t.Fatalf("missing host err = %v, want NotFound", err)
+	}
+
+	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "b1", driver.BastionHost{
+		SKUName:          "Standard",
+		ScaleUnits:       4,
+		Tags:             map[string]string{"env": "prod", "team": "net"},
+		IPConfigurations: validIPConfigs(),
+	})
+	requireNoError(t, err)
+
+	// nil tags leaves existing tags untouched.
+	got, err := m.UpdateBastionHostTags(ctx, "rg", "b1", nil)
+	requireNoError(t, err)
+
+	if len(got.Tags) != 2 || got.Tags["env"] != "prod" || got.Tags["team"] != "net" {
+		t.Fatalf("nil update tags = %v, want {env:prod team:net}", got.Tags)
+	}
+
+	// Non-nil map replaces tags wholesale; mutating caller input or returned map
+	// must not affect stored state.
+	input := map[string]string{"env": "dev"}
+	got, err = m.UpdateBastionHostTags(ctx, "rg", "b1", input)
+	requireNoError(t, err)
+
+	input["env"] = "mutated-input"
+	got.Tags["env"] = "mutated-output"
+
+	stored, err := m.GetBastionHost(ctx, "rg", "b1")
+	requireNoError(t, err)
+
+	if len(stored.Tags) != 1 || stored.Tags["env"] != "dev" {
+		t.Fatalf("stored tags = %v, want only {env:dev}", stored.Tags)
+	}
+
+	if stored.ScaleUnits != 4 {
+		t.Errorf("scaleUnits = %d, want 4", stored.ScaleUnits)
+	}
+
+	// Empty non-nil map clears all tags.
+	got, err = m.UpdateBastionHostTags(ctx, "rg", "b1", map[string]string{})
+	requireNoError(t, err)
+
+	if len(got.Tags) != 0 {
+		t.Fatalf("empty update tags = %v, want empty", got.Tags)
+	}
+
+	stored, err = m.GetBastionHost(ctx, "rg", "b1")
+	requireNoError(t, err)
+
+	if len(stored.Tags) != 0 {
+		t.Fatalf("stored tags after clear = %v, want empty", stored.Tags)
+	}
+}
+
+func TestUpdateTagsOnRestoredLegacySnapshot(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	const snapState = `{"hosts":{` +
+		`"rg/std-no-ip":{"Name":"std-no-ip","ResourceGroup":"rg","SKUName":"Standard",` +
+		`"DNSName":"std.bastion.azure.com","ScaleUnits":2,"Tags":{"old":"1"},"IPConfigurations":null},` +
+		`"rg/legacy-ultra":{"Name":"legacy-ultra","ResourceGroup":"rg","SKUName":"Ultra",` +
+		`"DNSName":"ultra.bastion.azure.com","ScaleUnits":0,"Tags":{"old":"1"},"IPConfigurations":null}` +
+		`}}`
+
+	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: json.RawMessage(snapState)}))
+
+	for _, tc := range []struct {
+		name      string
+		wantSKU   string
+		wantUnits int
+		wantDNS   string
+	}{
+		{name: "std-no-ip", wantSKU: "Standard", wantUnits: 2, wantDNS: "std.bastion.azure.com"},
+		{name: "legacy-ultra", wantSKU: "Ultra", wantUnits: 0, wantDNS: "ultra.bastion.azure.com"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := m.UpdateBastionHostTags(ctx, "rg", tc.name, map[string]string{"env": "dev"})
+			requireNoError(t, err)
+
+			if len(got.Tags) != 1 || got.Tags["env"] != "dev" {
+				t.Errorf("tags = %v, want only {env:dev}", got.Tags)
+			}
+
+			if got.SKUName != tc.wantSKU || got.ScaleUnits != tc.wantUnits || got.DNSName != tc.wantDNS {
+				t.Errorf("got (%q, %d, %q), want (%q, %d, %q)",
+					got.SKUName, got.ScaleUnits, got.DNSName, tc.wantSKU, tc.wantUnits, tc.wantDNS)
+			}
+		})
+	}
+
+	_, _, err := m.CreateOrUpdateBastionHost(ctx, "rg", "std-no-ip", driver.BastionHost{
+		SKUName:    "Standard",
+		ScaleUnits: 3,
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("settings change without ipConfigurations err = %v, want InvalidArgument", err)
 	}
 }

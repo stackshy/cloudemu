@@ -13,7 +13,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [AppConfiguration](./appconfiguration.md): 6 operations
 - [AppGateway](./appgateway.md): 6 operations
 - [AppInsights](./appinsights.md): 11 operations
-- [Bastion](./bastion.md): 4 operations
+- [Bastion](./bastion.md): 5 operations
 - [Batch](./batch.md): 14 operations
 - [BlobStorage](./blobstorage.md): 35 operations
 - [Cache](./cache.md): 17 operations

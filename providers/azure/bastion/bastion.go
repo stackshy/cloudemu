@@ -6,7 +6,6 @@ package bastion
 
 import (
 	"context"
-	"reflect"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -99,19 +98,17 @@ func (m *Mock) CreateOrUpdateBastionHost(
 
 	stored.SKUName = sku
 
-	if stored.ScaleUnits == 0 {
+	if stored.ScaleUnits == 0 && !stored.ScaleUnitsSet {
 		stored.ScaleUnits = defaultScaleUnits
 	}
 
-	existing, existed := m.hosts.Get(key(rg, name))
+	stored.ScaleUnitsSet = false
 
-	// A write that changes nothing but tags (the PATCH/UpdateTags path) must not
-	// revalidate settings of a host stored before these checks existed.
-	if !existed || !sameConfig(&existing, &stored) {
-		if err = validateHost(&stored); err != nil {
-			return nil, false, err
-		}
+	if err = validateHost(&stored); err != nil {
+		return nil, false, err
 	}
+
+	existing, existed := m.hosts.Get(key(rg, name))
 
 	switch {
 	case existed && existing.DNSName != "":
@@ -255,6 +252,34 @@ func (m *Mock) GetBastionHost(_ context.Context, rg, name string) (*driver.Basti
 	return &out, nil
 }
 
+// UpdateBastionHostTags replaces the tags of an existing host atomically
+// without revalidating unchanged settings. A nil tags map leaves existing tags
+// untouched; a non-nil map (including empty) replaces them wholesale.
+func (m *Mock) UpdateBastionHostTags(
+	_ context.Context, rg, name string, tags map[string]string,
+) (*driver.BastionHost, error) {
+	var out driver.BastionHost
+
+	found, err := m.hosts.Mutate(key(rg, name), func(h *driver.BastionHost) error {
+		if tags != nil {
+			h.Tags = cloneStringMap(tags)
+		}
+
+		out = cloneHost(*h)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "bastion host %q not found", name)
+	}
+
+	return &out, nil
+}
+
 // DeleteBastionHost removes the stored host.
 func (m *Mock) DeleteBastionHost(ctx context.Context, rg, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/bastionHosts", name)
@@ -282,16 +307,6 @@ func (m *Mock) ListBastionHosts(_ context.Context, rg string) ([]driver.BastionH
 	}
 
 	return out, nil
-}
-
-// sameConfig reports whether two hosts differ at most in tags, i.e. the write
-// replaces no setting.
-func sameConfig(a, b *driver.BastionHost) bool {
-	x, y := cloneHost(*a), cloneHost(*b)
-	x.Tags, y.Tags = nil, nil
-	x.DNSName, y.DNSName = "", ""
-
-	return reflect.DeepEqual(x, y)
 }
 
 // cloneHost deep-copies a host so stored and returned values never alias a

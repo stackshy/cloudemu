@@ -1,16 +1,6 @@
 package bastion
 
-import (
-	"math"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-)
-
-// Inclusive scaleUnits bounds accepted for an explicit value.
-const (
-	minScaleUnits = 2
-	maxScaleUnits = 50
-)
+import "encoding/json"
 
 // Small generic-JSON extraction helpers shared by the bastion operations. All
 // are defensive: a missing or wrongly-typed field yields the zero value rather
@@ -25,23 +15,48 @@ func skuName(sku *skuJSON) string {
 	return sku.Name
 }
 
-// scaleUnitsFromProps reads properties.scaleUnits (a JSON number decodes to
-// float64). An absent field yields 0 so the store applies the default; an
-// explicit value that is not an integer in the allowed range is rejected rather
-// than truncated or silently defaulted.
-func scaleUnitsFromProps(props map[string]any) (int, error) {
-	raw, present := props[scaleUnitsKey]
-	if !present || raw == nil {
-		return 0, nil
+// decodeScaleUnits decodes properties.scaleUnits as an optional JSON int32.
+// Absent or null yields (0, false, nil) so the provider applies the default;
+// an explicit integer yields (value, true, nil) so the provider enforces the
+// allowed range (including rejecting an explicit 0). Fractional or non-numeric
+// values fail JSON decoding.
+func decodeScaleUnits(raw map[string]json.RawMessage) (units int, set bool, err error) {
+	v, ok := raw[scaleUnitsKey]
+	if !ok {
+		return 0, false, nil
 	}
 
-	v, ok := raw.(float64)
-	if !ok || v != math.Trunc(v) || v < minScaleUnits || v > maxScaleUnits {
-		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"scaleUnits must be an integer between %d and %d.", minScaleUnits, maxScaleUnits)
+	var p *int32
+	if uerr := json.Unmarshal(v, &p); uerr != nil {
+		return 0, false, uerr
 	}
 
-	return int(v), nil
+	if p == nil {
+		return 0, false, nil
+	}
+
+	return int(*p), true, nil
+}
+
+// decodeProps decodes each entry of raw into generic JSON values for the
+// modeled helpers and OtherProps echo.
+func decodeProps(raw map[string]json.RawMessage) (map[string]any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+
+	out := make(map[string]any, len(raw))
+
+	for k, v := range raw {
+		var val any
+		if err := json.Unmarshal(v, &val); err != nil {
+			return nil, err
+		}
+
+		out[k] = val
+	}
+
+	return out, nil
 }
 
 // boolField reads m[key] as a *bool: the pointer target when present, or nil so

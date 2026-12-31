@@ -33,7 +33,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `azuresearch`: Azure [Search](./azure/search.md) (53 operations)
 - `backup`: AWS [Backup](./aws/backup.md) (25 operations)
 - `backupdr`: GCP [BackupDR](./gcp/backupdr.md) (6 operations)
-- `bastion`: Azure [Bastion](./azure/bastion.md) (4 operations)
+- `bastion`: Azure [Bastion](./azure/bastion.md) (5 operations)
 - `batch`: AWS [Batch](./aws/batch.md) (24 operations)
 - `bedrock`: AWS [Bedrock](./aws/bedrock.md) (65 operations)
 - `bedrockagent`: AWS [BedrockAgent](./aws/bedrockagent.md) (32 operations)

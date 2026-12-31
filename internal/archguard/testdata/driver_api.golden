@@ -689,6 +689,7 @@ services/bastion/driver.BastionHosts.CreateOrUpdateBastionHost(context.Context, 
 services/bastion/driver.BastionHosts.DeleteBastionHost(context.Context, string, string) error
 services/bastion/driver.BastionHosts.GetBastionHost(context.Context, string, string) (*BastionHost, error)
 services/bastion/driver.BastionHosts.ListBastionHosts(context.Context, string) ([]BastionHost, error)
+services/bastion/driver.BastionHosts.UpdateBastionHostTags(context.Context, string, string, map[string]string) (*BastionHost, error)
 services/batch/driver.Batch.CancelJob(context.Context, string, string) error
 services/batch/driver.Batch.CreateComputeEnvironment(context.Context, CreateComputeEnvironmentInput) (*ComputeEnvironment, error)
 services/batch/driver.Batch.CreateJobQueue(context.Context, CreateJobQueueInput) (*JobQueue, error)

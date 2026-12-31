@@ -32,7 +32,7 @@
 {"error":{"code":"InvalidParameter","message":"Invalid Bastion host sku \"Ultra\". Allowed values are Developer, Basic, Standard, Premium."}}
 == create a bastion with scaleUnits out of range
 400 application/json
-{"error":{"code":"InvalidParameter","message":"scaleUnits must be an integer between 2 and 50."}}
+{"error":{"code":"InvalidParameter","message":"scaleUnits must be between 2 and 50, got 99."}}
 == create a Basic bastion with scaleUnits 5
 400 application/json
 {"error":{"code":"InvalidParameter","message":"scaleUnits cannot be set to 5 for Bastion host sku Basic; host scaling requires Standard or Premium."}}

@@ -3,6 +3,7 @@ package bastion
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
 )
@@ -13,14 +14,14 @@ import (
 // fully-provisioned body (provisioningState=Succeeded) completes the poller on
 // the first response: 201 on create, 200 on update.
 func (h *Handler) createOrUpdateBastionHost(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	var body bastionHostJSON
+	var body bastionHostRequest
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	host, err := buildBastionHost(&body)
+	host, err := decodeBastionHost(&body)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
@@ -58,18 +59,7 @@ func (h *Handler) updateBastionHostTags(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	stored, err := h.hosts.GetBastionHost(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	replaced := *stored
-	if body.Tags != nil {
-		replaced.Tags = body.Tags
-	}
-
-	updated, _, err := h.hosts.CreateOrUpdateBastionHost(r.Context(), rp.ResourceGroup, rp.ResourceName, replaced)
+	updated, err := h.hosts.UpdateBastionHostTags(r.Context(), rp.ResourceGroup, rp.ResourceName, body.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -110,12 +100,17 @@ func (h *Handler) listBastionHosts(w http.ResponseWriter, r *http.Request, rp *a
 
 // --- request → native model ---
 
-// buildBastionHost maps the ARM request body to the native store model. sku and
+// decodeBastionHost maps the ARM request body to the native store model. sku and
 // zones are top-level; scaleUnits, the feature toggles and ipConfigurations are
 // extracted from the properties object; every other property is preserved
 // verbatim in OtherProps.
-func buildBastionHost(body *bastionHostJSON) (bastiondriver.BastionHost, error) {
-	units, err := scaleUnitsFromProps(body.Properties)
+func decodeBastionHost(body *bastionHostRequest) (bastiondriver.BastionHost, error) {
+	units, unitsSet, err := decodeScaleUnits(body.Properties)
+	if err != nil {
+		return bastiondriver.BastionHost{}, err
+	}
+
+	props, err := decodeProps(body.Properties)
 	if err != nil {
 		return bastiondriver.BastionHost{}, err
 	}
@@ -126,16 +121,17 @@ func buildBastionHost(body *bastionHostJSON) (bastiondriver.BastionHost, error) 
 		Tags:                body.Tags,
 		SKUName:             skuName(body.SKU),
 		ScaleUnits:          units,
-		DisableCopyPaste:    boolField(body.Properties, disableCopyPasteKey),
-		EnableTunneling:     boolField(body.Properties, enableTunnelingKey),
-		EnableIPConnect:     boolField(body.Properties, enableIPConnectKey),
-		EnableShareableLink: boolField(body.Properties, enableShareableLinkKey),
-		EnableFileCopy:      boolField(body.Properties, enableFileCopyKey),
-		EnableKerberos:      boolField(body.Properties, enableKerberosKey),
-		IPConfigurations:    buildIPConfigs(body.Properties),
+		ScaleUnitsSet:       unitsSet,
+		DisableCopyPaste:    boolField(props, disableCopyPasteKey),
+		EnableTunneling:     boolField(props, enableTunnelingKey),
+		EnableIPConnect:     boolField(props, enableIPConnectKey),
+		EnableShareableLink: boolField(props, enableShareableLinkKey),
+		EnableFileCopy:      boolField(props, enableFileCopyKey),
+		EnableKerberos:      boolField(props, enableKerberosKey),
+		IPConfigurations:    buildIPConfigs(props),
 	}
 
-	host.OtherProps = bastionOtherProps(body.Properties)
+	host.OtherProps = bastionOtherProps(props)
 
 	return host, nil
 }
