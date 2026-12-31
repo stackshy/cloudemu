@@ -12,6 +12,7 @@ import (
 const (
 	maskAll = "*"
 
+	pathName            = "name"
 	pathDescription     = "description"
 	pathSchedule        = "schedule"
 	pathTimeZone        = "timeZone"
@@ -60,6 +61,14 @@ func expandMask(mask []string) []string {
 // maskHas reports whether mask names the scalar field path.
 func maskHas(mask []string, path string) bool {
 	return slices.ContainsFunc(expandMask(mask), func(p string) bool { return camelPath(p) == path })
+}
+
+// maskHasTarget reports whether mask names a target or a field inside one.
+func maskHasTarget(mask []string) bool {
+	return slices.ContainsFunc(expandMask(mask), func(p string) bool {
+		head, _, _ := strings.Cut(camelPath(p), ".")
+		return head == pathHTTPTarget || head == pathPubsubTarget || head == pathAppEngineTarget
+	})
 }
 
 // camelPath converts a snake_case mask path (the proto spelling) to the
@@ -135,7 +144,7 @@ func applyScalar(job, patch *driver.Job, path string) bool {
 		job.TimeZone = patch.TimeZone
 	case pathAttemptDeadline:
 		job.AttemptDeadline = patch.AttemptDeadline
-	case "name", "state", "scheduleTime", "lastAttemptTime", "userUpdateTime", "satisfiesPzs",
+	case pathName, "state", "scheduleTime", "lastAttemptTime", "userUpdateTime", "satisfiesPzs",
 		"status", "status.code", "status.message", "status.details":
 	default:
 		return false

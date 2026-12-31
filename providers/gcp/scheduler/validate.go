@@ -8,9 +8,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
 
-const methodPost = "POST"
+const (
+	methodPost  = "POST"
+	methodPut   = "PUT"
+	methodPatch = "PATCH"
+)
 
-// validateTargets checks that a new job has one target with a known method.
+// validateTargets checks that a job has one target, with a known method and a
+// body only where the method allows one.
 // https://cloud.google.com/scheduler/docs/reference/rest/v1/projects.locations.jobs#Job
 func validateTargets(cfg *driver.JobConfig) error {
 	set := 0
@@ -60,9 +65,9 @@ func validateBodies(cfg *driver.JobConfig) error {
 
 func allowsBody(method string, allowPatch bool) bool {
 	switch cmp.Or(method, methodPost) {
-	case methodPost, "PUT":
+	case methodPost, methodPut:
 		return true
-	case "PATCH":
+	case methodPatch:
 		return allowPatch
 	default:
 		return false
@@ -70,7 +75,7 @@ func allowsBody(method string, allowPatch bool) bool {
 }
 
 func validMethod(m string) bool {
-	return slices.Contains([]string{"", methodPost, "GET", "HEAD", "PUT", "DELETE", "PATCH", "OPTIONS"}, m)
+	return slices.Contains([]string{"", methodPost, "GET", "HEAD", methodPut, "DELETE", methodPatch, "OPTIONS"}, m)
 }
 
 // defaultMethods sets POST on a target that names no method.

@@ -591,6 +591,32 @@ func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
 	}
 }
 
+// TestPatchUnrelatedFieldOnLegacyInvalidTarget: a job stored with a body its
+// method forbids can still have other fields patched; touching its target is
+// validated.
+func TestPatchUnrelatedFieldOnLegacyInvalidTarget(t *testing.T) {
+	ctx := context.Background()
+	name := parent + "/jobs/legacy"
+
+	snap := []byte(`{"jobs":{"` + name + `":{"Name":"` + name + `","Schedule":"0 * * * *","State":"ENABLED",` +
+		`"HTTPTarget":{"URI":"https://x.example","HTTPMethod":"GET","Body":"aGk="}}}}`)
+
+	m := newMock()
+	if err := m.Restore(ctx, snapshot.Segment{State: snap}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, driver.JobConfig{Name: name, Description: "kept"}, []string{"description"})
+	if err != nil || got.Description != "kept" {
+		t.Fatalf("PatchJob description = %+v, %v; want success", got, err)
+	}
+
+	cfg := driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{URI: "https://y.example"}}
+	if _, err := m.PatchJob(ctx, cfg, []string{"http_target.uri"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob http_target.uri on a GET job with a body err = %v, want InvalidArgument", err)
+	}
+}
+
 // patchOne creates base, patches it with cfg under mask and returns the result.
 func patchOne(t *testing.T, base, cfg driver.JobConfig, mask ...string) *driver.Job {
 	t.Helper()
