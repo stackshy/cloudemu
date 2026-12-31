@@ -226,7 +226,7 @@ func TestSDKLocations(t *testing.T) {
 
 // TestSDKLocationsFilter: locations.list narrows by filter before paging (GCP-225).
 func TestSDKLocationsFilter(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -274,7 +274,7 @@ func TestSDKLocationsFilter(t *testing.T) {
 // TestLocationsFilterNoMatchBody: a filter that matches nothing leaves the
 // locations out of the body instead of sending null, which the SDK hides (GCP-225).
 func TestLocationsFilterNoMatchBody(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
 	t.Cleanup(ts.Close)
 
 	resp, err := http.Get(ts.URL + "/secretmanager.googleapis.com/v1/" + parent + "/locations?filter=locationId%3Dmoon-1")
