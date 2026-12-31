@@ -79,6 +79,8 @@ type instanceSnapshot struct {
 	BootScript     string                  `json:"bootScript,omitempty"`
 	NICRefs        []driver.AzureNICRef    `json:"nicRefs,omitempty"`
 	NICIDs         []string                `json:"networkInterfaceIds,omitempty"`
+	ComputerName   string                  `json:"computerName,omitempty"`
+	AdminUsername  string                  `json:"adminUsername,omitempty"`
 }
 
 type asgSnapshot struct {
@@ -122,6 +124,7 @@ func (m *Mock) snapshotInstances() map[string]*instanceSnapshot {
 			Region: d.Region, ResourceGroup: d.ResourceGroup, PowerState: d.PowerState,
 			Generalized: d.Generalized, Identity: d.Identity, EngineBacked: d.engineBacked, BootScript: d.bootScript,
 			NICRefs: d.NICRefs, NICIDs: d.NetworkInterfaceIDs,
+			ComputerName: d.ComputerName, AdminUsername: d.AdminUsername,
 		}
 	}
 
@@ -236,6 +239,7 @@ func (m *Mock) restoreInstances(instances map[string]*instanceSnapshot) {
 			Region: s.Region, ResourceGroup: s.ResourceGroup, PowerState: s.PowerState,
 			Generalized: s.Generalized, Identity: s.Identity, engineBacked: s.EngineBacked, bootScript: s.BootScript,
 			NICRefs: s.NICRefs, NetworkInterfaceIDs: s.NICIDs,
+			ComputerName: s.ComputerName, AdminUsername: s.AdminUsername,
 		})
 		// Re-register with the state machine so lifecycle transitions
 		// (Start/Stop/Terminate) validate against the restored state.

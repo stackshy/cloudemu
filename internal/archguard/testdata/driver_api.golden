@@ -3795,6 +3795,7 @@ services/logging/driver.AzureLogging.ListWorkspaces(context.Context, scope.Scope
 services/logging/driver.AzureLogging.PutWorkspaceChild(context.Context, string, string, string, *ChildResource) (*ChildResource, error)
 services/logging/driver.GCPAuditSink.RecordAuditEntry(context.Context, *GCPLogEntry) error
 services/logging/driver.GCPLogging.CreateBucket(context.Context, string, string, *LogBucket) (*LogBucket, error)
+services/logging/driver.GCPLogging.CreateBucketAsync(context.Context, string, string, *LogBucket) (*LogBucket, error)
 services/logging/driver.GCPLogging.CreateExclusion(context.Context, string, *LogExclusion) (*LogExclusion, error)
 services/logging/driver.GCPLogging.CreateLogMetric(context.Context, string, *LogBasedMetric) (*LogBasedMetric, error)
 services/logging/driver.GCPLogging.CreateSink(context.Context, string, *LogSink) (*LogSink, error)
@@ -3818,6 +3819,7 @@ services/logging/driver.GCPLogging.ListLogNames(context.Context, string) ([]stri
 services/logging/driver.GCPLogging.ListSinks(context.Context, string) ([]LogSink, error)
 services/logging/driver.GCPLogging.ListViews(context.Context, string, string, string) ([]LogView, error)
 services/logging/driver.GCPLogging.UpdateBucket(context.Context, string, string, string, *BucketUpdate) (*LogBucket, error)
+services/logging/driver.GCPLogging.UpdateBucketAsync(context.Context, string, string, string, *BucketUpdate) (*LogBucket, error)
 services/logging/driver.GCPLogging.UpdateExclusion(context.Context, string, string, *ExclusionUpdate) (*LogExclusion, error)
 services/logging/driver.GCPLogging.UpdateLogMetric(context.Context, string, *LogBasedMetric) (*LogBasedMetric, error)
 services/logging/driver.GCPLogging.UpdateSink(context.Context, string, string, *SinkUpdate) (*LogSink, error)
@@ -6044,11 +6046,13 @@ services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled(context.Context) (
 services/storage/driver.AzureSoftDeleteBlob.UndeleteBlob(context.Context, string, string) error
 services/storage/driver.AzureStorageAccountMover.MoveStorageAccount(context.Context, string, string, string) error
 services/storage/driver.AzureStorageAccounts.CheckAccountSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckBlobServiceName(string) error
 services/storage/driver.AzureStorageAccounts.CheckContainerResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicy(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicyName(string, string) error
 services/storage/driver.AzureStorageAccounts.CheckQueueResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckServiceSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckStorageAccountLocation(string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountName(string) error
 services/storage/driver.AzureStorageAccounts.CheckStorageAccountSKU(string) error
 services/storage/driver.AzureStorageAccounts.CheckTableResource(string) error

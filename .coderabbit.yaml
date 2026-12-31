@@ -12,7 +12,8 @@ reviews:
     enabled: true
     drafts: false
     auto_incremental_review: true
-    auto_pause_after_reviewed_commits: 0 # never pause, a late push needs a review too
+    auto_pause_after_reviewed_commits: 0 # until the label below, each push gets a review
+    labels: ["!human-review"] # a maintainer has it now (.github/scripts/handover.sh)
     base_branches: [master] # release pull requests, besides development
 
   # Leave the text of the author alone.

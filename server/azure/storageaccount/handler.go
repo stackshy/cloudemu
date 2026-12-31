@@ -520,6 +520,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
+	if err := h.accounts.CheckStorageAccountLocation(body.Location); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	// Create-or-update: the same name in the same resource group re-applies the
 	// account's attributes. A name owned elsewhere fails like real Azure, where
 	// account names are globally unique.
