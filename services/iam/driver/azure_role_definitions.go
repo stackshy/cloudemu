@@ -67,7 +67,8 @@ type AzureRoleDefinitions interface {
 	// A replaced role keeps its createdOn.
 	UpsertRoleDefinition(ctx context.Context, cfg *AzureRoleDefinitionConfig) (*AzureRoleDefinition, error)
 	// GetRoleDefinition returns the custom or built-in role with the id.
-	// A built-in role exists at every scope and comes back at scope.
+	// A built-in role exists at every scope. Its Scope is "/subscriptions/{id}"
+	// when read at or below a subscription, including a resource group, and "/" otherwise.
 	GetRoleDefinition(ctx context.Context, scope, id string) (*AzureRoleDefinition, error)
 	// ListRoleDefinitions returns the roles available at a scope.
 	// These are the built-in roles, then the custom roles written at scope or

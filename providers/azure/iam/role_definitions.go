@@ -203,10 +203,12 @@ func (m *Mock) GetRoleDefinition(_ context.Context, at, id string) (*driver.Azur
 // builtInScopePrefix is the scope a built-in role definition is rooted at
 // when read at at: "/subscriptions/{id}" for a scope at or below that
 // subscription, "/" for every other scope (tenant root, management group).
+// The subscription id is normalized to lower case because ARM scope segments
+// compare case-insensitively.
 func builtInScopePrefix(at string) string {
 	parts := strings.Split(strings.Trim(driver.CanonicalScope(at), "/"), "/")
 	if len(parts) >= 2 && parts[1] != "" && strings.EqualFold(parts[0], "subscriptions") {
-		return "/" + parts[0] + "/" + parts[1]
+		return "/subscriptions/" + strings.ToLower(parts[1])
 	}
 
 	return "/"

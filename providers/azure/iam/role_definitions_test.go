@@ -198,6 +198,10 @@ func TestBuiltInRoleReadOnly(t *testing.T) {
 	root, err := m.GetRoleDefinition(ctx, "/", readerRoleID)
 	require.NoError(t, err)
 	assert.Equal(t, "/", root.Scope, "built-in role ID scope is the tenant root outside a subscription")
+
+	mixedCase, err := m.GetRoleDefinition(ctx, "/SUBSCRIPTIONS/S1/resourceGroups/RG1", readerRoleID)
+	require.NoError(t, err)
+	assert.Equal(t, roleDefTestSub, mixedCase.Scope, "subscription prefix is case-normalized")
 }
 
 // TestRoleDefinitionTimesUseClock: both times come from the provider's clock
