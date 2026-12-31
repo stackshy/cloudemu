@@ -279,7 +279,7 @@ func planOf(ctx context.Context, root, commit string) (plan, error) {
 	}
 	defer remove()
 
-	p, _, err := planFor(ctx, dir, commit+"~1", commit, nil)
+	p, _, err := planFor(ctx, dir, commit+"~1", commit)
 
 	return p, err
 }
@@ -370,13 +370,8 @@ func (p *plan) leftOut(r red) []string {
 	kind, rest, _ := strings.Cut(r.name, " (")
 	name := strings.TrimSuffix(rest, ")")
 
-	if kind == testJob || kind == raceJob {
-		switch {
-		case p.Why != "":
-			return nil
-		case p.Code:
-			return p.packagesLeftOut(kind, r)
-		}
+	if kind == testJob && p.Code {
+		return p.packagesLeftOut(r)
 	}
 
 	if !p.leavesOutLeg(kind, name) {
@@ -392,8 +387,8 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	out := !p.Code
 
 	switch kind {
-	case releaseJob:
-		out = !p.Release
+	case raceJob, releaseJob:
+		out = true
 	case compatJob:
 		out = !p.Compat
 	case compileJob:
@@ -411,20 +406,12 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	return out
 }
 
-// packagesLeftOut are the red packages a code change did not test. Race also ran
-// its fixed lists when the change was one of raceCore.
-func (p *plan) packagesLeftOut(kind string, r red) []string {
+// packagesLeftOut are the red packages a code change did not test.
+func (p *plan) packagesLeftOut(r red) []string {
 	var out []string
 
 	for i, what := range r.parts() {
-		dir := r.packages[i]
-		ran := slices.Contains(p.Tests, dir)
-
-		if kind == raceJob {
-			ran = p.Subset || slices.Contains(p.Raced, dir)
-		}
-
-		if !ran {
+		if !slices.Contains(p.Tests, r.packages[i]) {
 			out = append(out, what)
 		}
 	}
