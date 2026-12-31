@@ -6189,6 +6189,16 @@
   },
   {
     "service": "privatedns",
+    "operation": "CreateRecordSetIfAbsent",
+    "providers": {
+      "azure": {
+        "native": "PrivateDNS"
+      }
+    },
+    "status": "amber"
+  },
+  {
+    "service": "privatedns",
     "operation": "DeletePrivateZone",
     "providers": {
       "azure": {

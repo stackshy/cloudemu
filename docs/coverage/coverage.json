@@ -24191,6 +24191,10 @@
         "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
       },
       {
+        "name": "CreateRecordSetIfAbsent",
+        "doc": "CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
         "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },

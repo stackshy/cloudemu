@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -16,14 +17,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
-// TestSDKPrivateZoneIfNoneMatch proves If-None-Match: * makes the PUT of a zone
-// create-only: it creates a new zone, and is refused with 412 without changing
-// one that exists.
-func TestSDKPrivateZoneIfNoneMatch(t *testing.T) {
-	ts := newServer(t)
-	ctx := context.Background()
-
-	zones, err := armprivatedns.NewPrivateZonesClient(testSub, sdkconfig.AzureCredential(), &arm.ClientOptions{
+// sdkOptions points a real SDK client at ts.
+func sdkOptions(ts *httptest.Server) *arm.ClientOptions {
+	return &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud: cloud.Configuration{
 				ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
@@ -34,7 +30,17 @@ func TestSDKPrivateZoneIfNoneMatch(t *testing.T) {
 			Transport: ts.Client(),
 			Retry:     policy.RetryOptions{MaxRetries: -1},
 		},
-	})
+	}
+}
+
+// TestSDKPrivateZoneIfNoneMatch proves If-None-Match: * makes the PUT of a zone
+// create-only: it creates a new zone, and is refused with 412 without changing
+// one that exists.
+func TestSDKPrivateZoneIfNoneMatch(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	zones, err := armprivatedns.NewPrivateZonesClient(testSub, sdkconfig.AzureCredential(), sdkOptions(ts))
 	if err != nil {
 		t.Fatalf("NewPrivateZonesClient: %v", err)
 	}
@@ -73,5 +79,58 @@ func TestSDKPrivateZoneIfNoneMatch(t *testing.T) {
 
 	if env := got.Tags["env"]; env == nil || *env != "prod" {
 		t.Errorf("tags = %v after the refused PUT, want env=prod", got.Tags)
+	}
+}
+
+// TestSDKPrivateRecordSetIfNoneMatch proves the same for a record set.
+func TestSDKPrivateRecordSetIfNoneMatch(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	factory, err := armprivatedns.NewClientFactory(testSub, sdkconfig.AzureCredential(), sdkOptions(ts))
+	if err != nil {
+		t.Fatalf("NewClientFactory: %v", err)
+	}
+
+	poller, err := factory.NewPrivateZonesClient().BeginCreateOrUpdate(ctx, testRG, zoneName,
+		armprivatedns.PrivateZone{Location: to.Ptr("global")}, nil)
+	if err != nil {
+		t.Fatalf("create zone: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create zone: %v", err)
+	}
+
+	records := factory.NewRecordSetsClient()
+
+	createOnly := func(ip string) error {
+		_, err := records.CreateOrUpdate(ctx, testRG, zoneName, armprivatedns.RecordTypeA, "www",
+			armprivatedns.RecordSet{Properties: &armprivatedns.RecordSetProperties{
+				TTL: to.Ptr[int64](300), ARecords: []*armprivatedns.ARecord{{IPv4Address: to.Ptr(ip)}},
+			}},
+			&armprivatedns.RecordSetsClientCreateOrUpdateOptions{IfNoneMatch: to.Ptr("*")})
+
+		return err
+	}
+
+	if err := createOnly("10.0.0.1"); err != nil {
+		t.Fatalf("create-only PUT of a new record set: %v", err)
+	}
+
+	err = createOnly("10.0.0.2")
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusPreconditionFailed || respErr.ErrorCode != "PreconditionFailed" {
+		t.Fatalf("create-only PUT of an existing record set: %v, want 412 PreconditionFailed", err)
+	}
+
+	got, err := records.Get(ctx, testRG, zoneName, armprivatedns.RecordTypeA, "www", nil)
+	if err != nil {
+		t.Fatalf("get record set: %v", err)
+	}
+
+	if a := got.Properties.ARecords; len(a) != 1 || *a[0].IPv4Address != "10.0.0.1" {
+		t.Errorf("aRecords = %v after the refused PUT, want 10.0.0.1", a)
 	}
 }

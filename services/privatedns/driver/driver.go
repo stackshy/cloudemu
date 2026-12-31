@@ -159,6 +159,8 @@ type PrivateDNS interface {
 	CreateOrUpdateRecordSet(
 		ctx context.Context, rg, zone, recordType, name string, rs RecordSet,
 	) (stored *RecordSet, created bool, err error)
+	// CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists.
+	CreateRecordSetIfAbsent(ctx context.Context, rg, zone, recordType, name string, rs RecordSet) (*RecordSet, error)
 	// GetRecordSet returns the record set, or NotFound.
 	GetRecordSet(ctx context.Context, rg, zone, recordType, name string) (*RecordSet, error)
 	// UpdateRecordSet applies a partial update (ttl and/or record properties) to
