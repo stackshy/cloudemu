@@ -2193,6 +2193,10 @@
         "doc": "Accounts."
       },
       {
+        "name": "CreateAccountConnection",
+        "doc": "Account connections (accounts/connections)."
+      },
+      {
         "name": "CreateAsset",
         "doc": "Versioned assets (models / data / environments / components / featuresets)."
       },
@@ -2247,6 +2251,10 @@
         "doc": "Projects (accounts/projects)."
       },
       {
+        "name": "CreateProjectConnection",
+        "doc": "Project connections (accounts/projects/connections)."
+      },
+      {
         "name": "CreateRaiBlocklist",
         "doc": "RAI blocklists and items (accounts/raiBlocklists)."
       },
@@ -2269,6 +2277,9 @@
       },
       {
         "name": "DeleteAccount"
+      },
+      {
+        "name": "DeleteAccountConnection"
       },
       {
         "name": "DeleteAsset"
@@ -2310,6 +2321,9 @@
         "name": "DeleteProject"
       },
       {
+        "name": "DeleteProjectConnection"
+      },
+      {
         "name": "DeleteRaiBlocklist"
       },
       {
@@ -2329,6 +2343,9 @@
       },
       {
         "name": "GetAccount"
+      },
+      {
+        "name": "GetAccountConnection"
       },
       {
         "name": "GetAsset"
@@ -2376,6 +2393,9 @@
         "name": "GetProject"
       },
       {
+        "name": "GetProjectConnection"
+      },
+      {
         "name": "GetRaiBlocklist"
       },
       {
@@ -2392,6 +2412,9 @@
       },
       {
         "name": "GetThread"
+      },
+      {
+        "name": "ListAccountConnections"
       },
       {
         "name": "ListAccountKeys"
@@ -2463,6 +2486,9 @@
         "name": "ListPrivateEndpointConnections"
       },
       {
+        "name": "ListProjectConnections"
+      },
+      {
         "name": "ListProjects"
       },
       {
@@ -2504,7 +2530,13 @@
         "name": "UpdateAccount"
       },
       {
+        "name": "UpdateAccountConnection"
+      },
+      {
         "name": "UpdateMLWorkspace"
+      },
+      {
+        "name": "UpdateProjectConnection"
       }
     ],
     "optionalCapabilities": [
@@ -2523,6 +2555,10 @@
             "doc": "Accounts."
           },
           {
+            "name": "CreateAccountConnection",
+            "doc": "Account connections (accounts/connections)."
+          },
+          {
             "name": "CreateCommitmentPlan",
             "doc": "Commitment plans (accounts/commitmentPlans)."
           },
@@ -2533,6 +2569,10 @@
           {
             "name": "CreateProject",
             "doc": "Projects (accounts/projects)."
+          },
+          {
+            "name": "CreateProjectConnection",
+            "doc": "Project connections (accounts/projects/connections)."
           },
           {
             "name": "CreateRaiBlocklist",
@@ -2549,6 +2589,9 @@
             "name": "DeleteAccount"
           },
           {
+            "name": "DeleteAccountConnection"
+          },
+          {
             "name": "DeleteCommitmentPlan"
           },
           {
@@ -2561,6 +2604,9 @@
             "name": "DeleteProject"
           },
           {
+            "name": "DeleteProjectConnection"
+          },
+          {
             "name": "DeleteRaiBlocklist"
           },
           {
@@ -2571,6 +2617,9 @@
           },
           {
             "name": "GetAccount"
+          },
+          {
+            "name": "GetAccountConnection"
           },
           {
             "name": "GetCommitmentPlan"
@@ -2588,6 +2637,9 @@
             "name": "GetProject"
           },
           {
+            "name": "GetProjectConnection"
+          },
+          {
             "name": "GetRaiBlocklist"
           },
           {
@@ -2595,6 +2647,9 @@
           },
           {
             "name": "GetRaiPolicy"
+          },
+          {
+            "name": "ListAccountConnections"
           },
           {
             "name": "ListAccountKeys"
@@ -2627,6 +2682,9 @@
             "name": "ListPrivateEndpointConnections"
           },
           {
+            "name": "ListProjectConnections"
+          },
+          {
             "name": "ListProjects"
           },
           {
@@ -2650,6 +2708,12 @@
           },
           {
             "name": "UpdateAccount"
+          },
+          {
+            "name": "UpdateAccountConnection"
+          },
+          {
+            "name": "UpdateProjectConnection"
           }
         ]
       },

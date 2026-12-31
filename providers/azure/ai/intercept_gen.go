@@ -118,6 +118,21 @@ func (a *API) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*dri
 		func(ctx context.Context) (*driver.Account, error) { return a.Mock.CreateAccount(ctx, cfg) })
 }
 
+func (a *API) CreateAccountConnection(ctx context.Context, cfg driver.AccountConnectionConfig) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateAccountConnection(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "CreateAccountConnection", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.CreateAccountConnection(ctx, cfg)
+		})
+}
+
 func (a *API) CreateAsset(ctx context.Context, cfg driver.AssetConfig) (*driver.Asset, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -308,6 +323,21 @@ func (a *API) CreateProject(ctx context.Context, cfg driver.ProjectConfig) (*dri
 		func(ctx context.Context) (*driver.Project, error) { return a.Mock.CreateProject(ctx, cfg) })
 }
 
+func (a *API) CreateProjectConnection(ctx context.Context, cfg driver.AccountConnectionConfig) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateProjectConnection(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "CreateProjectConnection", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.CreateProjectConnection(ctx, cfg)
+		})
+}
+
 func (a *API) CreateRaiBlocklist(ctx context.Context, cfg driver.RaiBlocklistConfig) (*driver.RaiBlocklist, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -403,6 +433,23 @@ func (a *API) DeleteAccount(ctx context.Context, resourceGroup string, name stri
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "DeleteAccount", CanFail: true},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteAccount(ctx, resourceGroup, name) })
+}
+
+func (a *API) DeleteAccountConnection(ctx context.Context, resourceGroup string, account string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteAccountConnection(ctx, resourceGroup, account, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "DeleteAccountConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteAccountConnection(ctx, resourceGroup, account, name)
+		})
 }
 
 func (a *API) DeleteAsset(ctx context.Context, resourceGroup string, workspace string, assetType string, name string, version string) error {
@@ -604,6 +651,23 @@ func (a *API) DeleteProject(ctx context.Context, resourceGroup string, account s
 		func(ctx context.Context) error { return a.Mock.DeleteProject(ctx, resourceGroup, account, name) })
 }
 
+func (a *API) DeleteProjectConnection(ctx context.Context, resourceGroup string, account string, project string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteProjectConnection(ctx, resourceGroup, account, project, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "DeleteProjectConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "project": project, "name": name}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.DeleteProjectConnection(ctx, resourceGroup, account, project, name)
+		})
+}
+
 func (a *API) DeleteRaiBlocklist(ctx context.Context, resourceGroup string, account string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -703,6 +767,23 @@ func (a *API) GetAccount(ctx context.Context, resourceGroup string, name string)
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetAccount", CanFail: true},
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) (*driver.Account, error) { return a.Mock.GetAccount(ctx, resourceGroup, name) })
+}
+
+func (a *API) GetAccountConnection(ctx context.Context, resourceGroup string, account string, name string) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAccountConnection(ctx, resourceGroup, account, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetAccountConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name}
+		},
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.GetAccountConnection(ctx, resourceGroup, account, name)
+		})
 }
 
 func (a *API) GetAsset(ctx context.Context, resourceGroup string, workspace string, assetType string, name string, version string) (*driver.Asset, error) {
@@ -954,6 +1035,23 @@ func (a *API) GetProject(ctx context.Context, resourceGroup string, account stri
 		})
 }
 
+func (a *API) GetProjectConnection(ctx context.Context, resourceGroup string, account string, project string, name string) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetProjectConnection(ctx, resourceGroup, account, project, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetProjectConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "project": project, "name": name}
+		},
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.GetProjectConnection(ctx, resourceGroup, account, project, name)
+		})
+}
+
 func (a *API) GetRaiBlocklist(ctx context.Context, resourceGroup string, account string, name string) (*driver.RaiBlocklist, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1044,6 +1142,23 @@ func (a *API) GetThread(ctx context.Context, account string, id string) (*driver
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "GetThread", CanFail: true},
 		func() map[string]any { return map[string]any{"account": account, "id": id} },
 		func(ctx context.Context) (*driver.Thread, error) { return a.Mock.GetThread(ctx, account, id) })
+}
+
+func (a *API) ListAccountConnections(ctx context.Context, resourceGroup string, account string, filter driver.ConnectionListFilter) ([]driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAccountConnections(ctx, resourceGroup, account, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListAccountConnections", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "filter": filter}
+		},
+		func(ctx context.Context) ([]driver.AccountConnection, error) {
+			return a.Mock.ListAccountConnections(ctx, resourceGroup, account, filter)
+		})
 }
 
 func (a *API) ListAccountKeys(ctx context.Context, resourceGroup string, name string) (*driver.AccountKeys, error) {
@@ -1389,6 +1504,23 @@ func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup 
 		})
 }
 
+func (a *API) ListProjectConnections(ctx context.Context, resourceGroup string, account string, project string, filter driver.ConnectionListFilter) ([]driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListProjectConnections(ctx, resourceGroup, account, project, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "ListProjectConnections", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "project": project, "filter": filter}
+		},
+		func(ctx context.Context) ([]driver.AccountConnection, error) {
+			return a.Mock.ListProjectConnections(ctx, resourceGroup, account, project, filter)
+		})
+}
+
 func (a *API) ListProjects(ctx context.Context, resourceGroup string, account string) ([]driver.Project, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1586,6 +1718,23 @@ func (a *API) UpdateAccount(ctx context.Context, resourceGroup string, name stri
 		})
 }
 
+func (a *API) UpdateAccountConnection(ctx context.Context, resourceGroup string, account string, name string, upd driver.AccountConnectionUpdate) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateAccountConnection(ctx, resourceGroup, account, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "UpdateAccountConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "name": name, "upd": upd}
+		},
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.UpdateAccountConnection(ctx, resourceGroup, account, name, upd)
+		})
+}
+
 func (a *API) UpdateMLWorkspace(ctx context.Context, resourceGroup string, name string, upd driver.MLWorkspaceUpdate) (*driver.MLWorkspace, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1598,5 +1747,22 @@ func (a *API) UpdateMLWorkspace(ctx context.Context, resourceGroup string, name 
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name, "upd": upd} },
 		func(ctx context.Context) (*driver.MLWorkspace, error) {
 			return a.Mock.UpdateMLWorkspace(ctx, resourceGroup, name, upd)
+		})
+}
+
+func (a *API) UpdateProjectConnection(ctx context.Context, resourceGroup string, account string, project string, name string, upd driver.AccountConnectionUpdate) (*driver.AccountConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateProjectConnection(ctx, resourceGroup, account, project, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azureai", Native: a.native, Operation: "UpdateProjectConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "account": account, "project": project, "name": name, "upd": upd}
+		},
+		func(ctx context.Context) (*driver.AccountConnection, error) {
+			return a.Mock.UpdateProjectConnection(ctx, resourceGroup, account, project, name, upd)
 		})
 }
