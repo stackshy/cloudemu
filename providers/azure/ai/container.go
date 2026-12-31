@@ -95,6 +95,8 @@ func (m *Mock) purgeCognitiveServicesInGroup(resourceGroup string) {
 	purgeGroupKeysExceptAccounts(m.raiBlocklistItems, resourceGroup, preserved)
 	purgeGroupKeysExceptAccounts(m.commitmentPlans, resourceGroup, preserved)
 	purgeGroupKeysExceptAccounts(m.privateEndpoints, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.accountConnections, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.projectConnections, resourceGroup, preserved)
 
 	for _, name := range purgedLive {
 		if !m.hasAnyAccountWithNameLocked(name) {

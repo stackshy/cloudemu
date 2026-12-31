@@ -146,7 +146,9 @@ func (m *Mock) compartmentOr(id string) string {
 }
 
 // validateName enforces OCI's identity naming rule: up to maxNameLength
-// characters of letters, digits, hyphens, underscores and periods.
+// characters. A user name may also contain '+' and '@', so an email address
+// can be a user name; every other kind allows only letters, digits, hyphens,
+// underscores and periods.
 func validateName(kind, name string) error {
 	if name == "" {
 		return cerrors.Newf(cerrors.InvalidArgument, "%s name is required", kind)
@@ -161,13 +163,24 @@ func validateName(kind, name string) error {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 		case r == '-', r == '_', r == '.':
+		case kind == kindUser && (r == '+' || r == '@'):
 		default:
 			return cerrors.Newf(cerrors.InvalidArgument,
-				"%s name %q may contain only letters, digits, hyphens, underscores and periods", kind, name)
+				"%s name %q may contain only %s", kind, name, allowedNameChars(kind))
 		}
 	}
 
 	return nil
+}
+
+// allowedNameChars lists the characters OCI permits in a name of the given
+// kind, as named in the InvalidParameter message.
+func allowedNameChars(kind string) string {
+	if kind == kindUser {
+		return "letters, digits, hyphens, underscores, periods, plus signs and at signs"
+	}
+
+	return "letters, digits, hyphens, underscores and periods"
 }
 
 // createPrincipal records a user or group. Names are unique per tenancy, as in

@@ -204,7 +204,7 @@ func pdbSpecError(pdb *policyv1.PodDisruptionBudget) error {
 	errs = append(errs, countOrPercentErrors(minAvailable, path.Child("minAvailable"))...)
 	errs = append(errs, countOrPercentErrors(maxUnavailable, path.Child("maxUnavailable"))...)
 
-	return invalidFields(kindPDB+"."+apiGroupPolicy, kindPDB, pdb.Name, errs)
+	return invalidFields(kindPDB, apiGroupPolicy, pdb.Name, errs)
 }
 
 // countOrPercentErrors checks for a number that is not negative, or a

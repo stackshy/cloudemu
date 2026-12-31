@@ -277,7 +277,7 @@ GET - /storage/v1/b/bkt/o -> *gcs.Handler
 POST - /upload/storage/v1/b/bkt/o?uploadType=media&name=x body=x -> *gcs.Handler
 GET - /download/storage/v1/b/bkt/o/x -> *gcs.Handler
 GET - /bkt/obj -> *gcs.Handler
-GET - /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET - /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Retries
 GET - /compute/v1/projects/demo/global/networks -> *vpc.Handler
 GET - /dns/v1/projects/demo/managedZones -> *clouddns.Handler
 GET - /_cloudemu/snapshot -> <nil>
@@ -343,7 +343,7 @@ GET - /k8s/x1/api/v1/namespaces -> *kubernetes.Handler
 GET pubsub.googleapis.com /v1/projects/demo/topics -> *pubsub.Handler
 GET sqladmin.googleapis.com /v1/projects/demo/instances -> *cloudsql.Handler
 GET spanner.googleapis.com /v1/projects/demo/instances -> *spanner.Handler
-GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Handler
+GET compute.googleapis.com /compute/v1/projects/demo/zones/us-central1-a/instances -> *compute.Retries
 GET cloudresourcemanager.googleapis.com /v1/projects/demo -> *resourcemanager.Handler
 GET firestore.googleapis.com /v1/projects/demo/databases/(default)/documents/c -> *firestore.Handler
 
