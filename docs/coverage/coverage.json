@@ -24187,6 +24187,10 @@
         "doc": "CreateOrUpdateVirtualNetworkLink stores link as a full replace under an"
       },
       {
+        "name": "CreatePrivateZoneIfAbsent",
+        "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
         "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
