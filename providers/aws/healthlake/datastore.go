@@ -95,13 +95,13 @@ func (m *Mock) DeleteFHIRDatastore(_ context.Context, datastoreID string) (*driv
 	return &out, nil
 }
 
-// ListFHIRDatastores returns a deterministic page of data stores ordered by id,
-// narrowed by the supplied filter (name and/or status).
 // maxListResults is the largest page ListFHIRDatastores accepts: AWS takes a
 // MaxResults between 1 and 500 and refuses anything else with a
 // ValidationException.
 const maxListResults = 500
 
+// ListFHIRDatastores returns a deterministic page of data stores ordered by id,
+// narrowed by the supplied filter (name and/or status).
 func (m *Mock) ListFHIRDatastores(
 	_ context.Context, filter driver.ListFilter, page driver.Page,
 ) (datastores []driver.Datastore, nextToken string, err error) {
