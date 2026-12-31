@@ -2,6 +2,7 @@ package loganalytics
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -58,5 +59,42 @@ func TestUpdateWorkspace(t *testing.T) {
 	got, err = m.UpdateWorkspace(ctx, tags)
 	if err != nil || len(got.Tags) != 0 || got.RetentionDays != 90 {
 		t.Fatalf("an empty tag map must clear the tags: %+v, %v", got, err)
+	}
+}
+
+// Two PATCH calls at once that change different settings must both land.
+func TestUpdateWorkspaceConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+	at := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+	input := func(s driver.WorkspaceSettings) *driver.WorkspaceConfig {
+		return &driver.WorkspaceConfig{LogGroupConfig: driver.LogGroupConfig{Name: "ws", Scope: at}, Settings: s}
+	}
+
+	for range 100 {
+		if _, _, err := m.CreateOrUpdateWorkspace(ctx, input(driver.WorkspaceSettings{})); err != nil {
+			t.Fatalf("reset: %v", err)
+		}
+
+		var wg sync.WaitGroup
+
+		for _, patch := range []driver.WorkspaceSettings{{QueryAccess: "Disabled"}, {IngestionAccess: "Disabled"}} {
+			wg.Go(func() {
+				if _, err := m.UpdateWorkspace(ctx, input(patch)); err != nil {
+					t.Errorf("update: %v", err)
+				}
+			})
+		}
+
+		wg.Wait()
+
+		got, err := m.GetWorkspace(ctx, "sub", "rg", "ws")
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+
+		if s := got.Meta.Settings; s.QueryAccess != "Disabled" || s.IngestionAccess != "Disabled" {
+			t.Fatalf("a change was lost: %+v", s)
+		}
 	}
 }

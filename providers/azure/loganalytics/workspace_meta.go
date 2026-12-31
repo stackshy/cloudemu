@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"maps"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -31,6 +32,8 @@ const (
 type ARMState struct {
 	meta     *memstore.Store[*driver.WorkspaceMeta]
 	children *memstore.Store[*driver.ChildResource]
+	// writeMu keeps the read and the write of a workspace's settings together.
+	writeMu sync.Mutex
 }
 
 // NewARMState returns empty ARM state.
@@ -68,6 +71,9 @@ func ValidateWorkspace(sku string, retention int) error {
 // in the scope. The settings are replaced, as a PUT does; an empty location,
 // SKU or tag map and a zero retention keep the stored value.
 func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
 	key := m.groupKey(cfg.Scope, cfg.Name)
 
 	sku := cfg.SKU
@@ -99,6 +105,9 @@ func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.Workspac
 // UpdateWorkspace changes an existing workspace, or returns NotFound. Only the
 // fields cfg sets are changed.
 func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
 	cur, err := m.GetWorkspace(ctx, cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
 	if err != nil {
 		return nil, err

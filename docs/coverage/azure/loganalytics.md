@@ -39,7 +39,7 @@ AzureLogging is an optional capability: Log Analytics workspaces with the ARM
 - `ListWorkspaceChildren`: ListWorkspaceChildren returns the children of one kind, ordered by name.
 - `ListWorkspaces`: ListWorkspaces returns the workspaces in a scope.
 - `PutWorkspaceChild`: PutWorkspaceChild creates or replaces a child of a workspace.
-- `UpdateWorkspace`: UpdateWorkspace changes an existing workspace, as an ARM PATCH does. A
+- `UpdateWorkspace`: UpdateWorkspace changes the set fields of an existing workspace, like an ARM PATCH.
 
 ## Not in scope
 

@@ -23,8 +23,8 @@ type AzureLogging interface {
 	// It reports whether the workspace is new. The settings are replaced; an
 	// empty location, SKU, retention or tag map keeps the stored value.
 	CreateOrUpdateWorkspace(ctx context.Context, cfg *WorkspaceConfig) (*Workspace, bool, error)
-	// UpdateWorkspace changes an existing workspace, as an ARM PATCH does. A
-	// field that is left empty keeps its value, a tag map replaces the tags.
+	// UpdateWorkspace changes the set fields of an existing workspace, like an ARM PATCH.
+	// A field that is left empty keeps its value, a tag map replaces the tags.
 	UpdateWorkspace(ctx context.Context, cfg *WorkspaceConfig) (*Workspace, error)
 	// GetWorkspace returns one workspace.
 	GetWorkspace(ctx context.Context, subscription, resourceGroup, name string) (*Workspace, error)

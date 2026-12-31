@@ -18982,7 +18982,7 @@
           },
           {
             "name": "UpdateWorkspace",
-            "doc": "UpdateWorkspace changes an existing workspace, as an ARM PATCH does. A"
+            "doc": "UpdateWorkspace changes the set fields of an existing workspace, like an ARM PATCH."
           }
         ]
       },
