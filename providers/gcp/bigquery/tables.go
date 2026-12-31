@@ -278,11 +278,7 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 // applyTableSubResources applies the partitioning, clustering, view, and
 // expiration fields of a table patch.
 func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace bool) {
-	if patch.TimePartitioning != nil {
-		tbl.TimePartitioning = mergeTimePartitioning(tbl.TimePartitioning, patch.TimePartitioning, replace)
-	} else if patch.TimePartitioningSet || replace {
-		tbl.TimePartitioning = nil
-	}
+	tbl.TimePartitioning = mergeTimePartitioning(tbl.TimePartitioning, patch, replace)
 
 	if patch.ClusteringSet {
 		tbl.Clustering = slices.Clone(patch.Clustering)
@@ -307,22 +303,32 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 }
 
-// mergeTimePartitioning returns the partitioning spec a table has after it is
-// given tp. A replace, or the first partitioning spec of a table, takes tp as
-// it is; a merge keeps the fields tp omits.
-func mergeTimePartitioning(existing, tp *driver.TimePartitioning, replace bool) *driver.TimePartitioning {
-	if tp == nil {
-		return nil
+// mergeTimePartitioning preserves omitted fields on PATCH. A null object
+// clears partitioning, and PUT replaces the entire specification.
+func mergeTimePartitioning(existing *driver.TimePartitioning, patch *driver.TablePatch, replace bool) *driver.TimePartitioning {
+	if patch.TimePartitioning == nil {
+		if patch.TimePartitioningSet || replace {
+			return nil
+		}
+
+		return existing
 	}
 
-	out := *tp
-	if existing != nil && !replace {
-		out.Type = firstNonEmpty(tp.Type, existing.Type)
-		out.Field = firstNonEmpty(tp.Field, existing.Field)
+	out := *patch.TimePartitioning
+	if existing == nil || replace {
+		return &out
+	}
 
-		if out.ExpirationMs == 0 {
-			out.ExpirationMs = existing.ExpirationMs
-		}
+	if !patch.PartitionTypeSet {
+		out.Type = firstNonEmpty(out.Type, existing.Type)
+	}
+
+	if !patch.PartitionFieldSet {
+		out.Field = firstNonEmpty(out.Field, existing.Field)
+	}
+
+	if !patch.PartitionExpirationSet {
+		out.ExpirationMs = cmp.Or(out.ExpirationMs, existing.ExpirationMs)
 	}
 
 	return &out

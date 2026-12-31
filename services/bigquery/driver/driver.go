@@ -258,13 +258,18 @@ type TablePatch struct {
 	TimePartitioning *TimePartitioning
 	// TimePartitioningSet, with a nil TimePartitioning, clears the partitioning.
 	TimePartitioningSet bool
-	Clustering          []string
-	ClusteringSet       bool
-	View                *ViewDefinition // a patch keeps the query or dialect it omits
-	ViewSet             bool            // with a nil View, clears the view
-	ExpirationTime      *time.Time
-	Etag                string   // as DatasetPatch.Etag
-	IfMatch             []string // as DatasetPatch.IfMatch
+	// On PATCH, nonzero partition settings are always supplied. These flags
+	// distinguish explicit empty settings from omitted ones.
+	PartitionTypeSet       bool
+	PartitionFieldSet      bool
+	PartitionExpirationSet bool
+	Clustering             []string
+	ClusteringSet          bool
+	View                   *ViewDefinition // a patch keeps the query or dialect it omits
+	ViewSet                bool            // with a nil View, clears the view
+	ExpirationTime         *time.Time
+	Etag                   string   // as DatasetPatch.Etag
+	IfMatch                []string // as DatasetPatch.IfMatch
 }
 
 // TableReference identifies a table.

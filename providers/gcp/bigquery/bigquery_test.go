@@ -426,11 +426,15 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1", Labels: map[string]string{"k": "v"}})
+	const partitionLifetime = 86400000
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID: "ds1", Labels: map[string]string{"k": "v"}, DefaultPartitionExpirationMs: partitionLifetime,
+	})
 	requireNoError(t, err)
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{
-		TableID: "t1",
-		Schema:  []driver.Field{{Name: "c", Type: "STRING", Mode: "NULLABLE"}},
+		TableID:          "t1",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+		Schema:           []driver.Field{{Name: "c", Type: "STRING", Mode: "NULLABLE"}},
 	})
 	requireNoError(t, err)
 
@@ -449,6 +453,11 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	tbl, err := restored.GetTable(ctx, testProject, "ds1", "t1")
 	requireNoError(t, err)
+
+	if ds.DefaultPartitionExpirationMs != partitionLifetime || tbl.TimePartitioning == nil ||
+		tbl.TimePartitioning.ExpirationMs != partitionLifetime {
+		t.Fatalf("partition expiration lost after restore: dataset=%d, table=%+v", ds.DefaultPartitionExpirationMs, tbl.TimePartitioning)
+	}
 
 	if len(tbl.Schema) != 1 || tbl.Schema[0].Name != "c" {
 		t.Fatalf("table schema lost after restore: %+v", tbl)
@@ -651,6 +660,19 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: -1},
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("negative expirationMs = %v, want InvalidArgument", err)
+	}
+
+	// Explicitly setting expirationMs to 0 on PATCH clears it.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioningSet:    true,
+		TimePartitioning:       &driver.TimePartitioning{},
+		PartitionExpirationSet: true,
+	})
+	requireNoError(t, err)
+
+	want.ExpirationMs = 0
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("after clearing expiration = %+v, want %+v", patched.TimePartitioning, want)
 	}
 
 	// PUT replaces timePartitioning rather than merging, so missing type fails.

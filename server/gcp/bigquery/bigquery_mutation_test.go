@@ -237,6 +237,13 @@ func TestPatchTimePartitioningExpirationOnly(t *testing.T) {
 	if !reflect.DeepEqual(got["timePartitioning"], want) {
 		t.Fatalf("timePartitioning = %v, want %v", got["timePartitioning"], want)
 	}
+
+	wantInvalid(t, ts, http.MethodPatch, tables+"/p1", `{"timePartitioning":{"type":""}}`, "timePartitioning.type")
+	got = mustDo(t, ts, http.MethodPatch, tables+"/p1", `{"timePartitioning":{"expirationMs":"0"}}`)
+	delete(want, "expirationMs")
+	if !reflect.DeepEqual(got["timePartitioning"], want) {
+		t.Fatalf("after clearing expiration: got %v, want %v", got["timePartitioning"], want)
+	}
 }
 
 // invalidCase is one request body BigQuery rejects; the message must contain want.
@@ -252,6 +259,7 @@ func invalidTableFields() []invalidCase {
 		{"field type missing", `"schema":{"fields":[{"name":"a"}]}`, "type"},
 		{"field mode", `"schema":{"fields":[{"name":"a","type":"STRING","mode":"BAD"}]}`, "BAD"},
 		{"duplicate field", `"schema":{"fields":[{"name":"a","type":"STRING"},{"name":"A","type":"STRING"}]}`, "already exists"},
+		{"nested under scalar", `"schema":{"fields":[{"name":"s","type":"STRING","fields":[{"name":"x","type":"STRING"}]}]}`, "RECORD"},
 		{"record without fields", `"schema":{"fields":[{"name":"r","type":"RECORD"}]}`, "has no schema"},
 		{"nested field type", `"schema":{"fields":[{"name":"r","type":"STRUCT","fields":[{"name":"x","type":"NOPE"}]}]}`, "NOPE"},
 		{"nesting depth", `"schema":{"fields":` + nestedRecords(16) + `}`, "nested too deeply"},
@@ -402,6 +410,7 @@ func TestDocumentedFormsAccepted(t *testing.T) {
 	tables := datasetsPath() + "/_Ds0/tables"
 	for _, body := range []string{
 		`{"tableReference":{"projectId":"` + wireProject + `","datasetId":"_Ds0","tableId":"Übersicht-2024 final"}}`,
+		`{"tableReference":{"tableId":"` + strings.Repeat("Ü", 512) + `"}}`,
 		`{"tableReference":{"tableId":"flex"},"schema":{"fields":[{"name":"1st col %","type":"INT64"},{"name":"_é","type":"RANGE"}]}}`,
 		`{"tableReference":{"tableId":"deep"},"schema":{"fields":` + nestedRecords(15) + `}}`,
 		`{"tableReference":{"tableId":"mv"},"type":"MATERIALIZED_VIEW"}`,
@@ -602,7 +611,13 @@ func TestPatchNullClearsTableField(t *testing.T) {
 		"timePartitioning":{"type":"DAY","field":"ts","expirationMs":"86400000"}}`)
 	mustDo(t, ts, http.MethodPost, tables, `{"tableReference":{"tableId":"v1"},"view":{"query":"SELECT 1"}}`)
 
-	for _, field := range []string{"description", "friendlyName", "schema", "clustering", "expirationTime", "timePartitioning"} {
+	// Clearing the schema would remove an existing column, which BigQuery refuses.
+	wantInvalid(t, ts, http.MethodPatch, tables+"/t1", `{"schema":null}`, "removing column")
+	if fields := schemaFields(t, mustDo(t, ts, http.MethodGet, tables+"/t1", "")); len(fields) != 1 {
+		t.Fatalf("schema changed after rejected patch: %v", fields)
+	}
+
+	for _, field := range []string{"description", "friendlyName", "clustering", "expirationTime", "timePartitioning"} {
 		if tbl := mustDo(t, ts, http.MethodPatch, tables+"/t1", `{"labels":{"k":"v"}}`); tbl[field] == nil {
 			t.Fatalf("a PATCH without %s cleared it", field)
 		}

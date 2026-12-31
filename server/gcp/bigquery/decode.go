@@ -44,24 +44,15 @@ func decodeJSON(w http.ResponseWriter, body []byte, v any) bool {
 	return true
 }
 
-// presentKeys returns the set of top-level JSON keys in body, so patch/update
-// can tell an omitted field from one sent empty.
-func presentKeys(body []byte) map[string]bool {
-	out := map[string]bool{}
-	if len(body) == 0 {
-		return out
+// patchFields keeps JSON null distinct from an absent key, including inside
+// timePartitioning. The body has already been decoded into the wire type.
+func patchFields(body []byte) map[string]json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(body) == 0 || json.Unmarshal(body, &fields) != nil {
+		return nil
 	}
 
-	var raw map[string]json.RawMessage
-	if json.Unmarshal(body, &raw) != nil {
-		return out
-	}
-
-	for k := range raw {
-		out[k] = true
-	}
-
-	return out
+	return fields
 }
 
 // ifMatch returns the etags of the If-Match header, without quotes, because
@@ -73,10 +64,6 @@ func ifMatch(r *http.Request) []string {
 	header := strings.TrimSpace(strings.Join(r.Header.Values("If-Match"), ","))
 	if header == "" {
 		return nil
-	}
-
-	if header == "*" {
-		return []string{"*"}
 	}
 
 	var etags []string
@@ -150,40 +137,40 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 		return nil, false
 	}
 
-	keys := presentKeys(body)
+	keys := patchFields(body)
 	labels, removed := labelsFromBody(body)
-	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
+	patch := &driver.DatasetPatch{Etag: wd.Etag, Labels: labels, LabelsSet: keys["labels"] != nil, LabelsRemoved: removed}
 
 	if ref := wd.DatasetReference; ref != nil {
 		patch.Reference = &driver.DatasetReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID}
 	}
 
-	if keys["friendlyName"] {
+	if keys["friendlyName"] != nil {
 		v := wd.FriendlyName
 		patch.FriendlyName = &v
 	}
 
-	if keys["description"] {
+	if keys["description"] != nil {
 		v := wd.Description
 		patch.Description = &v
 	}
 
-	if keys["defaultTableExpirationMs"] {
+	if keys["defaultTableExpirationMs"] != nil {
 		v := int64(wd.DefaultTableExpirationMs)
 		patch.DefaultTableExpirationMs = &v
 	}
 
-	if keys["defaultPartitionExpirationMs"] {
+	if keys["defaultPartitionExpirationMs"] != nil {
 		v := int64(wd.DefaultPartitionExpirationMs)
 		patch.DefaultPartitionExpirationMs = &v
 	}
 
-	if keys["location"] {
+	if keys["location"] != nil {
 		v := wd.Location
 		patch.Location = &v
 	}
 
-	if keys["access"] {
+	if keys["access"] != nil {
 		patch.Access = accessFromWire(wd.Access)
 		patch.AccessSet = true
 	}

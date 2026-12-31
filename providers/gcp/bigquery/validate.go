@@ -165,7 +165,7 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 		return err
 	}
 
-	tp := mergeTimePartitioning(tbl.TimePartitioning, patch.TimePartitioning, replace)
+	tp := mergeTimePartitioning(tbl.TimePartitioning, patch, replace)
 
 	return checkTableFields(patch.Schema, tp, patch.Clustering)
 }

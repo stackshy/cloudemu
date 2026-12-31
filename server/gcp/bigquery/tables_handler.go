@@ -1,6 +1,7 @@
 package bigquery
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -193,25 +194,25 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 		return nil, false
 	}
 
-	keys := presentKeys(body)
+	keys := patchFields(body)
 	labels, removed := labelsFromBody(body)
-	patch := &driver.TablePatch{Etag: wt.Etag, Labels: labels, LabelsSet: keys["labels"], LabelsRemoved: removed}
+	patch := &driver.TablePatch{Etag: wt.Etag, Labels: labels, LabelsSet: keys["labels"] != nil, LabelsRemoved: removed}
 
 	if ref := wt.TableReference; ref != nil {
 		patch.Reference = &driver.TableReference{ProjectID: ref.ProjectID, DatasetID: ref.DatasetID, TableID: ref.TableID}
 	}
 
-	if keys["friendlyName"] {
+	if keys["friendlyName"] != nil {
 		v := wt.FriendlyName
 		patch.FriendlyName = &v
 	}
 
-	if keys["description"] {
+	if keys["description"] != nil {
 		v := wt.Description
 		patch.Description = &v
 	}
 
-	if keys["schema"] {
+	if keys["schema"] != nil {
 		patch.SchemaSet = true
 		if wt.Schema != nil {
 			patch.Schema = fieldsFromWire(wt.Schema.Fields)
@@ -225,25 +226,29 @@ func tablePatchFromBody(w http.ResponseWriter, body []byte) (*driver.TablePatch,
 
 // tablePatchSubResources fills the partitioning, clustering, view, and
 // expiration fields of a table patch from the supplied keys.
-func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[string]bool) {
-	if keys["timePartitioning"] {
+func tablePatchSubResources(patch *driver.TablePatch, wt *wireTable, keys map[string]json.RawMessage) {
+	if keys["timePartitioning"] != nil {
 		patch.TimePartitioningSet = true
 		patch.TimePartitioning = timePartitioningFromWire(wt.TimePartitioning)
+		fields := patchFields(keys["timePartitioning"])
+		patch.PartitionTypeSet = fields["type"] != nil
+		patch.PartitionFieldSet = fields["field"] != nil
+		patch.PartitionExpirationSet = fields["expirationMs"] != nil
 	}
 
-	if keys["clustering"] {
+	if keys["clustering"] != nil {
 		patch.ClusteringSet = true
 		if wt.Clustering != nil {
 			patch.Clustering = wt.Clustering.Fields
 		}
 	}
 
-	if keys["view"] {
+	if keys["view"] != nil {
 		patch.ViewSet = true
 		patch.View = viewFromWire(wt.View)
 	}
 
-	if keys["expirationTime"] {
+	if keys["expirationTime"] != nil {
 		t := millisToTime(int64(wt.ExpirationTime))
 		patch.ExpirationTime = &t
 	}
