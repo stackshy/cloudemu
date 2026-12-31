@@ -40,6 +40,10 @@ type RedisSpec struct {
 	// TransitEncryptionMode is SERVER_AUTHENTICATION for an instance that serves
 	// TLS; DISABLED or empty means it does not. Fixed at create.
 	TransitEncryptionMode string
+
+	// CustomerManagedKey is the KMS key that encrypts the instance at rest, empty
+	// with a Google managed key. Fixed at create.
+	CustomerManagedKey string
 }
 
 // RedisServerCA is a CA certificate that signs the server certificate of a GCP

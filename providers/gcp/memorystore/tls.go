@@ -18,6 +18,7 @@ import (
 
 const (
 	transitServerAuthentication = "SERVER_AUTHENTICATION"
+	transitDisabled             = "DISABLED"
 
 	// tlsRedisPort is the port of an instance with in-transit encryption.
 	tlsRedisPort = 6378

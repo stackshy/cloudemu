@@ -105,10 +105,9 @@ func TestSDKMemorystorePatchLabelsClearable(t *testing.T) {
 	}
 }
 
-// TestSDKMemorystorePatchNoMaskPreservesMapFields guards the regression where a
-// PATCH omitting updateMask entirely silently wiped labels/redisConfigs: with no
-// mask the map fields must MERGE FORWARD (unspecified entries survive).
-func TestSDKMemorystorePatchNoMaskPreservesMapFields(t *testing.T) {
+// TestSDKMemorystorePatchNeedsUpdateMask guards that a PATCH without the
+// required updateMask is refused and changes nothing.
+func TestSDKMemorystorePatchNeedsUpdateMask(t *testing.T) {
 	svc := newRedisService(t)
 	ctx := context.Background()
 
@@ -121,29 +120,26 @@ func TestSDKMemorystorePatchNoMaskPreservesMapFields(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 
-	// PATCH with NO updateMask, changing only displayName. The body carries no
-	// labels/redisConfigs, so they must be preserved (not whole-replaced away).
-	if _, err := svc.Projects.Locations.Instances.Patch(instanceName("nomask"), &redis.Instance{
+	_, err := svc.Projects.Locations.Instances.Patch(instanceName("nomask"), &redis.Instance{
 		DisplayName: "renamed",
-	}).Context(ctx).Do(); err != nil {
-		t.Fatalf("Patch (no updateMask): %v", err)
-	}
+	}).Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
 
 	got, err := svc.Projects.Locations.Instances.Get(instanceName("nomask")).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.DisplayName != "renamed" {
-		t.Errorf("displayName = %q, want renamed", got.DisplayName)
+	if got.DisplayName != "" {
+		t.Errorf("displayName = %q, want it unchanged", got.DisplayName)
 	}
 
 	if got.Labels["env"] != "prod" {
-		t.Errorf("labels = %v, want env=prod preserved after no-mask patch", got.Labels)
+		t.Errorf("labels = %v, want env=prod preserved", got.Labels)
 	}
 
 	if got.RedisConfigs["maxmemory-policy"] != "allkeys-lru" {
-		t.Errorf("redisConfigs = %v, want maxmemory-policy preserved after no-mask patch", got.RedisConfigs)
+		t.Errorf("redisConfigs = %v, want maxmemory-policy preserved", got.RedisConfigs)
 	}
 }
 

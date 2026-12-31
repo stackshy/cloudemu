@@ -186,10 +186,10 @@ func TestSDKReservedLabelCannotOverrideScoping(t *testing.T) {
 		t.Errorf("reserved label leaked into GET labels: %v", got.Labels)
 	}
 
-	// PATCH (no updateMask → merge) a reserved label plus an ordinary one.
+	// PATCH the labels with a reserved one among ordinary ones.
 	if _, err = svc.Projects.Locations.Instances.Patch(name("us-central1", "guarded"), &redis.Instance{
-		Labels: map[string]string{"cloudemu:gcpLocation": "us-west1", "env": "prod"},
-	}).Context(ctx).Do(); err != nil {
+		Labels: map[string]string{"cloudemu:gcpLocation": "us-west1", "env": "prod", "team": "core"},
+	}).UpdateMask("labels").Context(ctx).Do(); err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
 

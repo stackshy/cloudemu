@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/netip"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -350,4 +351,82 @@ func TestConcurrentCreatesGetOwnRanges(t *testing.T) {
 	}
 
 	assert.Len(t, seen, creates)
+}
+
+func TestCreateRejectsBadRequests(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := t.Context()
+	region := map[string]string{driver.RedisLocationTag: "us-central1"}
+	tagged := func(tag, value string) map[string]string {
+		return map[string]string{driver.RedisLocationTag: "us-central1", tag: value}
+	}
+
+	tooMany := map[string]string{}
+	for i := range maxLabels + 1 {
+		tooMany["k"+strconv.Itoa(i)] = "v"
+	}
+
+	const key = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+
+	tests := []struct {
+		name string
+		cfg  driver.CacheConfig
+		want string
+	}{
+		{"upper case id", driver.CacheConfig{Name: "Bad"}, "invalid instance id"},
+		{"id starting with a digit", driver.CacheConfig{Name: "1c"}, "invalid instance id"},
+		{"id ending in a hyphen", driver.CacheConfig{Name: "c-"}, "invalid instance id"},
+		{"id of 41 characters", driver.CacheConfig{Name: "a" + strings.Repeat("b", 40)}, "invalid instance id"},
+		{"bad id in a full name", driver.CacheConfig{Name: "projects/p/locations/l/instances/a_b"}, "invalid instance id"},
+		{"label key", driver.CacheConfig{Tags: map[string]string{"Env": "x"}}, "invalid label key"},
+		{"label key starting with a digit", driver.CacheConfig{Tags: map[string]string{"1a": "x"}}, "invalid label key"},
+		{"label value", driver.CacheConfig{Tags: map[string]string{"env": "A B"}}, "invalid value"},
+		{"long label value", driver.CacheConfig{Tags: map[string]string{"env": strings.Repeat("a", 64)}}, "invalid value"},
+		{"too many labels", driver.CacheConfig{Tags: tooMany}, "at most 64 labels"},
+		{"zone of another region", driver.CacheConfig{Tags: tagged(driver.RedisZoneTag, "europe-west1-b")}, "not a zone of region"},
+		{
+			"alternative zone on BASIC",
+			driver.CacheConfig{Tags: tagged(driver.RedisAlternativeZoneTag, "us-central1-b")}, "STANDARD_HA tier only",
+		},
+		{"same zone twice", driver.CacheConfig{NodeType: tierStandardHA, Tags: map[string]string{
+			driver.RedisZoneTag: "us-central1-b", driver.RedisAlternativeZoneTag: "us-central1-b",
+		}}, "must differ"},
+		{"connect mode", driver.CacheConfig{Tags: region, NodeType: tierBasic,
+			Redis: &driver.RedisSpec{MemorySizeGB: 1, ConnectMode: "VPN"}}, "invalid connectMode"},
+		{"transit mode", driver.CacheConfig{Tags: region, NodeType: tierBasic,
+			Redis: &driver.RedisSpec{MemorySizeGB: 1, TransitEncryptionMode: "TLS"}}, "invalid transitEncryptionMode"},
+		{"key form", driver.CacheConfig{Tags: region, NodeType: tierBasic,
+			Redis: &driver.RedisSpec{MemorySizeGB: 1, CustomerManagedKey: "my-key"}}, "invalid customerManagedKey"},
+		{"key of another region", driver.CacheConfig{Tags: tagged("env", "x"), NodeType: tierBasic,
+			Redis: &driver.RedisSpec{MemorySizeGB: 1, CustomerManagedKey: strings.Replace(key, "us-central1", "global", 1)}},
+			"must be in the region"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.cfg.Name == "" {
+				tc.cfg.Name = "c"
+			}
+
+			_, err := m.CreateCache(ctx, tc.cfg)
+			assert.True(t, errors.IsInvalidArgument(err), "%v", err)
+			assert.ErrorContains(t, err, tc.want)
+		})
+	}
+
+	info, err := m.CreateCache(ctx, driver.CacheConfig{Name: "a" + strings.Repeat("b", 39), NodeType: tierStandardHA,
+		Tags: tagged(driver.RedisAlternativeZoneTag, "us-central1-a"),
+		Redis: &driver.RedisSpec{MemorySizeGB: 5, CustomerManagedKey: key,
+			ConnectMode: "CONNECT_MODE_UNSPECIFIED", TransitEncryptionMode: "TRANSIT_ENCRYPTION_MODE_UNSPECIFIED"}})
+	require.NoError(t, err)
+	assert.Equal(t, key, info.Redis.CustomerManagedKey)
+	assert.Equal(t, defaultConnectMode, info.ConnectMode)
+	assert.Empty(t, info.Redis.TransitEncryptionMode)
+	assert.Equal(t, "us-central1-b", info.Tags[driver.RedisZoneTag], "the primary leaves the alternative zone free")
+
+	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "a" + strings.Repeat("b", 39), Tags: map[string]string{"Env": "x"}})
+	assert.True(t, errors.IsInvalidArgument(err), "label on update: %v", err)
+
+	err = m.CheckInstanceMask(ctx, nil)
+	assert.ErrorContains(t, err, "updateMask is required")
 }

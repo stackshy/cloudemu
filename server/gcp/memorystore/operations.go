@@ -9,7 +9,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -26,7 +25,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	var body instanceJSON
-	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
+	if !decodeInstance(w, r, &body) {
 		return
 	}
 
@@ -76,6 +75,12 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	q := r.URL.Query()
+
+	size, ok := pageSize(w, q.Get("pageSize"))
+	if !ok {
+		return
+	}
+
 	filter := q.Get("filter")
 
 	out := make([]instanceJSON, 0, len(infos))
@@ -98,7 +103,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 
 	page, perr := pagination.KeyedPage(out,
 		func(v instanceJSON) []string { return []string{v.Name} }, pagination.Ascending,
-		q.Get("pageToken"), atoiOr(q.Get("pageSize"), 0))
+		q.Get("pageToken"), size)
 	if perr != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
@@ -110,19 +115,20 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 	})
 }
 
-// atoiOr parses s as a non-negative int, returning def when s is empty or
-// invalid.
-func atoiOr(s string, def int) int {
-	if s == "" {
-		return def
+// pageSize reads the pageSize parameter, 0 when absent. It answers a value that
+// is not a non-negative number itself.
+func pageSize(w http.ResponseWriter, raw string) (int, bool) {
+	if raw == "" {
+		return 0, true
 	}
 
-	n, err := strconv.Atoi(s)
+	n, err := strconv.ParseInt(raw, 10, 32)
 	if err != nil || n < 0 {
-		return def
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument, "invalid pageSize %q: must be a non-negative number", raw))
+		return 0, false
 	}
 
-	return n
+	return int(n), true
 }
 
 // matchesFilter applies a single AIP-160 equality term (e.g. "labels.env=prod")
@@ -198,7 +204,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	var body instanceJSON
-	if !gcpenum.DecodeJSON(w, r, &body, instanceEnums) {
+	if !decodeInstance(w, r, &body) {
 		return
 	}
 
@@ -215,17 +221,9 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	// Without a mask the body may carry the whole instance; only a tier that
-	// differs counts as a change.
-	nodeType := ""
-	if mask == nil && body.Tier != "" {
-		nodeType = body.Tier
-	}
-
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
 		Name:        rt.fullName(),
 		Engine:      engineRedis,
-		NodeType:    nodeType,
 		AuthEnabled: patchedAuth(&body, mask),
 		Redis:       patchedSpec(&body, existing, mask),
 		Tags:        instanceTags(&body, existing.Tags, mask, true),

@@ -117,6 +117,7 @@ func requestedSpec(req, old *driver.RedisSpec) *driver.RedisSpec {
 		spec.AuthorizedNetwork = old.AuthorizedNetwork
 		spec.ConnectMode = old.ConnectMode
 		spec.TransitEncryptionMode = old.TransitEncryptionMode
+		spec.CustomerManagedKey = old.CustomerManagedKey
 	}
 
 	// "auto" asks for the range the instance already has, if any.
@@ -702,6 +703,10 @@ func updatableFields() []string {
 
 // CheckInstanceMask implements driver.RedisInstanceOps.
 func (*Mock) CheckInstanceMask(_ context.Context, fields []string) error {
+	if len(fields) == 0 {
+		return errors.New(errors.InvalidArgument, "updateMask is required: name at least one field to update")
+	}
+
 	if slices.Contains(fields, "redisVersion") {
 		return errors.New(errors.InvalidArgument, "redisVersion cannot be changed with patch; use the upgrade method")
 	}

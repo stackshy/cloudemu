@@ -264,6 +264,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
 
+	if err := checkInstanceID(cfg.Name); err != nil {
+		return nil, err
+	}
+
 	// Hold the name while the engine starts so a concurrent create of the same
 	// name fails before it provisions anything.
 	if err := m.reserve(&cfg); err != nil {
@@ -296,6 +300,13 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		spec.ConnectMode = cmp.Or(spec.ConnectMode, cfg.Tags[driver.RedisConnectModeTag])
 	}
 
+	tags := make(map[string]string, len(cfg.Tags))
+	maps.Copy(tags, cfg.Tags)
+
+	if err := checkRequest(spec, tags, tier); err != nil {
+		return nil, err
+	}
+
 	host, err := m.assignAddresses(ctx, cfg.Name, cfg.Scope.Project, spec)
 	if err != nil {
 		return nil, err
@@ -311,11 +322,6 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	serverCAs, err := serverCACerts(spec, m.opts.Clock.Now())
 	if err != nil {
 		return nil, err
-	}
-
-	tags := make(map[string]string, len(cfg.Tags))
-	for k, v := range cfg.Tags {
-		tags[k] = v
 	}
 
 	info := driver.CacheInfo{
@@ -539,6 +545,10 @@ func (m *Mock) updateInstance(
 	if cfg.NodeType != "" && cfg.NodeType != cd.info.NodeType {
 		return nil, errors.Newf(errors.InvalidArgument,
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
+	}
+
+	if err := checkLabels(cfg.Tags, cd.info.Tags); err != nil {
+		return nil, err
 	}
 
 	spec, err := m.updatedSpec(key, &cd.info, cfg.Redis, subnets)

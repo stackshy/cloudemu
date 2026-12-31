@@ -65,6 +65,8 @@ type instanceJSON struct {
 
 	ServerCACerts []tlsCertificateJSON `json:"serverCaCerts,omitempty"`
 
+	CustomerManagedKey string `json:"customerManagedKey,omitempty"`
+
 	PersistenceConfig *persistenceJSON `json:"persistenceConfig,omitempty"`
 
 	MaintenancePolicy *maintenancePolicyJSON `json:"maintenancePolicy,omitempty"`
@@ -166,6 +168,7 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 		MaintenanceVersion: info.Tags[maintenanceVersionTag],
 		MaintenancePolicy:  toPolicyJSON(info.MaintenancePolicy),
 		ServerCACerts:      toServerCACerts(info.ServerCACerts),
+		CustomerManagedKey: spec.CustomerManagedKey,
 	}
 
 	// The read endpoint is provided only when read replicas are enabled (matching
@@ -246,8 +249,8 @@ func readReplicaHost(host string) string {
 // they round-trip through the cache's tags.
 const (
 	displayNameTag        = "cloudemu:gcpDisplayName"
-	locationIDTag         = "cloudemu:gcpLocationId"
-	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
+	locationIDTag         = cachedriver.RedisZoneTag
+	alternativeZoneTag    = cachedriver.RedisAlternativeZoneTag
 	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
 	// locationTag records the region (the path's location segment) the instance was
 	// created in, so Get/List scope by location and reconstruct the resource name
@@ -414,8 +417,13 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 			continue
 		}
 
-		if mask.has(f.field) && f.value != "" {
+		switch {
+		case !mask.has(f.field):
+		case f.value != "":
 			out[f.tag] = f.value
+		case patch && f.field == fieldDisplayName:
+			// A display name named in the mask and left empty is cleared.
+			delete(out, f.tag)
 		}
 	}
 }
