@@ -1,6 +1,9 @@
 package virtualmachines
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
 //
@@ -179,8 +182,16 @@ func (o *osProfile) UnmarshalJSON(data []byte) error {
 	}
 
 	*o = osProfile(decoded)
-	_, o.computerNameSet = fields["computerName"]
-	_, o.adminUsernameSet = fields["adminUsername"]
+	// encoding/json matches these keys without regard to case, so presence
+	// has to accept the same spellings the decoder accepts.
+	for key := range fields {
+		if strings.EqualFold(key, "computerName") {
+			o.computerNameSet = true
+		}
+		if strings.EqualFold(key, "adminUsername") {
+			o.adminUsernameSet = true
+		}
+	}
 
 	return nil
 }

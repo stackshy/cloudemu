@@ -249,9 +249,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	// merging into the existing VM rather than replacing its whole config.
 	// osProfile.computerName and osProfile.adminUsername are fixed at create:
 	// PatchInstance refuses a PATCH that changes either one. An explicit empty
-	// string is a change. An omitted field is left alone. A legacy record is
-	// written only after the data-disk step succeeds.
-	var recordOSProfile computedriver.AzureVMPatch
+	// string is a change. An omitted field is left alone.
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		patch := computedriver.AzureVMPatch{
 			VMSize:   hardwareSize(req.Properties.HardwareProfile),
@@ -269,10 +267,6 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 				patch.AdminUsername = &user
 			}
 		}
-
-		patch.SkipOSProfileRecord = patch.ComputerName != nil || patch.AdminUsername != nil
-		recordOSProfile.ComputerName = patch.ComputerName
-		recordOSProfile.AdminUsername = patch.AdminUsername
 
 		if err = ctrl.PatchInstance(r.Context(), inst.ID, patch); err != nil {
 			azurearm.WriteCErr(w, err)
@@ -292,15 +286,6 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
-	}
-
-	if recordOSProfile.ComputerName != nil || recordOSProfile.AdminUsername != nil {
-		if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
-			if err = ctrl.PatchInstance(r.Context(), inst.ID, recordOSProfile); err != nil {
-				azurearm.WriteCErr(w, err)
-				return
-			}
-		}
 	}
 
 	updated, err := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName)

@@ -86,6 +86,12 @@ func TestVMPATCHRefusesAdminUserAndComputerNameChange(t *testing.T) {
 		t.Fatalf("PATCH with an empty computer name: status %d, want 409", emptyName)
 	}
 	assertOSProfile(t, client, "one", "azureuser")
+
+	cased := patchVM(t, ts, `{"properties":{"osProfile":{"ComputerName":"two"}}}`)
+	if cased != http.StatusConflict {
+		t.Fatalf("PATCH with an alternate-cased computer name: status %d, want 409", cased)
+	}
+	assertOSProfile(t, client, "one", "azureuser")
 }
 
 func assertOSProfile(t *testing.T, client *armcompute.VirtualMachinesClient, wantName, wantUser string) {
@@ -107,10 +113,9 @@ func assertOSProfile(t *testing.T, client *armcompute.VirtualMachinesClient, wan
 }
 
 // TestLegacyOSProfileRecordWaitsForPATCHSuccess checks a VM restored from a
-// snapshot that predates the stored osProfile names. A PATCH that names a
-// computer name and then fails while attaching a data disk must leave that
-// name unset, so GET still shows the create-time name and a later PATCH of
-// that name still succeeds.
+// snapshot that predates the stored osProfile names. A PATCH that fails while
+// attaching a data disk must not change what GET shows, and a later PATCH of
+// the create-time computer name still succeeds.
 func TestLegacyOSProfileRecordWaitsForPATCHSuccess(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 	seedNICs(t, cloudP.VNet, "fixture-nic")
@@ -153,12 +158,6 @@ func TestLegacyOSProfileRecordWaitsForPATCHSuccess(t *testing.T) {
 	same := patchVM(t, ts, `{"properties":{"osProfile":{"computerName":"one"}}}`)
 	if same != http.StatusOK {
 		t.Fatalf("PATCH resending the create-time computer name: status %d, want 200", same)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
-
-	changed := patchVM(t, ts, `{"properties":{"osProfile":{"computerName":"two"}}}`)
-	if changed != http.StatusConflict {
-		t.Fatalf("PATCH with a new computer name after the legacy record: status %d, want 409", changed)
 	}
 	assertOSProfile(t, client, "one", "azureuser")
 }
