@@ -64,11 +64,13 @@ func (*CognitiveServicesHandler) claims(r *http.Request) bool {
 	}
 
 	switch {
-	case strings.EqualFold(rp.ResourceType, "accounts"),
-		strings.EqualFold(rp.ResourceType, typeDeletedAccounts):
+	case strings.EqualFold(rp.ResourceType, "accounts"):
 		return true
+	case strings.EqualFold(rp.ResourceType, typeDeletedAccounts):
+		return rp.ResourceGroup == ""
 	case strings.EqualFold(rp.ResourceType, typeLocations):
-		return strings.EqualFold(rp.SubResource, "resourceGroups") &&
+		return rp.ResourceGroup == "" &&
+			strings.EqualFold(rp.SubResource, "resourceGroups") &&
 			strings.EqualFold(rp.SubResourceAction, typeDeletedAccounts)
 	default:
 		return false

@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestDeletedAccountLifecycleRestorePurgeAndExpiry(t *testing.T) {
@@ -188,5 +189,124 @@ func TestDeletedAccountLifecycleRestorePurgeAndExpiry(t *testing.T) {
 
 	if _, err := dst.GetRaiBlocklist(ctx, "RG-Case", "acct-case", "bl-case"); !errors.IsNotFound(err) {
 		t.Fatalf("expected mixed-case blocklist to be purged, got %v", err)
+	}
+}
+
+func TestDeletedAccountSurvivesGroupPurgeAndCleansDataPlane(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("eastus"), config.WithAccountID("sub-1"))
+	m := New(opts)
+
+	// Create two accounts in rg-1: one soft-deleted (must survive RG purge), one live (must be purged).
+	if _, err := m.CreateAccount(ctx, driver.AccountConfig{
+		Name: "acct-keep", ResourceGroup: "rg-1", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("create acct-keep: %v", err)
+	}
+
+	if _, err := m.CreateRaiPolicy(ctx, driver.RaiPolicyConfig{
+		Account: "acct-keep", ResourceGroup: "rg-1", Name: "pol-keep", BasePolicy: "Microsoft.Default",
+	}); err != nil {
+		t.Fatalf("create pol-keep: %v", err)
+	}
+
+	asst, err := m.CreateAssistant(ctx, driver.AssistantConfig{Account: "acct-keep", Model: "gpt-4o", Name: "helper"})
+	if err != nil {
+		t.Fatalf("create assistant: %v", err)
+	}
+
+	thread, err := m.CreateThread(ctx, "acct-keep")
+	if err != nil {
+		t.Fatalf("create thread: %v", err)
+	}
+
+	if _, err := m.CreateMessage(ctx, "acct-keep", thread.ID, "user", "hi"); err != nil {
+		t.Fatalf("create message: %v", err)
+	}
+
+	run, err := m.CreateRun(ctx, "acct-keep", thread.ID, asst.ID)
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+
+	if _, err := m.CreateAccount(ctx, driver.AccountConfig{
+		Name: "acct-live", ResourceGroup: "rg-1", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("create acct-live: %v", err)
+	}
+
+	if _, err := m.CreateRaiPolicy(ctx, driver.RaiPolicyConfig{
+		Account: "acct-live", ResourceGroup: "rg-1", Name: "pol-live", BasePolicy: "Microsoft.Default",
+	}); err != nil {
+		t.Fatalf("create pol-live: %v", err)
+	}
+
+	if err := m.DeleteAccount(ctx, "rg-1", "acct-keep"); err != nil {
+		t.Fatalf("soft-delete acct-keep: %v", err)
+	}
+
+	// Simulate deleting rg-1.
+	if err := m.Purge(ctx, scope.Scope{ResourceGroup: "rg-1"}); err != nil {
+		t.Fatalf("purge rg-1: %v", err)
+	}
+
+	if _, err := m.GetAccount(ctx, "rg-1", "acct-live"); !errors.IsNotFound(err) {
+		t.Fatalf("expected live account to be purged with group, got %v", err)
+	}
+
+	if _, err := m.GetRaiPolicy(ctx, "rg-1", "acct-live", "pol-live"); !errors.IsNotFound(err) {
+		t.Fatalf("expected live account policy to be purged with group, got %v", err)
+	}
+
+	if _, err := m.GetDeletedAccount(ctx, "eastus", "rg-1", "acct-keep"); err != nil {
+		t.Fatalf("soft-deleted account must survive group purge: %v", err)
+	}
+
+	// Simulate recreating rg-1 and restoring acct-keep; its child and data-plane records are intact.
+	if _, err := m.CreateAccount(ctx, driver.AccountConfig{
+		Name: "acct-keep", ResourceGroup: "rg-1", Location: "eastus", Restore: true,
+	}); err != nil {
+		t.Fatalf("restore acct-keep after group purge: %v", err)
+	}
+
+	// Repeated restore with different resource-group casing succeeds.
+	if _, err := m.CreateAccount(ctx, driver.AccountConfig{
+		Name: "acct-keep", ResourceGroup: "RG-1", Location: "East US", Restore: true,
+	}); err != nil {
+		t.Fatalf("repeated restore with different rg casing failed: %v", err)
+	}
+
+	if _, err := m.GetRaiPolicy(ctx, "rg-1", "acct-keep", "pol-keep"); err != nil {
+		t.Fatalf("expected restored account policy to remain intact: %v", err)
+	}
+
+	if _, err := m.GetAssistant(ctx, "acct-keep", asst.ID); err != nil {
+		t.Fatalf("expected restored account assistant to remain intact: %v", err)
+	}
+
+	// Purging the soft-deleted account removes assistants, threads, messages, and runs.
+	if err := m.DeleteAccount(ctx, "rg-1", "acct-keep"); err != nil {
+		t.Fatalf("soft-delete acct-keep for purge: %v", err)
+	}
+
+	if err := m.PurgeDeletedAccount(ctx, "eastus", "rg-1", "acct-keep"); err != nil {
+		t.Fatalf("purge acct-keep: %v", err)
+	}
+
+	if _, err := m.GetAssistant(ctx, "acct-keep", asst.ID); !errors.IsNotFound(err) {
+		t.Fatalf("expected assistant to be purged, got %v", err)
+	}
+
+	if _, err := m.GetThread(ctx, "acct-keep", thread.ID); !errors.IsNotFound(err) {
+		t.Fatalf("expected thread to be purged, got %v", err)
+	}
+
+	if _, err := m.GetRun(ctx, "acct-keep", thread.ID, run.ID); !errors.IsNotFound(err) {
+		t.Fatalf("expected run to be purged, got %v", err)
+	}
+
+	if len(m.messages.Keys()) != 0 {
+		t.Fatalf("expected messages store empty after purge, got %v", m.messages.Keys())
 	}
 }

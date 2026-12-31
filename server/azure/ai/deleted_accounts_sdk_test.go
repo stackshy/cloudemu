@@ -113,4 +113,29 @@ func TestSDKDeletedAccountsListGetRestorePurge(t *testing.T) {
 	require.NoError(t, err)
 	_, err = cp2.PollUntilDone(ctx, nil)
 	require.NoError(t, err)
+
+	// A resource-group-prefixed deletedAccounts route must not match or purge another group's deleted account.
+	dp3, err := accClient.BeginDelete(ctx, rg, acct, nil)
+	require.NoError(t, err)
+	_, err = dp3.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	ensureRG(t, ts, sub, "rg-other")
+	badURL := ts.URL + "/subscriptions/" + sub + "/resourceGroups/rg-other" +
+		"/providers/Microsoft.CognitiveServices/locations/eastus/resourceGroups/" + rg +
+		"/deletedAccounts/" + acct + "?api-version=2025-06-01"
+
+	for _, method := range []string{http.MethodGet, http.MethodDelete} {
+		req, reqErr := http.NewRequestWithContext(ctx, method, badURL, nil)
+		require.NoError(t, reqErr)
+
+		resp, doErr := ts.Client().Do(req)
+		require.NoError(t, doErr)
+		resp.Body.Close()
+		assert.NotEqual(t, http.StatusOK, resp.StatusCode, "prefixed %s must not be accepted", method)
+		assert.NotEqual(t, http.StatusNoContent, resp.StatusCode, "prefixed %s must not be accepted", method)
+	}
+
+	_, err = delClient.Get(ctx, "eastus", rg, acct, nil)
+	require.NoError(t, err, "deleted account must survive rejected prefixed DELETE")
 }

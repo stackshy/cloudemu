@@ -73,6 +73,32 @@ func (m *Mock) hasDeletedAccountLocked(resourceGroup, name string) bool {
 	return false
 }
 
+func (m *Mock) findLiveAccountLocked(resourceGroup, name string) *driver.Account {
+	for _, a := range m.accounts.All() {
+		if strings.EqualFold(a.ResourceGroup, resourceGroup) && strings.EqualFold(a.Name, name) {
+			return a
+		}
+	}
+
+	return nil
+}
+
+func (m *Mock) hasAnyAccountWithNameLocked(name string) bool {
+	for _, a := range m.accounts.All() {
+		if strings.EqualFold(a.Name, name) {
+			return true
+		}
+	}
+
+	for _, d := range m.deletedAccounts.All() {
+		if strings.EqualFold(d.Account.Name, name) {
+			return true
+		}
+	}
+
+	return false
+}
+
 func (m *Mock) restoreAccount(location, resourceGroup, name string) (*driver.Account, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -83,7 +109,7 @@ func (m *Mock) restoreAccount(location, resourceGroup, name string) (*driver.Acc
 
 	d, ok := m.deletedAccounts.Get(dk)
 	if !ok {
-		if live, liveOK := m.accounts.Get(key(resourceGroup, name)); liveOK &&
+		if live := m.findLiveAccountLocked(resourceGroup, name); live != nil &&
 			subsdriver.NormalizeLocation(live.Location) == subsdriver.NormalizeLocation(location) {
 			return cloneAccount(live), nil
 		}
@@ -174,6 +200,25 @@ func (m *Mock) purgeAccountChildren(resourceGroup, name string) {
 	purgePrefix(m.raiBlocklistItems, prefix)
 	purgePrefix(m.commitmentPlans, prefix)
 	purgePrefix(m.privateEndpoints, prefix)
+
+	if !m.hasAnyAccountWithNameLocked(name) {
+		m.purgeAccountDataPlaneLocked(name)
+	}
+}
+
+func (m *Mock) purgeAccountDataPlaneLocked(account string) {
+	purgeLeadingSegment(m.assistants, account)
+	purgeLeadingSegment(m.threads, account)
+	purgeLeadingSegment(m.messages, account)
+	purgeLeadingSegment(m.runs, account)
+}
+
+func purgeLeadingSegment[V any](store *memstore.Store[V], segment string) {
+	for _, k := range store.Keys() {
+		if first, _, ok := strings.Cut(k, "/"); ok && strings.EqualFold(first, segment) {
+			store.Delete(k)
+		}
+	}
 }
 
 func purgePrefix[V any](store *memstore.Store[V], prefix string) {
