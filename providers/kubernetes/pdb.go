@@ -2,10 +2,16 @@ package kubernetes
 
 import (
 	"sort"
+	"strconv"
+	"strings"
 
 	policyv1 "k8s.io/api/policy/v1"
+	apivalidation "k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // apiGroupPolicy is the API group PodDisruptionBudget lives under:
@@ -14,6 +20,8 @@ const apiGroupPolicy = "policy"
 
 // pdbSingular is the singular resource name of a PodDisruptionBudget.
 const pdbSingular = "poddisruptionbudget"
+
+const maxPercent = 100
 
 // doPDBs serves /apis/policy/v1/.../poddisruptionbudgets.
 //
@@ -48,6 +56,10 @@ func (s *ClusterState) createPDB(req *Request, namespace string) (*Result, error
 	}
 
 	in.Namespace = namespace
+
+	if err := pdbSpecError(&in); err != nil {
+		return nil, err
+	}
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -120,6 +132,10 @@ func (s *ClusterState) replacePDB(req *Request, namespace, name string) (*Result
 		return nil, err
 	}
 
+	if err := pdbSpecError(&in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -171,6 +187,53 @@ func (s *ClusterState) observePDB(event string, pdb *policyv1.PodDisruptionBudge
 	s.gc.observe(event, objRef{
 		kind: schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}, namespace: pdb.Namespace, name: pdb.Name,
 	}, pdb)
+}
+
+// pdbSpecError refuses the minAvailable and maxUnavailable values that the
+// apiserver refuses (ValidatePodDisruptionBudgetSpec).
+func pdbSpecError(pdb *policyv1.PodDisruptionBudget) error {
+	path := field.NewPath("spec")
+	minAvailable, maxUnavailable := pdb.Spec.MinAvailable, pdb.Spec.MaxUnavailable
+
+	var errs field.ErrorList
+
+	if minAvailable != nil && maxUnavailable != nil {
+		errs = append(errs, field.Invalid(path, pdb.Spec, "minAvailable and maxUnavailable cannot be both set"))
+	}
+
+	errs = append(errs, countOrPercentErrors(minAvailable, path.Child("minAvailable"))...)
+	errs = append(errs, countOrPercentErrors(maxUnavailable, path.Child("maxUnavailable"))...)
+
+	return invalidFields(kindPDB+"."+apiGroupPolicy, kindPDB, pdb.Name, errs)
+}
+
+// countOrPercentErrors checks for a number that is not negative, or a
+// percentage up to 100%.
+func countOrPercentErrors(value *intstr.IntOrString, path *field.Path) field.ErrorList {
+	if value == nil {
+		return nil
+	}
+
+	if value.Type == intstr.Int {
+		return apivalidation.ValidateNonnegativeField(int64(value.IntVal), path)
+	}
+
+	var errs field.ErrorList
+
+	for _, msg := range validation.IsValidPercent(value.StrVal) {
+		errs = append(errs, field.Invalid(path, value, msg))
+	}
+
+	if len(errs) > 0 {
+		return errs
+	}
+
+	// A number that is too long for an int is over 100 too.
+	if percent, err := strconv.Atoi(strings.TrimSuffix(value.StrVal, "%")); err != nil || percent > maxPercent {
+		errs = append(errs, field.Invalid(path, value, "must not be greater than 100%"))
+	}
+
+	return errs
 }
 
 // pdbDeleted is the Status a PDB delete answers.
