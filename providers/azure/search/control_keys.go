@@ -162,9 +162,7 @@ func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name,
 		return err
 	}
 
-	if !m.sharedLinks.Delete(key(resourceGroup, name, "spl", linkName)) {
-		return errors.Newf(errors.NotFound, "shared private link %q not found", linkName)
-	}
+	m.sharedLinks.Delete(key(resourceGroup, name, "spl", linkName))
 
 	return nil
 }

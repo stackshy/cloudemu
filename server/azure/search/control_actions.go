@@ -3,7 +3,6 @@ package search
 import (
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -153,17 +152,9 @@ func (h *ControlHandler) serveSharedLink(w http.ResponseWriter, r *http.Request,
 		writeRes(w, sharedLinkJSON, l, err)
 	case http.MethodDelete:
 		if err := h.svc.DeleteSharedPrivateLink(r.Context(), rg, name, link); err != nil {
-			if !cerrors.IsNotFound(err) {
-				azurearm.WriteCErr(w, err)
+			azurearm.WriteCErr(w, err)
 
-				return
-			}
-
-			if _, svcErr := h.svc.GetService(r.Context(), rg, name); svcErr != nil {
-				azurearm.WriteCErr(w, svcErr)
-
-				return
-			}
+			return
 		}
 
 		w.WriteHeader(http.StatusNoContent)

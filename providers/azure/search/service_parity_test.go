@@ -400,3 +400,34 @@ func TestPrivateEndpointConnectionDescriptionAndSnapshot(t *testing.T) {
 		t.Fatalf("restored ListPrivateEndpointConnections mismatch: got %+v err=%v", list, err)
 	}
 }
+
+func TestDeleteSharedPrivateLinkIdempotentAndMissingService(t *testing.T) {
+	ctx := context.Background()
+	m := newSnapshotTestMock()
+
+	if _, err := m.CreateService(ctx, driver.ServiceConfig{
+		Name: "svc-spl", ResourceGroup: "rg1", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("CreateService: %v", err)
+	}
+
+	if _, err := m.PutSharedPrivateLink(ctx, "rg1", "svc-spl", "link-1", "blob", "/subscriptions/sub/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/acct"); err != nil {
+		t.Fatalf("PutSharedPrivateLink: %v", err)
+	}
+
+	if err := m.DeleteSharedPrivateLink(ctx, "rg1", "svc-spl", "link-1"); err != nil {
+		t.Fatalf("first DeleteSharedPrivateLink: %v", err)
+	}
+
+	if err := m.DeleteSharedPrivateLink(ctx, "rg1", "svc-spl", "link-1"); err != nil {
+		t.Fatalf("second DeleteSharedPrivateLink: %v", err)
+	}
+
+	if err := m.DeleteSharedPrivateLink(ctx, "rg1", "svc-spl", "never-existed"); err != nil {
+		t.Fatalf("DeleteSharedPrivateLink for never-existed link: %v", err)
+	}
+
+	if err := m.DeleteSharedPrivateLink(ctx, "rg1", "missing-svc", "link-1"); !errors.IsNotFound(err) {
+		t.Fatalf("DeleteSharedPrivateLink on missing service: got %v, want NotFound", err)
+	}
+}
