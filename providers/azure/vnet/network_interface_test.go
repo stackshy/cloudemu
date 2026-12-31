@@ -219,6 +219,10 @@ func TestNICStaticAddressMustBeUsable(t *testing.T) {
 		ID: "subnet-two", CIDRBlock: "10.0.3.0/24",
 		Tags: map[string]string{"cloudemu:azureSubnetPrefixes": "10.0.3.0/24,10.0.4.0/24"},
 	})
+	m.subnets.Set("subnet-dual", &subnetData{
+		ID: "subnet-dual", CIDRBlock: "10.0.5.0/24",
+		Tags: map[string]string{"cloudemu:azureSubnetPrefixes": "10.0.5.0/24,fd00::/64"},
+	})
 
 	tests := []struct {
 		name, subnet, ip string
@@ -232,7 +236,9 @@ func TestNICStaticAddressMustBeUsable(t *testing.T) {
 		{"not an address", "subnet-2", "10.0.2", false},
 		{"first usable", "subnet-2", "10.0.2.4", true},
 		{"last usable", "subnet-2", "10.0.2.254", true},
-		{"IPv6 of a dual-stack subnet", "subnet-2", "fd00::10", true},
+		{"IPv6 of a dual-stack subnet", "subnet-dual", "fd00::10", true},
+		{"IPv4 of a dual-stack subnet", "subnet-dual", "10.0.5.10", true},
+		{"reserved, in IPv6 form", "subnet-2", "::ffff:10.0.2.1", false},
 		{"second range of the subnet", "subnet-two", "10.0.4.10", true},
 		{"reserved in the second range", "subnet-two", "10.0.4.1", false},
 	}
