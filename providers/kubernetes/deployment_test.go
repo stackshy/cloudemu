@@ -186,9 +186,13 @@ func TestDeployment_SelectorIsImmutable(t *testing.T) {
 			mustDecode(t, do(t, http.MethodGet, list+"/api", nil).Body, &after)
 
 			if tc.check != nil {
+				var returned appsv1.Deployment
+				mustDecode(t, resp.Body, &returned)
+
 				require.Equal(t, http.StatusOK, resp.StatusCode)
-				assert.Equal(t, before.Spec.Selector, after.Spec.Selector)
-				tc.check(t, &after.Spec)
+				assert.Equal(t, before.Spec.Selector, returned.Spec.Selector)
+				tc.check(t, &returned.Spec)
+				assert.Equal(t, returned, after, "the answer must be what is stored")
 
 				return
 			}
