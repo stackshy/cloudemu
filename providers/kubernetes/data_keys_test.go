@@ -2,6 +2,7 @@ package kubernetes_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -23,6 +24,7 @@ func requireInvalidField(t *testing.T, err error, field string) {
 	require.ErrorAs(t, err, &status)
 	require.Len(t, status.Status().Details.Causes, 1)
 	assert.Equal(t, field, status.Status().Details.Causes[0].Field)
+	assert.True(t, strings.HasPrefix(err.Error(), status.Status().Details.Kind+` "`), "got %v", err)
 }
 
 func TestConfigMapKeyNames(t *testing.T) {
