@@ -721,4 +721,9 @@ func TestMetricDescriptorRecreateKeepsLabels(t *testing.T) {
 
 	_, err = create("v4", many...)
 	wantCode(t, err, http.StatusBadRequest, "at most 30 labels")
+
+	got, err = svc.Projects.MetricDescriptors.Get(parent + "/metricDescriptors/" + custom).Do()
+	if err != nil || got.Description != "v3" || keys(got) != "env:STRING: zone:STRING:new code:INT64: " {
+		t.Fatalf("after rejected re-create: %+v, %v", got, err)
+	}
 }
