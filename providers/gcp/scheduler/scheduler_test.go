@@ -879,3 +879,71 @@ func TestPatchKeepsExactlyOneTarget(t *testing.T) {
 		t.Fatalf("PatchJob switch target = %+v, %v; want only httpTarget", switched, err)
 	}
 }
+
+// TestBodyRequiresCompatibleMethod: a request body is allowed only with POST,
+// PUT or PATCH on an HTTP target, and POST or PUT on an App Engine target, on
+// both create and the patched copy.
+func TestBodyRequiresCompatibleMethod(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		name string
+		cfg  driver.JobConfig
+		ok   bool
+	}{
+		{"http GET body", driver.JobConfig{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "GET", Body: []byte("b")}}, false},
+		{"http PATCH body", driver.JobConfig{HTTPTarget: &driver.HTTPTarget{URI: "https://e.example", HTTPMethod: "PATCH", Body: []byte("b")}}, true},
+		{"app engine PATCH body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", HTTPMethod: "PATCH", Body: []byte("b")}}, false},
+		{"app engine PUT body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", HTTPMethod: "PUT", Body: []byte("b")}}, true},
+		{"app engine default POST body", driver.JobConfig{AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/", Body: []byte("b")}}, true},
+	} {
+		tc.cfg.Name = parent + "/jobs/" + strings.ReplaceAll(tc.name, " ", "-")
+		tc.cfg.Schedule = "0 * * * *"
+
+		_, err := m.CreateJob(ctx, tc.cfg)
+		if tc.ok && err != nil {
+			t.Errorf("%s: CreateJob = %v, want ok", tc.name, err)
+		}
+
+		if !tc.ok && !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s: CreateJob = %v, want InvalidArgument", tc.name, err)
+		}
+	}
+
+	// Patching httpTarget.httpMethod to GET on a POST job with a body must fail
+	// and keep the stored job unchanged.
+	name := parent + "/jobs/body-patch"
+	base := httpCfg(name)
+	base.HTTPTarget.Body = []byte("keep")
+
+	if _, err := m.CreateJob(ctx, base); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET"}},
+		[]string{"httpTarget.httpMethod"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob GET keeping body = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil || got.HTTPTarget.HTTPMethod != "POST" || string(got.HTTPTarget.Body) != "keep" {
+		t.Fatalf("stored job after refused patch = %+v, %v", got, err)
+	}
+
+	// A masked-out incompatible body in the patch request is ignored.
+	ignored := driver.JobConfig{
+		Name: name, Description: "ok",
+		HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET", Body: []byte("ignored")},
+	}
+	if got, err = m.PatchJob(ctx, ignored, []string{"description"}); err != nil || got.Description != "ok" {
+		t.Fatalf("PatchJob description with ignored GET+body = %+v, %v", got, err)
+	}
+
+	// Changing to GET while clearing the body in the same mask succeeds.
+	cleared, err := m.PatchJob(ctx, driver.JobConfig{Name: name, HTTPTarget: &driver.HTTPTarget{HTTPMethod: "GET"}},
+		[]string{"httpTarget.httpMethod", "httpTarget.body"})
+	if err != nil || cleared.HTTPTarget.HTTPMethod != "GET" || cleared.HTTPTarget.Body != nil {
+		t.Fatalf("PatchJob GET clearing body = %+v, %v", cleared, err)
+	}
+}

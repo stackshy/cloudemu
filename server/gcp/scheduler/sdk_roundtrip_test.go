@@ -120,7 +120,7 @@ func TestSDKPatchUpdateMask(t *testing.T) {
 	_, err := svc.Projects.Locations.Jobs.Create(testParent, &sched.Job{
 		Name:        name,
 		Schedule:    "0 * * * *",
-		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "GET"},
+		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "POST"},
 		RetryConfig: &sched.RetryConfig{RetryCount: 1},
 	}).Context(ctx).Do()
 	if err != nil {
@@ -131,7 +131,7 @@ func TestSDKPatchUpdateMask(t *testing.T) {
 	// mask, so it must survive the retarget.
 	patched, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
 		Schedule:    "30 2 * * *",
-		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "GET", Body: b64("v2")},
+		HttpTarget:  &sched.HttpTarget{Uri: "https://a.example/x", HttpMethod: "POST", Body: b64("v2")},
 		RetryConfig: &sched.RetryConfig{RetryCount: 9},
 	}).UpdateMask("schedule,httpTarget,retryConfig").Context(ctx).Do()
 	if err != nil {
