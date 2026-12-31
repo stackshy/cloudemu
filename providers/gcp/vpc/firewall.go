@@ -241,5 +241,9 @@ func checkFirewall(f *driver.GCPFirewall) error {
 			"Must be between 0 and "+strconv.Itoa(maxFirewallPriority)+".")
 	}
 
-	return nil
+	if err := checkFirewallProtocols("resource.allowed", f.Allowed); err != nil {
+		return err
+	}
+
+	return checkFirewallProtocols("resource.denied", f.Denied)
 }

@@ -189,6 +189,16 @@ func TestFirewallPriorityRange(t *testing.T) {
 	wantCode(t, "priority 65536", st, http.StatusBadRequest, b)
 }
 
+func TestFirewallUnknownProtocol(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/firewalls", `{"name":"fw","allowed":[{"IPProtocol":"http"}]}`)
+	wantCode(t, "protocol http", st, http.StatusBadRequest, b)
+
+	st, b = rawCall(t, ts, "GET", "global/firewalls/fw", "")
+	wantCode(t, "read after refused insert", st, http.StatusNotFound, b)
+}
+
 func listFw(t *testing.T, ctx context.Context, c *gcpcompute.FirewallsClient) []string {
 	t.Helper()
 
