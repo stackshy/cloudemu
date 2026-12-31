@@ -233,10 +233,10 @@ An operation that is not tested yet is there and you can use it. It only has no 
 
 ## privatedns
 
-**Azure (PrivateDNS)**: 8 of 15 operations tested
+**Azure (PrivateDNS)**: 8 of 16 operations tested
 
 - Tested with Go: `CreateOrUpdatePrivateZone`, `CreateOrUpdateRecordSet`, `CreateOrUpdateVirtualNetworkLink`, `DeletePrivateZone`, `DeleteVirtualNetworkLink`, `GetPrivateZone`, `GetRecordSet`, `GetVirtualNetworkLink`
-- Not tested yet: `DeleteRecordSet`, `ListPrivateZones`, `ListRecordSets`, `ListRecordSetsByType`, `ListVirtualNetworkLinks`, `UpdateRecordSet`, `UpdateVirtualNetworkLink`
+- Not tested yet: `CreatePrivateZoneIfAbsent`, `DeleteRecordSet`, `ListPrivateZones`, `ListRecordSets`, `ListRecordSetsByType`, `ListVirtualNetworkLinks`, `UpdateRecordSet`, `UpdateVirtualNetworkLink`
 
 ## secrets
 
