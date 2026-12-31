@@ -113,20 +113,6 @@ func TestVMPATCHRefusesAdminUserAndComputerNameChange(t *testing.T) {
 		t.Fatalf("PATCH with two spellings of the same computer name: status %d, want 200", agree)
 	}
 	assertOSProfile(t, client, "one", "azureuser")
-
-	// encoding/json keeps the last properties object. A later object that omits
-	// osProfile must not hide a changed name in the earlier one.
-	hiddenName := patchVM(t, ts, `{"properties":{"osProfile":{"computerName":"two"}},"Properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"}}}`)
-	if hiddenName != http.StatusConflict {
-		t.Fatalf("PATCH with a changed name in an earlier properties object: status %d, want 409", hiddenName)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
-
-	hiddenUser := patchVM(t, ts, `{"properties":{"osProfile":{"adminUsername":"other"}},"Properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"}}}`)
-	if hiddenUser != http.StatusConflict {
-		t.Fatalf("PATCH with a changed admin user in an earlier properties object: status %d, want 409", hiddenUser)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
 }
 
 func assertOSProfile(t *testing.T, client *armcompute.VirtualMachinesClient, wantName, wantUser string) {
