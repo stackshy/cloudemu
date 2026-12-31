@@ -4,7 +4,6 @@ import (
 	"maps"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -76,8 +75,9 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 
 	q := r.URL.Query()
 
-	size, ok := pageSize(w, q.Get("pageSize"))
-	if !ok {
+	size, err := pagination.ParseSize(q.Get("pageSize"))
+	if err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -113,22 +113,6 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, rt route
 		Instances:     page.Items,
 		NextPageToken: page.NextPageToken,
 	})
-}
-
-// pageSize reads the pageSize parameter, 0 when absent. It answers a value that
-// is not a non-negative number itself.
-func pageSize(w http.ResponseWriter, raw string) (int, bool) {
-	if raw == "" {
-		return 0, true
-	}
-
-	n, err := strconv.ParseInt(raw, 10, 32)
-	if err != nil || n < 0 {
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument, "invalid pageSize %q: must be a non-negative number", raw))
-		return 0, false
-	}
-
-	return int(n), true
 }
 
 // matchesFilter applies a single AIP-160 equality term (e.g. "labels.env=prod")

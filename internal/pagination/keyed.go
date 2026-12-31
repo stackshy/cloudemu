@@ -162,6 +162,21 @@ func SortedPage[T any](items []T, pos func(T) []string, cmp func(a, b []string) 
 // defaultPageSize is the page of a request that names no size.
 const defaultPageSize = 100
 
+// ParseSize reads a requested page size, 0 when the request names none. A value
+// that is not a non-negative number is refused, as AIP-158 has it.
+func ParseSize(raw string) (int, error) {
+	if raw == "" {
+		return 0, nil
+	}
+
+	n, err := strconv.ParseInt(raw, 10, 32)
+	if err != nil || n < 0 {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid pageSize %q: must be a non-negative number", raw)
+	}
+
+	return int(n), nil
+}
+
 // Limit returns the page size for limit: 100 items when it is zero or less.
 func Limit(limit int) int {
 	if limit <= 0 {
