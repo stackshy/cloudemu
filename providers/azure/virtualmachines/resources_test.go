@@ -78,6 +78,34 @@ func TestDiskCreation(t *testing.T) {
 	assert.Equal(t, "Copy", vol.Tags[createOptionTag])
 }
 
+func TestDiskCreationDataCannotChange(t *testing.T) {
+	ctx := context.Background()
+	m := newStorage(t)
+
+	source := computeID + "/snapshots/s"
+	copied := driver.AzureDiskCreation{CreateOption: "Copy", SourceID: source}
+
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{AzureCreation: &copied})
+	require.NoError(t, err)
+
+	for name, c := range map[string]driver.AzureDiskCreation{
+		"option": {CreateOption: "Upload", SourceID: source},
+		"source": {CreateOption: "Copy", SourceID: computeID + "/disks/d"},
+	} {
+		_, err = m.UpdateVolume(ctx, vol.ID, driver.VolumeConfig{Size: 128, AzureCreation: &c})
+		assert.Equal(t, driver.AzureReasonPropertyChangeNotAllowed, cerrors.ReasonOf(err), "%s: %v", name, err)
+	}
+
+	for name, c := range map[string]*driver.AzureDiskCreation{
+		"same": &copied, "empty": {}, "none": nil,
+	} {
+		got, err := m.UpdateVolume(ctx, vol.ID, driver.VolumeConfig{AzureCreation: c, Tags: map[string]string{"put": name}})
+		require.NoError(t, err, name)
+		assert.Equal(t, 64, got.Size, name)
+		assert.Equal(t, map[string]string{"put": name, createOptionTag: "Copy", sourceIDTag: source}, got.Tags, name)
+	}
+}
+
 func TestSnapshotSource(t *testing.T) {
 	ctx := context.Background()
 	m := newStorage(t)

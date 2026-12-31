@@ -115,6 +115,42 @@ func diskProps(t *testing.T, body map[string]any) map[string]any {
 	return props
 }
 
+// TestDiskCreationDataChangeRefused verifies a second PUT cannot change where a
+// disk came from, while the same creationData, or none, still works.
+func TestDiskCreationDataChangeRefused(t *testing.T) {
+	ts := newDisksServer(t)
+	empty := `{"location":"eastus","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":10}}`
+
+	putDisk(t, ts, "rg-1", "d1", empty)
+
+	req, _ := http.NewRequest(http.MethodPut, ts.URL+diskPath("rg-1", "d1")+wireAPIVersion, strings.NewReader(
+		`{"location":"eastus","properties":{"creationData":{"createOption":"Upload","uploadSizeBytes":10737418752}}}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusConflict || !strings.Contains(string(body), "PropertyChangeNotAllowed") {
+		t.Errorf("status=%d body=%s, want 409 PropertyChangeNotAllowed", resp.StatusCode, body)
+	}
+
+	putDisk(t, ts, "rg-1", "d1", empty)
+	putDisk(t, ts, "rg-1", "d1", `{"location":"eastus","properties":{"diskSizeGB":20}}`)
+
+	props := diskProps(t, getDisk(t, ts, "rg-1", "d1"))
+	if cd, _ := props["creationData"].(map[string]any); cd["createOption"] != "Empty" {
+		t.Errorf("creationData=%v want createOption Empty", cd)
+	}
+
+	if props["diskSizeGB"].(float64) != 20 {
+		t.Errorf("diskSizeGB=%v want 20", props["diskSizeGB"])
+	}
+}
+
 // TestDiskCreationDataAndMetadata verifies an empty disk echoes its createOption
 // and populates diskSizeGB, timeCreated, and uniqueId.
 func TestDiskCreationDataAndMetadata(t *testing.T) {

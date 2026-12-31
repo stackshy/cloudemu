@@ -253,6 +253,29 @@ func (m *Mock) applyCreation(cfg *driver.VolumeConfig) error {
 	return nil
 }
 
+// keepCreation returns the tags of a disk after a PUT: the new ones, with the
+// creation data the disk was made with. It refuses a PUT that changes that data.
+func keepCreation(stored map[string]string, cfg *driver.VolumeConfig) (map[string]string, error) {
+	if c := cfg.AzureCreation; c != nil && *c != (driver.AzureDiskCreation{}) {
+		option := cmp.Or(stored[createOptionTag], createOptionEmpty)
+		if !strings.EqualFold(cmp.Or(c.CreateOption, createOptionEmpty), option) || !strings.EqualFold(c.SourceID, stored[sourceIDTag]) {
+			return nil, cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureReasonPropertyChangeNotAllowed,
+				errPropertyChangeNotAllowed, "creationData")
+		}
+	}
+
+	tags := map[string]string{}
+	maps.Copy(tags, cfg.Tags)
+
+	for _, key := range []string{createOptionTag, sourceIDTag} {
+		if value, ok := stored[key]; ok {
+			tags[key] = value
+		}
+	}
+
+	return tags, nil
+}
+
 // sourceSize is the size of the snapshot or disk an ARM id names, or 0.
 func (m *Mock) sourceSize(id string) int {
 	if name, _ := nameAfter(id, snapshotsSegment); name != "" {
