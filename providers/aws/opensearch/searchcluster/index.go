@@ -43,7 +43,7 @@ func (c *Cluster) createIndex(name string, req map[string]any) error {
 		created: c.clock.Now().UTC(), createdBy: c.Version().InternalID(), deleted: map[string]tombstone{},
 	}
 
-	if serr := x.CheckShards(); serr != nil {
+	if serr := x.CheckSettings(); serr != nil {
 		return serr
 	}
 
@@ -183,7 +183,7 @@ func (c *Cluster) PutSettings(names string, body []byte, o ResolveOptions) error
 		}
 
 		changed := searchengine.Index{Settings: next[i]}
-		if err := changed.CheckShards(); err != nil {
+		if err := changed.CheckSettings(); err != nil {
 			return err
 		}
 	}

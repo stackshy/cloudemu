@@ -48,6 +48,8 @@ const (
 	paramCoerce          = "coerce"
 	paramGlobalOrdinals  = "eager_global_ordinals"
 	paramFielddata       = "fielddata"
+	paramDocValues       = "doc_values"
+	paramQuoteAnalyzer   = "search_quote_analyzer"
 	paramMeta            = "meta"
 	paramNorms           = "norms"
 	paramScalingFactor   = "scaling_factor"

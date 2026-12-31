@@ -114,7 +114,7 @@ func catIndices(ctx context.Context, c *call) (*reply, error) {
 		}
 	}
 
-	if c.query.Get("format") != formatJSON {
+	if !c.wantsJSON() {
 		return &reply{status: http.StatusOK, text: catText(cells, shown, names, c.flag("v"))}, nil
 	}
 
@@ -130,6 +130,18 @@ func catIndices(ctx context.Context, c *call) (*reply, error) {
 	}
 
 	return ok(list)
+}
+
+// wantsJSON reports whether a _cat table is asked for as JSON: with the format
+// parameter, or without one with the Accept header.
+func (c *call) wantsJSON() bool {
+	if c.query.Has("format") {
+		return c.query.Get("format") == formatJSON
+	}
+
+	media, _, _ := strings.Cut(c.accept, ";")
+
+	return strings.EqualFold(strings.TrimSpace(media), contentTypeJSON)
 }
 
 // selectColumns applies the h parameter. A column is labeled the way the

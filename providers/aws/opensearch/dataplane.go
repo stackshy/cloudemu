@@ -38,17 +38,26 @@ func (m *Mock) profileOf(dd *domainData) *searchcluster.Profile {
 }
 
 // clusterOf returns the cluster of a stored domain, with the configuration the
-// domain has in dd.
+// domain has in dd. A domain that was deleted since dd was read has none, also
+// when a new one took its name.
 func (m *Mock) clusterOf(dd *domainData) (*searchcluster.Cluster, error) {
 	m.lifeMu.RLock()
 	defer m.lifeMu.RUnlock()
 
+	cur, stored := m.domains.Get(dd.status.DomainName)
+
 	c, ok := m.clusters[dd.status.DomainName]
-	if !ok {
+	if !ok || !stored || !sameDomain(cur, dd) {
 		return nil, notFound("Domain not found: %s", dd.status.DomainName)
 	}
 
 	return c.WithProfile(m.profileOf(dd)), nil
+}
+
+// sameDomain reports whether a and b are states of one domain, not of two that
+// had the name one after the other. The endpoint holds a random ID.
+func sameDomain(a, b *domainData) bool {
+	return a.status.Endpoint == b.status.Endpoint && a.status.Endpoints["vpc"] == b.status.Endpoints["vpc"]
 }
 
 func masterEligible(p *searchcluster.Profile) int {

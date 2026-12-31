@@ -250,6 +250,14 @@ func (q *queryCompiler) boolQuery(body map[string]any, depth int) (matcher, erro
 
 	shape := &boolShape{listed: map[string]int{}}
 
+	// A malformed clause is reported before a malformed minimum.
+	var minErr error
+	if raw, ok := body[keyMinMatch]; ok {
+		shape.minShould, minErr = minimumMatch(scalarString(raw), len(clauseList(body[keyShould])))
+	}
+
+	b.minShould = shape.minShould
+
 	for key, dst := range map[string]*[]matcher{
 		keyMust: &b.must, keyFilter: &b.filter, keyShould: &b.should, keyMustNot: &b.mustNot,
 	} {
@@ -262,13 +270,23 @@ func (q *queryCompiler) boolQuery(body map[string]any, depth int) (matcher, erro
 		return nil, err
 	}
 
-	if raw, ok := body[keyMinMatch]; ok {
-		b.minShould, err = minimumMatch(scalarString(raw), len(b.should))
-	}
-
 	q.finishBool(shape, b.minShould, b.boost)
 
-	return b.matcher(), err
+	return b.matcher(), minErr
+}
+
+// clauseList returns the clauses of a list of a bool query, which may be given
+// as a single one.
+func clauseList(raw any) []any {
+	if raw == nil {
+		return nil
+	}
+
+	if list, ok := raw.([]any); ok {
+		return list
+	}
+
+	return []any{raw}
 }
 
 func (b *boolClauses) matcher() matcher {
@@ -292,11 +310,7 @@ func (q *queryCompiler) clauses(key string, raw any, depth int, shape *boolShape
 		return nil, nil
 	}
 
-	list, ok := raw.([]any)
-	if !ok {
-		list = []any{raw}
-	}
-
+	list := clauseList(raw)
 	shape.listed[key] = len(list)
 	shape.total += len(list)
 
@@ -306,6 +320,7 @@ func (q *queryCompiler) clauses(key string, raw any, depth int, shape *boolShape
 
 	out := make([]matcher, 0, len(list))
 	seen := make(map[string]bool, len(list))
+	repeats := key == keyShould && shape.minShould > 1
 
 	for _, c := range list {
 		m, err := q.compile(c, depth)
@@ -315,7 +330,7 @@ func (q *queryCompiler) clauses(key string, raw any, depth int, shape *boolShape
 
 		out = append(out, m)
 
-		if id := compactJSON(c); !seen[id] {
+		if id := compactJSON(c); repeats || !seen[id] {
 			seen[id] = true
 
 			shape.add(key, q.last)
@@ -596,12 +611,16 @@ func (q *queryCompiler) termText(f *field, v any) (string, error) {
 	return s, nil
 }
 
-// exactRange is the interval one numeric or date value stands for: a date such
-// as "2024" covers the whole year.
+// exactRange is the interval one numeric or date value stands for: a date
+// without a time covers its day.
 func (q *queryCompiler) exactRange(f *field, v any) (*interval, error) {
 	lo, err := q.bound(f, v, false)
 	if err != nil {
 		return nil, err
+	}
+
+	if f.kind == kindScaledFloat {
+		lo.f = f.scaled(lo.f) // one value is rounded as an indexed one is
 	}
 
 	hi := lo
@@ -781,7 +800,7 @@ func (q *queryCompiler) interval(f *field, c *clause) (*interval, error) {
 			continue
 		}
 
-		// A partial date widens gt and lte to the end of its period.
+		// A date without a time widens gt and lte to the end of its day.
 		n, err := q.bound(f, v, op == boundGT || op == boundLTE)
 		if err != nil {
 			return nil, err

@@ -30,14 +30,14 @@ func (c *call) writeInput() (*driver.WriteDocumentInput, error) {
 }
 
 // written is the reply to a document write.
-func written(res *driver.WriteResult, err error) (*reply, error) {
+func (c *call) written(res *driver.WriteResult, err error) (*reply, error) {
 	if err != nil {
 		return nil, err
 	}
 
 	rep := &reply{status: writeStatus(res), body: res}
 	if res.Result == driver.ResultCreated {
-		rep.location = "/" + url.PathEscape(res.Index) + "/_doc/" + url.PathEscape(res.ID)
+		rep.location = c.base + "/" + url.PathEscape(res.Index) + "/_doc/" + url.PathEscape(res.ID)
 	}
 
 	return rep, nil
@@ -49,7 +49,7 @@ func putDocument(ctx context.Context, c *call) (*reply, error) {
 		return c.refuse(ctx, err)
 	}
 
-	return written(c.os.IndexDocument(ctx, c.domain, in))
+	return c.written(c.os.IndexDocument(ctx, c.domain, in))
 }
 
 func createDocument(ctx context.Context, c *call) (*reply, error) {
@@ -60,7 +60,7 @@ func createDocument(ctx context.Context, c *call) (*reply, error) {
 
 	in.Create = true
 
-	return written(c.os.IndexDocument(ctx, c.domain, in))
+	return c.written(c.os.IndexDocument(ctx, c.domain, in))
 }
 
 func updateDocument(ctx context.Context, c *call) (*reply, error) {
@@ -69,7 +69,7 @@ func updateDocument(ctx context.Context, c *call) (*reply, error) {
 		return c.refuse(ctx, err)
 	}
 
-	return written(c.os.UpdateDocument(ctx, c.domain, in))
+	return c.written(c.os.UpdateDocument(ctx, c.domain, in))
 }
 
 func deleteDocument(ctx context.Context, c *call) (*reply, error) {
@@ -78,7 +78,7 @@ func deleteDocument(ctx context.Context, c *call) (*reply, error) {
 		return c.refuse(ctx, err)
 	}
 
-	return written(c.os.DeleteDocument(ctx, c.domain, driver.DeleteDocumentInput{
+	return c.written(c.os.DeleteDocument(ctx, c.domain, driver.DeleteDocumentInput{
 		Index: in.Index, ID: in.ID, Create: in.Create, IfSeqNo: in.IfSeqNo, IfPrimaryTerm: in.IfPrimaryTerm,
 	}))
 }

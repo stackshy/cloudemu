@@ -25,7 +25,7 @@ func TestSourceBytesSurvive(t *testing.T) {
 		"html":    `{"b":"<a&b>","n":1.50}`,
 		"escaped": `{"a":"\u003ca\u0026b\u003e <"}`,
 		"line":    "{\"a\":\"x\u2028y\"}",
-		"plain":   `{"b":"x","n":[1,2.0]}`,
+		"plain":   `{"b":"x","n":[1.0,2.0]}`,
 	}
 	for id, doc := range docs {
 		put(t, c, "i", id, doc)

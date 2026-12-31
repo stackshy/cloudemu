@@ -44,6 +44,8 @@ type docSnapshot struct {
 	// Fields names the indexed fields of a document older than the last mapping
 	// change, which may hold values the present mapping would index.
 	Fields []string `json:"fields,omitempty"`
+	// Terms are the indexed terms of its keyword fields.
+	Terms map[string][]string `json:"terms,omitempty"`
 }
 
 type tombstoneSnapshot struct {
@@ -79,7 +81,7 @@ func (x *index) snapshot() *indexSnapshot {
 		ds.setSource(d.Source)
 
 		if d.Seq < x.remapSeq {
-			ds.Fields = d.Fields.Names()
+			ds.Fields, ds.Terms = d.Fields.Names(), x.KeywordTerms(d.Fields)
 		}
 
 		s.Docs = append(s.Docs, ds)
@@ -166,7 +168,7 @@ func (s *indexSnapshot) restore() (*index, error) {
 		x.Mapping = map[string]any{}
 	}
 
-	err := x.CheckShards()
+	err := x.CheckSettings()
 	if err != nil {
 		return nil, err
 	}
@@ -190,6 +192,7 @@ func (s *indexSnapshot) restore() (*index, error) {
 
 		if d.Seq < s.RemapSeq {
 			data.Keep(d.Fields)
+			data.SetTerms(d.Terms)
 		}
 
 		x.Docs[d.ID] = &searchengine.Document{

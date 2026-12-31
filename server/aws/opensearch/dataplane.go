@@ -77,6 +77,7 @@ func hostOf(r *http.Request) string {
 // of the domain in the path.
 type target struct {
 	driver.DomainEndpoint
+	base string // the path of the endpoint, "" for one with its own host
 	path string // the escaped path below the endpoint
 }
 
@@ -105,7 +106,10 @@ func parseTarget(r *http.Request) (target, bool) {
 		return target{}, false
 	}
 
-	return target{DomainEndpoint: driver.DomainEndpoint{Region: region, Name: domain}, path: "/" + rest}, true
+	return target{
+		DomainEndpoint: driver.DomainEndpoint{Region: region, Name: domain},
+		base:           endpointRoot + region + "/" + domain, path: "/" + rest,
+	}, true
 }
 
 func signedService(r *http.Request) string {
@@ -211,7 +215,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rep, err := d.run(w, r, domain, splitPath(t.path))
+	rep, err := d.run(w, r, domain, &t)
 	if err != nil {
 		writeDataErr(w, r, err)
 
@@ -223,10 +227,10 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // run makes the one call to the backend that the request asks for, which is
 // RefuseRequest when it has no such call.
-func (d *DataPlane) run(w http.ResponseWriter, r *http.Request, domain string, segs []string) (*reply, error) {
-	c := &call{os: d.os, domain: domain, query: r.URL.Query()}
+func (d *DataPlane) run(w http.ResponseWriter, r *http.Request, domain string, t *target) (*reply, error) {
+	c := &call{os: d.os, domain: domain, base: t.base, query: r.URL.Query(), accept: r.Header.Get("Accept")}
 
-	action, err := d.route(w, r, c, segs)
+	action, err := d.route(w, r, c, splitPath(t.path))
 	if err != nil {
 		return c.refuse(r.Context(), err)
 	}
@@ -383,8 +387,11 @@ func filterBody(buf *bytes.Buffer, filter string) (bytes.Buffer, error) {
 		return out, err
 	}
 
-	if obj, isObject := v.(map[string]any); isObject {
-		v = pathfilter.Response(obj, includes, excludes)
+	switch t := v.(type) {
+	case map[string]any:
+		v = pathfilter.Response(t, includes, excludes)
+	case []any:
+		v = pathfilter.ResponseList(t, includes, excludes)
 	}
 
 	enc := json.NewEncoder(&out)

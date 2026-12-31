@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 
@@ -164,22 +165,25 @@ func (r *SearchRequest) option(k string, v any) error {
 	return err
 }
 
-func (r *SearchRequest) flag(k string, v any) error {
+func (r *SearchRequest) flag(k string, v any) (err error) {
 	switch k {
 	case keyVersion:
-		r.version = scalarString(v) == dynamicTrue
+		r.version, err = boolOption(v)
 	case "seq_no_primary_term":
-		r.seqNo = scalarString(v) == dynamicTrue
+		r.seqNo, err = boolOption(v)
 	case "track_scores":
-		r.trackScores = scalarString(v) == dynamicTrue
+		r.trackScores, err = boolOption(v)
 	case "min_score":
-		f, err := strconv.ParseFloat(scalarString(v), 64)
-		if err != nil {
+		r.hasMinScore = true
+
+		if r.minScore, err = strconv.ParseFloat(scalarString(v), 64); err != nil {
 			return parsing("failed to parse [min_score] value [%s]", scalarString(v))
 		}
-
-		r.minScore, r.hasMinScore = f, true
 	case "timeout":
+		// A search never runs into it, but its value still has to be one.
+		if s := scalarString(v); !timeValue.MatchString(s) {
+			return illegal("failed to parse setting [timeout] with value [%s] as a time value: unit is missing or unrecognized", s)
+		}
 	case "aggs", "aggregations", "highlight", "post_filter", "rescore", "collapse", "suggest", "script_fields", "fields",
 		"docvalue_fields", "stored_fields", "explain", "profile", "indices_boost", "pit", "slice", "terminate_after",
 		"ext", "stats", nameDerived, "runtime_mappings", "search_pipeline", queryKNN, "include_named_queries_score", "verbose_pipeline":
@@ -188,7 +192,21 @@ func (r *SearchRequest) flag(k string, v any) error {
 		return parsing("Unknown key for a value in [%s].", k)
 	}
 
-	return nil
+	return err
+}
+
+// timeValue matches a time value. "m" is the one unit whose case matters, and
+// only 0 and -1 need no unit.
+var timeValue = regexp.MustCompile(`^\s*(?:[+-]?\d+\s*(?:(?i:nanos|micros|ms|s|h|d)|m)|-0*1|0+)\s*$`)
+
+// boolOption reads a boolean given as one or as a string.
+func boolOption(v any) (bool, error) {
+	switch s := scalarString(v); s {
+	case dynamicTrue, dynamicFalse:
+		return s == dynamicTrue, nil
+	default:
+		return false, parsing("Failed to parse value [%s] as only [true] or [false] are allowed.", s)
+	}
 }
 
 func nonNegative(k string, v any) (int, error) {
@@ -247,7 +265,12 @@ func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards
 	for _, x := range found {
 		shards.Total += x.Shards()
 
-		if limit := x.intSetting(settingResultWindow, defaultResultWindow); req.from+req.size > limit {
+		limit, err := x.boundedSetting(settingResultWindow, defaultResultWindow, 1)
+		if err != nil {
+			return nil, shards, err
+		}
+
+		if req.from+req.size > limit {
 			return nil, shards, x.shardFailure(typeIllegalArgument,
 				"Result window is too large, from + size must be less than or equal to: [%d] but was [%d]. "+
 					"See the scroll api for a more efficient way to request large data sets. This limit can be set by changing the "+

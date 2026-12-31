@@ -189,7 +189,16 @@ func (q *queryCompiler) matchField(name string, params map[string]any, boost flo
 		return q.exact(f, params[keyQuery], boost)
 	}
 
-	terms := analyze(f.searchAnalyzer, scalarString(params[keyQuery]))
+	return q.matchText(f, params, boost, phrase)
+}
+
+func (q *queryCompiler) matchText(f *field, params map[string]any, boost float64, phrase bool) (matcher, error) {
+	analyzer := f.searchAnalyzer
+	if phrase {
+		analyzer = f.quoteAnalyzer
+	}
+
+	terms := analyze(analyzer, scalarString(params[keyQuery]))
 
 	need, err := neededTerms(params, len(terms))
 

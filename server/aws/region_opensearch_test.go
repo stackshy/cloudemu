@@ -7,19 +7,22 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsopensearch "github.com/aws/aws-sdk-go-v2/service/opensearch"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 // TestWireRegionOpenSearchDataPlane checks that an unsigned data-plane request
 // reaches the region its endpoint names.
 func TestWireRegionOpenSearchDataPlane(t *testing.T) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()

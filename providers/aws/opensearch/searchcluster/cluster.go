@@ -298,9 +298,7 @@ func (c *Cluster) addNamed(set map[string]*index, name string, o ResolveOptions)
 	case strings.HasPrefix(name, "-") || strings.HasPrefix(name, "<"):
 		return driver.Unsupported("the index expression [%s]", name)
 	case name == allIndexes || strings.Contains(name, "*"):
-		c.addMatching(set, name)
-
-		if len(set) == 0 && o.ForbidNoIndices {
+		if !c.addMatching(set, name) && o.ForbidNoIndices {
 			return indexNotFound(name)
 		}
 	case c.indexes[name] != nil:
@@ -312,10 +310,17 @@ func (c *Cluster) addNamed(set map[string]*index, name string, o ResolveOptions)
 	return nil
 }
 
-func (c *Cluster) addMatching(set map[string]*index, pattern string) {
+// addMatching adds the indexes that match a pattern and reports whether there
+// are any.
+func (c *Cluster) addMatching(set map[string]*index, pattern string) bool {
+	found := false
+
 	for name, x := range c.indexes {
 		if pattern == allIndexes || pathfilter.Glob(pattern, name, false) {
 			set[name] = x
+			found = true
 		}
 	}
+
+	return found
 }

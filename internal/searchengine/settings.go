@@ -25,7 +25,9 @@ const (
 	settingReplicas     = "index.number_of_replicas"
 	settingResultWindow = "index.max_result_window"
 
-	settingFieldLimit = "index.mapping.total_fields.limit"
+	settingFieldLimit      = "index.mapping.total_fields.limit"
+	settingCoerce          = "index.mapping.coerce"
+	settingIgnoreMalformed = "index.mapping.ignore_malformed"
 
 	keySettings = "settings"
 	keyMappings = "mappings"
@@ -110,8 +112,24 @@ func ParseSettings(req map[string]any) (map[string]any, error) {
 	return FlattenSettings(req)
 }
 
-// CheckShards checks the shard and replica counts of the settings.
-func (x *Index) CheckShards() error {
+// CheckSettings checks the values of the settings the engine reads.
+func (x *Index) CheckSettings() error {
+	for _, k := range []string{settingCoerce, settingIgnoreMalformed} {
+		if v, ok := x.Settings[k]; ok {
+			if _, err := boolOption(v); err != nil {
+				return illegal("Failed to parse value [%s] as only [true] or [false] are allowed.", scalarString(v))
+			}
+		}
+	}
+
+	if _, err := x.boundedSetting(settingResultWindow, defaultResultWindow, 1); err != nil {
+		return err
+	}
+
+	if _, err := x.boundedSetting(settingFieldLimit, defaultFieldLimit, 0); err != nil {
+		return err
+	}
+
 	shards, err := x.boundedSetting(settingShards, defaultShards, 1)
 	if err != nil {
 		return err
@@ -126,7 +144,7 @@ func (x *Index) CheckShards() error {
 	return err
 }
 
-// Shards is the number of primary shards of an index that CheckShards accepts.
+// Shards is the number of primary shards of an index that CheckSettings accepts.
 func (x *Index) Shards() int {
 	n, _ := x.boundedSetting(settingShards, defaultShards, 1)
 
@@ -156,15 +174,6 @@ func (x *Index) boundedSetting(key string, def, lowest int) (int, error) {
 	}
 
 	return int(n), nil
-}
-
-// intSetting reads a positive integer setting.
-func (x *Index) intSetting(key string, def int) int {
-	if n, err := strconv.Atoi(scalarString(x.Settings[key])); err == nil && n > 0 {
-		return n
-	}
-
-	return def
 }
 
 // FlattenSettings turns nested or dotted settings into "index."-prefixed
@@ -244,7 +253,8 @@ func (x *Index) UpdateSettings(update map[string]any) (map[string]any, error) {
 	out := maps.Clone(x.Settings)
 
 	for k, v := range update {
-		if k == settingShards || k == "index.codec" || strings.HasPrefix(k, "index.analysis.") {
+		if slices.Contains([]string{settingShards, settingCoerce, settingIgnoreMalformed, "index.codec"}, k) ||
+			strings.HasPrefix(k, "index.analysis.") {
 			return nil, illegal("Can't update non dynamic settings [[%s]] for open indices [[%s/%s]]", k, x.Name, x.UUID)
 		}
 

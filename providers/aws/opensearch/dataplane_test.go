@@ -345,8 +345,45 @@ func TestSnapshotKeepsIndexesAndWindows(t *testing.T) {
 	}
 }
 
+// A snapshot of a build without a data plane has no cluster in its domains.
+func TestRestoreDomainWithoutCluster(t *testing.T) {
+	src, dst := newMock(t), newMock(t)
+	ctx := context.Background()
+
+	createDomain(t, src, "dom")
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(raw.State, &all); err != nil {
+		t.Fatal(err)
+	}
+
+	domains := map[string]map[string]json.RawMessage{}
+
+	if err := json.Unmarshal(all["domains"], &domains); err != nil || domains["dom"]["cluster"] == nil {
+		t.Fatalf("domains = %s, %v", all["domains"], err)
+	}
+
+	delete(domains["dom"], "cluster")
+
+	if raw.State, err = json.Marshal(map[string]any{"domains": domains}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	putDoc(t, dst, "dom", "i", "1", `{"a":1}`)
+}
+
 func TestDomainRaces(t *testing.T) {
-	m := newMock(t)
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := opensearch.New(config.NewOptions(config.WithClock(clock)))
 	m.SetMonitoring(cloudwatch.New(config.NewOptions()))
 
 	ctx := context.Background()
@@ -359,7 +396,7 @@ func TestDomainRaces(t *testing.T) {
 				_, _ = m.CreateIndex(ctx, "race", "i", map[string]json.RawMessage{})
 				_ = m.AddTags(ctx, "arn:aws:es:us-east-1:123456789012:domain/race", map[string]string{"c": "d"})
 				_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
-				m.Tick(context.Background(), time.Now())
+				m.Tick(context.Background(), clock.Now())
 				_, _ = m.DeleteDomain(ctx, "race")
 			}
 		})

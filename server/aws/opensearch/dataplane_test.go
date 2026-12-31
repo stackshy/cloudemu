@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsos "github.com/aws/aws-sdk-go-v2/service/opensearch"
@@ -35,6 +36,9 @@ type dataPlane struct {
 
 func newDataPlane(t *testing.T, opts ...config.Option) *dataPlane {
 	t.Helper()
+
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts = append([]config.Option{config.WithClock(clock)}, opts...)
 
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloudemu.NewAWS(opts...))))
 	t.Cleanup(ts.Close)
@@ -187,7 +191,9 @@ func TestDataPlaneBodies(t *testing.T) {
 		t.Errorf("gzip body = %d %s", status, out)
 	}
 
-	if status, out := req("application/json", "gzip", []byte("junk")); status != 400 {
+	d.want("GET", "/i/_source/1", "", 200, `{"a":1}`)
+
+	if status, out := req("application/json", "gzip", []byte("junk")); status != 400 || !strings.Contains(out, "failed to read the request body") {
 		t.Errorf("bad gzip = %d %s", status, out)
 	}
 
@@ -238,7 +244,7 @@ func TestDataPlaneWhileCreating(t *testing.T) {
 	}
 
 	r, _ := http.NewRequest(http.MethodGet, d.url+"/_opensearch/us-east-1/shop/", nil)
-	if status, out, _ := d.send(r); status != 503 {
+	if status, out, _ := d.send(r); status != 503 || !strings.Contains(out, "Creating") {
 		t.Fatalf("request while creating = %d %s, want 503", status, out)
 	}
 }

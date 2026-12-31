@@ -78,3 +78,36 @@ func TestResponseManyWildcards(t *testing.T) {
 		t.Error("a wildcard pattern matched without its last character")
 	}
 }
+
+func TestPatternsBelowAnObject(t *testing.T) {
+	obj := func() map[string]any {
+		return map[string]any{"foo": 1, "bar": map[string]any{"a": 1, "b": 2}, "baz.a": 3, "list": []any{1, 2}}
+	}
+
+	for _, tt := range []struct {
+		name               string
+		filter             func(map[string]any, []string, []string) map[string]any
+		includes, excludes []string
+		want               map[string]any
+	}{
+		{"source include", Source, []string{"foo.*", "bar.*", "list.*"}, nil, map[string]any{"bar": map[string]any{"a": 1, "b": 2}}},
+		{"source exclude", Source, nil, []string{"foo.*", "bar.*", "baz", "list"}, map[string]any{"foo": 1, "bar": map[string]any{}}},
+		{"dotted key by its object", Source, []string{"baz"}, nil, map[string]any{"baz.a": 3}},
+		{"dotted key by its path", Source, []string{"baz.a"}, nil, map[string]any{"baz.a": 3}},
+		{"response include", Response, []string{"foo.*", "bar.*"}, nil, map[string]any{"bar": map[string]any{"a": 1, "b": 2}}},
+		{"response exclude", Response, nil, []string{"foo.*", "bar.*", "baz.*", "list"}, map[string]any{"foo": 1}},
+	} {
+		if got := tt.filter(obj(), tt.includes, tt.excludes); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+
+	rows := []any{map[string]any{"index": "a", "uuid": "x"}, map[string]any{"uuid": "y"}}
+	if got := ResponseList(rows, []string{"index"}, nil); !reflect.DeepEqual(got, []any{map[string]any{"index": "a"}}) {
+		t.Errorf("array = %v", got)
+	}
+
+	if got := ResponseList(rows, []string{"nosuch"}, nil); got == nil || len(got) != 0 {
+		t.Errorf("array without a match = %#v, want an empty one", got)
+	}
+}

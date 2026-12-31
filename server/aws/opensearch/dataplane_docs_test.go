@@ -80,8 +80,9 @@ func TestDataPlaneShardErrorBody(t *testing.T) {
 	want := `{"error":{"failed_shards":[{"index":"i","reason":` + cause + `,"shard":0}],"grouped":true,"phase":"query",` +
 		`"reason":"all shards failed","root_cause":[` + cause + `],"type":"search_phase_execution_exception"},"status":500}`
 
-	if _, got := d.do("POST", "/i/_count", `{"query":{"bool":{"should":[`+strings.Join(clauses, ",")+`]}}}`); got != want {
-		t.Fatalf("body = %s\nwant   %s", got, want)
+	status, got := d.do("POST", "/i/_count", `{"query":{"bool":{"should":[`+strings.Join(clauses, ",")+`]}}}`)
+	if status != 500 || got != want {
+		t.Fatalf("%d, body = %s\nwant   500 %s", status, got, want)
 	}
 }
 
@@ -158,7 +159,68 @@ func TestDataPlaneUnpackedLimit(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Content-Encoding", "gzip")
 
-	if status, out, _ := d.send(req); status != 413 {
-		t.Fatalf("101 MiB of zeros = %d %.80s, want 413", status, out)
+	if status, out, _ := d.send(req); status != 413 || !strings.Contains(out, "exceeded the limit") {
+		t.Fatalf("101 MiB of zeros = %d %.200s, want 413", status, out)
 	}
+
+	d.want("HEAD", "/i", "", 404)
+}
+
+// A created document names its path below the endpoint the request used.
+func TestDataPlaneLocation(t *testing.T) {
+	d := newDataPlane(t)
+
+	for _, tt := range []struct{ host, base string }{{d.endpoint, ""}, {"", "/_opensearch/us-east-1/shop"}} {
+		req, _ := http.NewRequest(http.MethodPost, d.url+tt.base+"/i/_doc", strings.NewReader(`{"a":1}`))
+		req.Host = tt.host
+		req.Header.Set("Content-Type", "application/json")
+
+		status, body, header := d.send(req)
+
+		location := header.Get("Location")
+		if status != 201 || !strings.HasPrefix(location, tt.base+"/i/_doc/") {
+			t.Fatalf("host %q: %d %s, Location %q", tt.host, status, body, location)
+		}
+
+		follow, _ := http.NewRequest(http.MethodGet, d.url+location, http.NoBody)
+		follow.Host = tt.host
+
+		if status, body, _ := d.send(follow); status != 200 || !strings.Contains(body, `"found":true`) {
+			t.Errorf("GET %s = %d %s", location, status, body)
+		}
+	}
+}
+
+func TestDataPlaneCatAsJSON(t *testing.T) {
+	d := newDataPlane(t)
+	d.want("PUT", "/a", "", 200)
+	d.want("PUT", "/b", "", 200)
+
+	cat := func(query, accept string) string {
+		req, _ := http.NewRequest(http.MethodGet, d.url+"/_cat/indices?h=index&s=index"+query, http.NoBody)
+		req.Host = d.endpoint
+		req.Header.Set("Accept", accept)
+
+		_, body, _ := d.send(req)
+
+		return body
+	}
+
+	const table, list = "a\nb\n", `[{"index":"a"},{"index":"b"}]`
+
+	for _, tt := range []struct{ query, accept, want string }{
+		{"", "*/*", table}, {"", "application/json; charset=utf-8", list}, {"&format=text", "application/json", table},
+		{"&format=json", "text/plain", list}, {"&format=json&filter_path=nosuch", "", "[]"}, {"&format=json&filter_path=ind*", "", list},
+	} {
+		if got := cat(tt.query, tt.accept); got != tt.want {
+			t.Errorf("%q with Accept %q = %q, want %q", tt.query, tt.accept, got, tt.want)
+		}
+	}
+}
+
+func TestDataPlaneWaitForActiveShards(t *testing.T) {
+	d := newDataPlane(t)
+	d.want("PUT", "/i/_doc/1?wait_for_active_shards=1", `{}`, 201)
+	d.want("PUT", "/i/_doc/2?wait_for_active_shards=2", `{}`, 501, "wait_for_active_shards=2")
+	d.want("GET", "/i/_doc/2", "", 404)
 }

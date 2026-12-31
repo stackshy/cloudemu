@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
@@ -18,6 +19,9 @@ import (
 // arrayPositionGap separates the values of a text array, so a phrase does not
 // match across two values.
 const arrayPositionGap = 100
+
+// maxTermBytes is the longest term an index holds.
+const maxTermBytes = 32766
 
 // number is a numeric or date value. Integers stay exact.
 type number struct {
@@ -54,9 +58,12 @@ type fieldData struct {
 // extraction walks a document: first to find the fields dynamic mapping must
 // add, then to index the values.
 type extraction struct {
-	x       *Index
-	schema  *Schema
-	added   map[string]any
+	x      *Index
+	schema *Schema
+	added  map[string]any
+	// pending are the dynamic fields of added by path. An object among them, or
+	// around one, has a nil definition.
+	pending map[string]map[string]any
 	values  map[string][]any
 	docID   string
 	dateOff bool
@@ -71,7 +78,7 @@ func (x *Index) IndexSource(id string, src map[string]any) (
 	data Fields, mapping map[string]any, sch *Schema, err error,
 ) {
 	e := &extraction{
-		x: x, schema: x.Schema, added: map[string]any{}, values: map[string][]any{}, docID: id,
+		x: x, schema: x.Schema, added: map[string]any{}, pending: map[string]map[string]any{}, values: map[string][]any{}, docID: id,
 		dateOff: scalarString(x.Mapping["date_detection"]) == dynamicFalse,
 	}
 
@@ -137,6 +144,11 @@ func (e *extraction) object(src map[string]any, prefix string, parent object, de
 			return mapperParsing("failed to parse: field name [%s] is not valid", k)
 		}
 
+		// A dotted name can reach into an object that is not indexed.
+		if e.nearest(prefix+k, parent).disabled {
+			continue
+		}
+
 		if err := e.value(src[k], prefix+k, parent, depth); err != nil {
 			return err
 		}
@@ -183,6 +195,10 @@ func (e *extraction) member(v map[string]any, path string, parent object, depth 
 	parent = e.nearest(path, parent)
 
 	if add, err := e.mayAdd(path, &parent); !add {
+		return err
+	}
+
+	if err := e.claim(path, nil); err != nil {
 		return err
 	}
 
@@ -253,13 +269,52 @@ func (e *extraction) scalar(v any, path string, parent object) error {
 		return err
 	}
 
-	if _, seen := e.values[path]; !seen {
-		e.addDynamic(path, e.infer(v))
+	def := e.infer(v)
+	if err := e.claim(path, def); err != nil {
+		return err
 	}
 
+	e.addDynamic(path, def)
 	e.values[path] = append(e.values[path], v)
 
 	return nil
+}
+
+// claim records the definition dynamic mapping gives path, nil for an object.
+// Values of one document that need different ones conflict.
+func (e *extraction) claim(path string, def map[string]any) error {
+	for i := strings.IndexByte(path, '.'); i > 0; i = nextDot(path, i) {
+		if err := e.claimOne(path[:i], nil); err != nil {
+			return err
+		}
+	}
+
+	return e.claimOne(path, def)
+}
+
+// nextDot returns the index of the first dot of path after i, or -1.
+func nextDot(path string, i int) int {
+	n := strings.IndexByte(path[i+1:], '.')
+	if n < 0 {
+		return -1
+	}
+
+	return i + 1 + n
+}
+
+func (e *extraction) claimOne(path string, def map[string]any) error {
+	old, seen := e.pending[path]
+
+	switch {
+	case !seen:
+		e.pending[path] = def
+
+		return nil
+	case old == nil && def == nil:
+		return nil
+	default:
+		return mergeProperty(CloneMap(old), def, path)
+	}
 }
 
 // addDynamic records a new field under its nested "properties" path.
@@ -340,25 +395,51 @@ func (f *field) index(values []any, id string) (*fieldData, error) {
 
 	for _, v := range values {
 		if v == nil {
-			if v = f.nullValue; v == nil {
-				continue
-			}
+			v = f.nullValue
 		}
 
-		if err := f.indexValue(fd, v, &pos); err != "" {
-			if f.ignoreMalformed {
-				continue
-			}
+		if v == nil {
+			continue
+		}
 
-			return nil, f.parseError(id, scalarString(v), err)
+		if why := f.indexValue(fd, v, &pos); why != "" && !f.ignoreMalformed {
+			return nil, f.parseError(id, scalarString(v), why)
 		}
 	}
 
-	if len(fd.tokens) == 0 && len(fd.nums) == 0 {
+	if err := f.checkTerms(fd); err != nil {
+		return nil, err
+	}
+
+	if len(fd.tokens)+len(fd.nums) == 0 {
 		return nil, nil //nolint:nilnil // no value to index is not an error
 	}
 
 	return fd, nil
+}
+
+// checkTerms rejects a term that is too long for the index.
+func (f *field) checkTerms(fd *fieldData) error {
+	if f.notIndexed && (f.kind == kindText || f.noDocValues) {
+		return nil
+	}
+
+	if slices.ContainsFunc(fd.tokens, func(t token) bool { return len(t.term) > maxTermBytes }) {
+		return illegal("Document contains at least one immense term in field=%q (whose UTF8 encoding is longer than the max length %d), "+
+			"all of which were skipped.  Please correct the analyzer to not produce such immense terms.", f.name, maxTermBytes)
+	}
+
+	return nil
+}
+
+// utf16Len is the length of s as Java counts it.
+func utf16Len(s string) int {
+	n := 0
+	for _, r := range s {
+		n += max(utf16.RuneLen(r), 1)
+	}
+
+	return n
 }
 
 // indexValue adds one value to fd; it returns why the value does not fit.
@@ -373,7 +454,7 @@ func (f *field) indexValue(fd *fieldData, v any, pos *int) string {
 		*pos += len(terms) + arrayPositionGap
 	case kindKeyword:
 		s := scalarString(v)
-		if f.ignoreAbove > 0 && utf8.RuneCountInString(s) > f.ignoreAbove {
+		if utf16Len(s) > f.ignoreAbove {
 			return ""
 		}
 
@@ -395,11 +476,17 @@ func (f *field) indexValue(fd *fieldData, v any, pos *int) string {
 }
 
 func (f *field) indexNumber(fd *fieldData, v any) string {
+	s := scalarString(v)
+
 	if _, isString := v.(string); isString && f.noCoerce {
-		return "Integer value passed as String"
+		return f.javaType() + " value passed as String"
 	}
 
-	n, why := f.parseNumber(scalarString(v), true)
+	if f.noCoerce && f.hasFraction(s) {
+		return s + " cannot be converted to " + f.javaType() + " without data loss"
+	}
+
+	n, why := f.parseNumber(s, true)
 	if why == "" {
 		fd.nums = append(fd.nums, n)
 	}
@@ -449,44 +536,113 @@ func intBounds(kind string) (lo, hi int64, isInt bool) {
 	}
 }
 
+// javaType names the type a JSON number is read as for the field.
+func (f *field) javaType() string {
+	switch f.kind {
+	case kindLong:
+		return "Long"
+	case kindInteger, kindByte:
+		return "Integer"
+	case kindShort:
+		return "Short"
+	case kindFloat:
+		return "Float"
+	default:
+		return "Double"
+	}
+}
+
+// hasFraction reports whether s is a decimal that an integer field would cut.
+func (f *field) hasFraction(s string) bool {
+	_, _, isInt := intBounds(f.kind)
+	v, err := strconv.ParseFloat(s, 64)
+
+	if !isInt || err != nil {
+		return false
+	}
+
+	_, fraction, _ := wholePart(s, v)
+
+	return fraction
+}
+
+// wholePart cuts the decimal s, whose value is about v, to an integer without
+// rounding it to a float first. ok is false when an int64 cannot hold it.
+func wholePart(s string, v float64) (whole int64, fraction, ok bool) {
+	switch {
+	case math.Abs(v) < 1:
+		return 0, v != 0, true
+	case math.Abs(v) > math.MaxInt64:
+		return 0, false, false
+	}
+
+	r, ok := new(big.Rat).SetString(s)
+	if !ok {
+		return 0, false, false
+	}
+
+	n := new(big.Int).Quo(r.Num(), r.Denom())
+
+	return n.Int64(), !r.IsInt(), n.IsInt64()
+}
+
 // parseNumber parses s for a numeric field. With truncate set a decimal is cut
 // to an integer field's value, as indexing does; a query keeps it.
 func (f *field) parseNumber(s string, truncate bool) (n number, why string) {
-	lo, hi, isInt := intBounds(f.kind)
-
-	if i, err := strconv.ParseInt(s, 10, 64); err == nil && isInt {
-		if truncate && (i < lo || i > hi) {
-			return number{}, fmt.Sprintf("Value [%s] is out of range for a %s", s, f.kind)
-		}
-
-		return intNumber(i), ""
-	}
-
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || strings.ContainsAny(s, "xX_") {
 		return number{}, "For input string: " + strconv.Quote(s)
 	}
 
-	return f.convert(v, s, truncate, isInt)
-}
-
-func (f *field) convert(v float64, s string, truncate, isInt bool) (n number, why string) {
-	lo, hi, _ := intBounds(f.kind)
+	if _, _, isInt := intBounds(f.kind); isInt {
+		return f.cut(v, s, truncate)
+	}
 
 	switch {
-	case isInt && truncate:
-		v = math.Trunc(v)
-		// float64(MaxInt64) rounds up to 2^63, which int64 cannot hold.
-		if v < float64(lo) || v > float64(hi) || v >= math.MaxInt64 {
-			return number{}, fmt.Sprintf("Value [%s] is out of range for a %s", s, f.kind)
-		}
-
-		return intNumber(int64(v)), ""
 	case f.kind == kindFloat:
 		v = float64(float32(v))
+		if math.IsInf(v, 0) {
+			return number{}, "[float] supports only finite values, but got [" + s + "]"
+		}
 	case f.kind == kindScaledFloat && truncate:
-		v = math.Round(v*f.scalingFactor) / f.scalingFactor
+		v = f.scaled(v)
 	}
 
 	return number{f: v}, ""
+}
+
+// cut turns the decimal s, whose value is about v, into the value of an integer
+// field.
+func (f *field) cut(v float64, s string, truncate bool) (n number, why string) {
+	lo, hi, _ := intBounds(f.kind)
+
+	whole, fraction, ok := wholePart(s, v)
+	if i, err := strconv.ParseInt(s, 10, 64); err == nil {
+		whole, fraction, ok = i, false, true
+	}
+
+	switch {
+	case truncate && (!ok || whole < lo || whole > hi):
+		return number{}, fmt.Sprintf("Value [%s] is out of range for a %s", s, f.kind)
+	case truncate || (ok && !fraction):
+		return intNumber(whole), ""
+	default:
+		return number{f: v}, ""
+	}
+}
+
+// scaled is the value a scaled_float field keeps of v: a long that counts
+// units of 1/scaling_factor. Java rounds a half up, also a negative one, and
+// ends at the bounds of a long.
+func (f *field) scaled(v float64) float64 {
+	const half = 0.5
+
+	v *= f.scalingFactor
+
+	whole := math.Floor(v)
+	if v-whole >= half {
+		whole++
+	}
+
+	return min(max(whole, math.MinInt64), math.MaxInt64) / f.scalingFactor
 }

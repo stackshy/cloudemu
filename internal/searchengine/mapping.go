@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,10 +47,13 @@ type field struct {
 	// unsupported says why the engine cannot search the field ("" when it can).
 	unsupported     string
 	notIndexed      bool
-	ignoreAbove     int
+	noDocValues     bool
+	fielddata       bool // a text field that can be sorted on
+	ignoreAbove     int  // in UTF-16 units
 	nullValue       any
 	analyzer        string
 	searchAnalyzer  string
+	quoteAnalyzer   string // the search analyzer of phrases
 	noNorms         bool
 	scalingFactor   float64
 	formats         string
@@ -79,8 +83,8 @@ type Schema struct {
 type compiler struct {
 	out       *Schema
 	analyzers map[string]bool
-	// textUnsupported is set when the index replaces the default analyzer.
-	textUnsupported string
+	// noCoerce and ignoreMalformed are the index-wide defaults of the parameters.
+	noCoerce, ignoreMalformed bool
 }
 
 // LoadMapping validates a mapping tree and compiles it.
@@ -90,7 +94,9 @@ func (x *Index) LoadMapping(root map[string]any) (*Schema, error) {
 			fields: map[string]*field{}, bySource: map[string][]*field{},
 			objects: map[string]*object{"": {dynamic: dynamicTrue}},
 		},
-		analyzers: map[string]bool{},
+		analyzers:       map[string]bool{},
+		noCoerce:        scalarString(x.Settings[settingCoerce]) == dynamicFalse,
+		ignoreMalformed: scalarString(x.Settings[settingIgnoreMalformed]) == dynamicTrue,
 	}
 
 	for k := range x.Settings {
@@ -98,10 +104,6 @@ func (x *Index) LoadMapping(root map[string]any) (*Schema, error) {
 			name, _, _ = strings.Cut(name, ".")
 			c.analyzers[name] = true
 		}
-	}
-
-	if c.analyzers[analyzerDefault] {
-		c.textUnsupported = "a custom default analyzer"
 	}
 
 	for k, v := range root {
@@ -132,7 +134,11 @@ func (x *Index) CompileMapping(root map[string]any) (*Schema, error) {
 		return nil, err
 	}
 
-	limit := x.intSetting(settingFieldLimit, defaultFieldLimit)
+	limit, err := x.boundedSetting(settingFieldLimit, defaultFieldLimit, 0)
+	if err != nil {
+		return nil, err
+	}
+
 	if len(sch.fields)+len(sch.objects)-1 > limit {
 		return nil, illegal("Limit of total fields [%d] has been exceeded", limit)
 	}
@@ -318,15 +324,15 @@ func (c *compiler) leaf(path, name, kind string, def map[string]any) (*field, er
 		return nil, mapperParsing("No handler for type [%s] declared on field [%s]", kind, name)
 	}
 
-	f := &field{name: path, kind: kind, formats: defaultDateFormat}
+	f := &field{name: path, kind: kind, formats: defaultDateFormat, ignoreAbove: math.MaxInt32}
 	if !searchable {
 		f.unsupported = "the field type [" + kind + "]"
 
 		return f, nil
 	}
 
-	if kind == kindText {
-		f.unsupported = c.textUnsupported
+	if !slices.Contains([]string{kindText, kindKeyword, kindBoolean}, kind) {
+		f.noCoerce, f.ignoreMalformed = c.noCoerce, c.ignoreMalformed
 	}
 
 	return f, c.params(f, name, def)
@@ -334,7 +340,8 @@ func (c *compiler) leaf(path, name, kind string, def map[string]any) (*field, er
 
 // params applies the parameters of a field definition to f.
 func (c *compiler) params(f *field, name string, def map[string]any) error {
-	for k, v := range def {
+	for _, k := range slices.Sorted(maps.Keys(def)) {
+		v := def[k]
 		if k == keyType || k == keyFields || v == nil {
 			continue
 		}
@@ -344,15 +351,48 @@ func (c *compiler) params(f *field, name string, def map[string]any) error {
 		}
 	}
 
+	return c.complete(f, name)
+}
+
+// complete checks the parameters of a field together and fills in the analyzers.
+func (c *compiler) complete(f *field, name string) error {
 	if f.kind == kindScaledFloat && f.scalingFactor <= 0 {
 		return mapperParsing("Field [%s] misses required parameter [scaling_factor]", name)
 	}
 
-	if f.searchAnalyzer == "" {
-		f.searchAnalyzer = f.analyzer
+	if f.fielddata && f.notIndexed {
+		return illegal("Cannot enable fielddata on a [text] field that is not indexed: [%s]", f.name)
+	}
+
+	if f.kind == kindText {
+		c.defaultAnalyzers(f)
 	}
 
 	return nil
+}
+
+// defaultAnalyzers fills the analyzers a text field does not name. An index can
+// define its own default for each.
+func (c *compiler) defaultAnalyzers(f *field) {
+	for _, a := range []struct {
+		custom string
+		name   *string
+		def    *string
+	}{
+		{analyzerDefault, &f.analyzer, new(string)},
+		{"default_search", &f.searchAnalyzer, &f.analyzer},
+		{"default_search_quoted", &f.quoteAnalyzer, &f.searchAnalyzer},
+	} {
+		if *a.name != "" {
+			continue
+		}
+
+		if c.analyzers[a.custom] && f.unsupported == "" {
+			f.unsupported = "a custom " + a.custom + " analyzer"
+		}
+
+		*a.name = *a.def
+	}
 }
 
 // param applies one mapping parameter to f.
@@ -360,10 +400,10 @@ func (c *compiler) param(f *field, name, k string, v any) error {
 	s := scalarString(v)
 
 	switch k {
-	case "doc_values", "store", paramMeta, paramGlobalOrdinals, paramFielddata, "term_vector", "index_prefixes",
+	case paramDocValues, "store", paramMeta, paramGlobalOrdinals, paramFielddata, "term_vector", "index_prefixes",
 		"index_phrases", "fielddata_frequency_filter", paramCoerce, paramNorms, keyIndex, paramIgnoreMalformed:
 		f.flag(k, s)
-	case keyAnalyzer, paramSearchAnalyzer, "search_quote_analyzer":
+	case keyAnalyzer, paramSearchAnalyzer, paramQuoteAnalyzer:
 		return c.analyzerParam(f, k, s)
 	case keyFormat:
 		f.setFormats(s)
@@ -406,6 +446,10 @@ func (f *field) flag(k, s string) {
 	switch k {
 	case keyIndex:
 		f.notIndexed = s == dynamicFalse
+	case paramDocValues:
+		f.noDocValues = s == dynamicFalse
+	case paramFielddata:
+		f.fielddata = f.kind == kindText && s == dynamicTrue
 	case paramNorms:
 		f.noNorms = s == dynamicFalse
 	case paramCoerce:
@@ -421,10 +465,15 @@ func (f *field) numericParam(name, k, s string) error {
 		return mapperParsing("Failed to parse mapping [_doc]: Failed to parse value [%s] for [%s] on field [%s]", s, k, name)
 	}
 
-	if k == paramScalingFactor {
+	switch {
+	case math.IsNaN(n) || math.IsInf(n, 0):
+		return mapperParsing("Failed to parse mapping [_doc]: [%s] must be a finite number, got [%s] on field [%s]", k, s, name)
+	case k == paramScalingFactor:
 		f.scalingFactor = n
-	} else {
-		f.ignoreAbove = int(n)
+	case n < 0:
+		return illegal("[ignore_above] must be positive, got [%s]", s)
+	default:
+		f.ignoreAbove = int(min(n, math.MaxInt32))
 	}
 
 	return nil
@@ -442,9 +491,8 @@ func (c *compiler) analyzerParam(f *field, k, s string) error {
 		f.analyzer = s
 	case k == paramSearchAnalyzer:
 		f.searchAnalyzer = s
-	case s != f.analyzer:
-		// Only phrase queries use it, so an ordinary analyzer would be wrong there.
-		f.unsupported = "the mapping parameter [" + k + "]"
+	default:
+		f.quoteAnalyzer = s
 	}
 
 	return nil
@@ -548,7 +596,7 @@ func mergeProperty(old, def map[string]any, path string) error {
 			}
 
 			old[k] = merged
-		case paramIgnoreAbove, paramIgnoreMalformed, paramCoerce, paramMeta, paramSearchAnalyzer, paramNullValue, keyDynamic, paramCopyTo,
+		case paramIgnoreAbove, paramIgnoreMalformed, paramCoerce, paramMeta, paramSearchAnalyzer, paramQuoteAnalyzer, keyDynamic, paramCopyTo,
 			paramFielddata, paramGlobalOrdinals, paramEnrichment:
 			old[k] = v
 		default:

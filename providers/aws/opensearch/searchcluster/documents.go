@@ -45,6 +45,10 @@ func (c *Cluster) indexDocument(name, id string, source []byte, o WriteOptions) 
 		return nil, err
 	}
 
+	if err := o.validate(); err != nil {
+		return nil, err
+	}
+
 	src, err := searchengine.ParseSource(source)
 	if err != nil {
 		return nil, err
@@ -110,16 +114,21 @@ func (x *index) nextVersion(id string, now time.Time) int64 {
 	return 1
 }
 
+// validate checks that the two halves of a condition are set together.
+func (o WriteOptions) validate() error {
+	if (o.IfSeqNo == nil) != (o.IfPrimaryTerm == nil) {
+		return driver.NewSearchError(cerrors.InvalidArgument, "action_request_validation_exception",
+			"Validation Failed: 1: ifSeqNo and ifPrimaryTerm must be set together;", driver.SearchFailure{})
+	}
+
+	return nil
+}
+
 func (x *index) checkConditions(id string, o WriteOptions) error {
 	d := x.Docs[id]
 
 	if o.Create && d != nil {
 		return x.conflict("[%s]: version conflict, document already exists (current version [%d])", id, d.Version)
-	}
-
-	if (o.IfSeqNo == nil) != (o.IfPrimaryTerm == nil) {
-		return driver.NewSearchError(cerrors.InvalidArgument, "action_request_validation_exception",
-			"Validation Failed: 1: ifSeqNo and ifPrimaryTerm must be set together;", driver.SearchFailure{})
 	}
 
 	if o.IfSeqNo == nil {
@@ -203,6 +212,10 @@ func (c *Cluster) DeleteDocument(name, id string, o WriteOptions) (*driver.Write
 }
 
 func (c *Cluster) deleteDocument(name, id string, o WriteOptions) (*driver.WriteResult, error) {
+	if err := o.validate(); err != nil {
+		return nil, err
+	}
+
 	x := c.indexes[name]
 	if x == nil {
 		return nil, indexNotFound(name)
@@ -266,7 +279,19 @@ func (c *Cluster) UpdateDocument(name, id string, body []byte, o WriteOptions) (
 }
 
 func (c *Cluster) updateDocument(name, id string, body []byte, o WriteOptions) (*driver.WriteResult, error) {
+	if err := o.validate(); err != nil {
+		return nil, err
+	}
+
 	u, err := searchengine.ParseUpdate(body)
+	if err != nil {
+		return nil, err
+	}
+
+	if o.IfSeqNo != nil {
+		err = u.CheckConditional()
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +303,7 @@ func (c *Cluster) updateDocument(name, id string, body []byte, o WriteOptions) (
 	}
 
 	if x.Docs[id] == nil {
-		return c.insertUpdate(x, id, u, o)
+		return c.insertUpdate(x, id, u)
 	}
 
 	if cerr := x.checkConditions(id, o); cerr != nil {
@@ -303,8 +328,8 @@ func (c *Cluster) updateDocument(name, id string, body []byte, o WriteOptions) (
 }
 
 // insertUpdate handles an update of a missing document.
-func (c *Cluster) insertUpdate(x *index, id string, u *searchengine.UpdateRequest, o WriteOptions) (*driver.WriteResult, error) {
-	if doc := u.Insert(); doc != nil && o.IfSeqNo == nil {
+func (c *Cluster) insertUpdate(x *index, id string, u *searchengine.UpdateRequest) (*driver.WriteResult, error) {
+	if doc := u.Insert(); doc != nil {
 		return c.storeObject(x.Name, id, doc)
 	}
 

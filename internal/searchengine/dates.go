@@ -1,6 +1,7 @@
 package searchengine
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -24,7 +25,8 @@ var isoDate = regexp.MustCompile(`^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?` +
 	`(?:T(\d{2})(?::(\d{2})(?::(\d{2})(?:[.,](\d{1,9}))?)?)?(Z|[+-]\d{2}:?(?:\d{2})?)?)?$`)
 
 // period is a parsed date: the first instant it names and the first instant
-// after it, so "2024" covers a whole year.
+// after it. Only a missing time of day widens it: a missing month or day is the
+// first one, so "2024" covers January 1, as in OpenSearch.
 type period struct{ start, end time.Time }
 
 // dateLayout returns the Go layout of a supported Java date pattern and the
@@ -88,7 +90,7 @@ func unsupportedDateFormat(formats string) string {
 func parseDate(s, formats string) (period, bool) {
 	for f := range strings.SplitSeq(formats, formatSeparator) {
 		if p, ok := parseDateFormat(s, f); ok {
-			return p, true
+			return p, inMillis(p.start)
 		}
 	}
 
@@ -163,7 +165,7 @@ func parseISO(s string) (period, bool) {
 		return def
 	}
 
-	text := m[1] + "-" + pick(month, "01", 'y') + "-" + pick(day, "01", 'M') + "T" +
+	text := m[1] + "-" + pick(month, "01", 'd') + "-" + pick(day, "01", 'd') + "T" +
 		pick(hour, "00", 'd') + ":" + pick(minute, "00", 'h') + ":" + pick(second, "00", 'm')
 
 	if m[fraction] == "" {
@@ -200,25 +202,50 @@ func parseWithZone(text, zone string) (time.Time, bool) {
 	return t.UTC(), err == nil
 }
 
+// maxMillisSeconds is the last second whose milliseconds fit in an int64.
+const maxMillisSeconds = math.MaxInt64/1000 - 1
+
+// inMillis reports whether t can be given in epoch milliseconds.
+func inMillis(t time.Time) bool {
+	return t.Unix() <= maxMillisSeconds && t.Unix() >= -maxMillisSeconds
+}
+
+// addMonths adds n months to t. A day the month does not have becomes its last
+// one: January 31 plus one month is the end of February.
+func addMonths(t time.Time, n int) time.Time {
+	first := t.AddDate(0, 0, 1-t.Day()).AddDate(0, n, 0)
+	last := first.AddDate(0, 1, -1).Day()
+
+	return first.AddDate(0, 0, min(t.Day(), last)-1)
+}
+
+// addSeconds adds seconds that a time.Duration may not hold.
+func addSeconds(t time.Time, n int, unit time.Duration) time.Time {
+	return time.Unix(t.Unix()+int64(n)*int64(unit/time.Second), int64(t.Nanosecond())).UTC()
+}
+
 // addUnit adds n of a date-math unit to t.
 func addUnit(t time.Time, n int, unit byte) time.Time {
-	const daysPerWeek = 7
+	const (
+		daysPerWeek   = 7
+		monthsPerYear = 12
+	)
 
 	switch unit {
 	case 'y':
-		return t.AddDate(n, 0, 0)
+		return addMonths(t, monthsPerYear*n)
 	case 'M':
-		return t.AddDate(0, n, 0)
+		return addMonths(t, n)
 	case 'w':
 		return t.AddDate(0, 0, daysPerWeek*n)
 	case 'd':
 		return t.AddDate(0, 0, n)
 	case 'h', 'H':
-		return t.Add(time.Duration(n) * time.Hour)
+		return addSeconds(t, n, time.Hour)
 	case 'm':
-		return t.Add(time.Duration(n) * time.Minute)
+		return addSeconds(t, n, time.Minute)
 	case 's':
-		return t.Add(time.Duration(n) * time.Second)
+		return addSeconds(t, n, time.Second)
 	default:
 		return t.Add(time.Duration(n) * time.Millisecond)
 	}
@@ -253,16 +280,17 @@ const dateMathUnits = "yMwdhHms"
 
 // resolveDate evaluates a date or date-math expression ("now-1d/d",
 // "2024-01-01||+1M") to epoch milliseconds. roundUp picks the last millisecond
-// of a rounded or partial date, as gt and lte bounds do; otherwise the first.
+// of a rounded date or of a date without a time, as gt and lte bounds do;
+// otherwise the first.
 func resolveDate(expr, formats string, now time.Time, roundUp bool) (int64, bool) {
 	var (
-		p    period
-		math string
+		p   period
+		ops string
 	)
 
 	if rest, ok := strings.CutPrefix(expr, "now"); ok {
 		now = now.UTC().Truncate(time.Millisecond)
-		p, math = period{now, now.Add(time.Millisecond)}, rest
+		p, ops = period{now, now.Add(time.Millisecond)}, rest
 	} else {
 		base, rest, found := strings.Cut(expr, formatSeparator)
 		if !found {
@@ -273,38 +301,38 @@ func resolveDate(expr, formats string, now time.Time, roundUp bool) (int64, bool
 			return 0, false
 		}
 
-		math = rest
+		ops = rest
 	}
 
-	return applyDateMath(p, math, roundUp)
+	return applyDateMath(p, ops, roundUp)
 }
 
-func applyDateMath(p period, math string, roundUp bool) (int64, bool) {
+func applyDateMath(p period, ops string, roundUp bool) (int64, bool) {
 	t := p.start
 	if roundUp {
 		t = p.end.Add(-time.Millisecond)
 	}
 
-	for math != "" {
-		op := math[0]
+	for ops != "" {
+		op := ops[0]
 		digits := 1
 
-		for op != '/' && digits < len(math) && math[digits] >= '0' && math[digits] <= '9' {
+		for op != '/' && digits < len(ops) && ops[digits] >= '0' && ops[digits] <= '9' {
 			digits++
 		}
 
-		if digits >= len(math) || !strings.ContainsRune(dateMathUnits, rune(math[digits])) {
+		if digits >= len(ops) || !strings.ContainsRune(dateMathUnits, rune(ops[digits])) {
 			return 0, false
 		}
 
-		unit, count := math[digits], math[1:digits]
+		unit, count := ops[digits], ops[1:digits]
 
 		var ok bool
 		if t, ok = dateMathStep(t, op, count, unit, roundUp); !ok {
 			return 0, false
 		}
 
-		math = math[digits+1:]
+		ops = ops[digits+1:]
 	}
 
 	return t.UnixMilli(), true
@@ -325,10 +353,18 @@ func dateMathStep(t time.Time, op byte, count string, unit byte, roundUp bool) (
 
 	switch op {
 	case '+':
-		return addUnit(t, n, unit), true
+		t = addUnit(t, n, unit)
+
+		return t, inMillis(t)
 	case '-':
-		return addUnit(t, -n, unit), true
+		t = addUnit(t, -n, unit)
+
+		return t, inMillis(t)
 	case '/':
+		if n != 1 {
+			return t, false // rounding takes a single unit
+		}
+
 		t = floorUnit(t, unit)
 		if roundUp {
 			t = addUnit(t, 1, unit).Add(-time.Millisecond)

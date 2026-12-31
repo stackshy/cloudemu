@@ -105,25 +105,8 @@ func ParseUpdate(body []byte) (*UpdateRequest, error) {
 	u := &UpdateRequest{}
 
 	for k, v := range req {
-		obj, isObj := v.(map[string]any)
-
-		switch k {
-		case keyDoc, "upsert":
-			if !isObj {
-				return nil, parsing("[UpdateRequest] field [%s] must be an object", k)
-			}
-
-			if k == keyDoc {
-				u.doc = obj
-			} else {
-				u.upsert = obj
-			}
-		case "doc_as_upsert":
-			u.docAsUpsert = scalarString(v) == dynamicTrue
-		case "detect_noop":
-			u.keepNoop = scalarString(v) == dynamicFalse
-		default:
-			return nil, driver.Unsupported("[%s] in an update request", k)
+		if err := u.set(k, v); err != nil {
+			return nil, err
 		}
 	}
 
@@ -132,6 +115,47 @@ func ParseUpdate(body []byte) (*UpdateRequest, error) {
 	}
 
 	return u, nil
+}
+
+// set reads one member of the body.
+func (u *UpdateRequest) set(k string, v any) (err error) {
+	switch k {
+	case keyDoc, "upsert":
+		obj, isObj := v.(map[string]any)
+		if !isObj {
+			return parsing("[UpdateRequest] field [%s] must be an object", k)
+		}
+
+		if k == keyDoc {
+			u.doc = obj
+		} else {
+			u.upsert = obj
+		}
+	case "doc_as_upsert":
+		u.docAsUpsert, err = boolOption(v)
+	case "detect_noop":
+		var detect bool
+
+		detect, err = boolOption(v)
+		u.keepNoop = !detect
+	default:
+		return driver.Unsupported("[%s] in an update request", k)
+	}
+
+	return err
+}
+
+// CheckConditional refuses an upsert in an update that is conditional on the
+// stored document.
+func (u *UpdateRequest) CheckConditional() error {
+	switch {
+	case u.docAsUpsert:
+		return badRequest(typeValidation, "Validation Failed: 1: compare and write operations can not be used with upsert;")
+	case u.upsert != nil:
+		return badRequest(typeValidation, "Validation Failed: 1: upsert requests don't support `if_seq_no` and `if_primary_term`;")
+	default:
+		return nil
+	}
 }
 
 // Insert returns the document an update stores when there is none yet, or nil.
@@ -346,7 +370,7 @@ func parseMultiGetDoc(keys map[string]json.RawMessage, defaultIndex string) (mul
 		case keySource:
 			d.Source = v
 		case metaType:
-			if t := scalarID(v); t != docType {
+			if t, _ := scalarID(v); t != docType {
 				return d, driver.Unsupported("the mapping type [%s]", t)
 			}
 		default:
@@ -372,7 +396,12 @@ func ParseMultiGet(in *driver.MultiGetInput) ([]driver.GetDocumentInput, error) 
 	out := make([]driver.GetDocumentInput, 0, len(docs))
 
 	for i := range docs {
-		d := driver.GetDocumentInput{Index: docs[i].Index, ID: scalarID(docs[i].ID), Source: in.Source}
+		id, ok := scalarID(docs[i].ID)
+		if !ok {
+			return nil, parsing("%s: the ID of a document must be a string or a number", multiGetUnreadable)
+		}
+
+		d := driver.GetDocumentInput{Index: docs[i].Index, ID: id, Source: in.Source}
 
 		if d.Index == "" || d.ID == "" {
 			return nil, badRequest(typeValidation, "Validation Failed: 1: index and id are required;")
@@ -431,12 +460,13 @@ func parseMultiGet(defaultIndex string, body []byte) ([]multiGetDoc, error) {
 	return docs, nil
 }
 
-// scalarID reads an ID given as a JSON string or number.
-func scalarID(raw json.RawMessage) string {
+// scalarID reads an ID given as a JSON string or number. ok is false for an
+// object or an array.
+func scalarID(raw json.RawMessage) (id string, ok bool) {
 	var s string
-	if json.Unmarshal(raw, &s) == nil {
-		return s
+	if len(raw) == 0 || json.Unmarshal(raw, &s) == nil {
+		return s, true
 	}
 
-	return string(raw)
+	return string(raw), raw[0] != '{' && raw[0] != '['
 }

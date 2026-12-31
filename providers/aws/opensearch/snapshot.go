@@ -49,7 +49,8 @@ type domainSnapshot struct {
 	ReadyAt  time.Time                    `json:"readyAt,omitzero"`
 	DeleteAt time.Time                    `json:"deleteAt,omitzero"`
 	SampleAt time.Time                    `json:"metricsSampleAt,omitzero"`
-	// Cluster is the domain's indexes and documents.
+	// Cluster is the domain's indexes and documents. A snapshot from a build
+	// without a data plane has none.
 	Cluster json.RawMessage `json:"cluster,omitempty"`
 }
 
@@ -164,8 +165,10 @@ func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) error {
 		}
 
 		cluster := searchcluster.New(m.opts.Clock)
-		if err := cluster.Restore(ds.Cluster); err != nil {
-			return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
+		if len(ds.Cluster) > 0 {
+			if err := cluster.Restore(ds.Cluster); err != nil {
+				return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
+			}
 		}
 
 		m.clusters[name] = cluster

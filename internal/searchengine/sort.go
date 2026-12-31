@@ -2,6 +2,7 @@ package searchengine
 
 import (
 	"cmp"
+	"encoding/json"
 	"slices"
 	"strings"
 
@@ -163,20 +164,35 @@ func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 			out = append(out, boundSort{key: k})
 
 			continue
-		case f.unsupported != "":
-			return nil, driver.Unsupported("a sort on the field [%s]: %s", k.field, f.unsupported)
-		case f.kind == kindText:
-			return nil, x.shardFailure(typeIllegalArgument,
-				"Text fields are not optimized for operations that require per-document field data like aggregations "+
-					"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set "+
-					"fielddata=true on [%s] in order to load field data by uninverting the inverted index. Note that this can use "+
-					"significant memory.", k.field)
+		}
+
+		if err := x.sortable(f); err != nil {
+			return nil, err
 		}
 
 		out = append(out, boundSort{key: k, kind: f.kind})
 	}
 
 	return out, nil
+}
+
+// sortable refuses a sort on a field without sortable values.
+func (x *Index) sortable(f *field) error {
+	switch {
+	case f.unsupported != "":
+		return driver.Unsupported("a sort on the field [%s]: %s", f.name, f.unsupported)
+	case f.noDocValues && f.kind != kindText:
+		return x.shardFailure(typeIllegalArgument, "Can't load fielddata on [%s] because fielddata is unsupported on fields of "+
+			"type [%s]. Use doc values instead.", f.name, f.kind)
+	case f.kind == kindText && !f.fielddata:
+		return x.shardFailure(typeIllegalArgument,
+			"Text fields are not optimized for operations that require per-document field data like aggregations "+
+				"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set "+
+				"fielddata=true on [%s] in order to load field data by uninverting the inverted index. Note that this can use "+
+				"significant memory.", f.name)
+	default:
+		return nil
+	}
 }
 
 // value picks a document's sort value: the smallest of an array when ascending
@@ -303,9 +319,9 @@ func (v View) cursorValue(x *Index, name string, raw any) (sortValue, error) {
 	f := x.Schema.fields[name]
 
 	switch {
-	case f != nil && f.kind == kindKeyword:
+	case f != nil && (f.kind == kindKeyword || f.kind == kindText):
 		return sortValue{isText: true, text: scalarString(raw)}, nil
-	case f != nil && f.kind == kindDate:
+	case f != nil && f.kind == kindDate && !isNumber(raw):
 		// "sort" returned the value in milliseconds.
 		formats := f.formats + formatSeparator + formatEpochMillis
 
@@ -318,6 +334,12 @@ func (v View) cursorValue(x *Index, name string, raw any) (sortValue, error) {
 	default:
 		return cursorNumber(name, raw)
 	}
+}
+
+func isNumber(v any) bool {
+	_, ok := v.(json.Number)
+
+	return ok
 }
 
 func cursorNumber(name string, raw any) (sortValue, error) {

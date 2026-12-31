@@ -17,7 +17,8 @@ import (
 //
 // The simplification matters for the second count, so clauseShape follows the
 // parts of BooleanQuery.rewrite that change it: a clause that can match nothing
-// is dropped, a repeated clause of one list counts once, and a disjunction
+// is dropped, a repeated clause of one list counts once (but not in a should
+// list that needs more than one match), and a disjunction
 // inside a should list is merged into it. Every leaf counts as one here.
 // OpenSearch counts some numeric and date leaves twice, for the index and for
 // the doc values, depending on its version.
@@ -37,12 +38,13 @@ type clauseShape struct {
 
 // boolShape collects the shapes of the clauses of one bool query.
 type boolShape struct {
-	total    int            // clauses as written, over all lists
-	listed   map[string]int // clauses as written, by list
-	leaves   int
-	width    int // direct clauses after merging disjunctions
-	optional int // the part of width that comes from should
-	merged   bool
+	total     int            // clauses as written, over all lists
+	listed    map[string]int // clauses as written, by list
+	minShould int            // minimum_should_match, zero without one
+	leaves    int
+	width     int // direct clauses after merging disjunctions
+	optional  int // the part of width that comes from should
+	merged    bool
 	// dead is set when a required clause can match nothing.
 	dead bool
 }
@@ -95,7 +97,8 @@ func (s *boolShape) shape(minShould int, boost float64) clauseShape {
 func (q *queryCompiler) finishBool(s *boolShape, minShould int, boost float64) {
 	q.last = s.shape(minShould, boost)
 
-	if s.merged && minShould <= 1 && s.width > maxClauseCount && q.overflow == nil {
+	// A bool that can match nothing is dropped before its lists are merged.
+	if s.merged && !s.dead && minShould <= 1 && s.width > maxClauseCount && q.overflow == nil {
 		q.overflow = q.x.tooManyClauses("too_many_clauses", "")
 	}
 }

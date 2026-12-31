@@ -61,6 +61,37 @@ func (f Fields) Keep(names []string) {
 	maps.DeleteFunc(f, func(name string, _ *fieldData) bool { return !slices.Contains(names, name) })
 }
 
+// KeywordTerms returns the terms of the keyword fields. The mapping can change
+// which values are too long for one (ignore_above), and a stored document keeps
+// the terms it was indexed with.
+func (x *Index) KeywordTerms(f Fields) map[string][]string {
+	out := map[string][]string{}
+
+	for name, fd := range f {
+		if def := x.Schema.fields[name]; def == nil || def.kind != kindKeyword {
+			continue
+		}
+
+		for _, t := range fd.tokens {
+			out[name] = append(out[name], t.term)
+		}
+	}
+
+	return out
+}
+
+// SetTerms puts back what KeywordTerms returned.
+func (f Fields) SetTerms(terms map[string][]string) {
+	for name, list := range terms {
+		fd := &fieldData{}
+		for _, t := range list {
+			fd.tokens = append(fd.tokens, token{term: t})
+		}
+
+		f[name] = fd
+	}
+}
+
 // PrimaryTerm is the primary term of every document: no shard ever fails over.
 const PrimaryTerm = 1
 

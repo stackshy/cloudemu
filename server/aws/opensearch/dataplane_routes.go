@@ -71,6 +71,8 @@ type action func(ctx context.Context, c *call) (*reply, error)
 type call struct {
 	os        driver.OpenSearch
 	domain    string
+	base      string // the path of the domain endpoint, "" for one with its own host
+	accept    string // the Accept header
 	index, id string
 	query     url.Values
 	body      []byte
@@ -224,14 +226,18 @@ func addClusterRoutes(routes map[routeKey]endpoint) {
 	})
 }
 
-func addIndexRoutes(routes map[routeKey]endpoint) {
-	active := anyValue("wait_for_active_shards")
+// activeShards accepts the numbers of shard copies that are always active. A
+// write that waits for more can time out, which is not implemented.
+func activeShards() map[string][]string {
+	return map[string][]string{"wait_for_active_shards": {"0", "1"}}
+}
 
+func addIndexRoutes(routes map[routeKey]endpoint) {
 	routes[routeKey{hasIndex: true}] = endpoint{
 		methods: map[string]action{
 			http.MethodPut: createIndex, http.MethodGet: describeIndex, http.MethodHead: indexExists, http.MethodDelete: deleteIndex,
 		},
-		params: params(indexParams(), active),
+		params: params(indexParams(), activeShards()),
 	}
 
 	both(routes, apiMapping, endpoint{methods: map[string]action{http.MethodGet: getMapping}, params: indexParams()})
@@ -251,7 +257,7 @@ func addIndexRoutes(routes map[routeKey]endpoint) {
 }
 
 func addDocumentRoutes(routes map[routeKey]endpoint) {
-	write := params(anyValue("refresh", "wait_for_active_shards", "if_seq_no", "if_primary_term"),
+	write := params(anyValue("refresh", "if_seq_no", "if_primary_term"), activeShards(),
 		map[string][]string{"op_type": {nameIndex, opCreate}})
 	read := anyValue("_source", "_source_includes", "_source_excludes", "realtime", "refresh", "preference")
 
@@ -277,7 +283,7 @@ func addDocumentRoutes(routes map[routeKey]endpoint) {
 
 	both(routes, apiBulk, endpoint{
 		methods: map[string]action{http.MethodPost: bulk, http.MethodPut: bulk},
-		params:  anyValue("refresh", "wait_for_active_shards"),
+		params:  params(anyValue("refresh"), activeShards()),
 	})
 	both(routes, apiMget, endpoint{
 		methods: map[string]action{http.MethodGet: mget, http.MethodPost: mget}, params: read,
@@ -300,7 +306,7 @@ func addSearchRoutes(routes map[routeKey]endpoint) {
 
 	routes[routeKey{api: apiDeleteByQuery, hasIndex: true}] = endpoint{
 		methods: map[string]action{http.MethodPost: deleteByQuery},
-		params: params(indexParams(), anyValue("refresh", "conflicts", "slices", "scroll_size", "wait_for_active_shards", "preference"),
+		params: params(indexParams(), activeShards(), anyValue("refresh", "conflicts", "slices", "scroll_size", "preference"),
 			map[string][]string{"wait_for_completion": {paramTrue, ""}}),
 	}
 }
