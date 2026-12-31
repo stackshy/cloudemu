@@ -442,7 +442,8 @@ func TestApexRecordFQDN(t *testing.T) {
 
 // TestZoneDeleteCascades proves Azure semantics: deleting a zone that
 // still has a virtual network link is refused with 409 CannotDeleteResource
-// and leaves zone and link intact; once the link is removed the delete
+// and leaves the zone, the link and the record sets intact — contents
+// included, not just their existence; once the link is removed the delete
 // succeeds and cascades to the zone's records (a subsequent record Get
 // 404s).
 func TestZoneDeleteCascades(t *testing.T) {
@@ -467,7 +468,42 @@ func TestZoneDeleteCascades(t *testing.T) {
 	}
 
 	recPath := zonePath(zoneName) + "/A/www"
-	doJSON(t, ts, http.MethodPut, recPath, map[string]any{"properties": map[string]any{"ttl": 300}})
+	if status, _ := doJSON(t, ts, http.MethodPut, recPath, map[string]any{
+		"properties": map[string]any{
+			"ttl":      300,
+			"aRecords": []any{map[string]any{"ipv4Address": "10.0.0.1"}},
+		},
+	}); status != http.StatusCreated {
+		t.Fatalf("PUT A record status = %d, want 201", status)
+	}
+
+	// Snapshot zone, link and record as stored before the refused delete,
+	// so the post-refusal reads below prove contents were left as they
+	// were, not merely that the resources still exist.
+	if status, zoneBefore := doJSON(t, ts, http.MethodGet, zonePath(zoneName), nil); status != http.StatusOK {
+		t.Fatalf("GET zone before refused delete = %d, want 200", status)
+	} else if n, _ := props(zoneBefore)["numberOfVirtualNetworkLinks"].(float64); n != 1 {
+		t.Fatalf("zone numberOfVirtualNetworkLinks before delete = %v, want 1", props(zoneBefore)["numberOfVirtualNetworkLinks"])
+	} else if n, _ := props(zoneBefore)["numberOfRecordSets"].(float64); n != 2 {
+		t.Fatalf("zone numberOfRecordSets before delete = %v, want 2 (SOA + A)", props(zoneBefore)["numberOfRecordSets"])
+	}
+
+	status, linkBefore := doJSON(t, ts, http.MethodGet, linkPath, nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET link before refused delete = %d, want 200", status)
+	}
+
+	linkPropsBefore := props(linkBefore)
+	if vn, _ := linkPropsBefore["virtualNetwork"].(map[string]any); vn["id"] != vnetID {
+		t.Fatalf("link virtualNetwork.id before delete = %v, want %q", vn["id"], vnetID)
+	}
+
+	status, recBefore := doJSON(t, ts, http.MethodGet, recPath, nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET record before refused delete = %d, want 200", status)
+	}
+
+	assertARecord(t, recBefore, "www.example.internal.")
 
 	status, resp := doJSON(t, ts, http.MethodDelete, zonePath(zoneName), nil)
 	if status != http.StatusConflict {
@@ -480,12 +516,40 @@ func TestZoneDeleteCascades(t *testing.T) {
 		t.Errorf("DELETE zone with link error message = %v, want the Azure nesting message", errObj["message"])
 	}
 
-	if status, _ = doJSON(t, ts, http.MethodGet, zonePath(zoneName), nil); status != http.StatusOK {
+	status, zoneAfter := doJSON(t, ts, http.MethodGet, zonePath(zoneName), nil)
+	if status != http.StatusOK {
 		t.Errorf("GET zone after refused delete = %d, want 200", status)
+	} else {
+		if n, _ := props(zoneAfter)["numberOfVirtualNetworkLinks"].(float64); n != 1 {
+			t.Errorf("zone numberOfVirtualNetworkLinks after refused delete = %v, want unchanged 1", props(zoneAfter)["numberOfVirtualNetworkLinks"])
+		}
+
+		if n, _ := props(zoneAfter)["numberOfRecordSets"].(float64); n != 2 {
+			t.Errorf("zone numberOfRecordSets after refused delete = %v, want unchanged 2", props(zoneAfter)["numberOfRecordSets"])
+		}
 	}
 
-	if status, _ = doJSON(t, ts, http.MethodGet, linkPath, nil); status != http.StatusOK {
+	status, linkAfter := doJSON(t, ts, http.MethodGet, linkPath, nil)
+	if status != http.StatusOK {
 		t.Errorf("GET link after refused delete = %d, want 200", status)
+	} else {
+		lp := props(linkAfter)
+
+		if vn, _ := lp["virtualNetwork"].(map[string]any); vn["id"] != vnetID {
+			t.Errorf("link virtualNetwork.id after refused delete = %v, want unchanged %q", vn["id"], vnetID)
+		}
+
+		if lp["provisioningState"] != linkPropsBefore["provisioningState"] {
+			t.Errorf("link provisioningState after refused delete = %v, want unchanged %v",
+				lp["provisioningState"], linkPropsBefore["provisioningState"])
+		}
+	}
+
+	status, recAfter := doJSON(t, ts, http.MethodGet, recPath, nil)
+	if status != http.StatusOK {
+		t.Errorf("GET record after refused delete = %d, want 200", status)
+	} else {
+		assertARecord(t, recAfter, "www.example.internal.")
 	}
 
 	if status, _ = doJSON(t, ts, http.MethodDelete, linkPath, nil); status != http.StatusOK {

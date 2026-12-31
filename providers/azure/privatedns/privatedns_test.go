@@ -2,6 +2,7 @@ package privatedns_test
 
 import (
 	"context"
+	"reflect"
 	"strconv"
 	"sync"
 	"testing"
@@ -33,6 +34,25 @@ func requireNoError(t *testing.T, err error, msg string) {
 func boolPtr(b bool) *bool { return &b }
 
 func int64Ptr(n int64) *int64 { return &n }
+
+// requireRecordSetUnchanged compares a record set read after a refused
+// change with the one read before it: type, name, TTL and the full record
+// data must be identical.
+func requireRecordSetUnchanged(t *testing.T, want, got *driver.RecordSet, what string) {
+	t.Helper()
+
+	if got.RecordType != want.RecordType || got.Name != want.Name {
+		t.Errorf("%s after refused delete = %s/%s, want unchanged %s/%s", what, got.RecordType, got.Name, want.RecordType, want.Name)
+	}
+
+	if (want.TTL == nil) != (got.TTL == nil) || (want.TTL != nil && got.TTL != nil && *got.TTL != *want.TTL) {
+		t.Errorf("%s ttl after refused delete = %v, want unchanged %v", what, got.TTL, want.TTL)
+	}
+
+	if !reflect.DeepEqual(got.RecordData, want.RecordData) {
+		t.Errorf("%s record data after refused delete = %v, want unchanged %v", what, got.RecordData, want.RecordData)
+	}
+}
 
 // TestZoneSeedsSOA proves creating a zone seeds the apex SOA record set, so the
 // computed numberOfRecordSets starts at 1.
@@ -160,8 +180,9 @@ func TestRecordRoundTrip(t *testing.T) {
 
 // TestDeleteZoneCascades proves Azure semantics: deleting a zone that
 // still has a virtual network link is refused (FailedPrecondition) and
-// leaves the zone and the link intact; after the link is removed the
-// delete succeeds and cascades to the zone's records.
+// leaves the zone, the link and every record set (contents included)
+// intact; after the link is removed the delete succeeds and cascades to
+// the zone's records.
 func TestDeleteZoneCascades(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
@@ -169,8 +190,24 @@ func TestDeleteZoneCascades(t *testing.T) {
 	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
 	requireNoError(t, err, "create zone")
 
-	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1", driver.VirtualNetworkLink{})
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1",
+		driver.VirtualNetworkLink{VirtualNetworkID: "/vnets/v1"})
 	requireNoError(t, err, "create link")
+
+	_, _, err = m.CreateOrUpdateRecordSet(ctx, rg, zone, driver.RecordTypeA, "www",
+		driver.RecordSet{TTL: int64Ptr(300), RecordData: map[string]any{
+			"aRecords": []any{map[string]any{"ipv4Address": "10.0.0.1"}},
+		}})
+	requireNoError(t, err, "create A record")
+
+	// Snapshot the records as stored before the refused delete, so the
+	// post-refusal reads below can prove contents (not just existence)
+	// were left exactly as they were.
+	soaBefore, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@")
+	requireNoError(t, err, "get SOA before refused delete")
+
+	aBefore, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeA, "www")
+	requireNoError(t, err, "get A record before refused delete")
 
 	if err = m.DeletePrivateZone(ctx, rg, zone); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("delete zone with link = %v, want FailedPrecondition", err)
@@ -183,9 +220,20 @@ func TestDeleteZoneCascades(t *testing.T) {
 		t.Errorf("links after refused delete = %d, want 1", got.NumberOfVirtualNetworkLinks)
 	}
 
-	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); err != nil {
-		t.Errorf("link after refused delete = %v, want intact", err)
+	linkGot, err := m.GetVirtualNetworkLink(ctx, rg, zone, "link-1")
+	requireNoError(t, err, "link after refused delete")
+
+	if linkGot.VirtualNetworkID != "/vnets/v1" {
+		t.Errorf("link virtualNetworkID after refused delete = %q, want unchanged /vnets/v1", linkGot.VirtualNetworkID)
 	}
+
+	soaAfter, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@")
+	requireNoError(t, err, "SOA after refused delete")
+	requireRecordSetUnchanged(t, soaBefore, soaAfter, "SOA")
+
+	aAfter, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeA, "www")
+	requireNoError(t, err, "A record after refused delete")
+	requireRecordSetUnchanged(t, aBefore, aAfter, "A record")
 
 	requireNoError(t, m.DeleteVirtualNetworkLink(ctx, rg, zone, "link-1"), "delete link")
 	requireNoError(t, m.DeletePrivateZone(ctx, rg, zone), "delete zone once unlinked")
