@@ -2,9 +2,11 @@ package ai_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cognitiveservices/armcognitiveservices"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/machinelearning/armmachinelearning/v4"
@@ -131,4 +133,55 @@ func TestSDKManagedIdentityProjectsWorkspacesRegistriesEndpoints(t *testing.T) {
 	assert.NotEmpty(t, *gotEP.Identity.PrincipalID)
 	require.NotNil(t, gotEP.Identity.TenantID)
 	assert.NotEmpty(t, *gotEP.Identity.TenantID)
+
+	// Online endpoint created without identity defaults to SystemAssigned; a later None PUT is 400.
+	defEP, err := epClient.BeginCreateOrUpdate(ctx, rg, "ws-id", "ep-default", armmachinelearning.OnlineEndpoint{
+		Location: to.Ptr("eastus"),
+	}, nil)
+	require.NoError(t, err)
+	_, err = defEP.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	gotDefEP, err := epClient.Get(ctx, rg, "ws-id", "ep-default", nil)
+	require.NoError(t, err)
+	require.NotNil(t, gotDefEP.Identity)
+	assert.Equal(t, armmachinelearning.ManagedServiceIdentityTypeSystemAssigned, *gotDefEP.Identity.Type)
+	require.NotNil(t, gotDefEP.Identity.PrincipalID)
+	assert.NotEmpty(t, *gotDefEP.Identity.PrincipalID)
+
+	_, err = epClient.BeginCreateOrUpdate(ctx, rg, "ws-id", "ep-default", armmachinelearning.OnlineEndpoint{
+		Location: to.Ptr("eastus"),
+		Identity: &armmachinelearning.ManagedServiceIdentity{
+			Type: to.Ptr(armmachinelearning.ManagedServiceIdentityTypeNone),
+		},
+	}, nil)
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusBadRequest, respErr.StatusCode)
+
+	// Batch endpoint created without identity stays nil.
+	batchClient := cf.NewBatchEndpointsClient()
+	bp, err := batchClient.BeginCreateOrUpdate(ctx, rg, "ws-id", "bp-default", armmachinelearning.BatchEndpoint{
+		Location: to.Ptr("eastus"),
+	}, nil)
+	require.NoError(t, err)
+	_, err = bp.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	gotBP, err := batchClient.Get(ctx, rg, "ws-id", "bp-default", nil)
+	require.NoError(t, err)
+	assert.Nil(t, gotBP.Identity)
+
+	// Empty identity ({}) is refused with 400 and leaves workspace identity intact.
+	_, err = wsClient.BeginUpdate(ctx, rg, "ws-id", armmachinelearning.WorkspaceUpdateParameters{
+		Identity: &armmachinelearning.ManagedServiceIdentity{},
+	}, nil)
+	respErr = nil
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusBadRequest, respErr.StatusCode)
+
+	gotWS, err = wsClient.Get(ctx, rg, "ws-id", nil)
+	require.NoError(t, err)
+	require.NotNil(t, gotWS.Identity)
+	assert.NotEmpty(t, *gotWS.Identity.PrincipalID)
 }

@@ -26,12 +26,22 @@ func versionNewer(candidate, current string) bool {
 
 // --- Endpoints (online + batch) ---
 
+const collOnlineEndpoints = "onlineEndpoints"
+
 func endpointCollection(kind string) string {
 	if strings.EqualFold(kind, "batch") {
 		return "batchEndpoints"
 	}
 
-	return "onlineEndpoints"
+	return collOnlineEndpoints
+}
+
+func defaultEndpointIdentity(coll string, requested *azureidentity.Identity) *azureidentity.Identity {
+	if requested == nil && coll == collOnlineEndpoints {
+		return &azureidentity.Identity{Type: "SystemAssigned"}
+	}
+
+	return requested
 }
 
 func cloneEndpoint(e *driver.Endpoint) *driver.Endpoint {
@@ -47,6 +57,17 @@ func cloneEndpoint(e *driver.Endpoint) *driver.Endpoint {
 	out.Identity = e.Identity.Clone()
 
 	return &out
+}
+
+func sameIdentity(a, b *azureidentity.Identity) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+
+	return normalizeIdentityType(a.Type) == normalizeIdentityType(b.Type) &&
+		a.PrincipalID == b.PrincipalID &&
+		a.TenantID == b.TenantID &&
+		reflect.DeepEqual(a.UserAssigned, b.UserAssigned)
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
@@ -77,7 +98,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		existing := *p
 		if cfg.Identity != nil {
 			resolved := azureidentity.Resolve(cfg.Identity, existing.ID)
-			if !reflect.DeepEqual(resolved, existing.Identity) {
+			if !sameIdentity(resolved, existing.Identity) {
 				return errors.New(errors.InvalidArgument, "managed identity cannot be changed after endpoint creation")
 			}
 		}
@@ -108,7 +129,7 @@ func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*dr
 		ScoringURI:        "https://" + cfg.Name + ".inference.ml.azure.com/score",
 		ProvisioningState: driver.StateSucceeded,
 		Traffic:           map[string]int{},
-		Identity:          azureidentity.Resolve(cfg.Identity, id),
+		Identity:          azureidentity.Resolve(defaultEndpointIdentity(coll, cfg.Identity), id),
 		CreatedAt:         m.now(),
 	}
 	m.mlEndpoints.Set(k, e)

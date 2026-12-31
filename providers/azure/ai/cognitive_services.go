@@ -118,16 +118,23 @@ func (m *Mock) ListDeployments(_ context.Context, resourceGroup, account string)
 
 // --- Projects (AI Foundry) ---
 
+// normalizeIdentityType canonicalizes a ManagedServiceIdentityType value for
+// comparison regardless of letter case or surrounding/internal whitespace.
+func normalizeIdentityType(t string) string {
+	return strings.ToLower(strings.Join(strings.Fields(t), ""))
+}
+
 // validateIdentity rejects managed identity types outside Azure's documented
 // ManagedServiceIdentityType enum (None, SystemAssigned, UserAssigned, and
-// their combined form). Nil or empty type means "omitted" and is accepted.
+// their combined form). A nil identity means "omitted" and is accepted; a
+// non-nil identity with an empty type (identity: {}) is rejected so it cannot
+// silently clear a stored identity.
 func validateIdentity(id *azureidentity.Identity) error {
-	if id == nil || id.Type == "" {
+	if id == nil {
 		return nil
 	}
 
-	norm := strings.ToLower(strings.Join(strings.Fields(id.Type), ""))
-	switch norm {
+	switch normalizeIdentityType(id.Type) {
 	case "none", "systemassigned", "userassigned", "systemassigned,userassigned", "userassigned,systemassigned":
 		return nil
 	default:
