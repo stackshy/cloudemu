@@ -67,6 +67,10 @@ func (m *Mock) takeDeletedForCreate(cfg *driver.KVVaultConfig) (*vaultSnapshot, 
 		return nil, errors.Newf(errors.NotFound, "A deleted vault %q was not found to recover.", cfg.Name)
 	}
 
+	if err := keepPurgeProtection(&dv.Info.Properties, &cfg.Properties); err != nil {
+		return nil, err
+	}
+
 	m.deletedVaults.Delete(cfg.Name)
 
 	return dv.Contents, nil

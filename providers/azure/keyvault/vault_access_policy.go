@@ -30,6 +30,10 @@ func (m *Mock) UpdateVault(_ context.Context, name string,
 			return stored
 		}
 
+		if mutateErr = keepPurgeProtection(&stored.Properties, &clone.Properties); mutateErr != nil {
+			return stored
+		}
+
 		clone.Name = stored.Name
 		if clone.Properties.VaultURI == "" {
 			clone.Properties.VaultURI = stored.Properties.VaultURI

@@ -47,6 +47,13 @@ func TestCreateOCISecretRejections(t *testing.T) {
 	_, err := m.CreateOCISecret(ctx, base)
 	require.NoError(t, err)
 
+	withName := func(name string) *driver.OCISecretSpec {
+		spec := *base
+		spec.Name = name
+
+		return &spec
+	}
+
 	specWithKey := func(name string, shape driver.OCIKeyShape) *driver.OCISecretSpec {
 		t.Helper()
 
@@ -68,6 +75,10 @@ func TestCreateOCISecretRejections(t *testing.T) {
 		expect cerrors.Code
 	}{
 		{name: "duplicate name", spec: base, expect: cerrors.AlreadyExists},
+		{name: "space in name", spec: withName("my secret"), expect: cerrors.InvalidArgument},
+		{name: "slash in name", spec: withName("my/secret"), expect: cerrors.InvalidArgument},
+		{name: "non-ASCII letter in name", spec: withName("café"), expect: cerrors.InvalidArgument},
+		{name: "all allowed character types", spec: withName("Db_pass-1.v2"), expect: cerrors.OK},
 		{
 			name:   "no name",
 			spec:   &driver.OCISecretSpec{CompartmentID: testCompartment, VaultID: vaultID, KeyID: keyID, Content: []byte("v")},
