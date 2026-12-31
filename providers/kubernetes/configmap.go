@@ -49,7 +49,7 @@ func (s *ClusterState) createConfigMapLocked(req *Request, namespace string, in 
 
 	in.Namespace = namespace
 
-	if err := invalidFields(kindConfigMap, kindConfigMap, in.Name, configMapKeyErrors(in)); err != nil {
+	if err := invalidFields(kindConfigMap, "", in.Name, configMapKeyErrors(in)); err != nil {
 		return nil, err
 	}
 
@@ -297,7 +297,7 @@ func configMapUpdateError(cur, next *corev1.ConfigMap) error {
 		return err
 	}
 
-	return invalidFields(kindConfigMap, kindConfigMap, next.Name, configMapKeyErrors(next))
+	return invalidFields(kindConfigMap, "", next.Name, configMapKeyErrors(next))
 }
 
 func configMapKeyErrors(cm *corev1.ConfigMap) field.ErrorList {

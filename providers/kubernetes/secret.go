@@ -44,7 +44,7 @@ func (s *ClusterState) createSecretLocked(req *Request, namespace string, in *co
 
 	mergeStringData(in)
 
-	if err := invalidFields(kindSecret, kindSecret, in.Name, dataKeyErrors("data", in.Data)); err != nil {
+	if err := invalidFields(kindSecret, "", in.Name, dataKeyErrors("data", in.Data)); err != nil {
 		return nil, err
 	}
 
@@ -293,7 +293,7 @@ func secretUpdateError(cur, next *corev1.Secret) error {
 		return err
 	}
 
-	return invalidFields(kindSecret, kindSecret, next.Name, dataKeyErrors("data", next.Data))
+	return invalidFields(kindSecret, "", next.Name, dataKeyErrors("data", next.Data))
 }
 
 func secretKey(namespace, name string) string {

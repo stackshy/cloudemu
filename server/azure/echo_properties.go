@@ -515,7 +515,8 @@ const secretKeyName = "key"
 // Password-style names (clientSecret, password) are already covered by the
 // suffix rule in writeOnlyProperty.
 func machineLearningCredentialSecret(scope echoScope, lower string) bool {
-	if !isMachineLearningCredentialResource(scope.resourceID) {
+	if !isMachineLearningCredentialResource(scope.resourceID) &&
+		!isCognitiveServicesConnectionResource(scope.resourceID) {
 		return false
 	}
 
@@ -556,6 +557,36 @@ func isMachineLearningCredentialResource(resourceID string) bool {
 	}
 
 	return segments[2] == "datastores" || segments[2] == "connections"
+}
+
+// isCognitiveServicesConnectionResource reports whether resourceID names a
+// Cognitive Services account or project connection:
+// .../accounts/{account}/connections/{name} or
+// .../accounts/{account}/projects/{project}/connections/{name}.
+func isCognitiveServicesConnectionResource(resourceID string) bool {
+	const (
+		provider            = "/providers/microsoft.cognitiveservices/"
+		accountsSegment     = "accounts"
+		connectionsSegment  = "connections"
+		accountConnSegments = 4
+		projectConnSegments = 6
+	)
+
+	_, path, found := strings.Cut(strings.ToLower(resourceID), provider)
+	if !found {
+		return false
+	}
+
+	segments := strings.Split(path, "/")
+	if len(segments) == accountConnSegments {
+		return segments[0] == accountsSegment && segments[2] == connectionsSegment
+	}
+
+	if len(segments) == projectConnSegments {
+		return segments[0] == accountsSegment && segments[2] == "projects" && segments[4] == connectionsSegment
+	}
+
+	return false
 }
 
 // sanitizeUnmodeled deep-copies a captured request value with every write-only

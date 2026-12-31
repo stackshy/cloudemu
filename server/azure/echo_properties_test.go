@@ -1255,3 +1255,51 @@ func TestAccountKeyDenylistIsScopedToAzureFile(t *testing.T) {
 		t.Errorf("azureFile.shareName = %v, want s", file["shareName"])
 	}
 }
+
+// TestEchoDoesNotLeakCognitiveServicesConnectionSecrets verifies that the
+// property overlay omits credentials.key on both Cognitive Services account
+// and project connection routes while preserving non-secret fields.
+func TestEchoDoesNotLeakCognitiveServicesConnectionSecrets(t *testing.T) {
+	ts, c := echoTestServer(t)
+	acctBase := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.CognitiveServices/accounts/csacct1"
+	putJSON(t, c, acctBase+"?api-version=2025-06-01", map[string]any{
+		"location": "eastus", "kind": "AIServices", "sku": map[string]any{"name": "S0"},
+	})
+	putJSON(t, c, acctBase+"/projects/proj1?api-version=2025-06-01", map[string]any{
+		"location": "eastus",
+	})
+
+	const (
+		secret = "CS-TOPSECRET-KEY"
+		label  = "ordinary-value"
+	)
+
+	for _, connURL := range []string{
+		acctBase + "/connections/acct-conn?api-version=2025-06-01",
+		acctBase + "/projects/proj1/connections/proj-conn?api-version=2025-06-01",
+	} {
+		putJSON(t, c, connURL, map[string]any{
+			"properties": map[string]any{
+				"authType":    "ApiKey",
+				"category":    "AzureOpenAI",
+				"target":      "https://aoai.example.com",
+				"credentials": map[string]any{"key": secret},
+				"metadata":    map[string]any{"key": label},
+			},
+		})
+
+		if raw := getRawBody(t, c, connURL); bytes.Contains(raw, []byte(secret)) {
+			t.Errorf("GET %s leaked connection secret: %s", connURL, raw)
+		}
+
+		got := props(t, getJSON(t, c, connURL))
+		if got["target"] != "https://aoai.example.com" {
+			t.Errorf("GET %s target = %v, want https://aoai.example.com", connURL, got["target"])
+		}
+
+		metadata, _ := got["metadata"].(map[string]any)
+		if metadata["key"] != label {
+			t.Errorf("GET %s metadata.key = %v, want %q", connURL, metadata["key"], label)
+		}
+	}
+}

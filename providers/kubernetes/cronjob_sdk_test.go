@@ -20,19 +20,25 @@ import (
 
 // TestCronJob_NamedSchedulesFire creates CronJobs with client-go on Thursday
 // 2026-01-01, moves the clock to the next Monday and reads the Job each made.
-// The first run is counted from the creation time, which is read in local time.
+// Schedules follow UTC, also on a machine in another time zone.
 func TestCronJob_NamedSchedulesFire(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("UTC+05:30", 5*60*60+30*60)
+
+	t.Cleanup(func() { time.Local = local })
+
 	tests := map[string]time.Time{
-		"@daily":            time.Date(2026, 1, 5, 0, 0, 0, 0, time.Local),
-		"0 9 * JAN thu,Fri": time.Date(2026, 1, 2, 9, 0, 0, 0, time.Local),
-		"0 0 ? * SAT":       time.Date(2026, 1, 3, 0, 0, 0, 0, time.Local),
-		"0 0 ?/1 * SUN":     time.Date(2026, 1, 4, 0, 0, 0, 0, time.Local),
+		"@daily":            time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC),
+		"0 9 * JAN thu,Fri": time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC),
+		"0 0 ? * SAT":       time.Date(2026, 1, 3, 0, 0, 0, 0, time.UTC),
+		"0 9 2 1 *":         time.Date(2026, 1, 2, 9, 0, 0, 0, time.UTC),
+		"0 0 ?/1 * SUN":     time.Date(2026, 1, 4, 0, 0, 0, 0, time.UTC),
 	}
 
 	for schedule, want := range tests {
 		t.Run(schedule, func(t *testing.T) {
 			ctx := t.Context()
-			clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 30, 0, time.Local))
+			clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 30, 0, time.UTC))
 			api := k8sapi.NewAPIServer()
 			api.SetClock(clock)
 			api.SetLifecycleProgression(true)
