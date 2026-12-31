@@ -219,6 +219,77 @@ func TestServiceNetworkingSnapshot(t *testing.T) {
 	}
 }
 
+func TestRestoreNormalizesComputeURL(t *testing.T) {
+	ctx := t.Context()
+	const link = "https://www.googleapis.com/compute/v1/" + testNetwork
+	raw, err := json.Marshal(serviceNetworkingSnapshot{
+		Connections: map[string]driver.Connection{
+			link: {
+				Network:               link,
+				Peering:               driver.PeeringName,
+				ReservedPeeringRanges: []string{"r1"},
+				Service:               "services/" + testService,
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, deleteTarget := range []string{link, testNetwork} {
+		dst := newMock()
+		if err := dst.Restore(ctx, snapshot.Segment{State: raw}); err != nil {
+			t.Fatalf("restore: %v", err)
+		}
+
+		for _, query := range []string{driver.AllNetworks, link, testNetwork} {
+			got := list(t, dst, query)
+			if len(got) != 1 || got[0].Network != testNetwork || !slices.Equal(got[0].ReservedPeeringRanges, []string{"r1"}) {
+				t.Fatalf("list(%q) after restore = %+v, want single connection on %s", query, got, testNetwork)
+			}
+		}
+
+		if _, err := dst.Connect(ctx, driver.ConnectionConfig{
+			Service: testService, Network: testNetwork, ReservedPeeringRanges: []string{"r2"},
+		}); !cerrors.IsFailedPrecondition(err) {
+			t.Fatalf("conflicting create after restore = %v, want failed precondition", err)
+		}
+
+		if got := list(t, dst, driver.AllNetworks); len(got) != 1 {
+			t.Fatalf("after conflicting create = %+v, want 1 connection", got)
+		}
+
+		if err := dst.DeleteServiceConnection(ctx, testService, driver.PeeringName, deleteTarget); err != nil {
+			t.Fatalf("delete(%q): %v", deleteTarget, err)
+		}
+
+		if got := list(t, dst, driver.AllNetworks); len(got) != 0 {
+			t.Fatalf("after delete(%q) = %+v, want none", deleteTarget, got)
+		}
+	}
+
+	// If both spellings exist for the same service, the canonical key wins deterministically.
+	both, err := json.Marshal(serviceNetworkingSnapshot{
+		Connections: map[string]driver.Connection{
+			link:        {Network: link, Peering: driver.PeeringName, ReservedPeeringRanges: []string{"old"}, Service: "services/" + testService},
+			testNetwork: {Network: testNetwork, Peering: driver.PeeringName, ReservedPeeringRanges: []string{"new"}, Service: "services/" + testService},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst := newMock()
+	if err := dst.Restore(ctx, snapshot.Segment{State: both}); err != nil {
+		t.Fatalf("restore both spellings: %v", err)
+	}
+
+	if got := list(t, dst, driver.AllNetworks); len(got) != 1 || got[0].Network != testNetwork ||
+		!slices.Equal(got[0].ReservedPeeringRanges, []string{"new"}) {
+		t.Fatalf("list after restoring both spellings = %+v, want canonical entry with [new]", got)
+	}
+}
+
 func TestConcurrentConnections(t *testing.T) {
 	m := newMock()
 
