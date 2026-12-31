@@ -203,6 +203,62 @@ func TestNICDeleteAttachedIsRejected(t *testing.T) {
 	}
 }
 
+func staticConfig(subnetID, ip string) driver.AzureNICConfig {
+	cfg := dynamicConfig(subnetID)
+	cfg.IPConfigs[0].AllocationMethod = "Static"
+	cfg.IPConfigs[0].PrivateIP = ip
+
+	return cfg
+}
+
+func TestNICStaticAddressMustBeUsable(t *testing.T) {
+	m := newNICMock(t)
+	ctx := context.Background()
+
+	m.subnets.Set("subnet-two", &subnetData{
+		ID: "subnet-two", CIDRBlock: "10.0.3.0/24",
+		Tags: map[string]string{"cloudemu:azureSubnetPrefixes": "10.0.3.0/24,10.0.4.0/24"},
+	})
+
+	tests := []struct {
+		name, subnet, ip string
+		ok               bool
+	}{
+		{"outside the subnet", "subnet-2", "10.0.9.9", false},
+		{"network address", "subnet-2", "10.0.2.0", false},
+		{"first reserved host", "subnet-2", "10.0.2.1", false},
+		{"last reserved host", "subnet-2", "10.0.2.3", false},
+		{"broadcast address", "subnet-2", "10.0.2.255", false},
+		{"not an address", "subnet-2", "10.0.2", false},
+		{"first usable", "subnet-2", "10.0.2.4", true},
+		{"last usable", "subnet-2", "10.0.2.254", true},
+		{"IPv6 of a dual-stack subnet", "subnet-2", "fd00::10", true},
+		{"second range of the subnet", "subnet-two", "10.0.4.10", true},
+		{"reserved in the second range", "subnet-two", "10.0.4.1", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", tt.name, staticConfig(tt.subnet, tt.ip))
+			if tt.ok {
+				if err != nil {
+					t.Fatalf("%s in %s: %v", tt.ip, tt.subnet, err)
+				}
+
+				return
+			}
+
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("%s in %s: err=%v want InvalidArgument", tt.ip, tt.subnet, err)
+			}
+
+			if _, gerr := m.GetNetworkInterface(ctx, "rg-1", tt.name); !cerrors.IsNotFound(gerr) {
+				t.Errorf("NIC stored although rejected: %v", gerr)
+			}
+		})
+	}
+}
+
 func TestNICStaticAddressInUse(t *testing.T) {
 	m := newNICMock(t)
 	ctx := context.Background()
@@ -236,14 +292,15 @@ func TestNICUpdateKeepsDynamicIP(t *testing.T) {
 	const subnet = "subnet-small"
 
 	// The NIC holds the broadcast address, as one restored from a snapshot
-	// taken before the broadcast address was reserved could.
-	held := dynamicConfig(subnet)
-	held.IPConfigs[0].AllocationMethod = "Static"
-	held.IPConfigs[0].PrivateIP = "10.0.1.7"
+	// taken before the broadcast address was reserved could. It gets the
+	// address while the subnet is still larger.
+	m.subnets.Set(subnet, &subnetData{ID: subnet, CIDRBlock: "10.0.1.0/28"})
 
-	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", held); err != nil {
+	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", staticConfig(subnet, "10.0.1.7")); err != nil {
 		t.Fatalf("create: %v", err)
 	}
+
+	m.subnets.Set(subnet, &subnetData{ID: subnet, CIDRBlock: "10.0.1.0/29"})
 
 	for _, n := range []string{"nic-a", "nic-b", "nic-c"} {
 		if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", n, dynamicConfig(subnet)); err != nil {
