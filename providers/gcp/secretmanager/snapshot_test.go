@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
@@ -80,4 +81,47 @@ func TestPatchRestoredVersionAliases(t *testing.T) {
 	repaired, err := m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetVersionAliases: true, VersionAliases: map[string]string{"prod": "1"}})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"prod": "1"}, repaired.VersionAliases)
+}
+
+func TestSecretIAMCondition(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := t.Context()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	initial, err := m.GetSecretIAMPolicy(ctx, "s")
+	require.NoError(t, err)
+	condition := resourceiamdriver.Expr{Title: "temporary", Expression: "request.time < timestamp('2030-01-01T00:00:00Z')"}
+	policy := driver.GCPIAMPolicy{Etag: initial.Etag, Bindings: []driver.GCPIAMBinding{{
+		Role: "roles/viewer", Members: []string{"user:alice@example.com"}, Condition: &condition,
+	}}}
+
+	for _, version := range []int{0, 1} {
+		policy.Version = version
+		_, err = m.SetSecretIAMPolicy(ctx, "s", policy)
+		assert.True(t, cerrors.IsInvalidArgument(err), "version %d: %v", version, err)
+	}
+
+	policy.Version = 3
+	set, err := m.SetSecretIAMPolicy(ctx, "s", policy)
+	require.NoError(t, err)
+	require.Len(t, set.Bindings, 1)
+	require.Equal(t, &condition, set.Bindings[0].Condition)
+
+	// Neither the input nor the returned policy should alias the stored condition.
+	want := condition
+	condition.Expression = "false"
+	set.Bindings[0].Condition.Title = "changed"
+	_, err = m.SetSecretIAMPolicy(ctx, "s", driver.GCPIAMPolicy{Version: 1, Etag: set.Etag})
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	require.NoError(t, err)
+	dst, _ := newClockMock()
+	require.NoError(t, dst.Restore(ctx, seg))
+	got, err := dst.GetSecretIAMPolicy(ctx, "s")
+	require.NoError(t, err)
+	assert.Equal(t, set.Etag, got.Etag)
+	require.Len(t, got.Bindings, 1)
+	assert.Equal(t, &want, got.Bindings[0].Condition)
 }

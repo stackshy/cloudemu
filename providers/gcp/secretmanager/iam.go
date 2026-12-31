@@ -2,6 +2,7 @@ package secretmanager
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
@@ -49,19 +50,7 @@ func (m *Mock) SetSecretIAMPolicy(ctx context.Context, name string, policy drive
 	}
 
 	found, err := m.secrets.Mutate(m.key(ctx, name), func(p **secretData) error {
-		cur := resourceiamdriver.InitialEtag()
-		if (*p).iam != nil {
-			cur = (*p).iam.Etag
-		}
-
-		if policy.Etag != "" && policy.Etag != cur {
-			return resourceiamdriver.StaleEtag()
-		}
-
-		stored.Etag = resourceiamdriver.NextEtag(cur)
-		(*p).iam = stored
-
-		return nil
+		return (*p).replacePolicy(stored)
 	})
 	if !found {
 		return nil, m.notFound(ctx, name)
@@ -89,10 +78,38 @@ func checkPolicy(policy *driver.GCPIAMPolicy) error {
 				"or organizations/{organization}/roles/{role}", b.Role)
 		}
 
+		if b.Condition != nil && policy.Version < conditionalPolicyVersion {
+			return invalid("policy version %d cannot contain the conditional binding for role %s; use version 3", policy.Version, b.Role)
+		}
+
 		if err := resourceiam.CheckMembers(b.Members); err != nil {
 			return err
 		}
 	}
+
+	return nil
+}
+
+// replacePolicy checks the etag and any existing conditions under the store lock.
+func (sd *secretData) replacePolicy(next *driver.GCPIAMPolicy) error {
+	cur := resourceiamdriver.InitialEtag()
+	if sd.iam != nil {
+		cur = sd.iam.Etag
+	}
+
+	if next.Etag != "" && next.Etag != cur {
+		return resourceiamdriver.StaleEtag()
+	}
+
+	// A client using the etag must not erase conditions it never read.
+	if next.Etag != "" && next.Version < conditionalPolicyVersion && sd.iam != nil {
+		if slices.ContainsFunc(sd.iam.Bindings, func(b driver.GCPIAMBinding) bool { return b.Condition != nil }) {
+			return invalid("the existing policy has conditional bindings; set policy version 3 to change it")
+		}
+	}
+
+	next.Etag = resourceiamdriver.NextEtag(cur)
+	sd.iam = next
 
 	return nil
 }

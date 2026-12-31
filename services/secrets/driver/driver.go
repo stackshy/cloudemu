@@ -4,6 +4,8 @@ package driver
 import (
 	"context"
 	"errors"
+
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 )
 
 // ErrDecryptionFailure marks a secret read that failed because KMS could not
@@ -278,8 +280,9 @@ const GCPReasonEtagMismatch = "etagMismatch"
 
 // GCPIAMBinding binds an IAM role to a set of members.
 type GCPIAMBinding struct {
-	Role    string
-	Members []string
+	Role      string
+	Members   []string
+	Condition *resourceiamdriver.Expr `json:",omitempty"`
 }
 
 // GCPIAMPolicy is a GCP IAM policy as served by getIamPolicy/setIamPolicy.

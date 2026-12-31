@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"strings"
 
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -175,8 +176,9 @@ type iamPolicyJSON struct {
 }
 
 type iamBindingJSON struct {
-	Role    string   `json:"role"`
-	Members []string `json:"members,omitempty"`
+	Condition *resourceiamdriver.Expr `json:"condition,omitempty"`
+	Role      string                  `json:"role"`
+	Members   []string                `json:"members,omitempty"`
 }
 
 type setIamPolicyRequest struct {
@@ -368,7 +370,7 @@ func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *se
 func toPolicyJSON(pol *secretsdriver.GCPIAMPolicy) iamPolicyJSON {
 	out := iamPolicyJSON{Version: pol.Version, Etag: pol.Etag}
 	for _, b := range pol.Bindings {
-		out.Bindings = append(out.Bindings, iamBindingJSON{Role: b.Role, Members: b.Members})
+		out.Bindings = append(out.Bindings, iamBindingJSON{Role: b.Role, Members: b.Members, Condition: b.Condition})
 	}
 
 	return out
@@ -377,7 +379,7 @@ func toPolicyJSON(pol *secretsdriver.GCPIAMPolicy) iamPolicyJSON {
 func fromPolicyJSON(pol iamPolicyJSON) secretsdriver.GCPIAMPolicy {
 	out := secretsdriver.GCPIAMPolicy{Version: pol.Version, Etag: pol.Etag}
 	for _, b := range pol.Bindings {
-		out.Bindings = append(out.Bindings, secretsdriver.GCPIAMBinding{Role: b.Role, Members: b.Members})
+		out.Bindings = append(out.Bindings, secretsdriver.GCPIAMBinding{Role: b.Role, Members: b.Members, Condition: b.Condition})
 	}
 
 	return out

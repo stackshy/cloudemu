@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stretchr/testify/require"
 )
 
 // newSMServiceRaw is like newSMService but also returns the server's base URL
@@ -513,6 +514,41 @@ func TestSDKSecretIAM(t *testing.T) {
 
 	if len(tip.Permissions) != 1 || tip.Permissions[0] != "secretmanager.versions.access" {
 		t.Fatalf("granted = %v, want the requested permission", tip.Permissions)
+	}
+}
+
+func TestSDKSecretIAMCondition(t *testing.T) {
+	svc := newSMService(t)
+	name := mustCreateSecret(t, svc, "iam-condition")
+	secrets := svc.Projects.Secrets
+	initial, err := secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Do()
+	require.NoError(t, err)
+
+	condition := &sm.Expr{
+		Title: "temporary", Description: "expires in 2030", Location: "policy.cel",
+		Expression: "request.time < timestamp('2030-01-01T00:00:00Z')",
+	}
+	policy := &sm.Policy{Etag: initial.Etag, Bindings: []*sm.Binding{{
+		Role: "roles/viewer", Members: []string{"user:alice@example.com"}, Condition: condition,
+	}}}
+	req := &sm.SetIamPolicyRequest{Policy: policy}
+
+	for _, version := range []int64{0, 1} {
+		policy.Version = version
+		_, err = secrets.SetIamPolicy(name, req).Do()
+		require.True(t, isHTTPStatus(err, http.StatusBadRequest), "version %d: %v", version, err)
+	}
+
+	policy.Version = 3
+	set, err := secrets.SetIamPolicy(name, req).Do()
+	require.NoError(t, err)
+	got, err := secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Do()
+	require.NoError(t, err)
+
+	for _, result := range []*sm.Policy{set, got} {
+		require.Equal(t, int64(3), result.Version)
+		require.Len(t, result.Bindings, 1)
+		require.Equal(t, condition, result.Bindings[0].Condition)
 	}
 }
 
