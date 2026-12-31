@@ -25,7 +25,7 @@ type AzureRoleDefinitionConfig struct {
 // AzureRoleDefinition is a stored custom role or a built-in one.
 type AzureRoleDefinition struct {
 	ID               string
-	Scope            string // where it was written; for a built-in, the scope it was read at
+	Scope            string // where it was written; for a built-in, "/" or the subscription prefix of the scope it was read at
 	RoleName         string
 	Description      string
 	Type             string // "CustomRole" or "BuiltInRole"

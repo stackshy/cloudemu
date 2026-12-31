@@ -189,19 +189,27 @@ func validAssignableScope(s string) bool {
 }
 
 // GetRoleDefinition returns the role definition with the given id. Built-in
-// roles exist at every scope; their ID is the same regardless of the
-// requested scope.
+// roles exist at every scope; their ID is rooted at the subscription when
+// read at or below one, and at "/" otherwise.
 func (m *Mock) GetRoleDefinition(_ context.Context, at, id string) (*driver.AzureRoleDefinition, error) {
 	def, err := m.roleDefinition(id)
-	if err == nil && def.Scope == "" && def.Type != customRoleType {
-		// Built-in definitions are rooted at "/" so the returned ID stays
-		// the same at every scope.
-		def.Scope = "/"
-	} else if err == nil && def.Scope == "" {
-		def.Scope = driver.CanonicalScope(at)
+	if err == nil && def.Scope == "" {
+		def.Scope = builtInScopePrefix(at)
 	}
 
 	return def, err
+}
+
+// builtInScopePrefix is the scope a built-in role definition is rooted at
+// when read at at: "/subscriptions/{id}" for a scope at or below that
+// subscription, "/" for every other scope (tenant root, management group).
+func builtInScopePrefix(at string) string {
+	parts := strings.Split(strings.Trim(driver.CanonicalScope(at), "/"), "/")
+	if len(parts) >= 2 && parts[1] != "" && strings.EqualFold(parts[0], "subscriptions") {
+		return "/" + parts[0] + "/" + parts[1]
+	}
+
+	return "/"
 }
 
 // roleDefinition returns the definition with the given id; a built-in one has
@@ -249,7 +257,7 @@ func (m *Mock) ListRoleDefinitions(
 
 	out := builtinroles.List()
 	for i := range out {
-		out[i].Scope = "/"
+		out[i].Scope = builtInScopePrefix(at)
 	}
 
 	for _, r := range m.roles.SortedValues() {

@@ -184,7 +184,7 @@ func TestBuiltInRoleReadOnly(t *testing.T) {
 		assert.Equal(t, readerRoleID, got.ID)
 		assert.Equal(t, "Reader", got.RoleName)
 		assert.Equal(t, "BuiltInRole", got.Type)
-		assert.Equal(t, "/", got.Scope)
+		assert.Equal(t, roleDefTestSub, got.Scope)
 		assert.Equal(t, []string{"/"}, got.AssignableScopes)
 
 		got.Permissions[0].Actions[0] = "changed by the caller"
@@ -192,8 +192,12 @@ func TestBuiltInRoleReadOnly(t *testing.T) {
 
 	again, err := m.GetRoleDefinition(ctx, roleDefTestSub, readerRoleID)
 	require.NoError(t, err)
-	assert.Equal(t, "/", again.Scope, "built-in role ID scope is the same at every scope")
+	assert.Equal(t, roleDefTestSub, again.Scope, "built-in role ID scope is the subscription at and below it")
 	assert.Equal(t, []string{"*/read"}, again.Permissions[0].Actions, "the catalog is not shared with callers")
+
+	root, err := m.GetRoleDefinition(ctx, "/", readerRoleID)
+	require.NoError(t, err)
+	assert.Equal(t, "/", root.Scope, "built-in role ID scope is the tenant root outside a subscription")
 }
 
 // TestRoleDefinitionTimesUseClock: both times come from the provider's clock
