@@ -1,81 +1,304 @@
 package scheduler
 
 import (
+	"slices"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
 
-// applyMask replaces the fields of job named in mask with those from cfg. An
-// empty mask replaces every field (real Cloud Scheduler's "replace the whole
-// resource" behavior when updateMask is omitted). A dotted sub-field mask entry
-// (e.g. "retryConfig.retryCount") is honored at its top-level segment.
-//
-//nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
-func applyMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
-	applyScalarMask(job, cfg, mask)
-	applyTargetMask(job, cfg, mask)
+// Update-mask paths of a Job, in their JSON spelling.
+const (
+	maskAll = "*"
+
+	pathName            = "name"
+	pathDescription     = "description"
+	pathSchedule        = "schedule"
+	pathTimeZone        = "timeZone"
+	pathAttemptDeadline = "attemptDeadline"
+	pathRetryConfig     = "retryConfig"
+	pathHTTPTarget      = "httpTarget"
+	pathPubsubTarget    = "pubsubTarget"
+	pathAppEngineTarget = "appEngineHttpTarget"
+
+	// Subfields the HTTP and App Engine targets share.
+	pathHTTPMethod = "httpMethod"
+	pathHeaders    = "headers"
+	pathBody       = "body"
+
+	// Subfield the OAuth and OIDC tokens share.
+	pathServiceAccountEmail = "serviceAccountEmail"
+)
+
+// applyMask copies the fields of job named in mask from patch, and leaves every
+// other field untouched. An empty mask or "*" replaces every field. A path that
+// names no Job field is INVALID_ARGUMENT. On an error job may be partly
+// patched, so the caller passes a copy.
+func applyMask(job, patch *driver.Job, mask []string) error {
+	for _, path := range expandMask(mask) {
+		if !applyPath(job, patch, camelPath(path)) {
+			return cerrors.Newf(cerrors.InvalidArgument, "updateMask path %q is not a Job field", path)
+		}
+	}
+
+	return nil
 }
 
-// applyScalarMask patches the scalar and retry fields.
-//
-//nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
-func applyScalarMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
-	if maskHas(mask, "description") {
-		job.Description = cfg.Description
+// expandMask returns the paths mask stands for: every updatable field when it
+// is empty or contains "*".
+func expandMask(mask []string) []string {
+	if len(mask) != 0 && !slices.Contains(mask, maskAll) {
+		return mask
 	}
 
-	if maskHas(mask, "schedule") {
-		job.Schedule = cfg.Schedule
-	}
-
-	if maskHas(mask, "timeZone") {
-		job.TimeZone = cfg.TimeZone
-	}
-
-	if maskHas(mask, "attemptDeadline") {
-		job.AttemptDeadline = cfg.AttemptDeadline
-	}
-
-	if maskHas(mask, "retryConfig") {
-		job.RetryConfig = cfg.RetryConfig.Clone()
-	}
-}
-
-// applyTargetMask patches the target oneof fields.
-//
-//nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
-func applyTargetMask(job *driver.Job, cfg driver.JobConfig, mask []string) {
-	if maskHas(mask, "httpTarget") {
-		job.HTTPTarget = cfg.HTTPTarget.Clone()
-	}
-
-	if maskHas(mask, "pubsubTarget") {
-		job.PubsubTarget = cfg.PubsubTarget.Clone()
-	}
-
-	if maskHas(mask, "appEngineHttpTarget") {
-		job.AppEngineHTTPTarget = cfg.AppEngineHTTPTarget.Clone()
+	return []string{
+		pathDescription, pathSchedule, pathTimeZone, pathAttemptDeadline, pathRetryConfig,
+		pathHTTPTarget, pathPubsubTarget, pathAppEngineTarget,
 	}
 }
 
-// maskHas reports whether mask names field. An empty mask means "replace
-// everything". A dotted entry matches on its leading segment.
-func maskHas(mask []string, field string) bool {
-	if len(mask) == 0 {
+// maskHas reports whether mask names the scalar field path.
+func maskHas(mask []string, path string) bool {
+	return slices.ContainsFunc(expandMask(mask), func(p string) bool { return camelPath(p) == path })
+}
+
+// maskHasTarget reports whether mask names a target or a field inside one.
+func maskHasTarget(mask []string) bool {
+	return slices.ContainsFunc(expandMask(mask), func(p string) bool {
+		head, _, _ := strings.Cut(camelPath(p), ".")
+		return head == pathHTTPTarget || head == pathPubsubTarget || head == pathAppEngineTarget
+	})
+}
+
+// camelPath converts a snake_case mask path (the proto spelling) to the
+// camelCase JSON spelling, so both are accepted.
+func camelPath(path string) string {
+	words := strings.Split(strings.TrimSpace(path), "_")
+	for i, w := range words[1:] {
+		if w != "" {
+			words[i+1] = strings.ToUpper(w[:1]) + w[1:]
+		}
+	}
+
+	return strings.Join(words, "")
+}
+
+// applyPath copies the field at path from patch to job. It reports false when a
+// Job has no such field.
+func applyPath(job, patch *driver.Job, path string) bool {
+	head, sub, nested := strings.Cut(path, ".")
+
+	switch head {
+	case pathRetryConfig:
+		return applyMessage(&job.RetryConfig, patch.RetryConfig, sub, nested, applyRetryField)
+	case pathHTTPTarget:
+		return applyMessage(&job.HTTPTarget, patch.HTTPTarget, sub, nested, applyHTTPField)
+	case pathPubsubTarget:
+		return applyMessage(&job.PubsubTarget, patch.PubsubTarget, sub, nested, applyPubsubField)
+	case pathAppEngineTarget:
+		return applyMessage(&job.AppEngineHTTPTarget, patch.AppEngineHTTPTarget, sub, nested, applyAppEngineField)
+	default:
+		return applyScalar(job, patch, path)
+	}
+}
+
+// applyMessage copies the message src to dst: the whole message, or only its
+// field sub when the path is nested. A nil src clears that field, and a message
+// neither side has stays unset.
+func applyMessage[T any](dst **T, src *T, sub string, nested bool, applyField func(dst, src *T, path string) bool) bool {
+	if !nested {
+		*dst = src
 		return true
 	}
 
-	for _, m := range mask {
-		m = strings.TrimSpace(m)
-		if head, _, ok := strings.Cut(m, "."); ok {
-			m = head
-		}
+	unset := *dst == nil && src == nil
 
-		if m == field {
-			return true
+	if src == nil {
+		src = new(T)
+	}
+
+	if *dst == nil {
+		*dst = new(T)
+	}
+
+	ok := applyField(*dst, src, sub)
+
+	if unset {
+		*dst = nil
+	}
+
+	return ok
+}
+
+// applyScalar copies a scalar Job field. The fields a client cannot set are
+// valid paths that change nothing: a service must ignore output-only fields in
+// an update mask (https://google.aip.dev/203).
+func applyScalar(job, patch *driver.Job, path string) bool {
+	switch path {
+	case pathDescription:
+		job.Description = patch.Description
+	case pathSchedule:
+		job.Schedule = patch.Schedule
+	case pathTimeZone:
+		job.TimeZone = patch.TimeZone
+	case pathAttemptDeadline:
+		job.AttemptDeadline = patch.AttemptDeadline
+	case pathName, "state", "scheduleTime", "lastAttemptTime", "userUpdateTime", "satisfiesPzs",
+		"status", "status.code", "status.message", "status.details":
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyRetryField(dst, src *driver.RetryConfig, path string) bool {
+	switch path {
+	case "retryCount":
+		dst.RetryCount = src.RetryCount
+	case "maxRetryDuration":
+		dst.MaxRetryDuration = src.MaxRetryDuration
+	case "minBackoffDuration":
+		dst.MinBackoffDuration = src.MinBackoffDuration
+	case "maxBackoffDuration":
+		dst.MaxBackoffDuration = src.MaxBackoffDuration
+	case "maxDoublings":
+		dst.MaxDoublings = src.MaxDoublings
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyHTTPField(dst, src *driver.HTTPTarget, path string) bool {
+	switch path {
+	case "uri":
+		dst.URI = src.URI
+	case pathHTTPMethod:
+		dst.HTTPMethod = src.HTTPMethod
+	case pathHeaders:
+		dst.Headers = src.Headers
+	case pathBody:
+		dst.Body = src.Body
+	default:
+		return applyTokenField(dst, src, path)
+	}
+
+	return true
+}
+
+// applyTokenField copies the oauthToken or oidcToken of an HTTP target. The two
+// are a oneof, so setting one drops the other. A token with every subfield
+// cleared is dropped too: gcloud's --clear-auth-token masks each subfield.
+func applyTokenField(dst, src *driver.HTTPTarget, path string) bool {
+	head, sub, nested := strings.Cut(path, ".")
+
+	var ok bool
+
+	switch head {
+	case "oauthToken":
+		ok = applyMessage(&dst.OAuthToken, src.OAuthToken, sub, nested, applyOAuthField)
+
+		if src.OAuthToken != nil {
+			dst.OidcToken = nil
+		}
+	case "oidcToken":
+		ok = applyMessage(&dst.OidcToken, src.OidcToken, sub, nested, applyOidcField)
+
+		if src.OidcToken != nil {
+			dst.OAuthToken = nil
 		}
 	}
 
-	return false
+	if dst.OAuthToken != nil && *dst.OAuthToken == (driver.OAuthToken{}) {
+		dst.OAuthToken = nil
+	}
+
+	if dst.OidcToken != nil && *dst.OidcToken == (driver.OidcToken{}) {
+		dst.OidcToken = nil
+	}
+
+	return ok
+}
+
+func applyOAuthField(dst, src *driver.OAuthToken, path string) bool {
+	switch path {
+	case pathServiceAccountEmail:
+		dst.ServiceAccountEmail = src.ServiceAccountEmail
+	case "scope":
+		dst.Scope = src.Scope
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyOidcField(dst, src *driver.OidcToken, path string) bool {
+	switch path {
+	case pathServiceAccountEmail:
+		dst.ServiceAccountEmail = src.ServiceAccountEmail
+	case "audience":
+		dst.Audience = src.Audience
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyPubsubField(dst, src *driver.PubsubTarget, path string) bool {
+	switch path {
+	case "topicName":
+		dst.TopicName = src.TopicName
+	case "data":
+		dst.Data = src.Data
+	case "attributes":
+		dst.Attributes = src.Attributes
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyAppEngineField(dst, src *driver.AppEngineHTTPTarget, path string) bool {
+	head, sub, nested := strings.Cut(path, ".")
+	if head == "appEngineRouting" {
+		return applyMessage(&dst.AppEngineRouting, src.AppEngineRouting, sub, nested, applyRoutingField)
+	}
+
+	switch path {
+	case pathHTTPMethod:
+		dst.HTTPMethod = src.HTTPMethod
+	case "relativeUri":
+		dst.RelativeURI = src.RelativeURI
+	case pathHeaders:
+		dst.Headers = src.Headers
+	case pathBody:
+		dst.Body = src.Body
+	default:
+		return false
+	}
+
+	return true
+}
+
+func applyRoutingField(dst, src *driver.AppEngineRouting, path string) bool {
+	switch path {
+	case "service":
+		dst.Service = src.Service
+	case "version":
+		dst.Version = src.Version
+	case "instance":
+		dst.Instance = src.Instance
+	case "host":
+		dst.Host = src.Host
+	default:
+		return false
+	}
+
+	return true
 }

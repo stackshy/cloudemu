@@ -137,6 +137,7 @@ providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were c
 providers/gcp/resourcemanager CheckDelete | FailedPrecondition | ProjectHasLien | 400 failedPrecondition | A lien to prevent deletion was placed on the project%s. Remove the lien to allow deletion.
 providers/gcp/resourcemanager UndeleteProject | FailedPrecondition |  | 400 failedPrecondition | project ... is not in DELETE_REQUESTED state
 providers/gcp/resourcemanager notActive | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
+providers/gcp/scheduler setState | FailedPrecondition |  | 400 failedPrecondition | job %q must be %s to become %s, but it is %s
 providers/gcp/secretmanager DeleteSecretWithEtag | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
 providers/gcp/secretmanager DestroySecretVersion | FailedPrecondition |  | 400 failedPrecondition | version %q is already destroyed
 providers/gcp/secretmanager GetSecretValue | FailedPrecondition |  | 400 failedPrecondition | Secret Version %q is in %s state.
