@@ -137,7 +137,20 @@ func scopedKeyTags(subscription, resourceGroup string, publicKey *string, tags m
 // GenerateKeyPairScoped is GenerateKeyPair for the key in the given resource
 // group.
 func (m *Mock) GenerateKeyPairScoped(_ context.Context, subscription, resourceGroup, name string) (*driver.KeyPairInfo, error) {
-	return m.generateKeyPairAt(m.keyPairKey(subscription, resourceGroup, name), name)
+	return m.generateKeyPairAt(m.keyPairKey(subscription, resourceGroup, name), name, keyTypeRSA)
+}
+
+// GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
+// encryption type.
+func (m *Mock) GenerateKeyPairOfType(
+	_ context.Context, subscription, resourceGroup, name, encryptionType string,
+) (*driver.KeyPairInfo, error) {
+	keyType := strings.ToLower(encryptionType)
+	if keyType != keyTypeRSA && keyType != keyTypeEd25519 {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "encryptionType %q is not valid, want RSA or Ed25519", encryptionType)
+	}
+
+	return m.generateKeyPairAt(m.keyPairKey(subscription, resourceGroup, name), name, keyType)
 }
 
 // DeleteKeyPairScoped deletes the key of that name in the given resource group,

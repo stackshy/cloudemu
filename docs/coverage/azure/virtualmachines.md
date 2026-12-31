@@ -176,6 +176,7 @@ AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique
 
 - `CreateOrUpdateKeyPairScoped`: CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one
 - `DeleteKeyPairScoped`
+- `GenerateKeyPairOfType`: GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
 - `GenerateKeyPairScoped`
 - `GetKeyPairScoped`
 - `UpdateKeyPairScoped`

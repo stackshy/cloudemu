@@ -1424,6 +1424,7 @@ services/compute/driver.AzureProximityPlacementGroups.PutProximityPlacementGroup
 services/compute/driver.AzureSSHKeyUpdater.UpdateKeyPair(context.Context, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.CreateOrUpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.DeleteKeyPairScoped(context.Context, string, string, string) error
+services/compute/driver.AzureScopedSSHKeys.GenerateKeyPairOfType(context.Context, string, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.GenerateKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.GetKeyPairScoped(context.Context, string, string, string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.UpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
