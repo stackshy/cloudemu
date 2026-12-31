@@ -27,7 +27,6 @@ const (
 
 	// snapshotARMNameTag mirrors the constant in server/azure/snapshots so a
 	// source-snapshot ARM ID can be resolved to its stored snapshot.
-	defaultLocation = "eastus"
 
 	// osTypeLinux is reported for a captured VM whose OS type is unknown.
 	osTypeLinux = "Linux"
@@ -115,7 +114,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 		name := tagOr(imgs[i].Tags, armNameTag, imgs[i].Name)
 		scope := rp
 		scope.ResourceName = name
-		out = append(out, toImageResponse(&imgs[i], scope, ""))
+		out = append(out, toImageResponse(&imgs[i], scope, computedriver.ResourceLocationOf(h.compute, "")))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, imageListResponse{Value: out})
@@ -152,10 +151,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
+	location := computedriver.ResourceLocationOf(h.compute, req.Location)
 
 	body := toImageResponse(img, rp, location)
 
@@ -201,7 +197,7 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, req.Location))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(updated, rp, computedriver.ResourceLocationOf(h.compute, req.Location)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -212,7 +208,7 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp azurearm.Resour
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, ""))
+	azurearm.WriteJSON(w, http.StatusOK, toImageResponse(img, rp, computedriver.ResourceLocationOf(h.compute, "")))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -331,10 +327,6 @@ func (h *Handler) sourceOSType(ctx context.Context, instanceID string) string {
 
 //nolint:gocritic // rp is a request-scoped value
 func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, location string) imageResponse {
-	if location == "" {
-		location = defaultLocation
-	}
-
 	name := tagOr(img.Tags, armNameTag, img.Name)
 
 	props := imageResponseProps{

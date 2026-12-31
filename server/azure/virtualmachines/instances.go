@@ -1,9 +1,9 @@
 package virtualmachines
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
-	"fmt"
 	"net/http"
 	"sort"
 	"strconv"
@@ -95,11 +95,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	if ae := validateVMBody(&req.Properties); ae != nil {
-		azurearm.WriteCErr(w, ae)
-		return
-	}
-
 	cfg := computedriver.InstanceConfig{
 		ImageID:       imageRefToID(req.Properties.StorageProfile),
 		InstanceType:  hardwareSize(req.Properties.HardwareProfile),
@@ -128,38 +123,38 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		cfg.Tags[ppgTag] = ppg.ID
 	}
 
+	dep, err := h.deployment()
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	// ARM CreateOrUpdate is idempotent: a repeated PUT to the same {rg,name}
 	// updates the VM in place rather than provisioning a duplicate.
-	if existing, findErr := findByName(r.Context(), h.compute, rp.ResourceGroup, rp.ResourceName); findErr == nil {
-		h.updateExisting(w, r, rp, req, existing, cfg)
+	vm, created, err := dep.CreateVM(r.Context(), computedriver.AzureVMPut{
+		Name: rp.ResourceName, Config: cfg, Body: vmBody(&req.Properties),
+	})
 
-		return
+	switch {
+	case err != nil:
+		writeVMPutErr(w, rp.Subscription, err)
+	case created:
+		h.createNew(w, r, rp, req, vm)
+	default:
+		h.updateExisting(w, r, rp, req, vm, cfg)
 	}
-
-	h.createNew(w, r, rp, req, cfg)
 }
 
-// createNew provisions a VM that does not exist yet: the instance, its OS disk
-// and its data disks, replying 201 with provisioningState Creating.
+// createNew adds the OS disk and data disks of a VM just created, replying 201
+// with provisioningState Creating.
 //
-//nolint:gocritic // rp/req/cfg are request-scoped values passed once per request
+//nolint:gocritic // rp/req are request-scoped values passed once per request
 func (h *Handler) createNew(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req vmRequest, cfg computedriver.InstanceConfig,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req vmRequest, vm *computedriver.Instance,
 ) {
-	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
-	if err != nil {
-		writeVMPutErr(w, rp.Subscription, err)
-		return
-	}
-
-	if len(instances) == 0 {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.Internal, "driver returned zero instances"))
-		return
-	}
-
 	// Materialize the VM's OS managed disk as a real Microsoft.Compute/disks
 	// resource so the disks API returns it, attached to the VM.
-	if err := h.materializeOSDisk(r.Context(), rp, instances[0].ID, req.Properties.StorageProfile); err != nil {
+	if err := h.materializeOSDisk(r.Context(), rp, vm.ID, req.Properties.StorageProfile); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -167,14 +162,14 @@ func (h *Handler) createNew(
 	// storageProfile.dataDisks is the VM's complete desired data-disk state on
 	// PUT (real Azure's full-replace semantics): materialize+attach every
 	// implicit disk and attach every referenced managed disk not yet attached.
-	if err := h.applyDataDisks(r.Context(), rp, instances[0].ID, dataDisksOf(req.Properties.StorageProfile), true); err != nil {
+	if err := h.applyDataDisks(r.Context(), rp, vm.ID, dataDisksOf(req.Properties.StorageProfile), true); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	// A create is a long-running operation: the initial response reports
 	// "Creating" (201 Created) and settles to "Succeeded" on the next poll/GET.
-	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
+	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), vm, rp, req, provisioningCreating))
 }
 
 // updateExisting applies an idempotent CreateOrUpdate to an already-provisioned
@@ -415,28 +410,22 @@ func (h *Handler) attachImplicitDataDisk(
 		return h.applyDiskDeleteOption(ctx, volID, d.DeleteOption)
 	}
 
-	name := d.Name
-	if name == "" {
-		name = fmt.Sprintf("%s_datadisk_%d", rp.ResourceName, d.Lun)
-	}
-
-	vol, err := h.compute.CreateVolume(ctx, computedriver.VolumeConfig{
-		Size:       d.DiskSizeGB,
-		VolumeType: managedDiskStorageType(d.ManagedDisk),
-		Location:   h.instanceLocation(ctx, instanceID),
-		Tags:       diskMaterializeTags(name, rp.ResourceGroup, rp.Subscription, d.CreateOption),
+	volID, err := h.createVMDisk(ctx, instanceID, computedriver.AzureVMDisk{
+		VMName: rp.ResourceName, ResourceGroup: rp.ResourceGroup, Subscription: rp.Subscription,
+		LUN: d.Lun, Name: d.Name, CreateOption: d.CreateOption,
+		SizeGB: d.DiskSizeGB, StorageType: managedDiskStorageType(d.ManagedDisk),
 	})
 	if err != nil {
 		return err
 	}
 
-	if err := h.compute.AttachVolume(ctx, vol.ID, instanceID, strconv.Itoa(d.Lun)); err != nil {
+	if err := h.compute.AttachVolume(ctx, volID, instanceID, strconv.Itoa(d.Lun)); err != nil {
 		return err
 	}
 
-	attached[d.Lun] = vol.ID
+	attached[d.Lun] = volID
 
-	return h.applyDiskDeleteOption(ctx, vol.ID, d.DeleteOption)
+	return h.applyDiskDeleteOption(ctx, volID, d.DeleteOption)
 }
 
 // attachExistingDataDisk attaches the pre-existing managed disk d references
@@ -452,7 +441,7 @@ func (h *Handler) attachImplicitDataDisk(
 func (h *Handler) attachExistingDataDisk(
 	ctx context.Context, instanceID string, d *dataDisk, attached map[int]string,
 ) error {
-	volID, err := h.resolveAttachDiskID(ctx, d)
+	volID, err := h.resolveAttachDiskID(ctx, instanceID, d)
 	if err != nil {
 		return err
 	}
@@ -503,27 +492,6 @@ func managedDiskStorageType(m *managedDiskParameters) string {
 	return m.StorageAccountType
 }
 
-// diskMaterializeTags builds the cloudemu-internal tag set that lets the disks
-// wire handler render a materialized OS/data disk as a Microsoft.Compute/disks
-// resource: its ARM name, resource group, and createOption.
-func diskMaterializeTags(name, resourceGroup, subscription, createOption string) map[string]string {
-	tags := map[string]string{diskARMNameTag: name}
-
-	if resourceGroup != "" {
-		tags[diskRGTag] = resourceGroup
-	}
-
-	if subscription != "" {
-		tags[subTag] = subscription
-	}
-
-	if createOption != "" {
-		tags[diskCreateOptionTag] = createOption
-	}
-
-	return tags
-}
-
 // materializeOSDisk creates and attaches the VM's OS managed disk as a real
 // Microsoft.Compute/disks resource from storageProfile.osDisk, so the disks API
 // returns it. createOption Attach references an existing disk; Empty/FromImage
@@ -550,7 +518,16 @@ func (h *Handler) materializeOSDisk(
 		return h.applyDiskDeleteOption(ctx, volID, od.DeleteOption)
 	}
 
-	volID, err := h.resolveOrCreateOSDisk(ctx, rp, od, h.instanceLocation(ctx, instanceID))
+	backing := h.createVMDisk
+	if strings.EqualFold(od.CreateOption, createOptionAttach) {
+		backing = h.existingDisk
+	}
+
+	volID, err := backing(ctx, instanceID, computedriver.AzureVMDisk{
+		VMName: rp.ResourceName, ResourceGroup: rp.ResourceGroup, Subscription: rp.Subscription,
+		OSDisk: true, Name: od.Name, CreateOption: od.CreateOption, ManagedDiskID: managedDiskID(od.ManagedDisk),
+		SizeGB: od.DiskSizeGB, StorageType: managedDiskStorageType(od.ManagedDisk),
+	})
 	if err != nil || volID == "" {
 		return err
 	}
@@ -560,58 +537,6 @@ func (h *Handler) materializeOSDisk(
 	}
 
 	return h.applyDiskDeleteOption(ctx, volID, od.DeleteOption)
-}
-
-// resolveOrCreateOSDisk resolves the volume backing the OS disk: an Attach
-// createOption references an existing managed disk by managedDisk.id, while any
-// other createOption (defaulting to FromImage) provisions a brand-new disk named
-// {vmName}_osdisk when the request supplies no name.
-//
-//nolint:gocritic // rp is a request-scoped value.
-func (h *Handler) resolveOrCreateOSDisk(
-	ctx context.Context, rp azurearm.ResourcePath, od *osDisk, location string,
-) (string, error) {
-	if strings.EqualFold(od.CreateOption, createOptionAttach) {
-		if od.ManagedDisk == nil || od.ManagedDisk.ID == "" {
-			return "", cerrors.New(cerrors.InvalidArgument, "osDisk createOption Attach requires managedDisk.id")
-		}
-
-		return h.diskVolID(ctx, od.ManagedDisk.ID)
-	}
-
-	name := od.Name
-	if name == "" {
-		name = rp.ResourceName + "_osdisk"
-	}
-
-	createOption := od.CreateOption
-	if createOption == "" {
-		createOption = "FromImage"
-	}
-
-	vol, err := h.compute.CreateVolume(ctx, computedriver.VolumeConfig{
-		Size:       od.DiskSizeGB,
-		VolumeType: managedDiskStorageType(od.ManagedDisk),
-		Location:   location,
-		Tags:       diskMaterializeTags(name, rp.ResourceGroup, rp.Subscription, createOption),
-	})
-	if err != nil {
-		return "", err
-	}
-
-	return vol.ID, nil
-}
-
-// instanceLocation is the region of instanceID, which the disks a VM
-// materializes share (Azure creates a VM's managed disks in the VM's region).
-// Empty when the instance cannot be read, leaving the disk default.
-func (h *Handler) instanceLocation(ctx context.Context, instanceID string) string {
-	insts, err := h.compute.DescribeInstances(ctx, []string{instanceID}, nil)
-	if err != nil || len(insts) == 0 {
-		return ""
-	}
-
-	return insts[0].Region
 }
 
 // osDiskOf returns the id of the OS disk currently attached to instanceID (the
@@ -674,22 +599,39 @@ func parseLUN(device string) (int, bool) {
 	return lun, true
 }
 
-// resolveAttachDiskID resolves the volume ID a dataDisk entry's managedDisk.id
-// references. Only createOption "Attach" references an existing managed disk;
-// implicit createOptions (Empty/FromImage/Copy/Restore) are materialized
-// elsewhere (attachImplicitDataDisk), so this resolves them to "" and they are
-// skipped here rather than erroring.
-func (h *Handler) resolveAttachDiskID(ctx context.Context, d *dataDisk) (string, error) {
+// resolveAttachDiskID returns the volume of a dataDisk entry with createOption
+// Attach. Any other entry names no existing disk and resolves to "".
+func (h *Handler) resolveAttachDiskID(ctx context.Context, instanceID string, d *dataDisk) (string, error) {
 	if !strings.EqualFold(d.CreateOption, createOptionAttach) {
 		return "", nil
 	}
 
-	if d.ManagedDisk == nil || d.ManagedDisk.ID == "" {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
-			"dataDisk lun %d: createOption Attach requires managedDisk.id", d.Lun)
+	return h.existingDisk(ctx, instanceID, computedriver.AzureVMDisk{
+		LUN: d.Lun, CreateOption: d.CreateOption, ManagedDiskID: managedDiskID(d.ManagedDisk),
+	})
+}
+
+// existingDisk returns the volume of the managed disk an Attach entry names.
+//
+//nolint:gocritic // hugeParam: handed on to the driver as it is.
+func (h *Handler) existingDisk(ctx context.Context, instanceID string, disk computedriver.AzureVMDisk) (string, error) {
+	if _, err := h.createVMDisk(ctx, instanceID, disk); err != nil {
+		return "", err
 	}
 
-	return h.diskVolID(ctx, d.ManagedDisk.ID)
+	return h.diskVolID(ctx, disk.ManagedDiskID)
+}
+
+// createVMDisk returns the volume behind one disk of the VM instanceID.
+//
+//nolint:gocritic // hugeParam: handed on to the driver as it is.
+func (h *Handler) createVMDisk(ctx context.Context, instanceID string, disk computedriver.AzureVMDisk) (string, error) {
+	dep, err := h.deployment()
+	if err != nil {
+		return "", err
+	}
+
+	return dep.CreateVMDisk(ctx, instanceID, disk)
 }
 
 // diskVolID returns the driver volume behind an ARM managed disk id.
@@ -1013,7 +955,19 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		}
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, captureResult(inst, rp, req))
+	dep, err := h.deployment()
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	disk, err := dep.CaptureDisk(r.Context(), inst.ID, req.VhdPrefix)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, captureResult(disk, rp, req))
 }
 
 // captureResult builds the VirtualMachineCaptureResult template for a captured
@@ -1021,12 +975,8 @@ func (h *Handler) capture(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 // resource describing the captured VHD.
 //
 //nolint:gocritic // rp/req are request-scoped values
-func captureResult(inst *computedriver.Instance, rp azurearm.ResourcePath, req captureRequest) captureResponse {
-	prefix := req.VhdPrefix
-	if prefix == "" {
-		prefix = "captured"
-	}
-
+func captureResult(disk computedriver.AzureCapturedDisk, rp azurearm.ResourcePath, req captureRequest) captureResponse {
+	prefix := disk.Prefix
 	vhdURI := "https://cloudemu.blob.storage.azure.net/" +
 		req.DestinationContainerName + "/" + prefix + "-osdisk.vhd"
 
@@ -1041,7 +991,7 @@ func captureResult(inst *computedriver.Instance, rp azurearm.ResourcePath, req c
 			Properties: captureResourceProps{
 				StorageProfile: captureStorageProfile{
 					OSDisk: captureOSDisk{
-						OSType: defaultIfEmpty(inst.OSType, "Linux"),
+						OSType: disk.OSType,
 						Name:   prefix + "-osdisk",
 						Image:  &captureVHD{URI: vhdURI},
 					},
@@ -1143,6 +1093,16 @@ func (h *Handler) lifecycleAction(
 // real Azure ARM deletes the resource outright: a GET/PATCH/power-action/PUT
 // against a deleted VM's name gets a 404 ResourceNotFound, and a re-PUT of the
 // same name provisions a brand-new VM rather than resurrecting the old one.
+// deployment returns the driver's ARM virtual machine calls.
+func (h *Handler) deployment() (computedriver.AzureVMDeployment, error) {
+	dep, ok := h.compute.(computedriver.AzureVMDeployment)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "ARM virtual machine calls are not supported by this compute driver")
+	}
+
+	return dep, nil
+}
+
 func findByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.Instance, error) {
 	vms, ok := c.(computedriver.AzureNamedVMs)
 	if !ok {
@@ -1412,10 +1372,9 @@ func toVMResponse(inst *computedriver.Instance, rp azurearm.ResourcePath, req vm
 		ID:   azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceType, name),
 		Name: name,
 		Type: providerName + "/" + resourceType,
-		// Prefer the instance's recorded region so GET/LIST report where the VM
-		// was actually created; the request location (create path) and the
-		// "eastus" default are fallbacks for instances that carry no region.
-		Location: defaultIfEmpty(inst.Region, defaultIfEmpty(req.Location, "eastus")),
+		// The instance's recorded region, so GET/LIST report where the VM was
+		// actually created.
+		Location: cmp.Or(inst.Region, req.Location),
 		Tags:     stripInternalTags(inst.Tags),
 		Zones:    inst.Zones,
 		Identity: fromDriverIdentity(inst.Identity),

@@ -399,7 +399,7 @@ func toInstance(d *instanceData) driver.Instance {
 		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 		OSType: d.OSType, Priority: d.Priority, LicenseType: d.LicenseType,
 		Zones: d.Zones, NetworkInterfaceIDs: d.NetworkInterfaceIDs,
-		Region: d.Region, ResourceGroup: d.ResourceGroup,
+		Region: cmp.Or(d.Region, defaultLocation), ResourceGroup: d.ResourceGroup,
 		PowerState:  d.PowerState,
 		Generalized: d.Generalized,
 		Identity:    d.Identity,

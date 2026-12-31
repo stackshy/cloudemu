@@ -1477,6 +1477,7 @@ services/compute/driver.AzureGalleries.ListGalleryImages(context.Context, string
 services/compute/driver.AzureGalleries.PutGallery(context.Context, AzureGallery) (*AzureGallery, error)
 services/compute/driver.AzureGalleries.PutGalleryImage(context.Context, AzureGalleryImage) (*AzureGalleryImage, error)
 services/compute/driver.AzureGalleries.PutGalleryImageVersion(context.Context, AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+services/compute/driver.AzureLocations.ResourceLocation(string) string
 services/compute/driver.AzureNamedStorage.DiskByID(context.Context, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindDisk(context.Context, string, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindImage(context.Context, string, string) (*ImageInfo, error)
@@ -1515,6 +1516,9 @@ services/compute/driver.AzureVMController.PatchInstance(context.Context, string,
 services/compute/driver.AzureVMController.PowerOff(context.Context, string) error
 services/compute/driver.AzureVMController.UpdateInstance(context.Context, string, InstanceConfig) error
 services/compute/driver.AzureVMDeleter.DeleteInstances(context.Context, []string) error
+services/compute/driver.AzureVMDeployment.CaptureDisk(context.Context, string, string) (AzureCapturedDisk, error)
+services/compute/driver.AzureVMDeployment.CreateVM(context.Context, AzureVMPut) (*Instance, bool, error)
+services/compute/driver.AzureVMDeployment.CreateVMDisk(context.Context, string, AzureVMDisk) (string, error)
 services/compute/driver.AzureVMExtensionImages.GetExtensionImageVersion(context.Context, string, string, string) (*AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageTypes(context.Context, string) ([]AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageVersions(context.Context, string, string) ([]AzureExtensionImageVersion, error)
