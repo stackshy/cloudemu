@@ -238,6 +238,13 @@ func validateConnection(cfg driver.ConnectionConfig) (string, error) {
 	return network, nil
 }
 
+// Update-mask paths accepted for fields other than reservedPeeringRanges.
+const (
+	maskNetwork = "network"
+	maskService = "service"
+	maskPeering = "peering"
+)
+
 // maskCoversRanges reports whether an update mask selects the ranges, the only
 // field an update changes. The other fields of a connection are valid in a
 // mask and have no effect: network addresses the connection, and service and
@@ -249,7 +256,7 @@ func maskCoversRanges(mask []string) (bool, error) {
 		switch path {
 		case "*", "reservedPeeringRanges", "reserved_peering_ranges":
 			covers = true
-		case "network", "service", "peering":
+		case maskNetwork, maskService, maskPeering:
 		default:
 			return false, cerrors.Newf(cerrors.InvalidArgument, "invalid field %q in updateMask", path)
 		}
