@@ -39,6 +39,68 @@ type vmRequest struct {
 	Properties vmRequestProps `json:"properties"`
 }
 
+// UnmarshalJSON keeps a name from every properties object in the body.
+// encoding/json keeps the last object when the key is repeated with another
+// spelling, and PATCH would then miss a name the earlier object changed.
+func (r *vmRequest) UnmarshalJSON(data []byte) error {
+	type plain vmRequest
+
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+
+	profiles, repeated, err := profilesFromProperties(fields)
+	if err != nil {
+		return err
+	}
+
+	*r = vmRequest(decoded)
+
+	if !repeated || len(profiles) == 0 {
+		return nil
+	}
+
+	merged, err := mergeOSProfiles(profiles)
+	if err != nil {
+		return err
+	}
+
+	r.Properties.OSProfile = &merged
+
+	return nil
+}
+
+// profilesFromProperties reads the osProfile from every properties object.
+// repeated is true when the body names properties more than once.
+func profilesFromProperties(fields map[string]json.RawMessage) (profiles []osProfile, repeated bool, err error) {
+	seen := 0
+
+	for key, raw := range fields {
+		if !strings.EqualFold(key, "properties") || string(raw) == jsonNull {
+			continue
+		}
+
+		seen++
+
+		var props vmRequestProps
+		if err := json.Unmarshal(raw, &props); err != nil {
+			return nil, false, err
+		}
+
+		if props.OSProfile != nil {
+			profiles = append(profiles, *props.OSProfile)
+		}
+	}
+
+	return profiles, seen > 1, nil
+}
+
 // plan is the ARM VirtualMachine.plan block (armcompute.Plan): the marketplace
 // image's purchase plan: its offer name, publisher, product, and optional
 // promotion code.
