@@ -46,6 +46,7 @@ var (
 	errUnknownCmd  = errors.New("unknown lifecycle command")
 
 	errUnexpectedArg = errors.New("unexpected argument")
+	errHomeValue     = errors.New("--home needs a folder")
 	errServeExited   = errors.New("serve exited during start")
 )
 
@@ -328,6 +329,23 @@ func splitHomeFlag(args []string) (home string, rest []string) {
 	return home, rest
 }
 
+// homeWithoutValue reports a --home without a folder, such as --home "$UNSET". It
+// must not fall back to the default run dir, which delete would then remove.
+func homeWithoutValue(args []string) bool {
+	for i, a := range args {
+		switch a {
+		case "--home=", "-home=":
+			return true
+		case "--home", "-home":
+			if i+1 == len(args) || args[i+1] == "" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
 // newVerbFlags starts the flag set of a verb that works on the run dir. The caller
 // adds the verb's own options and parses with parseVerbFlags.
 func newVerbFlags(verb, about string) (fs *flag.FlagSet, home *string) {
@@ -347,6 +365,10 @@ func newVerbFlags(verb, about string) (fs *flag.FlagSet, home *string) {
 func parseVerbFlags(fs *flag.FlagSet, args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+
+	if homeWithoutValue(args) {
+		return errHomeValue
 	}
 
 	if fs.NArg() > 0 {
@@ -716,22 +738,27 @@ func runStatus(args []string) error {
 	return nil
 }
 
-// runLogs prints the daemon log, optionally following new output with -f.
-func runLogs(args []string) error {
+// parseLogsFlags returns the run dir and whether to follow the log.
+func parseLogsFlags(args []string) (dir string, follow bool, err error) {
 	fs, home := newVerbFlags(cmdLogs, "Print the log of the background emulator.")
-
-	var follow bool
 
 	fs.BoolVar(&follow, "f", false, "keep printing new output")
 	fs.BoolVar(&follow, "follow", false, "same as -f")
 
-	if err := parseVerbFlags(fs, args); err != nil {
-		return ignoreHelp(err)
+	if parseErr := parseVerbFlags(fs, args); parseErr != nil {
+		return "", false, parseErr
 	}
 
-	dir, err := runDir(*home)
+	dir, err = runDir(*home)
+
+	return dir, follow, err
+}
+
+// runLogs prints the daemon log, optionally following new output with -f.
+func runLogs(args []string) error {
+	dir, follow, err := parseLogsFlags(args)
 	if err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
 	return tailLog(logPath(dir), follow)

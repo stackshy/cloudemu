@@ -61,10 +61,55 @@ func TestSnapshotRefusesUnknownOptions(t *testing.T) {
 	for _, args := range [][]string{
 		{"save", "--help"}, {"load", "-h"}, {"delete", "--forse"}, {"list", "--jsn"}, {"save", "a", "--forse"},
 	} {
-		if err := runSnapshot(append(args, "--home", t.TempDir())); !errors.Is(err, errSnapUsage) {
+		dir := t.TempDir()
+		kept := keepSnapshot(t, dir, "--forse")
+
+		if err := runSnapshot(append(args, "--home", dir)); !errors.Is(err, errSnapUsage) {
 			t.Errorf("runSnapshot(%v) = %v, want the usage", args, err)
 		}
+
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("runSnapshot(%v) touched a snapshot: %v", args, err)
+		}
 	}
+}
+
+// TestSnapshotRefusesHomeWithoutValue: it must not reach the default run dir.
+func TestSnapshotRefusesHomeWithoutValue(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	dir, err := runDir("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	kept := keepSnapshot(t, dir, "a")
+
+	for _, home := range [][]string{{"--home"}, {"--home", ""}, {"--home="}, {"-home="}} {
+		if err := runSnapshot(append([]string{"delete", "a"}, home...)); !errors.Is(err, errHomeValue) {
+			t.Errorf("runSnapshot(delete a %q) = %v, want %v", home, err, errHomeValue)
+		}
+
+		if _, err := os.Stat(kept); err != nil {
+			t.Errorf("runSnapshot(delete a %q) deleted the snapshot: %v", home, err)
+		}
+	}
+}
+
+// keepSnapshot writes a snapshot file and returns its path.
+func keepSnapshot(t *testing.T, dir, name string) string {
+	t.Helper()
+
+	p := snapshotFilePath(dir, name)
+	if err := os.MkdirAll(filepath.Dir(p), dirPerm); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(p, []byte("{}"), filePerm); err != nil {
+		t.Fatal(err)
+	}
+
+	return p
 }
 
 func TestSnapshotSaveListLoadDelete(t *testing.T) {

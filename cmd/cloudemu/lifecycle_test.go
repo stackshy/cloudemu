@@ -339,51 +339,83 @@ func TestHelpAndUnknownOptionsChangeNothing(t *testing.T) {
 			{args: []string{"--jsn"}, wantErr: true},
 			{args: []string{"stray"}, wantErr: true},
 			{args: []string{"--home"}, wantErr: true},
+			{args: []string{"--home="}, wantErr: true},
+			{args: []string{"--home", ""}, wantErr: true},
 		} {
-			t.Run(name+" "+tc.args[0], func(t *testing.T) {
-				// The default run dir, so that a --home without a value is covered too.
-				t.Setenv("HOME", t.TempDir())
+			// The default run dir, so that a --home without a value is covered too.
+			t.Setenv("HOME", t.TempDir())
 
-				dir, err := runDir("")
-				if err != nil {
+			dir, err := runDir("")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.MkdirAll(dir, dirPerm); err != nil {
+				t.Fatal(err)
+			}
+
+			// A state that stop would clean up, and what delete would remove.
+			if err := writeState(dir, daemonState{PID: -1}); err != nil {
+				t.Fatal(err)
+			}
+
+			kept := []string{statePath(dir), logPath(dir), persistPath(dir)}
+			for _, p := range kept[1:] {
+				if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
 					t.Fatal(err)
 				}
+			}
 
-				if err := os.MkdirAll(dir, dirPerm); err != nil {
-					t.Fatal(err)
-				}
+			if err := run(tc.args); (err != nil) != tc.wantErr {
+				t.Errorf("%s %v = %v, want an error: %v", name, tc.args, err, tc.wantErr)
+			}
 
-				// A state that stop would clean up, and what delete would remove.
-				if err := writeState(dir, daemonState{PID: -1}); err != nil {
-					t.Fatal(err)
+			for _, p := range kept {
+				if _, err := os.Stat(p); err != nil {
+					t.Errorf("%s %v touched the run dir: %v", name, tc.args, err)
 				}
-
-				kept := []string{statePath(dir), logPath(dir), persistPath(dir)}
-				for _, p := range kept[1:] {
-					if err := os.WriteFile(p, []byte("keep"), 0o600); err != nil {
-						t.Fatal(err)
-					}
-				}
-
-				if err := run(tc.args); (err != nil) != tc.wantErr {
-					t.Errorf("%s %v = %v, want an error: %v", name, tc.args, err, tc.wantErr)
-				}
-
-				for _, p := range kept {
-					if _, err := os.Stat(p); err != nil {
-						t.Errorf("%s %v touched the run dir: %v", name, tc.args, err)
-					}
-				}
-			})
+			}
 		}
 	}
 }
 
 func TestLogsFollowFlags(t *testing.T) {
+	home := t.TempDir()
+
 	for _, f := range []string{"-f", "-follow", "--follow"} {
-		// Without a log the command ends at once, so an accepted flag shows as that error.
-		if err := runLogs([]string{f, "--home", t.TempDir()}); !errors.Is(err, os.ErrNotExist) {
-			t.Errorf("runLogs(%s) = %v, want the missing log", f, err)
+		if dir, follow, err := parseLogsFlags([]string{f, "--home", home}); err != nil || !follow || dir != home {
+			t.Errorf("parseLogsFlags(%s) = %q, %v, %v, want %q and following", f, dir, follow, err, home)
+		}
+	}
+
+	if _, follow, err := parseLogsFlags([]string{"--home", home}); err != nil || follow {
+		t.Errorf("parseLogsFlags without -f = %v, %v, want no following", follow, err)
+	}
+}
+
+// TestHelpPrintsTheUsage: --help shows how to call the command.
+func TestHelpPrintsTheUsage(t *testing.T) {
+	for name, run := range map[string]func([]string) error{
+		cmdStop: runStop, cmdStatus: runStatus, cmdLogs: runLogs, cmdDelete: runDelete, cmdCost: runCost,
+	} {
+		out, err := os.Create(filepath.Join(t.TempDir(), "stderr"))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		old := os.Stderr
+		os.Stderr = out
+		runErr := run([]string{"--help"})
+		os.Stderr = old
+		_ = out.Close()
+
+		b, err := os.ReadFile(out.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := string(b); runErr != nil || !strings.Contains(got, "Usage: cloudemu "+name+" [flags]") || !strings.Contains(got, "-home") {
+			t.Errorf("%s --help = %v, printed %q", name, runErr, got)
 		}
 	}
 }
