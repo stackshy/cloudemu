@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
@@ -34,6 +35,11 @@ func wantState(t *testing.T, m *Mock) {
 	ops, err := m.ListOperations(context.Background(), "projects", opdriver.Filter{ParentPrefix: true})
 	requireNoError(t, err)
 
+	// A snapshot retains the result, skipping the simulated wait.
+	for i := range ops {
+		ops[i].Done = true
+	}
+
 	want, err := json.Marshal(savedRegistry{Operations: ops, Seq: m.seq})
 	requireNoError(t, err)
 	assertEqual(t, state(t, m), string(want))
@@ -48,7 +54,7 @@ func TestSnapshotBytes(t *testing.T) {
 
 	full := fullStart()
 	full.Target, full.Result = "a <b> & c", json.RawMessage(`{ "name": "<v>" }`)
-	full.Pending = true
+	full.PendingUntil = m.clock.Now().Add(time.Minute)
 
 	_, err := m.Record(full)
 	requireNoError(t, err)

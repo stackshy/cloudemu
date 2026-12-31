@@ -208,7 +208,7 @@ func TestCancelAndDeleteOperation(t *testing.T) {
 	// A pending operation is marked canceled.
 	pending := fullStart()
 	pending.Name = testParent + "/operations/a"
-	pending.Pending = true
+	pending.PendingUntil = m.clock.Now().Add(time.Minute)
 
 	_, err = m.Record(pending)
 	requireNoError(t, err)

@@ -18,8 +18,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// Operation is the record of one long-running operation. CloudEmu finishes
-// the work inside the call that starts it, so a record is Done from the start.
+// Operation is the record of one long-running operation. Work finishes inside
+// the call that starts it. A simulated delay can keep Done false until it settles.
 type Operation struct {
 	// Name is what the client polls: the full GCP name, the ARM poll path
 	// (lower case, no query), the OCID of an OCI work request.
@@ -97,9 +97,9 @@ type Start struct {
 	Resources  []Resource
 	Result     json.RawMessage
 	Detail     json.RawMessage
-	// Pending records Done as false so a cancel can still take effect while
-	// the operation is in flight (e.g. GKE's async settle window).
-	Pending bool
+	// PendingUntil keeps the operation in flight until the provider clock
+	// reaches this time. A zero value means immediate completion.
+	PendingUntil time.Time
 }
 
 // Filter narrows ListOperations. An empty field matches everything.
@@ -121,7 +121,7 @@ type Operations interface {
 	GetOperation(ctx context.Context, name string) (*Operation, error)
 	// ListOperations returns the records of parent in creation order.
 	ListOperations(ctx context.Context, parent string, f Filter) ([]Operation, error)
-	// CancelOperation marks the record canceled, or returns a NotFound error.
+	// CancelOperation cancels pending work, preserves a finished result, or returns NotFound.
 	CancelOperation(ctx context.Context, name string) (*Operation, error)
 	// DeleteOperation removes the record, or returns a NotFound error.
 	DeleteOperation(ctx context.Context, name string) error

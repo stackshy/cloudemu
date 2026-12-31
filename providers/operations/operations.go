@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -55,6 +56,19 @@ type entry struct {
 	// saved is the JSON of op. A registry is saved far more often than a record
 	// is made, so each record is encoded once and not once per snapshot.
 	saved json.RawMessage
+	// Like the resource's settle window, this delay is transient. Snapshots
+	// keep the terminal result (including cancellation) and restore it done.
+	pendingUntil time.Time
+}
+
+// observed returns a copy in the state visible at now.
+func (r *entry) observed(now time.Time) opdriver.Operation {
+	op := r.op.Clone()
+	if now.Before(r.pendingUntil) {
+		op.Done = false
+	}
+
+	return op
 }
 
 func newEntry(op *opdriver.Operation) (*entry, error) {
@@ -105,7 +119,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		Target:     s.Target,
 		TargetID:   s.TargetID,
 		ResultPath: s.ResultPath,
-		Done:       !s.Pending,
+		Done:       true,
 		Err:        s.Err,
 		Progress:   cmp.Or(s.Progress, progressDone),
 		Resources:  s.Resources,
@@ -126,10 +140,11 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		return opdriver.Operation{}, err
 	}
 
+	r.pendingUntil = s.PendingUntil
 	m.seq = op.Seq
 	m.add(r)
 
-	return op.Clone(), nil
+	return r.observed(now), nil
 }
 
 // add stores r as the newest record, in place of one of the same name, and
@@ -196,7 +211,7 @@ func (m *Mock) GetOperation(_ context.Context, name string) (*opdriver.Operation
 		return nil, notFound(name)
 	}
 
-	op := r.op.Clone()
+	op := r.observed(m.clock.Now())
 
 	return &op, nil
 }
@@ -210,11 +225,12 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	now := m.clock.Now()
 	out := []opdriver.Operation{}
 
 	for _, r := range m.under(inScope) {
 		if matches(&r.op, &f) {
-			out = append(out, r.op.Clone())
+			out = append(out, r.observed(now))
 		}
 	}
 
@@ -264,23 +280,22 @@ func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operat
 		return nil, notFound(name)
 	}
 
-	if r.op.Done {
-		op := r.op.Clone()
-
+	op := r.observed(m.clock.Now())
+	if op.Done || op.Canceled {
 		return &op, nil
 	}
 
-	op := r.op.Clone()
-	op.Canceled = true
+	final := r.op
+	final.Canceled = true
 
-	canceled, err := newEntry(&op)
+	canceled, err := newEntry(&final)
 	if err != nil {
 		return nil, err
 	}
 
+	canceled.pendingUntil = r.pendingUntil
 	m.records.Set(name, canceled)
-
-	op = op.Clone()
+	op.Canceled = true
 
 	return &op, nil
 }
