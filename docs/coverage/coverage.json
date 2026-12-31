@@ -23639,6 +23639,10 @@
         "doc": "DeleteOperation removes the record, or returns a NotFound error."
       },
       {
+        "name": "FirstOperation",
+        "doc": "FirstOperation returns the first record of the request the client gave"
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation returns the record named name, or a NotFound error."
       },
@@ -23669,6 +23673,10 @@
           {
             "name": "DeleteOperation",
             "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "FirstOperation",
+            "doc": "FirstOperation returns the first record of the request the client gave"
           },
           {
             "name": "GetOperation",
