@@ -44,8 +44,8 @@ type docSnapshot struct {
 	// Fields names the indexed fields of a document older than the last mapping
 	// change, which may hold values the present mapping would index.
 	Fields []string `json:"fields,omitempty"`
-	// Terms are the indexed terms of its keyword fields.
-	Terms map[string][]string `json:"terms,omitempty"`
+	// Indexed holds the values of those fields; an older snapshot has none.
+	searchengine.Indexed
 }
 
 type tombstoneSnapshot struct {
@@ -81,7 +81,7 @@ func (x *index) snapshot() *indexSnapshot {
 		ds.setSource(d.Source)
 
 		if d.Seq < x.remapSeq {
-			ds.Fields, ds.Terms = d.Fields.Names(), x.KeywordTerms(d.Fields)
+			ds.Fields, ds.Indexed = d.Fields.Names(), x.Index.Indexed(d.Fields)
 		}
 
 		s.Docs = append(s.Docs, ds)
@@ -177,27 +177,13 @@ func (s *indexSnapshot) restore() (*index, error) {
 		return nil, err
 	}
 
-	for _, d := range s.Docs {
-		source := d.source()
-
-		src, err := searchengine.ParseSource(source)
+	for i := range s.Docs {
+		d, err := x.restoreDocument(&s.Docs[i])
 		if err != nil {
 			return nil, err
 		}
 
-		data, err := x.Reindex(d.ID, src)
-		if err != nil {
-			return nil, err
-		}
-
-		if d.Seq < s.RemapSeq {
-			data.Keep(d.Fields)
-			data.SetTerms(d.Terms)
-		}
-
-		x.Docs[d.ID] = &searchengine.Document{
-			ID: d.ID, Source: searchengine.CompactSource(source), Version: d.Version, Seq: d.Seq, Fields: data,
-		}
+		x.Docs[d.ID] = d
 	}
 
 	for id, t := range s.Deleted {
@@ -205,4 +191,30 @@ func (s *indexSnapshot) restore() (*index, error) {
 	}
 
 	return x, nil
+}
+
+func (x *index) restoreDocument(d *docSnapshot) (*searchengine.Document, error) {
+	source := d.source()
+
+	src, err := searchengine.ParseSource(source)
+	if err != nil {
+		return nil, err
+	}
+
+	data, err := x.Reindex(d.ID, src)
+	if err != nil {
+		return nil, err
+	}
+
+	if d.Seq < x.remapSeq {
+		data.Keep(d.Fields)
+
+		if err := x.SetIndexed(data, d.Indexed); err != nil {
+			return nil, err
+		}
+	}
+
+	return &searchengine.Document{
+		ID: d.ID, Source: searchengine.CompactSource(source), Version: d.Version, Seq: d.Seq, Fields: data,
+	}, nil
 }

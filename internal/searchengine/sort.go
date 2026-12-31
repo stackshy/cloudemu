@@ -1,6 +1,7 @@
 package searchengine
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
@@ -30,30 +31,57 @@ type sortKey struct {
 	unmappedType string
 }
 
-func parseSort(v any) ([]sortKey, error) {
-	list, ok := v.([]any)
-	if !ok {
-		list = []any{v}
+// parseSort reads the "sort" of a search body.
+func parseSort(raw json.RawMessage) ([]sortKey, error) {
+	var list []json.RawMessage
+	if !bytes.HasPrefix(raw, []byte("[")) {
+		list = []json.RawMessage{raw}
+	} else if err := json.Unmarshal(raw, &list); err != nil {
+		return nil, parsing("Failed to parse the sort: %s", err)
 	}
 
 	out := make([]sortKey, 0, len(list))
 
 	for _, el := range list {
-		switch t := el.(type) {
-		case string:
-			out = append(out, newSortKey(t))
-		case map[string]any:
-			for name, spec := range t {
-				k, err := parseSortField(name, spec)
-				if err != nil {
-					return nil, err
-				}
-
-				out = append(out, k)
-			}
-		default:
-			return nil, illegal("malformed sort format, within the sort array, an object, or an actual string are allowed")
+		keys, err := parseSortElement(el)
+		if err != nil {
+			return nil, err
 		}
+
+		out = append(out, keys...)
+	}
+
+	return out, nil
+}
+
+// parseSortElement reads a field name, or an object whose members are sort keys
+// in the order they are written.
+func parseSortElement(raw json.RawMessage) ([]sortKey, error) {
+	var name string
+
+	switch {
+	case bytes.HasPrefix(raw, []byte(`"`)):
+		err := json.Unmarshal(raw, &name)
+
+		return []sortKey{newSortKey(name)}, err
+	case !bytes.HasPrefix(raw, []byte("{")):
+		return nil, illegal("malformed sort format, within the sort array, an object, or an actual string are allowed")
+	}
+
+	members, err := decodeMembers(raw)
+	if err != nil {
+		return nil, parsing("Failed to parse the sort: %s", err)
+	}
+
+	out := make([]sortKey, 0, len(members))
+
+	for _, m := range members {
+		k, err := parseSortField(m.name, m.value)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, k)
 	}
 
 	return out, nil
@@ -207,7 +235,7 @@ func (b *boundSort) value(h *scored) sortValue {
 	}
 
 	fd := h.doc.Fields[b.key.field]
-	if fd == nil {
+	if fd == nil || len(fd.tokens)+len(fd.nums) == 0 {
 		return sortValue{missing: true}
 	}
 

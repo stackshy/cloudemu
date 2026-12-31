@@ -61,28 +61,40 @@ func (f Fields) Keep(names []string) {
 	maps.DeleteFunc(f, func(name string, _ *fieldData) bool { return !slices.Contains(names, name) })
 }
 
-// KeywordTerms returns the terms of the keyword fields. The mapping can change
-// which values are too long for one (ignore_above), and a stored document keeps
-// the terms it was indexed with.
-func (x *Index) KeywordTerms(f Fields) map[string][]string {
-	out := map[string][]string{}
+// Indexed is what the fields of a document hold in the index, except its text
+// fields, whose terms follow from the document alone.
+type Indexed struct {
+	Terms   map[string][]string      `json:"terms,omitempty"`
+	Numbers map[string][]json.Number `json:"numbers,omitempty"`
+}
+
+// Indexed returns the terms and numbers of a document. A mapping change can
+// make the index read a new value in another way (ignore_above, coerce,
+// ignore_malformed), and a stored document keeps what it was indexed with.
+func (x *Index) Indexed(f Fields) Indexed {
+	out := Indexed{Terms: map[string][]string{}, Numbers: map[string][]json.Number{}}
 
 	for name, fd := range f {
-		if def := x.Schema.fields[name]; def == nil || def.kind != kindKeyword {
+		if def := x.Schema.fields[name]; def == nil || def.kind == kindText {
 			continue
 		}
 
 		for _, t := range fd.tokens {
-			out[name] = append(out[name], t.term)
+			out.Terms[name] = append(out.Terms[name], t.term)
+		}
+
+		for _, n := range fd.nums {
+			out.Numbers[name] = append(out.Numbers[name], n.exact())
 		}
 	}
 
 	return out
 }
 
-// SetTerms puts back what KeywordTerms returned.
-func (f Fields) SetTerms(terms map[string][]string) {
-	for name, list := range terms {
+// SetIndexed puts back what Indexed returned. A field that is not in it stays
+// as it is.
+func (x *Index) SetIndexed(f Fields, in Indexed) error {
+	for name, list := range in.Terms {
 		fd := &fieldData{}
 		for _, t := range list {
 			fd.tokens = append(fd.tokens, token{term: t})
@@ -90,6 +102,41 @@ func (f Fields) SetTerms(terms map[string][]string) {
 
 		f[name] = fd
 	}
+
+	for name, list := range in.Numbers {
+		fd := &fieldData{}
+
+		for _, s := range list {
+			n, err := x.storedNumber(name, s)
+			if err != nil {
+				return err
+			}
+
+			fd.nums = append(fd.nums, n)
+		}
+
+		f[name] = fd
+	}
+
+	return nil
+}
+
+// storedNumber reads a number that number.exact wrote for a field.
+func (x *Index) storedNumber(name string, s json.Number) (number, error) {
+	def := x.Schema.fields[name]
+	if def == nil {
+		return number{}, illegal("no mapping for the stored number of [%s]", name)
+	}
+
+	if _, _, isInt := intBounds(def.kind); isInt || def.kind == kindDate {
+		i, err := s.Int64()
+
+		return intNumber(i), err
+	}
+
+	v, err := s.Float64()
+
+	return number{f: v}, err
 }
 
 // PrimaryTerm is the primary term of every document: no shard ever fails over.
@@ -215,4 +262,41 @@ func DecodeObject(raw []byte) (map[string]any, error) {
 	}
 
 	return obj, nil
+}
+
+// member is one member of a JSON object, for the places where order counts.
+type member struct {
+	name  string
+	value any
+}
+
+// decodeMembers parses a JSON object in the order it is written.
+func decodeMembers(raw []byte) ([]member, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	if _, err := dec.Token(); err != nil {
+		return nil, err
+	}
+
+	var out []member
+
+	for dec.More() {
+		// The key of an object member is always a string.
+		key, err := dec.Token()
+		if err != nil {
+			return nil, err
+		}
+
+		m := member{}
+		m.name, _ = key.(string)
+
+		if err := dec.Decode(&m.value); err != nil {
+			return nil, err
+		}
+
+		out = append(out, m)
+	}
+
+	return out, nil
 }

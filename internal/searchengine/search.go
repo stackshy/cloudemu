@@ -37,11 +37,24 @@ type SearchRequest struct {
 	explicitSort bool
 }
 
+// keySort is the member of a search body that holds the sort.
+const keySort = "sort"
+
 // ParseSearch reads a search body.
 func ParseSearch(body []byte) (*SearchRequest, error) {
 	raw, err := DecodeObject(body)
 	if err != nil {
 		return nil, err
+	}
+
+	if raw[keySort] != nil {
+		// A sort can be an object, whose order a map does not keep.
+		var members map[string]json.RawMessage
+		if err := json.Unmarshal(body, &members); err != nil {
+			return nil, parsing("Failed to parse the request body: %s", err)
+		}
+
+		raw[keySort] = members[keySort]
 	}
 
 	return parseSearch(raw)
@@ -146,9 +159,11 @@ func (r *SearchRequest) option(k string, v any) error {
 		r.size, err = nonNegative(k, v)
 	case "track_total_hits":
 		r.trackTotal, err = trackTotal(v)
-	case "sort":
+	case keySort:
+		written, _ := v.(json.RawMessage)
+
 		r.explicitSort = true
-		r.sort, err = parseSort(v)
+		r.sort, err = parseSort(written)
 	case "search_after":
 		list, ok := v.([]any)
 		if !ok || len(list) == 0 {

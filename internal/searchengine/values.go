@@ -48,7 +48,18 @@ func (n number) json() any {
 	return n.f
 }
 
-// fieldData is what one document holds in one field.
+// exact writes n so that it reads back as the same number.
+func (n number) exact() json.Number {
+	if n.isInt {
+		return json.Number(strconv.FormatInt(n.i, 10))
+	}
+
+	return json.Number(strconv.FormatFloat(n.f, 'g', -1, 64))
+}
+
+// fieldData is what one document holds in one field. A text field with a value
+// that has no terms, such as "", is there without tokens: it exists, but no
+// query finds a term in it and it counts in no statistics.
 type fieldData struct {
 	// tokens are the indexed terms: analyzed for text, whole values otherwise.
 	tokens []token
@@ -411,11 +422,21 @@ func (f *field) index(values []any, id string) (*fieldData, error) {
 		return nil, err
 	}
 
-	if len(fd.tokens)+len(fd.nums) == 0 {
+	if !f.exists(fd, pos) {
 		return nil, nil //nolint:nilnil // no value to index is not an error
 	}
 
 	return fd, nil
+}
+
+// exists reports whether the index knows that the document has the field. pos is
+// the position after its last text value, zero without one.
+func (f *field) exists(fd *fieldData, pos int) bool {
+	if f.kind == kindText {
+		return pos > 0 && !f.notIndexed
+	}
+
+	return len(fd.tokens)+len(fd.nums) > 0
 }
 
 // checkTerms rejects a term that is too long for the index.

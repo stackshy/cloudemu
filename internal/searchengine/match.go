@@ -33,7 +33,7 @@ func (q *queryCompiler) stats(f *field, terms []string) (s fieldStats, docFreq m
 
 	for _, d := range q.x.Docs {
 		fd := d.Fields[f.name]
-		if fd == nil {
+		if fd == nil || len(fd.tokens) == 0 {
 			continue
 		}
 

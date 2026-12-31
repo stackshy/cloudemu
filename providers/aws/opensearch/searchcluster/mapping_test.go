@@ -202,3 +202,51 @@ func TestRestoreAfterIgnoreAboveChange(t *testing.T) {
 		wantIDs(t, x, `{"term":{"high":"a"}}`, "1")
 	}
 }
+
+// Numbers and dates that a later mapping would refuse stay indexed across a
+// restore, and a snapshot that does not hold them still loads.
+func TestRestoreNumbersAfterMappingChange(t *testing.T) {
+	c, _ := newTestCluster(t)
+	mustIndex(t, c, "i", `{"mappings":{"properties":{"n":{"type":"long"},"cut":{"type":"integer"},"f":{"type":"float"},
+		"s":{"type":"scaled_float","scaling_factor":10},"bad":{"type":"long","ignore_malformed":true},
+		"d":{"type":"date","ignore_malformed":true}}}}`)
+	put(t, c, "i", "1", `{"n":"9007199254740993","cut":2.7,"f":"0.1","s":"1.26","bad":[10,"x"],"d":["2024-01-01","x"]}`)
+
+	if err := c.PutMapping("i", []byte(`{"properties":{"n":{"type":"long","coerce":false},"cut":{"type":"integer","coerce":false},
+		"f":{"type":"float","coerce":false},"s":{"type":"scaled_float","scaling_factor":10,"coerce":false},
+		"bad":{"type":"long","ignore_malformed":false},"d":{"type":"date","ignore_malformed":false}}}`), ResolveOptions{}); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := c.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	back, _ := newTestCluster(t)
+	if err := back.Restore(raw); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, x := range []*Cluster{c, back} {
+		for _, q := range []string{
+			`{"term":{"n":9007199254740993}}`, `{"term":{"cut":2}}`, `{"term":{"f":0.1}}`, `{"term":{"s":1.3}}`, `{"term":{"bad":10}}`,
+			`{"term":{"d":"2024-01-01"}}`,
+		} {
+			wantIDs(t, x, q, "1")
+		}
+
+		wantIDs(t, x, `{"term":{"n":9007199254740992}}`, "")
+	}
+
+	old := strings.Replace(string(raw), `"numbers"`, `"unread"`, 1)
+	if old == string(raw) {
+		t.Fatal("the snapshot holds no numbers")
+	}
+
+	if err := back.Restore([]byte(old)); err != nil {
+		t.Fatalf("snapshot without numbers: %v", err)
+	}
+
+	wantIDs(t, back, `{"match_all":{}}`, "1")
+}

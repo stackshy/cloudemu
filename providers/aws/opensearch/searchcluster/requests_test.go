@@ -172,3 +172,81 @@ func TestSearchAfterAcrossIndexes(t *testing.T) {
 	_, err := c.Search("b", []byte(`{"query":{"match_none":{}},"sort":["at"],"search_after":["no date"]}`), ResolveOptions{})
 	wantError(t, err, cerrors.InvalidArgument, illegalArgument)
 }
+
+// The members of a sort object are sort keys in the order they are written.
+func TestSortObjectKeepsItsOrder(t *testing.T) {
+	c, _ := newTestCluster(t)
+	put(t, c, "i", "1", `{"n":1,"m":1,"tag":"a"}`)
+	put(t, c, "i", "2", `{"n":2,"m":1,"tag":"z"}`)
+
+	for sort, want := range map[string]string{
+		`{"n":"asc","tag.keyword":"desc"}`:                       "1 2",
+		`{"tag.keyword":"desc","n":"asc"}`:                       "2 1",
+		`[{"m":"asc","tag.keyword":{"order":"desc"},"n":"asc"}]`: "2 1",
+		`[ "m", {"n":"asc","tag.keyword":"desc"}]`:               "1 2",
+		`"n"`: "1 2",
+	} {
+		for range 40 {
+			if got := strings.Join(searchIDs(t, c, `{"sort": `+sort+`}`), " "); got != want {
+				t.Fatalf("%s = %s, want %s", sort, got, want)
+			}
+		}
+	}
+
+	for _, bad := range []string{`null`, `1`, `[1]`, `[null]`, `{"n":"up"}`} {
+		_, err := c.Search("i", []byte(`{"sort":`+bad+`}`), ResolveOptions{})
+		wantError(t, err, cerrors.InvalidArgument, illegalArgument)
+	}
+}
+
+// A text value without terms exists, but does not count in scores or sort.
+func TestTextWithoutTermsExists(t *testing.T) {
+	c, _ := newTestCluster(t)
+	mustIndex(t, c, "i", `{"mappings":{"properties":{"f":{"type":"text","fielddata":true},"off":{"type":"text","index":false}}}}`)
+	put(t, c, "i", "word", `{"f":"word","off":"x"}`)
+
+	score := func() string {
+		res, err := c.Search("i", []byte(`{"query":{"match":{"f":"word"}}}`), ResolveOptions{})
+		if err != nil || len(res.Hits.Hits) != 1 {
+			t.Fatalf("match = %+v, %v", res, err)
+		}
+
+		return res.Hits.Hits[0].Score.String()
+	}
+
+	alone := score()
+
+	put(t, c, "i", "empty", `{"f":""}`)
+	put(t, c, "i", "marks", `{"f":["!?"]}`)
+	put(t, c, "i", "null", `{"f":null}`)
+	put(t, c, "i", "list", `{"f":[]}`)
+	put(t, c, "i", "none", `{}`)
+
+	if got := score(); got != alone {
+		t.Errorf("score = %v, want %v as without the empty values", got, alone)
+	}
+
+	raw, err := c.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	back, _ := newTestCluster(t)
+	if err := back.Restore(raw); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, x := range []*Cluster{c, back} {
+		wantIDs(t, x, `{"exists":{"field":"f"}}`, "word empty marks")
+		wantIDs(t, x, `{"exists":{"field":"off"}}`, "")
+	}
+
+	if got := strings.Join(searchIDs(t, c, `{"sort":["f","_doc"]}`), " "); got != "word empty marks null list none" {
+		t.Errorf("sorted = %s", got)
+	}
+
+	res, err := c.DeleteByQuery("i", []byte(`{"query":{"bool":{"must_not":{"exists":{"field":"f"}}}}}`), ResolveOptions{})
+	if err != nil || res.Deleted != 3 {
+		t.Fatalf("deleted = %+v, %v, want 3", res, err)
+	}
+}
