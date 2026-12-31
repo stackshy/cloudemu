@@ -538,17 +538,6 @@ X-Amzn-Query-Error: AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender
   "__type": "BatchEntryIdsNotDistinct"
 }
 
-## awsjson.WriteErrorQueryCompat 400 BatchRequestTooLong AWS.SimpleQueueService.BatchRequestTooLong;Sender
-status: 400
-Content-Type: application/x-amz-json-1.0
-X-Amzn-Errortype: BatchRequestTooLong
-X-Amzn-Query-Error: AWS.SimpleQueueService.BatchRequestTooLong;Sender
-
-{
-  "Message": "golden \"msg\" & <tag>",
-  "__type": "BatchRequestTooLong"
-}
-
 ## awsjson.WriteErrorQueryCompat 400 EmptyBatchRequest AWS.SimpleQueueService.EmptyBatchRequest;Sender
 status: 400
 Content-Type: application/x-amz-json-1.0

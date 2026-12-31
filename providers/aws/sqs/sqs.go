@@ -49,7 +49,6 @@ const (
 	deduplicationWindow         = 5 * time.Minute
 	maxReceiveWaitSeconds       = 20
 	longPollInterval            = 50 * time.Millisecond
-	maxBatchRequestBytes        = 1048576
 )
 
 // sqsMessage represents an internal message stored in a queue.
@@ -1512,16 +1511,6 @@ func (m *Mock) SendMessageBatch(
 		return nil, err
 	}
 
-	totalBytes := 0
-	for i := range entries {
-		totalBytes += messageSizeBytes(entries[i].Body, entries[i].MessageAttributes)
-	}
-
-	if totalBytes > maxBatchRequestBytes {
-		return nil, errors.NewReasonf(errors.InvalidArgument, "BatchRequestTooLong",
-			"Batch requests cannot be longer than %d bytes. You have sent %d bytes.", maxBatchRequestBytes, totalBytes)
-	}
-
 	for i := range entries {
 		if err := validateSystemAttributes(entries[i].SystemAttributes); err != nil {
 			return nil, err
@@ -1550,10 +1539,9 @@ func (m *Mock) SendMessageBatch(
 	return result, nil
 }
 
-// messageSizeBytes returns the SQS message size counted toward the per-message
-// and batch limits: the body plus every user message attribute component.
-// SystemAttributes are excluded because AWS does not count them toward message
-// size.
+// messageSizeBytes returns the SQS per-message size: the body plus every user
+// message attribute component. SystemAttributes are excluded because AWS does
+// not count them toward message size.
 func messageSizeBytes(body string, attrs map[string]driver.MessageAttributeValue) int {
 	size := len(body)
 	for name, attr := range attrs {

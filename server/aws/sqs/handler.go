@@ -60,7 +60,6 @@ const (
 	errQueryCodeEmptyBatchRequest    = "AWS.SimpleQueueService.EmptyBatchRequest;Sender"
 	errQueryCodeTooManyBatchEntries  = "AWS.SimpleQueueService.TooManyEntriesInBatchRequest;Sender"
 	errQueryCodeBatchIDsNotDistinct  = "AWS.SimpleQueueService.BatchEntryIdsNotDistinct;Sender"
-	errQueryCodeBatchRequestTooLong  = "AWS.SimpleQueueService.BatchRequestTooLong;Sender"
 	errQueryCodeUnsupportedOperation = "AWS.SimpleQueueService.UnsupportedOperation;Sender"
 )
 

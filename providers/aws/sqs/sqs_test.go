@@ -413,66 +413,6 @@ func TestSendMessageBatchLimit(t *testing.T) {
 	assertError(t, err, true)
 }
 
-func TestSendMessageBatchTotalSize(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("uses the fixed batch limit instead of queue limit", func(t *testing.T) {
-		m, _ := newTestMock()
-		q, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "batch-small-limit", MaxMessageSize: 1024})
-		requireNoError(t, err)
-
-		result, err := m.SendMessageBatch(ctx, q.URL, []driver.BatchSendEntry{
-			{ID: "a", Body: strings.Repeat("a", 600)},
-			{ID: "b", Body: strings.Repeat("b", 600)},
-		})
-		requireNoError(t, err)
-		assertEqual(t, 2, len(result.Successful))
-	})
-
-	t.Run("rejects an aggregate over one MiB before sending", func(t *testing.T) {
-		m, _ := newTestMock()
-		q := createStdQueue(m, "batch-over-limit")
-
-		_, err := m.SendMessageBatch(ctx, q.URL, []driver.BatchSendEntry{
-			{ID: "a", Body: strings.Repeat("a", 600000)},
-			{ID: "b", Body: strings.Repeat("b", 600000)},
-		})
-		assertCode(t, err, errors.InvalidArgument)
-		assertEqual(t, "BatchRequestTooLong", errors.ReasonOf(err))
-		assertEqual(t, "Batch requests cannot be longer than 1048576 bytes. You have sent 1200000 bytes.", errors.Message(err))
-
-		messages, recvErr := m.ReceiveMessages(ctx, driver.ReceiveMessageInput{
-			QueueURL:    q.URL,
-			MaxMessages: 10,
-		})
-		requireNoError(t, recvErr)
-		assertEqual(t, 0, len(messages))
-	})
-
-	t.Run("counts user message attributes toward the aggregate", func(t *testing.T) {
-		m, _ := newTestMock()
-		q := createStdQueue(m, "batch-attrs-over-limit")
-		attrs := map[string]driver.MessageAttributeValue{
-			"x": {DataType: "String", StringValue: "abcdef"},
-		}
-
-		_, err := m.SendMessageBatch(ctx, q.URL, []driver.BatchSendEntry{
-			{ID: "a", Body: strings.Repeat("a", 524280), MessageAttributes: attrs},
-			{ID: "b", Body: strings.Repeat("b", 524280), MessageAttributes: attrs},
-		})
-		assertCode(t, err, errors.InvalidArgument)
-		assertEqual(t, "BatchRequestTooLong", errors.ReasonOf(err))
-		assertEqual(t, "Batch requests cannot be longer than 1048576 bytes. You have sent 1048586 bytes.", errors.Message(err))
-
-		messages, recvErr := m.ReceiveMessages(ctx, driver.ReceiveMessageInput{
-			QueueURL:    q.URL,
-			MaxMessages: 10,
-		})
-		requireNoError(t, recvErr)
-		assertEqual(t, 0, len(messages))
-	})
-}
-
 func TestDeleteMessageBatch(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
