@@ -50,7 +50,6 @@ func TestInsertClaimOnBareHost(t *testing.T) {
 		{"not a table call", "/completions", "", "", http.StatusNotImplemented},
 		{"plain POST to a table that exists", "/known", "", "", http.StatusCreated},
 		{"OData client, missing table", "/ghost", "DataServiceVersion", "3.0", http.StatusNotFound},
-		{"shared key, missing table", "/ghost", "Authorization", "SharedKey acct:c2ln", http.StatusNotFound},
 	} {
 		if got := post(tc.path, tc.header, tc.value); got != tc.want {
 			t.Errorf("%s: got %d, want %d", tc.name, got, tc.want)

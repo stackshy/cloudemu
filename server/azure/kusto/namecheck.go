@@ -2,6 +2,7 @@ package kusto
 
 import (
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -11,6 +12,8 @@ import (
 const (
 	segLocations = "locations"
 	segCheckName = "checkNameAvailability"
+	// nameCheckSegments is the length of the cluster name check path.
+	nameCheckSegments = 7
 )
 
 type checkNameRequest struct {
@@ -27,12 +30,13 @@ type checkNameResponse struct {
 // nameCheckLocation returns the location of the cluster name check,
 // /subscriptions/{s}/providers/Microsoft.Kusto/locations/{l}/checkNameAvailability.
 func nameCheckLocation(path string) (string, bool) {
-	rp, ok := azurearm.ParsePath(path)
-	if !ok || !eq(rp.Provider, providerName) || !eq(rp.ResourceType, segLocations) || !eq(rp.SubResource, segCheckName) {
+	p := strings.Split(strings.Trim(path, "/"), "/")
+	if len(p) != nameCheckSegments || !eq(p[0], "subscriptions") || !eq(p[2], "providers") || !eq(p[3], providerName) ||
+		!eq(p[4], segLocations) || !eq(p[6], segCheckName) {
 		return "", false
 	}
 
-	return rp.ResourceName, true
+	return p[5], true
 }
 
 func (h *Handler) checkClusterName(w http.ResponseWriter, r *http.Request, location string) {

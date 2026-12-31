@@ -195,13 +195,3 @@ func skuFromInfo(info *cachedriver.CacheInfo) *skuJSON {
 		Capacity: 1,
 	}
 }
-
-// rebootRequest is the body of Redis.ForceReboot. Ports is accepted and unused.
-type rebootRequest struct {
-	RebootType string `json:"rebootType"`
-	ShardID    *int   `json:"shardId"`
-}
-
-type rebootResponse struct {
-	Message string `json:"message"`
-}

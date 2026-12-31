@@ -167,10 +167,10 @@ func isEntityInsert(r *http.Request, path string) bool {
 }
 
 // isTableRequest reports whether the request carries a mark of the Table API:
-// an SDK user agent, an OData version header, a shared key or a SAS.
+// an SDK user agent, an OData version header or a SAS.
 func isTableRequest(r *http.Request) bool {
-	return IsClient(r) || r.Header.Get("DataServiceVersion") != "" || r.Header.Get("MaxDataServiceVersion") != "" ||
-		strings.HasPrefix(r.Header.Get("Authorization"), "SharedKey") || r.URL.Query().Has("sig")
+	return IsClient(r) || r.Header.Get("Dataserviceversion") != "" || r.Header.Get("Maxdataserviceversion") != "" ||
+		r.URL.Query().Has("sig")
 }
 
 func (h *Handler) tableExists(r *http.Request, account, table string) bool {

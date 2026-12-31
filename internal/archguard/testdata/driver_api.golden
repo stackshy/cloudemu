@@ -46,6 +46,7 @@ services/aks/driver.AKS.ListAgentPools(context.Context, string, string) ([]Agent
 services/aks/driver.AKS.ListClusterCredentials(context.Context, string, string, CredentialRole, string) ([]byte, error)
 services/aks/driver.AKS.ListClusters(context.Context) ([]ManagedCluster, error)
 services/aks/driver.AKS.ListClustersByResourceGroup(context.Context, string) ([]ManagedCluster, error)
+services/aks/driver.AKS.ListKubernetesVersions(context.Context, string) ([]KubernetesVersion, error)
 services/aks/driver.AKS.ListMaintenanceConfigs(context.Context, string, string) ([]MaintenanceConfig, error)
 services/aks/driver.AKS.RotateClusterCertificates(context.Context, string, string) error
 services/aks/driver.AKS.StartCluster(context.Context, string, string) (*ManagedCluster, error)
@@ -307,11 +308,15 @@ services/apimanagement/driver.ServiceChildren.PutPortalSetting(context.Context, 
 services/apimanagement/driver.ServiceChildren.PutResource(context.Context, string, string, string, string, string, json.RawMessage, string, bool) (ChildResource, bool, error)
 services/apimanagement/driver.ServiceChildren.ResourceSecrets(context.Context, string, string, string, string, string) (json.RawMessage, error)
 services/apimanagement/driver.ServiceChildren.UpdateTenantAccess(context.Context, string, string, string, string, *bool, string) (TenantAccess, error)
+services/appconfiguration/driver.ConfigurationStores.CheckName(context.Context, string) (NameAvailability, error)
 services/appconfiguration/driver.ConfigurationStores.CreateOrUpdate(context.Context, string, string, string, *Input) (ConfigurationStore, bool, error)
 services/appconfiguration/driver.ConfigurationStores.Delete(context.Context, string, string, string) (bool, error)
 services/appconfiguration/driver.ConfigurationStores.Get(context.Context, string, string, string) (ConfigurationStore, error)
+services/appconfiguration/driver.ConfigurationStores.GetDeleted(context.Context, string, string, string) (ConfigurationStore, error)
 services/appconfiguration/driver.ConfigurationStores.ListByResourceGroup(context.Context, string, string) ([]ConfigurationStore, error)
 services/appconfiguration/driver.ConfigurationStores.ListBySubscription(context.Context, string) ([]ConfigurationStore, error)
+services/appconfiguration/driver.ConfigurationStores.ListDeleted(context.Context, string) ([]ConfigurationStore, error)
+services/appconfiguration/driver.ConfigurationStores.PurgeDeleted(context.Context, string, string, string) error
 services/appconfiguration/driver.ConfigurationStores.RegenerateKey(context.Context, string, string, string, string) (ConfigurationStore, AccessKey, error)
 services/appflow/driver.AppFlow.CancelFlowExecutions(context.Context, string, []string) ([]string, error)
 services/appflow/driver.AppFlow.CreateConnectorProfile(context.Context, *CreateConnectorProfileInput) (*ConnectorProfile, error)
@@ -1091,6 +1096,7 @@ services/cache/driver.RedisInstanceOps.ImportCache(context.Context, string, stri
 services/cache/driver.RedisInstanceOps.RescheduleMaintenance(context.Context, string, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstanceOps.UpgradeRedisVersion(context.Context, string, string) (*CacheInfo, error)
 services/cache/driver.RedisInstances.CheckKeyRequest(context.Context, string, scope.Scope, string) error
+services/cache/driver.RedisInstances.ForceRebootCache(context.Context, string, scope.Scope, string, *int) error
 services/cache/driver.RedisInstances.GetCacheInScope(context.Context, string, scope.Scope) (*CacheInfo, error)
 services/cache/driver.RedisInstances.ParentCache(context.Context, string, scope.Scope) (*CacheInfo, error)
 services/cache/driver.RedisInstances.UpdateCacheInScope(context.Context, CacheConfig) (*CacheInfo, error)
@@ -1146,8 +1152,10 @@ services/certificatemanager/driver.CertificateManager.PatchDNSAuthorization(cont
 services/chaosstudio/driver.ChaosStudio.CreateOrUpdate(context.Context, string, string, string, string, *Input) (Experiment, bool, error)
 services/chaosstudio/driver.ChaosStudio.Delete(context.Context, string, string, string) (bool, error)
 services/chaosstudio/driver.ChaosStudio.Get(context.Context, string, string, string) (Experiment, error)
+services/chaosstudio/driver.ChaosStudio.GetTargetType(context.Context, string, string) (*TargetType, error)
 services/chaosstudio/driver.ChaosStudio.ListByResourceGroup(context.Context, string, string) ([]Experiment, error)
 services/chaosstudio/driver.ChaosStudio.ListBySubscription(context.Context, string) ([]Experiment, error)
+services/chaosstudio/driver.ChaosStudio.ListTargetTypes(context.Context, string) ([]TargetType, error)
 services/cloudasset/driver.CloudAsset.CreateFeed(context.Context, *Feed) (*Feed, error)
 services/cloudasset/driver.CloudAsset.DeleteFeed(context.Context, string) error
 services/cloudasset/driver.CloudAsset.ExportAssets(context.Context, *ExportRequest) (*ExportResult, error)
@@ -1493,6 +1501,8 @@ services/compute/driver.AzureProximityPlacementGroups.DeleteProximityPlacementGr
 services/compute/driver.AzureProximityPlacementGroups.GetProximityPlacementGroup(context.Context, string, string, string) (*AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.ListProximityPlacementGroups(context.Context, string, string) ([]AzureProximityPlacementGroup, error)
 services/compute/driver.AzureProximityPlacementGroups.PutProximityPlacementGroup(context.Context, AzureProximityPlacementGroup) (*AzureProximityPlacementGroup, error)
+services/compute/driver.AzureRunCommands.GetRunCommand(context.Context, string, string) (*RunCommandDocument, error)
+services/compute/driver.AzureRunCommands.ListRunCommands(context.Context, string) ([]RunCommandDocument, error)
 services/compute/driver.AzureSSHKeyUpdater.UpdateKeyPair(context.Context, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.CreateOrUpdateKeyPairScoped(context.Context, string, string, string, *string, map[string]string) (*KeyPairInfo, error)
 services/compute/driver.AzureScopedSSHKeys.DeleteKeyPairScoped(context.Context, string, string, string) error
@@ -3609,6 +3619,7 @@ services/kms/driver.Management.PutKeyPolicy(context.Context, string, string, str
 services/kms/driver.Management.RetireGrant(context.Context, string, string, string) error
 services/kms/driver.Management.RevokeGrant(context.Context, string, string) error
 services/kms/driver.Management.RotateKeyOnDemand(context.Context, string) error
+services/kusto/driver.Clusters.CheckClusterName(context.Context, string, string) (NameCheck, error)
 services/kusto/driver.Clusters.CreateOrUpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, bool, error)
 services/kusto/driver.Clusters.DeleteCluster(context.Context, ClusterRef) (bool, error)
 services/kusto/driver.Clusters.GetCluster(context.Context, ClusterRef) (*Cluster, error)
@@ -3616,6 +3627,7 @@ services/kusto/driver.Clusters.ListClusters(context.Context, string, string) ([]
 services/kusto/driver.Clusters.StartCluster(context.Context, ClusterRef) error
 services/kusto/driver.Clusters.StopCluster(context.Context, ClusterRef) error
 services/kusto/driver.Clusters.UpdateCluster(context.Context, ClusterRef, ClusterInput) (*Cluster, error)
+services/kusto/driver.Databases.CheckDatabaseName(context.Context, ClusterRef, string) (NameCheck, error)
 services/kusto/driver.Databases.CreateOrUpdateDatabase(context.Context, ClusterRef, string, DatabaseInput) (*Database, bool, error)
 services/kusto/driver.Databases.DeleteDatabase(context.Context, ClusterRef, string) (bool, error)
 services/kusto/driver.Databases.GetDatabase(context.Context, ClusterRef, string) (*Database, error)
@@ -3806,6 +3818,7 @@ services/logging/driver.AzureLogging.GetWorkspaceChild(context.Context, string, 
 services/logging/driver.AzureLogging.ListWorkspaceChildren(context.Context, string, string, string, string) ([]ChildResource, error)
 services/logging/driver.AzureLogging.ListWorkspaces(context.Context, scope.Scope) ([]Workspace, error)
 services/logging/driver.AzureLogging.PutWorkspaceChild(context.Context, string, string, string, *ChildResource) (*ChildResource, error)
+services/logging/driver.AzureLogging.UpdateWorkspace(context.Context, *WorkspaceConfig) (*Workspace, error)
 services/logging/driver.GCPAuditSink.RecordAuditEntry(context.Context, *GCPLogEntry) error
 services/logging/driver.GCPLogging.CreateBucket(context.Context, string, string, *LogBucket) (*LogBucket, error)
 services/logging/driver.GCPLogging.CreateBucketAsync(context.Context, string, string, *LogBucket) (*LogBucket, error)
@@ -4382,6 +4395,7 @@ services/networking/driver.AzurePublicIPPrefixes.ListAzurePublicIPPrefixes(conte
 services/networking/driver.AzurePublicIPPrefixes.PutAzurePublicIPPrefix(context.Context, AzurePublicIPPrefix) AzurePublicIPPrefix
 services/networking/driver.AzureSecurityGroupLinks.ListAzureEffectiveNSGs(context.Context, string, string) ([]AzureEffectiveNSG, error)
 services/networking/driver.AzureSecurityGroupLinks.SetAzureSubnetNSG(context.Context, string, string) error
+services/networking/driver.AzureServiceTags.ListServiceTags(context.Context, string) ([]ServiceTag, error)
 services/networking/driver.AzureSubnetRules.CheckSubnetRanges(context.Context, string, string, []string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetUnused(context.Context, string) error
 services/networking/driver.AzureSubnetRules.CheckSubnetsInSpace(context.Context, string, []string, []AzureSubnetRange) error

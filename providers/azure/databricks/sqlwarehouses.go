@@ -82,7 +82,7 @@ func (m *Mock) CreateSQLWarehouse(
 	m.warehouseNameMu.Lock()
 	defer m.warehouseNameMu.Unlock()
 
-	if err = m.checkWarehouse(ws, "", &cfg.SQLWarehouseEdit); err != nil {
+	if err := m.checkWarehouse(ws, "", &cfg.SQLWarehouseEdit); err != nil {
 		return nil, err
 	}
 
@@ -186,7 +186,7 @@ func (m *Mock) EditSQLWarehouse(_ context.Context, workspaceID, id string, edit 
 		check.Name = ""
 	}
 
-	if err = m.checkWarehouse(ws, id, &check); err != nil {
+	if err = m.checkWarehouse(ws, id, &check); err != nil { //nolint:gocritic // := would shadow err
 		return err
 	}
 
