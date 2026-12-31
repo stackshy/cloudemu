@@ -27,5 +27,5 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 		return err
 	}
 
-	return containers.DeleteEach(all, func(v *driver.PrivateZone) error { return m.deletePrivateZone(v.ResourceGroup, v.Name, true) })
+	return containers.DeleteEach(all, func(v *driver.PrivateZone) error { return m.deletePrivateZone(ctx, v.ResourceGroup, v.Name, true) })
 }

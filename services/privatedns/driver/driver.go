@@ -104,10 +104,14 @@ const ReasonCannotDeleteResource = "CannotDeleteResource"
 
 // PrivateDNS is the Azure-only Private DNS store: zones plus their
 // virtualNetworkLinks and record sets. All three are keyed to match ARM
-// addressing; a zone Delete cascades to its links and records. CreateOrUpdate is
-// a full replace, matching ARM PUT semantics. Link and record writes require the
-// parent zone to exist (ParentResourceNotFound otherwise). An empty resourceGroup
-// on ListPrivateZones means subscription-wide.
+// addressing; a zone Delete removes the zone and cascades to its records,
+// but — like Azure — it is refused (FailedPrecondition,
+// ReasonCannotDeleteResource) while virtual network links remain, and the
+// links must be deleted first. (Purging a resource group still removes a
+// zone together with its links.) CreateOrUpdate is a full replace, matching
+// ARM PUT semantics. Link and record writes require the parent zone to exist
+// (ParentResourceNotFound otherwise). An empty resourceGroup on
+// ListPrivateZones means subscription-wide.
 //
 //cloudemu:primary
 type PrivateDNS interface {
@@ -117,8 +121,10 @@ type PrivateDNS interface {
 	CreateOrUpdatePrivateZone(ctx context.Context, rg, name string, zone PrivateZone) (stored *PrivateZone, created bool, err error)
 	// GetPrivateZone returns the zone with its computed counts, or NotFound.
 	GetPrivateZone(ctx context.Context, rg, name string) (*PrivateZone, error)
-	// DeletePrivateZone removes the zone and cascades to its links and records,
-	// or returns NotFound.
+	// DeletePrivateZone removes the zone and cascades to its records, or
+	// returns NotFound. While virtual network links remain it refuses with
+	// FailedPrecondition (ReasonCannotDeleteResource) and leaves the zone,
+	// the links and the records in place — delete the links first.
 	DeletePrivateZone(ctx context.Context, rg, name string) error
 	// ListPrivateZones returns the zones in rg (all when rg is empty), ordered by
 	// key, each with its computed counts.

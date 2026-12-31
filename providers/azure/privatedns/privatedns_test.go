@@ -2,6 +2,7 @@ package privatedns_test
 
 import (
 	"context"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -243,6 +244,91 @@ func TestDeleteZoneConcurrentExactOneSucceeds(t *testing.T) {
 		if succeeded != 1 || notFound != deleters-1 {
 			t.Fatalf("round %d: successes = %d, notFound = %d, want 1 and %d",
 				round, succeeded, notFound, deleters-1)
+		}
+	}
+}
+
+// TestDeleteZoneAndLinkCreateRaceInvariant proves a link created
+// concurrently with a zone delete can never slip past it: either the delete
+// is refused and every created link is really stored under the surviving
+// zone, or the delete succeeds and no link exists afterwards.
+func TestDeleteZoneAndLinkCreateRaceInvariant(t *testing.T) {
+	ctx := context.Background()
+
+	for round := range 25 {
+		m := newMock()
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		const creators = 10
+
+		linkErrs := make([]error, creators)
+
+		var deleteErr error
+
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+			<-start
+			deleteErr = m.DeletePrivateZone(ctx, rg, zone)
+		}()
+
+		for i := range creators {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _, linkErrs[i] = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-"+strconv.Itoa(i), driver.VirtualNetworkLink{})
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		links, err := m.ListVirtualNetworkLinks(ctx, rg, zone)
+		requireNoError(t, err, "list links")
+
+		if deleteErr == nil {
+			if _, err := m.GetPrivateZone(ctx, rg, zone); !cerrors.IsNotFound(err) {
+				t.Errorf("round %d: delete succeeded but zone = %v", round, err)
+			}
+
+			if len(links) != 0 {
+				t.Errorf("round %d: delete succeeded but %d links remain", round, len(links))
+			}
+
+			for i, err := range linkErrs {
+				if err == nil {
+					t.Errorf("round %d: link %d created successfully yet zone delete succeeded", round, i)
+				}
+			}
+
+			continue
+		}
+
+		if !cerrors.IsFailedPrecondition(deleteErr) {
+			t.Fatalf("round %d: delete error = %v, want FailedPrecondition", round, deleteErr)
+		}
+
+		if _, err := m.GetPrivateZone(ctx, rg, zone); err != nil {
+			t.Errorf("round %d: delete refused but zone = %v", round, err)
+		}
+
+		for i, err := range linkErrs {
+			if err != nil {
+				continue
+			}
+
+			if _, err := m.GetVirtualNetworkLink(ctx, rg, zone, "link-"+strconv.Itoa(i)); err != nil {
+				t.Errorf("round %d: link %d created but missing afterwards: %v", round, i, err)
+			}
 		}
 	}
 }

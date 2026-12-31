@@ -8,6 +8,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -45,6 +46,10 @@ type Networks interface {
 type Mock struct {
 	containers.Reporter
 
+	// mu serializes zone deletion against link creation: a link must never
+	// be stored under a zone a concurrent delete just removed (or slip past
+	// its link check and survive it). Only memstore operations run under it.
+	mu      sync.Mutex
 	zones   *memstore.Store[driver.PrivateZone]
 	links   *memstore.Store[driver.VirtualNetworkLink]
 	records *memstore.Store[driver.RecordSet]
@@ -138,17 +143,26 @@ func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.Priva
 // Azure, it refuses while virtual network links remain: the links must
 // be deleted first. Purging a resource group uses the force path in
 // deletePrivateZone instead.
-func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
-
-	return m.deletePrivateZone(rg, name, false)
+func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) error {
+	return m.deletePrivateZone(ctx, rg, name, false)
 }
 
 // deletePrivateZone removes the zone and cascades to its links and
 // records. Unless force is set (resource-group purge), a zone that
 // still has virtual network links is refused with FailedPrecondition
 // and left intact, links included.
-func (m *Mock) deletePrivateZone(rg, name string, force bool) error {
+//
+// A successful delete is reported to the extensions registry on both
+// paths — a purge that removed a zone without reporting it would leave
+// the zone's overlay entries behind for the next zone of the same name.
+// The report is deferred before the lock is taken, so (defers running
+// LIFO) the mutex is released before Extensions().Deleted runs.
+func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force bool) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.zones.Has(zoneKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
@@ -277,6 +291,12 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "virtual network link name is required")
 	}
+
+	// The zone check and the store write are atomic against a concurrent
+	// zone delete (see Mock.mu): after this section the zone either still
+	// exists with the link under it, or the create is refused NotFound.
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if !m.zones.Has(zoneKey(rg, zone)) {
 		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
