@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -45,6 +46,7 @@ const (
 type Mock struct {
 	containers.Reporter
 
+	mu        sync.Mutex
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
 
@@ -69,6 +71,36 @@ func key(rg, name string) string {
 	return strings.ToLower(rg) + "/" + strings.ToLower(name)
 }
 
+// nextFactoryETag derives a quoted ETag that changes on every write while
+// remaining deterministic across snapshot restores.
+func nextFactoryETag(k, createTime, prevETag string) string {
+	return `"` + idgen.SyntheticGUID("datafactory/etag/"+k+"/"+createTime+"/"+prevETag) + `"`
+}
+
+func etagMatches(stored, given string) bool {
+	norm := func(e string) string {
+		return strings.Trim(strings.TrimPrefix(strings.TrimSpace(e), "W/"), `"`)
+	}
+
+	return norm(stored) == norm(given)
+}
+
+func checkFactoryIfMatch(existed bool, existingETag, ifMatch, name string) error {
+	if ifMatch == "" {
+		return nil
+	}
+
+	if !existed {
+		return cerrors.Newf(cerrors.Aborted, "if-match precondition failed: factory %q does not exist", name)
+	}
+
+	if strings.TrimSpace(ifMatch) != "*" && !etagMatches(existingETag, ifMatch) {
+		return cerrors.Newf(cerrors.Aborted, "if-match etag %s does not match factory %q", ifMatch, name)
+	}
+
+	return nil
+}
+
 // CreateOrUpdateFactory stores a factory as a full replace and reports whether it
 // did not previously exist. On update the computed identity fields (createTime,
 // version, provisioningState, id) are preserved so they stay stable across reads.
@@ -79,9 +111,16 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 		return nil, false, err
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	k := key(cfg.ResourceGroup, cfg.Name)
 
 	existing, existed := m.factories.Get(k)
+	if err := checkFactoryIfMatch(existed, existing.ETag, cfg.IfMatch, cfg.Name); err != nil {
+		return nil, false, err
+	}
+
 	if existed && cfg.Location != "" &&
 		subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
 		return nil, false, cerrors.Newf(
@@ -123,6 +162,7 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 		f.CreateTime = m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.0000000Z07:00")
 	}
 
+	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag)
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), !existed, nil
@@ -142,8 +182,44 @@ func (m *Mock) GetFactory(_ context.Context, resourceGroup, name string) (*drive
 // REPLACED wholesale (resource-level UpdateTags = replace, not merge). A nil
 // tags/identity leaves that field unchanged.
 func (m *Mock) UpdateFactory(
-	_ context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
+	ctx context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
 ) (*driver.Factory, error) {
+	return m.PatchFactory(ctx, resourceGroup, name, driver.FactoryUpdate{
+		Tags:     tags,
+		Identity: identity,
+	})
+}
+
+func validatePatchUpdate(upd *driver.FactoryUpdate) error {
+	if upd.Identity != nil {
+		if err := validateIdentity(upd.Identity); err != nil {
+			return err
+		}
+	}
+
+	if upd.PublicNetworkAccess != nil {
+		if *upd.PublicNetworkAccess == "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid publicNetworkAccess %q: must be Enabled or Disabled", "")
+		}
+
+		if err := validatePublicNetworkAccess(*upd.PublicNetworkAccess); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// PatchFactory applies a partial update to an existing factory, validating
+// identity and publicNetworkAccess and enforcing an optional If-Match ETag.
+func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd driver.FactoryUpdate) (*driver.Factory, error) {
+	if err := validatePatchUpdate(&upd); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	k := key(resourceGroup, name)
 
 	f, ok := m.factories.Get(k)
@@ -151,18 +227,23 @@ func (m *Mock) UpdateFactory(
 		return nil, cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
 
-	if tags != nil {
-		f.Tags = copyStringMap(tags)
+	if err := checkFactoryIfMatch(true, f.ETag, upd.IfMatch, name); err != nil {
+		return nil, err
 	}
 
-	if identity != nil {
-		if err := validateIdentity(identity); err != nil {
-			return nil, err
-		}
-
-		f.Identity = resolveIdentity(identity, resourceGroup, name)
+	if upd.Tags != nil {
+		f.Tags = copyStringMap(upd.Tags)
 	}
 
+	if upd.Identity != nil {
+		f.Identity = resolveIdentity(upd.Identity, resourceGroup, name)
+	}
+
+	if upd.PublicNetworkAccess != nil {
+		f.PublicNetworkAccess = *upd.PublicNetworkAccess
+	}
+
+	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag)
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), nil

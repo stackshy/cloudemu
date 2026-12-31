@@ -11341,6 +11341,10 @@
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
       },
       {
+        "name": "PatchFactory",
+        "doc": "PatchFactory applies a PATCH (Factories_Update) with optional"
+      },
+      {
         "name": "UpdateFactory",
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
       }

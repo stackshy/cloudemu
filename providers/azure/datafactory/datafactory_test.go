@@ -6,6 +6,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
 
@@ -348,5 +350,97 @@ func TestReturnedCopyIsIsolated(t *testing.T) {
 
 	if got.Tags["a"] != "1" {
 		t.Errorf("store aliased a caller/returned map: got %q", got.Tags["a"])
+	}
+}
+
+func TestPatchPublicNetworkAccessAndIfMatchETag(t *testing.T) {
+	ctx := context.Background()
+	src := newMock()
+
+	created := mustCreate(t, src, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus",
+	})
+	if created.ETag == "" {
+		t.Fatal("create must assign a non-empty ETag")
+	}
+
+	// PUT with If-Match on a missing factory must fail with Aborted.
+	if _, _, err := src.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-missing", ResourceGroup: "rg1", Location: "eastus", IfMatch: created.ETag,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PUT If-Match on missing factory: got %v, want Aborted", err)
+	}
+
+	// Stale If-Match on PATCH fails without mutating the factory.
+	disabled := driver.PublicNetworkAccessDisabled
+	if _, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+		PublicNetworkAccess: &disabled, IfMatch: `"stale"`,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PATCH stale If-Match: got %v, want Aborted", err)
+	}
+
+	if got, _ := src.GetFactory(ctx, "rg1", "adf-etag"); got.PublicNetworkAccess != driver.PublicNetworkAccessEnabled {
+		t.Fatalf("stale PATCH mutated publicNetworkAccess to %q", got.PublicNetworkAccess)
+	}
+
+	// Invalid and empty publicNetworkAccess on PATCH are rejected.
+	for _, bad := range []string{"", "Invalid"} {
+		v := bad
+		if _, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+			PublicNetworkAccess: &v,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("PATCH publicNetworkAccess=%q: got %v, want InvalidArgument", bad, err)
+		}
+	}
+
+	// Matching If-Match updates publicNetworkAccess and advances ETag.
+	patched, err := src.PatchFactory(ctx, "rg1", "adf-etag", driver.FactoryUpdate{
+		PublicNetworkAccess: &disabled, IfMatch: created.ETag,
+	})
+	if err != nil {
+		t.Fatalf("PATCH matching If-Match: %v", err)
+	}
+
+	if patched.PublicNetworkAccess != driver.PublicNetworkAccessDisabled {
+		t.Fatalf("publicNetworkAccess = %q, want Disabled", patched.PublicNetworkAccess)
+	}
+
+	if patched.ETag == "" || patched.ETag == created.ETag {
+		t.Fatalf("PATCH ETag did not advance: created=%q patched=%q", created.ETag, patched.ETag)
+	}
+
+	// Snapshot/restore preserves ETag and subsequent PUT with If-Match: * advances it.
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	restored, err := dst.GetFactory(ctx, "rg1", "adf-etag")
+	if err != nil || restored.ETag != patched.ETag {
+		t.Fatalf("restored ETag mismatch: got %+v err=%v want %q", restored, err, patched.ETag)
+	}
+
+	// Stale PUT If-Match (using original create ETag) fails with Aborted.
+	if _, _, err := dst.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus", IfMatch: created.ETag,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PUT stale If-Match: got %v, want Aborted", err)
+	}
+
+	updated, _, err := dst.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-etag", ResourceGroup: "rg1", Location: "eastus", IfMatch: "*",
+		PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
+	})
+	if err != nil {
+		t.Fatalf("PUT If-Match *: %v", err)
+	}
+
+	if updated.ETag == "" || updated.ETag == patched.ETag {
+		t.Fatalf("PUT ETag did not advance: prev=%q updated=%q", patched.ETag, updated.ETag)
 	}
 }
