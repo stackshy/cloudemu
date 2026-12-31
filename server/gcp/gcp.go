@@ -771,10 +771,6 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
 		renderers[vpcaccessdriver.OperationService] = vpcaccessH
 
-		if d.Networking != nil {
-			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
-		}
-
 		hs = append(hs, vpcaccessH)
 	}
 
