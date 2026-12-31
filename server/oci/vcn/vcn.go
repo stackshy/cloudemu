@@ -9,6 +9,8 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
+const vcnDomainSuffix = "oraclevcn.com"
+
 // serveVCN routes the VCN collection and the actions on a single VCN.
 func (h *Handler) serveVCN(w http.ResponseWriter, r *http.Request, rt route) {
 	if rt.Sub == subActions {
@@ -189,7 +191,7 @@ func (h *Handler) toVCNResponse(info *netdriver.VPCInfo) vcnResponse {
 		CIDRBlocks:            blocks,
 		DisplayName:           tagOr(info.Tags, tagDisplayName, ""),
 		DNSLabel:              label,
-		VCNDomainName:         domainName(label, "oraclevcn.com"),
+		VCNDomainName:         domainName(label, vcnDomainSuffix),
 		DefaultRouteTableID:   defaults.RouteTableID,
 		DefaultSecurityListID: defaults.SecurityListID,
 		DefaultDHCPOptionsID:  defaults.DHCPOptionsID,

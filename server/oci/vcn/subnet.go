@@ -164,6 +164,25 @@ func (h *Handler) routeTableOf(ctx context.Context, info *netdriver.SubnetInfo) 
 	return h.extras.Defaults(info.VPCID).RouteTableID
 }
 
+// A subnet has a DNS name only when both it and its VCN have a DNS label.
+func (h *Handler) subnetDomainName(ctx context.Context, vcnID, label string) string {
+	if label == "" {
+		return ""
+	}
+
+	vcn, err := h.extras.GetVCN(ctx, vcnID)
+	if err != nil {
+		return ""
+	}
+
+	parent := domainName(tagOr(vcn.Tags, tagDNSLabel, ""), vcnDomainSuffix)
+	if parent == "" {
+		return ""
+	}
+
+	return domainName(label, parent)
+}
+
 func (h *Handler) toSubnetResponse(ctx context.Context, info *netdriver.SubnetInfo) subnetResponse {
 	label := tagOr(info.Tags, tagDNSLabel, "")
 	defaults := h.extras.Defaults(info.VPCID)
@@ -180,7 +199,7 @@ func (h *Handler) toSubnetResponse(ctx context.Context, info *netdriver.SubnetIn
 		CIDRBlock:              info.CIDRBlock,
 		DisplayName:            tagOr(info.Tags, tagDisplayName, ""),
 		DNSLabel:               label,
-		SubnetDomainName:       domainName(label, "subnet.oraclevcn.com"),
+		SubnetDomainName:       h.subnetDomainName(ctx, info.VPCID, label),
 		AvailabilityDomain:     info.AvailabilityZone,
 		RouteTableID:           h.routeTableOf(ctx, info),
 		SecurityListIDs:        strings.Split(securityLists, ","),
