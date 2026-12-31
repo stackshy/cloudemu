@@ -11,7 +11,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -105,33 +104,8 @@ func toOperation(rec *opdriver.Operation) *vpcdriver.Operation {
 func (m *Mock) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (
 	*vpcdriver.Resource, *vpcdriver.Operation, error,
 ) {
-	if cfg.ID == "" {
-		return nil, nil, gcperr.MissingID(connectorsColl)
-	}
-
-	if cfg.Location == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
-	}
-
-	if !validConnectorID(cfg.ID) {
-		return nil, nil, cerrors.Newf(cerrors.InvalidArgument,
-			"connector id %q is invalid: it must match ^[a-z][-a-z0-9]{0,23}[a-z0-9]$", cfg.ID)
-	}
-
-	fields, err := normalizeFields(cfg.Fields)
+	fields, err := m.validateCreate(ctx, cfg)
 	if err != nil {
-		return nil, nil, err
-	}
-
-	if err := checkSettings(fields); err != nil {
-		return nil, nil, err
-	}
-
-	if err := m.checkSubnet(ctx, cfg, fields); err != nil {
-		return nil, nil, err
-	}
-
-	if err := m.checkNetwork(ctx, cfg, fields); err != nil {
 		return nil, nil, err
 	}
 
@@ -143,7 +117,8 @@ func (m *Mock) CreateConnector(ctx context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "connector %q already exists", cfg.ID)
 	}
 
-	if err := m.checkPlacement(cfg, fields); err != nil {
+	err = m.checkPlacement(cfg, fields)
+	if err != nil {
 		return nil, nil, err
 	}
 

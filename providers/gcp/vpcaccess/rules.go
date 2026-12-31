@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
@@ -469,6 +470,45 @@ func checkSubnetShape(s *netdriver.SubnetInfo, name string) error {
 		"connector.subnet %q has the range %s: a connector needs a /28 subnet", name, s.CIDRBlock)
 }
 
+// validateCreate checks a new connector's identity and fields, including VPC
+// subnet and network checks that read the VPC and must run without m.mu.
+func (m *Mock) validateCreate(ctx context.Context, cfg *vpcdriver.Config) (map[string]json.RawMessage, error) {
+	if cfg.ID == "" {
+		return nil, gcperr.MissingID(connectorsColl)
+	}
+
+	if cfg.Location == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "location is required")
+	}
+
+	if !validConnectorID(cfg.ID) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"connector id %q is invalid: it must match ^[a-z][-a-z0-9]{0,23}[a-z0-9]$", cfg.ID)
+	}
+
+	fields, err := normalizeFields(cfg.Fields)
+	if err != nil {
+		return nil, err
+	}
+
+	err = checkSettings(fields)
+	if err != nil {
+		return nil, err
+	}
+
+	err = m.checkSubnet(ctx, cfg, fields)
+	if err != nil {
+		return nil, err
+	}
+
+	err = m.checkNetwork(ctx, cfg, fields)
+	if err != nil {
+		return nil, err
+	}
+
+	return fields, nil
+}
+
 // checkPlacement checks where a new connector goes against the other
 // connectors: nothing else may use its subnet or its range. The caller holds
 // the lock.
@@ -718,8 +758,9 @@ func sameNetwork(project, from, to string) bool {
 // checkFixed refuses a change to what is set at creation: the network, the
 // range and the subnet. The same value sent back is accepted.
 func checkFixed(project string, stored, desired map[string]json.RawMessage, paths map[string]bool) error {
-	if from, to := stringField(stored, fieldNetwork), stringField(desired, fieldNetwork); paths[fieldNetwork] && !sameNetwork(project, from, to) {
-		return fixedErr(fieldNetwork, from, to)
+	fromNet, toNet := stringField(stored, fieldNetwork), stringField(desired, fieldNetwork)
+	if paths[fieldNetwork] && !sameNetwork(project, fromNet, toNet) {
+		return fixedErr(fieldNetwork, fromNet, toNet)
 	}
 
 	if from, to := stringField(stored, fieldIPCIDRRange), stringField(desired, fieldIPCIDRRange); paths[fieldIPCIDRRange] && from != to {
