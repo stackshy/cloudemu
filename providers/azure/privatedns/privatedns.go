@@ -285,9 +285,8 @@ func (m *Mock) withCounts(zone driver.PrivateZone) driver.PrivateZone {
 func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	_ context.Context, rg, zone, name string, link driver.VirtualNetworkLink,
 ) (*driver.VirtualNetworkLink, bool, error) {
-	if id := link.VirtualNetworkID; id != "" && m.networks != nil && !m.networks.HasVirtualNetwork(id) {
-		return nil, false, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
-			"Resource %s referenced by resource was not found.", id)
+	if err := m.invalidLinkReference(&link); err != nil {
+		return nil, false, err
 	}
 
 	if name == "" {
@@ -297,32 +296,70 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 	// The zone check and the store write are atomic against a concurrent
 	// zone delete (see Mock.mu): after this section the zone either still
 	// exists with the link under it, or the create is refused NotFound.
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	stored, created, err := func() (*driver.VirtualNetworkLink, bool, error) {
+		m.mu.Lock()
+		defer m.mu.Unlock()
 
-	if !m.zones.Has(zoneKey(rg, zone)) {
-		return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
-	}
+		if !m.zones.Has(zoneKey(rg, zone)) {
+			return nil, false, cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", zone)
+		}
 
-	stored := link.Clone()
-	stored.Name = name
-	stored.ZoneName = zone
-	stored.ResourceGroup = rg
+		storedLink := link.Clone()
+		storedLink.Name = name
+		storedLink.ZoneName = zone
+		storedLink.ResourceGroup = rg
 
-	m.linksMu.Lock()
-	defer m.linksMu.Unlock()
+		m.linksMu.Lock()
+		defer m.linksMu.Unlock()
 
-	if err := m.checkLinkConflict(&stored); err != nil {
+		if err := m.checkLinkConflict(&storedLink); err != nil {
+			return nil, false, err
+		}
+
+		_, existed := m.links.Get(linkKey(rg, zone, name))
+
+		m.links.Set(linkKey(rg, zone, name), storedLink)
+
+		out := storedLink.Clone()
+
+		return &out, !existed, nil
+	}()
+	if err != nil {
 		return nil, false, err
 	}
 
-	_, existed := m.links.Get(linkKey(rg, zone, name))
+	// The referenced network is re-checked after the store, outside the
+	// locks: a network deleted while this create was in flight (its delete
+	// cascades to its links) either already swept this link — the undo
+	// below finds nothing — or is gone now, and the just-stored link is
+	// taken back out and the create refused, instead of leaving a link to
+	// a dead network behind. A network still present here is deleted only
+	// after this store, and that delete's sweep sees the link.
+	if refErr := m.invalidLinkReference(&link); refErr != nil {
+		m.linksMu.Lock()
 
-	m.links.Set(linkKey(rg, zone, name), stored)
+		if cur, ok := m.links.Get(linkKey(rg, zone, name)); ok && strings.EqualFold(cur.VirtualNetworkID, link.VirtualNetworkID) {
+			m.links.Delete(linkKey(rg, zone, name))
+		}
 
-	out := stored.Clone()
+		m.linksMu.Unlock()
 
-	return &out, !existed, nil
+		return nil, false, refErr
+	}
+
+	return stored, created, nil
+}
+
+// invalidLinkReference reports the refusal for a link whose virtual network
+// does not exist (when networks are wired), or nil when the reference is
+// usable: unchecked when no network is named or none are wired.
+func (m *Mock) invalidLinkReference(link *driver.VirtualNetworkLink) error {
+	if link.VirtualNetworkID == "" || m.networks == nil || m.networks.HasVirtualNetwork(link.VirtualNetworkID) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonInvalidReference,
+		"Resource %s referenced by resource was not found.", link.VirtualNetworkID)
 }
 
 // checkLinkConflict refuses a link whose network already has another link to the
