@@ -283,6 +283,23 @@ func (a *API) CreateLaunchTemplate(ctx context.Context, cfg driver.LaunchTemplat
 		})
 }
 
+func (a *API) CreateOrUpdateKeyPairScoped(ctx context.Context, subscription string, resourceGroup string, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateKeyPairScoped(ctx, subscription, resourceGroup, name, publicKey, tags)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateOrUpdateKeyPairScoped", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "publicKey": publicKey, "tags": tags}
+		},
+		func(ctx context.Context) (*driver.KeyPairInfo, error) {
+			return a.Mock.CreateOrUpdateKeyPairScoped(ctx, subscription, resourceGroup, name, publicKey, tags)
+		})
+}
+
 func (a *API) CreateScaleSet(ctx context.Context, s driver.ScaleSet) (*driver.ScaleSet, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
