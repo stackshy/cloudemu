@@ -240,29 +240,36 @@ func TestSDKStorageAccountCreateReturns200LROContract(t *testing.T) {
 }
 
 func TestSDKStorageAccountUnknownLocation(t *testing.T) {
-	srv := azureserver.New(azureserver.Drivers{BlobStorage: cloudemu.NewAzure().BlobStorage})
-	ts := httptest.NewTLSServer(srv)
-	t.Cleanup(ts.Close)
+	ctx := context.Background()
+	client := newAccountsClient(t)
 
-	ensureRG(t, ts, "sub-1", "rg-1")
+	create := func(name, location string) error {
+		poller, err := client.BeginCreate(ctx, "rg-1", name, armstorage.AccountCreateParameters{
+			Location: to.Ptr(location),
+			Kind:     to.Ptr(armstorage.KindStorageV2),
+			SKU:      &armstorage.SKU{Name: to.Ptr(armstorage.SKUNameStandardLRS)},
+		}, nil)
+		if err != nil {
+			return err
+		}
 
-	for _, tc := range []struct {
-		location string
-		want     int
-	}{
-		{"nowhere", http.StatusBadRequest},
-		{"westeurope", http.StatusOK},
-		{"West Europe", http.StatusOK},
+		_, err = poller.PollUntilDone(ctx, nil)
+
+		return err
+	}
+
+	err := create("acctnowhere", "nowhere")
+	require.Error(t, err)
+
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusBadRequest, respErr.StatusCode)
+	assert.Equal(t, "LocationNotAvailableForResourceType", respErr.ErrorCode)
+
+	for name, location := range map[string]string{
+		"acctwest":     "westeurope",
+		"acctmalaysia": "malaysiasouth",
 	} {
-		url := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/" +
-			"Microsoft.Storage/storageAccounts/acctloc?api-version=2023-01-01"
-		body := `{"location":"` + tc.location + `","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader(body))
-		require.NoError(t, err)
-		req.Header.Set("Content-Type", "application/json")
-		resp, err := ts.Client().Do(req)
-		require.NoError(t, err)
-		resp.Body.Close()
-		assert.Equal(t, tc.want, resp.StatusCode, "location %q", tc.location)
+		require.NoError(t, create(name, location), "location %q", location)
 	}
 }

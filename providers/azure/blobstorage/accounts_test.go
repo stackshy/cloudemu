@@ -301,6 +301,13 @@ func TestAccountRefusals(t *testing.T) {
 		}
 	}
 
+	// Valid regions absent from the original table must be accepted.
+	for _, loc := range []string{"malaysiasouth", "taiwannorthwest", "israelnorthwest", "indiasouthcentral"} {
+		if err := m.CheckStorageAccountLocation(loc); err != nil {
+			t.Errorf("CheckStorageAccountLocation(%q) = %v, want nil", loc, err)
+		}
+	}
+
 	drivertest.RunRefusals(t, []drivertest.Refusal{
 		{Name: "account name", Call: func() error { return m.CheckStorageAccountName("Bad-Name") }, Reason: "AccountNameInvalid",
 			Message: "Bad-Name is not a valid storage account name. Storage account name must be between 3 and 24 " +
