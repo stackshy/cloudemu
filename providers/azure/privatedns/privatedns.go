@@ -134,13 +134,31 @@ func (m *Mock) GetPrivateZone(_ context.Context, rg, name string) (*driver.Priva
 	return &out, nil
 }
 
-// DeletePrivateZone removes the zone and cascades to its links and records.
+// DeletePrivateZone removes the zone and cascades to its records. Like
+// Azure, it refuses while virtual network links remain: the links must
+// be deleted first. Purging a resource group uses the force path in
+// deletePrivateZone instead.
 func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones", name)
 
-	if !m.zones.Delete(zoneKey(rg, name)) {
+	return m.deletePrivateZone(rg, name, false)
+}
+
+// deletePrivateZone removes the zone and cascades to its links and
+// records. Unless force is set (resource-group purge), a zone that
+// still has virtual network links is refused with FailedPrecondition
+// and left intact, links included.
+func (m *Mock) deletePrivateZone(rg, name string, force bool) error {
+	if !m.zones.Has(zoneKey(rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "private dns zone %q not found", name)
 	}
+
+	if !force && m.hasVirtualNetworkLinks(rg, name) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"private dns zone %q has virtual network links; remove the links before deleting the zone", name)
+	}
+
+	m.zones.Delete(zoneKey(rg, name))
 
 	for _, l := range m.links.SortedValues() {
 		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
@@ -155,6 +173,17 @@ func (m *Mock) DeletePrivateZone(ctx context.Context, rg, name string) (err erro
 	}
 
 	return nil
+}
+
+// hasVirtualNetworkLinks reports whether any link still points at the zone.
+func (m *Mock) hasVirtualNetworkLinks(rg, name string) bool {
+	for _, l := range m.links.SortedValues() {
+		if sameZone(l.ResourceGroup, l.ZoneName, rg, name) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // ListPrivateZones returns the zones in rg, or all when rg is empty.

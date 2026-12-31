@@ -73,7 +73,8 @@ func (h *Handler) updateZoneTags(w http.ResponseWriter, r *http.Request, rp *azu
 	azurearm.WriteJSON(w, http.StatusOK, toZoneJSON(rp, updated))
 }
 
-// deleteZone removes the zone (cascading to its links and records).
+// deleteZone removes the zone and its records. The provider refuses
+// while virtual network links remain (409 Conflict), matching Azure.
 // PrivateZones.Delete is an LRO; a 200 with empty body completes the poller.
 func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if derr := h.pdns.DeletePrivateZone(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {

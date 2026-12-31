@@ -440,18 +440,58 @@ func TestApexRecordFQDN(t *testing.T) {
 	}
 }
 
-// TestZoneDeleteCascades proves deleting a zone cascades to its records (a
-// subsequent record Get 404s).
+// TestZoneDeleteCascades proves Azure semantics: deleting a zone that
+// still has a virtual network link is refused with 409 Conflict and
+// leaves zone and link intact; once the link is removed the delete
+// succeeds and cascades to the zone's records (a subsequent record Get
+// 404s).
 func TestZoneDeleteCascades(t *testing.T) {
 	ts := newServer(t)
 	mustCreateZone(t, ts)
 
+	vnetID := "/subscriptions/" + testSub + "/resourceGroups/" + testRG +
+		"/providers/Microsoft.Network/virtualNetworks/vnet-1"
+	if code, _ := doJSON(t, ts, http.MethodPut, vnetID, map[string]any{
+		"location":   "eastus",
+		"properties": map[string]any{"addressSpace": map[string]any{"addressPrefixes": []string{"10.0.0.0/16"}}},
+	}); code/100 != 2 {
+		t.Fatalf("vnet create: %d", code)
+	}
+
+	linkPath := zonePath(zoneName) + "/virtualNetworkLinks/link-1"
+	if status, _ := doJSON(t, ts, http.MethodPut, linkPath, map[string]any{
+		"location":   "Global",
+		"properties": map[string]any{"virtualNetwork": map[string]any{"id": vnetID}},
+	}); status != http.StatusCreated {
+		t.Fatalf("PUT link status = %d, want 201", status)
+	}
+
 	recPath := zonePath(zoneName) + "/A/www"
 	doJSON(t, ts, http.MethodPut, recPath, map[string]any{"properties": map[string]any{"ttl": 300}})
 
-	status, _ := doJSON(t, ts, http.MethodDelete, zonePath(zoneName), nil)
-	if status != http.StatusOK {
-		t.Fatalf("DELETE zone status = %d, want 200", status)
+	status, resp := doJSON(t, ts, http.MethodDelete, zonePath(zoneName), nil)
+	if status != http.StatusConflict {
+		t.Fatalf("DELETE zone with link status = %d, want 409", status)
+	}
+
+	if errObj, _ := resp["error"].(map[string]any); errObj["code"] != "Conflict" {
+		t.Errorf("DELETE zone with link error code = %v, want Conflict", errObj["code"])
+	}
+
+	if status, _ = doJSON(t, ts, http.MethodGet, zonePath(zoneName), nil); status != http.StatusOK {
+		t.Errorf("GET zone after refused delete = %d, want 200", status)
+	}
+
+	if status, _ = doJSON(t, ts, http.MethodGet, linkPath, nil); status != http.StatusOK {
+		t.Errorf("GET link after refused delete = %d, want 200", status)
+	}
+
+	if status, _ = doJSON(t, ts, http.MethodDelete, linkPath, nil); status != http.StatusOK {
+		t.Fatalf("DELETE link status = %d, want 200", status)
+	}
+
+	if status, _ = doJSON(t, ts, http.MethodDelete, zonePath(zoneName), nil); status != http.StatusOK {
+		t.Fatalf("DELETE unlinked zone status = %d, want 200", status)
 	}
 
 	if status, _ = doJSON(t, ts, http.MethodGet, recPath, nil); status != http.StatusNotFound {

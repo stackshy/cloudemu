@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/privatedns"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -155,8 +156,11 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDeleteZoneCascades proves deleting a zone removes its links and records.
-func TestDeleteZoneCascades(t *testing.T) {
+// TestDeleteZoneRefusesWithLinks proves Azure semantics: deleting a zone
+// that still has a virtual network link is refused (FailedPrecondition)
+// and leaves the zone and the link intact; after the link is removed the
+// delete succeeds and cascades to the zone's records.
+func TestDeleteZoneRefusesWithLinks(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
@@ -166,14 +170,50 @@ func TestDeleteZoneCascades(t *testing.T) {
 	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1", driver.VirtualNetworkLink{})
 	requireNoError(t, err, "create link")
 
-	requireNoError(t, m.DeletePrivateZone(ctx, rg, zone), "delete zone")
-
-	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); !cerrors.IsNotFound(err) {
-		t.Errorf("link after cascade = %v, want NotFound", err)
+	if err = m.DeletePrivateZone(ctx, rg, zone); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("delete zone with link = %v, want FailedPrecondition", err)
 	}
 
+	got, err := m.GetPrivateZone(ctx, rg, zone)
+	requireNoError(t, err, "zone survives refused delete")
+
+	if got.NumberOfVirtualNetworkLinks != 1 {
+		t.Errorf("links after refused delete = %d, want 1", got.NumberOfVirtualNetworkLinks)
+	}
+
+	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); err != nil {
+		t.Errorf("link after refused delete = %v, want intact", err)
+	}
+
+	requireNoError(t, m.DeleteVirtualNetworkLink(ctx, rg, zone, "link-1"), "delete link")
+	requireNoError(t, m.DeletePrivateZone(ctx, rg, zone), "delete zone once unlinked")
+
 	if _, err = m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@"); !cerrors.IsNotFound(err) {
-		t.Errorf("SOA after cascade = %v, want NotFound", err)
+		t.Errorf("SOA after allowed delete = %v, want NotFound", err)
+	}
+}
+
+// TestPurgeDeletesZoneWithLinks proves purging a resource group still
+// removes its zones together with their virtual network links, even
+// though a plain zone delete refuses while links remain.
+func TestPurgeDeletesZoneWithLinks(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1", driver.VirtualNetworkLink{})
+	requireNoError(t, err, "create link")
+
+	requireNoError(t, m.Purge(ctx, scope.Scope{ResourceGroup: rg}), "purge resource group")
+
+	if _, err = m.GetPrivateZone(ctx, rg, zone); !cerrors.IsNotFound(err) {
+		t.Errorf("zone after purge = %v, want NotFound", err)
+	}
+
+	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after purge = %v, want NotFound", err)
 	}
 }
 
