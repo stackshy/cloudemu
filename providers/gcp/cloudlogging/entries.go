@@ -133,12 +133,23 @@ type pendingEntry struct {
 //
 //cloudemu:nointercept the sink the server reports every request to; no Cloud Logging operation
 func (m *Mock) RecordAuditEntry(ctx context.Context, e *driver.GCPLogEntry) error {
-	return m.WriteEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
+	return m.writeEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
 }
 
-// WriteEntries validates and stores a batch. Without PartialSuccess one bad
-// entry rejects the whole request.
+// WriteEntries validates and stores a batch of a caller. A project that does
+// not exist refuses all of it.
 func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
+	if err := m.checkProjects(ctx, req); err != nil {
+		return err
+	}
+
+	return m.writeEntries(ctx, req)
+}
+
+// writeEntries validates and stores a batch. Without PartialSuccess one bad
+// entry rejects the whole request. The audit log writes here too, also for the
+// call that deletes its own project.
+func (m *Mock) writeEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
 	if req.SizeBytes > maxRequestBytes {
 		return errors.Newf(errors.InvalidArgument,
 			"Request payload size exceeds the limit: %d bytes.", maxRequestBytes)
