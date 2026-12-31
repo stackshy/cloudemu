@@ -74,6 +74,14 @@ func (m *Mock) nextETag(key string) string {
 // rules against it (a CNAME cannot share a name with any other record set).
 const cnameType = "CNAME"
 
+const txtType = "TXT"
+
+// Azure's limits on the records in one record set.
+const (
+	maxRecordsPerSet    = 20
+	maxTXTRecordsPerSet = 400
+)
+
 // recordKey builds the key used to store a record in the memstore.
 // For weighted records (non-empty SetID), the SetID is appended.
 func recordKey(zoneID, name, recordType, setID string) string {
@@ -244,8 +252,8 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 
 // validateRecordCfg checks the invariants every record-set write (create,
 // update, and the atomic upsert) must satisfy: the owning zone exists, a name
-// and type are supplied, and the write does not violate Azure's CNAME
-// coexistence rule.
+// and type are supplied, the set is not larger than Azure allows, and the write
+// does not violate Azure's CNAME coexistence rule.
 func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 	if _, ok := m.zones.Get(cfg.ZoneID); !ok {
 		return cerrors.Newf(cerrors.NotFound, "zone %q not found", cfg.ZoneID)
@@ -259,7 +267,7 @@ func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 		return cerrors.New(cerrors.InvalidArgument, "record type is required")
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := validateRecordValues(cfg); err != nil {
 		return err
 	}
 
@@ -269,6 +277,22 @@ func (m *Mock) validateRecordCfg(cfg *driver.RecordConfig) error {
 	}
 
 	return nil
+}
+
+// validateRecordValues refuses a record set with more records than Azure allows
+// or with a bad address.
+func validateRecordValues(cfg *driver.RecordConfig) error {
+	limit := maxRecordsPerSet
+	if strings.EqualFold(cfg.Type, txtType) {
+		limit = maxTXTRecordsPerSet
+	}
+
+	if n := len(cfg.Values); n > limit {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"record set %q has %d records, more than the limit of %d for type %s", cfg.Name, n, limit, strings.ToUpper(cfg.Type))
+	}
+
+	return driver.ValidateAddresses(cfg.Type, cfg.Values)
 }
 
 // buildRecordInfo copies cfg's mutable fields into a fresh RecordInfo and
@@ -466,7 +490,7 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "record %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := validateRecordValues(&cfg); err != nil {
 		return nil, err
 	}
 
