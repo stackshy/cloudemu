@@ -109,6 +109,10 @@ func deploymentSelectorError(dep *appsv1.Deployment) error {
 	spec := field.NewPath("spec")
 	lbls := dep.Spec.Template.Labels
 
+	if len(dep.Spec.Selector.MatchLabels)+len(dep.Spec.Selector.MatchExpressions) == 0 {
+		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "empty selector is invalid for deployment"))
+	}
+
 	selector, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
 	if err != nil {
 		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "invalid label selector"))

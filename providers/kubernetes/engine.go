@@ -375,5 +375,7 @@ func invalidFields(kind, group, name string, errs field.ErrorList) error {
 		})
 	}
 
-	return invalid(kind, name, kind+"."+group+" \""+name+"\" is invalid: "+errs.ToAggregate().Error(), causes)
+	return cerrors.NewReasonf(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid),
+		"%s.%s %q is invalid: %v", kind, group, name, errs.ToAggregate()).
+		WithDetails(StatusDetails{Name: name, Group: group, Kind: kind, Causes: causes})
 }

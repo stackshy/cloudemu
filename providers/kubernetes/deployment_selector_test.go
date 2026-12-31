@@ -7,7 +7,11 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func TestDeployment_SelectorMustMatchTemplate(t *testing.T) {
@@ -63,7 +67,47 @@ func TestDeployment_SelectorMustMatchTemplate(t *testing.T) {
 
 	// More labels than the selector asks for are fine.
 	code, out = rawStatus(t, http.MethodPatch, one, merge, `{"spec":{"template":{"metadata":{"labels":{"tier":"front"}}}}}`)
-	assert.Equal(t, http.StatusOK, code, out)
+	require.Equal(t, http.StatusOK, code, out)
+
+	var patched appsv1.Deployment
+	require.NoError(t, json.Unmarshal([]byte(out), &patched))
+	assert.Equal(t, map[string]string{"app": "web", "tier": "front"}, patched.Spec.Template.Labels)
+}
+
+// TestDeployment_SelectorRefusedByProvider asks the provider without HTTP.
+func TestDeployment_SelectorRefusedByProvider(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	do := func(verb, name string, dep *appsv1.Deployment) error {
+		req := kubernetes.Request{
+			Verb: verb, Group: "apps", Version: "v1", Resource: "deployments", Namespace: "default", Name: name,
+		}
+		if dep != nil {
+			req.Body = mustJSON(t, dep)
+		}
+
+		_, err := api.Do(t.Context(), uid, req)
+
+		return err
+	}
+
+	empty := makeDeployment("web", 1)
+	empty.Spec.Selector = &metav1.LabelSelector{}
+
+	wrong := makeDeployment("web", 1)
+	wrong.Spec.Template.Labels = map[string]string{"app": "api"}
+
+	for says, dep := range map[string]*appsv1.Deployment{
+		"empty selector is invalid for deployment":    empty,
+		"`selector` does not match template `labels`": wrong,
+	} {
+		err := do(kubernetes.VerbCreate, "", dep)
+		require.ErrorContains(t, err, says)
+		assert.True(t, cerrors.IsInvalidArgument(err))
+	}
+
+	assert.True(t, cerrors.IsNotFound(do(kubernetes.VerbGet, "web", nil)), "nothing is stored")
 }
 
 func TestDeployment_SelectorExpressions(t *testing.T) {
