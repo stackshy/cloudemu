@@ -58,58 +58,60 @@ func (m *Mock) GetKeyPairScoped(_ context.Context, subscription, resourceGroup, 
 }
 
 // UpdateKeyPairScoped is UpdateKeyPair for the key in the given resource group.
-// The tag replacement and the write run under keyPairMu — the same lock a
-// scoped create-or-replace holds — and the publicKey tag is (re)derived here
-// from the stored key: with a supplied key it records that key, and with a
-// nil key (a tags-only update) it records the key current at write time, so
-// a merged tag set computed earlier cannot resurrect a stale key tag over a
-// key a concurrent PUT installed. CreateOrUpdateKeyPairScoped
-// calls updateKeyPairAt directly while already holding the lock.
+// The write runs under keyPairMu — the same lock a scoped create-or-replace
+// and a generate hold — and the publicKey tag is (re)derived inside the
+// write step from the PublicKey stored at that moment: with a supplied key
+// it records that key, and with a nil key (a tags-only update) it records
+// the key current at write time, so a merged tag set computed earlier
+// cannot resurrect a stale key tag over a key a PUT or a generate installed
+// meanwhile. A nil tags map keeps the stored tags (apart from that tag
+// resync when a key is supplied). CreateOrUpdateKeyPairScoped calls
+// updateKeyPairAt directly while already holding the lock.
 func (m *Mock) UpdateKeyPairScoped(
 	_ context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
 ) (*driver.KeyPairInfo, error) {
+	if publicKey != nil {
+		if err := validateSSHPublicKey(*publicKey); err != nil {
+			return nil, err
+		}
+	}
+
 	key := m.keyPairKey(subscription, resourceGroup, name)
 
 	m.keyPairMu.Lock()
 	defer m.keyPairMu.Unlock()
 
-	return m.updateKeyPairAt(key, name, publicKey, m.scopedUpdateTags(key, publicKey, tags))
+	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		if publicKey != nil {
+			kp.PublicKey = *publicKey
+		}
+
+		if tags != nil {
+			kp.Tags = copyTags(tags)
+		}
+
+		if publicKey != nil || tags != nil {
+			syncPublicKeyTag(kp)
+		}
+	})
 }
 
-// scopedUpdateTags copies the tags a scoped update stores, with the
-// publicKey tag derived from the write itself: the supplied key when there
-// is one, otherwise the stored key current now. A nil tags map stays nil
-// (keep the stored tags).
-func (m *Mock) scopedUpdateTags(key string, publicKey *string, tags map[string]string) map[string]string {
+// syncPublicKeyTag records the stored PublicKey under publicKeyTag, on a
+// copy of the tag map (a key with no tags gains one), so readers that
+// prefer the tag never return key material the store no longer holds.
+func syncPublicKeyTag(kp *driver.KeyPairInfo) {
+	tags := copyTags(kp.Tags)
 	if tags == nil {
-		return nil
+		tags = make(map[string]string)
 	}
 
-	effective := copyTags(tags)
-
-	if publicKey != nil {
-		effective[publicKeyTag] = *publicKey
-
-		return effective
-	}
-
-	kp, ok := m.keyPairs.Get(key)
-	if !ok {
-		return effective
-	}
-
-	current := kp.Tags[publicKeyTag]
-	if current == "" {
-		current = kp.PublicKey
-	}
-
-	if current != "" {
-		effective[publicKeyTag] = current
+	if kp.PublicKey != "" {
+		tags[publicKeyTag] = kp.PublicKey
 	} else {
-		delete(effective, publicKeyTag)
+		delete(tags, publicKeyTag)
 	}
 
-	return effective
+	kp.Tags = tags
 }
 
 // CreateOrUpdateKeyPairScoped is the scoped create-or-replace behind an ARM

@@ -360,3 +360,91 @@ func TestUpdateKeyPairScopedTagsOnlyCannotRestoreStaleKeyTag(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, validTestKeyB, updated.Tags[publicKeyTagName])
 }
+
+// TestUpdateKeyPairScopedNilTagsWithNewKey proves a direct scoped update
+// with a new key and nil tags (keep the stored tags) still records the new
+// key in the publicKey tag, creating the tag map when the stored key has
+// none — otherwise a later GET returns the replaced key's tag.
+func TestUpdateKeyPairScopedNilTagsWithNewKey(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const (
+		sub = "sub-1"
+		rg  = "rg-1"
+	)
+
+	keyA := validTestKey
+
+	_, err := m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", &keyA, map[string]string{"env": "test"})
+	require.NoError(t, err)
+
+	keyB := validTestKeyB
+
+	updated, err := m.UpdateKeyPairScoped(ctx, sub, rg, "k1", &keyB, nil)
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, updated.PublicKey)
+	assert.Equal(t, validTestKeyB, updated.Tags[publicKeyTagName])
+	assert.Equal(t, "test", updated.Tags["env"], "nil tags must keep the stored tags")
+
+	got, err := m.GetKeyPairScoped(ctx, sub, rg, "k1")
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, got.Tags[publicKeyTagName])
+
+	// A stored key with no tags at all gains the tag map on such an update.
+	_, err = m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "k2"})
+	require.NoError(t, err)
+
+	updated, err = m.UpdateKeyPairScoped(ctx, "", "", "k2", &keyB, nil)
+	require.NoError(t, err)
+	assert.Equal(t, validTestKeyB, updated.PublicKey)
+	assert.Equal(t, validTestKeyB, updated.Tags[publicKeyTagName])
+}
+
+// TestGenerateKeyPairScopedSyncsPublicKeyTag proves a generated key replaces
+// the publicKey tag in the same step, in both orders that used to resurrect
+// the replaced key on read: PUT with a key then generate, and keyless
+// create then a tags-only update then generate.
+func TestGenerateKeyPairScopedSyncsPublicKeyTag(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const (
+		sub = "sub-1"
+		rg  = "rg-1"
+	)
+
+	keyA := validTestKey
+
+	_, err := m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k1", &keyA, map[string]string{"env": "test"})
+	require.NoError(t, err)
+
+	generated, err := m.GenerateKeyPairScoped(ctx, sub, rg, "k1")
+	require.NoError(t, err)
+	require.NotEmpty(t, generated.PublicKey)
+	assert.NotEqual(t, validTestKey, generated.PublicKey)
+
+	got, err := m.GetKeyPairScoped(ctx, sub, rg, "k1")
+	require.NoError(t, err)
+	assert.Equal(t, generated.PublicKey, got.PublicKey)
+	assert.Equal(t, generated.PublicKey, got.Tags[publicKeyTagName], "generate left the PUT key in the publicKey tag")
+
+	// Keyless create, then a tags-only update (which records the placeholder
+	// the provider minted), then generate: reads must return the generated
+	// key, not the placeholder.
+	_, err = m.CreateOrUpdateKeyPairScoped(ctx, sub, rg, "k2", nil, map[string]string{"env": "test"})
+	require.NoError(t, err)
+
+	_, err = m.UpdateKeyPairScoped(ctx, sub, rg, "k2", nil, map[string]string{"team": "infra"})
+	require.NoError(t, err)
+
+	generated, err = m.GenerateKeyPairScoped(ctx, sub, rg, "k2")
+	require.NoError(t, err)
+	require.NotEmpty(t, generated.PublicKey)
+	assert.NotEqual(t, "mock-public-key-k2", generated.PublicKey)
+
+	got, err = m.GetKeyPairScoped(ctx, sub, rg, "k2")
+	require.NoError(t, err)
+	assert.Equal(t, generated.PublicKey, got.PublicKey)
+	assert.Equal(t, generated.PublicKey, got.Tags[publicKeyTagName], "generate left the placeholder in the publicKey tag")
+}

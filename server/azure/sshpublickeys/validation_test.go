@@ -406,6 +406,16 @@ func TestSDKSSHKeyValidationRefusesInvalidPUTAndPATCH(t *testing.T) {
 	assertSDKInvalidParameter(t, err, "SDK PATCH invalid over existing")
 	assertUnchanged("after refused SDK PATCH")
 
+	// A valid key followed by a blank line (two trailing newlines) is also
+	// refused through the real SDK, and the stored key is unchanged.
+	_, err = client.Create(ctx, "rg-1", "sdkk", armcompute.SSHPublicKeyResource{
+		Location:   to.Ptr("eastus"),
+		Tags:       map[string]*string{"team": to.Ptr("infra")},
+		Properties: &armcompute.SSHPublicKeyResourceProperties{PublicKey: to.Ptr(validKeyB + "\n\n")},
+	}, nil)
+	assertSDKInvalidParameter(t, err, "SDK PUT key with blank line after")
+	assertUnchanged("after refused SDK PUT with blank line")
+
 	// Invalid PUT on a new name creates nothing.
 	_, err = client.Create(ctx, "rg-1", "sdkbad", armcompute.SSHPublicKeyResource{
 		Location:   to.Ptr("eastus"),
@@ -415,5 +425,69 @@ func TestSDKSSHKeyValidationRefusesInvalidPUTAndPATCH(t *testing.T) {
 
 	if _, err := client.Get(ctx, "rg-1", "sdkbad", nil); err == nil {
 		t.Error("SDK Get refused new key succeeded, want error (nothing created)")
+	}
+}
+
+// TestSSHKeyGeneratedKeyPairReplacesStoredKey proves generateKeyPair updates
+// the stored key a later GET returns, also when a publicKey tag was recorded
+// earlier: after a PUT with a supplied key, and after a keyless PUT plus a
+// tags-only PATCH (which records the provider-minted placeholder).
+func TestSSHKeyGeneratedKeyPairReplacesStoredKey(t *testing.T) {
+	ts := newKeyValidationServer(t)
+
+	generate := func(name string) string {
+		t.Helper()
+
+		path := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/sshPublicKeys/" +
+			name + "/generateKeyPair?api-version=2023-09-01"
+
+		status, out := doKeyReq(t, ts, http.MethodPost, path, "{}")
+		if status != http.StatusOK {
+			t.Fatalf("generateKeyPair %s status = %d, want 200", name, status)
+		}
+
+		generated, _ := out["publicKey"].(string)
+		if generated == "" {
+			t.Fatalf("generateKeyPair %s returned no publicKey: %v", name, out)
+		}
+
+		return generated
+	}
+
+	// PUT with a supplied key, then generate: GET returns the generated key.
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k1"), putKeyBody(validKeyA)); status != http.StatusOK {
+		t.Fatalf("PUT valid key status = %d, want 200", status)
+	}
+
+	generated := generate("k1")
+
+	if generated == validKeyA {
+		t.Fatalf("generated key unexpectedly equals the PUT key")
+	}
+
+	if got := storedPublicKey(t, ts, "k1"); got != generated {
+		t.Errorf("after generate, GET publicKey = %q, want generated %q", got, generated)
+	}
+
+	// Keyless PUT, tags-only PATCH, then generate: GET returns the generated
+	// key, not the placeholder the PATCH recorded.
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k2"),
+		`{"location":"eastus","properties":{}}`); status != http.StatusOK {
+		t.Fatalf("PUT keyless status = %d, want 200", status)
+	}
+
+	if status, _ := doKeyReq(t, ts, http.MethodPatch, keyPath("k2"),
+		`{"tags":{"team":"infra"}}`); status != http.StatusOK {
+		t.Fatalf("PATCH tags-only status = %d, want 200", status)
+	}
+
+	generated = generate("k2")
+
+	if generated == "mock-public-key-k2" {
+		t.Fatalf("generated key unexpectedly equals the placeholder")
+	}
+
+	if got := storedPublicKey(t, ts, "k2"); got != generated {
+		t.Errorf("after generate, GET publicKey = %q, want generated %q", got, generated)
 	}
 }

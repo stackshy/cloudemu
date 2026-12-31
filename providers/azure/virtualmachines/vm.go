@@ -1835,11 +1835,20 @@ func (m *Mock) generateKeyPairAt(key, name, keyType string) (*driver.KeyPairInfo
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
+	// The write runs under keyPairMu, like a scoped create-or-replace and a
+	// scoped update, and the publicKey tag is synced to the generated key
+	// in the same step: readers prefer the tag over PublicKey, so leaving
+	// it in place would keep returning the replaced key.
+	m.keyPairMu.Lock()
+	defer m.keyPairMu.Unlock()
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		kp.KeyType = keyType
 		kp.PublicKey = pub
 		kp.PrivateKey = priv
 		kp.Fingerprint = "fp-" + name
+
+		syncPublicKeyTag(kp)
 	})
 }
 
