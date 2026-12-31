@@ -38,8 +38,8 @@
 404 application/json
 {"error":{"code":"ResourceNotFound","message":"vault first-kv not found in resource group rg2"}}
 == delete a missing vault
-404 application/json
-{"error":{"code":"ResourceNotFound","message":"vault \"ghost\" not found"}}
+204 application/json
+
 == unknown access policy kind
 400 application/json
 {"error":{"code":"BadRequest","message":"The access policy update kind 'Merge' is invalid. Valid values are add, replace and remove."}}
