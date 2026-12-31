@@ -273,6 +273,8 @@ type Operation struct {
 }
 
 // Spanner is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type Spanner interface {
 	// CreateInstance provisions a new instance (returns a completed LRO).
 	CreateInstance(ctx context.Context, cfg CreateInstanceConfig) (*Instance, *Operation, error)
@@ -331,4 +333,10 @@ type Spanner interface {
 	// ListOperations returns every operation on the resource named parent or
 	// below it, newest first.
 	ListOperations(ctx context.Context, parent string) ([]Operation, error)
+
+	// OwnsInstance reports whether the instance with the full resource name exists
+	// and HasInstances whether the project holds one. The server routes the
+	// instances path, shared with Cloud SQL, by them.
+	OwnsInstance(name string) bool
+	HasInstances(project string) bool
 }

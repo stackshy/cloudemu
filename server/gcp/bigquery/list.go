@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -17,8 +18,7 @@ const (
 )
 
 func writeInvalidValue(w http.ResponseWriter, field, value string) {
-	gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-		"Invalid value for "+field+": "+value+" is not a valid value")
+	gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for %s: %s is not a valid value", field, value))
 }
 
 // pageOptions decodes the paging parameters of a list. On one that is not of

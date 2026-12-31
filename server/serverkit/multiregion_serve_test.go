@@ -1,6 +1,7 @@
 package serverkit
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -9,12 +10,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsdynamodb "github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -24,7 +24,7 @@ const (
 )
 
 // newMultiRegionApp builds an admin-enabled AWS App and returns it with an
-// httptest server fronting its AWS backend (admin control + region mux).
+// httptest server fronting its AWS backend (admin control + every region).
 func newMultiRegionApp(t *testing.T) (*App, *httptest.Server) {
 	t.Helper()
 
@@ -45,13 +45,7 @@ func newMultiRegionApp(t *testing.T) (*App, *httptest.Server) {
 func mrDynamo(t *testing.T, url, region string) *awsdynamodb.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", region, "test", "test", "")
 
 	cfg.BaseEndpoint = aws.String(url)
 
@@ -61,13 +55,7 @@ func mrDynamo(t *testing.T, url, region string) *awsdynamodb.Client {
 func mrEC2(t *testing.T, url, region string) *awsec2.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(region),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", region, "test", "test", "")
 
 	cfg.BaseEndpoint = aws.String(url)
 
@@ -123,7 +111,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	mrCreateTable(t, west, "west-table")
 	mrCreateTable(t, east, "east-table")
 
-	snap, err := app.snapshot()
+	snap, err := bundleOf(app)
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -142,7 +130,9 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Reset wipes every region.
-	app.Rebuild()
+	if _, err := app.Rebuild(); err != nil {
+		t.Fatal(err)
+	}
 
 	if got := mrListTables(t, west); len(got) != 0 {
 		t.Fatalf("after reset west ListTables = %v, want empty", got)
@@ -152,7 +142,7 @@ func TestMultiRegionSnapshotResetRestore(t *testing.T) {
 	}
 
 	// Restore brings both regions back; us-west-2 has no live provider yet.
-	if err := app.restore(snap); err != nil {
+	if _, err := app.restore(bytes.NewReader(snap)); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 

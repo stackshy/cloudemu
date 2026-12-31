@@ -37,12 +37,13 @@ type deleteSecurityConfigurationInput struct {
 // listSecurityConfigurationsOutput mirrors the SDK ListSecurityConfigurationsOutput.
 type listSecurityConfigurationsOutput struct {
 	SecurityConfigurations []securityConfigurationSummaryResponse `json:"SecurityConfigurations"`
+	Marker                 string                                 `json:"Marker,omitempty"`
 }
 
 // createSecurityConfiguration handles CreateSecurityConfiguration.
 func (h *Handler) createSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *createSecurityConfigurationInput) (any, error) {
-		created, err := h.store.CreateSecurityConfiguration(deref(in.Name), deref(in.SecurityConfiguration))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *createSecurityConfigurationInput) (any, error) {
+		created, err := h.store.CreateSecurityConfiguration(ctx, deref(in.Name), deref(in.SecurityConfiguration))
 		if err != nil {
 			return nil, err
 		}
@@ -53,8 +54,8 @@ func (h *Handler) createSecurityConfiguration(w http.ResponseWriter, r *http.Req
 
 // describeSecurityConfiguration handles DescribeSecurityConfiguration.
 func (h *Handler) describeSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeSecurityConfigurationInput) (any, error) {
-		sc, err := h.store.DescribeSecurityConfiguration(deref(in.Name))
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *describeSecurityConfigurationInput) (any, error) {
+		sc, err := h.store.DescribeSecurityConfiguration(ctx, deref(in.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -69,8 +70,8 @@ func (h *Handler) describeSecurityConfiguration(w http.ResponseWriter, r *http.R
 
 // deleteSecurityConfiguration handles DeleteSecurityConfiguration.
 func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, in *deleteSecurityConfigurationInput) (any, error) {
-		if err := h.store.DeleteSecurityConfiguration(deref(in.Name)); err != nil {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *deleteSecurityConfigurationInput) (any, error) {
+		if err := h.store.DeleteSecurityConfiguration(ctx, deref(in.Name)); err != nil {
 			return nil, err
 		}
 
@@ -80,7 +81,12 @@ func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Req
 
 // listSecurityConfigurations handles ListSecurityConfigurations.
 func (h *Handler) listSecurityConfigurations(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, _ *struct{}) (any, error) {
-		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(h.store.ListSecurityConfigurations())}, nil
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, in *markerInput) (any, error) {
+		items, marker, err := h.securityConfigurationsPage(ctx, deref(in.Marker))
+		if err != nil {
+			return nil, err
+		}
+
+		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(items), Marker: marker}, nil
 	})
 }

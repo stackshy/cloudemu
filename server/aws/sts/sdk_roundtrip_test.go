@@ -8,13 +8,12 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsec2 "github.com/aws/aws-sdk-go-v2/service/ec2"
 	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -35,15 +34,7 @@ func newServer(t *testing.T, d awsserver.Drivers) *httptest.Server {
 func stsClient(t *testing.T, url string) *awssts.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(testRegion),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", testRegion, "test", "test", "")
 
 	return awssts.NewFromConfig(cfg, func(o *awssts.Options) {
 		o.BaseEndpoint = aws.String(url)
@@ -52,7 +43,7 @@ func stsClient(t *testing.T, url string) *awssts.Client {
 
 func TestSDKGetCallerIdentity(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -78,7 +69,7 @@ func TestSDKGetCallerIdentity(t *testing.T) {
 
 func TestSDKAssumeRole(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -127,7 +118,7 @@ func TestSDKAssumeRole(t *testing.T) {
 
 func TestSDKGetSessionToken(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -153,7 +144,7 @@ func TestSDKGetSessionToken(t *testing.T) {
 
 func TestSDKAssumeRoleWithWebIdentity(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -188,7 +179,7 @@ func TestSDKAssumeRoleWithWebIdentity(t *testing.T) {
 
 func TestSDKAssumeRoleWithSAML(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -218,7 +209,7 @@ func TestSDKAssumeRoleWithSAML(t *testing.T) {
 
 func TestSDKGetFederationToken(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -245,7 +236,7 @@ func TestSDKGetFederationToken(t *testing.T) {
 
 func TestSDKGetAccessKeyInfo(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -263,7 +254,7 @@ func TestSDKGetAccessKeyInfo(t *testing.T) {
 
 func TestSDKDecodeAuthorizationMessage(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -283,7 +274,7 @@ func TestSDKDecodeAuthorizationMessage(t *testing.T) {
 // expiration rather than always returning ~now+1h.
 func TestSDKAssumeRoleHonorsDuration(t *testing.T) {
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloudemu.NewAWS().STS,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
@@ -314,21 +305,13 @@ func TestSTSDoesNotShadowEC2(t *testing.T) {
 	cloud := cloudemu.NewAWS()
 
 	ts := newServer(t, awsserver.Drivers{
-		STS:       true,
+		STS:       cloud.STS,
 		EC2:       cloud.EC2,
 		AccountID: testAccountID,
 		Region:    testRegion,
 	})
 
-	ec2cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion(testRegion),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	ec2cfg := sdkconfig.AWS("", testRegion, "test", "test", "")
 
 	ec2c := awsec2.NewFromConfig(ec2cfg, func(o *awsec2.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)

@@ -1,6 +1,9 @@
 package driver
 
-import "time"
+import (
+	"context"
+	"time"
+)
 
 // PartnerEventSource is a partner event source as the SaaS partner that created
 // it sees it. Partner event sources are an AWS-only concept, consumed through an
@@ -41,4 +44,22 @@ type EventSourceFilter struct {
 	NamePrefix string
 	Limit      int
 	NextToken  string
+}
+
+// PartnerEventSources is an OPTIONAL capability, discovered by type assertion:
+// the partner event sources of AWS EventBridge, for the partner and for the
+// customer.
+type PartnerEventSources interface {
+	CreatePartnerEventSource(ctx context.Context, name, account string) (string, error)
+	DeletePartnerEventSource(ctx context.Context, name, account string) error
+	DescribePartnerEventSource(ctx context.Context, name string) (*PartnerEventSource, error)
+	ListPartnerEventSources(ctx context.Context, f EventSourceFilter) ([]PartnerEventSource, string, error)
+	ListPartnerEventSourceAccounts(
+		ctx context.Context, name string, limit int, nextToken string,
+	) ([]PartnerEventSourceAccount, string, error)
+	PutPartnerEventEntries(ctx context.Context, events []Event) ([]PutEventsEntryResult, error)
+	DescribeEventSource(ctx context.Context, name string) (*EventSource, error)
+	ListEventSources(ctx context.Context, f EventSourceFilter) ([]EventSource, string, error)
+	ActivateEventSource(ctx context.Context, name string) error
+	DeactivateEventSource(ctx context.Context, name string) error
 }

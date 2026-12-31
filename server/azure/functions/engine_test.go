@@ -76,7 +76,7 @@ func TestZipDeployDrivesEngineAndHandlerSetting(t *testing.T) {
 	}
 
 	// 2. zipdeploy PUT carries the raw zip bytes and deploys to the engine.
-	doReq(t, srv.URL, http.MethodPut, zipDeployURL("app1"),
+	doReq(t, srv.URL, http.MethodPut, zipDeployURL("app1")+apiVer,
 		bytes.NewReader([]byte("PK-zip-bytes")), http.StatusOK)
 
 	if len(eng.deploys) != 1 {

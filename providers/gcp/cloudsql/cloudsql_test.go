@@ -757,3 +757,10 @@ func TestChildNameRejectsSlash(t *testing.T) {
 		t.Error("CreateUser with '/' in name: expected InvalidArgument")
 	}
 }
+
+func TestDescribeMissingBackupRun(t *testing.T) {
+	_, err := New(config.NewOptions()).DescribeSnapshots(t.Context(), []string{"1"}, "none")
+	if !cerrors.IsNotFound(err) || cerrors.Message(err) != "backup run 1 not found" {
+		t.Errorf("err = %v, want NotFound", err)
+	}
+}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -23,6 +24,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 )
 
 func TestValidSnapshotName(t *testing.T) {
@@ -54,17 +57,25 @@ func TestParseSnapshotFlags(t *testing.T) {
 }
 
 func TestSnapshotSaveListLoadDelete(t *testing.T) {
-	var posted string
+	var (
+		posted []byte
+		asked  string
+	)
+
+	bundle, err := persisttest.Export(t.Context(), map[string]persist.Services{"aws": {}}, persist.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
-			_, _ = w.Write([]byte(`{"schemaVersion":1,"providers":{"aws":{}}}`))
+			asked = r.URL.Query().Get("name")
+			_, _ = w.Write(bundle)
 
 			return
 		}
 
-		b, _ := io.ReadAll(r.Body)
-		posted = string(b)
+		posted, _ = io.ReadAll(r.Body)
 		_, _ = w.Write([]byte(`{"status":"restored"}`))
 	}))
 	defer srv.Close()
@@ -82,6 +93,10 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 		t.Fatalf("saved file missing: %v", err)
 	}
 
+	if asked != "s1" {
+		t.Fatalf("save asked for a snapshot named %q, want s1", asked)
+	}
+
 	// a second save without --force is refused
 	if err := snapshotSave(dir, "s1", false); !errors.Is(err, errSnapExists) {
 		t.Fatalf("save(exists) = %v, want errSnapExists", err)
@@ -91,8 +106,8 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 	if err := snapshotLoad(dir, "s1"); err != nil {
 		t.Fatalf("load: %v", err)
 	}
-	if !strings.Contains(posted, `"schemaVersion"`) || !strings.Contains(posted, `"name": "s1"`) {
-		t.Fatalf("posted snapshot missing schema/meta: %s", posted)
+	if !bytes.Equal(posted, bundle) {
+		t.Fatalf("posted snapshot = %s, want the one the server sent", posted)
 	}
 
 	// loading a missing snapshot is a clear error
@@ -107,6 +122,72 @@ func TestSnapshotSaveListLoadDelete(t *testing.T) {
 	if err := snapshotDelete(dir, "s1"); !errors.Is(err, errSnapNotFound) {
 		t.Fatalf("delete(again) = %v, want errSnapNotFound", err)
 	}
+}
+
+// TestSnapshotSaveRejectsBundleWithoutEnd: a save whose server stopped halfway
+// is still valid JSON, but has no end marker. The command fails and installs
+// no file.
+func TestSnapshotSaveRejectsBundleWithoutEnd(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"format":"cloudemu-snapshot","formatVersion":7,"providers":{}}`))
+	}))
+	defer srv.Close()
+
+	home := t.TempDir()
+	if err := os.WriteFile(endpointsPath(home), []byte(`{"aws":"`+srv.URL+`"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "save", func() error {
+		if err := runSnapshot([]string{"save", "cut", "--home", home}); err == nil {
+			return fmt.Errorf("%w: exit 0 for a bundle without an end", errUnexpected)
+		}
+
+		files, err := os.ReadDir(snapshotsDir(home))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+
+		if len(files) > 0 {
+			return fmt.Errorf("%w: file installed: %s", errUnexpected, files[0].Name())
+		}
+
+		return nil
+	})
+}
+
+// TestSnapshotListReadsHeaderOnly: list shows the name, time and providers of a
+// saved file from its header, also when the rest of the file is damaged.
+func TestSnapshotListReadsHeaderOnly(t *testing.T) {
+	home := t.TempDir()
+	if err := os.MkdirAll(snapshotsDir(home), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	const file = `{"format":"cloudemu-snapshot","formatVersion":7,` +
+		`"meta":{"name":"torn","createdAt":"2026-01-02T03:04:05Z","providers":["aws","gcp"]},"providers":{"aws":{"s3":{"sta`
+	if err := os.WriteFile(snapshotFilePath(home, "torn"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	servetest.Expect(t, nil, "list", func() error {
+		files, err := os.ReadDir(snapshotsDir(home))
+		if err != nil {
+			return err
+		}
+
+		info, err := files[0].Info()
+		if err != nil {
+			return err
+		}
+
+		name, created, providers := snapshotRow(snapshotsDir(home), files[0], info)
+		if name != "torn" || created != "2026-01-02T03:04:05Z" || providers != "aws,gcp" {
+			return fmt.Errorf("%w: list failed: %s %s %s", errUnexpected, name, created, providers)
+		}
+
+		return nil
+	})
 }
 
 func TestSnapshotSaveDaemonDown(t *testing.T) {

@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/notificationhubs/armnotificationhubs"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
@@ -47,7 +48,7 @@ func factoryFor(t *testing.T, backend notifdriver.Notification) *armnotification
 		Cloud: myCloud, Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armnotificationhubs.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

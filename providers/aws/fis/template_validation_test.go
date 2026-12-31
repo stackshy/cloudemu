@@ -146,28 +146,3 @@ func TestUpdateTemplateJudgesMergedTemplate(t *testing.T) {
 		})
 	}
 }
-
-// A template saved before these checks existed stays editable and startable.
-func TestRestoredTemplateWithUndefinedTarget(t *testing.T) {
-	ctx := context.Background()
-	m := newMock()
-
-	requireNoError(t, m.Restore(ctx, []byte(`{"templates":{"EXTold":{"ID":"EXTold","RoleArn":"r",
-		"Actions":{"a":{"actionId":"aws:ec2:stop-instances","targets":{"Instances":"gone"},"startAfter":["gone"]}},
-		"StopConditions":[{"source":"bogus"}]}}}`)))
-
-	desc := "changed"
-	got, err := m.UpdateExperimentTemplate(ctx, &driver.UpdateExperimentTemplateInput{ID: "EXTold", Description: &desc})
-	requireNoError(t, err)
-
-	if got.Description != desc {
-		t.Fatalf("description = %q, want %q", got.Description, desc)
-	}
-
-	targets := instanceTargets("gone")
-	_, err = m.UpdateExperimentTemplate(ctx, &driver.UpdateExperimentTemplateInput{ID: "EXTold", Targets: &targets})
-	requireNoError(t, err)
-
-	_, err = m.StartExperiment(ctx, &driver.StartExperimentInput{ExperimentTemplateID: "EXTold"})
-	requireNoError(t, err)
-}

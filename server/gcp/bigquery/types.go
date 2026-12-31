@@ -42,11 +42,6 @@ const (
 	kindTable       = "bigquery#table"
 	kindDatasetList = "bigquery#datasetList"
 	kindTableList   = "bigquery#tableList"
-
-	// modeNullable is the default TableFieldSchema mode. BigQuery echoes it on
-	// every field that omits a mode, so a client that sent no mode reads back
-	// NULLABLE. Omitting it drifts Terraform.
-	modeNullable = "NULLABLE"
 )
 
 // wireDatasetRef mirrors datasetReference.
@@ -90,19 +85,20 @@ type wireAccess struct {
 
 // wireDataset is the datasets resource wire shape.
 type wireDataset struct {
-	Kind                     string            `json:"kind,omitempty"`
-	Etag                     string            `json:"etag,omitempty"`
-	ID                       string            `json:"id,omitempty"`
-	SelfLink                 string            `json:"selfLink,omitempty"`
-	DatasetReference         *wireDatasetRef   `json:"datasetReference,omitempty"`
-	FriendlyName             string            `json:"friendlyName,omitempty"`
-	Description              string            `json:"description,omitempty"`
-	DefaultTableExpirationMs int64Wire         `json:"defaultTableExpirationMs,omitempty"`
-	Labels                   map[string]string `json:"labels,omitempty"`
-	Access                   []wireAccess      `json:"access,omitempty"`
-	Location                 string            `json:"location,omitempty"`
-	CreationTime             string            `json:"creationTime,omitempty"`
-	LastModifiedTime         string            `json:"lastModifiedTime,omitempty"`
+	Kind                         string            `json:"kind,omitempty"`
+	Etag                         string            `json:"etag,omitempty"`
+	ID                           string            `json:"id,omitempty"`
+	SelfLink                     string            `json:"selfLink,omitempty"`
+	DatasetReference             *wireDatasetRef   `json:"datasetReference,omitempty"`
+	FriendlyName                 string            `json:"friendlyName,omitempty"`
+	Description                  string            `json:"description,omitempty"`
+	DefaultTableExpirationMs     int64Wire         `json:"defaultTableExpirationMs,omitempty"`
+	DefaultPartitionExpirationMs int64Wire         `json:"defaultPartitionExpirationMs,omitempty"`
+	Labels                       map[string]string `json:"labels,omitempty"`
+	Access                       []wireAccess      `json:"access,omitempty"`
+	Location                     string            `json:"location,omitempty"`
+	CreationTime                 string            `json:"creationTime,omitempty"`
+	LastModifiedTime             string            `json:"lastModifiedTime,omitempty"`
 }
 
 // wireField is one schema column, recursive for RECORD/STRUCT nesting.

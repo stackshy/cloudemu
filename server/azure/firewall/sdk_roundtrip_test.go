@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -27,12 +27,6 @@ const (
 	polName  = "pol-1"
 	provider = "Microsoft.Network"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // newServer stands up the full Azure wire server backed by a fresh in-memory
 // provider. The VNet, LB and AppGateway handlers are wired too so we prove the
@@ -101,7 +95,7 @@ func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 func firewallClient(t *testing.T, ts *httptest.Server) *armnetwork.AzureFirewallsClient {
 	t.Helper()
 
-	c, err := armnetwork.NewAzureFirewallsClient(testSub, fakeCred{}, clientOpts(ts))
+	c, err := armnetwork.NewAzureFirewallsClient(testSub, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewAzureFirewallsClient: %v", err)
 	}
@@ -112,7 +106,7 @@ func firewallClient(t *testing.T, ts *httptest.Server) *armnetwork.AzureFirewall
 func policyClient(t *testing.T, ts *httptest.Server) *armnetwork.FirewallPoliciesClient {
 	t.Helper()
 
-	c, err := armnetwork.NewFirewallPoliciesClient(testSub, fakeCred{}, clientOpts(ts))
+	c, err := armnetwork.NewFirewallPoliciesClient(testSub, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewFirewallPoliciesClient: %v", err)
 	}

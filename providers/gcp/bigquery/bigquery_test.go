@@ -8,6 +8,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -151,9 +153,47 @@ func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
 	requireNoError(t, err)
 
-	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition on etag mismatch, got %v", err)
+	for _, edit := range []func(context.Context, string, string, *driver.DatasetPatch) (*driver.Dataset, error){
+		m.PatchDataset, m.UpdateDataset,
+	} {
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		ds, err := edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireConditionNotMet(t, err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	for _, edit := range []func(context.Context, string, string, string, *driver.TablePatch) (*driver.Table, error){
+		m.PatchTable, m.UpdateTable,
+	} {
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		tbl, err := edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireConditionNotMet(t, err)
+	}
+}
+
+func requireConditionNotMet(t *testing.T, err error) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != cerrors.FailedPrecondition || cerrors.ReasonOf(err) != driver.ReasonConditionNotMet {
+		t.Fatalf("stale etag: got %v (reason %q), want FailedPrecondition %q", err, cerrors.ReasonOf(err), driver.ReasonConditionNotMet)
 	}
 }
 
@@ -167,9 +207,9 @@ func TestDeleteDatasetContentsGuard(t *testing.T) {
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
 	requireNoError(t, err)
 
-	// Non-empty without deleteContents -> FailedPrecondition.
-	if err := m.DeleteDataset(ctx, testProject, "ds1", false); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition, got %v", err)
+	// Non-empty without deleteContents is resourceInUse.
+	if err := m.DeleteDataset(ctx, testProject, "ds1", false); cerrors.ReasonOf(err) != driver.ReasonDatasetInUse {
+		t.Fatalf("want %s, got %v", driver.ReasonDatasetInUse, err)
 	}
 
 	// deleteContents=true succeeds.
@@ -267,10 +307,10 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	restored := New(&config.Options{})
+	restored := New(config.NewOptions())
 	requireNoError(t, restored.Restore(ctx, data))
 
 	ds, err := restored.GetDataset(ctx, testProject, "ds1")
@@ -411,5 +451,182 @@ func TestGetTableView(t *testing.T) {
 
 	if _, err := m.GetTableView(ctx, testProject, "ds1", "absent", "SOME"); !cerrors.IsNotFound(err) {
 		t.Errorf("absent table = %v, want NotFound", err)
+	}
+}
+
+// TestTableModeDefaults gives a field that names no mode NULLABLE, nested
+// fields too, on an insert and on a patch.
+func TestTableModeDefaults(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	schema := []driver.Field{{Name: "addr", Type: "RECORD", Mode: "REPEATED", Fields: []driver.Field{{Name: "zip", Type: "STRING"}}}}
+
+	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", Schema: schema})
+	requireNoError(t, err)
+
+	patched, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+	requireNoError(t, err)
+
+	for name, tbl := range map[string]*driver.Table{"insert": created, "patch": patched} {
+		if f := tbl.Schema[0]; f.Mode != "REPEATED" || f.Fields[0].Mode != "NULLABLE" {
+			t.Errorf("%s: schema = %+v", name, tbl.Schema)
+		}
+	}
+
+	if schema[0].Fields[0].Mode != "" {
+		t.Error("the caller's schema changed")
+	}
+}
+
+// TestPatchTimePartitioningMerge keeps omitted timePartitioning fields on PATCH
+// and checks the merged spec.
+func TestPatchTimePartitioningMerge(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "p1",
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR", Field: "ts"},
+	})
+	requireNoError(t, err)
+
+	patched, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioningSet: true,
+		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: 432000000},
+	})
+	requireNoError(t, err)
+
+	want := driver.TimePartitioning{Type: "HOUR", Field: "ts", ExpirationMs: 432000000}
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("timePartitioning = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// An omitted expirationMs keeps the existing one on PATCH.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioningSet: true,
+		TimePartitioning:    &driver.TimePartitioning{Type: "DAY"},
+	})
+	requireNoError(t, err)
+
+	want = driver.TimePartitioning{Type: "DAY", Field: "ts", ExpirationMs: 432000000}
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("timePartitioning = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
+	// Negative expiration on PATCH is still rejected and leaves the table unchanged.
+	if _, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioningSet: true,
+		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: -1},
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("negative expirationMs = %v, want InvalidArgument", err)
+	}
+
+	// PUT replaces timePartitioning rather than merging, so missing type fails.
+	if _, err := m.UpdateTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
+		TimePartitioningSet: true,
+		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: 432000000},
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PUT without type = %v, want InvalidArgument", err)
+	}
+}
+
+// TestDefaultPartitionExpirationOverridesTable ensures defaultPartitionExpirationMs
+// propagates to partitioned tables and suppresses defaultTableExpirationMs.
+func TestDefaultPartitionExpirationOverridesTable(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	ds, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
+		DatasetID:                    "ds1",
+		DefaultTableExpirationMs:     7200000,
+		DefaultPartitionExpirationMs: 86400000,
+	})
+	requireNoError(t, err)
+
+	if ds.DefaultPartitionExpirationMs != 86400000 {
+		t.Fatalf("defaultPartitionExpirationMs = %d, want 86400000", ds.DefaultPartitionExpirationMs)
+	}
+
+	// Non-partitioned table gets defaultTableExpirationMs.
+	plain, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "plain"})
+	requireNoError(t, err)
+
+	if want := plain.CreationTime.Add(7200000 * time.Millisecond); !plain.ExpirationTime.Equal(want) {
+		t.Fatalf("plain expirationTime = %v, want %v", plain.ExpirationTime, want)
+	}
+
+	// Partitioned table ignores defaultTableExpirationMs and inherits defaultPartitionExpirationMs.
+	part, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "part",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	requireNoError(t, err)
+
+	if !part.ExpirationTime.IsZero() {
+		t.Fatalf("partitioned table expirationTime = %v, want zero", part.ExpirationTime)
+	}
+
+	if part.TimePartitioning == nil || part.TimePartitioning.ExpirationMs != 86400000 {
+		t.Fatalf("partitioned table timePartitioning = %+v, want expirationMs=86400000", part.TimePartitioning)
+	}
+
+	// Explicit timePartitioning.expirationMs overrides the default, still no table expiration.
+	explicit, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "explicit",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY", ExpirationMs: 172800000},
+	})
+	requireNoError(t, err)
+
+	if !explicit.ExpirationTime.IsZero() || explicit.TimePartitioning.ExpirationMs != 172800000 {
+		t.Fatalf("explicit table = exp:%v tp:%+v, want zero exp and 172800000", explicit.ExpirationTime, explicit.TimePartitioning)
+	}
+
+	// Clearing defaultPartitionExpirationMs lets new partitioned tables inherit defaultTableExpirationMs again.
+	var zero int64
+	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{DefaultPartitionExpirationMs: &zero})
+	requireNoError(t, err)
+
+	after, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{
+		TableID:          "after",
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	requireNoError(t, err)
+
+	if want := after.CreationTime.Add(7200000 * time.Millisecond); !after.ExpirationTime.Equal(want) {
+		t.Fatalf("after expirationTime = %v, want %v", after.ExpirationTime, want)
+	}
+
+	if after.TimePartitioning.ExpirationMs != 0 {
+		t.Fatalf("after timePartitioning.expirationMs = %d, want 0", after.TimePartitioning.ExpirationMs)
+	}
+}
+
+// TestIfMatchWildcardOnProvider checks that IfMatch ["*"] matches any etag directly
+// in the provider, not only in the HTTP handler.
+func TestIfMatchWildcardOnProvider(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	if _, err := m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{
+		IfMatch: []string{"*"},
+		Etag:    "stale",
+	}); err != nil {
+		t.Fatalf("IfMatch * on dataset = %v, want nil", err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
+	requireNoError(t, err)
+
+	if _, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{
+		IfMatch: []string{"*"},
+		Etag:    "stale",
+	}); err != nil {
+		t.Fatalf("IfMatch * on table = %v, want nil", err)
 	}
 }

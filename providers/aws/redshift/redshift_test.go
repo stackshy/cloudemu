@@ -92,7 +92,8 @@ func TestClusterLifecycle(t *testing.T) {
 
 	clusters, err := m.DescribeClusters(ctx, []string{"warehouse"})
 	requireNoError(t, err)
-	assertEqual(t, "stopped", clusters[0].State)
+	// Redshift has no stopped state: a stop is a pause.
+	assertEqual(t, "paused", clusters[0].State)
 
 	// Idempotent stop on already-stopped.
 	requireNoError(t, m.StopCluster(ctx, "warehouse"))
@@ -148,6 +149,9 @@ func TestModifyCluster_FieldLevelMerge(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateCluster(ctx, rdbdriver.ClusterConfig{ID: "warehouse"})
+	requireNoError(t, err)
+
+	_, err = m.CreateClusterSecurityGroup(ctx, "classic-sg", "legacy access", nil)
 	requireNoError(t, err)
 
 	allowUpgrade := false

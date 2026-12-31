@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
+	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -32,7 +33,8 @@ import (
 func newGapicKMS(t *testing.T) *kms.KeyManagementClient {
 	t.Helper()
 
-	srv := gcpserver.New(gcpserver.Drivers{Clock: config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))})
+	cloud := cloudemu.NewGCP(config.WithClock(config.NewFakeClock(time.Date(2026, 9, 6, 12, 0, 0, 0, time.UTC))))
+	srv := gcpserver.New(gcpserver.Drivers{KMS: cloud.KMS, ResourceIAM: cloud.ResourceIAM})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -285,5 +287,31 @@ func TestKMSAsymmetricDecryptAndMAC(t *testing.T) {
 	})
 	if err != nil || len(rnd.GetData()) != 32 {
 		t.Fatalf("GenerateRandomBytes = %d bytes, %v", len(rnd.GetData()), err)
+	}
+}
+
+// TestKMSAsymmetricSignDigestAndDataExclusive covers digest and data being
+// mutually exclusive for pre-hashed and raw-data algorithms alike.
+func TestKMSAsymmetricSignDigestAndDataExclusive(t *testing.T) {
+	ctx := context.Background()
+	c := newGapicKMS(t)
+	msg := []byte("sign me")
+	sum := sha256.Sum256(msg)
+	digest := &kmspb.Digest{Digest: &kmspb.Digest_Sha256{Sha256: sum[:]}}
+
+	for id, alg := range map[string]kmspb.CryptoKeyVersion_CryptoKeyVersionAlgorithm{
+		"ec": kmspb.CryptoKeyVersion_EC_SIGN_P256_SHA256,
+		"ed": kmspb.CryptoKeyVersion_EC_SIGN_ED25519,
+	} {
+		t.Run(id, func(t *testing.T) {
+			ver := mustGapicKey(t, c, id, kmspb.CryptoKey_ASYMMETRIC_SIGN, alg) + "/cryptoKeyVersions/1"
+
+			_, err := c.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{Name: ver, Digest: digest, Data: msg})
+			wantStatus(t, err, "INVALID_ARGUMENT", "digest and data")
+
+			if _, err = c.AsymmetricSign(ctx, &kmspb.AsymmetricSignRequest{Name: ver, Data: msg}); err != nil {
+				t.Fatalf("AsymmetricSign with data only: %v", err)
+			}
+		})
 	}
 }

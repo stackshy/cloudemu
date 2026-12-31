@@ -87,9 +87,15 @@ type Operation struct {
 	TargetName string
 	Kind       string // policy | accessLevel | servicePerimeter
 	Type       string // create | update | delete
+	// Policy or Child is the resource as the call left it, both nil after a
+	// delete.
+	Policy *Policy
+	Child  *Child
 }
 
 // AccessContextManager is the control-plane interface a provider implements.
+//
+//cloudemu:primary
 type AccessContextManager interface {
 	CreatePolicy(ctx context.Context, cfg *PolicyConfig) (*Policy, *Operation, error)
 	GetPolicy(ctx context.Context, number string) (*Policy, error)

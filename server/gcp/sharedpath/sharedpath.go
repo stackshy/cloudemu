@@ -9,8 +9,8 @@
 //   - the Host header, <api>.googleapis.com (also <api>.mtls.googleapis.com,
 //     <region>-<api>.googleapis.com and <api>.localhost), or
 //   - a path alias whose first segment is the googleapis host, for example
-//     http://localhost:4569/alloydb.googleapis.com/v1/projects/... Rewrite
-//     strips that segment before dispatch and records the label.
+//     http://localhost:4569/alloydb.googleapis.com/v1/projects/... The
+//     server strips that segment before routing and records the host.
 //
 // API honors only the labels in a fixed set, so an unknown label never makes a
 // handler yield. Named also reports the googleapis hosts outside that set, for a
@@ -48,6 +48,9 @@ const (
 	SecretManager       = "secretmanager"
 )
 
+// Compute is the label of the compute API, which shares no path.
+const Compute = "compute"
+
 const (
 	googleapisSuffix = ".googleapis.com"
 	localhostSuffix  = ".localhost"
@@ -61,7 +64,7 @@ type (
 	hostKey struct{}
 )
 
-// API returns the hinted label: the one Rewrite recorded from the path alias,
+// API returns the hinted label: the one WithHost recorded from the path alias,
 // else the one in the Host header. It returns "" when neither names a known
 // label.
 func API(r *http.Request) string {
@@ -122,57 +125,16 @@ func Yield(r *http.Request, mine string, group ...string) bool {
 	return false
 }
 
-// Rewrite is a server pre-dispatch hook. When the first path segment ends in
-// ".googleapis.com" it strips that segment from the path, records the host
-// and its label when that is known, and returns the replacement request. Any other path is
-// returned unchanged. It never stops dispatch.
-func Rewrite(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-	host, rest, ok := splitAlias(r.URL.Path)
-	if !ok {
-		return r, true
-	}
+// WithHost returns ctx with host and its label (when known) as the hint, which
+// wins over the Host header.
+func WithHost(ctx context.Context, host string) context.Context {
+	ctx = context.WithValue(ctx, hostKey{}, host)
 
-	ctx := context.WithValue(r.Context(), hostKey{}, host)
 	if label := hostLabel(host); label != "" {
-		ctx = context.WithValue(ctx, ctxKey{}, label)
+		return context.WithValue(ctx, ctxKey{}, label)
 	}
 
-	out := r.WithContext(ctx)
-	u := *r.URL
-	u.Path = rest
-
-	if u.RawPath != "" {
-		if _, rawRest, rawOK := splitAlias(u.RawPath); rawOK {
-			u.RawPath = rawRest
-		} else {
-			u.RawPath = ""
-		}
-	}
-
-	out.URL = &u
-
-	return out, true
-}
-
-// splitAlias splits "/<host>.googleapis.com/rest" into the host and "/rest".
-// It reports false for any path whose first segment is not a googleapis host.
-func splitAlias(path string) (host, rest string, ok bool) {
-	if len(path) < len(googleapisSuffix)+1 || path[0] != '/' {
-		return "", "", false
-	}
-
-	seg := path[1:]
-	rest = "/"
-
-	if i := strings.IndexByte(seg, '/'); i >= 0 {
-		seg, rest = seg[:i], seg[i:]
-	}
-
-	if len(seg) <= len(googleapisSuffix) || !strings.HasSuffix(strings.ToLower(seg), googleapisSuffix) {
-		return "", "", false
-	}
-
-	return seg, rest, true
+	return ctx
 }
 
 // hostName returns host in lower case, without its port.

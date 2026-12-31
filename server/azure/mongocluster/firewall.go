@@ -3,8 +3,9 @@ package mongocluster
 import (
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
 )
 
 const (
@@ -31,7 +32,7 @@ type firewallRuleBody struct {
 // listFirewallRules serves GET .../firewallRules.
 func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -54,7 +55,7 @@ func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request, rp *
 // completes them inline (200 or 201 with the body, 204 for delete).
 func (h *Handler) serveFirewallRules(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.Depth > firewallItemDepth || rp.SubResourceAction != "" {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown sub-resource path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType, "unknown sub-resource path"))
 		return
 	}
 
@@ -83,7 +84,7 @@ func (h *Handler) serveFirewallRules(w http.ResponseWriter, r *http.Request, rp 
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -93,7 +94,7 @@ func (h *Handler) putFirewallRule(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	in := mongocluster.FirewallRule{Name: rp.SubResourceName}
+	in := driver.FirewallRule{Name: rp.SubResourceName}
 	if body.Properties != nil {
 		in.StartIPAddress, in.EndIPAddress = body.Properties.StartIPAddress, body.Properties.EndIPAddress
 	}
@@ -112,7 +113,7 @@ func (h *Handler) putFirewallRule(w http.ResponseWriter, r *http.Request, rp *az
 	azurearm.WriteJSON(w, status, toFirewallRuleBody(rp, &rule))
 }
 
-func toFirewallRuleBody(rp *azurearm.ResourcePath, rule *mongocluster.FirewallRule) firewallRuleBody {
+func toFirewallRuleBody(rp *azurearm.ResourcePath, rule *driver.FirewallRule) firewallRuleBody {
 	return firewallRuleBody{
 		ID: azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, clusterType, rp.ResourceName) +
 			"/" + subFirewallRules + "/" + rule.Name,

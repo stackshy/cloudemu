@@ -14,6 +14,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	sqlprovider "github.com/stackshy/cloudemu/v2/providers/azure/sql"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -54,7 +55,7 @@ func newAsyncFactory(t *testing.T) (*armsql.ClientFactory, *config.FakeClock) {
 		},
 	}
 
-	cf, err := armsql.NewClientFactory("sub-1", fakeCred{}, armOpts)
+	cf, err := armsql.NewClientFactory("sub-1", sdkconfig.AzureCredential(), armOpts)
 	if err != nil {
 		t.Fatal(err)
 	}

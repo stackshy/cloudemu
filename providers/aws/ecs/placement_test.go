@@ -15,10 +15,10 @@ import (
 func ecsException(t *testing.T, err error) string {
 	t.Helper()
 
-	var ex interface{ ECSException() string }
-	require.ErrorAs(t, err, &ex)
+	reason := errors.ReasonOf(err)
+	require.NotEmpty(t, reason, "%v", err)
 
-	return ex.ECSException()
+	return reason
 }
 
 // registerWeb registers a single-container task definition with the given

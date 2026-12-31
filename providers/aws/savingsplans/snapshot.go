@@ -17,8 +17,8 @@ type spSnapshot struct {
 }
 
 // Snapshot captures the purchased plans and the client-token index. The
-// offering catalog is static and rebuilt by New. includeAssets is unused.
-func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// offering catalog is static and rebuilt by New. IncludeBodies is unused.
+func (s *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -27,14 +27,14 @@ func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("savingsplans: snapshot plans: %w", err)
 	}
 
-	return json.Marshal(spSnapshot{Plans: plans, ByToken: s.byToken})
+	return snapshot.Encoded(spSnapshot{Plans: plans, ByToken: s.byToken})
 }
 
 // Restore replaces the plans and the client-token index with a snapshot.
-func (s *Mock) Restore(_ context.Context, raw json.RawMessage) error {
+func (s *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap spSnapshot
-	if len(raw) > 0 {
-		if err := json.Unmarshal(raw, &snap); err != nil {
+	if len(seg.State) > 0 {
+		if err := json.Unmarshal(seg.State, &snap); err != nil {
 			return fmt.Errorf("savingsplans: restore: %w", err)
 		}
 	}

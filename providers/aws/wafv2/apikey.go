@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -33,7 +32,7 @@ func (m *Mock) CreateAPIKey(_ context.Context, scope string, tokenDomains []stri
 		APIKey:       apiKey,
 		TokenDomains: copyStrings(tokenDomains),
 		Version:      apiKeyVersion,
-		Created:      time.Now().Unix(),
+		Created:      m.opts.Clock.Now().Unix(),
 	}
 
 	return apiKey, nil

@@ -1,6 +1,10 @@
 package blobstorage
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
+)
 
 // BlobFunctionTriggerSink delivers a just-written blob's content to any Azure
 // Function whose function.json declares a blobTrigger input binding on the
@@ -37,7 +41,7 @@ func (m *Mock) dispatchFunctionTrigger(ctx context.Context, obj *blobObject, con
 		return
 	}
 
-	data, err := m.loadObjectData(ctx, container, obj)
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, obj.Data)
 	if err != nil {
 		return
 	}

@@ -79,13 +79,18 @@ func createSet[T any](m *Mock, s setStore[T], in setInput) (string, error) {
 		return "", err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var out string
 
-	setID := idgen.GenerateID("")
-	s.storeOf(dd)[setID] = s.build(setID, in, m.now())
+	err = m.editDetector(dd, func(dd *detectorData) error {
+		setID := idgen.GenerateID("")
+		s.storeOf(dd)[setID] = s.build(setID, in, m.now())
 
-	return setID, nil
+		out = setID
+
+		return nil
+	})
+
+	return out, err
 }
 
 // getSet returns a deep copy of a stored set, or ResourceNotFound.
@@ -94,9 +99,6 @@ func getSet[T any](m *Mock, s setStore[T], detectorID, setID string) (*T, error)
 	if err != nil {
 		return nil, err
 	}
-
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
 
 	cur, ok := s.storeOf(dd)[setID]
 	if !ok {
@@ -115,19 +117,18 @@ func updateSet[T any](m *Mock, s setStore[T], detectorID, setID string, patch se
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDetector(dd, func(dd *detectorData) error {
+		store := s.storeOf(dd)
 
-	store := s.storeOf(dd)
+		cur, ok := store[setID]
+		if !ok {
+			return badRequest(s.notFoundMsg, setID)
+		}
 
-	cur, ok := store[setID]
-	if !ok {
-		return badRequest(s.notFoundMsg, setID)
-	}
+		store[setID] = s.apply(cur, patch, m.now())
 
-	store[setID] = s.apply(cur, patch, m.now())
-
-	return nil
+		return nil
+	})
 }
 
 // deleteSet removes a stored set under the detector lock, or ResourceNotFound.
@@ -137,15 +138,14 @@ func deleteSet[T any](m *Mock, s setStore[T], detectorID, setID string) error {
 		return err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	return m.editDetector(dd, func(dd *detectorData) error {
+		store := s.storeOf(dd)
+		if _, ok := store[setID]; !ok {
+			return badRequest(s.notFoundMsg, setID)
+		}
 
-	store := s.storeOf(dd)
-	if _, ok := store[setID]; !ok {
-		return badRequest(s.notFoundMsg, setID)
-	}
+		delete(store, setID)
 
-	delete(store, setID)
-
-	return nil
+		return nil
+	})
 }

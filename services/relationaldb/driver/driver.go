@@ -51,6 +51,18 @@ func HAEnabled(mode string) bool {
 	return mode == HAModeSameZone || mode == HAModeZoneRedundant
 }
 
+// HAModeOr is mode, or when it is empty the mode multiAZ stands for.
+func HAModeOr(mode string, multiAZ bool) string {
+	switch {
+	case mode != "":
+		return mode
+	case multiAZ:
+		return HAModeZoneRedundant
+	default:
+		return HAModeDisabled
+	}
+}
+
 // ValidHAMode reports whether mode is an accepted highAvailability.mode value.
 // The empty string is valid: it means "not specified" (no HA change on an
 // update, HA disabled on a create). Any other non-enum value is rejected, so a
@@ -124,6 +136,11 @@ type InstanceConfig struct {
 	// (AWS RDS DeletionProtection); defaults to false. For Aurora, protection is
 	// managed at the cluster level, so this stays false on member instances.
 	DeletionProtection bool
+	// CopyTagsToSnapshot copies the instance's tags to its snapshots, and
+	// EnabledLogExports lists the log types exported to CloudWatch Logs. Both
+	// are AWS RDS attributes; other engines leave them unset.
+	CopyTagsToSnapshot bool
+	EnabledLogExports  []string
 	// HighAvailabilityMode is the Azure Flexible Server HA mode
 	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty for engines with no such
 	// concept. StandbyAvailabilityZone is the zone the standby replica runs in
@@ -228,6 +245,10 @@ type Instance struct {
 	// KmsKeyId) on read; empty for unencrypted instances / other engines.
 	KmsKeyID           string
 	DeletionProtection bool
+	// CopyTagsToSnapshot / EnabledLogExports echo the AWS RDS DBInstance
+	// attributes; unset for other engines.
+	CopyTagsToSnapshot bool
+	EnabledLogExports  []string
 	// HighAvailabilityMode / StandbyAvailabilityZone echo the Azure Flexible
 	// Server HA configuration on read; empty for engines with no HA concept.
 	HighAvailabilityMode    string
@@ -262,7 +283,7 @@ type Instance struct {
 	GCPStorageAutoResize bool
 	// GCPSettingsVersion is Cloud SQL's server-managed settings.settingsVersion:
 	// 1 on create, incremented by every successful settings update. Zero for
-	// AWS RDS / Redshift (and for state persisted before the field existed).
+	// AWS RDS / Redshift.
 	GCPSettingsVersion int64
 	// AzureFlex echoes the Azure Flexible Server storage and backup toggles,
 	// resolved to concrete values on create. Zero for other engines.
@@ -280,6 +301,12 @@ type Instance struct {
 // same input type backs ModifyInstance and ModifyCluster).
 type ModifyInstanceInput struct {
 	InstanceClass string
+	// DatabaseFlags replaces the flags of an AlloyDB instance; nil means "no
+	// change" and an empty map clears them. Other engines ignore it.
+	DatabaseFlags map[string]string
+	// AutomatedBackup updates the backup policy of an AlloyDB cluster
+	// (ModifyCluster only); nil means "no change". Other engines ignore it.
+	AutomatedBackup *AlloyDBAutomatedBackupUpdate
 	// SKUTier updates the Azure Flexible Server compute tier
 	// ("Burstable"/"GeneralPurpose"/"MemoryOptimized"); empty means "no change".
 	// Other engines ignore it.
@@ -317,6 +344,12 @@ type ModifyInstanceInput struct {
 	// AutoMinorVersionUpgrade updates the AWS RDS DBInstance attribute; nil means
 	// "no change". Other engines ignore it.
 	AutoMinorVersionUpgrade *bool
+	// CopyTagsToSnapshot updates the AWS RDS DBInstance attribute; nil means "no
+	// change". EnableLogExports and DisableLogExports are the
+	// CloudwatchLogsExportConfiguration log types to add and remove.
+	CopyTagsToSnapshot *bool
+	EnableLogExports   []string
+	DisableLogExports  []string
 	// HighAvailabilityMode updates the Azure Flexible Server HA mode
 	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty means "no change".
 	// StandbyAvailabilityZone updates the standby replica's zone when HA is
@@ -354,6 +387,10 @@ type ModifyInstanceInput struct {
 	AllowVersionUpgrade *bool
 	PubliclyAccessible  *bool
 	Encrypted           *bool
+	// KmsKeyID / ManualSnapshotRetentionPeriod are the Redshift ModifyCluster
+	// inputs of the same name; empty / nil means "no change". Redshift-only.
+	KmsKeyID                      string
+	ManualSnapshotRetentionPeriod *int
 	// MaintenanceTrackName / ElasticIP are the Redshift ModifyCluster
 	// MaintenanceTrackName / ElasticIp inputs; empty means "no change".
 	// Redshift-only.
@@ -543,6 +580,10 @@ type ClusterConfig struct {
 	AllowVersionUpgrade   *bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// ManualSnapshotRetentionPeriod is the retention (days, or -1 for no limit)
+	// new manual snapshots of a Redshift cluster get; nil means the AWS default
+	// of -1. Redshift-only.
+	ManualSnapshotRetentionPeriod *int
 	// IAMRoles / DefaultIAMRoleARN are the Redshift CreateCluster IamRoles and
 	// DefaultIamRoleArn inputs; empty for RDS/Aurora/Azure/GCP.
 	IAMRoles          []string
@@ -627,6 +668,9 @@ type Cluster struct {
 	AllowVersionUpgrade   bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// ManualSnapshotRetentionPeriod is the Redshift default retention for new
+	// manual snapshots, in days; -1 keeps them forever. Zero for RDS/Aurora/Azure/GCP.
+	ManualSnapshotRetentionPeriod int
 	// IAMRoles are the IAM role ARNs associated with a Redshift cluster
 	// (ClusterIamRoles on describe) and DefaultIAMRoleARN is the one of them
 	// marked as the cluster default. Empty for non-Redshift engines.
@@ -721,12 +765,20 @@ type ClusterSnapshotConfig struct {
 	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
 	// in days (-1 keeps it forever). Nil means omitted, which is -1.
 	ManualSnapshotRetentionPeriod *int
+	// Description and DisplayName are the texts of an AlloyDB backup. Other
+	// engines ignore them.
+	Description string
+	DisplayName string
 }
 
 // ClusterSnapshot describes a cluster snapshot.
 type ClusterSnapshot struct {
-	ID            string
-	ARN           string
+	ID  string
+	ARN string
+	// Description and DisplayName are what the caller gave an AlloyDB backup;
+	// empty for other engines.
+	Description   string
+	DisplayName   string
 	ClusterID     string
 	Engine        string
 	EngineVersion string
@@ -751,13 +803,16 @@ type ClusterSnapshot struct {
 	CreatedAt      time.Time
 	Tags           map[string]string
 	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
-	// in days; -1 keeps it forever. Zero is never valid and reads as -1 (rows
-	// saved before the field existed). Unused outside Redshift.
+	// in days; -1 keeps it forever. Zero is never valid. Unused outside
+	// Redshift.
 	ManualSnapshotRetentionPeriod int
 	// ManualSnapshotRemainingDays is the days left before a Redshift manual
 	// snapshot passes its retention period. Worked out on read, never stored,
 	// and nil when the snapshot is kept forever.
 	ManualSnapshotRemainingDays *int `json:"-"`
+	// SourceSettings are the Redshift cluster settings a restore inherits. Nil
+	// outside Redshift.
+	SourceSettings *RedshiftSnapshotSettings `json:",omitempty"`
 	// AllocatedStorage / EngineMode capture the source cluster's shape at
 	// snapshot time so RestoreDBClusterFromSnapshot can reproduce it instead of
 	// leaving the restored cluster with the Go zero value. Zero/empty on
@@ -798,10 +853,16 @@ type RestoreInstanceInput struct {
 	// taken from the backup."
 	StorageType string
 	Iops        int
+	// HighAvailabilityMode is the mode an Azure Flexible Server restore asks
+	// for. It has to be a known mode; the restored server has no standby.
+	HighAvailabilityMode string
 }
 
 // RestoreClusterInput configures restoring a cluster from a snapshot.
 type RestoreClusterInput struct {
+	// Redshift holds the RestoreFromClusterSnapshot overrides. Nil restores the
+	// cluster with the snapshot's own settings. Unused outside Redshift.
+	Redshift     *RedshiftRestoreOptions
 	NewClusterID string
 	SnapshotID   string
 	// KmsKeyID overrides the encryption key on the restored cluster. When empty,
@@ -811,7 +872,59 @@ type RestoreClusterInput struct {
 	Tags     map[string]string
 }
 
+// RedshiftSnapshotSettings are the source cluster settings a Redshift snapshot
+// carries so a restore can start from them.
+type RedshiftSnapshotSettings struct {
+	Port                             int
+	AutomatedSnapshotRetentionPeriod int
+	PreferredMaintenanceWindow       string
+	MaintenanceTrackName             string
+}
+
+// RedshiftRestoreOptions are the settings RestoreFromClusterSnapshot can
+// change on the new cluster. A zero or nil field keeps the default.
+type RedshiftRestoreOptions struct {
+	// SnapshotARN names the snapshot by its ARN, instead of the snapshot
+	// identifier. Exactly one of the two must be given.
+	SnapshotARN                      string
+	NodeType                         string
+	NumberOfNodes                    int
+	Port                             int
+	Encrypted                        bool
+	PubliclyAccessible               bool
+	AvailabilityZone                 string
+	SubnetGroupName                  string
+	ParameterGroupName               string
+	VPCSecurityGroups                []string
+	ClusterSecurityGroups            []string
+	IAMRoles                         []string
+	DefaultIAMRoleARN                string
+	ElasticIP                        string
+	AllowVersionUpgrade              *bool
+	MaintenanceTrackName             string
+	PreferredMaintenanceWindow       string
+	AutomatedSnapshotRetentionPeriod *int
+	ManualSnapshotRetentionPeriod    *int
+}
+
+// ClusterCredentialsInput is a Redshift GetClusterCredentials request.
+// DurationSeconds 0 takes the default.
+type ClusterCredentialsInput struct {
+	ClusterID       string
+	DBUser          string
+	DurationSeconds int
+}
+
+// ClusterCredentials are temporary database credentials for a Redshift cluster.
+type ClusterCredentials struct {
+	DBUser     string
+	DBPassword string
+	Expiration time.Time
+}
+
 // RelationalDB is the interface that relational-database providers must satisfy.
+//
+//cloudemu:primary
 type RelationalDB interface {
 	// Instances
 	CreateInstance(ctx context.Context, cfg InstanceConfig) (*Instance, error)
@@ -951,6 +1064,9 @@ type Database struct {
 	MaxSizeBytes            int64
 	BackupStorageRedundancy string
 	ReadScale               string
+	// Status is the ARM status of an Azure SQL database (Creating, Scaling,
+	// Online). It is worked out on each read and never stored.
+	Status string `json:",omitempty"`
 }
 
 // Databases is an OPTIONAL capability for managing the logical databases inside
@@ -1124,6 +1240,54 @@ type Failover interface {
 // implement this interface, so their DeleteInstance is used unscoped.
 type ScopedDelete interface {
 	DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error
+}
+
+// FinalSnapshot says what a delete does with the data of the resource: take a
+// snapshot named ID, or none when Skip is set.
+type FinalSnapshot struct {
+	Skip bool
+	ID   string
+	// RetentionPeriod is how many days a Redshift manual snapshot is kept. Nil
+	// takes the cluster's default.
+	RetentionPeriod *int
+}
+
+// FinalSnapshotInstances is an OPTIONAL capability, discovered by type
+// assertion: a delete that takes a final snapshot first. A refused delete
+// leaves no snapshot.
+type FinalSnapshotInstances interface {
+	DeleteInstanceWithSnapshot(ctx context.Context, id string, final FinalSnapshot) error
+}
+
+// FinalSnapshotClusters is FinalSnapshotInstances for clusters.
+type FinalSnapshotClusters interface {
+	DeleteClusterWithSnapshot(ctx context.Context, id string, final FinalSnapshot) error
+}
+
+// ReasonServerNameInUse is the reason of a create whose server name belongs to
+// another resource group: the names are part of a public host name.
+const ReasonServerNameInUse = "Conflict"
+
+// ScopedInstances is an OPTIONAL capability, discovered by type assertion, of
+// the providers that keep instances in resource groups (Azure MySQL/Postgres
+// Flexible Server). An instance outside filter is not found, and the check and
+// the change are one step.
+type ScopedInstances interface {
+	GetInstanceInScope(ctx context.Context, id string, filter scope.Scope) (*Instance, error)
+	ModifyInstanceInScope(ctx context.Context, id string, input ModifyInstanceInput, filter scope.Scope) (*Instance, error)
+}
+
+// VulnerabilityAssessment is the vulnerability assessment setting every Azure
+// SQL server has.
+type VulnerabilityAssessment struct {
+	Server string
+	State  string
+}
+
+// VulnerabilityAssessments is an OPTIONAL capability (Azure SQL), discovered by
+// type assertion.
+type VulnerabilityAssessments interface {
+	GetVulnerabilityAssessment(ctx context.Context, server string) (*VulnerabilityAssessment, error)
 }
 
 // VNetRuleConfig describes a virtual-network rule to create (Azure SQL).
@@ -1481,6 +1645,11 @@ type UserConfig struct {
 	Name     string
 	Host     string
 	Password string
+	// DatabaseRoles are the PostgreSQL roles granted to an AlloyDB user. On
+	// UpdateUser nil means "no change" and an empty list revokes them all, unless
+	// KeepExtraRoles keeps the roles the list does not name. Other engines ignore both.
+	DatabaseRoles  []string
+	KeepExtraRoles bool
 }
 
 // User is a database user account on a server/instance.
@@ -1493,6 +1662,8 @@ type User struct {
 	// engine, but never surfaced back on the wire (Cloud SQL, like AWS/Azure,
 	// does not echo passwords). RDS/Redshift/Azure-SQL consumers leave it empty.
 	Password string
+	// DatabaseRoles are the PostgreSQL roles of an AlloyDB user.
+	DatabaseRoles []string
 }
 
 // Users is an OPTIONAL capability for managing database user accounts,
@@ -2023,6 +2194,49 @@ type AlloyDBClusterConfig struct {
 	Location string
 	// AllocatedIPRange is networkConfig.allocatedIpRange, echoed back.
 	AllocatedIPRange string
+	// AutomatedBackupPolicy holds the settings of the automated backups; nil when
+	// the caller sent none. AutomatedBackupEnabled turns them on.
+	AutomatedBackupPolicy *AlloyDBAutomatedBackupPolicy
+}
+
+// AlloyDBAutomatedBackupPolicy is the automatedBackupPolicy of an AlloyDB
+// cluster, without its enabled flag. Durations use the API's form, such as
+// "3600s". A policy retains by count or by period, not both.
+type AlloyDBAutomatedBackupPolicy struct {
+	BackupWindow    string // at least five minutes; empty means one hour
+	Location        string // empty means the cluster's region
+	KMSKeyName      string
+	Labels          map[string]string
+	RetentionCount  int64  // quantityBasedRetention.count
+	RetentionPeriod string // timeBasedRetention.retentionPeriod
+	WeeklySchedule  *AlloyDBWeeklySchedule
+}
+
+// AlloyDBWeeklySchedule says when automated backups start.
+type AlloyDBWeeklySchedule struct {
+	DaysOfWeek []string // "MONDAY", …
+	StartTimes []AlloyDBTimeOfDay
+}
+
+// AlloyDBTimeOfDay is a UTC time of day.
+type AlloyDBTimeOfDay struct {
+	Hours, Minutes, Seconds, Nanos int64
+}
+
+// AlloyDBAutomatedBackupUpdate changes a cluster's automated backups. Fields
+// names the policy fields to overwrite, in the API's JSON form ("backupWindow",
+// "enabled"); empty overwrites the whole policy.
+type AlloyDBAutomatedBackupUpdate struct {
+	Enabled bool
+	Policy  *AlloyDBAutomatedBackupPolicy
+	Fields  []string
+}
+
+// AlloyDBBackupUpdate changes a backup; a nil field means "no change".
+type AlloyDBBackupUpdate struct {
+	Description *string
+	DisplayName *string
+	Tags        map[string]string
 }
 
 // SecondaryClusterConfig configures a cross-region SECONDARY (read replica)
@@ -2044,6 +2258,7 @@ type AlloyDBInstanceConfig struct {
 	AvailabilityType string // "REGIONAL" | "ZONAL"
 	GceZone          string // ZONAL only; empty picks a zone in the cluster's region
 	Tags             map[string]string
+	DatabaseFlags    map[string]string
 }
 
 // AlloyDBClusterInfo is the AlloyDB-native view of a cluster's extra attributes.
@@ -2056,6 +2271,8 @@ type AlloyDBClusterInfo struct {
 	MaintenanceDay         string
 	PrimaryCluster         string // set for a SECONDARY cluster
 	AllocatedIPRange       string
+	// AutomatedBackupPolicy is nil when the cluster has no policy settings.
+	AutomatedBackupPolicy *AlloyDBAutomatedBackupPolicy
 	// UID is the server-generated system UID (distinct from the resource id).
 	UID string
 	// DisplayName is the caller-supplied display name, empty when unset.
@@ -2075,6 +2292,7 @@ type AlloyDBInstanceInfo struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	DatabaseFlags    map[string]string
 	// CreateTime / UpdateTime are the instance's creation and last-modification
 	// timestamps.
 	CreateTime time.Time
@@ -2095,6 +2313,15 @@ type AlloyDB interface {
 	FailoverInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)
 	RestartInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)
 
+	// UpdateAlloyDBBackup changes the texts and labels of a backup.
+	UpdateAlloyDBBackup(ctx context.Context, id string, update AlloyDBBackupUpdate) (*ClusterSnapshot, error)
+
 	AlloyDBClusterInfo(ctx context.Context, id string) (*AlloyDBClusterInfo, error)
 	AlloyDBInstanceInfo(ctx context.Context, clusterID, instanceID string) (*AlloyDBInstanceInfo, error)
+
+	// OwnsCluster reports whether the named cluster exists and HasClusters whether
+	// there is one. The server routes the clusters path, shared with GKE and
+	// Managed Kafka, by them.
+	OwnsCluster(id string) bool
+	HasClusters() bool
 }

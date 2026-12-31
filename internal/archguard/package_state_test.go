@@ -26,7 +26,7 @@ func TestGuardPackageState(t *testing.T) {
 		sites = append(sites, packageStateSites(p)...)
 	}
 
-	checkRatchet(t, "package_state", sites)
+	checkRatchetClasses(t, "package_state", sites, classAllow)
 }
 
 func TestPackageStateFixtures(t *testing.T) {

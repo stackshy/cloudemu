@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesisvideo"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
@@ -16,8 +17,8 @@ import (
 func requireException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != want {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != want {
 		t.Fatalf("got %v, want %s", err, want)
 	}
 }
@@ -267,7 +268,7 @@ func TestRestoredOverLimitTags(t *testing.T) {
 		"cam": {StreamName: "cam", Version: "v1", Tags: numberedTags(1, 52)},
 	}})
 	requireNoError(t, err)
-	requireNoError(t, m.Restore(ctx, data))
+	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: data}))
 
 	ref := driver.StreamRef{StreamName: "cam"}
 	requireException(t, m.TagStream(ctx, ref, map[string]string{"more": "v"}), "TagsPerResourceExceededLimitException")

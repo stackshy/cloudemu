@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	vpcdriver "github.com/stackshy/cloudemu/v2/services/vpcaccess/driver"
@@ -17,10 +18,8 @@ const (
 )
 
 // createConnector handles POST .../connectors?connectorId=. The id is the query
-// param, falling back to the trailing segment of the body name. The seed hook
-// mints the output-only state (READY), connectedProjects, and the API-defaulted
-// numeric fields so a later GET is stable (the classic connector drift point).
-// The operation completes inline.
+// param, falling back to the trailing segment of the body name. The operation
+// completes inline.
 func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, bodyName, ok := decodeBody(w, r)
 	if !ok {
@@ -32,17 +31,6 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 		id = lastSegment(bodyName)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", connectorIDParam+" is required")
-		return
-	}
-
-	if !h.checkConnectorNetwork(w, r, rt, fields) {
-		return
-	}
-
-	seedConnector(fields)
-
 	res, op, err := h.db.CreateConnector(r.Context(), &vpcdriver.Config{
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})
@@ -51,7 +39,7 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // getConnector handles GET .../connectors/{id}.
@@ -74,11 +62,11 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	page, err := pagination.PaginateSorted(all,
-		func(a, b vpcdriver.Resource) bool { return a.ID < b.ID },
+	page, err := pagination.KeyedPage(all,
+		func(v vpcdriver.Resource) []string { return []string{v.ID, v.Location} }, pagination.Ascending,
 		r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -87,7 +75,7 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 	for i := range page.Items {
 		raw, mErr := toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 
@@ -100,8 +88,8 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request, rt rout
 	})
 }
 
-// patchConnector handles PATCH .../connectors/{id}?updateMask=. Only the masked
-// top-level fields mutate. The operation completes inline.
+// patchConnector handles PATCH .../connectors/{id}?updateMask=. The driver
+// applies the mask. The operation completes inline.
 func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	fields, _, ok := decodeBody(w, r)
 	if !ok {
@@ -118,7 +106,7 @@ func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeResourceOperation(w, op, res)
+	writeResourceOperation(w, op, res)
 }
 
 // deleteConnector handles DELETE .../connectors/{id}. The operation completes
@@ -130,30 +118,11 @@ func (h *Handler) deleteConnector(w http.ResponseWriter, r *http.Request, rt rou
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
-}
-
-// serveOperation resolves a (done) long-running operation poll for a standalone
-// package server (no shared registry). The operation resource name is the
-// request path without the /v1/ version prefix.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
 }
 
-// parseMask splits a comma-separated updateMask query param into field paths.
+// parseMask splits a comma-separated updateMask query param into field paths,
+// each segment under its JSON name.
 func parseMask(raw string) []string {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
@@ -164,9 +133,16 @@ func parseMask(raw string) []string {
 	out := make([]string, 0, len(parts))
 
 	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+		if p = strings.TrimSpace(p); p == "" {
+			continue
 		}
+
+		segments := strings.Split(p, ".")
+		for i := range segments {
+			segments[i] = jsonName(segments[i])
+		}
+
+		out = append(out, strings.Join(segments, "."))
 	}
 
 	return out
@@ -193,29 +169,4 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
-}
-
-// checkConnectorNetwork runs the compute-network cross-check for a connector
-// that names a network. A connector built on a subnet takes both from the
-// subnet and is not checked here.
-func (h *Handler) checkConnectorNetwork(w http.ResponseWriter, r *http.Request, rt route, fields map[string]json.RawMessage) bool {
-	if h.checkNetwork == nil {
-		return true
-	}
-
-	var network, cidr string
-
-	_ = json.Unmarshal(fields["network"], &network)
-	_ = json.Unmarshal(fields["ipCidrRange"], &cidr)
-
-	if network == "" {
-		return true
-	}
-
-	if err := h.checkNetwork(r.Context(), rt.project, network, cidr); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
 }

@@ -1,0 +1,3 @@
+# https://grpc.io/docs/guides/status-codes/
+grpc-code: Unauthenticated
+message: injected credentials error

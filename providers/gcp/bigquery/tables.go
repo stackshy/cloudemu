@@ -1,8 +1,9 @@
 package bigquery
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,9 +31,10 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	}
 
 	now := m.now()
-	stored := cloneTable(tbl)
+	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
+	defaultModes(stored.Schema)
 	stored.Type = tableType(tbl)
 	stored.View = mergeView(nil, tbl.View, true)
 	upperEnums(stored.Schema)
@@ -40,20 +42,29 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, exists := entry.tables[tbl.TableID]; exists {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
-	}
-
-	if stored.ExpirationTime.IsZero() && entry.info.DefaultTableExpirationMs > 0 {
+	if stored.TimePartitioning != nil && entry.info.DefaultPartitionExpirationMs > 0 {
+		if stored.TimePartitioning.ExpirationMs == 0 {
+			stored.TimePartitioning.ExpirationMs = entry.info.DefaultPartitionExpirationMs
+		}
+	} else if stored.ExpirationTime.IsZero() && entry.info.DefaultTableExpirationMs > 0 {
 		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + entry.info.DefaultTableExpirationMs).UTC()
 	}
 
-	entry.tables[tbl.TableID] = stored
+	if !entry.tables.SetIfAbsent(tbl.TableID, stored) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
+	}
 
-	return cloneTable(stored), nil
+	return stored.Clone(), nil
+}
+
+// defaultModes sets the mode of every field that names none, nested ones
+// included.
+// https://cloud.google.com/bigquery/docs/reference/rest/v2/tables#TableFieldSchema
+func defaultModes(fields []driver.Field) {
+	for i := range fields {
+		fields[i].Mode = cmp.Or(fields[i].Mode, "NULLABLE")
+		defaultModes(fields[i].Fields)
+	}
 }
 
 // GetTable returns the table, or NotFound.
@@ -63,15 +74,12 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
-
-	tbl, ok := entry.tables[tableID]
+	tbl, ok := entry.tables.Get(tableID)
 	if !ok {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	return cloneTable(tbl), nil
+	return tbl.Clone(), nil
 }
 
 // GetTableView returns the part of the table that view selects.
@@ -99,15 +107,12 @@ func (m *Mock) ListTables(_ context.Context, project, datasetID string) ([]*driv
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
+	tables := entry.tables.SortedValues()
+	out := make([]*driver.Table, 0, len(tables))
 
-	out := make([]*driver.Table, 0, len(entry.tables))
-	for _, tbl := range entry.tables {
-		out = append(out, cloneTable(tbl))
+	for _, tbl := range tables {
+		out = append(out, tbl.Clone())
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].TableID < out[j].TableID })
 
 	return out, nil
 }
@@ -139,29 +144,32 @@ func (m *Mock) applyTable(
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	var out *driver.Table
 
-	tbl, ok := entry.tables[tableID]
-	if !ok {
+	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
+		tbl := *p
+
+		if err := checkEtag(tbl.Etag, patch.Etag, patch.IfMatch); err != nil {
+			return err
+		}
+
+		if err := checkTablePatch(tbl, patch, replace); err != nil {
+			return err
+		}
+
+		applyTableFields(tbl, patch, replace)
+		tbl.Type = tableType(tbl)
+		tbl.Etag = newEtag()
+		tbl.LastModifiedTime = m.now()
+		out = tbl.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	if !etagMatches(tbl.Etag, patch.Etag, patch.IfMatch) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"Precondition failed: etag mismatch for table %s:%s.%s", project, datasetID, tableID)
-	}
-
-	if err := checkTablePatch(tbl, patch, replace); err != nil {
-		return nil, err
-	}
-
-	applyTableFields(tbl, patch, replace)
-	tbl.Type = tableType(tbl)
-	tbl.Etag = newEtag()
-	tbl.LastModifiedTime = m.now()
-
-	return cloneTable(tbl), nil
+	return out, err
 }
 
 // applyTableFields mutates tbl per patch. In replace mode an omitted field is
@@ -180,7 +188,8 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 	}
 
 	if patch.SchemaSet {
-		tbl.Schema = cloneFields(patch.Schema)
+		tbl.Schema = (&driver.Table{Schema: patch.Schema}).Clone().Schema
+		defaultModes(tbl.Schema)
 		upperEnums(tbl.Schema)
 	} else if replace {
 		tbl.Schema = nil
@@ -195,14 +204,13 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 // expiration fields of a table patch.
 func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace bool) {
 	if patch.TimePartitioning != nil {
-		tp := *patch.TimePartitioning
-		tbl.TimePartitioning = &tp
+		tbl.TimePartitioning = mergeTimePartitioning(tbl.TimePartitioning, patch.TimePartitioning, replace)
 	} else if patch.TimePartitioningSet || replace {
 		tbl.TimePartitioning = nil
 	}
 
 	if patch.ClusteringSet {
-		tbl.Clustering = cloneStrings(patch.Clustering)
+		tbl.Clustering = slices.Clone(patch.Clustering)
 	} else if replace {
 		tbl.Clustering = nil
 	}
@@ -224,6 +232,27 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 }
 
+// mergeTimePartitioning returns the partitioning spec a table has after it is
+// given tp. A replace, or the first partitioning spec of a table, takes tp as
+// it is; a merge keeps the fields tp omits.
+func mergeTimePartitioning(existing, tp *driver.TimePartitioning, replace bool) *driver.TimePartitioning {
+	if tp == nil {
+		return nil
+	}
+
+	out := *tp
+	if existing != nil && !replace {
+		out.Type = firstNonEmpty(tp.Type, existing.Type)
+		out.Field = firstNonEmpty(tp.Field, existing.Field)
+
+		if out.ExpirationMs == 0 {
+			out.ExpirationMs = existing.ExpirationMs
+		}
+	}
+
+	return &out
+}
+
 // mergeView returns the view a table has after it is given v. A replace, or the
 // first view of a table, takes v as it is; a merge keeps the fields v omits.
 // Views use legacy SQL unless told otherwise.
@@ -232,7 +261,7 @@ func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDef
 		return nil
 	}
 
-	out := cloneView(v)
+	out := *v
 
 	if existing != nil && !replace {
 		out.Query = firstNonEmpty(v.Query, existing.Query)
@@ -246,7 +275,7 @@ func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDef
 		out.UseLegacySQL, out.UseLegacySQLOmitted = true, false
 	}
 
-	return out
+	return &out
 }
 
 // upperEnums writes every type and mode of a schema in upper case, the form
@@ -280,14 +309,9 @@ func (m *Mock) DeleteTable(_ context.Context, project, datasetID, tableID string
 		return notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, ok := entry.tables[tableID]; !ok {
+	if !entry.tables.Delete(tableID) {
 		return notFoundTable(project, datasetID, tableID)
 	}
-
-	delete(entry.tables, tableID)
 
 	return nil
 }

@@ -5,9 +5,7 @@
 // against the cloudfront driver.
 //
 // CloudFront is a REST/XML service rooted at /2020-05-31/distribution and
-// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler,
-// but it must register before the permissive S3 REST fallback so its URLs aren't
-// swallowed.
+// /2020-05-31/tagging. Its path space is disjoint from every other AWS handler.
 //
 // Coverage (2020-05-31 REST):
 //
@@ -63,6 +61,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -85,33 +86,23 @@ const (
 // Handler serves CloudFront REST requests against a cloudfront driver.
 type Handler struct {
 	cf cfdriver.CloudFront
-	// accountID is the account this handler serves; a tagging ARN of another
-	// account names no resource here. Empty skips that check.
-	accountID string
-}
-
-// Option configures a Handler.
-type Option func(*Handler)
-
-// WithAccount sets the account this handler serves.
-func WithAccount(accountID string) Option {
-	return func(h *Handler) { h.accountID = accountID }
 }
 
 // New returns a CloudFront handler backed by d.
-func New(d cfdriver.CloudFront, opts ...Option) *Handler {
-	h := &Handler{cf: d}
-	for _, o := range opts {
-		o(h)
-	}
-
-	return h
+func New(d cfdriver.CloudFront) *Handler {
+	return &Handler{cf: d}
 }
 
-// Matches claims CloudFront's own REST path space, which is disjoint from every
-// other AWS handler. Registered before the S3 REST fallback so those paths aren't
-// swallowed by the catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares the CloudFront REST API, every path under its version
+// prefix.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsrestxml.ErrorResponse(xmlns, awsrestxml.ErrorResponseErrors()), []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: apiPrefix + "/"}, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	if _, _, ok := policySpecFor(p); ok {
@@ -205,20 +196,14 @@ func (h *Handler) serveOAC(w http.ResponseWriter, r *http.Request, op opID, id s
 func writeUnknown(w http.ResponseWriter, a *opArgs) {
 	switch a.fail {
 	case failPath:
-		writeError(w, http.StatusNotFound, "NoSuchResource", "the specified resource does not exist")
+		writeErr(w, cerrors.New(cerrors.NotFound, "the specified resource does not exist"))
 	case failTagging:
-		writeError(w, http.StatusBadRequest, "InvalidArgument", "unsupported tagging operation")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "unsupported tagging operation"))
 	case failMethod:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, codeMethodNotAllowed, "method not allowed"))
 	}
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
 func (*Handler) IAMService() string { return serviceName }
-
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}

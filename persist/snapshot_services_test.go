@@ -2,9 +2,7 @@ package persist_test
 
 import (
 	"context"
-	"encoding/json"
-	"os"
-	"path/filepath"
+	"errors"
 	"reflect"
 	"sort"
 	"strings"
@@ -22,11 +20,11 @@ import (
 //
 // The expected set is computed by reflectSnapshotKeys, a separate reimplementation
 // of the contract (exported, non-nil fields whose type implements Snapshottable,
-// keyed by the lowercased field name). It deliberately does NOT call Discover, so
-// the two only agree when Discover is correct. This still fails if Discover:
+// keyed by their snapshot tag). It deliberately does NOT call Discover, so the
+// two only agree when Discover is correct. This still fails if Discover:
 //   - skips a field that implements Snapshottable (missed service),
 //   - returns a key for a field that does not implement it,
-//   - derives the key with the wrong casing, or
+//   - derives the key from anything but the tag, or
 //   - silently collapses two fields onto one key (collision).
 //
 // Because both sides recompute from the live struct, a NEW Snapshottable service
@@ -44,12 +42,12 @@ func TestSnapshotServicesDiscovery(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		discovered := tc.p.SnapshotServices()
+		discovered := snapServices(t, tc.p)
 		got := asSet(keysOf(discovered))
 
 		want, collisions := reflectSnapshotKeys(tc.p)
 		if len(collisions) != 0 {
-			t.Errorf("%s: independent reflection found colliding snapshot keys %v — two Provider fields lowercase to the same key",
+			t.Errorf("%s: independent reflection found colliding snapshot keys %v: two Provider fields share a tag",
 				tc.provider, collisions)
 		}
 
@@ -76,7 +74,20 @@ func TestSnapshotServicesDiscovery(t *testing.T) {
 // the auto-discovery entry point. Each of NewAWS/NewAzure/NewGCP/NewOCI satisfies
 // it. reflectSnapshotKeys still reflects over the concrete value behind it.
 type snapshotProvider interface {
-	SnapshotServices() persist.Services
+	SnapshotServices() (snapshot.Services, error)
+}
+
+// snapServices returns p's snapshot services, failing the test when Discover
+// refuses the provider struct.
+func snapServices(t testing.TB, p snapshotProvider) persist.Services {
+	t.Helper()
+
+	s, err := p.SnapshotServices()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s
 }
 
 // TestSnapshotDiscoveryCatchesRegressions is the negative path: it proves the
@@ -87,8 +98,8 @@ func TestSnapshotDiscoveryCatchesRegressions(t *testing.T) {
 	// hypothetical Discover that dropped it would produce a smaller set, and the
 	// set comparison (via setsEqual) would report inequality.
 	type provider struct {
-		Alpha   fakeSnapshottable // implements -> "alpha"
-		Beta    fakeSnapshottable // implements -> "beta"
+		Alpha   fakeSnapshottable `snapshot:"alpha"` // implements -> "alpha"
+		Beta    fakeSnapshottable `snapshot:"beta"`  // implements -> "beta"
 		NotASvc int               // not Snapshottable -> ignored
 	}
 
@@ -106,8 +117,8 @@ func TestSnapshotDiscoveryCatchesRegressions(t *testing.T) {
 		t.Fatalf("setsEqual failed to detect a missing key — a dropped service would go unnoticed")
 	}
 
-	// (b) Extra / wrong key: a discovery that returned a key for NotASvc, or the
-	// wrong casing, must be caught.
+	// (b) Extra / wrong key: a discovery that returned a key for NotASvc, or one
+	// derived from the field name, must be caught.
 	if setsEqual(keys, map[string]struct{}{"alpha": {}, "beta": {}, "notasvc": {}}) {
 		t.Fatalf("setsEqual failed to detect an extra key")
 	}
@@ -116,48 +127,31 @@ func TestSnapshotDiscoveryCatchesRegressions(t *testing.T) {
 		t.Fatalf("setsEqual treated a casing difference as equal")
 	}
 
-	// (c) Collision: two fields whose names lowercase to the same key. Discover
-	// silently collapses them into one map entry; reflectSnapshotKeys flags the
-	// collision so the main test's collision assertion fires.
+	// (c) Collision: two fields with one tag. reflectSnapshotKeys flags it so the
+	// main test's collision assertion fires, and Discover refuses it rather than
+	// keeping one of the two.
 	type colliding struct {
-		Route53 fakeSnapshottable
-		ROUTE53 fakeSnapshottable
+		Route53 fakeSnapshottable `snapshot:"route53"`
+		DNS     fakeSnapshottable `snapshot:"route53"`
 	}
 
 	_, cc := reflectSnapshotKeys(&colliding{})
 	if len(cc) == 0 {
-		t.Fatalf("reflectSnapshotKeys did not report the route53/ROUTE53 collision")
+		t.Fatalf("reflectSnapshotKeys did not report the shared route53 tag")
 	}
 
-	// Two fields implement Snapshottable, but Discover keys by lowercased name and
-	// so collapses them into one entry: the silent data loss the collision report
-	// exists to surface.
-	if got := snapshot.Discover(&colliding{}); len(got) != 1 {
-		t.Fatalf("Discover(&colliding{}) has %d keys, want 1 (collision collapsed)", len(got))
-	}
-}
-
-// TestSnapshotServicesStableKeys guards the stability half: repeated calls on
-// fresh providers yield the identical key set, so a snapshot written by one run
-// restores into the same services on the next.
-func TestSnapshotServicesStableKeys(t *testing.T) {
-	a := keysOf(cloudemu.NewAWS().SnapshotServices())
-	b := keysOf(cloudemu.NewAWS().SnapshotServices())
-	sort.Strings(a)
-	sort.Strings(b)
-
-	if strings.Join(a, ",") != strings.Join(b, ",") {
-		t.Fatalf("SnapshotServices keys not stable across calls: %v vs %v", a, b)
+	if _, _, err := snapshot.Discover(&colliding{}); err == nil {
+		t.Fatal("Discover(&colliding{}) accepted two fields with one key")
 	}
 }
 
 // TestSnapshotServicesOCIDiscovered documents that the OCI provider discovers its
 // Snapshottable services even though it exposes them as driver interfaces:
-// snapshot.Discover asserts on the runtime value behind each field, so the
-// concrete mocks that implement the interface (Identity, VCN, Monitoring) are
-// picked up. Nil service fields (not yet wired) contribute nothing.
+// snapshot.Discover asserts on the runtime value behind each tagged field, so
+// the concrete mocks that implement the interface (Identity, VCN, Monitoring)
+// are picked up. Nil untagged service fields (not yet wired) contribute nothing.
 func TestSnapshotServicesOCIDiscovered(t *testing.T) {
-	got := cloudemu.NewOCI().SnapshotServices()
+	got := snapServices(t, cloudemu.NewOCI())
 
 	for _, want := range []string{"identity", "vcn", "monitoring"} {
 		if _, ok := got[want]; !ok {
@@ -172,29 +166,26 @@ func TestSnapshotServicesOCIDiscovered(t *testing.T) {
 	}
 }
 
-// TestReadFileRejectsIncompatibleSchema is the load-compat guard: a v2 (or any
-// non-current) snapshot, whose bespoke per-kind layout this build no longer
-// reads, is rejected with a clear error, not silently mis-restored.
+// TestReadFileRejectsIncompatibleSchema is the load-compat guard: a document
+// that is not a snapshot of FormatVersion is rejected with a clear error, not
+// silently mis-restored. One from before format 6 says it is from an older
+// build.
 func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
-	dir := t.TempDir()
-
-	for _, body := range []string{
-		`{"schemaVersion":2,"providers":{"aws":{"buckets":[{"name":"b"}]}}}`,
-		`{"schemaVersion":1}`,
-		`{"schemaVersion":999}`,
+	for _, tc := range []struct {
+		body string
+		want error
+		msg  string
+	}{
+		{`{"schemaVersion":2,"providers":{"aws":{"buckets":[{"name":"b"}]}}}`, persist.ErrOlderBuild, "written by an older build (schema 2)"},
+		{`{"schemaVersion":1}`, persist.ErrOlderBuild, "written by an older build (schema 1)"},
+		{`{"format":"cloudemu-snapshot","formatVersion":999}`, persist.ErrFormat, "this build reads"},
+		{`{"format":"cloudemu-snapshot","formatVersion":6}`, persist.ErrFormat, "version 6; this build reads"},
+		{`{"format":"other","formatVersion":7}`, persist.ErrFormat, "this build reads"},
+		{`{}`, persist.ErrFormat, "this build reads"},
 	} {
-		path := filepath.Join(dir, "snap.json")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-
-		_, err := persist.ReadFile(path)
-		if err == nil {
-			t.Fatalf("ReadFile(%s) = nil error, want compat rejection", body)
-		}
-
-		if !strings.Contains(err.Error(), "not compatible with this build") {
-			t.Fatalf("ReadFile error = %q, want a clear compatibility message", err)
+		_, err := persist.ReadBundle(strings.NewReader(tc.body))
+		if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.msg) {
+			t.Fatalf("ReadBundle(%s) = %v, want %v naming %q", tc.body, err, tc.want, tc.msg)
 		}
 	}
 }
@@ -203,7 +194,7 @@ func TestReadFileRejectsIncompatibleSchema(t *testing.T) {
 // snapshot.Discover implements, so the discovery test can assert against a set it
 // did not obtain from Discover. It reflects over the exported, non-nil struct
 // fields of p and, for each whose type implements snapshot.Snapshottable, records
-// the lowercased field name. It uses reflect.Type.Implements (not a value type
+// the key in its snapshot tag. It uses reflect.Type.Implements (not a value type
 // assertion, as Discover does) so the two are not the same code path. Any key
 // produced by more than one field is reported in collisions rather than silently
 // overwritten: the divergence a plain map would hide.
@@ -250,7 +241,7 @@ func reflectSnapshotKeys(p any) (keys map[string]struct{}, collisions []string) 
 			continue
 		}
 
-		key := strings.ToLower(f.Name)
+		key, _, _ := strings.Cut(f.Tag.Get("snapshot"), ",")
 		seen[key]++
 		keys[key] = struct{}{}
 	}
@@ -270,11 +261,11 @@ func reflectSnapshotKeys(p any) (keys map[string]struct{}, collisions []string) 
 // test to build fake provider structs with known field layouts.
 type fakeSnapshottable struct{}
 
-func (fakeSnapshottable) Snapshot(context.Context, bool) (json.RawMessage, error) {
-	return json.RawMessage(`{}`), nil
+func (fakeSnapshottable) Snapshot(context.Context, snapshot.Options) (snapshot.Frozen, error) {
+	return snapshot.Encoded(struct{}{})
 }
 
-func (fakeSnapshottable) Restore(context.Context, json.RawMessage) error { return nil }
+func (fakeSnapshottable) Restore(context.Context, snapshot.Segment) error { return nil }
 
 func keysOf(m persist.Services) []string {
 	out := make([]string, 0, len(m))

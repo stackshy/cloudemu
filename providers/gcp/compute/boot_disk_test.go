@@ -27,8 +27,8 @@ func TestRemoveInstanceAutoDeleteCascade(t *testing.T) {
 	data, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 20, AvailabilityZone: "us-central1-a"})
 	require.NoError(t, err)
 
-	require.NoError(t, m.AttachDiskGCP(instID, boot.ID, "boot", true))
-	require.NoError(t, m.AttachDiskGCP(instID, data.ID, "data", false))
+	require.NoError(t, m.AttachDiskGCP(t.Context(), instID, boot.ID, "boot", true))
+	require.NoError(t, m.AttachDiskGCP(t.Context(), instID, data.ID, "data", false))
 
 	require.NoError(t, m.RemoveInstance(ctx, instID))
 
@@ -60,7 +60,7 @@ func TestAttachDiskGCPSetsDeleteOnTermination(t *testing.T) {
 	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 10, AvailabilityZone: "us-central1-a"})
 	require.NoError(t, err)
 
-	require.NoError(t, m.AttachDiskGCP(instID, vol.ID, "data", true))
+	require.NoError(t, m.AttachDiskGCP(t.Context(), instID, vol.ID, "data", true))
 
 	got, err := m.DescribeVolumes(ctx, []string{vol.ID})
 	require.NoError(t, err)

@@ -63,7 +63,7 @@ func checkNewDataset(project string, ds *driver.Dataset) error {
 		return err
 	}
 
-	return checkDatasetFields(ds.DefaultTableExpirationMs, ds.Access)
+	return checkDatasetFields(ds.DefaultTableExpirationMs, ds.DefaultPartitionExpirationMs, ds.Access)
 }
 
 // checkDatasetPatch validates the fields a patch or update of info supplies.
@@ -87,20 +87,28 @@ func checkDatasetPatch(info *driver.Dataset, patch *driver.DatasetPatch, replace
 		return err
 	}
 
-	var expirationMs int64
+	var expirationMs, partitionExpirationMs int64
 	if patch.DefaultTableExpirationMs != nil {
 		expirationMs = *patch.DefaultTableExpirationMs
 	}
 
-	return checkDatasetFields(expirationMs, patch.Access)
+	if patch.DefaultPartitionExpirationMs != nil {
+		partitionExpirationMs = *patch.DefaultPartitionExpirationMs
+	}
+
+	return checkDatasetFields(expirationMs, partitionExpirationMs, patch.Access)
 }
 
-// checkDatasetFields validates the default table expiration (0 means none) and
-// the access roles.
-func checkDatasetFields(expirationMs int64, access []driver.AccessEntry) error {
+// checkDatasetFields validates the default table and partition expirations
+// (0 means none) and the access roles.
+func checkDatasetFields(expirationMs, partitionExpirationMs int64, access []driver.AccessEntry) error {
 	if expirationMs != 0 && expirationMs < minTableExpirationMs {
 		return invalidf("Invalid value for defaultTableExpirationMs: %d. The minimum is %d milliseconds (one hour)",
 			expirationMs, minTableExpirationMs)
+	}
+
+	if partitionExpirationMs < 0 {
+		return invalidf("Invalid value for defaultPartitionExpirationMs: %d. It must be positive", partitionExpirationMs)
 	}
 
 	for i := range access {
@@ -126,9 +134,9 @@ func checkNewTable(project, datasetID string, tbl *driver.Table) error {
 		return err
 	}
 
-	if utf8.RuneCountInString(tbl.TableID) > maxIDLength || strings.ContainsFunc(tbl.TableID, notTableIDChar) {
+	if len(tbl.TableID) > maxIDLength || strings.ContainsFunc(tbl.TableID, notTableIDChar) {
 		return invalidf("Invalid table ID %q. Table IDs must contain only letters, marks, numbers, connectors, dashes, or spaces "+
-			"and must be at most %d characters long", tbl.TableID, maxIDLength)
+			"and must be at most %d UTF-8 bytes long", tbl.TableID, maxIDLength)
 	}
 
 	if !validTableType(tbl.Type) {
@@ -163,7 +171,9 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 		return err
 	}
 
-	return checkTableFields(patch.Schema, patch.TimePartitioning, patch.Clustering)
+	tp := mergeTimePartitioning(tbl.TimePartitioning, patch.TimePartitioning, replace)
+
+	return checkTableFields(patch.Schema, tp, patch.Clustering)
 }
 
 func checkTableFields(schema []driver.Field, tp *driver.TimePartitioning, clustering []string) error {

@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -28,12 +28,6 @@ const (
 	publicIPID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip"
 	ipConfigNm = "ipconfig1"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // newServer stands up the full Azure wire server backed by a fresh in-memory
 // provider. The VNet, LB, AppGateway and Firewall handlers are wired too so we
@@ -102,7 +96,7 @@ func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 func bastionClient(t *testing.T, ts *httptest.Server) *armnetwork.BastionHostsClient {
 	t.Helper()
 
-	c, err := armnetwork.NewBastionHostsClient(testSub, fakeCred{}, clientOpts(ts))
+	c, err := armnetwork.NewBastionHostsClient(testSub, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewBastionHostsClient: %v", err)
 	}
@@ -290,6 +284,16 @@ func TestBastionDNSNameStable(t *testing.T) {
 	}
 }
 
+func minimalIPConfigs() []*armnetwork.BastionHostIPConfiguration {
+	return []*armnetwork.BastionHostIPConfiguration{{
+		Name: to.Ptr(ipConfigNm),
+		Properties: &armnetwork.BastionHostIPConfigurationPropertiesFormat{
+			Subnet:          &armnetwork.SubResource{ID: to.Ptr(subnetID)},
+			PublicIPAddress: &armnetwork.SubResource{ID: to.Ptr(publicIPID)},
+		},
+	}}
+}
+
 // TestBastionDefaults proves an omitted sku defaults to Standard and an omitted
 // scaleUnits defaults to 2, while every omitted feature toggle surfaces as
 // explicit false.
@@ -298,8 +302,10 @@ func TestBastionDefaults(t *testing.T) {
 	c := bastionClient(t, ts)
 
 	created := createHost(t, c, "bastion-min", armnetwork.BastionHost{
-		Location:   to.Ptr("eastus"),
-		Properties: &armnetwork.BastionHostPropertiesFormat{},
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.BastionHostPropertiesFormat{
+			IPConfigurations: minimalIPConfigs(),
+		},
 	})
 
 	if created.SKU == nil || created.SKU.Name == nil ||
@@ -390,7 +396,12 @@ func TestBastionListDeterministic(t *testing.T) {
 	ctx := context.Background()
 
 	for _, name := range []string{"bastion-c", "bastion-a", "bastion-b"} {
-		createHost(t, c, name, armnetwork.BastionHost{Location: to.Ptr("eastus")})
+		createHost(t, c, name, armnetwork.BastionHost{
+			Location: to.Ptr("eastus"),
+			Properties: &armnetwork.BastionHostPropertiesFormat{
+				IPConfigurations: minimalIPConfigs(),
+			},
+		})
 	}
 
 	pager := c.NewListByResourceGroupPager(testRG, nil)

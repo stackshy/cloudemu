@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/servicebus/armservicebus/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -30,7 +31,7 @@ func newNamespacesClient(t *testing.T, ts *httptest.Server) *armservicebus.Names
 		Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armservicebus.NewClientFactory(subID, fakeCred{}, opts)
+	cf, err := armservicebus.NewClientFactory(subID, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("ClientFactory: %v", err)
 	}

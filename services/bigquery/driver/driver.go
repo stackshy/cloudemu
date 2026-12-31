@@ -40,7 +40,18 @@ const (
 	TableViewFull         = "FULL"
 )
 
+// ReasonDatasetInUse is a FailedPrecondition for a delete of a dataset that still
+// holds tables.
+// https://cloud.google.com/bigquery/docs/error-messages
+const ReasonDatasetInUse = "resourceInUse"
+
+// ReasonConditionNotMet is a FailedPrecondition for a patch or update whose etag
+// is not the current one.
+const ReasonConditionNotMet = "conditionNotMet"
+
 // BigQuery is the metadata control plane for datasets and tables.
+//
+//cloudemu:primary
 type BigQuery interface {
 	// InsertDataset creates a dataset under project. It returns AlreadyExists
 	// when the datasetId is already taken.
@@ -67,7 +78,7 @@ type BigQuery interface {
 	// cleared, except the location and the access list, which are kept).
 	UpdateDataset(ctx context.Context, project, datasetID string, ds *DatasetPatch) (*Dataset, error)
 	// DeleteDataset removes the dataset. When deleteContents is false and the
-	// dataset still holds tables, it returns FailedPrecondition.
+	// dataset still holds tables, it returns ReasonDatasetInUse.
 	DeleteDataset(ctx context.Context, project, datasetID string, deleteContents bool) error
 
 	// InsertTable creates a table under project/datasetID. It returns
@@ -132,11 +143,16 @@ type Dataset struct {
 	Description  string
 	// DefaultTableExpirationMs is the default table lifetime in milliseconds;
 	// 0 means unset (BigQuery has no valid 0 expiration). A table inserted
-	// without an ExpirationTime expires that long after its creation.
+	// without an ExpirationTime expires that long after its creation, unless
+	// it is time-partitioned and DefaultPartitionExpirationMs is set.
 	DefaultTableExpirationMs int64
-	Location                 string
-	Labels                   map[string]string
-	Access                   []AccessEntry
+	// DefaultPartitionExpirationMs is the default partition expiration in
+	// milliseconds for newly created time-partitioned tables; 0 means unset.
+	// When set, it overrides DefaultTableExpirationMs for partitioned tables.
+	DefaultPartitionExpirationMs int64
+	Location                     string
+	Labels                       map[string]string
+	Access                       []AccessEntry
 
 	Etag             string
 	CreationTime     time.Time
@@ -150,21 +166,21 @@ type DatasetPatch struct {
 	// Reference, when set, must name the dataset being changed.
 	Reference *DatasetReference
 
-	FriendlyName             *string
-	Description              *string
-	DefaultTableExpirationMs *int64
-	Location                 *string // immutable: a value other than the dataset's location is InvalidArgument
-	Labels                   map[string]string
-	LabelsSet                bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
-	LabelsRemoved            []string // label keys a patch deletes (sent with a null value)
-	Access                   []AccessEntry
-	AccessSet                bool // true when the request supplied an access array
-	// Etag, when non-empty, is an optimistic-concurrency precondition: the
-	// request is rejected with FailedPrecondition when it does not match the
-	// dataset's current etag.
+	FriendlyName                 *string
+	Description                  *string
+	DefaultTableExpirationMs     *int64
+	DefaultPartitionExpirationMs *int64
+	Location                     *string // immutable: a value other than the dataset's location is InvalidArgument
+	Labels                       map[string]string
+	LabelsSet                    bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
+	LabelsRemoved                []string // label keys a patch deletes (sent with a null value)
+	Access                       []AccessEntry
+	AccessSet                    bool // true when the request supplied an access array
+	// Etag, when neither empty nor "*", must be the dataset's current etag;
+	// otherwise the request fails with ReasonConditionNotMet.
 	Etag string
-	// IfMatch, when non-empty, is a second precondition: one of its etags must
-	// be the current one.
+	// IfMatch, when non-empty, takes precedence over Etag: one of its etags must
+	// be the current one, or it must be the single wildcard entry "*".
 	IfMatch []string
 }
 

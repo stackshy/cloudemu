@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -44,7 +45,7 @@ func isDiscovery(r *http.Request) bool {
 func serveDiscovery(w http.ResponseWriter, r *http.Request) {
 	var doc map[string]any
 	if err := json.Unmarshal(discoveryDoc, &doc); err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 

@@ -13,41 +13,39 @@ const (
 	recordTypeAAAA = "AAAA"
 )
 
-// InvalidAddressError reports an A or AAAA value that is not an address of
-// the right family. It unwraps to a cerrors.InvalidArgument error, so callers
-// that only check the code still see InvalidArgument. Wire handlers use the
-// fields to build each cloud's own error.
-type InvalidAddressError struct {
+// ReasonInvalidAddress is an InvalidArgument for an A or AAAA value that is not
+// an address of the right family.
+const ReasonInvalidAddress = "InvalidAddress"
+
+// InvalidRecordValue is the detail of a ReasonInvalidAddress error. Wire
+// handlers use it to build each cloud's own error.
+type InvalidRecordValue struct {
 	RecordType string // "A" or "AAAA"
 	Index      int    // position of the bad value
 	Value      string
 }
 
-// Error implements the error interface.
-func (e *InvalidAddressError) Error() string {
-	return e.Unwrap().Error()
-}
-
-// Unwrap returns the InvalidArgument error this one stands for.
-func (e *InvalidAddressError) Unwrap() error {
+// InvalidAddress returns the ReasonInvalidAddress error of a bad value.
+func InvalidAddress(v InvalidRecordValue) error {
 	field, family := "ipv4Address", "IPv4"
-	if e.RecordType == recordTypeAAAA {
+	if v.RecordType == recordTypeAAAA {
 		field, family = "ipv6Address", "IPv6"
 	}
 
-	if e.Value == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "The resource record is missing field '%s'.", field)
+	if v.Value == "" {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, ReasonInvalidAddress,
+			"The resource record is missing field '%s'.", field).WithDetails(v)
 	}
 
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"The value '%s' of field '%s' is not a valid %s address.", e.Value, field, family)
+	return cerrors.NewReasonf(cerrors.InvalidArgument, ReasonInvalidAddress,
+		"The value '%s' of field '%s' is not a valid %s address.", v.Value, field, family).WithDetails(v)
 }
 
 // ValidateAddresses checks the values of an A or AAAA record. An A value must
 // be dotted IPv4 text and an AAAA value must be IPv6 text with no zone. The
 // clouds go by the text form, so an IPv4-mapped address like ::ffff:1.2.3.4
-// is a valid AAAA value and not a valid A value. It returns an
-// *InvalidAddressError for the first bad value, or nil. Other record types
+// is a valid AAAA value and not a valid A value. It returns the
+// InvalidAddress error of the first bad value, or nil. Other record types
 // always pass.
 func ValidateAddresses(recordType string, values []string) error {
 	rtype := strings.ToUpper(recordType)
@@ -57,7 +55,7 @@ func ValidateAddresses(recordType string, values []string) error {
 
 	for i, v := range values {
 		if !validAddress(rtype, v) {
-			return &InvalidAddressError{RecordType: rtype, Index: i, Value: v}
+			return InvalidAddress(InvalidRecordValue{RecordType: rtype, Index: i, Value: v})
 		}
 	}
 

@@ -1,6 +1,7 @@
 package cloudsql
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -166,12 +167,12 @@ func (m *Mock) stopGuardLocked(inst *rdsdriver.Instance) error {
 
 // applyActivationLocked starts or stops the instance for an activationPolicy
 // that checkActivationLocked has already accepted. The caller holds the lock.
-func (m *Mock) applyActivationLocked(id, policy string) error {
+func (m *Mock) applyActivationLocked(ctx context.Context, id, policy string) error {
 	switch policy {
 	case activationAlways:
-		return m.transitionInstanceLocked(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
+		return m.transitionInstanceLocked(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
 	case activationNever:
-		return m.transitionInstanceLocked(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+		return m.transitionInstanceLocked(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 	default:
 		return nil
 	}

@@ -123,16 +123,15 @@ func (m *Mock) MarkVersionBinary(_ context.Context, name, versionID string) erro
 		return errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.editSecret(sd, func(sd *secretData) error {
+		if v, found := sd.versionByID(versionID); found {
+			v.Binary = true
 
-	if v, found := sd.versionByID(versionID); found {
-		v.Binary = true
+			return nil
+		}
 
-		return nil
-	}
-
-	return errors.Newf(errors.NotFound, "version %q not found for secret %q", versionID, name)
+		return errors.Newf(errors.NotFound, "version %q not found for secret %q", versionID, name)
+	})
 }
 
 // GetSecretValueStage returns a secret value addressed by version ID or by stage
@@ -143,9 +142,6 @@ func (m *Mock) GetSecretValueStage(ctx context.Context, name, versionID, stage s
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
 
 	if !sd.deletedAt.IsZero() {
 		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
@@ -186,9 +182,6 @@ func (m *Mock) SecretVersionStages(_ context.Context, name string) (map[string][
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	stages := make(map[string][]string, len(sd.versions))
 
 	for i := range sd.versions {
@@ -222,23 +215,28 @@ func (m *Mock) UpdateSecretVersionStage(
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out *driver.SecretInfo
 
-	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
+	err := m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	if err := sd.validateStageMove(versionStage, removeFrom, moveTo); err != nil {
-		return nil, err
-	}
+		if err := cur.validateStageMove(versionStage, removeFrom, moveTo); err != nil {
+			return err
+		}
 
-	sd.moveStage(versionStage, moveTo)
-	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
+		cur.moveStage(versionStage, moveTo)
+		cur.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-	info := sd.info
+		info := cur.info
 
-	return &info, nil
+		out = &info
+
+		return nil
+	})
+
+	return out, err
 }
 
 // validateStageMove checks the target versions exist and that a requested
@@ -290,9 +288,6 @@ func (m *Mock) SecretDeletionDate(_ context.Context, name string) (string, bool)
 		return "", false
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	if sd.deletedAt.IsZero() {
 		return "", false
 	}
@@ -310,9 +305,6 @@ func (m *Mock) SecretMetadata(_ context.Context, name string) (*driver.SecretInf
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	result := sd.info
 
 	return &result, nil
@@ -325,15 +317,20 @@ func (m *Mock) RestoreSecret(_ context.Context, name string) (*driver.SecretInfo
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out *driver.SecretInfo
 
-	sd.deletedAt = time.Time{}
-	m.touch(sd)
+	err := m.editSecret(sd, func(cur *secretData) error {
+		cur.deletedAt = time.Time{}
+		m.touch(cur)
 
-	result := sd.info
+		result := cur.info
 
-	return &result, nil
+		out = &result
+
+		return nil
+	})
+
+	return out, err
 }
 
 // RotateSecret configures and (by default) runs a rotation. A non-empty
@@ -356,55 +353,62 @@ func (m *Mock) RotateSecret(
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out *driver.SecretVersion
 
-	if !sd.deletedAt.IsZero() {
-		return nil, errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
+	err := m.editSecret(sd, func(rec *secretData) error {
+		if !rec.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	// A secret that has never had a rotation Lambda configured, and whose
-	// caller didn't supply one in this call, can't rotate: real Secrets
-	// Manager rejects it rather than silently advancing the version with
-	// nothing to actually generate a new value.
-	if rotationLambdaARN == "" && sd.rotationLambdaARN == "" {
-		return nil, errors.New(errors.FailedPrecondition,
-			"you tried to enable rotation on a secret that doesn't already have a Lambda function ARN configured "+
-				"and you didn't include such an ARN as a parameter in this call")
-	}
+		// A secret that has never had a rotation Lambda configured, and whose
+		// caller didn't supply one in this call, can't rotate: real Secrets
+		// Manager rejects it rather than silently advancing the version with
+		// nothing to actually generate a new value.
+		if rotationLambdaARN == "" && rec.rotationLambdaARN == "" {
+			return errors.New(errors.FailedPrecondition,
+				"you tried to enable rotation on a secret that doesn't already have a Lambda function ARN configured "+
+					"and you didn't include such an ARN as a parameter in this call")
+		}
 
-	now := m.opts.Clock.Now().UTC()
-	sd.applyRotationConfig(rotationLambdaARN, rules, now)
+		now := m.opts.Clock.Now().UTC()
+		rec.applyRotationConfig(rotationLambdaARN, rules, now)
 
-	curID, ok := sd.stages[stageCurrent]
-	if !ok {
-		return nil, errors.Newf(errors.FailedPrecondition, "secret %q has no current version to rotate", name)
-	}
+		curID, ok := rec.stages[stageCurrent]
+		if !ok {
+			return errors.Newf(errors.FailedPrecondition, "secret %q has no current version to rotate", name)
+		}
 
-	cur, _ := sd.versionByID(curID)
+		cur, _ := rec.versionByID(curID)
 
-	if !rotateImmediately {
-		return copyVersion(cur), nil
-	}
+		if !rotateImmediately {
+			out = copyVersion(cur)
 
-	data := make([]byte, len(cur.Value))
-	copy(data, cur.Value)
+			return nil
+		}
 
-	nowStr := now.Format(time.RFC3339)
-	versionID := idgen.UUID()
-	sd.versions = append(sd.versions, driver.SecretVersion{
-		VersionID: versionID,
-		Value:     data,
-		CreatedAt: nowStr,
-		Binary:    cur.Binary,
+		data := make([]byte, len(cur.Value))
+		copy(data, cur.Value)
+
+		nowStr := now.Format(time.RFC3339)
+		versionID := idgen.UUID()
+		rec.versions = append(rec.versions, driver.SecretVersion{
+			VersionID: versionID,
+			Value:     data,
+			CreatedAt: nowStr,
+			Binary:    cur.Binary,
+		})
+		rec.promoteToCurrent(versionID)
+		rec.info.UpdatedAt = nowStr
+		rec.lastRotatedDate = now
+
+		result, _ := rec.versionByID(versionID)
+
+		out = copyVersion(result)
+
+		return nil
 	})
-	sd.promoteToCurrent(versionID)
-	sd.info.UpdatedAt = nowStr
-	sd.lastRotatedDate = now
 
-	result, _ := sd.versionByID(versionID)
-
-	return copyVersion(result), nil
+	return out, err
 }
 
 // applyRotationConfig stores the lambda ARN / schedule rules a RotateSecret
@@ -436,20 +440,26 @@ func (m *Mock) CancelRotateSecret(_ context.Context, name string) (*driver.Secre
 		return nil, "", errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var (
+		out     *driver.SecretInfo
+		version string
+	)
 
-	if !sd.deletedAt.IsZero() {
-		return nil, "", errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
-	}
+	err := m.editSecret(sd, func(cur *secretData) error {
+		if !cur.deletedAt.IsZero() {
+			return errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
+		}
 
-	sd.rotationEnabled = false
-	m.touch(sd)
+		cur.rotationEnabled = false
+		m.touch(cur)
 
-	info := sd.info
-	versionID := sd.stages[stageCurrent]
+		info := cur.info
+		out, version = &info, cur.stages[stageCurrent]
 
-	return &info, versionID, nil
+		return nil
+	})
+
+	return out, version, err
 }
 
 // SecretRotationDetails returns a secret's rotation configuration for
@@ -461,9 +471,6 @@ func (m *Mock) SecretRotationDetails(_ context.Context, name string) (*driver.Se
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	info := &driver.SecretRotationInfo{
 		Enabled:   sd.rotationEnabled,

@@ -9,14 +9,14 @@ import (
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
-	"google.golang.org/api/option"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/compute"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dockerx"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 const (
@@ -37,14 +37,12 @@ const (
 // SDK. Then delete the instance and assert the backing container is torn down
 // (no leak).
 func TestComputeGCESerialPortOutputE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := compute.New()
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithComputeEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(gceProject), config.WithComputeEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 

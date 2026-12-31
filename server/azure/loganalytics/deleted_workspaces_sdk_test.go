@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/operationalinsights/armoperationalinsights"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKDeletedWorkspacesListEmpty pins the deletedWorkspaces lists azurerm
@@ -31,7 +33,7 @@ func TestSDKDeletedWorkspacesListEmpty(t *testing.T) {
 		},
 	}
 
-	client, err := armoperationalinsights.NewDeletedWorkspacesClient(testSub, fakeCred{}, opts)
+	client, err := armoperationalinsights.NewDeletedWorkspacesClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

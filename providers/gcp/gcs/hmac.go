@@ -78,7 +78,7 @@ func (m *Mock) CreateHMACKeyGCS(
 	_ context.Context, projectID, serviceAccountEmail string,
 ) (metadata []byte, secret string, err error) {
 	if serviceAccountEmail == "" {
-		return nil, "", cerrors.New(cerrors.InvalidArgument, "serviceAccountEmail is required")
+		return nil, "", cerrors.New(cerrors.InvalidArgument, "serviceAccountEmail query parameter required")
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)

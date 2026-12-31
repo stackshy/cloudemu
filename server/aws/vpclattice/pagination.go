@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
@@ -20,8 +21,7 @@ func pageParams(w http.ResponseWriter, r *http.Request) (maxResults int, token s
 	if raw := r.URL.Query().Get("maxResults"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 || n > maxMaxResults {
-			writeError(w, http.StatusBadRequest, "ValidationException",
-				"maxResults must be an integer between 1 and "+strconv.Itoa(maxMaxResults))
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "maxResults must be an integer between 1 and "+strconv.Itoa(maxMaxResults)))
 
 			return 0, "", false
 		}
@@ -32,17 +32,17 @@ func pageParams(w http.ResponseWriter, r *http.Request) (maxResults int, token s
 	return maxResults, r.URL.Query().Get("nextToken"), true
 }
 
-// writeItems paginates an already deterministically ordered driver slice and
-// writes the restJson1 list body {"items": [...], "nextToken": "..."}.
-func writeItems[D, W any](w http.ResponseWriter, r *http.Request, all []D, toWire func(*D) W) {
+// writeItems paginates a driver slice in the order of the positions pos returns
+// and writes the restJson1 list body {"items": [...], "nextToken": "..."}.
+func writeItems[D, W any](w http.ResponseWriter, r *http.Request, all []D, pos func(D) []string, toWire func(*D) W) {
 	maxResults, token, ok := pageParams(w, r)
 	if !ok {
 		return
 	}
 
-	page, err := pagination.Paginate(all, token, maxResults)
+	page, err := pagination.KeyedPage(all, pos, pagination.Ascending, token, maxResults)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "ValidationException", "invalid nextToken")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid nextToken"))
 
 		return
 	}

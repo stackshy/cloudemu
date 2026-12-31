@@ -4,9 +4,47 @@ import (
 	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+type armBlobServiceList struct {
+	Value []armBlobServiceProperties `json:"value"`
+}
+
+func writeMethodNotAllowed(w http.ResponseWriter) {
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+}
+
+func (h *Handler) requireBlobServiceAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	if h.blobSvc == nil {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "blob service properties not supported"))
+		return false
+	}
+
+	_, ok := h.lookup(w, r, rp)
+
+	return ok
+}
+
+// listBlobServices serves GET …/storageAccounts/{name}/blobServices
+// (BlobServicesClient.NewListPager): returns the default blob service inside a
+// standard ARM value list envelope.
+func (h *Handler) listBlobServices(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	if !h.requireBlobServiceAccount(w, r, rp) {
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, armBlobServiceList{
+		Value: []armBlobServiceProperties{h.toARMBlobServiceProperties(r.Context(), rp)},
+	})
+}
 
 // serveBlobService serves the storage-account Blob service properties
 // sub-resource: GET/PUT …/storageAccounts/{name}/blobServices/default
@@ -16,16 +54,11 @@ import (
 // the account's SKU/kind/tags/encryption.
 func (h *Handler) serveBlobService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet && r.Method != http.MethodPut {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeMethodNotAllowed(w)
 		return
 	}
 
-	if h.blobSvc == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "blob service properties not supported")
-		return
-	}
-
-	if _, ok := h.lookup(w, r, rp); !ok {
+	if !h.requireBlobServiceAccount(w, r, rp) {
 		return
 	}
 

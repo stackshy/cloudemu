@@ -100,7 +100,7 @@ func TestDeleteNonEmptyDatasetResourceInUse(t *testing.T) {
 	mustDo(t, ts, http.MethodPost, path+"/tables", `{"tableReference":{"tableId":"t1"}}`)
 
 	msg := wantError(t, ts, http.MethodDelete, path, "", http.StatusBadRequest, "resourceInUse", "FAILED_PRECONDITION")
-	if want := "Dataset " + wireProject + ":ds1 is still in use"; msg != want {
+	if want := "dataset " + wireProject + ":ds1 is still in use; set deleteContents to delete it with its tables"; msg != want {
 		t.Fatalf("message = %q, want %q", msg, want)
 	}
 
@@ -197,6 +197,46 @@ func TestTableInheritsDefaultExpiration(t *testing.T) {
 	if tbl = mustDo(t, ts, http.MethodGet, tables+"/t1", ""); tbl["expirationTime"] == nil {
 		t.Fatal("clearing the default removed the expiration of an existing table")
 	}
+
+	// A dataset with both defaults gives partitioned tables only the partition expiration.
+	dsBoth := datasetsPath() + "/ds_part"
+	mustDo(t, ts, http.MethodPost, datasetsPath(),
+		`{"datasetReference":{"datasetId":"ds_part"},"defaultTableExpirationMs":"7200000","defaultPartitionExpirationMs":"86400000"}`)
+
+	pt := mustDo(t, ts, http.MethodPost, dsBoth+"/tables",
+		`{"tableReference":{"tableId":"pt"},"timePartitioning":{"type":"DAY"}}`)
+	if pt["expirationTime"] != nil {
+		t.Fatalf("partitioned table expirationTime = %v, want none", pt["expirationTime"])
+	}
+
+	tp, _ := pt["timePartitioning"].(map[string]any)
+	if tp["expirationMs"] != "86400000" {
+		t.Fatalf("timePartitioning.expirationMs = %v, want 86400000", tp["expirationMs"])
+	}
+
+	plain := mustDo(t, ts, http.MethodPost, dsBoth+"/tables", `{"tableReference":{"tableId":"plain"}}`)
+	if plain["expirationTime"] == nil {
+		t.Fatal("non-partitioned table did not inherit defaultTableExpirationMs")
+	}
+}
+
+// TestPatchTimePartitioningExpirationOnly covers patching only expirationMs on
+// an existing partitioned table, keeping its type and field.
+func TestPatchTimePartitioningExpirationOnly(t *testing.T) {
+	ts := newServer(t)
+	tables := datasetsPath() + "/ds1/tables"
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"ds1"}}`)
+	mustDo(t, ts, http.MethodPost, tables,
+		`{"tableReference":{"tableId":"p1"},"timePartitioning":{"type":"HOUR","field":"ts"}}`)
+
+	got := mustDo(t, ts, http.MethodPatch, tables+"/p1",
+		`{"timePartitioning":{"expirationMs":"432000000"}}`)
+	want := map[string]any{"type": "HOUR", "field": "ts", "expirationMs": "432000000"}
+
+	if !reflect.DeepEqual(got["timePartitioning"], want) {
+		t.Fatalf("timePartitioning = %v, want %v", got["timePartitioning"], want)
+	}
 }
 
 // invalidCase is one request body BigQuery rejects; the message must contain want.
@@ -238,6 +278,7 @@ func invalidDatasetFields() []invalidCase {
 	return []invalidCase{
 		{"expiration negative", `"defaultTableExpirationMs":"-5"`, "-5"},
 		{"expiration under an hour", `"defaultTableExpirationMs":"3599999"`, "3600000"},
+		{"partition expiration negative", `"defaultPartitionExpirationMs":"-5"`, "-5"},
 		{"label key", `"labels":{"BAD KEY!":"v"}`, "BAD KEY!"},
 		{"label key empty", `"labels":{"":"v"}`, "label key"},
 		{"label key first character", `"labels":{"1a":"v"}`, "1a"},
@@ -316,6 +357,7 @@ func TestInvalidTableRejected(t *testing.T) {
 	for _, tc := range []invalidCase{
 		{"id", `{"tableReference":{"tableId":"bad-tbl!"}}`, "bad-tbl!"},
 		{"id too long", `{"tableReference":{"tableId":"` + strings.Repeat("a", 1025) + `"}}`, "1024"},
+		{"id too many UTF-8 bytes", `{"tableReference":{"tableId":"` + strings.Repeat("Ü", 600) + `"}}`, "1024"},
 		{"type", `{"tableReference":{"tableId":"new"},"type":"HOLOGRAM"}`, "HOLOGRAM"},
 		{"project", `{"tableReference":{"projectId":"wrong","tableId":"new"}}`, "wrong"},
 		{"dataset", `{"tableReference":{"datasetId":"other","tableId":"new"}}`, "other"},

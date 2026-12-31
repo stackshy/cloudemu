@@ -22,7 +22,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -37,7 +37,7 @@ func decodeJSON(w http.ResponseWriter, body []byte, v any) bool {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -65,20 +65,25 @@ func presentKeys(body []byte) map[string]bool {
 }
 
 // ifMatch returns the etags of the If-Match header, without quotes, because
-// BigQuery clients send the etag bare. It is nil when the header is absent or
-// just "*", which any version of the resource matches. A weak etag (W/"...")
-// keeps its prefix, so it matches none: If-Match compares strongly.
+// BigQuery clients send the etag bare. It is nil when the header is absent. A
+// bare "*" is returned as ["*"] so the provider applies the wildcard rule. A
+// quoted "*" or a weak etag (W/"...") keeps its formatting, so it matches no
+// strong etag.
 func ifMatch(r *http.Request) []string {
 	header := strings.TrimSpace(strings.Join(r.Header.Values("If-Match"), ","))
-	if header == "" || header == "*" {
+	if header == "" {
 		return nil
+	}
+
+	if header == "*" {
+		return []string{"*"}
 	}
 
 	var etags []string
 
 	for _, tag := range splitEtags(header) {
 		if inner, ok := strings.CutPrefix(tag, `"`); ok {
-			if value, closed := strings.CutSuffix(inner, `"`); closed {
+			if value, closed := strings.CutSuffix(inner, `"`); closed && value != "*" {
 				tag = value
 			}
 		}
@@ -107,18 +112,6 @@ func splitEtags(list string) []string {
 	}
 
 	return append(tags, strings.TrimSpace(list[start:]))
-}
-
-// writeUpdateErr writes the error of a dataset or table update. The only failed
-// precondition there is an etag mismatch, which is 412 and not the 409 of other
-// failed preconditions.
-func writeUpdateErr(w http.ResponseWriter, err error) {
-	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
-		return
-	}
-
-	gcprest.WriteCErr(w, err)
 }
 
 // labelsFromBody splits the labels object of a PATCH/PUT body into the values
@@ -178,6 +171,11 @@ func datasetPatchFromBody(w http.ResponseWriter, body []byte) (*driver.DatasetPa
 	if keys["defaultTableExpirationMs"] {
 		v := int64(wd.DefaultTableExpirationMs)
 		patch.DefaultTableExpirationMs = &v
+	}
+
+	if keys["defaultPartitionExpirationMs"] {
+		v := int64(wd.DefaultPartitionExpirationMs)
+		patch.DefaultPartitionExpirationMs = &v
 	}
 
 	if keys["location"] {
