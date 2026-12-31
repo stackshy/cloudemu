@@ -171,6 +171,7 @@ type osProfile struct {
 // field unchanged.
 func (o *osProfile) UnmarshalJSON(data []byte) error {
 	type plain osProfile
+
 	var decoded plain
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return err
@@ -188,6 +189,7 @@ func (o *osProfile) UnmarshalJSON(data []byte) error {
 		if strings.EqualFold(key, "computerName") {
 			o.computerNameSet = true
 		}
+
 		if strings.EqualFold(key, "adminUsername") {
 			o.adminUsernameSet = true
 		}

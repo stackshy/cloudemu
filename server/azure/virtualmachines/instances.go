@@ -256,6 +256,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 			Tags:     req.Tags,
 			Identity: toDriverIdentity(req.Identity),
 		}
+
 		if profile := req.Properties.OSProfile; profile != nil {
 			if profile.computerNameSet {
 				name := profile.ComputerName
