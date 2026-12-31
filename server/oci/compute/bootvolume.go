@@ -104,6 +104,7 @@ func (h *Handler) toBootVolumeResponse(bv *computedriver.OCIBootVolume) bootVolu
 		AvailabilityDomain: bv.AvailabilityDomain,
 		DisplayName:        bv.DisplayName,
 		SizeInGBs:          bv.SizeInGBs,
+		SizeInMBs:          gbsToMBs(bv.SizeInGBs),
 		VpusPerGB:          bv.VpusPerGB,
 		ImageID:            bv.ImageID,
 		SourceDetails:      toVolumeSourceWire(bv.SourceDetails),
