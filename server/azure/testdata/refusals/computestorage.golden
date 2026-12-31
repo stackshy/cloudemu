@@ -130,6 +130,12 @@
 == create an image from a disk
 200 application/json
 {"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/i","name":"i","type":"Microsoft.Compute/images","location":"eastus","properties":{"provisioningState":"Succeeded","storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"},"diskSizeGB":10,"storageAccountType":"Standard_LRS"}}}}
+== create an image from a disk without osType
+400 application/json
+{"error":{"code":"InvalidParameter","message":"Required parameter 'osDisk.osType' is missing (null)."}}
+== create an image from a disk with an unknown osState
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The value 'Bogus' of parameter 'osDisk.osState' is not valid. Allowed values are Generalized, Specialized."}}
 == create an image from a snapshot
 200 application/json
 {"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Compute/images/snap","name":"snap","type":"Microsoft.Compute/images","location":"westus","properties":{"provisioningState":"Succeeded","storageProfile":{"osDisk":{"osType":"Windows","osState":"Specialized","snapshot":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/s"},"diskSizeGB":10,"storageAccountType":"Standard_LRS"}}}}
