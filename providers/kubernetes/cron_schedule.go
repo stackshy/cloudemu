@@ -10,10 +10,11 @@ import (
 
 // Self-contained deterministic parser for the standard 5-field cron syntax
 // (minute hour day-of-month month day-of-week). It supports `*`, `*/n` steps,
-// comma lists, `a-b` ranges, and `a-b/n` / `a/n` stepped ranges. It intentionally
-// does NOT support the nonstandard extensions (`@hourly`-style macros, `L`, `W`,
-// `#`, `?`, or a seconds/year field): callers get an error for those so an
-// unschedulable expression fails loudly rather than silently never firing.
+// comma lists, `a-b` ranges, and `a-b/n` / `a/n` stepped ranges. As Kubernetes
+// does, it also takes `?` for `*`, the names of months and days (`JAN`,
+// `MON-FRI`, in any letter case) and the macros of expandMacro. It does NOT
+// support `@every`, `L`, `W`, `#`, or a seconds/year field: callers get an error
+// for those.
 
 const (
 	cronFieldCount = 5
@@ -30,6 +31,45 @@ const (
 	nextSearchDays = 366*4 + 1
 )
 
+// expandMacro returns the five fields a schedule with a name such as @daily
+// stands for, and any other expression as it is.
+func expandMacro(spec string) string {
+	switch spec {
+	case "@yearly", "@annually":
+		return "0 0 1 1 *"
+	case "@monthly":
+		return "0 0 1 * *"
+	case "@weekly":
+		return "0 0 * * 0"
+	case "@daily", "@midnight":
+		return "0 0 * * *"
+	case "@hourly":
+		return "0 * * * *"
+	default:
+		return spec
+	}
+}
+
+// monthNames holds the short name of each month in lower case.
+func monthNames() map[string]int {
+	names := make(map[string]int, monthHi)
+	for m := time.January; m <= time.December; m++ {
+		names[strings.ToLower(m.String()[:3])] = int(m)
+	}
+
+	return names
+}
+
+// dayNames holds the short name of each day of the week in lower case.
+func dayNames() map[string]int {
+	names := make(map[string]int, dowHi+1)
+	for d := time.Sunday; d <= time.Saturday; d++ {
+		names[strings.ToLower(d.String()[:3])] = int(d)
+	}
+
+	return names
+}
+
 // cronSchedule is a parsed cron expression: one allowed-value set per field.
 type cronSchedule struct {
 	minute map[int]bool
@@ -39,40 +79,41 @@ type cronSchedule struct {
 	dow    map[int]bool
 
 	// Cron day matching: when both day-of-month and day-of-week are restricted
-	// (neither is `*`), a day matches if EITHER field matches; when only one is
+	// (neither is `*` or `?`), a day matches if EITHER field matches; when only one is
 	// restricted, that field alone gates the day.
 	domRestricted bool
 	dowRestricted bool
 }
 
-// parseSchedule parses a standard 5-field cron expression.
+// parseSchedule parses a standard 5-field cron expression or a macro.
 func parseSchedule(spec string) (*cronSchedule, error) {
-	fields := strings.Fields(spec)
+	fields := strings.Fields(expandMacro(spec))
 	if len(fields) != cronFieldCount {
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"cron: expected %d fields, got %d in %q", cronFieldCount, len(fields), spec)
 	}
 
 	sched := &cronSchedule{
-		domRestricted: fields[2] != "*",
-		dowRestricted: fields[4] != "*",
+		domRestricted: !anyValue(fields[2]),
+		dowRestricted: !anyValue(fields[4]),
 	}
 
 	specs := []struct {
 		field    string
 		lo, hi   int
+		names    map[string]int
 		dst      *map[int]bool
 		fieldPos string
 	}{
-		{fields[0], minuteLo, minuteHi, &sched.minute, "minute"},
-		{fields[1], hourLo, hourHi, &sched.hour, "hour"},
-		{fields[2], domLo, domHi, &sched.dom, "day-of-month"},
-		{fields[3], monthLo, monthHi, &sched.month, "month"},
-		{fields[4], dowLo, dowHi, &sched.dow, "day-of-week"},
+		{fields[0], minuteLo, minuteHi, nil, &sched.minute, "minute"},
+		{fields[1], hourLo, hourHi, nil, &sched.hour, "hour"},
+		{fields[2], domLo, domHi, nil, &sched.dom, "day-of-month"},
+		{fields[3], monthLo, monthHi, monthNames(), &sched.month, "month"},
+		{fields[4], dowLo, dowHi, dayNames(), &sched.dow, "day-of-week"},
 	}
 
 	for _, sp := range specs {
-		set, err := parseCronField(sp.field, sp.lo, sp.hi)
+		set, err := parseCronField(sp.field, sp.lo, sp.hi, sp.names)
 		if err != nil {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "cron %s: %v", sp.fieldPos, err)
 		}
@@ -83,12 +124,16 @@ func parseSchedule(spec string) (*cronSchedule, error) {
 	return sched, nil
 }
 
+// anyValue reports whether a field, or the range of a step, stands for all values.
+func anyValue(s string) bool { return s == "*" || s == "?" }
+
 // parseCronField parses one comma-separated cron field into its value set.
-func parseCronField(field string, lo, hi int) (map[int]bool, error) {
+// names holds the names the field takes besides numbers, in lower case.
+func parseCronField(field string, lo, hi int, names map[string]int) (map[int]bool, error) {
 	out := make(map[int]bool)
 
 	for _, part := range strings.Split(field, ",") {
-		if err := parseCronPart(part, lo, hi, out); err != nil {
+		if err := parseCronPart(part, lo, hi, names, out); err != nil {
 			return nil, err
 		}
 	}
@@ -98,7 +143,7 @@ func parseCronField(field string, lo, hi int) (map[int]bool, error) {
 
 // parseCronPart parses a single list element (`*`, `n`, `a-b`, or any of those
 // with a `/step`) and adds its values to out.
-func parseCronPart(part string, lo, hi int, out map[int]bool) error {
+func parseCronPart(part string, lo, hi int, names map[string]int, out map[int]bool) error {
 	rangeStr := part
 	step := 1
 	stepped := false
@@ -112,7 +157,7 @@ func parseCronPart(part string, lo, hi int, out map[int]bool) error {
 		rangeStr, step, stepped = part[:slash], s, true
 	}
 
-	start, end, err := parseCronRange(rangeStr, lo, hi, stepped)
+	start, end, err := parseCronRange(rangeStr, lo, hi, names, stepped)
 	if err != nil {
 		return err
 	}
@@ -126,18 +171,18 @@ func parseCronPart(part string, lo, hi int, out map[int]bool) error {
 
 // parseCronRange resolves the range a step applies over. A bare number with a
 // step (`a/n`) runs from a to the field maximum, matching standard cron.
-func parseCronRange(rangeStr string, lo, hi int, stepped bool) (start, end int, err error) {
-	if rangeStr == "*" {
+func parseCronRange(rangeStr string, lo, hi int, names map[string]int, stepped bool) (start, end int, err error) {
+	if anyValue(rangeStr) {
 		return lo, hi, nil
 	}
 
 	if dash := strings.IndexByte(rangeStr, '-'); dash >= 0 {
-		start, err = parseBounded(rangeStr[:dash], lo, hi)
+		start, err = parseBounded(rangeStr[:dash], lo, hi, names)
 		if err != nil {
 			return 0, 0, err
 		}
 
-		end, err = parseBounded(rangeStr[dash+1:], lo, hi)
+		end, err = parseBounded(rangeStr[dash+1:], lo, hi, names)
 		if err != nil {
 			return 0, 0, err
 		}
@@ -149,7 +194,7 @@ func parseCronRange(rangeStr string, lo, hi int, stepped bool) (start, end int, 
 		return start, end, nil
 	}
 
-	v, err := parseBounded(rangeStr, lo, hi)
+	v, err := parseBounded(rangeStr, lo, hi, names)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -161,8 +206,13 @@ func parseCronRange(rangeStr string, lo, hi int, stepped bool) (start, end int, 
 	return v, v, nil
 }
 
-// parseBounded parses a single integer and checks it lies within [lo, hi].
-func parseBounded(s string, lo, hi int) (int, error) {
+// parseBounded parses a single name or integer and checks that an integer lies
+// within [lo, hi].
+func parseBounded(s string, lo, hi int, names map[string]int) (int, error) {
+	if v, ok := names[strings.ToLower(s)]; ok {
+		return v, nil
+	}
+
 	v, err := strconv.Atoi(s)
 	if err != nil {
 		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid value %q", s)
