@@ -4,6 +4,7 @@ package virtualmachines
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -1717,7 +1718,7 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 
 	keyType := cfg.KeyType
 	if keyType == "" {
-		keyType = "rsa"
+		keyType = keyTypeRSA
 	}
 
 	kp := &driver.KeyPairInfo{
@@ -1746,20 +1747,26 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 func (m *Mock) GenerateKeyPair(_ context.Context, name string) (*driver.KeyPairInfo, error) {
 	key, _, _ := m.findKeyPair(name)
 
-	return m.generateKeyPairAt(key, name)
+	return m.generateKeyPairAt(key, name, keyTypeRSA)
 }
 
-func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) {
+func (m *Mock) generateKeyPairAt(key, name, keyType string) (*driver.KeyPairInfo, error) {
 	if !m.keyPairs.Has(key) {
 		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
 	}
 
-	pub, priv, err := generateRSAKeyPair()
+	generate := generateRSAKeyPair
+	if keyType == keyTypeEd25519 {
+		generate = generateEd25519KeyPair
+	}
+
+	pub, priv, err := generate()
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		kp.KeyType = keyType
 		kp.PublicKey = pub
 		kp.PrivateKey = priv
 		kp.Fingerprint = "fp-" + name
@@ -1783,6 +1790,12 @@ func (m *Mock) editKeyPair(key, name string, fn func(*driver.KeyPairInfo)) (*dri
 	return result, nil
 }
 
+// The key types of a key pair.
+const (
+	keyTypeRSA     = "rsa"
+	keyTypeEd25519 = "ed25519"
+)
+
 // rsaKeyBits is the modulus size Azure uses for generated SSH key pairs.
 const rsaKeyBits = 2048
 
@@ -1805,6 +1818,27 @@ func generateRSAKeyPair() (publicKey, privateKey string, err error) {
 	}
 
 	return string(ssh.MarshalAuthorizedKey(sshPub)), string(privPEM), nil
+}
+
+// generateEd25519KeyPair returns a fresh Ed25519 key pair: the public key in
+// OpenSSH authorized_keys form and the private key in OpenSSH PEM form.
+func generateEd25519KeyPair() (publicKey, privateKey string, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+
+	privPEM, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		return "", "", err
+	}
+
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return "", "", err
+	}
+
+	return string(ssh.MarshalAuthorizedKey(sshPub)), string(pem.EncodeToMemory(privPEM)), nil
 }
 
 // UpdateKeyPair updates the public key and/or tags of an existing key pair

@@ -55,5 +55,8 @@ type AzureScopedSSHKeys interface {
 		ctx context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
 	) (*KeyPairInfo, error)
 	GenerateKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (*KeyPairInfo, error)
+	// GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
+	// encryption type, "RSA" or "Ed25519". Any other type is InvalidArgument.
+	GenerateKeyPairOfType(ctx context.Context, subscription, resourceGroup, name, encryptionType string) (*KeyPairInfo, error)
 	DeleteKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) error
 }
