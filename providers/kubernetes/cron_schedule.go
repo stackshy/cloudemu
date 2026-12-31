@@ -79,7 +79,7 @@ type cronSchedule struct {
 	dow    map[int]bool
 
 	// Cron day matching: when both day-of-month and day-of-week are restricted
-	// (neither is `*` or `?`), a day matches if EITHER field matches; when only one is
+	// (see restricted), a day matches if EITHER field matches; when only one is
 	// restricted, that field alone gates the day.
 	domRestricted bool
 	dowRestricted bool
@@ -94,8 +94,8 @@ func parseSchedule(spec string) (*cronSchedule, error) {
 	}
 
 	sched := &cronSchedule{
-		domRestricted: !anyValue(fields[2]),
-		dowRestricted: !anyValue(fields[4]),
+		domRestricted: restricted(fields[2]),
+		dowRestricted: restricted(fields[4]),
 	}
 
 	specs := []struct {
@@ -126,6 +126,24 @@ func parseSchedule(spec string) (*cronSchedule, error) {
 
 // anyValue reports whether a field, or the range of a step, stands for all values.
 func anyValue(s string) bool { return s == "*" || s == "?" }
+
+// restricted reports whether a day field narrows the days. As in Kubernetes, it
+// does not when an element of its list is `*` or `?`, alone or with a step of
+// one; a larger step does narrow them.
+func restricted(field string) bool {
+	for _, part := range strings.Split(field, ",") {
+		rangeStr, stepStr, stepped := strings.Cut(part, "/")
+		if !anyValue(rangeStr) {
+			continue
+		}
+
+		if step, err := strconv.Atoi(stepStr); !stepped || (err == nil && step == 1) {
+			return false
+		}
+	}
+
+	return true
+}
 
 // parseCronField parses one comma-separated cron field into its value set.
 // names holds the names the field takes besides numbers, in lower case.
