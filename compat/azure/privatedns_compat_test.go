@@ -259,13 +259,20 @@ func TestAzurePrivateDNSCompat(t *testing.T) {
 		return err
 	})
 
-	// The zone (and with it the record) is gone now.
-	if _, err := zones.Get(ctx, testRG, zoneName, nil); err == nil {
-		t.Error("GET deleted zone succeeded, want 404")
-	} else {
-		var respErr *azcore.ResponseError
-		if errors.As(err, &respErr) && respErr.StatusCode != 404 {
-			t.Errorf("GET deleted zone status = %d, want 404 (err %v)", respErr.StatusCode, err)
-		}
+	// The zone (and with it the record) is gone now: the SDK must surface a
+	// 404 ResponseError, not some other failure (or none).
+	_, err = zones.Get(ctx, testRG, zoneName, nil)
+	if err == nil {
+		t.Fatal("GET deleted zone succeeded, want 404")
+	}
+
+	var respErr *azcore.ResponseError
+
+	if !errors.As(err, &respErr) {
+		t.Fatalf("GET deleted zone error = %T %v, want *azcore.ResponseError with status 404", err, err)
+	}
+
+	if respErr.StatusCode != 404 {
+		t.Errorf("GET deleted zone status = %d, want 404 (err %v)", respErr.StatusCode, err)
 	}
 }
