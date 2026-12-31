@@ -7276,7 +7276,8 @@
             "name": "GetKeyPairScoped"
           },
           {
-            "name": "UpdateKeyPairScoped"
+            "name": "UpdateKeyPairScoped",
+            "doc": "UpdateKeyPairScoped updates the key and/or replaces its tags. A nil"
           }
         ]
       },

@@ -121,7 +121,9 @@ func (m *Mock) newZone(cfg *driver.ZoneConfig) (driver.ZoneInfo, error) {
 	if rg == "" {
 		rg = "cloud-mock"
 	}
-	id := idgen.AzureID(sub, rg, "Microsoft.Network", "dnsZones", cfg.Name)
+	// Azure ignores the letter case of a zone name, so names that differ only in
+	// case share an id.
+	id := idgen.AzureID(sub, rg, "Microsoft.Network", "dnsZones", strings.ToLower(cfg.Name))
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -206,7 +208,7 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 	for _, z := range m.zones.SortedValues() {
 		// Match on name AND scope: the same zone name can exist in different
 		// resource groups, and an update must not reach across into another.
-		if z.Name != cfg.Name || !z.Scope.Matches(cfg.Scope) {
+		if !strings.EqualFold(z.Name, cfg.Name) || !z.Scope.Matches(cfg.Scope) {
 			continue
 		}
 

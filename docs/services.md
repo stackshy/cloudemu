@@ -1,6 +1,6 @@
 # Services
 
-CloudEmu has 230+ services with 4,300+ operations: 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services. This page tells you what you can rely on and what is only pretended.
+CloudEmu has 230+ services with 4,400+ operations: 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services. This page tells you what you can rely on and what is only pretended.
 
 To see whether one operation is there, look into the [list of every operation](coverage/README.md). It's made from the code, so it's always right.
 
