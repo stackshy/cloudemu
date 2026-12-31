@@ -97,6 +97,9 @@ type Start struct {
 	Resources  []Resource
 	Result     json.RawMessage
 	Detail     json.RawMessage
+	// Pending records Done as false so a cancel can still take effect while
+	// the operation is in flight (e.g. GKE's async settle window).
+	Pending bool
 }
 
 // Filter narrows ListOperations. An empty field matches everything.

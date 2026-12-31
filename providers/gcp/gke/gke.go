@@ -281,6 +281,10 @@ const (
 )
 
 func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Operation, error) {
+	return m.recordOperationPending(opType, location, target, false)
+}
+
+func (m *Mock) recordOperationPending(opType, location, target string, pending bool) (*gkedriver.Operation, error) {
 	rec, err := m.ops.Record(opdriver.Start{
 		Name:    idgen.GenerateID("operation-"),
 		Kind:    opdriver.KindLRO,
@@ -288,6 +292,7 @@ func (m *Mock) recordOperation(opType, location, target string) (*gkedriver.Oper
 		Parent:  operationParents + "/" + location,
 		Type:    opType,
 		Target:  target,
+		Pending: pending,
 	})
 	if err != nil {
 		return nil, err
@@ -329,7 +334,7 @@ func (m *Mock) toOperation(rec *opdriver.Operation) *gkedriver.Operation {
 // windows open and close in lockstep. A non-positive dur (AsyncSettle off)
 // leaves the operation observed DONE immediately, unchanged from before.
 func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) (*gkedriver.Operation, error) {
-	op, err := m.recordOperation(opType, location, target)
+	op, err := m.recordOperationPending(opType, location, target, dur > 0)
 	if err != nil {
 		return nil, err
 	}

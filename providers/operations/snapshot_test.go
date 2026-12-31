@@ -48,6 +48,7 @@ func TestSnapshotBytes(t *testing.T) {
 
 	full := fullStart()
 	full.Target, full.Result = "a <b> & c", json.RawMessage(`{ "name": "<v>" }`)
+	full.Pending = true
 
 	_, err := m.Record(full)
 	requireNoError(t, err)

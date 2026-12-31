@@ -194,7 +194,26 @@ func TestRecordReplacesSameName(t *testing.T) {
 func TestCancelAndDeleteOperation(t *testing.T) {
 	ctx := context.Background()
 	m := New(testClock(), Limits{})
-	name := record(t, m, testParent, "a").Name
+
+	// A finished operation keeps its result when canceled.
+	doneName := record(t, m, testParent, "done").Name
+
+	doneOp, err := m.CancelOperation(ctx, doneName)
+	requireNoError(t, err)
+
+	if doneOp.Canceled {
+		t.Error("finished operation was marked canceled")
+	}
+
+	// A pending operation is marked canceled.
+	pending := fullStart()
+	pending.Name = testParent + "/operations/a"
+	pending.Pending = true
+
+	_, err = m.Record(pending)
+	requireNoError(t, err)
+
+	name := pending.Name
 
 	op, err := m.CancelOperation(ctx, name)
 	requireNoError(t, err)
@@ -204,7 +223,7 @@ func TestCancelAndDeleteOperation(t *testing.T) {
 	assertEqual(t, got, op)
 
 	if !got.Canceled {
-		t.Error("the record is not canceled")
+		t.Error("the pending record is not canceled")
 	}
 
 	requireNoError(t, m.DeleteOperation(ctx, name))
@@ -212,7 +231,7 @@ func TestCancelAndDeleteOperation(t *testing.T) {
 
 	_, err = m.CancelOperation(ctx, name)
 	assertNotFound(t, err)
-	assertEqual(t, ids(t, m, testParent, opdriver.Filter{}), "")
+	assertEqual(t, ids(t, m, testParent, opdriver.Filter{}), "done")
 }
 
 func TestLimitsDropOldest(t *testing.T) {

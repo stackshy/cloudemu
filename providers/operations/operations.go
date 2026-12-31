@@ -105,7 +105,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		Target:     s.Target,
 		TargetID:   s.TargetID,
 		ResultPath: s.ResultPath,
-		Done:       true,
+		Done:       !s.Pending,
 		Err:        s.Err,
 		Progress:   cmp.Or(s.Progress, progressDone),
 		Resources:  s.Resources,
@@ -253,8 +253,8 @@ func matches(op *opdriver.Operation, f *opdriver.Filter) bool {
 	return true
 }
 
-// CancelOperation implements opdriver.Operations. The work is already done, so
-// it only changes what a later poll reports.
+// CancelOperation implements opdriver.Operations. A finished operation keeps
+// its result; only a pending operation is marked canceled.
 func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -262,6 +262,12 @@ func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operat
 	r, ok := m.records.Get(name)
 	if !ok {
 		return nil, notFound(name)
+	}
+
+	if r.op.Done {
+		op := r.op.Clone()
+
+		return &op, nil
 	}
 
 	op := r.op.Clone()
