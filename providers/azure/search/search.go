@@ -38,6 +38,14 @@ var _ driver.AzureSearch = (*Mock)(nil)
 const (
 	searchProvider     = "Microsoft.Search"
 	defaultSKU         = "standard"
+	skuFree            = "free"
+	skuBasic           = "basic"
+	skuStandard2       = "standard2"
+	skuStandard3       = "standard3"
+	skuStorageL1       = "storage_optimized_l1"
+	skuStorageL2       = "storage_optimized_l2"
+	skuServerless      = "serverless"
+	unitCount          = "Count"
 	defaultHostingMode = "default"
 	minServiceNameLen  = 2
 	maxServiceNameLen  = 60
@@ -55,6 +63,7 @@ type Mock struct {
 	queryKeys    *memstore.Store[*driver.QueryKey]
 	sharedLinks  *memstore.Store[*driver.SharedPrivateLink]
 	privateConns *memstore.Store[*driver.PrivateEndpointConnection]
+	nspConfigs   *memstore.Store[*driver.NSPConfiguration]
 
 	// Data-plane stores (keyed by service[/index]/name).
 	indexes     *memstore.Store[*driver.Index]
@@ -79,6 +88,7 @@ func New(opts *config.Options) *Mock {
 		queryKeys:    memstore.New[*driver.QueryKey](),
 		sharedLinks:  memstore.New[*driver.SharedPrivateLink](),
 		privateConns: memstore.New[*driver.PrivateEndpointConnection](),
+		nspConfigs:   memstore.New[*driver.NSPConfiguration](),
 		indexes:      memstore.New[*driver.Index](),
 		documents:    memstore.New[map[string]any](),
 		indexers:     memstore.New[*driver.Indexer](),
@@ -124,7 +134,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 
 	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: searchProvider, MetricName: metricName, Value: value,
-		Unit: "Count", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
+		Unit: unitCount, Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
 }
 
@@ -218,7 +228,7 @@ func validateSKU(sku string) error {
 	}
 
 	switch strings.ToLower(sku) {
-	case "free", "basic", "standard", "standard2", "standard3", "storage_optimized_l1", "storage_optimized_l2", "serverless":
+	case skuFree, skuBasic, defaultSKU, skuStandard2, skuStandard3, skuStorageL1, skuStorageL2, skuServerless:
 		return nil
 	default:
 		return errors.Newf(errors.InvalidArgument, "invalid search service sku %q", sku)
@@ -349,6 +359,7 @@ func (m *Mock) upsertService(cfg *driver.ServiceConfig) (*driver.Service, bool, 
 		Endpoint:          "https://" + cfg.Name + ".search.windows.net",
 		Status:            driver.StatusRunning,
 		ProvisioningState: driver.StateSucceeded,
+		UpgradeAvailable:  upgradeNotAvailable,
 		Tags:              copyMap(cfg.Tags),
 		CreatedAt:         m.now(),
 	}
@@ -411,6 +422,7 @@ func (m *Mock) dropService(resourceGroup, name string) {
 	deleteUnder(m.queryKeys, control)
 	deleteUnder(m.sharedLinks, control)
 	deleteUnder(m.privateConns, control)
+	deleteUnder(m.nspConfigs, control)
 
 	data := name + "/"
 	deleteUnder(m.indexes, data)
