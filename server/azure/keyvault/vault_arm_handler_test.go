@@ -332,6 +332,60 @@ func TestVaultARMSoftDeleteCannotBeDisabled(t *testing.T) {
 	}
 }
 
+// TestVaultARMSoftDeleteRetentionCannotChange verifies that the soft delete
+// retention stays as it was set at create: a PATCH or PUT with another value is
+// refused, while the same value, or none, still works.
+func TestVaultARMSoftDeleteRetentionCannotChange(t *testing.T) {
+	ts := newVaultServer(t)
+	url := vaultURL(ts.URL, vaultSub, vaultRG, "retention-vault")
+
+	putBody := func(days any) map[string]any {
+		body := vaultCreateBody()
+		props, _ := body["properties"].(map[string]any)
+
+		delete(props, "softDeleteRetentionInDays")
+
+		if days != nil {
+			props["softDeleteRetentionInDays"] = days
+		}
+
+		return body
+	}
+	patchBody := func(days any) map[string]any {
+		return map[string]any{"properties": map[string]any{"softDeleteRetentionInDays": days}}
+	}
+
+	if status, body := doJSON(t, http.MethodPut, url, putBody(7)); status != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201; body=%v", status, body)
+	}
+
+	tests := []struct {
+		name, method string
+		body         map[string]any
+		want         int
+	}{
+		{"PATCH another value", http.MethodPatch, patchBody(30), http.StatusBadRequest},
+		{"PATCH same value", http.MethodPatch, patchBody(7), http.StatusOK},
+		{"PATCH no value", http.MethodPatch, map[string]any{"tags": map[string]any{"env": "prod"}}, http.StatusOK},
+		{"PUT another value", http.MethodPut, putBody(30), http.StatusBadRequest},
+		{"PUT same value", http.MethodPut, putBody(7), http.StatusOK},
+		{"PUT no value", http.MethodPut, putBody(nil), http.StatusOK},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if status, body := doJSON(t, tt.method, url, tt.body); status != tt.want {
+				t.Errorf("status = %d, want %d; body=%v", status, tt.want, body)
+			}
+
+			_, got := doJSON(t, http.MethodGet, url, nil)
+			if props, _ := got["properties"].(map[string]any); props["softDeleteRetentionInDays"] != float64(7) {
+				t.Errorf("softDeleteRetentionInDays = %v, want 7", props["softDeleteRetentionInDays"])
+			}
+		})
+	}
+}
+
 // TestVaultARMPurgeProtectionCannotBeDisabled proves that once purge protection
 // is on, PATCH and PUT refuse false and keep the vault as it was, and that a
 // body without the property leaves it on.
@@ -391,8 +445,8 @@ func TestVaultARMPurgeProtectionCannotBeDisabled(t *testing.T) {
 	}
 }
 
-// TestVaultARMPurgeProtectionCanBeTurnedOn proves a vault without purge
-// protection takes either value.
+// TestVaultARMPurgeProtectionCanBeTurnedOn proves purge protection can be turned
+// on after the vault was created without it.
 func TestVaultARMPurgeProtectionCanBeTurnedOn(t *testing.T) {
 	ts := newVaultServer(t)
 	url := vaultURL(ts.URL, vaultSub, vaultRG, "pp-later")
@@ -406,15 +460,13 @@ func TestVaultARMPurgeProtectionCanBeTurnedOn(t *testing.T) {
 		t.Fatalf("create status = %d, want 201; body=%v", status, body)
 	}
 
-	for _, on := range []bool{false, true} {
-		status, body := doJSON(t, http.MethodPatch, url, map[string]any{"properties": map[string]any{"enablePurgeProtection": on}})
-		if status != http.StatusOK {
-			t.Fatalf("patch %v: status = %d, want 200; body=%v", on, status, body)
-		}
+	status, body := doJSON(t, http.MethodPatch, url, map[string]any{"properties": map[string]any{"enablePurgeProtection": true}})
+	if status != http.StatusOK {
+		t.Fatalf("patch status = %d, want 200; body=%v", status, body)
+	}
 
-		if p, _ := body["properties"].(map[string]any); p["enablePurgeProtection"] != on {
-			t.Errorf("patch %v: enablePurgeProtection = %v", on, p["enablePurgeProtection"])
-		}
+	if p, _ := body["properties"].(map[string]any); p["enablePurgeProtection"] != true {
+		t.Errorf("enablePurgeProtection = %v, want true", p["enablePurgeProtection"])
 	}
 }
 

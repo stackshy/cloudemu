@@ -62,6 +62,11 @@ func (h *Handler) serveBlobService(w http.ResponseWriter, r *http.Request, rp *a
 		return
 	}
 
+	if err := h.accounts.CheckBlobServiceName(rp.SubResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	if r.Method == http.MethodPut {
 		var body armBlobServiceProperties
 		if !azurearm.DecodeJSON(w, r, &body) {

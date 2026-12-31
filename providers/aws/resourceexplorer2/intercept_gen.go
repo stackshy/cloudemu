@@ -40,6 +40,21 @@ func (a *API) AssociateDefaultView(ctx context.Context, arn string) error {
 		func(ctx context.Context) error { return a.Mock.AssociateDefaultView(ctx, arn) })
 }
 
+func (a *API) BatchGetView(ctx context.Context, arns []string) ([]driver.View, []driver.ViewError, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BatchGetView(ctx, arns)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "BatchGetView", CanFail: true},
+		func() map[string]any { return map[string]any{"arns": arns} },
+		func(ctx context.Context) ([]driver.View, []driver.ViewError, error) {
+			return a.Mock.BatchGetView(ctx, arns)
+		})
+}
+
 func (a *API) CreateIndex(ctx context.Context, tags map[string]string) (*driver.Index, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -51,6 +66,32 @@ func (a *API) CreateIndex(ctx context.Context, tags map[string]string) (*driver.
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "CreateIndex", CanFail: true},
 		func() map[string]any { return map[string]any{"tags": tags} },
 		func(ctx context.Context) (*driver.Index, error) { return a.Mock.CreateIndex(ctx, tags) })
+}
+
+func (a *API) CreateIndexWithOptions(ctx context.Context, in driver.CreateIndexInput) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateIndexWithOptions(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "CreateIndexWithOptions", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Index, error) { return a.Mock.CreateIndexWithOptions(ctx, in) })
+}
+
+func (a *API) CreateResourceExplorerSetup(ctx context.Context, in driver.CreateSetupInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateResourceExplorerSetup(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "CreateResourceExplorerSetup", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (string, error) { return a.Mock.CreateResourceExplorerSetup(ctx, in) })
 }
 
 func (a *API) CreateView(ctx context.Context, in driver.ViewInput) (*driver.View, error) {
@@ -79,6 +120,19 @@ func (a *API) DeleteIndex(ctx context.Context, arn string) (*driver.Index, time.
 		func(ctx context.Context) (*driver.Index, time.Time, error) { return a.Mock.DeleteIndex(ctx, arn) })
 }
 
+func (a *API) DeleteResourceExplorerSetup(ctx context.Context, in driver.DeleteSetupInput) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteResourceExplorerSetup(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "DeleteResourceExplorerSetup", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (string, error) { return a.Mock.DeleteResourceExplorerSetup(ctx, in) })
+}
+
 func (a *API) DeleteView(ctx context.Context, arn string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -103,6 +157,21 @@ func (a *API) DisassociateDefaultView(ctx context.Context) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "DisassociateDefaultView", CanFail: true},
 		nil,
 		func(ctx context.Context) error { return a.Mock.DisassociateDefaultView(ctx) })
+}
+
+func (a *API) GetAccountLevelServiceConfiguration(ctx context.Context) (*driver.OrgConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetAccountLevelServiceConfiguration(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "GetAccountLevelServiceConfiguration", CanFail: true},
+		nil,
+		func(ctx context.Context) (*driver.OrgConfiguration, error) {
+			return a.Mock.GetAccountLevelServiceConfiguration(ctx)
+		})
 }
 
 func (a *API) GetDefaultView(ctx context.Context) (string, error) {
@@ -131,6 +200,60 @@ func (a *API) GetIndex(ctx context.Context) (*driver.Index, error) {
 		func(ctx context.Context) (*driver.Index, error) { return a.Mock.GetIndex(ctx) })
 }
 
+func (a *API) GetManagedView(ctx context.Context, arn string) (*driver.View, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetManagedView(ctx, arn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "GetManagedView", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn} },
+		func(ctx context.Context) (*driver.View, error) { return a.Mock.GetManagedView(ctx, arn) })
+}
+
+func (a *API) GetResourceExplorerSetup(ctx context.Context, in driver.GetSetupInput) ([]driver.RegionStatus, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetResourceExplorerSetup(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "GetResourceExplorerSetup", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.RegionStatus, string, error) {
+			return a.Mock.GetResourceExplorerSetup(ctx, in)
+		})
+}
+
+func (a *API) GetServiceIndex(ctx context.Context) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetServiceIndex(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "GetServiceIndex", CanFail: true},
+		nil,
+		func(ctx context.Context) (*driver.Index, error) { return a.Mock.GetServiceIndex(ctx) })
+}
+
+func (a *API) GetServiceView(ctx context.Context, arn string) (*driver.View, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetServiceView(ctx, arn)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "GetServiceView", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn} },
+		func(ctx context.Context) (*driver.View, error) { return a.Mock.GetServiceView(ctx, arn) })
+}
+
 func (a *API) GetView(ctx context.Context, arn string) (*driver.View, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -155,6 +278,116 @@ func (a *API) ListIndexes(ctx context.Context) ([]driver.Index, error) {
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListIndexes", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.Index, error) { return a.Mock.ListIndexes(ctx) })
+}
+
+func (a *API) ListIndexesForMembers(ctx context.Context, in driver.ListMemberIndexesInput) ([]driver.Index, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListIndexesForMembers(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListIndexesForMembers", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Index, string, error) {
+			return a.Mock.ListIndexesForMembers(ctx, in)
+		})
+}
+
+func (a *API) ListIndexesPage(ctx context.Context, in driver.ListIndexesInput) ([]driver.Index, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListIndexesPage(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListIndexesPage", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Index, string, error) { return a.Mock.ListIndexesPage(ctx, in) })
+}
+
+func (a *API) ListManagedViews(ctx context.Context, in driver.ListManagedViewsInput) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListManagedViews(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListManagedViews", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]string, string, error) { return a.Mock.ListManagedViews(ctx, in) })
+}
+
+func (a *API) ListResources(ctx context.Context, in driver.ListResourcesInput) (*driver.SearchOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListResources(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListResources", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.SearchOutput, error) { return a.Mock.ListResources(ctx, in) })
+}
+
+func (a *API) ListServiceIndexes(ctx context.Context, in driver.ListServiceIndexesInput) ([]driver.Index, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceIndexes(ctx, in)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListServiceIndexes", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]driver.Index, string, error) { return a.Mock.ListServiceIndexes(ctx, in) })
+}
+
+func (a *API) ListServiceViews(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceViews(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListServiceViews", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]string, string, error) { return a.Mock.ListServiceViews(ctx, page) })
+}
+
+func (a *API) ListStreamingAccessForServices(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListStreamingAccessForServices(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListStreamingAccessForServices", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]string, string, error) {
+			return a.Mock.ListStreamingAccessForServices(ctx, page)
+		})
+}
+
+func (a *API) ListSupportedResourceTypes(ctx context.Context, page driver.Page) ([]driver.SupportedResourceType, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSupportedResourceTypes(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListSupportedResourceTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]driver.SupportedResourceType, string, error) {
+			return a.Mock.ListSupportedResourceTypes(ctx, page)
+		})
 }
 
 func (a *API) ListTagsForResource(ctx context.Context, arn string) (map[string]string, error) {
@@ -183,6 +416,32 @@ func (a *API) ListViews(ctx context.Context) ([]string, error) {
 		func(ctx context.Context) ([]string, error) { return a.Mock.ListViews(ctx) })
 }
 
+func (a *API) ListViewsPage(ctx context.Context, page driver.Page) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListViewsPage(ctx, page)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "ListViewsPage", CanFail: true},
+		func() map[string]any { return map[string]any{"page": page} },
+		func(ctx context.Context) ([]string, string, error) { return a.Mock.ListViewsPage(ctx, page) })
+}
+
+func (a *API) Search(ctx context.Context, in driver.SearchInput) (*driver.SearchOutput, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Search(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "Search", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.SearchOutput, error) { return a.Mock.Search(ctx, in) })
+}
+
 func (a *API) TagResource(ctx context.Context, arn string, tags map[string]string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -207,6 +466,19 @@ func (a *API) UntagResource(ctx context.Context, arn string, keys []string) erro
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "UntagResource", CanFail: true},
 		func() map[string]any { return map[string]any{"arn": arn, "keys": keys} },
 		func(ctx context.Context) error { return a.Mock.UntagResource(ctx, arn, keys) })
+}
+
+func (a *API) UpdateIndexType(ctx context.Context, arn string, indexType string) (*driver.Index, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateIndexType(ctx, arn, indexType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "resourceexplorer2", Native: a.native, Operation: "UpdateIndexType", CanFail: true},
+		func() map[string]any { return map[string]any{"arn": arn, "indexType": indexType} },
+		func(ctx context.Context) (*driver.Index, error) { return a.Mock.UpdateIndexType(ctx, arn, indexType) })
 }
 
 func (a *API) UpdateView(ctx context.Context, arn string, in driver.ViewUpdate) (*driver.View, error) {

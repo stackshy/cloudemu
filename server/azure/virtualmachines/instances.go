@@ -104,6 +104,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		ImageID:       imageRefToID(req.Properties.StorageProfile),
 		InstanceType:  hardwareSize(req.Properties.HardwareProfile),
 		KeyName:       computerName(req.Properties.OSProfile),
+		ComputerName:  computerName(req.Properties.OSProfile),
+		AdminUsername: adminUsername(req.Properties.OSProfile),
 		UserData:      decodeCustomData(customData(req.Properties.OSProfile)),
 		Tags:          mergeTags(req.Tags, rp.ResourceName, rp.Subscription),
 		Priority:      req.Properties.Priority,
@@ -245,11 +247,26 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 
 	// Apply the modeled mutable fields the PATCH supplied (vmSize/tags/identity),
 	// merging into the existing VM rather than replacing its whole config.
+	// osProfile.computerName and osProfile.adminUsername are fixed at create:
+	// PatchInstance refuses a PATCH that changes either one. An explicit empty
+	// string is a change. An omitted field is left alone.
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		patch := computedriver.AzureVMPatch{
 			VMSize:   hardwareSize(req.Properties.HardwareProfile),
 			Tags:     req.Tags,
 			Identity: toDriverIdentity(req.Identity),
+		}
+
+		if profile := req.Properties.OSProfile; profile != nil {
+			if profile.computerNameSet {
+				name := profile.ComputerName
+				patch.ComputerName = &name
+			}
+
+			if profile.adminUsernameSet {
+				user := profile.AdminUsername
+				patch.AdminUsername = &user
+			}
 		}
 
 		if err = ctrl.PatchInstance(r.Context(), inst.ID, patch); err != nil {
@@ -1165,6 +1182,14 @@ func computerName(o *osProfile) string {
 	}
 
 	return o.ComputerName
+}
+
+func adminUsername(o *osProfile) string {
+	if o == nil {
+		return ""
+	}
+
+	return o.AdminUsername
 }
 
 func customData(o *osProfile) string {

@@ -1,9 +1,14 @@
 package scheduler
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strconv"
+)
 
 // HttpMethod enum names (google.cloud.scheduler.v1.HttpMethod).
 const (
+	methodUnspecified = "HTTP_METHOD_UNSPECIFIED"
+
 	methodPost    = "POST"
 	methodGet     = "GET"
 	methodHead    = "HEAD"
@@ -13,11 +18,12 @@ const (
 	methodOptions = "OPTIONS"
 )
 
-// httpMethodNames maps the HttpMethod proto integer value to its canonical name;
-// index 0 (HTTP_METHOD_UNSPECIFIED) maps to no name and is never emitted.
+// httpMethodNames maps the HttpMethod proto integer value to its canonical name.
 //
 //nolint:gochecknoglobals // immutable ordinal enum table
-var httpMethodNames = []string{"", methodPost, methodGet, methodHead, methodPut, methodDelete, methodPatch, methodOptions}
+var httpMethodNames = []string{
+	methodUnspecified, methodPost, methodGet, methodHead, methodPut, methodDelete, methodPatch, methodOptions,
+}
 
 // stateNames maps the State proto integer value to its canonical name.
 //
@@ -30,6 +36,8 @@ var stateNames = []string{"STATE_UNSPECIFIED", "ENABLED", "PAUSED", "DISABLED", 
 // gcloud) that sends the names both land on the same stored value. Only fields
 // whose names uniquely identify a Cloud Scheduler enum are rewritten, and only
 // when their value is a JSON number, so genuine numeric fields are left intact.
+// A number the enum does not have, a fraction included, becomes its own text,
+// which the backend refuses like any other unknown name.
 func normalizeEnumNumbers(raw []byte) []byte {
 	var root any
 	if err := json.Unmarshal(raw, &root); err != nil {
@@ -52,7 +60,7 @@ func walkEnums(v any) {
 	case map[string]any:
 		for k, val := range t {
 			if n, ok := val.(float64); ok {
-				if name, ok := enumName(k, int(n)); ok {
+				if name, ok := enumName(k, n); ok {
 					t[k] = name
 				}
 
@@ -68,25 +76,27 @@ func walkEnums(v any) {
 	}
 }
 
-// enumName maps a (field, integer) pair to the canonical enum name, returning
+// enumName maps a (field, number) pair to the canonical enum name, returning
 // ok=false when the field is not a known Cloud Scheduler enum.
-func enumName(field string, n int) (string, bool) {
+func enumName(field string, n float64) (string, bool) {
 	switch field {
 	case "httpMethod":
-		return byIndex(httpMethodNames, n)
+		return nameOf(httpMethodNames, n), true
 	case "state":
-		return byIndex(stateNames, n)
+		return nameOf(stateNames, n), true
 	default:
 		return "", false
 	}
 }
 
-// byIndex resolves an enum integer against its ordinal name table, returning
-// ok=false for the unspecified/out-of-range default.
-func byIndex(names []string, n int) (string, bool) {
-	if n <= 0 || n >= len(names) || names[n] == "" {
-		return "", false
+// nameOf resolves an enum number against its ordinal name table. A number the
+// table does not have is returned as text.
+func nameOf(names []string, n float64) string {
+	for i, name := range names {
+		if float64(i) == n {
+			return name
+		}
 	}
 
-	return names[n], true
+	return strconv.FormatFloat(n, 'f', -1, 64)
 }

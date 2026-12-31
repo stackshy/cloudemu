@@ -15,6 +15,7 @@
 //	GET    /v1/…/clusters/{c}/topics[/{t}]         : List/GetTopic
 //	PATCH  /v1/…/clusters/{c}/topics/{t}?updateMask= : UpdateTopic (sync, returns Topic)
 //	DELETE /v1/…/clusters/{c}/topics/{t}           : DeleteTopic (sync, returns Empty)
+//	GET    /v1/…/operations                        : Operations.List (own operations)
 //	GET    /v1/…/operations/{op}                   : Operations.Get (shared poller)
 //
 // Path sharing: /v1/projects/{p}/locations/{l}/clusters[/{c}] is byte-identical
@@ -42,9 +43,12 @@
 // in the location, since one of the two clusters would be unreachable. (Real
 // GCP keeps the services' namespaces apart by hostname; the emulator cannot.)
 //
-// Everything else falls through to GKE/AlloyDB. A standalone package server
-// claims every clusters and topics path. The shared poller (server/gcp/lro)
-// serves the operations.
+// Everything else falls through to GKE/AlloyDB. Operation polls are yielded to
+// the shared LRO poller (server/gcp/lro); the operations list, which many
+// services serve on one path, is claimed only with the API hint of the
+// sharedpath package. A standalone package server claims every clusters and
+// topics path, and every operations-list path once the OperationsHandler of
+// NewOperations is added to it.
 package managedkafka
 
 import (
@@ -226,7 +230,6 @@ func (h *Handler) claimsCollection(r *http.Request, rt *route) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(gcprest.OnePlatform, []server.Route{
 		sharedpath.Shared(clustersSeg).Choose(sharedpath.ManagedKafka, h.claims),
-		sharedpath.LocationOperations().Choose(sharedpath.ManagedKafka, h.claims),
 	})
 }
 

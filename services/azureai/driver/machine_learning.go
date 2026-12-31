@@ -10,15 +10,19 @@ type MLWorkspaceConfig struct {
 	Kind          string // Default | Hub | Project | FeatureStore
 	FriendlyName  string
 	Description   string
+	SKUName       string // Basic when empty
+	SKUTier       string // the SKU name when empty
 	Tags          map[string]string
 }
 
 // MLWorkspaceUpdate carries the mutable fields of a workspace PATCH. A nil
 // pointer means "field absent from the request body", so leave it unchanged.
 type MLWorkspaceUpdate struct {
-	Tags         *map[string]string // nil = no change; non-nil = merge into existing tags
+	Tags         *map[string]string // nil = no change; non-nil = replace existing tags
 	FriendlyName *string            // nil = no change
 	Description  *string            // nil = no change
+	SKUName      *string            // nil = no change
+	SKUTier      *string            // nil = no change
 }
 
 // MLWorkspace is a Microsoft.MachineLearningServices/workspaces resource.
@@ -30,6 +34,8 @@ type MLWorkspace struct {
 	Kind              string
 	FriendlyName      string
 	Description       string
+	SKUName           string
+	SKUTier           string
 	DiscoveryURL      string
 	ProvisioningState string
 	Tags              map[string]string

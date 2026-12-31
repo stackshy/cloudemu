@@ -414,6 +414,19 @@ func (a *API) ListBackups(ctx context.Context, tableName string) ([]driver.Backu
 		func(ctx context.Context) ([]driver.BackupInfo, error) { return a.Mock.ListBackups(ctx, tableName) })
 }
 
+func (a *API) ListBackupsFiltered(ctx context.Context, filter driver.BackupFilter) ([]driver.BackupInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListBackupsFiltered(ctx, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "ListBackupsFiltered", CanFail: true},
+		func() map[string]any { return map[string]any{"filter": filter} },
+		func(ctx context.Context) ([]driver.BackupInfo, error) { return a.Mock.ListBackupsFiltered(ctx, filter) })
+}
+
 func (a *API) ListContributorInsights(ctx context.Context, table string) ([]driver.ContributorInsightsSummary, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -8,7 +8,7 @@
 // FCM v1 is a message-*send* API, not a topic/subscription control plane. Its
 // single documented method is:
 //
-//	POST /v1/projects/{project}/messages:send   →  GCPMessages.SendMessage
+//	POST /v1/projects/{project}/messages:send   →  GCPMessages.SendMessage or CheckMessageTarget
 //
 // FCM has no CreateTopic / Subscribe / ListTopics equivalents. An app
 // publishes to a topic string (e.g. "weather") and devices subscribe to topics

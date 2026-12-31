@@ -10,7 +10,8 @@ import (
 
 // UpdateVault atomically applies mutate to a clone of the stored vault (ARM
 // PATCH) and re-applies the server-side defaults, so a PATCH can never revert
-// soft delete. If mutate fails the stored vault is left unchanged.
+// soft delete. If mutate fails or changes the soft delete retention, the stored
+// vault is left unchanged.
 func (m *Mock) UpdateVault(_ context.Context, name string,
 	mutate func(*driver.KVVaultInfo) error,
 ) (*driver.KVVaultInfo, error) {
@@ -22,6 +23,10 @@ func (m *Mock) UpdateVault(_ context.Context, name string,
 	found := m.armVaults.Update(name, func(stored *driver.KVVaultInfo) *driver.KVVaultInfo {
 		clone := cloneVaultInfo(stored)
 		if mutateErr = mutate(clone); mutateErr != nil {
+			return stored
+		}
+
+		if mutateErr = keepSoftDeleteRetention(&stored.Properties, &clone.Properties); mutateErr != nil {
 			return stored
 		}
 

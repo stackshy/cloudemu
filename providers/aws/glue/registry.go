@@ -2,6 +2,7 @@ package glue
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -518,13 +519,25 @@ func (m *Mock) DeleteSchemaVersions(
 	return out, err
 }
 
-// CheckSchemaVersionValidity reports whether a definition is non-empty for the
-// data format. The emulator does not parse Avro/JSON/Protobuf grammars.
+// CheckSchemaVersionValidity reports whether a definition is valid for the
+// data format. An Avro schema and a JSON schema are both written in JSON, so a
+// definition that is not JSON is invalid for either; the rules of the two
+// languages themselves are not checked. Protobuf is not JSON, so it keeps
+// going through on a non-empty definition: the emulator does not parse its
+// grammar.
 //
 //nolint:gocritic // unnamedResult: (valid, errorMessage) is self-explanatory
-func (*Mock) CheckSchemaVersionValidity(_ context.Context, _, definition string) (bool, string) {
+func (*Mock) CheckSchemaVersionValidity(_ context.Context, dataFormat, definition string) (bool, string) {
 	if strings.TrimSpace(definition) == "" {
 		return false, "definition must not be empty"
+	}
+
+	switch strings.ToUpper(dataFormat) {
+	case "AVRO", "JSON":
+		if !json.Valid([]byte(definition)) {
+			return false, "definition is not valid JSON, which the " +
+				strings.ToUpper(dataFormat) + " format requires"
+		}
 	}
 
 	return true, ""

@@ -3,8 +3,10 @@
 
 This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface `driver.AzureAI` of the `azureai` service. See also [all Azure services](./README.md).
 
-## Operations (92)
+## Operations (102)
 
+- `BatchAddRaiBlocklistItems`
+- `BatchDeleteRaiBlocklistItems`
 - `CancelJob`
 - `ChatCompletions`: Azure OpenAI inference.
 - `Completions`
@@ -23,6 +25,8 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `CreateMLWorkspace`: Workspaces.
 - `CreateMessage`
 - `CreateProject`: Projects (accounts/projects).
+- `CreateRaiBlocklist`: RAI blocklists and items (accounts/raiBlocklists).
+- `CreateRaiBlocklistItem`
 - `CreateRaiPolicy`: RAI policies (accounts/raiPolicies).
 - `CreateRegistry`: Registries (subscription/RG-scoped, cross-workspace).
 - `CreateRun`
@@ -41,6 +45,8 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `DeleteMLWorkspace`
 - `DeletePrivateEndpointConnection`
 - `DeleteProject`
+- `DeleteRaiBlocklist`
+- `DeleteRaiBlocklistItem`
 - `DeleteRaiPolicy`
 - `DeleteRegistry`
 - `DeleteThread`
@@ -60,6 +66,8 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `GetMLWorkspace`
 - `GetPrivateEndpointConnection`
 - `GetProject`
+- `GetRaiBlocklist`
+- `GetRaiBlocklistItem`
 - `GetRaiPolicy`
 - `GetRegistry`
 - `GetRun`
@@ -87,6 +95,8 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `ListMessages`
 - `ListPrivateEndpointConnections`
 - `ListProjects`
+- `ListRaiBlocklistItems`
+- `ListRaiBlocklists`
 - `ListRaiPolicies`
 - `ListRegistries`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
@@ -106,22 +116,30 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 
 CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 
+- `BatchAddRaiBlocklistItems`
+- `BatchDeleteRaiBlocklistItems`
 - `CreateAccount`: Accounts.
 - `CreateCommitmentPlan`: Commitment plans (accounts/commitmentPlans).
 - `CreateDeployment`: Deployments (accounts/deployments).
 - `CreateProject`: Projects (accounts/projects).
+- `CreateRaiBlocklist`: RAI blocklists and items (accounts/raiBlocklists).
+- `CreateRaiBlocklistItem`
 - `CreateRaiPolicy`: RAI policies (accounts/raiPolicies).
 - `DeleteAccount`
 - `DeleteCommitmentPlan`
 - `DeleteDeployment`
 - `DeletePrivateEndpointConnection`
 - `DeleteProject`
+- `DeleteRaiBlocklist`
+- `DeleteRaiBlocklistItem`
 - `DeleteRaiPolicy`
 - `GetAccount`
 - `GetCommitmentPlan`
 - `GetDeployment`
 - `GetPrivateEndpointConnection`
 - `GetProject`
+- `GetRaiBlocklist`
+- `GetRaiBlocklistItem`
 - `GetRaiPolicy`
 - `ListAccountKeys`
 - `ListAccountModels`
@@ -133,6 +151,8 @@ CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 - `ListDeployments`
 - `ListPrivateEndpointConnections`
 - `ListProjects`
+- `ListRaiBlocklistItems`
+- `ListRaiBlocklists`
 - `ListRaiPolicies`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
 - `RegenerateAccountKey`

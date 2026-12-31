@@ -2,10 +2,11 @@ package driver
 
 import (
 	"context"
-	"strconv"
-	"strings"
+	"regexp"
 	"time"
 )
+
+var gcpDurationPattern = regexp.MustCompile(`^-?\d+(\.\d{1,9})?s$`)
 
 // Cloud KMS shares no shape with AWS KMS: keys live in key rings and carry
 // numbered versions, and the caller names the version. So it has its own
@@ -159,15 +160,11 @@ type CloudKMS interface {
 // ParseGCPDuration parses a protobuf Duration ("7776000s", "3.5s"). ok is
 // false when d is not a valid seconds Duration.
 func ParseGCPDuration(d string) (time.Duration, bool) {
-	s, ok := strings.CutSuffix(strings.TrimSpace(d), "s")
-	if !ok || s == "" {
+	if !gcpDurationPattern.MatchString(d) {
 		return 0, false
 	}
 
-	f, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0, false
-	}
+	v, err := time.ParseDuration(d)
 
-	return time.Duration(f * float64(time.Second)), true
+	return v, err == nil
 }

@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -41,6 +42,26 @@ func (a *API) CreateBucket(ctx context.Context, project string, location string,
 		},
 		func(ctx context.Context) (*driver.LogBucket, error) {
 			return a.Mock.CreateBucket(ctx, project, location, bucket)
+		})
+}
+
+func (a *API) CreateBucketAsync(ctx context.Context, project string, location string, bucket *driver.LogBucket) (*driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateBucketAsync(ctx, project, location, bucket)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "CreateBucketAsync", CanFail: true, OpKind: "lro"},
+		func() map[string]any {
+			return map[string]any{"project": project, "location": location, "bucket": bucket}
+		},
+		func(ctx context.Context) (*driver.LogBucket, error) {
+			return a.Mock.CreateBucketAsync(ctx, project, location, bucket)
+		},
+		func(ctx context.Context, out *driver.LogBucket) (opdriver.Start, bool) {
+			return a.Mock.createBucketAsyncOperation(ctx, project, location, bucket, out)
 		})
 }
 
@@ -584,6 +605,26 @@ func (a *API) UpdateBucket(ctx context.Context, project string, location string,
 		},
 		func(ctx context.Context) (*driver.LogBucket, error) {
 			return a.Mock.UpdateBucket(ctx, project, location, name, update)
+		})
+}
+
+func (a *API) UpdateBucketAsync(ctx context.Context, project string, location string, name string, update *driver.BucketUpdate) (*driver.LogBucket, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateBucketAsync(ctx, project, location, name, update)
+	}
+
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "logging", Native: a.native, Operation: "UpdateBucketAsync", CanFail: true, OpKind: "lro"},
+		func() map[string]any {
+			return map[string]any{"project": project, "location": location, "name": name, "update": update}
+		},
+		func(ctx context.Context) (*driver.LogBucket, error) {
+			return a.Mock.UpdateBucketAsync(ctx, project, location, name, update)
+		},
+		func(ctx context.Context, out *driver.LogBucket) (opdriver.Start, bool) {
+			return a.Mock.updateBucketAsyncOperation(ctx, project, location, name, update, out)
 		})
 }
 

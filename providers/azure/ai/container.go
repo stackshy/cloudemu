@@ -47,6 +47,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	purgeGroupKeys(m.deployments, in.ResourceGroup)
 	purgeGroupKeys(m.projects, in.ResourceGroup)
 	purgeGroupKeys(m.raiPolicies, in.ResourceGroup)
+	purgeGroupKeys(m.raiBlocklists, in.ResourceGroup)
+	purgeGroupKeys(m.raiBlocklistItems, in.ResourceGroup)
 	purgeGroupKeys(m.commitmentPlans, in.ResourceGroup)
 	purgeGroupKeys(m.privateEndpoints, in.ResourceGroup)
 	purgeGroupKeys(m.mlWorkspaces, in.ResourceGroup)

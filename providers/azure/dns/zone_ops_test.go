@@ -2,6 +2,7 @@ package dns
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -37,4 +38,65 @@ func TestFindZone(t *testing.T) {
 
 	_, err = m.FindZone(ctx, scope.Scope{}, "ghost.com")
 	assert.True(t, cerrors.IsNotFound(err))
+}
+
+// Of several creates at once exactly one gets the zone, and a zone of the same
+// name in another resource group does not count.
+func TestCreateZoneIfAbsent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	cfg := driver.ZoneConfig{Name: "example.com", Scope: scope.Scope{Subscription: "sub", ResourceGroup: "rg"}}
+
+	errs := make([]error, 10)
+
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, errs[i] = m.CreateZoneIfAbsent(ctx, cfg)
+		}()
+	}
+
+	wg.Wait()
+
+	created := 0
+
+	for _, err := range errs {
+		if err == nil {
+			created++
+			continue
+		}
+
+		assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
+	}
+
+	assert.Equal(t, 1, created)
+
+	cfg.Scope.ResourceGroup = "other"
+	_, err := m.CreateZoneIfAbsent(ctx, cfg)
+	require.NoError(t, err)
+}
+
+func TestZoneNamesIgnoreLetterCase(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	in := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+
+	created, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "Example.com", Scope: in})
+	require.NoError(t, err)
+
+	_, err = m.CreateZoneIfAbsent(ctx, driver.ZoneConfig{Name: "example.COM", Scope: in})
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
+
+	updated, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: "example.com", Scope: in, Tags: map[string]string{"env": "dev"}})
+	require.NoError(t, err)
+	assert.Equal(t, created.ID, updated.ID)
+	assert.Equal(t, "Example.com", updated.Name)
+
+	zones, err := m.ListZones(ctx, in)
+	require.NoError(t, err)
+	assert.Len(t, zones, 1)
 }

@@ -164,6 +164,27 @@ func TestNICInUseError(t *testing.T) {
 	assert.Equal(t, driver.AzureReasonNICInUse, cerrors.ReasonOf(err))
 }
 
+func TestRouteTableRoutesEnforcedByProvider(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	good := driver.AzureRoute{Name: "good", AddressPrefix: "0.0.0.0/0", NextHopType: "Internet"}
+	stored := driver.AzureRouteTableMetadata{Location: "eastus", Routes: []driver.AzureRoute{good}}
+	require.NoError(t, m.PutAzureRouteTableMetadata(ctx, "rt", stored))
+
+	for name, bad := range map[string]driver.AzureRoute{
+		"appliance without IP": {Name: "bad", AddressPrefix: "10.1.0.0/16", NextHopType: "VirtualAppliance"},
+		"unknown next hop":     {Name: "bad", AddressPrefix: "10.1.0.0/16", NextHopType: "Teleport"},
+	} {
+		err := m.PutAzureRouteTableMetadata(ctx, "rt", driver.AzureRouteTableMetadata{Routes: []driver.AzureRoute{good, bad}})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+
+		got, ok := m.GetAzureRouteTableMetadata(ctx, "rt")
+		assert.True(t, ok, name)
+		assert.Equal(t, stored, got, "%s: the stored table must stay as it was", name)
+	}
+}
+
 func TestNSGRulesEnforcedByProvider(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
