@@ -115,7 +115,7 @@ func (h *Handler) patchService(w http.ResponseWriter, r *http.Request, rt route)
 }
 
 // deleteService handles DELETE .../services/{id}. The operation completes inline
-// with no response.
+// with a google.protobuf.Empty response.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteService(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {

@@ -122,7 +122,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteInstance handles DELETE .../instances/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt *route) {
 	op, err := h.db.DeleteInstance(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {

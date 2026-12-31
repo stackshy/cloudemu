@@ -20,7 +20,7 @@ const maxBodyBytes = 8 << 20
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
 // inline, so `done` is always true; `response` carries the resulting resource
-// (an environment Any for create/update, absent for delete).
+// (an environment Any for create/update, google.protobuf.Empty for delete).
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
@@ -154,7 +154,7 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rt ro
 }
 
 // deleteEnvironment handles DELETE .../environments/{e}: Delete. The operation
-// completes inline, so a done=true Operation with no response is returned.
+// completes inline with a google.protobuf.Empty response.
 func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteEnvironment(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {

@@ -110,7 +110,7 @@ func (h *Handler) patchConnector(w http.ResponseWriter, r *http.Request, rt rout
 }
 
 // deleteConnector handles DELETE .../connectors/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteConnector(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteConnector(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {

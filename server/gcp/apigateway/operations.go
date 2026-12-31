@@ -199,7 +199,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt *rout
 }
 
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
 	op, err := col.del(r.Context(), rt)
 	if err != nil {

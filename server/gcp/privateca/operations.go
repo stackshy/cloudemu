@@ -213,7 +213,8 @@ func (h *Handler) lroPatch(ctx context.Context, coll string, cfg *pcadriver.Conf
 
 // deleteResource handles DELETE .../{collection}/{id}. Certificates cannot be
 // deleted in the real API (they expire or are revoked), so a delete there is
-// rejected. The others return a completed LRO with no response.
+// rejected. Authority deletes return the soft-deleted resource. Pool and
+// template deletes return google.protobuf.Empty.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *route) {
 	if rt.coll == certificatesColl {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed,

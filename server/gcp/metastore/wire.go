@@ -32,7 +32,7 @@ var outputKeys = map[string]bool{
 
 // operationJSON mirrors google.longrunning.Operation. Mutating ops complete
 // inline, so `done` is always true; `response` carries the resulting service
-// (an Any for create/patch, absent for delete).
+// (an Any for create/patch, google.protobuf.Empty for delete).
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`

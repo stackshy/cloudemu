@@ -110,7 +110,7 @@ func (h *Handler) patchWorkflow(w http.ResponseWriter, r *http.Request, rt route
 }
 
 // deleteWorkflow handles DELETE .../workflows/{id}. The operation completes
-// inline with no response.
+// inline with a google.protobuf.Empty response.
 func (h *Handler) deleteWorkflow(w http.ResponseWriter, r *http.Request, rt route) {
 	op, err := h.db.DeleteWorkflow(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
