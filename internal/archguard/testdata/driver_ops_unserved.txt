@@ -32,6 +32,7 @@ services/database/driver.Database.ListIndexes	allow	-	the cloud reports the inde
 services/database/driver.Database.PutItem	allow	-	the server puts with PutItemConditional, and batches with BatchWriteTables
 services/database/driver.Database.TransactWriteItems	allow	-	the server writes transactions with TransactWrite, which has conditions and a client token
 services/database/driver.Database.UpdateItem	allow	-	the server updates with UpdateItemConditional
+services/datafactory/driver.Factories.UpdateFactory	allow	-	the server patches with PatchFactory, which also takes publicNetworkAccess and If-Match
 services/datafusion/driver.DataFusion.GetOperation	allow	-	the shared operations poll of the GCP server answers it
 services/dataplex/driver.Dataplex.GetOperation	allow	-	the shared operations poll of the GCP server answers it
 services/datastream/driver.Datastream.GetOperation	allow	-	the shared operations poll of the GCP server answers it

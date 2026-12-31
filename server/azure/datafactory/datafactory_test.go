@@ -456,6 +456,19 @@ func doWithHeaders(
 	return out, resp.StatusCode, resp.Header
 }
 
+func assertARMErrorCode(t *testing.T, body map[string]any, wantCode string) {
+	t.Helper()
+
+	errObj, ok := body["error"].(map[string]any)
+	if !ok {
+		t.Fatalf("expected error envelope, got %+v", body)
+	}
+
+	if got, _ := errObj["code"].(string); got != wantCode {
+		t.Fatalf("error.code = %q, want %q (body=%+v)", got, wantCode, body)
+	}
+}
+
 func TestPatchPublicNetworkAccessAndIfMatch(t *testing.T) {
 	ts := newServer(t)
 	url := factoryURL(ts, "rg1", "adf-etag")
@@ -470,29 +483,43 @@ func TestPatchPublicNetworkAccessAndIfMatch(t *testing.T) {
 		t.Fatalf("create eTag=%q header=%q, want matching non-empty values", etag1, hdr.Get("ETag"))
 	}
 
-	// If-Match on a missing factory PUT returns 412.
-	_, status, _ = doWithHeaders(t, ts, http.MethodPut, factoryURL(ts, "rg1", "missing-ifmatch"),
+	// If-Match on a missing factory PUT or PATCH returns 412 PreconditionFailed.
+	body, status, _ := doWithHeaders(t, ts, http.MethodPut, factoryURL(ts, "rg1", "missing-ifmatch"),
 		map[string]any{"location": "eastus"}, map[string]string{"If-Match": etag1})
 	if status != http.StatusPreconditionFailed {
 		t.Fatalf("PUT If-Match on missing factory status = %d, want 412", status)
 	}
 
-	// PATCH with stale If-Match returns 412 and leaves state unchanged.
-	_, status, _ = doWithHeaders(t, ts, http.MethodPatch, url, map[string]any{
+	assertARMErrorCode(t, body, "PreconditionFailed")
+
+	body, status, _ = doWithHeaders(t, ts, http.MethodPatch, factoryURL(ts, "rg1", "missing-ifmatch"),
+		map[string]any{"tags": map[string]any{"a": "b"}}, map[string]string{"If-Match": etag1})
+	if status != http.StatusPreconditionFailed {
+		t.Fatalf("PATCH If-Match on missing factory status = %d, want 412", status)
+	}
+
+	assertARMErrorCode(t, body, "PreconditionFailed")
+
+	// PATCH with stale If-Match returns 412 PreconditionFailed and leaves state unchanged.
+	body, status, _ = doWithHeaders(t, ts, http.MethodPatch, url, map[string]any{
 		"properties": map[string]any{"publicNetworkAccess": "Disabled"},
 	}, map[string]string{"If-Match": `"stale"`})
 	if status != http.StatusPreconditionFailed {
 		t.Fatalf("PATCH stale If-Match status = %d, want 412", status)
 	}
 
-	// PATCH with invalid or non-string publicNetworkAccess returns 400.
+	assertARMErrorCode(t, body, "PreconditionFailed")
+
+	// PATCH with invalid or non-string publicNetworkAccess returns 400 InvalidParameter.
 	for _, val := range []any{"", "Bogus", 123} {
-		_, status, _ = doWithHeaders(t, ts, http.MethodPatch, url, map[string]any{
+		body, status, _ = doWithHeaders(t, ts, http.MethodPatch, url, map[string]any{
 			"properties": map[string]any{"publicNetworkAccess": val},
 		}, nil)
 		if status != http.StatusBadRequest {
 			t.Errorf("PATCH publicNetworkAccess=%v status = %d, want 400", val, status)
 		}
+
+		assertARMErrorCode(t, body, "InvalidParameter")
 	}
 
 	// PATCH with matching If-Match updates publicNetworkAccess and advances eTag.
@@ -517,12 +544,14 @@ func TestPatchPublicNetworkAccessAndIfMatch(t *testing.T) {
 		t.Fatalf("GET after PATCH: status=%d eTag=%v header=%q want %q", status, got["eTag"], hdr.Get("ETag"), etag2)
 	}
 
-	// PUT with stale If-Match returns 412; PUT with If-Match: * succeeds and rotates eTag.
-	_, status, _ = doWithHeaders(t, ts, http.MethodPut, url, map[string]any{"location": "eastus"},
+	// PUT with stale If-Match returns 412 PreconditionFailed; PUT with If-Match: * succeeds and rotates eTag.
+	body, status, _ = doWithHeaders(t, ts, http.MethodPut, url, map[string]any{"location": "eastus"},
 		map[string]string{"If-Match": etag1})
 	if status != http.StatusPreconditionFailed {
 		t.Fatalf("PUT stale If-Match status = %d, want 412", status)
 	}
+
+	assertARMErrorCode(t, body, "PreconditionFailed")
 
 	updated, status, hdr := doWithHeaders(t, ts, http.MethodPut, url, map[string]any{
 		"location": "eastus", "properties": map[string]any{"publicNetworkAccess": "Enabled"},

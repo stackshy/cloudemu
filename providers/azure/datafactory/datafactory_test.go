@@ -2,7 +2,9 @@ package datafactory
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -442,5 +444,103 @@ func TestPatchPublicNetworkAccessAndIfMatchETag(t *testing.T) {
 
 	if updated.ETag == "" || updated.ETag == patched.ETag {
 		t.Fatalf("PUT ETag did not advance: prev=%q updated=%q", patched.ETag, updated.ETag)
+	}
+}
+
+func TestPatchMissingFactoryAndETagSequenceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	fc := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	opts := config.NewOptions(config.WithAccountID("sub-123"), config.WithClock(fc))
+	m := New(opts)
+
+	// Unconditional PATCH on a missing factory returns NotFound; conditional returns Aborted.
+	if _, err := m.PatchFactory(ctx, "rg1", "missing", driver.FactoryUpdate{}); !cerrors.IsNotFound(err) {
+		t.Fatalf("unconditional PATCH missing: got %v, want NotFound", err)
+	}
+
+	if _, err := m.PatchFactory(ctx, "rg1", "missing", driver.FactoryUpdate{IfMatch: `"any"`}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("conditional PATCH missing: got %v, want Aborted", err)
+	}
+
+	// Delete-and-recreate under unchanged FakeClock yields a distinct ETag.
+	first := mustCreate(t, m, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+
+	if err := m.DeleteFactory(ctx, "rg1", "adf-seq"); err != nil {
+		t.Fatalf("DeleteFactory: %v", err)
+	}
+
+	second := mustCreate(t, m, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+	if second.ETag == first.ETag {
+		t.Fatalf("recreated factory reused ETag %q under unchanged clock", first.ETag)
+	}
+
+	// Snapshot/restore preserves etagSeq so a post-restore recreate still advances.
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	restoredMock := New(opts)
+	if err := restoredMock.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if err := restoredMock.DeleteFactory(ctx, "rg1", "adf-seq"); err != nil {
+		t.Fatalf("DeleteFactory after restore: %v", err)
+	}
+
+	third := mustCreate(t, restoredMock, driver.FactoryConfig{Name: "adf-seq", ResourceGroup: "rg1", Location: "eastus"})
+	if third.ETag == second.ETag || third.ETag == first.ETag {
+		t.Fatalf("post-restore recreated factory reused ETag: first=%q second=%q third=%q", first.ETag, second.ETag, third.ETag)
+	}
+}
+
+func TestRestoreBackfillsLegacyEmptyETag(t *testing.T) {
+	ctx := context.Background()
+	legacyFactories, err := json.Marshal(map[string]driver.Factory{
+		"rg1/adf-legacy": {
+			Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus",
+			CreateTime: "2026-01-01T00:00:00.0000000Z", ProvisioningState: driver.StateSucceeded,
+			PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
+		},
+	})
+	if err != nil {
+		t.Fatalf("marshal legacy factories: %v", err)
+	}
+
+	state, err := json.Marshal(dfSnapshot{Factories: legacyFactories})
+	if err != nil {
+		t.Fatalf("marshal legacy snapshot: %v", err)
+	}
+
+	m := newMock()
+	if err := m.Restore(ctx, snapshot.Segment{State: state}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := m.GetFactory(ctx, "rg1", "adf-legacy")
+	if err != nil || got.ETag == "" {
+		t.Fatalf("expected backfilled non-empty ETag, got %+v err=%v", got, err)
+	}
+
+	if _, err := m.PatchFactory(ctx, "rg1", "adf-legacy", driver.FactoryUpdate{IfMatch: `"wrong"`}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PATCH wrong If-Match on backfilled ETag: got %v, want Aborted", err)
+	}
+
+	patched, err := m.PatchFactory(ctx, "rg1", "adf-legacy", driver.FactoryUpdate{IfMatch: got.ETag})
+	if err != nil || patched.ETag == got.ETag {
+		t.Fatalf("PATCH matching backfilled ETag failed: %+v err=%v", patched, err)
+	}
+
+	if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus", IfMatch: got.ETag,
+	}); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("PUT stale If-Match after backfill: got %v, want Aborted", err)
+	}
+
+	if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+		Name: "adf-legacy", ResourceGroup: "rg1", Location: "eastus", IfMatch: patched.ETag,
+	}); err != nil {
+		t.Fatalf("PUT matching ETag after backfill: %v", err)
 	}
 }

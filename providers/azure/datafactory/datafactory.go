@@ -47,6 +47,7 @@ type Mock struct {
 	containers.Reporter
 
 	mu        sync.Mutex
+	etagSeq   uint64
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
 
@@ -71,10 +72,11 @@ func key(rg, name string) string {
 	return strings.ToLower(rg) + "/" + strings.ToLower(name)
 }
 
-// nextFactoryETag derives a quoted ETag that changes on every write while
-// remaining deterministic across snapshot restores.
-func nextFactoryETag(k, createTime, prevETag string) string {
-	return `"` + idgen.SyntheticGUID("datafactory/etag/"+k+"/"+createTime+"/"+prevETag) + `"`
+// nextFactoryETag derives a quoted ETag that changes on every write (including
+// delete-and-recreate under an unchanged clock) while remaining deterministic
+// across snapshot restores.
+func nextFactoryETag(k, createTime, prevETag string, seq uint64) string {
+	return `"` + idgen.SyntheticGUID(fmt.Sprintf("datafactory/etag/%s/%s/%d/%s", k, createTime, seq, prevETag)) + `"`
 }
 
 func etagMatches(stored, given string) bool {
@@ -162,7 +164,8 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 		f.CreateTime = m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.0000000Z07:00")
 	}
 
-	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag)
+	m.etagSeq++
+	f.ETag = nextFactoryETag(k, f.CreateTime, existing.ETag, m.etagSeq)
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), !existed, nil
@@ -223,12 +226,12 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 	k := key(resourceGroup, name)
 
 	f, ok := m.factories.Get(k)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
+	if err := checkFactoryIfMatch(ok, f.ETag, upd.IfMatch, name); err != nil {
+		return nil, err
 	}
 
-	if err := checkFactoryIfMatch(true, f.ETag, upd.IfMatch, name); err != nil {
-		return nil, err
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
 
 	if upd.Tags != nil {
@@ -243,7 +246,8 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 		f.PublicNetworkAccess = *upd.PublicNetworkAccess
 	}
 
-	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag)
+	m.etagSeq++
+	f.ETag = nextFactoryETag(k, f.CreateTime, f.ETag, m.etagSeq)
 	m.factories.Set(k, f)
 
 	return cloneFactory(f), nil
@@ -253,7 +257,11 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
-	if !m.factories.Delete(key(resourceGroup, name)) {
+	m.mu.Lock()
+	deleted := m.factories.Delete(key(resourceGroup, name))
+	m.mu.Unlock()
+
+	if !deleted {
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
 
