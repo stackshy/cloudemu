@@ -11,7 +11,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
@@ -37,13 +36,14 @@ func prepareJob(obj *unstructured.Unstructured) error {
 	errs := validateJobSelector(obj)
 	errs = append(errs, validateJobRestartPolicy(obj, "spec")...)
 
-	return invalidFields(batchv1.GroupName, kindJob, obj.GetName(), errs)
+	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), errs)
 }
 
 // prepareCronJob validates the Job template of a new CronJob. It answers 422
 // for an invalid one.
 func prepareCronJob(obj *unstructured.Unstructured) error {
-	return invalidFields(batchv1.GroupName, obj.GetKind(), obj.GetName(), validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
+	return invalidFields(obj.GetKind(), apiGroupBatch, obj.GetName(),
+		validateJobRestartPolicy(obj, "spec", "jobTemplate", "spec"))
 }
 
 // validateJobRestartPolicy applies the apiserver's rule for the Pods of the
@@ -72,25 +72,6 @@ func validateJobRestartPolicy(obj *unstructured.Unstructured, jobSpec ...string)
 		return field.ErrorList{field.NotSupported(path, policy,
 			[]corev1.RestartPolicy{corev1.RestartPolicyOnFailure, corev1.RestartPolicyNever})}
 	}
-}
-
-// invalidFields answers 422 with one cause per error, or nil without errors.
-// group is empty for the core kinds.
-func invalidFields(group, kind, name string, errs field.ErrorList) error {
-	if len(errs) == 0 {
-		return nil
-	}
-
-	causes := make([]Cause, 0, len(errs))
-	for _, e := range errs {
-		causes = append(causes, Cause{
-			Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody(),
-		})
-	}
-
-	qualified := schema.GroupKind{Group: group, Kind: kind}
-
-	return invalid(kind, name, fmt.Sprintf("%s %q is invalid: %v", qualified.String(), name, errs.ToAggregate()), causes)
 }
 
 // defaultJobSpec fills the JobSpec fields the apiserver defaults.

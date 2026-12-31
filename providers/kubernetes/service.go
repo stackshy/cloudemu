@@ -119,7 +119,7 @@ func servicePortsError(svc *corev1.Service) error {
 		errs = append(errs, servicePortErrors(&svc.Spec.Ports[i], len(svc.Spec.Ports) > 1, names, path.Index(i))...)
 	}
 
-	return invalidFields(corev1.GroupName, kindService, svc.Name, errs)
+	return invalidFields(kindService, corev1.GroupName, svc.Name, errs)
 }
 
 // servicePortErrors checks one port. names holds the names of the ports before it.

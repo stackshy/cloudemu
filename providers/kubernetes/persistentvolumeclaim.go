@@ -21,7 +21,7 @@ func preparePVC(obj *unstructured.Unstructured) error {
 	errs := validateAccessModes(pvc.Spec.AccessModes)
 	errs = append(errs, validateClaimSize(pvc.Spec.Resources.Requests)...)
 
-	return invalidFields(corev1.GroupName, obj.GetKind(), obj.GetName(), errs)
+	return invalidFields(obj.GetKind(), corev1.GroupName, obj.GetName(), errs)
 }
 
 // validateAccessModes applies the apiserver's rules (ValidatePersistentVolumeClaimSpec):

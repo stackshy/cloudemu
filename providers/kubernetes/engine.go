@@ -9,6 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -358,4 +359,23 @@ func expired(msg string) error {
 func invalid(kind, name, msg string, causes []Cause) error {
 	return cerrors.NewReason(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid), msg).
 		WithDetails(StatusDetails{Kind: kind, Name: name, Causes: causes})
+}
+
+// invalidFields answers 422 with one cause per field error, or nil when there
+// are none.
+func invalidFields(kind, group, name string, errs field.ErrorList) error {
+	if len(errs) == 0 {
+		return nil
+	}
+
+	causes := make([]Cause, 0, len(errs))
+	for _, e := range errs {
+		causes = append(causes, Cause{
+			Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody(),
+		})
+	}
+
+	return cerrors.NewReasonf(cerrors.InvalidArgument, string(metav1.StatusReasonInvalid),
+		"%s %q is invalid: %v", schema.GroupKind{Group: group, Kind: kind}.String(), name, errs.ToAggregate()).
+		WithDetails(StatusDetails{Name: name, Group: group, Kind: kind, Causes: causes})
 }
