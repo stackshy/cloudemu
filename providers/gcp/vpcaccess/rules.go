@@ -7,6 +7,7 @@ import (
 	"net"
 	"sort"
 	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/gcperr"
@@ -149,20 +150,60 @@ func checkSettings(fields map[string]json.RawMessage) error {
 	return checkMachineType(fields)
 }
 
+// canonicalFieldName maps snake_case spellings accepted by protobuf JSON onto
+// their canonical camelCase field names.
+func canonicalFieldName(name string) string {
+	switch name {
+	case "ip_cidr_range":
+		return fieldIPCIDRRange
+	case "machine_type":
+		return fieldMachineType
+	case "min_instances":
+		return fieldMinInstances
+	case "max_instances":
+		return fieldMaxInstances
+	case "min_throughput":
+		return fieldMinThroughput
+	case "max_throughput":
+		return fieldMaxThroughput
+	case "connected_projects":
+		return fieldProjects
+	case "project_id":
+		return subnetProjectID
+	default:
+		return name
+	}
+}
+
+func duplicateField(canon, first, second string) error {
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid JSON payload received. Duplicate field %q (given as %q and %q).", canon, first, second)
+}
+
 // normalizeFields checks the names and JSON types of a connector body and
-// returns a copy in one form: integers as plain numbers, and no member that is
-// unset (null, empty or zero) or output-only, which the API ignores on input.
+// returns a copy in one form: canonical camelCase keys, integers as plain
+// numbers, and no member that is unset (null, empty or zero) or output-only,
+// which the API ignores on input. Conflicting alternate spellings (such as
+// machineType and machine_type) are rejected deterministically.
 func normalizeFields(in map[string]json.RawMessage) (map[string]json.RawMessage, error) {
 	out := make(map[string]json.RawMessage, len(in))
+	seen := make(map[string]string, len(in))
 
 	for _, k := range sortedKeys(in) {
-		v, err := normalizeField(k, in[k])
+		canon := canonicalFieldName(k)
+		if prev, dup := seen[canon]; dup {
+			return nil, duplicateField(canon, prev, k)
+		}
+
+		seen[canon] = k
+
+		v, err := normalizeField(k, canon, in[k])
 		if err != nil {
 			return nil, err
 		}
 
 		if v != nil {
-			out[k] = v
+			out[canon] = v
 		}
 	}
 
@@ -183,7 +224,7 @@ func sortedKeys(in map[string]json.RawMessage) []string {
 }
 
 // normalizeField returns the stored form of one body member, nil when unset.
-func normalizeField(key string, raw json.RawMessage) (json.RawMessage, error) {
+func normalizeField(rawKey, key string, raw json.RawMessage) (json.RawMessage, error) {
 	switch key {
 	case fieldName, fieldState, fieldProjects:
 		return nil, nil
@@ -194,7 +235,7 @@ func normalizeField(key string, raw json.RawMessage) (json.RawMessage, error) {
 	case fieldSubnet:
 		return normalizeSubnet(raw)
 	default:
-		return nil, unknownName("connector", key)
+		return nil, unknownName("connector", rawKey)
 	}
 }
 
@@ -220,8 +261,10 @@ func normalizeString(path string, raw json.RawMessage) (json.RawMessage, error) 
 	return append(json.RawMessage(nil), raw...), nil
 }
 
-// normalizeInt accepts what a JSON int32 may look like: a whole number, also
-// written as 4.0 or in a string.
+// normalizeInt accepts what a JSON int32 may look like: a whole decimal
+// number, also written as 4.0 or in a string. Go-specific numeric syntax (hex
+// floats, underscores) and nonzero fractions that would round to an integer are
+// rejected.
 func normalizeInt(path string, raw json.RawMessage) (json.RawMessage, error) {
 	if isNull(raw) {
 		return nil, nil
@@ -229,22 +272,166 @@ func normalizeInt(path string, raw json.RawMessage) (json.RawMessage, error) {
 
 	text := string(raw)
 	if raw[0] == '"' {
-		_ = json.Unmarshal(raw, &text)
+		if err := json.Unmarshal(raw, &text); err != nil {
+			return nil, invalidValue(path, "TYPE_INT32", raw)
+		}
 	}
 
-	f, err := strconv.ParseFloat(text, 64)
-	if err != nil || f != math.Trunc(f) || f < math.MinInt32 || f > math.MaxInt32 {
+	n, ok := parseExactInt32(text)
+	if !ok {
 		return nil, invalidValue(path, "TYPE_INT32", raw)
 	}
 
-	if f == 0 {
+	if n == 0 {
 		return nil, nil
 	}
 
-	return intJSON(int64(f)), nil
+	return intJSON(int64(n)), nil
 }
 
-// normalizeSubnet checks the members of the subnet message.
+// parseExactInt32 parses a decimal JSON number (optionally with a fraction or
+// exponent) that represents an exact int32 without rounding or Go-specific
+// syntax such as hex floats or underscores.
+func parseExactInt32(s string) (int32, bool) {
+	if s == "" {
+		return 0, false
+	}
+
+	neg := s[0] == '-'
+	if neg {
+		s = s[1:]
+	}
+
+	mantissa, exp, expOverflow, ok := splitExponent(s)
+	if !ok {
+		return 0, false
+	}
+
+	digits, fracLen, ok := parseMantissa(mantissa)
+	if !ok {
+		return 0, false
+	}
+
+	digits = strings.TrimLeft(digits, "0")
+	if digits == "" {
+		return 0, true
+	}
+
+	if expOverflow {
+		return 0, false
+	}
+
+	trimmed := strings.TrimRight(digits, "0")
+
+	return scaleDigitsToInt32(trimmed, exp+len(digits)-len(trimmed)-fracLen, neg)
+}
+
+func splitExponent(s string) (mantissa string, exp int, overflow, ok bool) {
+	mantissa, expStr, hasExp := strings.Cut(s, "e")
+	if !hasExp {
+		mantissa, expStr, hasExp = strings.Cut(s, "E")
+	}
+
+	if !hasExp {
+		return mantissa, 0, false, true
+	}
+
+	exp, overflow, ok = parseExponent(expStr)
+
+	return mantissa, exp, overflow, ok
+}
+
+func scaleDigitsToInt32(digits string, exp int, neg bool) (int32, bool) {
+	const maxInt32Digits = 10
+
+	if exp < 0 || len(digits)+exp > maxInt32Digits {
+		return 0, false
+	}
+
+	var val int64
+	for i := 0; i < len(digits); i++ {
+		val = val*10 + int64(digits[i]-'0')
+	}
+
+	for i := 0; i < exp; i++ {
+		val *= 10
+	}
+
+	if neg {
+		val = -val
+	}
+
+	if val < math.MinInt32 || val > math.MaxInt32 {
+		return 0, false
+	}
+
+	return int32(val), true
+}
+
+func parseMantissa(s string) (digits string, fracLen int, ok bool) {
+	intPart, fracPart, hasFrac := strings.Cut(s, ".")
+	if intPart == "" || !allDigits(intPart) {
+		return "", 0, false
+	}
+
+	if len(intPart) > 1 && intPart[0] == '0' {
+		return "", 0, false
+	}
+
+	if !hasFrac {
+		return intPart, 0, true
+	}
+
+	if fracPart == "" || !allDigits(fracPart) {
+		return "", 0, false
+	}
+
+	return intPart + fracPart, len(fracPart), true
+}
+
+func parseExponent(s string) (exp int, overflow, ok bool) {
+	if s == "" {
+		return 0, false, false
+	}
+
+	neg := false
+	if s[0] == '+' || s[0] == '-' {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+
+	if s == "" || !allDigits(s) {
+		return 0, false, false
+	}
+
+	const maxExp = 1 << 20
+
+	for i := 0; i < len(s); i++ {
+		exp = exp*10 + int(s[i]-'0')
+		if exp > maxExp {
+			return 0, true, true
+		}
+	}
+
+	if neg {
+		exp = -exp
+	}
+
+	return exp, false, true
+}
+
+func allDigits(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// normalizeSubnet checks the members of the subnet message and returns them
+// under their canonical camelCase names, rejecting duplicate spellings.
 func normalizeSubnet(raw json.RawMessage) (json.RawMessage, error) {
 	if isNull(raw) {
 		return nil, nil
@@ -255,26 +442,36 @@ func normalizeSubnet(raw json.RawMessage) (json.RawMessage, error) {
 		return nil, invalidValue(fieldSubnet, "type.googleapis.com/google.cloud.vpcaccess.v1.Subnet", raw)
 	}
 
+	out := make(map[string]json.RawMessage, len(in))
+	seen := make(map[string]string, len(in))
+
 	for _, k := range sortedKeys(in) {
-		if k != subnetName && k != subnetProjectID {
+		canon := canonicalFieldName(k)
+		if prev, dup := seen[canon]; dup {
+			return nil, duplicateField(fieldSubnet+"."+canon, prev, k)
+		}
+
+		seen[canon] = k
+
+		if canon != subnetName && canon != subnetProjectID {
 			return nil, unknownName("connector."+fieldSubnet, k)
 		}
 
-		v, err := normalizeString(fieldSubnet+"."+k, in[k])
+		v, err := normalizeString(fieldSubnet+"."+canon, in[k])
 		if err != nil {
 			return nil, err
 		}
 
-		if v == nil {
-			delete(in, k)
+		if v != nil {
+			out[canon] = v
 		}
 	}
 
-	if len(in) == 0 {
+	if len(out) == 0 {
 		return nil, nil
 	}
 
-	return json.Marshal(in)
+	return json.Marshal(out)
 }
 
 func isNull(raw json.RawMessage) bool {
@@ -414,13 +611,8 @@ func (m *Mock) checkSubnet(ctx context.Context, cfg *vpcdriver.Config, fields ma
 		return nil
 	}
 
-	if ref.Name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "connector.subnet.name is required when connector.subnet is set")
-	}
-
-	if cidr := stringField(fields, fieldIPCIDRRange); cidr != "" {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"connector.ipCidrRange %q cannot be set together with connector.subnet %q", cidr, ref.Name)
+	if err := checkSubnetRef(ref, fields); err != nil {
+		return err
 	}
 
 	if m.subnets == nil {
@@ -440,6 +632,24 @@ func (m *Mock) checkSubnet(ctx context.Context, cfg *vpcdriver.Config, fields ma
 
 	return cerrors.Newf(cerrors.NotFound, "The resource 'projects/%s/regions/%s/subnetworks/%s' was not found",
 		ref.ProjectID, cfg.Location, ref.Name)
+}
+
+func checkSubnetRef(ref subnetRef, fields map[string]json.RawMessage) error {
+	if ref.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "connector.subnet.name is required when connector.subnet is set")
+	}
+
+	if ref.ProjectID == "-" || ref.ProjectID == "_" {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"connector.subnet.projectId %q is invalid: wildcard project IDs are not allowed", ref.ProjectID)
+	}
+
+	if cidr := stringField(fields, fieldIPCIDRRange); cidr != "" {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"connector.ipCidrRange %q cannot be set together with connector.subnet %q", cidr, ref.Name)
+	}
+
+	return nil
 }
 
 // subnetNamed reports whether s has the compute name name. A subnet made

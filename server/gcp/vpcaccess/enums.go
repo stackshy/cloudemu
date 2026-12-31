@@ -1,6 +1,9 @@
 package vpcaccess
 
-import "encoding/json"
+import (
+	"bytes"
+	"encoding/json"
+)
 
 // connectorStateNames maps the Connector.State proto integer value to its
 // canonical name; index 0 (STATE_UNSPECIFIED) maps to no name and is never
@@ -30,8 +33,15 @@ var scalarEnumFields = map[string][]string{
 // maxThroughput) are left intact. On a parse error the body is returned
 // unchanged so the strict decode surfaces it.
 func normalizeEnumNumbers(raw []byte) []byte {
+	if !json.Valid(raw) {
+		return raw
+	}
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
 	var root any
-	if err := json.Unmarshal(raw, &root); err != nil {
+	if err := dec.Decode(&root); err != nil {
 		return raw
 	}
 
@@ -70,12 +80,19 @@ func walkEnums(v any) {
 // rewritten=false when val is not a number that resolves to a name (so the
 // original value is kept and its children still walked).
 func rewriteEnumScalar(val any, names []string) (name string, rewritten bool) {
-	n, ok := val.(float64)
-	if !ok {
+	switch n := val.(type) {
+	case json.Number:
+		v, err := n.Int64()
+		if err != nil {
+			return "", false
+		}
+
+		return byIndex(names, int(v))
+	case float64:
+		return byIndex(names, int(n))
+	default:
 		return "", false
 	}
-
-	return byIndex(names, int(n))
 }
 
 // byIndex resolves an enum integer against its ordinal name table, returning

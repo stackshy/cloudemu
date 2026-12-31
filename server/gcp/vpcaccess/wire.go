@@ -60,27 +60,6 @@ func jsonName(name string) string {
 	}
 }
 
-// renameSubnetFields gives the members of a subnet message their JSON names. A
-// value that is not an object is left for the driver to refuse.
-func renameSubnetFields(raw json.RawMessage) json.RawMessage {
-	var in map[string]json.RawMessage
-	if json.Unmarshal(raw, &in) != nil || in == nil {
-		return raw
-	}
-
-	out := make(map[string]json.RawMessage, len(in))
-	for k, v := range in {
-		out[jsonName(k)] = v
-	}
-
-	renamed, err := json.Marshal(out)
-	if err != nil {
-		return raw
-	}
-
-	return renamed
-}
-
 // decodeBody reads the request body once, normalizes integer enums to their
 // canonical names, and returns the caller-supplied fields under their JSON names
 // with the output-only keys stripped. The trailing segment of any body `name` is returned so a create
@@ -106,18 +85,12 @@ func decodeBody(w http.ResponseWriter, r *http.Request) (fields map[string]json.
 	}
 
 	out := make(map[string]json.RawMessage, len(all))
-
 	for k, v := range all {
-		k = jsonName(k)
 		if outputKeys[k] {
 			continue
 		}
 
 		out[k] = v
-	}
-
-	if v, has := out["subnet"]; has {
-		out["subnet"] = renameSubnetFields(v)
 	}
 
 	return out, bodyName, true

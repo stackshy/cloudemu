@@ -393,7 +393,12 @@ func TestConnectorCreateFieldValidation(t *testing.T) {
 		{"min-equals-max", `"minInstances":4,"maxInstances":4`, "lower than"},
 		{"min-word", `"minInstances":"two"`, `(TYPE_INT32), "two"`},
 		{"min-fraction", `"minInstances":2.5`, "(TYPE_INT32), 2.5"},
+		{"min-hex-float", `"minInstances":"0x1p2"`, `(TYPE_INT32), "0x1p2"`},
+		{"max-underscore", `"maxInstances":"1_0"`, `(TYPE_INT32), "1_0"`},
+		{"min-tiny-frac-str", `"minInstances":"4.0000000000000001"`, `(TYPE_INT32), "4.0000000000000001"`},
+		{"min-tiny-frac-num", `"minInstances":4.0000000000000001`, "(TYPE_INT32), 4.0000000000000001"},
 		{"min-bool", `"minInstances":true`, "(TYPE_INT32), true"},
+		{"duplicate-machine-alias", `"machineType":"f1-micro","machine_type":"bad"`, "Duplicate field"},
 		{"tput-step", `"minThroughput":150`, "minThroughput"},
 		{"tput-min-high", `"minThroughput":1000`, "minThroughput"},
 		{"tput-max-high", `"maxThroughput":2000`, "maxThroughput"},
@@ -504,6 +509,10 @@ func TestConnectorCreateSubnetValidation(t *testing.T) {
 		{"with-range", `{"network":"default","ipCidrRange":"10.41.0.0/28","subnet":{"name":"good"}}`, "ipCidrRange"},
 		{"good", `{"subnet":{"name":"good","projectId":"` + project + `"}}`, ""},
 		{"used", `{"subnet":{"name":"good"}}`, "already used"},
+		{"used-wildcard-dash", `{"subnet":{"name":"good","projectId":"-"}}`, "wildcard"},
+		{"used-wildcard-underscore", `{"subnet":{"name":"good","projectId":"_"}}`, "wildcard"},
+		{"used-wildcard-snake", `{"subnet":{"name":"good","project_id":"-"}}`, "wildcard"},
+		{"duplicate-project-alias", `{"subnet":{"name":"shared-net","projectId":"` + project + `","project_id":"other"}}`, "Duplicate field"},
 		// gcloud fills network with "default" next to --subnet.
 		{"gcloud-form", `{"network":"default","subnet":{"name":"shared-net"}}`, ""},
 		{"host-project", `{"network":"no-such-net","subnet":{"name":"good","project_id":"host-project"}}`, ""},
@@ -619,6 +628,12 @@ func TestConnectorPatchValidation(t *testing.T) {
 		{conn, "minInstances", `{"minInstances":99}`, "minInstances"},
 		{conn, "maxInstances", `{"maxInstances":11}`, "maxInstances"},
 		{conn, "maxInstances", `{"maxInstances":"ten"}`, "(TYPE_INT32)"},
+		{conn, "minInstances", `{"minInstances":"0x1p2"}`, "(TYPE_INT32)"},
+		{conn, "maxInstances", `{"maxInstances":"1_0"}`, "(TYPE_INT32)"},
+		{conn, "minInstances", `{"minInstances":"4.0000000000000001"}`, "(TYPE_INT32)"},
+		{conn, "minInstances", `{"minInstances":4.0000000000000001}`, "(TYPE_INT32)"},
+		{conn, "machineType", `{"machineType":"f1-micro","machine_type":"bad"}`, "Duplicate field"},
+		{sub, "subnet.projectId", `{"subnet":{"projectId":"mock-project","project_id":"other"}}`, "Duplicate field"},
 		{conn, "machineType", `{"machineType":"bogus"}`, "bogus"},
 	} {
 		t.Run(tt.mask+tt.body, func(t *testing.T) {
@@ -655,4 +670,10 @@ func TestConnectorPatchValidation(t *testing.T) {
 	// Refused: the same network name under another project.
 	wantAnswer(t, svc, http.MethodPatch, "/v1/"+conn+"?updateMask=network",
 		`{"network":"projects/other/global/networks/default"}`, "connector.network")
+
+	// Deterministic rejection of conflicting camelCase/snake_case aliases.
+	for range 20 {
+		wantAnswer(t, svc, http.MethodPatch, "/v1/"+conn+"?updateMask=machineType",
+			`{"machineType":"f1-micro","machine_type":"bad"}`, "Duplicate field")
+	}
 }

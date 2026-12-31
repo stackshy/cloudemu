@@ -330,6 +330,8 @@ func TestConnectorSubnet(t *testing.T) {
 		{"by-tag-id", `{"name":"id-1"}`, cerrors.IsNotFound},
 		{"by-name", `{"name":"a"}`, nil},
 		{"again", `{"name":"a","projectId":"p"}`, cerrors.IsInvalidArgument},
+		{"wildcard-dash", `{"name":"a","projectId":"-"}`, cerrors.IsInvalidArgument},
+		{"wildcard-underscore", `{"name":"a","projectId":"_"}`, cerrors.IsInvalidArgument},
 		{"untagged", `{"name":"id-2"}`, nil},
 		{"bad-key", `{"name":"a","region":"r"}`, cerrors.IsInvalidArgument},
 		{"bad-type", `{"name":3}`, cerrors.IsInvalidArgument},
@@ -428,5 +430,80 @@ func TestConnectorPatchNetworkEquivalence(t *testing.T) {
 				t.Fatalf("patch network %q: err = %v", tt.network, err)
 			}
 		})
+	}
+}
+
+func TestParseExactInt32(t *testing.T) {
+	tests := []struct {
+		in   string
+		want int32
+		ok   bool
+	}{
+		{"0", 0, true},
+		{"-0", 0, true},
+		{"0.0", 0, true},
+		{"0e9999999999", 0, true},
+		{"4", 4, true},
+		{"4.0", 4, true},
+		{"4.0000000000000000", 4, true},
+		{"40e-1", 4, true},
+		{"0.4e1", 4, true},
+		{"4e+0", 4, true},
+		{"1000000e-6", 1, true},
+		{"2147483647", 2147483647, true},
+		{"-2147483648", -2147483648, true},
+		{"0x1p2", 0, false},
+		{"1_0", 0, false},
+		{"4.0000000000000001", 0, false},
+		{"2.5", 0, false},
+		{"4e-1", 0, false},
+		{"04", 0, false},
+		{"+4", 0, false},
+		{" 4", 0, false},
+		{"4.", 0, false},
+		{".4", 0, false},
+		{"0eabc", 0, false},
+		{"1e9999999999", 0, false},
+		{"2147483648", 0, false},
+		{"-2147483649", 0, false},
+		{"", 0, false},
+		{"-", 0, false},
+		{"NaN", 0, false},
+		{"Inf", 0, false},
+	}
+
+	for _, tt := range tests {
+		got, ok := parseExactInt32(tt.in)
+		if ok != tt.ok || (ok && got != tt.want) {
+			t.Errorf("parseExactInt32(%q) = (%d, %v), want (%d, %v)", tt.in, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+func TestConnectorDuplicateFieldAlias(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "dup-mt",
+		Fields: map[string]json.RawMessage{
+			"network":      json.RawMessage(`"default"`),
+			"ipCidrRange":  json.RawMessage(`"10.8.0.0/28"`),
+			"machineType":  json.RawMessage(`"f1-micro"`),
+			"machine_type": json.RawMessage(`"bad"`),
+		},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("duplicate machineType alias err = %v, want InvalidArgument", err)
+	}
+
+	_, _, err = m.CreateConnector(ctx, &vpcdriver.Config{
+		Project: "p", Location: "us-central1", ID: "dup-sub",
+		Fields: map[string]json.RawMessage{
+			"subnet": json.RawMessage(`{"name":"a","projectId":"p","project_id":"other"}`),
+		},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("duplicate subnet.projectId alias err = %v, want InvalidArgument", err)
 	}
 }
