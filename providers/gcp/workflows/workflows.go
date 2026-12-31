@@ -96,7 +96,7 @@ func (m *Mock) newOp(project, location, opType, target string, res *wdriver.Reso
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *wdriver.Operation {
-	return &wdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &wdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // CreateWorkflow provisions a new workflow with computed output fields derived

@@ -24,6 +24,7 @@ const maxBodyBytes = 8 << 20
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -161,7 +162,11 @@ func (h *Handler) deleteEnvironment(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(op.CreateTime, op.TargetName, op.Type),
+		Response: emptyResponse,
+	})
 }
 
 // writeEnvironment renders a driver environment as composer/v1 wire JSON.
@@ -186,7 +191,11 @@ func writeEnvOperation(w http.ResponseWriter, op *cdriver.Operation, env *cdrive
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: environmentResponseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: operationMetadata(op.CreateTime, op.TargetName, op.Type),
+		Response: environmentResponseAny(raw),
+	})
 }
 
 // environmentIDFromName extracts the environment id (the trailing path segment)

@@ -108,7 +108,9 @@ func (m *Mock) newOp(
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) (*agdriver.Operation, error) {
-	op := &agdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	op := &agdriver.Operation{
+		Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created,
+	}
 	if rec.Result == nil {
 		return op, nil
 	}

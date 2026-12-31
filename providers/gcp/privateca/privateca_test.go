@@ -230,8 +230,9 @@ func TestSubordinateCAActivateAndUndelete(t *testing.T) {
 // the authority as the delete left it. A later undelete, a caller that changes
 // its copy, and a snapshot round trip do not alter that record.
 func TestDeleteAuthorityOperationKeepsDeletedAuthority(t *testing.T) {
-	m := newMock(t)
 	ctx := context.Background()
+	store := operations.New(config.RealClock{}, operations.Limits{})
+	m := New(config.NewOptions(config.WithProjectID("p")), store)
 	mustCreatePool(t, m, "pool")
 
 	if _, _, err := m.CreateCertificateAuthority(ctx, &pcadriver.Config{
@@ -256,12 +257,22 @@ func TestDeleteAuthorityOperationKeepsDeletedAuthority(t *testing.T) {
 		t.Fatalf("Undelete: %v", err)
 	}
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	restored := newMock(t)
+	opsSnap, err := snapshottest.Take(ctx, store, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("Snapshot operations: %v", err)
+	}
+
+	restoredStore := operations.New(config.RealClock{}, operations.Limits{})
+	if err := restoredStore.Restore(ctx, opsSnap); err != nil {
+		t.Fatalf("Restore operations: %v", err)
+	}
+
+	restored := New(config.NewOptions(config.WithProjectID("p")), restoredStore)
 	if err := restored.Restore(ctx, snap); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}

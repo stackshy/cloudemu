@@ -232,7 +232,16 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 		gcpiam.DeletePolicies(r.Context(), h.iam, iamName(rt))
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true})
+	if op.Resource != nil {
+		writeResourceOperation(w, metas()[rt.coll], op, op.Resource)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: gcprest.EmptyAny(),
+	})
 }
 
 // driverDelete dispatches a delete to the collection's driver method.
@@ -267,7 +276,11 @@ func writeResourceOperation(w http.ResponseWriter, m meta, op *pcadriver.Operati
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: m.responseAny(raw)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: m.responseAny(raw),
+	})
 }
 
 // parseMask splits a comma-separated updateMask query param into field paths.

@@ -123,6 +123,7 @@ func TestOperationMethodsPerService(t *testing.T) {
 		name           string
 		path           string
 		body           string
+		opPrefix       string
 		cancel, delete bool
 	}{
 		{name: "workflows", path: loc + "workflows?workflowId=w", body: `{"sourceContents":"main:\n  steps: []\n"}`, delete: true},
@@ -131,10 +132,10 @@ func TestOperationMethodsPerService(t *testing.T) {
 		{name: "artifactregistry", path: loc + "repositories?repositoryId=r", body: `{"format":"DOCKER"}`, cancel: true},
 		{name: "vpcaccess", path: loc + "connectors?connectorId=conn1",
 			body: `{"network":"default","ipCidrRange":"10.8.0.0/28","minInstances":2,"maxInstances":3}`},
-		{name: "cloudrun", path: "/v2/projects/demo/locations/us-central1/services?serviceId=s1", delete: true,
+		{name: "cloudrun", path: "/v2/projects/demo/locations/us-central1/services?serviceId=s1", opPrefix: "/v2/", delete: true,
 			body: `{"template":{"containers":[{"image":"gcr.io/demo/app"}]}}`},
-		{name: "cloudfunctions", path: "/v2/projects/demo/locations/us-central1/functions?functionId=f1",
-			body: `{"environment":"GEN_2","buildConfig":{"runtime":"go122","entryPoint":"F",` +
+		{name: "cloudfunctions", path: "/v2/projects/demo/locations/us-central1/functions?functionId=f1", opPrefix: "/v2/",
+			body: `{"environment":"GEN_2","buildConfig":{"runtime":"go126","entryPoint":"F",` +
 				`"source":{"storageSource":{"bucket":"b","object":"o"}}}}`},
 		{name: "datastream", path: loc + "connectionProfiles?connectionProfileId=c", cancel: true, delete: true,
 			body: `{"displayName":"p","gcsProfile":{"bucket":"b"}}`},
@@ -151,7 +152,13 @@ func TestOperationMethodsPerService(t *testing.T) {
 			}
 
 			_, created := do(t, ts, http.MethodPost, tc.path, tc.body)
-			op := "/v1/" + opName(t, created)
+
+			opPrefix := tc.opPrefix
+			if opPrefix == "" {
+				opPrefix = "/v1/"
+			}
+
+			op := opPrefix + opName(t, created)
 
 			check := func(verb, method, path string, served bool) {
 				t.Helper()

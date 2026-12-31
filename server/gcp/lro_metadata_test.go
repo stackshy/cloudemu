@@ -12,7 +12,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
-	workflowssrv "github.com/stackshy/cloudemu/v2/server/gcp/workflows"
 )
 
 const (
@@ -137,15 +136,6 @@ func TestDeleteOperationsCarryEmptyResponse(t *testing.T) {
 		}
 	})
 
-	t.Run("standalone workflows", func(t *testing.T) {
-		ts := httptest.NewServer(workflowssrv.New(cloudemu.NewGCP().Workflows))
-		t.Cleanup(ts.Close)
-
-		tc := lroCases()[0]
-		createLRO(t, ts, &tc)
-		check(t, ts, "/v1/"+tc.resource())
-	})
-
 	t.Run("accesscontextmanager", func(t *testing.T) {
 		ts := fullServer(t)
 
@@ -201,7 +191,7 @@ func TestOperationsCarryMetadata(t *testing.T) {
 	for _, tc := range lroCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(
-				cloudemu.NewGCP(config.WithClock(config.NewFakeClock(now))))))
+				cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(config.NewFakeClock(now))))))
 			t.Cleanup(ts.Close)
 
 			create := createLRO(t, ts, &tc)

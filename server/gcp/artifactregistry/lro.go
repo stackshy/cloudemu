@@ -3,6 +3,7 @@ package artifactregistry
 import (
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -17,6 +18,10 @@ const (
 
 // OperationRenderer renders the messages of an Artifact Registry operation.
 type OperationRenderer struct{}
+
+// MissingMethods implements lro.MethodProvider: Artifact Registry's API has
+// operations.cancel but not operations.delete.
+func (OperationRenderer) MissingMethods() lro.Missing { return lro.NoDelete }
 
 // RenderOperationResult implements gcprest.ResultRenderer. Only a repository
 // create has a Result; the deletes answer google.protobuf.Empty.

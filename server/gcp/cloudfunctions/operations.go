@@ -72,14 +72,27 @@ func operationName(urlPath string) (string, bool) {
 }
 
 // ServeHTTP answers a poll with the recorded operation, or 404 for a name that
-// has none.
+// has none. Cloud Functions v2 lacks operations.cancel and operations.delete,
+// so those answer 404 Method not found. for a recorded operation.
 func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	name, _ := operationName(r.URL.Path)
+
+	if strings.HasPrefix(r.URL.Path, "/v2/") && (r.Method == http.MethodDelete ||
+		(r.Method == http.MethodPost && strings.HasSuffix(name, ":cancel"))) {
+		opName := strings.TrimSuffix(name, ":cancel")
+		if _, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, opName); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		writeErr(w, cerrors.New(cerrors.NotFound, "Method not found."))
+		return
+	}
+
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
 	}
-
-	name, _ := operationName(r.URL.Path)
 
 	op, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, name)
 	if err != nil {

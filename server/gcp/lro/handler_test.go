@@ -138,9 +138,10 @@ func TestServeGet(t *testing.T) {
 	}
 }
 
-// TestCancelRegisteredOperationMarksCanceled: a cancel succeeds and a later Get reports the error
-// and no response.
-func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
+// TestCancelFinishedOperationKeepsResult: Cancel on a finished operation is
+// accepted, and the operation keeps its response and gets no error, because it
+// completed before the cancel arrived.
+func TestCancelFinishedOperationKeepsResult(t *testing.T) {
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	recordOp(t, ops, opdriver.Start{Service: "widgets", Result: json.RawMessage(`{"ok":true}`)})
 
@@ -151,8 +152,8 @@ func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
 	}
 
 	code, body := get(t, h, opPath)
-	if code != http.StatusOK || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"error"`) || strings.Contains(body, `"response"`) {
-		t.Fatalf("get = %d %s, want done with an error and no response", code, body)
+	if code != http.StatusOK || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"response":{"ok":true}`) || strings.Contains(body, `"error"`) {
+		t.Fatalf("get = %d %s, want done with its response and no error", code, body)
 	}
 }
 
@@ -169,6 +170,38 @@ func TestDeleteRegisteredOperationRemovesIt(t *testing.T) {
 
 	if code, body := get(t, h, opPath); code != http.StatusNotFound {
 		t.Fatalf("get after delete = %d %s, want 404", code, body)
+	}
+}
+
+type restrictedRenderer struct {
+	widgetRenderer
+	missing lro.Missing
+}
+
+func (r restrictedRenderer) MissingMethods() lro.Missing { return r.missing }
+
+// TestMissingOperationMethodsReturn404: a service whose renderer declares
+// NoCancel or NoDelete answers 404 Method not found. and keeps the operation.
+func TestMissingOperationMethodsReturn404(t *testing.T) {
+	ops := operations.New(config.RealClock{}, operations.Limits{})
+	recordOp(t, ops, opdriver.Start{Service: "widgets", Result: json.RawMessage(`{"ok":true}`)})
+
+	h := lro.New(ops, map[string]gcprest.ResultRenderer{
+		"widgets": restrictedRenderer{missing: lro.NoCancel | lro.NoDelete},
+	})
+
+	for verb, req := range map[string][2]string{
+		"cancel": {http.MethodPost, cancelPath},
+		"delete": {http.MethodDelete, opPath},
+	} {
+		code, body := do(t, h, req[0], req[1])
+		if code != http.StatusNotFound || !strings.Contains(body, `"message":"Method not found."`) {
+			t.Errorf("%s = %d %s, want 404 Method not found.", verb, code, body)
+		}
+	}
+
+	if code, body := get(t, h, opPath); code != http.StatusOK || !strings.Contains(body, `"ok":true`) {
+		t.Fatalf("get after refused cancel/delete = %d %s, want 200 with response", code, body)
 	}
 }
 

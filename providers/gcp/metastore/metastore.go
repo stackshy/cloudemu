@@ -72,7 +72,7 @@ func (m *Mock) newOp(project, location, opType, target string, res *msdriver.Res
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *msdriver.Operation {
-	return &msdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &msdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // CreateService provisions a new metastore service with computed output fields

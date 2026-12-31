@@ -37,6 +37,7 @@ var outputKeys = map[string]bool{
 type operationJSON struct {
 	Name     string          `json:"name"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -175,7 +176,11 @@ func writeResourceOperation(w http.ResponseWriter, rt *route, lvl *level, op *dp
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: responseAny(raw, lvl.typeURL)})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: responseAny(raw, lvl.typeURL),
+	})
 }
 
 // emptyResponse is google.protobuf.Empty wrapped as an Any, a delete
