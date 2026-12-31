@@ -238,3 +238,31 @@ func TestSDKStorageAccountCreateReturns200LROContract(t *testing.T) {
 	assert.Equal(t, http.StatusOK, put(), "create must be 200 (LRO sync-terminal), never 201")
 	assert.Equal(t, http.StatusOK, put(), "re-apply stays 200")
 }
+
+func TestSDKStorageAccountUnknownLocation(t *testing.T) {
+	srv := azureserver.New(azureserver.Drivers{BlobStorage: cloudemu.NewAzure().BlobStorage})
+	ts := httptest.NewTLSServer(srv)
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-1")
+
+	for _, tc := range []struct {
+		location string
+		want     int
+	}{
+		{"nowhere", http.StatusBadRequest},
+		{"westeurope", http.StatusOK},
+		{"West Europe", http.StatusOK},
+	} {
+		url := ts.URL + "/subscriptions/sub-1/resourceGroups/rg-1/providers/" +
+			"Microsoft.Storage/storageAccounts/acctloc?api-version=2023-01-01"
+		body := `{"location":"` + tc.location + `","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url, strings.NewReader(body))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := ts.Client().Do(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		assert.Equal(t, tc.want, resp.StatusCode, "location %q", tc.location)
+	}
+}

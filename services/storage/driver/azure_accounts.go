@@ -137,6 +137,8 @@ type AzureStorageAccounts interface {
 	CheckStorageAccountName(name string) error
 	// CheckStorageAccountSKU refuses a missing or unknown SKU name.
 	CheckStorageAccountSKU(sku string) error
+	// CheckStorageAccountLocation refuses a location that is no Azure region.
+	CheckStorageAccountLocation(location string) error
 	// CheckAccountSAS and CheckServiceSAS refuse a request for a shared access
 	// signature that misses a parameter.
 	CheckAccountSAS(req *AzureSASRequest) error

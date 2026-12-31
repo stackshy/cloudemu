@@ -309,6 +309,10 @@ func TestAccountRefusals(t *testing.T) {
 			Message: "Required parameter sku is missing (null)."},
 		{Name: "unknown sku", Call: func() error { return m.CheckStorageAccountSKU("Nope") }, Reason: "InvalidSkuName",
 			Message: "The sku name 'Nope' is not a valid storage account sku."},
+		{Name: "unknown location", Call: func() error { return m.CheckStorageAccountLocation("nowhere") },
+			Reason: "LocationNotAvailableForResourceType",
+			Message: "The provided location 'nowhere' is not available for resource type " +
+				"'Microsoft.Storage/storageAccounts'. List of available regions can be found at the locations API."},
 		{Name: "account sas services", Call: accountSAS(driver.AzureSASRequest{ResourceTypes: "s", Permission: "r", Expiry: "e"}),
 			Reason: reasonMissingParameter, Message: "Required parameter signedServices is missing (null)."},
 		{Name: "account sas empty", Call: accountSAS(driver.AzureSASRequest{}),
