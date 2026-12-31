@@ -80,19 +80,17 @@ func walkEnums(v any) {
 // rewritten=false when val is not a number that resolves to a name (so the
 // original value is kept and its children still walked).
 func rewriteEnumScalar(val any, names []string) (name string, rewritten bool) {
-	switch n := val.(type) {
-	case json.Number:
-		v, err := n.Int64()
-		if err != nil {
-			return "", false
-		}
-
-		return byIndex(names, int(v))
-	case float64:
-		return byIndex(names, int(n))
-	default:
+	n, ok := val.(json.Number)
+	if !ok {
 		return "", false
 	}
+
+	v, err := n.Int64()
+	if err != nil {
+		return "", false
+	}
+
+	return byIndex(names, int(v))
 }
 
 // byIndex resolves an enum integer against its ordinal name table, returning
