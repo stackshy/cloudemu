@@ -82,7 +82,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
 	}
 
-	if err := checkTopicName("topic", cfg.Name); err != nil {
+	if err := checkTopicName(targetTopic, cfg.Name); err != nil {
 		return nil, err
 	}
 

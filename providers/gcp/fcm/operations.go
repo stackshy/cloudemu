@@ -27,6 +27,11 @@ const (
 
 	// blanks may stand between the parts of a condition.
 	blanks = " \t\r\n"
+
+	targetFID       = "fid"
+	targetToken     = "token"
+	targetTopic     = "topic"
+	targetCondition = "condition"
 )
 
 // CheckMessageTarget implements driver.GCPMessages.
@@ -103,10 +108,10 @@ func checkTarget(msg *driver.GCPMessage) error {
 	var set []string
 
 	for _, target := range []struct{ field, value string }{
-		{"fid", msg.FID},
-		{"token", msg.Token},
-		{"topic", msg.Topic},
-		{"condition", msg.Condition},
+		{targetFID, msg.FID},
+		{targetToken, msg.Token},
+		{targetTopic, msg.Topic},
+		{targetCondition, msg.Condition},
 	} {
 		if target.value != "" {
 			set = append(set, target.field)
