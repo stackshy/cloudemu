@@ -1341,10 +1341,10 @@
 {"error":{"code":400,"message":"field persistenceConfig.bad in updateMask cannot be updated","errors":[{"message":"field persistenceConfig.bad in updateMask cannot be updated","reason":"invalid"}],"status":"INVALID_ARGUMENT"}}
 == fcm message without a target
 400 application/json
-{"error":{"code":400,"message":"exactly one of token, topic, condition is required","errors":[{"message":"exactly one of token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"exactly one of fid, token, topic, condition is required","errors":[{"message":"exactly one of fid, token, topic, condition is required","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
 == fcm message with two targets
 400 application/json
-{"error":{"code":400,"message":"exactly one of token, topic, condition may be set","errors":[{"message":"exactly one of token, topic, condition may be set","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
+{"error":{"code":400,"message":"exactly one of fid, token, topic, condition may be set, got token, topic","errors":[{"message":"exactly one of fid, token, topic, condition may be set, got token, topic","reason":"INVALID_ARGUMENT"}],"status":"INVALID_ARGUMENT"}}
 == function source without an entry point
 400 application/json
 {"error":{"code":400,"message":"entryPoint is required","status":"INVALID_ARGUMENT"}}
