@@ -104,6 +104,7 @@ func (m *Mock) Record(s opdriver.Start) (opdriver.Operation, error) {
 		Type:       s.Type,
 		Target:     s.Target,
 		TargetID:   s.TargetID,
+		RequestID:  s.RequestID,
 		ResultPath: s.ResultPath,
 		Done:       true,
 		Err:        s.Err,
@@ -219,6 +220,28 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 	}
 
 	return out, nil
+}
+
+// FirstOperation implements opdriver.Operations.
+func (m *Mock) FirstOperation(_ context.Context, requestID, opType, target string) (*opdriver.Operation, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	for _, r := range m.under(func(string) bool { return requestID != "" }) {
+		if r.op.RequestID == requestID && r.op.Type == opType && inTarget(r.op.Target, target) {
+			op := r.op.Clone()
+
+			return &op, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "no operation of request %q", requestID)
+}
+
+// inTarget reports whether got is target, or a resource of the collection
+// target when that ends in "/".
+func inTarget(got, target string) bool {
+	return got == target || (strings.HasSuffix(target, "/") && strings.HasPrefix(got, target))
 }
 
 // under returns the records whose parent keep accepts, in creation order.
