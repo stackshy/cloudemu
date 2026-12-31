@@ -19,12 +19,13 @@ var _ snapshot.Versioned = (*Mock)(nil)
 // match after a restore compares against the same revisions. The mutex and
 // *config.Options are intentionally not captured.
 type pdnsSnapshot struct {
-	Zones         json.RawMessage `json:"zones,omitempty"`
-	Links         json.RawMessage `json:"links,omitempty"`
-	Records       json.RawMessage `json:"records,omitempty"`
-	LinkRevisions json.RawMessage `json:"linkRevisions,omitempty"`
-	SweptLinks    json.RawMessage `json:"sweptLinks,omitempty"`
-	PendingLinks  json.RawMessage `json:"pendingLinks,omitempty"`
+	Zones              json.RawMessage `json:"zones,omitempty"`
+	Links              json.RawMessage `json:"links,omitempty"`
+	Records            json.RawMessage `json:"records,omitempty"`
+	LinkRevisions      json.RawMessage `json:"linkRevisions,omitempty"`
+	SweptLinks         json.RawMessage `json:"sweptLinks,omitempty"`
+	PendingLinks       json.RawMessage `json:"pendingLinks,omitempty"`
+	DeferredLinkPurges json.RawMessage `json:"deferredLinkPurges,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -63,13 +64,19 @@ func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		return nil, fmt.Errorf("private dns: snapshot pending links: %w", err)
 	}
 
+	deferredLinkPurges, err := m.deferredLinkPurges.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("private dns: snapshot deferred link purges: %w", err)
+	}
+
 	return snapshot.Encoded(pdnsSnapshot{
-		Zones:         zones,
-		Links:         links,
-		Records:       records,
-		LinkRevisions: linkRevisions,
-		SweptLinks:    sweptLinks,
-		PendingLinks:  pendingLinks,
+		Zones:              zones,
+		Links:              links,
+		Records:            records,
+		LinkRevisions:      linkRevisions,
+		SweptLinks:         sweptLinks,
+		PendingLinks:       pendingLinks,
+		DeferredLinkPurges: deferredLinkPurges,
 	})
 }
 
@@ -117,6 +124,7 @@ func (m *Mock) restoreStores(snap *pdnsSnapshot) error {
 		{"link revisions", snap.LinkRevisions, storeLoader(m.linkRevisions), m.linkRevisions.Clear},
 		{"swept links", snap.SweptLinks, storeLoader(m.sweptLinks), m.sweptLinks.Clear},
 		{"pending links", snap.PendingLinks, storeLoader(m.pendingLinks), m.pendingLinks.Clear},
+		{"deferred link purges", snap.DeferredLinkPurges, storeLoader(m.deferredLinkPurges), m.deferredLinkPurges.Clear},
 	}
 
 	for _, l := range loads {

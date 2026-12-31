@@ -84,6 +84,12 @@ type Mock struct {
 	// the oldest in-flight write — not a provisional value in between.
 	pendingLinks *memstore.Store[[]pendingLinkWrite]
 
+	// deferredLinkPurges records links whose matching-delete sweep removed
+	// a provisional write (a pending chain with a previous link): the
+	// extensions delete report is deferred until the chain resolves, and
+	// lands only if the link ends up gone (see resolveDeferredPurgeLocked).
+	deferredLinkPurges *memstore.Store[bool]
+
 	networks Networks // nil stores a link unchecked
 
 	writes *memstore.Counter // of the whole state, for Generation
@@ -95,14 +101,15 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes:        writes,
-		zones:         memstore.New[driver.PrivateZone](counted),
-		links:         memstore.New[driver.VirtualNetworkLink](counted),
-		records:       memstore.New[driver.RecordSet](counted),
-		linkRevisions: memstore.New[uint64](counted),
-		sweptLinks:    memstore.New[uint64](counted),
-		pendingLinks:  memstore.New[[]pendingLinkWrite](counted),
-		opts:          opts,
+		writes:             writes,
+		zones:              memstore.New[driver.PrivateZone](counted),
+		links:              memstore.New[driver.VirtualNetworkLink](counted),
+		records:            memstore.New[driver.RecordSet](counted),
+		linkRevisions:      memstore.New[uint64](counted),
+		sweptLinks:         memstore.New[uint64](counted),
+		pendingLinks:       memstore.New[[]pendingLinkWrite](counted),
+		deferredLinkPurges: memstore.New[bool](counted),
+		opts:               opts,
 	}
 }
 
@@ -226,9 +233,24 @@ func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force boo
 	// Pending writes and sweep markers of absent links (a swept provisional
 	// write whose rollback is still in flight) belong to the zone too: drop
 	// them so no rollback can resurrect a link under a deleted zone.
+	m.dropZoneLinkState(rg, name)
+
+	for _, rs := range m.records.SortedValues() {
+		if sameZone(rs.ResourceGroup, rs.ZoneName, rg, name) {
+			m.records.Delete(recordKey(rs.ResourceGroup, rs.ZoneName, rs.RecordType, rs.Name))
+		}
+	}
+
+	return nil
+}
+
+// dropZoneLinkState drops the per-link markers (sweep, pending, deferred
+// purge) of every link key under the zone, stored or absent.
+func (m *Mock) dropZoneLinkState(rg, name string) {
 	prefix := zoneKey(rg, name) + "/"
 
 	m.linksMu.Lock()
+	defer m.linksMu.Unlock()
 
 	for _, k := range m.sweptLinks.Keys() {
 		if strings.HasPrefix(k, prefix) {
@@ -242,15 +264,11 @@ func (m *Mock) deletePrivateZone(ctx context.Context, rg, name string, force boo
 		}
 	}
 
-	m.linksMu.Unlock()
-
-	for _, rs := range m.records.SortedValues() {
-		if sameZone(rs.ResourceGroup, rs.ZoneName, rg, name) {
-			m.records.Delete(recordKey(rs.ResourceGroup, rs.ZoneName, rs.RecordType, rs.Name))
+	for _, k := range m.deferredLinkPurges.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			m.deferredLinkPurges.Delete(k)
 		}
 	}
-
-	return nil
 }
 
 // hasVirtualNetworkLinks reports whether any link still points at the zone.
@@ -367,7 +385,9 @@ func (m *Mock) CreateOrUpdateVirtualNetworkLink(
 		return nil, false, refErr
 	}
 
-	m.commitLinkWrite(linkKey(rg, zone, name), revision)
+	if m.commitLinkWrite(linkKey(rg, zone, name), revision) {
+		m.reportLinkDeleted(ctx, rg, zone, name)
+	}
 
 	return stored, created, nil
 }
@@ -444,7 +464,11 @@ func (m *Mock) storeVirtualNetworkLink(
 func (m *Mock) undoRefusedLinkWrite(
 	ctx context.Context, rg, zone, name string, revision uint64,
 ) {
-	restored, restoredRev, ok := m.rollbackLinkWrite(rg, zone, name, revision)
+	restored, restoredRev, ok, purgeDue := m.rollbackLinkWrite(rg, zone, name, revision)
+	if purgeDue {
+		m.reportLinkDeleted(ctx, rg, zone, name)
+	}
+
 	if !ok {
 		return
 	}
@@ -501,12 +525,13 @@ func (m *Mock) deleteLinkLocked(key string) bool {
 // state, not this write's provisional one. The newest pending write
 // restores its previous value (nil previous removes the link again). A
 // write whose record is gone was canceled by a committed successor, a
-// caller delete, a partial update, or a zone delete, and leaves the
-// current state alone. The restored link and its new revision are
-// returned when one was put back.
+// caller delete, or a zone delete, and leaves the current state alone.
+// The restored link and its new revision are returned when one was put
+// back, and whether a deferred sweep purge lands now (the chain emptied
+// with the link gone): the caller reports the delete outside the locks.
 func (m *Mock) rollbackLinkWrite(
 	rg, zone, name string, revision uint64,
-) (driver.VirtualNetworkLink, uint64, bool) {
+) (restoredLink driver.VirtualNetworkLink, restoredRev uint64, putBack, purgeDue bool) {
 	key := linkKey(rg, zone, name)
 
 	m.mu.Lock()
@@ -518,18 +543,19 @@ func (m *Mock) rollbackLinkWrite(
 	if !m.zones.Has(zoneKey(rg, zone)) {
 		m.pendingLinks.Delete(key)
 		m.sweptLinks.Delete(key)
+		m.deferredLinkPurges.Delete(key)
 
-		return driver.VirtualNetworkLink{}, 0, false
+		return driver.VirtualNetworkLink{}, 0, false, false
 	}
 
 	chain, ok := m.pendingLinks.Get(key)
 	if !ok {
-		return driver.VirtualNetworkLink{}, 0, false
+		return driver.VirtualNetworkLink{}, 0, false, false
 	}
 
 	idx := pendingIndex(chain, revision)
 	if idx < 0 {
-		return driver.VirtualNetworkLink{}, 0, false
+		return driver.VirtualNetworkLink{}, 0, false, false
 	}
 
 	if idx < len(chain)-1 {
@@ -543,7 +569,7 @@ func (m *Mock) rollbackLinkWrite(
 
 		m.pendingLinks.Set(key, next)
 
-		return driver.VirtualNetworkLink{}, 0, false
+		return driver.VirtualNetworkLink{}, 0, false, false
 	}
 
 	rest := slices.Clone(chain[:idx])
@@ -562,35 +588,42 @@ func (m *Mock) rollbackLinkWrite(
 			m.nextLinkRevisionLocked(key)
 		}
 
-		return driver.VirtualNetworkLink{}, 0, false
+		return driver.VirtualNetworkLink{}, 0, false, m.resolveDeferredPurgeLocked(key, len(rest) == 0)
 	}
 
 	restored := prev.Clone()
 
 	m.links.Set(key, restored)
 
-	restoredRev := m.nextLinkRevisionLocked(key)
+	restoredRev = m.nextLinkRevisionLocked(key)
 
-	return restored, restoredRev, true
+	// A restored link keeps its extensions: settle (and drop) any deferred
+	// purge without reporting it.
+	m.resolveDeferredPurgeLocked(key, len(rest) == 0)
+
+	return restored, restoredRev, true, false
 }
 
 // commitLinkWrite resolves a pending write whose re-check passed: its
 // record and every earlier pending record for the key are dropped. An
 // earlier write still in flight is canceled by the commit — its rollback
 // becomes a no-op instead of undoing over the committed value. Records of
-// newer writes stay: their previous value is this committed one.
-func (m *Mock) commitLinkWrite(key string, revision uint64) {
+// newer writes stay: their previous value is this committed one. It
+// reports whether a deferred sweep purge lands now (the chain emptied
+// with the link gone, e.g. swept before the commit): the caller reports
+// the delete outside the locks.
+func (m *Mock) commitLinkWrite(key string, revision uint64) bool {
 	m.linksMu.Lock()
 	defer m.linksMu.Unlock()
 
 	chain, ok := m.pendingLinks.Get(key)
 	if !ok {
-		return
+		return false
 	}
 
 	idx := pendingIndex(chain, revision)
 	if idx < 0 {
-		return
+		return false
 	}
 
 	rest := slices.Clone(chain[idx+1:])
@@ -600,6 +633,51 @@ func (m *Mock) commitLinkWrite(key string, revision uint64) {
 	} else {
 		m.pendingLinks.Set(key, rest)
 	}
+
+	return m.resolveDeferredPurgeLocked(key, len(rest) == 0)
+}
+
+// chainHasPrevious reports whether any pending write in the chain replaced
+// an existing link: resolution may still put such a link back, so a sweep
+// of the provisional value must not purge the link's extensions yet.
+func chainHasPrevious(chain []pendingLinkWrite) bool {
+	for i := range chain {
+		if chain[i].Previous != nil {
+			return true
+		}
+	}
+
+	return false
+}
+
+// resolveDeferredPurgeLocked settles a deferred sweep purge for key once
+// its pending chain is empty: a marker with no link stored means the sweep
+// delete is final and the caller must report it (outside the locks); a
+// stored link keeps its extensions and the marker is dropped. linksMu must
+// be held.
+func (m *Mock) resolveDeferredPurgeLocked(key string, chainEmpty bool) bool {
+	if !chainEmpty {
+		return false
+	}
+
+	if _, deferred := m.deferredLinkPurges.Get(key); !deferred {
+		return false
+	}
+
+	m.deferredLinkPurges.Delete(key)
+
+	_, present := m.links.Get(key)
+
+	return !present
+}
+
+// reportLinkDeleted reports a link delete to the extensions registry: the
+// deferred purge of a sweep-suppressed delete whose pending chain finally
+// resolved with the link gone, reported exactly once, outside the locks.
+func (m *Mock) reportLinkDeleted(ctx context.Context, rg, zone, name string) {
+	var err error
+
+	m.Extensions().Deleted(ctx, &err, "", rg, "Microsoft.Network/privateDnsZones/virtualNetworkLinks", zone, name)
 }
 
 // pendingIndex returns the position of revision in a key's pending chain,
@@ -663,14 +741,19 @@ func (m *Mock) DeleteVirtualNetworkLinkMatching(
 		return false
 	}
 
-	// A sweep of a provisional write whose update is still pending and
-	// replaced an existing link must not purge the link's extensions yet:
-	// the pending rollback may put the previous link back, and only the
-	// final outcome decides whether the link (and its extensions) go away.
-	// The rollback's own cleanup of a restored link reports the delete
-	// then, like a plain delete would.
-	chain, hasChain := m.pendingLinks.Get(key)
-	provisional := hasChain && len(chain) > 0 && chain[0].Previous != nil
+	// A sweep of a provisional write whose pending chain replaced an
+	// existing link somewhere must not purge the link's extensions yet:
+	// resolution may still put a previous link back, and only the final
+	// outcome decides whether the link (and its extensions) go away. The
+	// report is deferred in deferredLinkPurges and lands when the chain
+	// resolves with no link stored; a restored link that a rollback's own
+	// cleanup then removes reports the delete at that point instead.
+	chain, _ := m.pendingLinks.Get(key)
+	provisional := chainHasPrevious(chain)
+
+	if provisional {
+		m.deferredLinkPurges.Set(key, true)
+	}
 
 	m.sweptLinks.Set(key, m.linkRevisionLocked(key))
 	m.deleteLinkLocked(key)
@@ -720,18 +803,26 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 		}
 	}
 
-	// While an update of another link is pending, the value it replaced is
-	// still visible to conflicts: its provisional replacement must not free
-	// the network for a competing link (or registration zone) — the pending
-	// rollback may put the replaced value back, and two links to one
-	// network must never coexist.
+	// While updates of another link are pending, every value they replaced
+	// is still visible to conflicts: a provisional replacement must not
+	// free its network for a competing link (or registration zone) — an
+	// earlier pending write may still commit and a later rollback then
+	// restore an intermediate value, and two links to one network must
+	// never coexist.
 	for otherKey, chain := range m.pendingLinks.All() {
-		if otherKey == key || len(chain) == 0 || chain[0].Previous == nil {
+		if otherKey == key {
 			continue
 		}
 
-		if err := linkConflict(link, chain[0].Previous); err != nil {
-			return err
+		for i := range chain {
+			prev := chain[i].Previous
+			if prev == nil {
+				continue
+			}
+
+			if err := linkConflict(link, prev); err != nil {
+				return err
+			}
 		}
 	}
 
@@ -816,15 +907,16 @@ func (m *Mock) UpdateVirtualNetworkLink(
 		return nil, cerrors.Newf(cerrors.NotFound, "virtual network link %q not found", name)
 	}
 
-	// A partial update is a newer write: pending writes for this key are
-	// canceled, so a create rollback in flight cannot undo over it.
-	// linksMu is held by the caller, and the Mutate above has landed, so
-	// the revision taken here is fresh.
+	// A partial update takes a fresh revision but does not cancel a
+	// pending write in flight for this key: that write still owns its
+	// re-check — a commit keeps the patched tags on the stored link, and
+	// a refusal rolls the whole provisional write (patched tags included)
+	// back to the previous value. linksMu is held by the caller, and the
+	// Mutate above has landed, so the revision taken here is fresh.
 	key := linkKey(rg, zone, name)
 
 	m.nextLinkRevisionLocked(key)
 	m.sweptLinks.Delete(key)
-	m.pendingLinks.Delete(key)
 
 	return &out, nil
 }
@@ -839,6 +931,9 @@ func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name stri
 	// swept write's rollback cannot resurrect the link afterwards.
 	m.sweptLinks.Delete(linkKey(rg, zone, name))
 	m.pendingLinks.Delete(linkKey(rg, zone, name))
+	// The delete below reports the purge itself; drop any deferred marker
+	// so it cannot land a second time.
+	m.deferredLinkPurges.Delete(linkKey(rg, zone, name))
 	m.linksMu.Unlock()
 
 	if !deleted {
