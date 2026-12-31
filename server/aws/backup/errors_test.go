@@ -57,6 +57,9 @@ func TestErrorsGolden(t *testing.T) {
 	reason("writeErr APIError{Err=FailedPrecondition Exception=InvalidRequestException}", func(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidRequestException", servetest.ErrorGoldenMessage))
 	})
+	reason("writeErr APIError{Err=FailedPrecondition Exception=InvalidResourceStateException}", func(w http.ResponseWriter, r *http.Request) {
+		writeErr(w, cerrors.NewReason(cerrors.FailedPrecondition, "InvalidResourceStateException", servetest.ErrorGoldenMessage))
+	})
 	pair("methodNotAllowed", func(w http.ResponseWriter, r *http.Request) { methodNotAllowed(w) })
 	pair("notFoundPath", func(w http.ResponseWriter, r *http.Request) { notFoundPath(w, "path") })
 	pair("writeError 400 InvalidParameterValueException", func(w http.ResponseWriter, r *http.Request) {
