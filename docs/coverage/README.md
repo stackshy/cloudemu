@@ -141,7 +141,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `oauth`: GCP [OAuth](./gcp/oauth.md) (1 operation)
 - `ocm`: no cloud yet (17 operations)
 - `opensearch`: AWS [OpenSearch](./aws/opensearch.md) (118 operations)
-- `operations`: no cloud yet (4 operations)
+- `operations`: no cloud yet (5 operations)
 - `operations-azure`: Azure [Operations](./azure/operations.md) (2 operations)
 - `parameterstore`: AWS [SSM](./aws/ssm.md) (9 operations)
 - `postgresflex`: Azure [PostgresFlex](./azure/postgresflex.md) (21 operations)
