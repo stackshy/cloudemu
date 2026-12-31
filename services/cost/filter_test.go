@@ -132,6 +132,9 @@ func TestCompileFilter_Refuses(t *testing.T) {
 		{"absent tag with values", Expression{Tags: &FilterValues{
 			Key: "env", Values: []string{"prod"}, MatchOptions: []string{"ABSENT"},
 		}}, "Tags.Values must be omitted when MatchOptions contains ABSENT"},
+		{"absent tag with empty values", Expression{Tags: &FilterValues{
+			Values: []string{}, MatchOptions: []string{"ABSENT"},
+		}}, "Tags.Values must be omitted when MatchOptions contains ABSENT"},
 	}
 
 	for _, tt := range tests {

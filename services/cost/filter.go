@@ -256,7 +256,7 @@ func parseTagMatchOptions(opts []string) (absent bool, err error) {
 // compileTagsAbsent matches lines without the tag key, or lines with no tags
 // at all when Key is omitted (API_TagValues.html).
 func compileTagsAbsent(t *FilterValues) (LinePredicate, error) {
-	if len(t.Values) > 0 {
+	if t.Values != nil {
 		return nil, invalidFilter("Tags.Values must be omitted when MatchOptions contains ABSENT")
 	}
 

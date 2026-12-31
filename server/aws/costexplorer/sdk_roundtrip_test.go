@@ -975,6 +975,16 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 			wantMsg: `Tags.Values must be omitted when MatchOptions contains ABSENT`,
 		},
 		{
+			name: "malformed_tags_absent_with_empty_values",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{
+					Values:       []string{},
+					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent},
+				},
+			},
+			wantMsg: `Tags.Values must be omitted when MatchOptions contains ABSENT`,
+		},
+		{
 			name: "tags_match_option_contains_unsupported",
 			filter: &cetypes.Expression{
 				Tags: &cetypes.TagValues{
