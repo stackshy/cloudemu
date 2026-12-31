@@ -352,6 +352,20 @@ func TestStorageAccountInScope(t *testing.T) {
 	}
 }
 
+func TestCheckBlobServiceName(t *testing.T) {
+	m := newTestMock()
+
+	for _, name := range []string{"default", "Default"} {
+		if err := m.CheckBlobServiceName(name); err != nil {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+
+	if err := m.CheckBlobServiceName("other"); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("another name: err = %v, want InvalidArgument", err)
+	}
+}
+
 func TestManagementPolicyAndKeyDefaults(t *testing.T) {
 	m := newTestMock()
 
