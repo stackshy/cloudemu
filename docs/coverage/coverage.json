@@ -30309,6 +30309,10 @@
             "name": "CheckServiceSAS"
           },
           {
+            "name": "CheckStorageAccountLocation",
+            "doc": "CheckStorageAccountLocation refuses a location that is no Azure region."
+          },
+          {
             "name": "CheckStorageAccountName",
             "doc": "CheckStorageAccountName refuses a name no storage account can have."
           },
