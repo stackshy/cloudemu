@@ -77,22 +77,27 @@ func TestSDKSubnetValidationCodes(t *testing.T) {
 		t.Fatalf("overlap: want NetcfgSubnetRangesOverlap, got %v", err)
 	}
 
-	err = put("host-bits", "10.0.202.5/24")
-	if err == nil || errCode(t, err) != "InvalidCIDRNotation" {
-		t.Fatalf("host bits: want InvalidCIDRNotation, got %v", err)
-	}
-
-	for _, cidr := range []string{"10.0.200.0/30", "10.0.201.0/32"} {
+	// Refused for a new subnet and for the existing one, which keeps its prefix.
+	for cidr, code := range map[string]string{
+		"10.0.202.5/24": "InvalidCIDRNotation",
+		"10.0.200.0/30": "InvalidParameter",
+		"10.0.201.0/32": "InvalidParameter",
+	} {
 		var respErr *azcore.ResponseError
-		if err := put("small", cidr); !errors.As(err, &respErr) || respErr.StatusCode != 400 {
-			t.Fatalf("%s: want 400, got %v", cidr, err)
+
+		for _, name := range []string{"new", "a"} {
+			if err := put(name, cidr); !errors.As(err, &respErr) || respErr.StatusCode != 400 || respErr.ErrorCode != code {
+				t.Fatalf("%s as %s: want 400 %s, got %v", cidr, name, code, err)
+			}
 		}
-	}
 
-	for _, name := range []string{"host-bits", "small"} {
-		var respErr *azcore.ResponseError
-		if _, err := subnets.Get(ctx, "rg-1", "vn", name, nil); !errors.As(err, &respErr) || respErr.StatusCode != 404 {
-			t.Fatalf("%s: a refused subnet must not exist, got %v", name, err)
+		if _, err := subnets.Get(ctx, "rg-1", "vn", "new", nil); !errors.As(err, &respErr) || respErr.StatusCode != 404 {
+			t.Fatalf("%s: a refused subnet must not exist, got %v", cidr, err)
+		}
+
+		got, err := subnets.Get(ctx, "rg-1", "vn", "a", nil)
+		if err != nil || *got.Properties.AddressPrefix != "10.0.1.0/24" {
+			t.Fatalf("%s: a refused update must keep the subnet, got %+v, %v", cidr, got.Properties, err)
 		}
 	}
 

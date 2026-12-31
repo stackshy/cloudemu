@@ -305,12 +305,12 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 		return err
 	}
 
-	wantStatus := func(what string, err error, status int) {
+	wantRefused := func(what string, err error, status int, code string) {
 		t.Helper()
 
 		var respErr *azcore.ResponseError
-		if !errors.As(err, &respErr) || respErr.StatusCode != status {
-			t.Fatalf("%s: want %d, got %v", what, status, err)
+		if !errors.As(err, &respErr) || respErr.StatusCode != status || respErr.ErrorCode != code {
+			t.Fatalf("%s: want %d %s, got %v", what, status, code, err)
 		}
 	}
 
@@ -335,20 +335,23 @@ func TestSDKVNetPutRefusedSubnetChangesNothing(t *testing.T) {
 
 	wantExisting("before", "old")
 
-	for what, bad := range map[string]*string{
-		"smaller than /29": to.Ptr("10.5.0.0/30"),
-		"host bits":        to.Ptr("10.5.0.5/24"),
-		"no prefix":        nil,
+	for what, bad := range map[string]struct {
+		cidr *string
+		code string
+	}{
+		"smaller than /29": {to.Ptr("10.5.0.0/30"), "InvalidParameter"},
+		"host bits":        {to.Ptr("10.5.0.5/24"), "InvalidCIDRNotation"},
+		"no prefix":        {nil, "InvalidParameter"},
 	} {
-		subnets := map[string]*string{"good": to.Ptr("10.5.1.0/24"), "bad": bad}
+		subnets := map[string]*string{"good": to.Ptr("10.5.1.0/24"), "bad": bad.cidr}
 
-		wantStatus(what+" in a new network", put("new", "new", space, subnets), 400)
+		wantRefused(what+" in a new network", put("new", "new", space, subnets), 400, bad.code)
 
 		_, err := vnets.Get(ctx, "rg-1", "new", nil)
-		wantStatus(what+": get the refused network", err, 404)
+		wantRefused(what+": get the refused network", err, 404, "ResourceNotFound")
 
-		wantStatus(what+" in an existing network", put("existing", "new", space, subnets), 400)
-		wantStatus(what+" without an address space", put("existing", "new", nil, subnets), 400)
+		wantRefused(what+" in an existing network", put("existing", "new", space, subnets), 400, bad.code)
+		wantRefused(what+" without an address space", put("existing", "new", nil, subnets), 400, bad.code)
 		wantExisting(what, "old")
 	}
 
