@@ -18550,6 +18550,9 @@
             "name": "CreateBucket"
           },
           {
+            "name": "CreateBucketAsync"
+          },
+          {
             "name": "CreateExclusion"
           },
           {
@@ -18617,6 +18620,9 @@
           },
           {
             "name": "UpdateBucket"
+          },
+          {
+            "name": "UpdateBucketAsync"
           },
           {
             "name": "UpdateExclusion"
@@ -27588,11 +27594,11 @@
       },
       {
         "name": "PauseJob",
-        "doc": "PauseJob transitions a job to PAUSED and returns it."
+        "doc": "PauseJob transitions an ENABLED job to PAUSED and returns it."
       },
       {
         "name": "ResumeJob",
-        "doc": "ResumeJob transitions a job to ENABLED and returns it."
+        "doc": "ResumeJob transitions a PAUSED job to ENABLED and returns it."
       },
       {
         "name": "RunJob",
@@ -30443,6 +30449,10 @@
             "doc": "CheckAccountSAS and CheckServiceSAS refuse a request for a shared access"
           },
           {
+            "name": "CheckBlobServiceName",
+            "doc": "CheckBlobServiceName refuses any blob service name but \"default\"."
+          },
+          {
             "name": "CheckContainerResource",
             "doc": "CheckContainerResource, CheckQueueResource and CheckTableResource refuse the"
           },
@@ -30459,6 +30469,10 @@
           },
           {
             "name": "CheckServiceSAS"
+          },
+          {
+            "name": "CheckStorageAccountLocation",
+            "doc": "CheckStorageAccountLocation refuses a location that is no Azure region."
           },
           {
             "name": "CheckStorageAccountName",

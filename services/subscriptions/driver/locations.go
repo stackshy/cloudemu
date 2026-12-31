@@ -151,6 +151,34 @@ var regionTable = []Region{
 		"centraluseuap", "Central US EUAP", "(US) Central US EUAP",
 		"United States", "US", "41.5908", "-93.6208", "", "eastus2euap",
 	},
+	{
+		"indiasouthcentral", "India South Central", "(Asia Pacific) India South Central",
+		"India", "IN", "17.385", "78.4867", "Hyderabad", "centralindia",
+	},
+	{
+		"jioindiacentral", "Jio India Central", "(Asia Pacific) Jio India Central",
+		"India", "IN", "21.1458", "79.0882", "Nagpur", "jioindiawest",
+	},
+	{
+		"malaysiasouth", "Malaysia South", "(Asia Pacific) Malaysia South",
+		"Malaysia", "MY", "1.4927", "103.7414", "Johor Bahru", "malaysiawest",
+	},
+	{
+		"taiwannorthwest", "Taiwan Northwest", "(Asia Pacific) Taiwan Northwest",
+		"Taiwan", "TW", "24.1477", "120.6736", "Taichung", "taiwannorth",
+	},
+	{
+		"israelnorthwest", "Israel Northwest", "(Middle East) Israel Northwest",
+		"Israel", "IL", "32.794", "34.9896", "Haifa", "israelcentral",
+	},
+	{
+		"saudiarabiaeast", "Saudi Arabia East", "(Middle East) Saudi Arabia East",
+		"Saudi Arabia", "SA", "26.4207", "50.0888", "Dammam", "",
+	},
+	{
+		"southeastasia3", "Southeast Asia 3", "(Asia Pacific) Southeast Asia 3",
+		"Malaysia", "MY", "1.5986", "103.6035", "Senai", "malaysiawest",
+	},
 }
 
 // Regions returns the regions of the public cloud.
