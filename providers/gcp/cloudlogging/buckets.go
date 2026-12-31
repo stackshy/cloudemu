@@ -30,6 +30,7 @@ const (
 	minRetentionDays = 1
 	maxRetentionDays = 3650
 
+	maxIndexFields       = 20
 	indexTypeUnspecified = "INDEX_TYPE_UNSPECIFIED"
 	indexTypeString      = "INDEX_TYPE_STRING"
 	indexTypeInteger     = "INDEX_TYPE_INTEGER"
@@ -139,6 +140,10 @@ func checkRetention(days int32) error {
 
 // checkIndexConfigs requires a field path and an index type on every index.
 func checkIndexConfigs(configs []driver.LogIndexConfig) error {
+	if len(configs) > maxIndexFields {
+		return errors.Newf(errors.InvalidArgument, "index_configs can contain at most %d fields", maxIndexFields)
+	}
+
 	for i, c := range configs {
 		if c.FieldPath == "" {
 			return errors.Newf(errors.InvalidArgument, "index_configs[%d].field_path is required", i)

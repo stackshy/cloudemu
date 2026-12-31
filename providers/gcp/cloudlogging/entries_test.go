@@ -2,6 +2,7 @@ package cloudlogging
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -368,4 +369,29 @@ func TestUpdateViewWithoutMask(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "new", v.Description)
 	assert.Empty(t, v.Filter)
+}
+
+func TestBucketIndexCount(t *testing.T) {
+	m, ctx := newTestMock(), t.Context()
+	indexes := make([]driver.LogIndexConfig, 21)
+	for i := range indexes {
+		indexes[i] = driver.LogIndexConfig{FieldPath: fmt.Sprintf("jsonPayload.field%d", i), Type: "INDEX_TYPE_STRING"}
+	}
+
+	_, err := m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "logs", IndexConfigs: indexes})
+	assert.True(t, errors.IsInvalidArgument(err), "create: %v", err)
+	_, err = m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "logs", IndexConfigs: indexes[:20]})
+	require.NoError(t, err)
+
+	update := &driver.BucketUpdate{SetIndexConfigs: true, IndexConfigs: indexes[:20]}
+	_, err = m.UpdateBucket(ctx, testProject, "global", "_Default", update)
+	require.NoError(t, err)
+
+	update.IndexConfigs = indexes
+	_, err = m.UpdateBucket(ctx, testProject, "global", "_Default", update)
+	assert.True(t, errors.IsInvalidArgument(err), "update: %v", err)
+
+	got, err := m.GetBucket(ctx, testProject, "global", "_Default")
+	require.NoError(t, err)
+	assert.Equal(t, indexes[:20], got.IndexConfigs)
 }
