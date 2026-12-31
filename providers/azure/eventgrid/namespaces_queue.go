@@ -145,6 +145,15 @@ func (s *namespaceStore) dataSubscriptionLocked(nsName, topic, name string) (*Na
 // PublishToNamespaceTopic queues each event on every subscription of the topic
 // whose filter accepts its type.
 func (m *Mock) PublishToNamespaceTopic(_ context.Context, nsName, topic string, events []driver.EventGridPublishedEvent) error {
+	size := 0
+	for i := range events {
+		size += len(events[i].Raw)
+	}
+
+	if err := m.CheckBatchSize(size); err != nil {
+		return err
+	}
+
 	s := m.namespaces
 	s.mu.Lock()
 	defer s.mu.Unlock()

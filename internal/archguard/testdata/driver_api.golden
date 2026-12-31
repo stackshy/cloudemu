@@ -2356,6 +2356,7 @@ services/databricks/driver.UnityCatalogs.ListSchemas(context.Context, string, st
 services/databricks/driver.UnityCatalogs.ListTables(context.Context, string, string, string) ([]Table, error)
 services/databricks/driver.UnityCatalogs.UpdateCatalog(context.Context, string, string, CatalogUpdate) (*Catalog, error)
 services/databricks/driver.UnityCatalogs.UpdateSchema(context.Context, string, string, SchemaUpdate) (*Schema, error)
+services/databricks/driver.WorkspaceExportFormats.ExportFormat(string) string
 services/databricks/driver.WorkspaceFiles.DeleteWorkspaceObject(context.Context, string, string, bool) error
 services/databricks/driver.WorkspaceFiles.ExportWorkspaceObject(context.Context, string, string) ([]byte, error)
 services/databricks/driver.WorkspaceFiles.GetWorkspaceObject(context.Context, string, string) (*WorkspaceObject, error)
@@ -2755,6 +2756,7 @@ services/eventbus/driver.EventGrid embeds EventGridSystemTopics
 services/eventbus/driver.EventGrid embeds EventGridTopicKeys
 services/eventbus/driver.EventGrid embeds EventGridTopicTags
 services/eventbus/driver.EventGrid embeds EventGridTopicTypes
+services/eventbus/driver.EventGridBatches.CheckBatchSize(int) error
 services/eventbus/driver.EventGridDomains.CreateOrUpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
 services/eventbus/driver.EventGridDomains.DeleteDomain(context.Context, EventGridRef) (bool, error)
 services/eventbus/driver.EventGridDomains.DeleteDomainTopic(context.Context, EventGridRef, string) (bool, error)
@@ -4014,6 +4016,7 @@ services/messagequeue/driver.AzureNamespaces.ListNamespaces(context.Context, str
 services/messagequeue/driver.AzureNamespaces.PutNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, bool, error)
 services/messagequeue/driver.AzureNamespaces.SetNetworkRuleSet(context.Context, AzureNamespaceRef, *AzureNetworkRuleSet) (*AzureNamespace, error)
 services/messagequeue/driver.AzureNamespaces.UpdateNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, error)
+services/messagequeue/driver.AzureQueueAccounts.AccountName(string) string
 services/messagequeue/driver.AzureQueueStorage.CheckPopReceipt(string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueAgain(string, map[string]string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueName(string) error
@@ -5296,6 +5299,7 @@ services/resourceexplorer2/driver.Views.GetDefaultView(context.Context) (string,
 services/resourceexplorer2/driver.Views.GetView(context.Context, string) (*View, error)
 services/resourceexplorer2/driver.Views.ListViews(context.Context) ([]string, error)
 services/resourceexplorer2/driver.Views.UpdateView(context.Context, string, ViewUpdate) (*View, error)
+services/resourcegroups/driver.GroupRequirer.RequireResourceGroup(string, string) error
 services/resourcegroups/driver.Membership embeds scope.Containers
 services/resourcegroups/driver.Membership.Exists(string, string) bool
 services/resourcegroups/driver.Membership.Get(string, string) (map[string]any, bool)

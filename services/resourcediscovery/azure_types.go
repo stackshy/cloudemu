@@ -1,5 +1,7 @@
 package resourcediscovery
 
+import "fmt"
+
 // The services and types of the Azure resources that only Azure has. Each pair
 // names one ARM type, which server/azure/resourcegraph maps it to.
 const (
@@ -45,3 +47,13 @@ const (
 	TypePrivateEndpoint                 = "PrivateEndpoint"
 	TypePrivateLinkService              = "PrivateLinkService"
 )
+
+// ProvisioningState is the Azure provisioningState of the resource, Succeeded
+// for one that records none.
+func (r *Resource) ProvisioningState() string {
+	if v, ok := r.Properties["provisioningState"]; ok && v != nil && v != "" {
+		return fmt.Sprint(v)
+	}
+
+	return "Succeeded"
+}

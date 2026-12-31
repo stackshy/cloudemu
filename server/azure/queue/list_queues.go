@@ -62,7 +62,7 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, account str
 	}
 
 	if i < len(all) {
-		out.NextMarker = "/" + accountLabel(account) + "/" + all[i].name
+		out.NextMarker = "/" + h.accountLabel(account) + "/" + all[i].name
 	}
 
 	writeXML(w, http.StatusOK, out)
@@ -114,9 +114,9 @@ func markerName(marker string) string {
 }
 
 // accountLabel names the account in a NextMarker.
-func accountLabel(account string) string {
-	if account == "" {
-		return "cloudemu"
+func (h *Handler) accountLabel(account string) string {
+	if accounts, ok := h.mq.(mqdriver.AzureQueueAccounts); ok {
+		return accounts.AccountName(account)
 	}
 
 	return account
