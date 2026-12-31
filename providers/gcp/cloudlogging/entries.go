@@ -56,7 +56,7 @@ var logIDPattern = regexp.MustCompile(`^[A-Za-z0-9/_\-.]+$`)
 // entryEnvelope is the JSON form of an entry's structured fields, stored in the
 // portable LogEvent message so they survive a write and a snapshot.
 type entryEnvelope struct {
-	Text           string            `json:"t,omitempty"`
+	Text           *string           `json:"t,omitempty"`
 	JSONPayload    map[string]any    `json:"j,omitempty"`
 	ProtoPayload   map[string]any    `json:"p,omitempty"`
 	HTTPRequest    map[string]any    `json:"h,omitempty"`
@@ -79,11 +79,15 @@ const envelopePrefix = "\x00cloudemu-log\x00"
 
 func encodeEntry(e *driver.GCPLogEntry) (string, error) {
 	env := entryEnvelope{
-		Text: e.TextPayload, JSONPayload: e.JSONPayload, ProtoPayload: e.ProtoPayload,
+		JSONPayload: e.JSONPayload, ProtoPayload: e.ProtoPayload,
 		HTTPRequest: e.HTTPRequest, Operation: e.Operation, SourceLocation: e.SourceLocation,
 		Split: e.Split, Severity: e.Severity, InsertID: e.InsertID, Labels: e.Labels,
 		Trace: e.Trace, SpanID: e.SpanID, TraceSampled: e.TraceSampled,
 	}
+	if e.TextPayloadSet || e.TextPayload != "" {
+		env.Text = &e.TextPayload
+	}
+
 	if e.Resource != nil {
 		env.ResourceType, env.ResourceLabels = e.Resource.Type, e.Resource.Labels
 	}
@@ -105,7 +109,11 @@ func decodeEntry(msg string, out *driver.GCPLogEntry) {
 		return
 	}
 
-	out.TextPayload, out.JSONPayload, out.ProtoPayload = env.Text, env.JSONPayload, env.ProtoPayload
+	if env.Text != nil {
+		out.TextPayload, out.TextPayloadSet = *env.Text, true
+	}
+
+	out.JSONPayload, out.ProtoPayload = env.JSONPayload, env.ProtoPayload
 	out.HTTPRequest, out.Operation, out.SourceLocation = env.HTTPRequest, env.Operation, env.SourceLocation
 	out.Split, out.Severity, out.InsertID, out.Labels = env.Split, env.Severity, env.InsertID, env.Labels
 	out.Trace, out.SpanID, out.TraceSampled = env.Trace, env.SpanID, env.TraceSampled
@@ -166,7 +174,7 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 func checkPayloads(entries []driver.GCPLogEntry) error {
 	for i := range entries {
 		e := &entries[i]
-		set := e.TextPayload != ""
+		set := e.TextPayloadSet || e.TextPayload != ""
 
 		for _, p := range []struct {
 			field   string

@@ -231,6 +231,7 @@ type GCPLogEntry struct {
 	InsertID         string
 	Labels           map[string]string
 	TextPayload      string
+	TextPayloadSet   bool // distinguishes explicit empty text from an unset payload
 	JSONPayload      map[string]any
 	ProtoPayload     map[string]any
 	HTTPRequest      map[string]any

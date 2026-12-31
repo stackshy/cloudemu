@@ -266,10 +266,12 @@ func TestWriteEntriesRejectsTwoPayloads(t *testing.T) {
 		entry driver.GCPLogEntry
 		want  string
 	}{
-		"text and json":  {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: object}, "Cannot set 'jsonPayload'"},
-		"text and proto": {driver.GCPLogEntry{TextPayload: "hi", ProtoPayload: object}, "Cannot set 'protoPayload'"},
-		"json and proto": {driver.GCPLogEntry{JSONPayload: object, ProtoPayload: object}, "Cannot set 'protoPayload'"},
-		"empty json":     {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: map[string]any{}}, "Cannot set 'jsonPayload'"},
+		"empty text and json":  {driver.GCPLogEntry{TextPayloadSet: true, JSONPayload: object}, "Cannot set 'jsonPayload'"},
+		"empty text and proto": {driver.GCPLogEntry{TextPayloadSet: true, ProtoPayload: object}, "Cannot set 'protoPayload'"},
+		"text and json":        {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: object}, "Cannot set 'jsonPayload'"},
+		"text and proto":       {driver.GCPLogEntry{TextPayload: "hi", ProtoPayload: object}, "Cannot set 'protoPayload'"},
+		"json and proto":       {driver.GCPLogEntry{JSONPayload: object, ProtoPayload: object}, "Cannot set 'protoPayload'"},
+		"empty json":           {driver.GCPLogEntry{TextPayload: "hi", JSONPayload: map[string]any{}}, "Cannot set 'jsonPayload'"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// The request does not parse, so partialSuccess stores nothing either.
@@ -394,4 +396,13 @@ func TestBucketIndexCount(t *testing.T) {
 	got, err := m.GetBucket(ctx, testProject, "global", "_Default")
 	require.NoError(t, err)
 	assert.Equal(t, indexes[:20], got.IndexConfigs)
+}
+
+func TestEmptyTextPayloadRoundTrip(t *testing.T) {
+	m := newTestMock()
+	require.NoError(t, write(m, driver.GCPLogEntry{TextPayloadSet: true}))
+	got := list(t, m, "")
+	require.Len(t, got, 1)
+	assert.True(t, got[0].TextPayloadSet)
+	assert.Empty(t, got[0].TextPayload)
 }

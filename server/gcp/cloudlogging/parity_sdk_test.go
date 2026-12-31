@@ -294,3 +294,17 @@ func TestSDKBucketOperationsAfterRestore(t *testing.T) {
 		t.Fatalf("Get after cancel = %+v, %v", got, err)
 	}
 }
+
+func TestSDKEmptyTextPayload(t *testing.T) {
+	svc := newLoggingService(t)
+	entry := &logging.LogEntry{ForceSendFields: []string{"TextPayload"}, JsonPayload: []byte(`{"a":1}`)}
+	req := &logging.WriteLogEntriesRequest{LogName: parityParent + "/logs/app", Entries: []*logging.LogEntry{entry}}
+
+	_, err := svc.Entries.Write(req).Context(t.Context()).Do()
+	assertCode(t, "Write(empty text and JSON)", err, 400)
+
+	entry.JsonPayload = nil
+	if _, err := svc.Entries.Write(req).Context(t.Context()).Do(); err != nil {
+		t.Fatalf("Write(empty text alone): %v", err)
+	}
+}
