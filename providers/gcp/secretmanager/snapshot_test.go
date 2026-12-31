@@ -5,10 +5,13 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 // Secrets of the same id in two projects stay apart across a restore, and a
@@ -56,4 +59,25 @@ func TestSnapshotKeepsProjects(t *testing.T) {
 	if !bytes.Equal(first.State, second.State) {
 		t.Fatalf("round trip changed the snapshot:\n%s\n%s", first.State, second.State)
 	}
+}
+
+func TestPatchRestoredVersionAliases(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := t.Context()
+
+	// Older snapshots can contain aliases that are no longer valid on write.
+	state := []byte(`{"secrets":{"p/s":{"info":{"Name":"s","VersionAliases":{"new":"1","LATEST":"2","prod":"01"}}}}}`)
+	require.NoError(t, m.Restore(ctx, snapshot.Segment{State: state}))
+
+	got, err := m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetLabels: true, Labels: map[string]string{"env": "prod"}})
+	require.NoError(t, err)
+	assert.Equal(t, "prod", got.Tags["env"])
+	assert.Equal(t, map[string]string{"new": "1", "LATEST": "2", "prod": "01"}, got.VersionAliases)
+
+	_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetVersionAliases: true, VersionAliases: got.VersionAliases})
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	repaired, err := m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetVersionAliases: true, VersionAliases: map[string]string{"prod": "1"}})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"prod": "1"}, repaired.VersionAliases)
 }

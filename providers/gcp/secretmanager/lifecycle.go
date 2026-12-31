@@ -321,7 +321,7 @@ func applyRotation(info *driver.SecretInfo, patch *driver.GCPSecretPatch) {
 // when the patch touches it or the topics: an untouched nextRotationTime that
 // has since passed must not block unrelated updates.
 func validatePatched(now time.Time, info *driver.SecretInfo, patch *driver.GCPSecretPatch) error {
-	if err := validateMetadata(info); err != nil {
+	if err := validateMetadata(info, patch.SetVersionAliases); err != nil {
 		return err
 	}
 

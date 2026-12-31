@@ -240,7 +240,7 @@ func (m *Mock) newInfo(ctx context.Context, cfg *driver.SecretConfig) (*driver.S
 		VersionDestroyTTL: cfg.VersionDestroyTTL,
 	}
 
-	if err := validateMetadata(&info); err != nil {
+	if err := validateMetadata(&info, true); err != nil {
 		return nil, err
 	}
 

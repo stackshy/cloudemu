@@ -116,10 +116,15 @@ func resolveExpiry(now time.Time, ttl, expireTime string) (string, error) {
 	return expireTime, nil
 }
 
-// validateMetadata checks every metadata field that does not depend on time.
-func validateMetadata(info *driver.SecretInfo) error {
+// validateMetadata checks the fields common to create and patch. A restored
+// secret may have legacy aliases, so check them only when supplied.
+func validateMetadata(info *driver.SecretInfo, setAliases bool) error {
 	checks := []func(*driver.SecretInfo) error{
-		checkLabels, checkAnnotations, checkTopics, checkAliases, checkReplication, checkDestroyTTL,
+		checkLabels, checkAnnotations, checkTopics, checkReplication, checkDestroyTTL,
+	}
+
+	if setAliases {
+		checks = append(checks, checkAliases)
 	}
 
 	for _, check := range checks {
