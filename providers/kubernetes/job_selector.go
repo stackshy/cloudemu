@@ -31,19 +31,7 @@ func prepareJob(obj *unstructured.Unstructured) error {
 		generateJobSelector(obj)
 	}
 
-	errs := validateJobSelector(obj)
-	if len(errs) == 0 {
-		return nil
-	}
-
-	causes := make([]Cause, 0, len(errs))
-	for _, e := range errs {
-		causes = append(causes, Cause{
-			Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody(),
-		})
-	}
-
-	return invalid(kindJob, obj.GetName(), "Job.batch \""+obj.GetName()+"\" is invalid: "+errs.ToAggregate().Error(), causes)
+	return invalidFields(kindJob, apiGroupBatch, obj.GetName(), validateJobSelector(obj))
 }
 
 // defaultJobSpec fills the JobSpec fields the apiserver defaults.

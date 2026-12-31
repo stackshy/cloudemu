@@ -7,6 +7,8 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -76,6 +78,10 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 		return nil, err
 	}
 
+	if err := deploymentSelectorError(in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy(), Created: true}, nil
 	}
@@ -88,6 +94,30 @@ func (s *ClusterState) createDeploymentLocked(req *Request, namespace string, in
 	s.wDeployments.publish(EventAdded, namespace, *dep.DeepCopy())
 
 	return &Result{Object: dep.DeepCopy(), Created: true}, nil
+}
+
+// deploymentSelectorError refuses a selector that doesn't match the labels of
+// the pod template, as the apiserver does (ValidateDeploymentSpec). A missing
+// selector is not checked here.
+func deploymentSelectorError(dep *appsv1.Deployment) error {
+	if dep.Spec.Selector == nil {
+		return nil
+	}
+
+	var errs field.ErrorList
+
+	spec := field.NewPath("spec")
+	lbls := dep.Spec.Template.Labels
+
+	selector, err := metav1.LabelSelectorAsSelector(dep.Spec.Selector)
+	if err != nil {
+		errs = append(errs, field.Invalid(spec.Child("selector"), dep.Spec.Selector, "invalid label selector"))
+	} else if !selector.Matches(labels.Set(lbls)) {
+		errs = append(errs, field.Invalid(spec.Child("template", "metadata", "labels"), lbls,
+			"`selector` does not match template `labels`"))
+	}
+
+	return invalidFields("Deployment", apiGroupApps, dep.Name, errs)
 }
 
 func (s *ClusterState) listDeployments(req *Request, namespace string) (*Result, error) {
@@ -171,6 +201,10 @@ func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*
 		return nil, err
 	}
 
+	if err := deploymentSelectorError(&in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -227,6 +261,10 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 	patched.Generation = generationFor(cur.Generation, &patched.Spec, &cur.Spec)
 
 	if err := newFinalizersError(apiGroupApps, "Deployment", cur, patched); err != nil {
+		return nil, err
+	}
+
+	if err := deploymentSelectorError(patched); err != nil {
 		return nil, err
 	}
 
