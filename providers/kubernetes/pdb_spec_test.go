@@ -58,6 +58,7 @@ func TestPDBSpecValues(t *testing.T) {
 
 				require.ErrorAs(t, err, &status)
 				require.Len(t, status.Status().Details.Causes, 1)
+				assert.Equal(t, "policy", status.Status().Details.Group)
 				assert.Equal(t, tc.field, status.Status().Details.Causes[0].Field)
 				assert.Contains(t, status.Status().Details.Causes[0].Message, tc.message)
 			}
