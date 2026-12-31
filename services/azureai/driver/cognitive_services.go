@@ -23,9 +23,9 @@ type AccountConfig struct {
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
 // means "field absent from the request body", so leave it unchanged; a non-nil
-// pointer applies the value (an empty *Tags map still merges nothing).
+// pointer applies the value (an empty *Tags map clears all tags).
 type AccountUpdate struct {
-	Tags         *map[string]string      // nil = no change; non-nil = merge into existing tags
+	Tags         *map[string]string      // nil = no change; non-nil = replace existing tags
 	SKUName      *string                 // nil = no change
 	CustomDomain *string                 // nil = no change; recomputes the endpoint when set
 	Identity     *azureidentity.Identity // nil = no change; type None removes it
