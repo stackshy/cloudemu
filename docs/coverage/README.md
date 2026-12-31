@@ -27,7 +27,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `armdeployments`: Azure [ARMDeployments](./azure/armdeployments.md) (7 operations)
 - `aro`: Azure [ARO](./azure/aro.md) (8 operations)
 - `athena`: AWS [Athena](./aws/athena.md) (38 operations)
-- `azureai`: Azure [AI](./azure/ai.md) (92 operations)
+- `azureai`: Azure [AI](./azure/ai.md) (102 operations)
 - `azurebatch`: Azure [Batch](./azure/batch.md) (14 operations)
 - `azurefirewall`: Azure [Firewall](./azure/firewall.md) (12 operations)
 - `azuresearch`: Azure [Search](./azure/search.md) (54 operations)
