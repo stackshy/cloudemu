@@ -30291,6 +30291,10 @@
             "doc": "CheckAccountSAS and CheckServiceSAS refuse a request for a shared access"
           },
           {
+            "name": "CheckBlobServiceName",
+            "doc": "CheckBlobServiceName refuses any blob service name but \"default\"."
+          },
+          {
             "name": "CheckContainerResource",
             "doc": "CheckContainerResource, CheckQueueResource and CheckTableResource refuse the"
           },

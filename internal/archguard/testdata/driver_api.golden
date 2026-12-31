@@ -5984,6 +5984,7 @@ services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled(context.Context) (
 services/storage/driver.AzureSoftDeleteBlob.UndeleteBlob(context.Context, string, string) error
 services/storage/driver.AzureStorageAccountMover.MoveStorageAccount(context.Context, string, string, string) error
 services/storage/driver.AzureStorageAccounts.CheckAccountSAS(*AzureSASRequest) error
+services/storage/driver.AzureStorageAccounts.CheckBlobServiceName(string) error
 services/storage/driver.AzureStorageAccounts.CheckContainerResource(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicy(string) error
 services/storage/driver.AzureStorageAccounts.CheckManagementPolicyName(string, string) error
