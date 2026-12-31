@@ -24976,6 +24976,18 @@
         ]
       },
       {
+        "name": "RedshiftCatalog",
+        "doc": "RedshiftCatalog is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DescribeClusterVersions"
+          },
+          {
+            "name": "DescribeOrderableClusterOptions"
+          }
+        ]
+      },
+      {
         "name": "RedshiftCredentials",
         "doc": "RedshiftCredentials is an OPTIONAL capability, discovered by type assertion:",
         "operations": [
@@ -24999,6 +25011,19 @@
           },
           {
             "name": "ModifyEventSubscription"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftEvents",
+        "doc": "RedshiftEvents is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DescribeEvents"
+          },
+          {
+            "name": "ListEventCategories",
+            "doc": "ListEventCategories is the DescribeEventCategories operation."
           }
         ]
       },
@@ -25031,6 +25056,10 @@
             "name": "ModifyClusterParameterGroup"
           },
           {
+            "name": "ModifyClusterSubnetGroup",
+            "doc": "ModifyClusterSubnetGroup replaces the subnets of a group. A nil description"
+          },
+          {
             "name": "ResetClusterParameterGroup"
           }
         ]
@@ -25045,6 +25074,21 @@
         ]
       },
       {
+        "name": "RedshiftLogging",
+        "doc": "RedshiftLogging is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "DescribeLoggingStatus"
+          },
+          {
+            "name": "DisableLogging"
+          },
+          {
+            "name": "EnableLogging"
+          }
+        ]
+      },
+      {
         "name": "RedshiftPauser",
         "doc": "RedshiftPauser is an OPTIONAL capability, discovered by type assertion: it",
         "operations": [
@@ -25053,6 +25097,70 @@
           },
           {
             "name": "ResumeCluster"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftReservedNodes",
+        "doc": "RedshiftReservedNodes is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "DescribeReservedNodeOfferings"
+          },
+          {
+            "name": "DescribeReservedNodes"
+          },
+          {
+            "name": "PurchaseReservedNodeOffering",
+            "doc": "PurchaseReservedNodeOffering buys count nodes. A nil count takes the"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftResizer",
+        "doc": "RedshiftResizer is an OPTIONAL capability, discovered by type assertion: it",
+        "operations": [
+          {
+            "name": "ResizeCluster"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftScheduledActions",
+        "doc": "RedshiftScheduledActions is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "CreateScheduledAction"
+          },
+          {
+            "name": "DeleteScheduledAction"
+          },
+          {
+            "name": "DescribeScheduledActions"
+          },
+          {
+            "name": "ModifyScheduledAction"
+          }
+        ]
+      },
+      {
+        "name": "RedshiftSecurityGroups",
+        "doc": "RedshiftSecurityGroups is an OPTIONAL capability, discovered by type",
+        "operations": [
+          {
+            "name": "AuthorizeClusterSecurityGroupIngress"
+          },
+          {
+            "name": "CreateClusterSecurityGroup"
+          },
+          {
+            "name": "DeleteClusterSecurityGroup"
+          },
+          {
+            "name": "DescribeClusterSecurityGroups"
+          },
+          {
+            "name": "RevokeClusterSecurityGroupIngress"
           }
         ]
       },
@@ -25074,6 +25182,10 @@
           },
           {
             "name": "DeleteTags"
+          },
+          {
+            "name": "DescribeTaggedResources",
+            "doc": "DescribeTaggedResources lists tags across resources."
           },
           {
             "name": "DescribeTags"

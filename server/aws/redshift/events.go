@@ -2,9 +2,12 @@ package redshift
 
 import (
 	"encoding/xml"
+	"fmt"
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 const (
@@ -14,6 +17,8 @@ const (
 	scopeRedshift = "redshift"
 	// actionDescribeEvents is shared with RDS and ElastiCache.
 	actionDescribeEvents = "DescribeEvents"
+	// eventKeyLayout has a fixed width, so its texts sort by time.
+	eventKeyLayout = "2006-01-02T15:04:05.000000000Z"
 )
 
 type eventXML struct {
@@ -35,14 +40,66 @@ type describeEventsResponse struct {
 
 type eventsResult struct {
 	Events []eventXML `xml:"Events>Event"`
+	Marker string     `xml:"Marker,omitempty"`
 }
 
-// describeEvents returns an empty event list. cloudemu does not record
-// Redshift events yet.
-func (*Handler) describeEvents(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
+	lister, ok := h.db.(rdbdriver.RedshiftEvents)
+	if !ok {
+		writeUnsupported(w, r)
+		return
+	}
+
+	form := r.Form
+
+	start, end, err := parseTimeRange(form)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	events, err := lister.DescribeEvents(r.Context(), &rdbdriver.RedshiftEventsInput{
+		SourceIdentifier: form.Get("SourceIdentifier"),
+		SourceType:       form.Get("SourceType"),
+		StartTime:        start,
+		EndTime:          end,
+		Duration:         formInt(form.Get("Duration")),
+	})
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	// By time, then by the order the events were recorded in.
+	key := func(e rdbdriver.RedshiftEvent) []string {
+		return []string{e.Date.UTC().Format(eventKeyLayout), fmt.Sprintf("%020d", e.Seq)}
+	}
+
+	page, err := pagination.KeyedPage(events, key, pagination.Ascending,
+		form.Get("Marker"), clampMaxRecords(formInt(form.Get("MaxRecords"))))
+	if err != nil {
+		writeInvalidMarker(w)
+		return
+	}
+
+	out := make([]eventXML, 0, len(page.Items))
+
+	for i := range page.Items {
+		e := &page.Items[i]
+		out = append(out, eventXML{
+			SourceIdentifier: e.SourceIdentifier,
+			SourceType:       e.SourceType,
+			Message:          e.Message,
+			EventCategories:  e.EventCategories,
+			Severity:         e.Severity,
+			Date:             e.Date.UTC().Format(timeLayout),
+			EventID:          e.EventID,
+		})
+	}
+
 	awsquery.WriteXMLResponse(w, describeEventsResponse{
 		Xmlns:    Namespace,
-		Result:   eventsResult{Events: []eventXML{}},
+		Result:   eventsResult{Events: out, Marker: page.NextPageToken},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

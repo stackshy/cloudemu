@@ -614,6 +614,10 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.Redshift.SetSubnetResolver(p.VPC.Mock)
 	// A Redshift event subscription checks that its SNS topic exists.
 	p.Redshift.SetTopicLookup(p.SNS.Mock)
+	// Redshift events go to the SNS topics of the matching subscriptions.
+	p.Redshift.SetSNSPublisher(p.SNS.Mock)
+	// Redshift EnableLogging checks that its log bucket exists.
+	p.Redshift.SetBucketLookup(p.S3.Mock)
 	p.EKS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	// An EKS cluster's resourcesVpcConfig.vpcId is derived from its subnets,
 	// matching real EKS (which auto-creates the cluster SG and infers the VPC).

@@ -18,12 +18,12 @@ func TestReconcileProvisionsEngineBackedResources(t *testing.T) {
 	from, to := New(config.NewOptions(made.Options()...)), New(config.NewOptions(again.Options()...))
 
 	if _, err := from.CreateCluster(ctx, rdbdriver.ClusterConfig{
-		ID: "wh", MasterUsername: "u", MasterUserPassword: "p",
+		ID: "wh", MasterUsername: "u", MasterUserPassword: "Passw0rd1",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if _, err := from.ModifyCluster(ctx, "wh", rdbdriver.ModifyInstanceInput{MasterUserPassword: "p2"}); err != nil {
+	if _, err := from.ModifyCluster(ctx, "wh", rdbdriver.ModifyInstanceInput{MasterUserPassword: "Passw0rd2"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -36,7 +36,7 @@ func TestReconcileProvisionsEngineBackedResources(t *testing.T) {
 	}
 
 	enginetest.CheckReconcile(t, from, to, again,
-		config.ProvisionRequest{InstanceID: "wh", Engine: "redshift", DBName: "wh", Username: "u", Password: "p2"})
+		config.ProvisionRequest{InstanceID: "wh", Engine: "redshift", DBName: "wh", Username: "u", Password: "Passw0rd2"})
 
 	if got, _ := to.clusters.Get("wh"); got.Endpoint != again.Host {
 		t.Errorf("endpoint = %q, want %q", got.Endpoint, again.Host)
