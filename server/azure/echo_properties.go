@@ -486,6 +486,10 @@ func writeOnlyProperty(resourceID, parent, key string) bool {
 	}
 }
 
+// secretKeyName is the name of the key member in the credentials of a datastore
+// or a workspace connection.
+const secretKeyName = "key"
+
 // machineLearningCredentialSecret reports whether key, already lowercased, is a
 // write-only secret on a Machine Learning datastore or workspace connection.
 // Azure accepts these on write and returns them only from listSecrets. The
@@ -505,12 +509,12 @@ func machineLearningCredentialSecret(resourceID, parent, lower string) bool {
 	switch {
 	case strings.EqualFold(parent, "credentials"):
 		switch lower {
-		case "key", "keys", "sas", "pat", "developertoken", "refreshtoken", "securitytoken", "secretaccesskey":
+		case secretKeyName, "keys", "sas", "pat", "developertoken", "refreshtoken", "securitytoken", "secretaccesskey":
 			return true
 		}
 	case strings.EqualFold(parent, "secrets"):
 		switch lower {
-		case "key", "sastoken", "certificate":
+		case secretKeyName, "sastoken", "certificate":
 			return true
 		}
 	}
