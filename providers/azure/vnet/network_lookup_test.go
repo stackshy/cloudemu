@@ -70,7 +70,7 @@ func TestFindAzureNamedAndChildren(t *testing.T) {
 		assert.Equal(t, driver.AzureReasonNotFound, cerrors.ReasonOf(err))
 	}
 
-	require.NoError(t, m.PutAzureRouteTableMetadata(ctx, "rt", driver.AzureRouteTableMetadata{Routes: []driver.AzureRoute{{Name: "r"}}}))
+	require.NoError(t, m.PutAzureRouteTableMetadata(ctx, "rt", driver.AzureRouteTableMetadata{Routes: []driver.AzureRoute{{Name: "r", NextHopType: "None"}}}))
 	require.NoError(t, errOnly(m.FindAzureRoute(ctx, "rt", "r")))
 	checkRefused(t, errOnly(m.FindAzureRoute(ctx, "rt", "R")), cerrors.NotFound, "route R not found")
 	checkRefused(t, errOnly(m.FindAzureVNetPeering(ctx, "v", "p")), cerrors.NotFound, "virtual network peering p not found")

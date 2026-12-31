@@ -227,9 +227,10 @@ func (m *Mock) CheckSubnetRanges(ctx context.Context, vpcID, name string, prefix
 	return nil
 }
 
-// checkAddressSpace refuses a prefix that is no CIDR block or carries host bits.
+// checkAddressSpace refuses a prefix that is no CIDR block, carries host bits, is
+// in a reserved range or overlaps another prefix of the same address space.
 func checkAddressSpace(vnetName string, space []string) error {
-	for _, p := range space {
+	for i, p := range space {
 		ip, block, err := net.ParseCIDR(p)
 		if err != nil {
 			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.AzureCodeInvalidCIDRNotation,
@@ -241,9 +242,33 @@ func checkAddressSpace(vnetName string, space []string) error {
 				"The address prefix %s in virtual network %s is not valid. For the given prefix length, the address prefix should be %s.",
 				p, vnetName, block)
 		}
+
+		if cidrWithinAny(block, reservedAddressRanges()) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"The address prefix %s in virtual network %s is in a range that virtual networks cannot use.", p, vnetName)
+		}
+
+		for _, other := range space[:i] {
+			if cidrsOverlap(p, other) {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"The address prefix %s in virtual network %s overlaps with the address prefix %s.", p, vnetName, other)
+			}
+		}
 	}
 
 	return nil
+}
+
+// reservedAddressRanges returns the ranges Azure does not allow in an address
+// space: https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq
+func reservedAddressRanges() []string {
+	return []string{
+		"224.0.0.0/4",        // multicast
+		"255.255.255.255/32", // broadcast
+		"127.0.0.0/8",        // loopback
+		"169.254.0.0/16",     // link-local
+		"168.63.129.16/32",   // internal DNS
+	}
 }
 
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out

@@ -414,12 +414,10 @@ type Drivers struct {
 	// disable ROSA/OCM support.
 	OCM *server.Server
 	// ResourceDiscovery is the cross-service inventory engine. Required to
-	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
-	// Leave nil to omit both handlers.
+	// serve Resource Groups Tagging API requests. Leave nil to omit the handler.
 	ResourceDiscovery *resourcediscovery.Engine
-	// ResourceExplorer holds the region's Resource Explorer views and indexes.
-	// The Resource Explorer handler is mounted only when it and
-	// ResourceDiscovery are both set.
+	// ResourceExplorer holds the region's Resource Explorer views and indexes and
+	// runs its searches. Leave nil to omit the handler.
 	ResourceExplorer rxdriver.ResourceExplorer
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
 	// prefix "ServiceQuotasV20190624."). It reports quota values and increase
@@ -480,11 +478,6 @@ type Drivers struct {
 	// and evaluates policies with, and identity lookups read. Nil uses IAM,
 	// whose lookups for the gate the interceptors do not see.
 	Authorizer iamdriver.IAM
-	// ResourceExplorerLister overrides the inventory the Resource Explorer 2
-	// handler queries. The RegionSet sets it to a cross-region aggregator so
-	// Search fans out over every live region (the aggregator-index behavior);
-	// leave nil to use the per-region ResourceDiscovery engine (the default).
-	ResourceExplorerLister resourceexplorer2.ResourceLister
 	// ECRServeBlobsDirectly makes the ECR registry answer a blob GET with the
 	// bytes (200). The default, like real ECR, is a 307 to a presigned S3 URL.
 	ECRServeBlobsDirectly bool
@@ -912,7 +905,9 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g. PUT
-	// /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}).
+	// /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}). Its
+	// generic roots (/backup-jobs, /resources, /audit, ...) could be S3 buckets,
+	// so it claims those only when the request is signed for Backup.
 	if d.Backup != nil {
 		hs = append(hs, backupsrv.New(d.Backup))
 	}
@@ -1048,15 +1043,8 @@ func handlers(d Drivers) []server.Handler {
 
 	// Resource Explorer 2 uses REST-JSON with fixed top-level paths (/CreateView,
 	// /Search, etc.) plus the shared /tags/{ResourceArn} path for its own ARNs.
-	if d.ResourceDiscovery != nil && d.ResourceExplorer != nil {
-		// Prefer the cross-region aggregator when the RegionSet injected one (so Search
-		// spans every live region); otherwise query the per-region engine.
-		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
-		if d.ResourceExplorerLister != nil {
-			rxLister = d.ResourceExplorerLister
-		}
-
-		hs = append(hs, resourceexplorer2.New(rxLister, d.ResourceExplorer, d.AccountID))
+	if d.ResourceExplorer != nil {
+		hs = append(hs, resourceexplorer2.New(d.ResourceExplorer))
 	}
 
 	if d.EKS != nil {

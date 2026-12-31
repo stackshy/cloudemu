@@ -27,6 +27,21 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) AddInstanceFleet(ctx context.Context, clusterID string, cfg *driver.InstanceFleetConfig) (*driver.Cluster, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AddInstanceFleet(ctx, clusterID, cfg)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "AddInstanceFleet", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "cfg": cfg} },
+		func(ctx context.Context) (*driver.Cluster, string, error) {
+			return a.Mock.AddInstanceFleet(ctx, clusterID, cfg)
+		})
+}
+
 func (a *API) AddInstanceGroups(ctx context.Context, clusterID string, groups []driver.InstanceGroupConfigInput) (*driver.Cluster, []string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -55,17 +70,17 @@ func (a *API) AddJobFlowSteps(ctx context.Context, clusterID string, steps []dri
 		func(ctx context.Context) ([]string, error) { return a.Mock.AddJobFlowSteps(ctx, clusterID, steps) })
 }
 
-func (a *API) AddTags(ctx context.Context, clusterID string, tags []driver.TagInput) error {
+func (a *API) AddTags(ctx context.Context, resourceID string, tags []driver.TagInput) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.AddTags(ctx, clusterID, tags)
+		return a.Mock.AddTags(ctx, resourceID, tags)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "AddTags", CanFail: true},
-		func() map[string]any { return map[string]any{"clusterID": clusterID, "tags": tags} },
-		func(ctx context.Context) error { return a.Mock.AddTags(ctx, clusterID, tags) })
+		func() map[string]any { return map[string]any{"resourceID": resourceID, "tags": tags} },
+		func(ctx context.Context) error { return a.Mock.AddTags(ctx, resourceID, tags) })
 }
 
 func (a *API) CancelSteps(ctx context.Context, clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
@@ -80,6 +95,23 @@ func (a *API) CancelSteps(ctx context.Context, clusterID string, stepIDs []strin
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "stepIDs": stepIDs} },
 		func(ctx context.Context) ([]driver.CancelStepsInfo, error) {
 			return a.Mock.CancelSteps(ctx, clusterID, stepIDs)
+		})
+}
+
+func (a *API) CancelStepsWithOption(ctx context.Context, clusterID string, stepIDs []string, option string) ([]driver.CancelStepsInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CancelStepsWithOption(ctx, clusterID, stepIDs, option)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "CancelSteps", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"clusterID": clusterID, "stepIDs": stepIDs, "option": option}
+		},
+		func(ctx context.Context) ([]driver.CancelStepsInfo, error) {
+			return a.Mock.CancelStepsWithOption(ctx, clusterID, stepIDs, option)
 		})
 }
 
@@ -98,6 +130,32 @@ func (a *API) CreateSecurityConfiguration(ctx context.Context, name string, arg2
 		})
 }
 
+func (a *API) CreateStudio(ctx context.Context, in *driver.CreateStudioInput) (*driver.Studio, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateStudio(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "CreateStudio", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.Studio, error) { return a.Mock.CreateStudio(ctx, in) })
+}
+
+func (a *API) CreateStudioSessionMapping(ctx context.Context, in *driver.StudioSessionMappingInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateStudioSessionMapping(ctx, in)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "CreateStudioSessionMapping", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) error { return a.Mock.CreateStudioSessionMapping(ctx, in) })
+}
+
 func (a *API) DeleteSecurityConfiguration(ctx context.Context, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -111,6 +169,32 @@ func (a *API) DeleteSecurityConfiguration(ctx context.Context, name string) erro
 		func(ctx context.Context) error { return a.Mock.DeleteSecurityConfiguration(ctx, name) })
 }
 
+func (a *API) DeleteStudio(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteStudio(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "DeleteStudio", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.DeleteStudio(ctx, id) })
+}
+
+func (a *API) DeleteStudioSessionMapping(ctx context.Context, in *driver.StudioSessionMappingInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteStudioSessionMapping(ctx, in)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "DeleteStudioSessionMapping", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) error { return a.Mock.DeleteStudioSessionMapping(ctx, in) })
+}
+
 func (a *API) DescribeCluster(ctx context.Context, id string) (*driver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -122,6 +206,21 @@ func (a *API) DescribeCluster(ctx context.Context, id string) (*driver.Cluster, 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "DescribeCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.DescribeCluster(ctx, id) })
+}
+
+func (a *API) DescribeNotebookExecution(ctx context.Context, id string) (*driver.NotebookExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeNotebookExecution(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "DescribeNotebookExecution", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.NotebookExecution, error) {
+			return a.Mock.DescribeNotebookExecution(ctx, id)
+		})
 }
 
 func (a *API) DescribeSecurityConfiguration(ctx context.Context, name string) (*driver.SecurityConfig, error) {
@@ -152,6 +251,19 @@ func (a *API) DescribeStep(ctx context.Context, clusterID string, stepID string)
 		func(ctx context.Context) (*driver.Step, error) { return a.Mock.DescribeStep(ctx, clusterID, stepID) })
 }
 
+func (a *API) DescribeStudio(ctx context.Context, id string) (*driver.Studio, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeStudio(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "DescribeStudio", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.Studio, error) { return a.Mock.DescribeStudio(ctx, id) })
+}
+
 func (a *API) GetAutoTerminationPolicy(ctx context.Context, clusterID string) (driver.AutoTerminationPolicy, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -164,6 +276,51 @@ func (a *API) GetAutoTerminationPolicy(ctx context.Context, clusterID string) (d
 		func() map[string]any { return map[string]any{"clusterID": clusterID} },
 		func(ctx context.Context) (driver.AutoTerminationPolicy, error) {
 			return a.Mock.GetAutoTerminationPolicy(ctx, clusterID)
+		})
+}
+
+func (a *API) GetBlockPublicAccessConfiguration(ctx context.Context) (*driver.BlockPublicAccess, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetBlockPublicAccessConfiguration(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "GetBlockPublicAccessConfiguration", CanFail: true},
+		nil,
+		func(ctx context.Context) (*driver.BlockPublicAccess, error) {
+			return a.Mock.GetBlockPublicAccessConfiguration(ctx)
+		})
+}
+
+func (a *API) GetManagedScalingPolicy(ctx context.Context, clusterID string) (*driver.ManagedScalingPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetManagedScalingPolicy(ctx, clusterID)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "GetManagedScalingPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID} },
+		func(ctx context.Context) (*driver.ManagedScalingPolicy, error) {
+			return a.Mock.GetManagedScalingPolicy(ctx, clusterID)
+		})
+}
+
+func (a *API) GetStudioSessionMapping(ctx context.Context, in *driver.StudioSessionMappingInput) (*driver.StudioSessionMapping, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetStudioSessionMapping(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "GetStudioSessionMapping", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.StudioSessionMapping, error) {
+			return a.Mock.GetStudioSessionMapping(ctx, in)
 		})
 }
 
@@ -195,6 +352,36 @@ func (a *API) ListClusters(ctx context.Context, f driver.ClusterFilter) ([]*driv
 		func(ctx context.Context) ([]*driver.Cluster, error) { return a.Mock.ListClusters(ctx, f) })
 }
 
+func (a *API) ListClustersPage(ctx context.Context, f driver.ClusterFilter, marker string) ([]*driver.Cluster, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListClustersPage(ctx, f, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListClusters", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f, "marker": marker} },
+		func(ctx context.Context) ([]*driver.Cluster, string, error) {
+			return a.Mock.ListClustersPage(ctx, f, marker)
+		})
+}
+
+func (a *API) ListInstanceFleets(ctx context.Context, clusterID string, marker string) ([]*driver.InstanceFleet, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstanceFleets(ctx, clusterID, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListInstanceFleets", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "marker": marker} },
+		func(ctx context.Context) ([]*driver.InstanceFleet, string, error) {
+			return a.Mock.ListInstanceFleets(ctx, clusterID, marker)
+		})
+}
+
 func (a *API) ListInstanceGroups(ctx context.Context, clusterID string) ([]*driver.InstanceGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -210,6 +397,21 @@ func (a *API) ListInstanceGroups(ctx context.Context, clusterID string) ([]*driv
 		})
 }
 
+func (a *API) ListInstanceGroupsPage(ctx context.Context, clusterID string, marker string) ([]*driver.InstanceGroup, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstanceGroupsPage(ctx, clusterID, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListInstanceGroups", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "marker": marker} },
+		func(ctx context.Context) ([]*driver.InstanceGroup, string, error) {
+			return a.Mock.ListInstanceGroupsPage(ctx, clusterID, marker)
+		})
+}
+
 func (a *API) ListInstances(ctx context.Context, clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -221,6 +423,49 @@ func (a *API) ListInstances(ctx context.Context, clusterID string, f driver.Inst
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListInstances", CanFail: true},
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "f": f} },
 		func(ctx context.Context) ([]*driver.Instance, error) { return a.Mock.ListInstances(ctx, clusterID, f) })
+}
+
+func (a *API) ListInstancesPage(ctx context.Context, clusterID string, f driver.InstanceFilter, marker string) ([]*driver.Instance, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstancesPage(ctx, clusterID, f, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "f": f, "marker": marker} },
+		func(ctx context.Context) ([]*driver.Instance, string, error) {
+			return a.Mock.ListInstancesPage(ctx, clusterID, f, marker)
+		})
+}
+
+func (a *API) ListNotebookExecutions(ctx context.Context, f driver.NotebookExecutionFilter, marker string) ([]*driver.NotebookExecution, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListNotebookExecutions(ctx, f, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListNotebookExecutions", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f, "marker": marker} },
+		func(ctx context.Context) ([]*driver.NotebookExecution, string, error) {
+			return a.Mock.ListNotebookExecutions(ctx, f, marker)
+		})
+}
+
+func (a *API) ListReleaseLabels(ctx context.Context, f driver.ReleaseLabelFilter) ([]string, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListReleaseLabels(ctx, f)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListReleaseLabels", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]string, string, error) { return a.Mock.ListReleaseLabels(ctx, f) })
 }
 
 func (a *API) ListSecurityConfigurations(ctx context.Context) ([]driver.SecurityConfigurationSummary, error) {
@@ -238,6 +483,21 @@ func (a *API) ListSecurityConfigurations(ctx context.Context) ([]driver.Security
 		})
 }
 
+func (a *API) ListSecurityConfigurationsPage(ctx context.Context, marker string) ([]driver.SecurityConfigurationSummary, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSecurityConfigurationsPage(ctx, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListSecurityConfigurations", CanFail: true},
+		func() map[string]any { return map[string]any{"marker": marker} },
+		func(ctx context.Context) ([]driver.SecurityConfigurationSummary, string, error) {
+			return a.Mock.ListSecurityConfigurationsPage(ctx, marker)
+		})
+}
+
 func (a *API) ListSteps(ctx context.Context, clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -249,6 +509,90 @@ func (a *API) ListSteps(ctx context.Context, clusterID string, f driver.StepFilt
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListSteps", CanFail: true},
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "f": f} },
 		func(ctx context.Context) ([]*driver.Step, error) { return a.Mock.ListSteps(ctx, clusterID, f) })
+}
+
+func (a *API) ListStepsPage(ctx context.Context, clusterID string, f driver.StepFilter, marker string) ([]*driver.Step, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListStepsPage(ctx, clusterID, f, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListSteps", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "f": f, "marker": marker} },
+		func(ctx context.Context) ([]*driver.Step, string, error) {
+			return a.Mock.ListStepsPage(ctx, clusterID, f, marker)
+		})
+}
+
+func (a *API) ListStudioSessionMappings(ctx context.Context, f driver.StudioSessionMappingFilter) ([]*driver.StudioSessionMapping, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListStudioSessionMappings(ctx, f)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListStudioSessionMappings", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]*driver.StudioSessionMapping, string, error) {
+			return a.Mock.ListStudioSessionMappings(ctx, f)
+		})
+}
+
+func (a *API) ListStudios(ctx context.Context, marker string) ([]*driver.Studio, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListStudios(ctx, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListStudios", CanFail: true},
+		func() map[string]any { return map[string]any{"marker": marker} },
+		func(ctx context.Context) ([]*driver.Studio, string, error) { return a.Mock.ListStudios(ctx, marker) })
+}
+
+func (a *API) ListSupportedInstanceTypes(ctx context.Context, releaseLabel string, marker string) ([]driver.SupportedInstanceType, string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListSupportedInstanceTypes(ctx, releaseLabel, marker)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ListSupportedInstanceTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"releaseLabel": releaseLabel, "marker": marker} },
+		func(ctx context.Context) ([]driver.SupportedInstanceType, string, error) {
+			return a.Mock.ListSupportedInstanceTypes(ctx, releaseLabel, marker)
+		})
+}
+
+func (a *API) ModifyCluster(ctx context.Context, clusterID string, in driver.ModifyClusterInput) (*driver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyCluster(ctx, clusterID, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ModifyCluster", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "in": in} },
+		func(ctx context.Context) (*driver.Cluster, error) { return a.Mock.ModifyCluster(ctx, clusterID, in) })
+}
+
+func (a *API) ModifyInstanceFleet(ctx context.Context, clusterID string, cfg *driver.InstanceFleetModifyConfig) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyInstanceFleet(ctx, clusterID, cfg)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "ModifyInstanceFleet", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "cfg": cfg} },
+		func(ctx context.Context) error { return a.Mock.ModifyInstanceFleet(ctx, clusterID, cfg) })
 }
 
 func (a *API) ModifyInstanceGroups(ctx context.Context, configs []driver.InstanceGroupModifyInput) error {
@@ -264,6 +608,21 @@ func (a *API) ModifyInstanceGroups(ctx context.Context, configs []driver.Instanc
 		func(ctx context.Context) error { return a.Mock.ModifyInstanceGroups(ctx, configs) })
 }
 
+func (a *API) PutAutoScalingPolicy(ctx context.Context, clusterID string, groupID string, p *driver.AutoScalingPolicy) (*driver.Cluster, *driver.InstanceGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutAutoScalingPolicy(ctx, clusterID, groupID, p)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "PutAutoScalingPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "groupID": groupID, "p": p} },
+		func(ctx context.Context) (*driver.Cluster, *driver.InstanceGroup, error) {
+			return a.Mock.PutAutoScalingPolicy(ctx, clusterID, groupID, p)
+		})
+}
+
 func (a *API) PutAutoTerminationPolicy(ctx context.Context, clusterID string, p *driver.AutoTerminationPolicy) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -275,6 +634,45 @@ func (a *API) PutAutoTerminationPolicy(ctx context.Context, clusterID string, p 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "PutAutoTerminationPolicy", CanFail: true},
 		func() map[string]any { return map[string]any{"clusterID": clusterID, "p": p} },
 		func(ctx context.Context) error { return a.Mock.PutAutoTerminationPolicy(ctx, clusterID, p) })
+}
+
+func (a *API) PutBlockPublicAccessConfiguration(ctx context.Context, cfg *driver.BlockPublicAccessConfiguration) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutBlockPublicAccessConfiguration(ctx, cfg)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "PutBlockPublicAccessConfiguration", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) error { return a.Mock.PutBlockPublicAccessConfiguration(ctx, cfg) })
+}
+
+func (a *API) PutManagedScalingPolicy(ctx context.Context, clusterID string, p *driver.ManagedScalingPolicy) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PutManagedScalingPolicy(ctx, clusterID, p)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "PutManagedScalingPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "p": p} },
+		func(ctx context.Context) error { return a.Mock.PutManagedScalingPolicy(ctx, clusterID, p) })
+}
+
+func (a *API) RemoveAutoScalingPolicy(ctx context.Context, clusterID string, groupID string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RemoveAutoScalingPolicy(ctx, clusterID, groupID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "RemoveAutoScalingPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID, "groupID": groupID} },
+		func(ctx context.Context) error { return a.Mock.RemoveAutoScalingPolicy(ctx, clusterID, groupID) })
 }
 
 func (a *API) RemoveAutoTerminationPolicy(ctx context.Context, clusterID string) error {
@@ -290,17 +688,30 @@ func (a *API) RemoveAutoTerminationPolicy(ctx context.Context, clusterID string)
 		func(ctx context.Context) error { return a.Mock.RemoveAutoTerminationPolicy(ctx, clusterID) })
 }
 
-func (a *API) RemoveTags(ctx context.Context, clusterID string, keys []string) error {
+func (a *API) RemoveManagedScalingPolicy(ctx context.Context, clusterID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.RemoveTags(ctx, clusterID, keys)
+		return a.Mock.RemoveManagedScalingPolicy(ctx, clusterID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "RemoveManagedScalingPolicy", CanFail: true},
+		func() map[string]any { return map[string]any{"clusterID": clusterID} },
+		func(ctx context.Context) error { return a.Mock.RemoveManagedScalingPolicy(ctx, clusterID) })
+}
+
+func (a *API) RemoveTags(ctx context.Context, resourceID string, keys []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RemoveTags(ctx, resourceID, keys)
 	}
 
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "RemoveTags", CanFail: true},
-		func() map[string]any { return map[string]any{"clusterID": clusterID, "keys": keys} },
-		func(ctx context.Context) error { return a.Mock.RemoveTags(ctx, clusterID, keys) })
+		func() map[string]any { return map[string]any{"resourceID": resourceID, "keys": keys} },
+		func(ctx context.Context) error { return a.Mock.RemoveTags(ctx, resourceID, keys) })
 }
 
 func (a *API) RunJobFlow(ctx context.Context, in *driver.RunJobFlowInput) (*driver.Cluster, error) {
@@ -368,6 +779,34 @@ func (a *API) SetVisibleToAllUsers(ctx context.Context, ids []string, visible bo
 		func(ctx context.Context) error { return a.Mock.SetVisibleToAllUsers(ctx, ids, visible) })
 }
 
+func (a *API) StartNotebookExecution(ctx context.Context, in *driver.StartNotebookExecutionInput) (*driver.NotebookExecution, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StartNotebookExecution(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "StartNotebookExecution", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*driver.NotebookExecution, error) {
+			return a.Mock.StartNotebookExecution(ctx, in)
+		})
+}
+
+func (a *API) StopNotebookExecution(ctx context.Context, id string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.StopNotebookExecution(ctx, id)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "StopNotebookExecution", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) error { return a.Mock.StopNotebookExecution(ctx, id) })
+}
+
 func (a *API) TerminateJobFlows(ctx context.Context, ids []string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -379,4 +818,30 @@ func (a *API) TerminateJobFlows(ctx context.Context, ids []string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "TerminateJobFlows", CanFail: true},
 		func() map[string]any { return map[string]any{"ids": ids} },
 		func(ctx context.Context) error { return a.Mock.TerminateJobFlows(ctx, ids) })
+}
+
+func (a *API) UpdateStudio(ctx context.Context, in *driver.UpdateStudioInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateStudio(ctx, in)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "UpdateStudio", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) error { return a.Mock.UpdateStudio(ctx, in) })
+}
+
+func (a *API) UpdateStudioSessionMapping(ctx context.Context, in *driver.StudioSessionMappingInput) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateStudioSessionMapping(ctx, in)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "emr", Native: a.native, Operation: "UpdateStudioSessionMapping", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) error { return a.Mock.UpdateStudioSessionMapping(ctx, in) })
 }

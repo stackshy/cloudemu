@@ -13,11 +13,11 @@ POST rg:Microsoft.Compute/sshPublicKeys/ghost/generateKeyPair?api-version=2023-0
 
 # create a key without a location
 PUT rg:Microsoft.Compute/sshPublicKeys/key?api-version=2023-09-01
-{"properties":{"publicKey":"ssh-rsa AAAA"}}
+{"properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
 
 # create a key in another region
 PUT rg:Microsoft.Compute/sshPublicKeys/west?api-version=2023-09-01
-{"location":"westus","properties":{"publicKey":"ssh-rsa AAAA"}}
+{"location":"westus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
 
 # get the key of another region
 GET rg:Microsoft.Compute/sshPublicKeys/west?api-version=2023-09-01
@@ -158,7 +158,15 @@ PUT rg2:Microsoft.Compute/images/i?api-version=2023-09-01
 
 # create an image from a disk
 PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
-{"properties":{"storageProfile":{"osDisk":{"managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk without osType
+PUT rg:Microsoft.Compute/images/noostype?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk with an unknown osState
+PUT rg:Microsoft.Compute/images/badosstate?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Bogus","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
 
 # create an image from a snapshot
 PUT rg:Microsoft.Compute/images/snap?api-version=2023-09-01

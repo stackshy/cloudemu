@@ -12,7 +12,7 @@ import (
 )
 
 // classifierStep is in the script of the classifier step only.
-const classifierStep = "race_shards()"
+const classifierStep = "race_shards="
 
 // classifyCase is one changed file and what the classifier must say.
 type classifyCase struct {
@@ -67,8 +67,8 @@ func classifyCases() []classifyCase {
 // runs the selection after it on the changes of selectCases and wants of the jobs
 // that only build, generate, lint or race the code (codeJobs) exactly those the
 // change can break: none for a change of nothing but text that no program is built
-// from, Build and Lint for every other, Race for Go code, Compat matrix for what
-// it is made of, and all of them for a file that can change any job.
+// from, Build and Lint for every other, Compat matrix for what it is made of, and
+// Contrib compile for a module file. Race and Release builds run in no pull request.
 func TestGuardChangesClassifier(t *testing.T) {
 	t.Parallel()
 
@@ -82,7 +82,7 @@ func TestGuardChangesClassifier(t *testing.T) {
 
 // selectedMatrix is a matrix the selection may shorten: its default is the
 // whole list.
-var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|image_legs|shards|terraform_legs|release_targets) \|\| '(\[[^']*\])'\) \}\}$`)
+var selectedMatrix = regexp.MustCompile(`^\$\{\{ fromJSON\(needs\.changes\.outputs\.(?:legs|image_legs|shards|terraform_legs) \|\| '(\[[^']*\])'\) \}\}$`)
 
 const (
 	selectRun = `go run ./internal/ciselect -base "$BASE_SHA" -head "$HEAD_SHA"`
@@ -114,14 +114,13 @@ func checkSelection(wf ciWorkflow) []string {
 		"caches":      "${{ steps.tested.outputs.caches }}",
 		"lint":        "${{ steps.tested.outputs.lint || steps.select.outputs.program || steps.classify.outputs.root }}",
 		"image_build": "${{ steps.tested.outputs.image_build || steps.select.outputs.image || steps.classify.outputs.root }}",
-		"race_shards": "${{ steps.tested.outputs.race_shards || steps.select.outputs.race_shards || steps.classify.outputs.race_shards }}"}
+		"race_shards": "${{ steps.classify.outputs.race_shards }}"}
 
 	for _, name := range []string{"realuser", "race", "program", "binary", "release", "compat", "contrib_compile", "image"} {
 		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " || steps.classify.outputs.root }}"
 	}
 
-	for _, name := range []string{"tests", "clouds", "shards", "legs", "image_legs", "race_subset", "skip_tests", "skip_rows", "skip_fixtures",
-		"release_targets"} {
+	for _, name := range []string{"tests", "shards", "legs", "image_legs", "skip_tests", "skip_rows", "skip_fixtures"} {
 		want[name] = "${{ steps.tested.outputs." + name + " || steps.select.outputs." + name + " }}"
 	}
 

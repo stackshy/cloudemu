@@ -221,6 +221,94 @@ func TestLinkNeedsTheNetwork(t *testing.T) {
 	}
 }
 
+func TestLinkConflicts(t *testing.T) {
+	const other = "other.test"
+
+	link := func(network string, registration bool) driver.VirtualNetworkLink {
+		return driver.VirtualNetworkLink{VirtualNetworkID: network, RegistrationEnabled: boolPtr(registration)}
+	}
+
+	tests := []struct {
+		name    string
+		zone    string
+		link    string
+		body    driver.VirtualNetworkLink
+		refused bool
+	}{
+		{"same link again", zone, "first", link("/vnets/v1", true), false},
+		{"same link in other letter case", zone, "FIRST", link("/VNETS/V1", true), false},
+		{"second link to the zone", zone, "second", link("/vnets/v1", false), true},
+		{"second link to the zone, id in other letter case", zone, "second", link("/VNETS/V1", false), true},
+		{"second registration zone", other, "second", link("/vnets/v1", true), true},
+		{"second registration zone, id in other letter case", other, "second", link("/VNETS/V1", true), true},
+		{"second zone without registration", other, "second", link("/vnets/v1", false), false},
+		{"second registration network of the zone", zone, "second", link("/vnets/v2", true), false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			m := newMock()
+
+			for _, z := range []string{zone, other} {
+				_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, z, driver.PrivateZone{})
+				requireNoError(t, err, "create zone")
+			}
+
+			_, _, err := m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "first", link("/vnets/v1", true))
+			requireNoError(t, err, "create first link")
+
+			_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, tt.zone, tt.link, tt.body)
+			if !tt.refused {
+				requireNoError(t, err, "create link")
+				return
+			}
+
+			if cerrors.ReasonOf(err) != driver.ReasonLinkConflict {
+				t.Errorf("create link = %v, want %s", err, driver.ReasonLinkConflict)
+			}
+
+			if _, err := m.GetVirtualNetworkLink(ctx, rg, tt.zone, tt.link); !cerrors.IsNotFound(err) {
+				t.Errorf("get refused link = %v, want NotFound", err)
+			}
+		})
+	}
+}
+
+func TestUpdateLinkToSecondRegistrationZone(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	for z, registration := range map[string]bool{zone: true, "other.test": false} {
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, z, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, z, "l", driver.VirtualNetworkLink{
+			VirtualNetworkID: "/vnets/v1", RegistrationEnabled: boolPtr(registration),
+		})
+		requireNoError(t, err, "create link")
+	}
+
+	enable := driver.VirtualNetworkLinkUpdate{RegistrationEnabled: boolPtr(true)}
+
+	_, err := m.UpdateVirtualNetworkLink(ctx, rg, "other.test", "l", enable)
+	if cerrors.ReasonOf(err) != driver.ReasonLinkConflict {
+		t.Errorf("enable registration = %v, want %s", err, driver.ReasonLinkConflict)
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, "other.test", "l")
+	requireNoError(t, err, "get link")
+
+	if *got.RegistrationEnabled {
+		t.Error("the refused update enabled registration")
+	}
+
+	_, err = m.UpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLinkUpdate{RegistrationEnabled: boolPtr(false)})
+	requireNoError(t, err, "disable registration in the first zone")
+
+	_, err = m.UpdateVirtualNetworkLink(ctx, rg, "other.test", "l", enable)
+	requireNoError(t, err, "enable registration after the first zone gave it up")
+}
+
 func TestUpdateVirtualNetworkLink(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()

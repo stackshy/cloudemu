@@ -10,6 +10,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
+	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Compile-time check that Mock satisfies the Azure storage-account namespace
@@ -453,6 +454,19 @@ func (*Mock) CheckStorageAccountSKU(sku string) error {
 
 	if !knownAccountSKU(sku) {
 		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidSkuName", "The sku name '"+sku+"' is not a valid storage account sku.")
+	}
+
+	return nil
+}
+
+// CheckStorageAccountLocation refuses a location that is no Azure region.
+//
+//cloudemu:nointercept a check of the account create; no Azure operation
+func (*Mock) CheckStorageAccountLocation(location string) error {
+	if location != "" && !subdriver.IsRegion(location) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, "LocationNotAvailableForResourceType",
+			"The provided location '%s' is not available for resource type 'Microsoft.Storage/storageAccounts'. "+
+				"List of available regions can be found at the locations API.", location)
 	}
 
 	return nil

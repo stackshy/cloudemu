@@ -28,7 +28,27 @@ PUT rg:Microsoft.Network/bastionHosts/b?api-version=2023-09-01
 
 # create a bastion without a sku or location
 PUT rg:Microsoft.Network/bastionHosts/b?api-version=2023-09-01
-{"properties":{}}
+{"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a bastion without ipConfigurations
+PUT rg:Microsoft.Network/bastionHosts/b-noip?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# create a bastion with an unknown sku
+PUT rg:Microsoft.Network/bastionHosts/b-sku?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Ultra"},"properties":{"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a bastion with scaleUnits out of range
+PUT rg:Microsoft.Network/bastionHosts/b-scale?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Standard"},"properties":{"scaleUnits":99,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a Basic bastion with scaleUnits 5
+PUT rg:Microsoft.Network/bastionHosts/b-basic-scale?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Basic"},"properties":{"scaleUnits":5,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
+
+# create a Basic bastion with enableTunneling
+PUT rg:Microsoft.Network/bastionHosts/b-basic-tun?api-version=2023-09-01
+{"location":"eastus","sku":{"name":"Basic"},"properties":{"enableTunneling":true,"ipConfigurations":[{"name":"c","properties":{"subnet":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/v/subnets/AzureBastionSubnet"}}}]}}
 
 # setup create a firewall policy
 PUT rg:Microsoft.Network/firewallPolicies/pol?api-version=2023-09-01

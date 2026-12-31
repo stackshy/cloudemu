@@ -95,11 +95,20 @@ func (m *Mock) DeleteFHIRDatastore(_ context.Context, datastoreID string) (*driv
 	return &out, nil
 }
 
+// maxListResults is the largest page ListFHIRDatastores accepts: AWS takes a
+// MaxResults between 1 and 500 and refuses anything else with a
+// ValidationException.
+const maxListResults = 500
+
 // ListFHIRDatastores returns a deterministic page of data stores ordered by id,
 // narrowed by the supplied filter (name and/or status).
 func (m *Mock) ListFHIRDatastores(
 	_ context.Context, filter driver.ListFilter, page driver.Page,
 ) (datastores []driver.Datastore, nextToken string, err error) {
+	if err := validatePage(page); err != nil {
+		return nil, "", err
+	}
+
 	stored := m.datastores.SortedValues()
 
 	matched := make([]driver.Datastore, 0, len(stored))
@@ -118,6 +127,21 @@ func (m *Mock) ListFHIRDatastores(
 	}
 
 	return out, next, nil
+}
+
+// validatePage checks the page size of a list request. A request without
+// MaxResults asks for the default page size and is accepted; a number it did
+// send has to be between 1 and maxListResults, as AWS requires.
+func validatePage(page driver.Page) error {
+	if page.MaxResults == 0 {
+		return nil
+	}
+
+	if page.MaxResults < 0 || page.MaxResults > maxListResults {
+		return validation("MaxResults must be between 1 and %d", maxListResults)
+	}
+
+	return nil
 }
 
 // matchesFilter reports whether a data store satisfies the list filter. A zero
