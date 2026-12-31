@@ -113,6 +113,11 @@ func checkRaceCalls(r result) []string {
 		if (strings.HasPrefix(c, "go test") || strings.HasPrefix(c, "go -C ")) && (!strings.Contains(c, " -race") || !strings.Contains(c, " -count=1")) {
 			out = append(out, fmt.Sprintf("the Race step runs %q without -race or -count=1", c))
 		}
+
+		// The fake go list names the packages of the whole tree.
+		if strings.Contains(c, "example.com/m/") && (strings.Contains(c, " -run") || strings.Contains(c, " -skip") || strings.Contains(c, " -short")) {
+			out = append(out, fmt.Sprintf("the Race step filters the tests of the whole tree: %q", c))
+		}
 	}
 
 	for _, c := range repeated(r.calls) {
@@ -282,6 +287,7 @@ func TestRaceOnChangedPackagesCatches(t *testing.T) {
 		from, to, want string
 	}{
 		"no-race":                 {nightlyRaceRun, "go test -count=1 -timeout 40m $tree", "without -race or -count=1"},
+		"tree-filtered":           {nightlyRaceRun, nightlyRaceRun + " -run TestConcurrent", "filters the tests of the whole tree"},
 		"cached":                  {nightlyRaceRun, "go test -race -timeout 40m $tree", "without -race or -count=1"},
 		"contrib-dropped":         {`-skip '^TestTerraformLifecycle$' ./...`, "-skip '^TestTerraformLifecycle$' ./s", "must race each contrib module once"},
 		"contrib-everywhere":      {"turn || continue", "true", "in more than one shard"},

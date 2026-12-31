@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
 
 // TestPullRequest holds what a pull request runs: the tests and the legs of its own
@@ -46,12 +48,14 @@ func TestPullRequest(t *testing.T) {
 		"selection":         {files: []string{"internal/ciselect/plan.go"}, tests: []string{"internal/ciselect"}, legs: []string{"aws"}},
 		"unknown":           {files: []string{"somewhere/new.txt"}, legs: []string{"aws"}},
 		"docker-command":    {files: []string{"README.md"}, image: []string{"other"}},
+		"command-list":      {files: []string{servetest.DockerCommandsFile}, tests: []string{serveDir}, legs: []string{"aws"}, image: []string{"other"}},
+		"docker-and-image":  {files: []string{"README.md", "Dockerfile"}, legs: []string{"aws"}, image: []string{"aws", "other"}},
 		"page":              {files: []string{"docs/features.md"}, tests: documentReaders()},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var changes []change
 			for _, f := range tc.files {
-				changes = append(changes, change{file: f, edited: true, docker: name == "docker-command"})
+				changes = append(changes, change{file: f, edited: true, docker: f == "README.md"})
 			}
 
 			p := planOfChange(changes, graphs, contrib, s)

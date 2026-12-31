@@ -443,6 +443,7 @@ func TestChanged(t *testing.T) {
 
 	write("docker.md", "docker run x")
 	write("kept.md", "docker run x")
+	write("told.md", "Then use docker run to start it.")
 	write("longer.md", "docker run \\\n  -p 1 x\n")
 	write("was/embed.go", "package was\n\n//go:embed page.md\n")
 
@@ -462,6 +463,7 @@ func TestChanged(t *testing.T) {
 	write("added.md", "new")
 	write("docker.md", "no command")
 	write("kept.md", "other text\ndocker run x")
+	write("told.md", "Start it with docker run.")
 	write("longer.md", "docker run \\\n  -p 2 x\n")
 	write("link.md", "a file now")
 	write("is/embed.go", "package is\n\nvar (\n\t//go:embed page.md\n\tpage string\n)\n")
@@ -479,7 +481,7 @@ func TestChanged(t *testing.T) {
 	}
 
 	want := map[string]change{
-		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "kept.md": {edited: true}, "longer.md": {edited: true, docker: true}, "new.md": {edited: true},
+		"added.md": {edited: true}, "edited.md": {edited: true}, "docker.md": {edited: true, docker: true}, "kept.md": {edited: true}, "told.md": {edited: true}, "longer.md": {edited: true, docker: true}, "new.md": {edited: true},
 		"deleted.md": {}, "old.md": {}, "chmod.md": {}, "linked.md": {}, "link.md": {},
 		"is/page.md": {edited: true, embed: true}, "is/embed.go": {edited: true, embed: true},
 		"was/page.md": {embed: true}, "was/embed.go": {embed: true},
