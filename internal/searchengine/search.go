@@ -244,6 +244,8 @@ type scored struct {
 	doc   *Document
 	score float64
 	keys  []sortValue
+	// seen is set for a hit that search_after skips.
+	seen bool
 }
 
 // collect runs the query over every document of the indexes.
@@ -284,7 +286,7 @@ func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards
 			return nil, shards, err
 		}
 
-		if hits, err = x.match(hits, m, req); err != nil {
+		if hits, err = v.match(x, hits, m, req); err != nil {
 			return nil, shards, err
 		}
 	}
@@ -294,8 +296,13 @@ func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards
 	return hits, shards, nil
 }
 
-func (x *Index) match(hits []scored, m matcher, req *SearchRequest) ([]scored, error) {
+func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]scored, error) {
 	sorts, err := x.bindSort(req.sort)
+	if err != nil {
+		return nil, err
+	}
+
+	cursor, err := v.cursor(sorts, req.after)
 	if err != nil {
 		return nil, err
 	}
@@ -313,6 +320,8 @@ func (x *Index) match(hits []scored, m matcher, req *SearchRequest) ([]scored, e
 		for i := range sorts {
 			h.keys = append(h.keys, sorts[i].value(&h))
 		}
+
+		h.seen = h.reached(sorts, cursor)
 
 		hits = append(hits, h)
 	}
@@ -334,12 +343,7 @@ func (v View) page(hits []scored, shards driver.SearchShards, req *SearchRequest
 		out.Hits.MaxScore = &n
 	}
 
-	if len(req.after) > 0 {
-		var err error
-		if hits, err = v.afterCursor(hits, req); err != nil {
-			return nil, err
-		}
-	}
+	hits = slices.DeleteFunc(hits, func(h scored) bool { return h.seen })
 
 	start := min(req.from, len(hits))
 	hits = hits[start:min(start+req.size, len(hits))]

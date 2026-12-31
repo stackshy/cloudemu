@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/features/recorder"
@@ -88,8 +89,9 @@ func TestDataPlaneShardErrorBody(t *testing.T) {
 
 // One request is one call to the provider, which counts it, whatever the answer.
 func TestDataPlaneRequestIsOneCall(t *testing.T) {
-	rec := recorder.New(config.RealClock{})
-	d := newDataPlane(t, config.WithInterceptors(rec))
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	rec := recorder.New(clock)
+	d := newDataPlane(t, config.WithClock(clock), config.WithInterceptors(rec))
 
 	for _, tt := range []struct {
 		method, path, body string
@@ -223,4 +225,22 @@ func TestDataPlaneWaitForActiveShards(t *testing.T) {
 	d.want("PUT", "/i/_doc/1?wait_for_active_shards=1", `{}`, 201)
 	d.want("PUT", "/i/_doc/2?wait_for_active_shards=2", `{}`, 501, "wait_for_active_shards=2")
 	d.want("GET", "/i/_doc/2", "", 404)
+}
+
+// A write that waits for shard copies is refused before it changes anything.
+func TestDataPlaneWaitForAllShards(t *testing.T) {
+	const all = "wait_for_active_shards=all"
+
+	d := newDataPlane(t)
+	d.want("PUT", "/i/_doc/1", `{}`, 201)
+
+	for _, tt := range []struct{ method, path, body string }{
+		{"PUT", "/new?", ""}, {"PUT", "/i/_doc/1?", `{"a":1}`}, {"POST", "/i/_update/1?", `{"doc":{"a":1}}`}, {"DELETE", "/i/_doc/1?", ""},
+		{"POST", "/_bulk?", `{"delete":{"_index":"i","_id":"1"}}` + "\n"}, {"POST", "/i/_delete_by_query?", `{"query":{"match_all":{}}}`},
+	} {
+		d.want(tt.method, tt.path+all, tt.body, 501, all)
+	}
+
+	d.want("GET", "/i/_source/1", "", 200, "{}")
+	d.want("HEAD", "/new", "", 404)
 }

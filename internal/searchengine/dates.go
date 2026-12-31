@@ -280,39 +280,29 @@ const dateMathUnits = "yMwdhHms"
 
 // resolveDate evaluates a date or date-math expression ("now-1d/d",
 // "2024-01-01||+1M") to epoch milliseconds. roundUp picks the last millisecond
-// of a rounded date or of a date without a time, as gt and lte bounds do;
-// otherwise the first.
+// of a rounded date, or of a date without a time that has no "||" after it, as
+// gt and lte bounds do; otherwise the first.
 func resolveDate(expr, formats string, now time.Time, roundUp bool) (int64, bool) {
-	var (
-		p   period
-		ops string
-	)
-
-	if rest, ok := strings.CutPrefix(expr, "now"); ok {
-		now = now.UTC().Truncate(time.Millisecond)
-		p, ops = period{now, now.Add(time.Millisecond)}, rest
-	} else {
-		base, rest, found := strings.Cut(expr, formatSeparator)
-		if !found {
-			base, rest = expr, ""
-		}
-
-		if p, ok = parseDate(base, formats); !ok {
-			return 0, false
-		}
-
-		ops = rest
+	if ops, ok := strings.CutPrefix(expr, "now"); ok {
+		return applyDateMath(now.UTC().Truncate(time.Millisecond), ops, roundUp)
 	}
 
-	return applyDateMath(p, ops, roundUp)
+	base, ops, anchor := strings.Cut(expr, formatSeparator)
+
+	p, ok := parseDate(base, formats)
+
+	switch {
+	case !ok:
+		return 0, false
+	case roundUp && !anchor:
+		return p.end.UnixMilli() - 1, true
+	default:
+		return applyDateMath(p.start, ops, roundUp)
+	}
 }
 
-func applyDateMath(p period, ops string, roundUp bool) (int64, bool) {
-	t := p.start
-	if roundUp {
-		t = p.end.Add(-time.Millisecond)
-	}
-
+// applyDateMath applies steps such as "+1M/d" to t. Only a "/" step rounds up.
+func applyDateMath(t time.Time, ops string, roundUp bool) (int64, bool) {
 	for ops != "" {
 		op := ops[0]
 		digits := 1

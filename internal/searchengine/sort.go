@@ -139,8 +139,9 @@ func (v sortValue) json() any {
 
 // boundSort is a sort key resolved against one index's mapping.
 type boundSort struct {
-	key  sortKey
-	kind string
+	key     sortKey
+	kind    string // the unmapped_type when the index has no such field
+	formats string
 }
 
 func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
@@ -161,7 +162,7 @@ func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 		case f == nil && k.unmappedType == "":
 			return nil, x.shardError("No mapping found for [%s] in order to sort on", k.field)
 		case f == nil:
-			out = append(out, boundSort{key: k})
+			out = append(out, boundSort{key: k, kind: k.unmappedType, formats: defaultDateFormat})
 
 			continue
 		}
@@ -170,7 +171,7 @@ func (x *Index) bindSort(keys []sortKey) ([]boundSort, error) {
 			return nil, err
 		}
 
-		out = append(out, boundSort{key: k, kind: f.kind})
+		out = append(out, boundSort{key: k, kind: f.kind, formats: f.formats})
 	}
 
 	return out, nil
@@ -282,48 +283,46 @@ func (r *SearchRequest) compare(a, b *scored) int {
 	return cmp.Or(cmp.Compare(a.x.Name, b.x.Name), cmp.Compare(a.doc.Seq, b.doc.Seq))
 }
 
-// afterCursor drops the hits up to and including the search_after values.
-func (v View) afterCursor(hits []scored, req *SearchRequest) ([]scored, error) {
-	if len(hits) == 0 {
-		return hits, nil
-	}
+// cursor parses the search_after values. Each index reads them with its own
+// mapping, or with the unmapped_type of the sort.
+func (v View) cursor(sorts []boundSort, after []any) ([]sortValue, error) {
+	out := make([]sortValue, len(after))
 
-	cursor := make([]sortValue, len(req.after))
-
-	for i, raw := range req.after {
-		value, err := v.cursorValue(hits[0].x, req.sort[i].field, raw)
+	for i, raw := range after {
+		value, err := v.cursorValue(&sorts[i], raw)
 		if err != nil {
 			return nil, err
 		}
 
-		cursor[i] = value
+		out[i] = value
 	}
 
-	return slices.DeleteFunc(hits, func(h scored) bool {
-		for i := range req.sort {
-			if c := req.sort[i].compareValues(h.keys[i], cursor[i]); c != 0 {
-				return c < 0
-			}
-		}
+	return out, nil
+}
 
-		return true
-	}), nil
+// reached reports whether the search_after values are at or after the hit.
+func (h *scored) reached(sorts []boundSort, cursor []sortValue) bool {
+	for i := range cursor {
+		if c := sorts[i].key.compareValues(h.keys[i], cursor[i]); c != 0 {
+			return c < 0
+		}
+	}
+
+	return len(cursor) > 0
 }
 
 // cursorValue parses a search_after value as the sorted field reports it.
-func (v View) cursorValue(x *Index, name string, raw any) (sortValue, error) {
-	if raw == nil {
-		return sortValue{missing: true}, nil
-	}
-
-	f := x.Schema.fields[name]
+func (v View) cursorValue(b *boundSort, raw any) (sortValue, error) {
+	name := b.key.field
 
 	switch {
-	case f != nil && (f.kind == kindKeyword || f.kind == kindText):
+	case raw == nil:
+		return sortValue{missing: true}, nil
+	case b.kind == kindKeyword || b.kind == kindText:
 		return sortValue{isText: true, text: scalarString(raw)}, nil
-	case f != nil && f.kind == kindDate && !isNumber(raw):
+	case b.kind == kindDate && !isNumber(raw):
 		// "sort" returned the value in milliseconds.
-		formats := f.formats + formatSeparator + formatEpochMillis
+		formats := b.formats + formatSeparator + formatEpochMillis
 
 		ms, ok := resolveDate(scalarString(raw), formats, v.Clock.Now(), false)
 		if !ok {

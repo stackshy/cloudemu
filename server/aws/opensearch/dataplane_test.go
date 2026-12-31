@@ -221,7 +221,8 @@ func TestDataPlaneAddressing(t *testing.T) {
 	for _, ok := range []struct{ host, path string }{
 		{d.endpoint, "/"}, {d.endpoint + ":443", "/"}, {"", "/_opensearch/us-east-1/shop"}, {"", "/_opensearch/us-east-1/shop/"},
 	} {
-		if status, out := get(ok.host, ok.path); status != 200 {
+		if status, out := get(ok.host, ok.path); status != 200 ||
+			!strings.Contains(out, `"cluster_name":"123456789012:shop"`) || !strings.Contains(out, `"distribution":"opensearch"`) {
 			t.Errorf("%+v = %d %s", ok, status, out)
 		}
 	}

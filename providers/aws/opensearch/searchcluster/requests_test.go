@@ -20,6 +20,16 @@ func TestDeleteByPartialDate(t *testing.T) {
 	}
 
 	wantIDs(t, c, `{"match_all":{}}`, "1 2 3 4")
+
+	// The date before "||" is not rounded up, only a "/" step is.
+	put(t, c, "i", "next day", `{"when":"2024-01-02T12:00:00Z"}`)
+
+	for bound, want := range map[string]int{"2024-01-01||+1d": 0, "2024-01-01||+1d/d": 1} {
+		body := `{"query":{"range":{"when":{"gt":"2024-01-01","lte":"` + bound + `"}}}}`
+		if res, err := c.DeleteByQuery("i", []byte(body), ResolveOptions{}); err != nil || res.Deleted != want {
+			t.Errorf("up to %s deleted = %+v, %v, want %d", bound, res, err, want)
+		}
+	}
 }
 
 func TestConditionalUpdates(t *testing.T) {
@@ -123,4 +133,42 @@ func TestSearchAfterEarlyDate(t *testing.T) {
 	if got := strings.Join(searchIDs(t, c, `{"sort":["d"],"search_after":[2024]}`), " "); got != "2" {
 		t.Fatalf("after 2024 ms = %q, want 2", got)
 	}
+}
+
+// Every index reads the cursor with its own mapping or the unmapped_type, also
+// when it is the first one or has no hit.
+func TestSearchAfterAcrossIndexes(t *testing.T) {
+	c, _ := newTestCluster(t)
+	put(t, c, "a", "none", `{}`)
+	put(t, c, "b", "x", `{"tag":"x","at":"2024-01-01"}`)
+	put(t, c, "b", "z", `{"tag":"z","at":"2024-01-03"}`)
+
+	for _, tt := range []struct{ field, kind, missing, after, want string }{
+		{"tag.keyword", "keyword", "_first", `"x"`, "z"},
+		{"tag.keyword", "keyword", "_last", `"x"`, "z none"},
+		{"tag.keyword", "keyword", "_first", `null`, "x z"},
+		{"at", "date", "_last", `"2024-01-02"`, "z none"},
+	} {
+		body := `{"sort":[{"` + tt.field + `":{"order":"asc","unmapped_type":"` + tt.kind + `","missing":"` + tt.missing +
+			`"}}],"search_after":[` + tt.after + `]}`
+
+		res, err := c.Search("a,b", []byte(body), ResolveOptions{})
+		if err != nil {
+			t.Errorf("%s: %v", body, err)
+
+			continue
+		}
+
+		var ids []string
+		for i := range res.Hits.Hits {
+			ids = append(ids, res.Hits.Hits[i].ID)
+		}
+
+		if got := strings.Join(ids, " "); got != tt.want || res.Hits.Total.Value != 3 {
+			t.Errorf("%s = %q of %d, want %q of 3", body, got, res.Hits.Total.Value, tt.want)
+		}
+	}
+
+	_, err := c.Search("b", []byte(`{"query":{"match_none":{}},"sort":["at"],"search_after":["no date"]}`), ResolveOptions{})
+	wantError(t, err, cerrors.InvalidArgument, illegalArgument)
 }

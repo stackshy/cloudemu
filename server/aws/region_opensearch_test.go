@@ -33,7 +33,7 @@ func TestWireRegionOpenSearchDataPlane(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	get := func(host, path string) int {
+	get := func(host, path string) (int, string) {
 		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
 		if host != "" {
 			req.Host = host
@@ -47,21 +47,33 @@ func TestWireRegionOpenSearchDataPlane(t *testing.T) {
 		}
 		defer resp.Body.Close()
 
-		_, _ = io.Copy(io.Discard, resp.Body)
+		body, _ := io.ReadAll(resp.Body)
 
-		return resp.StatusCode
+		return resp.StatusCode, string(body)
 	}
 
-	if s := get(aws.ToString(out.DomainStatus.Endpoint), "/_cluster/health"); s != http.StatusOK {
-		t.Errorf("by host = %d", s)
-	}
+	for _, tt := range []struct {
+		host, path string
+		status     int
+		want       []string
+	}{
+		{
+			aws.ToString(out.DomainStatus.Endpoint), "/_cluster/health", http.StatusOK,
+			[]string{`:west-dom"`, `"number_of_nodes":1,`},
+		},
+		{"", "/_opensearch/us-west-2/west-dom/_cluster/health", http.StatusOK, []string{`:west-dom"`, `"number_of_nodes":1,`}},
+		{"", "/_opensearch/us-east-1/west-dom/_cluster/health", http.StatusNotFound, []string{`"Message":`}},
+	} {
+		status, body := get(tt.host, tt.path)
+		if status != tt.status {
+			t.Errorf("%q %s = %d %s, want %d", tt.host, tt.path, status, body, tt.status)
+		}
 
-	if s := get("", "/_opensearch/us-west-2/west-dom/_cluster/health"); s != http.StatusOK {
-		t.Errorf("by path = %d", s)
-	}
-
-	if s := get("", "/_opensearch/us-east-1/west-dom/_cluster/health"); s != http.StatusNotFound {
-		t.Errorf("other region = %d, want 404", s)
+		for _, want := range tt.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%q %s = %s, want %s in it", tt.host, tt.path, body, want)
+			}
+		}
 	}
 }
 
