@@ -46,6 +46,8 @@ type Mock struct {
 	keyRings *memstore.Store[driver.GCPKeyRing]
 	keys     *memstore.Store[cryptoKey]
 	versions *memstore.Store[keyVersion]
+	autokeys *memstore.Store[driver.GCPAutokeyConfig] // set ones, by config name
+	ancestry Ancestry
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -61,6 +63,7 @@ func New(opts *config.Options) *Mock {
 		keyRings: memstore.New[driver.GCPKeyRing](counted),
 		keys:     memstore.New[cryptoKey](counted),
 		versions: memstore.New[keyVersion](counted),
+		autokeys: memstore.New[driver.GCPAutokeyConfig](counted),
 	}
 }
 

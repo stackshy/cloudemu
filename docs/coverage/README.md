@@ -112,7 +112,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `kinesis`: AWS [Kinesis](./aws/kinesis.md) (39 operations)
 - `kinesisvideo`: AWS [KinesisVideo](./aws/kinesisvideo.md) (17 operations)
 - `kms`: AWS [KMS](./aws/kms.md) (54 operations)
-- `kms-gcp`: GCP [KMS](./gcp/kms.md) (23 operations)
+- `kms-gcp`: GCP [KMS](./gcp/kms.md) (26 operations)
 - `kusto`: Azure [Kusto](./azure/kusto.md) (15 operations)
 - `loadbalancer`: AWS [ELB](./aws/elb.md), Azure [LB](./azure/lb.md), GCP [LB](./gcp/lb.md) (19 operations)
 - `loadtesting`: Azure [LoadTesting](./azure/loadtesting.md) (5 operations)

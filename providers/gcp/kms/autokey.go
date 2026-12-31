@@ -1,0 +1,112 @@
+package kms
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	driver "github.com/stackshy/cloudemu/v2/services/kms/driver"
+	crmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
+)
+
+const (
+	autokeyStateActive        = "ACTIVE"
+	autokeyStateUninitialized = "UNINITIALIZED"
+)
+
+// Ancestry returns a project and the resources above it, bottom up.
+type Ancestry func(ctx context.Context, project string) ([]crmdriver.ResourceID, error)
+
+// SetAncestry wires the lookup of the folder a project is in.
+func (m *Mock) SetAncestry(fn Ancestry) {
+	m.ancestry = fn
+}
+
+func autokeyName(parent string) string { return parent + "/autokeyConfig" }
+
+// GetAutokeyConfig returns the settings of parent, unset ones until written.
+func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAutokeyConfig, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cfg, ok := m.autokeys.Get(autokeyName(parent))
+	if !ok {
+		cfg = driver.GCPAutokeyConfig{Parent: parent, State: autokeyStateUninitialized}
+	}
+
+	return cfg, nil
+}
+
+// UpdateAutokeyConfig writes the key project and resolution mode that mask
+// names.
+func (m *Mock) UpdateAutokeyConfig(
+	_ context.Context, in *driver.GCPAutokeyConfig, mask []string,
+) (driver.GCPAutokeyConfig, error) {
+	if len(mask) == 0 {
+		return driver.GCPAutokeyConfig{}, invalid("update_mask is required")
+	}
+
+	if in.KeyProject != "" && !strings.HasPrefix(in.KeyProject, "projects/") {
+		return driver.GCPAutokeyConfig{}, invalid("key_project must be in the form projects/{project}")
+	}
+
+	modes := []string{"", "DEDICATED_KEY_PROJECT", "RESOURCE_PROJECT", "DISABLED"}
+	if !slices.Contains(modes, in.ResolutionMode) {
+		return driver.GCPAutokeyConfig{}, invalid("invalid key_project_resolution_mode %q", in.ResolutionMode)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cfg, _ := m.autokeys.Get(autokeyName(in.Parent))
+	cfg.Parent = in.Parent
+
+	for _, field := range mask {
+		switch field {
+		case "keyProject", "key_project":
+			cfg.KeyProject = in.KeyProject
+		case "keyProjectResolutionMode", "key_project_resolution_mode":
+			cfg.ResolutionMode = in.ResolutionMode
+		default:
+			return driver.GCPAutokeyConfig{}, invalid("invalid update_mask field %q", field)
+		}
+	}
+
+	cfg.State = autokeyStateUninitialized
+	if cfg.KeyProject != "" || cfg.ResolutionMode != "" {
+		cfg.State = autokeyStateActive
+	}
+
+	m.autokeys.Set(autokeyName(in.Parent), cfg)
+
+	return cfg, nil
+}
+
+// EffectiveAutokeyConfig returns the settings of parent, else those of the
+// folder a project is in.
+func (m *Mock) EffectiveAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
+	cfg, err := m.GetAutokeyConfig(ctx, parent)
+	if err != nil || cfg.State == autokeyStateActive {
+		return cfg, err
+	}
+
+	project, isProject := strings.CutPrefix(parent, "projects/")
+	if !isProject || m.ancestry == nil {
+		return cfg, nil
+	}
+
+	above, err := m.ancestry(ctx, project)
+	if err != nil {
+		return driver.GCPAutokeyConfig{}, err
+	}
+
+	for _, r := range above {
+		if r.Type != "folder" {
+			continue
+		}
+
+		return m.GetAutokeyConfig(ctx, "folders/"+r.ID)
+	}
+
+	return cfg, nil
+}

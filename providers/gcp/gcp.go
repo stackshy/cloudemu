@@ -295,6 +295,7 @@ func New(opts ...config.Option) *Provider {
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.GCS.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
+	p.KMS.SetAncestry(p.ResourceManager.Mock.GetAncestry)
 	p.CloudLogging.SetProjects(p.ResourceManager.Mock)
 	p.FCM.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())

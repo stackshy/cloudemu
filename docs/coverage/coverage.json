@@ -17682,11 +17682,19 @@
             "name": "DestroyCryptoKeyVersion"
           },
           {
+            "name": "EffectiveAutokeyConfig",
+            "doc": "EffectiveAutokeyConfig returns the settings that apply to parent: its"
+          },
+          {
             "name": "Encrypt",
             "doc": "Encrypt uses the version ref names, or the key's primary version."
           },
           {
             "name": "GenerateRandomBytes"
+          },
+          {
+            "name": "GetAutokeyConfig",
+            "doc": "GetAutokeyConfig returns the Autokey settings of a folder or project,"
           },
           {
             "name": "GetCryptoKey"
@@ -17717,6 +17725,10 @@
           },
           {
             "name": "RestoreCryptoKeyVersion"
+          },
+          {
+            "name": "UpdateAutokeyConfig",
+            "doc": "UpdateAutokeyConfig writes the fields of cfg that mask names."
           },
           {
             "name": "UpdateCryptoKey"
@@ -17907,10 +17919,16 @@
         "name": "DestroyCryptoKeyVersion"
       },
       {
+        "name": "EffectiveAutokeyConfig"
+      },
+      {
         "name": "Encrypt"
       },
       {
         "name": "GenerateRandomBytes"
+      },
+      {
+        "name": "GetAutokeyConfig"
       },
       {
         "name": "GetCryptoKey"
@@ -17944,6 +17962,9 @@
       },
       {
         "name": "RestoreCryptoKeyVersion"
+      },
+      {
+        "name": "UpdateAutokeyConfig"
       },
       {
         "name": "UpdateCryptoKey"

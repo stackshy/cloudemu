@@ -57,6 +57,12 @@ func ProjectInstances() Group {
 	return Group{name: "gcp-shared-project-instances", template: "/v1/projects/{project}/instances/**"}
 }
 
+// ProjectVerbs is the group of one project and the verbs on it, such as
+// showEffectiveAutokeyConfig of Cloud KMS.
+func ProjectVerbs() Group {
+	return Group{name: "gcp-shared-project", template: "/v1/projects/{project}"}
+}
+
 // Choose returns the route of one member of g. The router gives a request to
 // the first member, in the order of the server's handlers, whose claims accepts
 // it. claims may look at stored state, but only through the provider's route

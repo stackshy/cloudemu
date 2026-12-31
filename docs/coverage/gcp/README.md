@@ -40,7 +40,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [GKEBackup](./gkebackup.md): 11 operations
 - [GKEHub](./gkehub.md): 16 operations
 - [IAM](./iam.md): 40 operations
-- [KMS](./kms.md): 23 operations
+- [KMS](./kms.md): 26 operations
 - [LB](./lb.md): 19 operations
 - [LRO](./lro.md): 1 operation
 - [ManagedKafka](./managedkafka.md): 13 operations
