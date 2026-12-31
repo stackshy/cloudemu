@@ -2,6 +2,8 @@ services/aoss/driver.AOSS.BatchGetEffectiveLifecyclePolicy	allow	-	the server as
 services/azuresearch/driver.SearchControl.UpdateService	allow	-	the server patches with PatchService, which also takes the identity and disableLocalAuth
 services/backupdr/driver.BackupDR.GetOperation	allow	-	the shared operations poll of the GCP server answers it
 services/bedrockagentruntime/driver.QueryGenerator.GenerateQuery	allow	-	the server asks with TransformQuery, which takes the transformation mode
+services/bigquery/driver.BigQuery.ListDatasets	allow	-	the server lists with ListDatasetsPage, which pages and filters
+services/bigquery/driver.BigQuery.ListTables	allow	-	the server lists with ListTablesPage, which pages
 services/cache/driver.Cache.Decr	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
 services/cache/driver.Cache.DecrBy	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine
 services/cache/driver.Cache.Delete	allow	-	the Redis protocol, which no cloud HTTP API carries; clients use the endpoint of --cache-engine

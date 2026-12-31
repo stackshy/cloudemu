@@ -48,16 +48,35 @@ func TestDiscoveryDocument(t *testing.T) {
 		"/$discovery/rest",
 		"/run.googleapis.com/$discovery/rest?version=v2",
 	} {
-		if status, out := do(t, ts, http.MethodGet, path, ""); status != http.StatusNotFound {
-			t.Errorf("GET %s = %d (id %v), want 404", path, status, out["id"])
+		if status := rawStatus(t, ts, http.MethodGet, path, ""); status != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, status)
 		}
 	}
 
-	if status, _ := do(t, ts, http.MethodPost, "/$discovery/rest?version=v2", "{}"); status == http.StatusOK {
+	if status := rawStatus(t, ts, http.MethodPost, "/$discovery/rest?version=v2", "{}"); status == http.StatusOK {
 		t.Error("POST of the discovery path succeeded")
 	}
 
 	mustDo(t, ts, http.MethodGet, strings.TrimPrefix(doc["baseUrl"].(string), ts.URL)+"projects/p/datasets", "")
+}
+
+// rawStatus sends a request and returns only its status code, because a path
+// BigQuery declines may be answered by Cloud Storage with an XML error.
+func rawStatus(t *testing.T, ts *httptest.Server, method, path, body string) int {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+
+	return resp.StatusCode
 }
 
 // TestDiscoveryDocumentAPIHint covers requests that name an API by path alias
