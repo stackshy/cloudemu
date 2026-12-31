@@ -536,12 +536,27 @@ func TestSDKSecretIAMCondition(t *testing.T) {
 	for _, version := range []int64{0, 1} {
 		policy.Version = version
 		_, err = secrets.SetIamPolicy(name, req).Do()
-		require.True(t, isHTTPStatus(err, http.StatusBadRequest), "version %d: %v", version, err)
+		requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT",
+			fmt.Sprintf("policy version %d cannot contain the conditional binding for role roles/viewer; use version 3", version))
 	}
 
 	policy.Version = 3
 	set, err := secrets.SetIamPolicy(name, req).Do()
 	require.NoError(t, err)
+	for _, call := range []*sm.ProjectsSecretsGetIamPolicyCall{
+		secrets.GetIamPolicy(name), secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(1),
+	} {
+		legacy, err := call.Do()
+		require.NoError(t, err)
+		require.Equal(t, int64(1), legacy.Version)
+		require.Equal(t, set.Etag, legacy.Etag)
+		require.Len(t, legacy.Bindings, 1)
+		require.Nil(t, legacy.Bindings[0].Condition)
+		require.Regexp(t, "^roles/viewer_withcond_[0-9a-f]+$", legacy.Bindings[0].Role)
+		require.Equal(t, set.Bindings[0].Members, legacy.Bindings[0].Members)
+	}
+	_, err = secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(2).Do()
+	requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid policy version 2")
 	got, err := secrets.GetIamPolicy(name).OptionsRequestedPolicyVersion(3).Do()
 	require.NoError(t, err)
 
@@ -669,5 +684,44 @@ func TestSDKVersionFields(t *testing.T) {
 
 	if sec.Etag == "" {
 		t.Fatal("secret Etag empty, want an opaque tag")
+	}
+}
+
+func TestSDKSecretIAMPolicyValidation(t *testing.T) {
+	svc := newSMService(t)
+	name := mustCreateSecret(t, svc, "invalid-policy")
+	for _, tc := range []struct {
+		version       int64
+		role, message string
+	}{
+		{2, "roles/viewer", "invalid policy version 2"},
+		{4, "roles/viewer", "invalid policy version 4"},
+		{1, "", `invalid role ""`},
+		{1, "viewer", `invalid role "viewer"`},
+	} {
+		_, err := svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{Policy: &sm.Policy{
+			Version: tc.version, Bindings: []*sm.Binding{{Role: tc.role, Members: []string{"user:a@example.com"}}},
+		}}).Do()
+		requireSMError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT", tc.message)
+	}
+	got, err := svc.Projects.Secrets.GetIamPolicy(name).Do()
+	require.NoError(t, err)
+	require.Empty(t, got.Bindings)
+}
+
+func TestSDKSecretNotFoundNamesTheResource(t *testing.T) {
+	svc := newSMService(t)
+	for _, name := range []string{"projects/p/secrets/x", "projects/p/locations/us-central1/secrets/x"} {
+		want := "Secret [" + name + "] not found."
+		_, err := svc.Projects.Secrets.Get(name).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.GetIamPolicy(name).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.SetIamPolicy(name, &sm.SetIamPolicyRequest{Policy: &sm.Policy{Version: 1}}).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
+		_, err = svc.Projects.Secrets.TestIamPermissions(name, &sm.TestIamPermissionsRequest{
+			Permissions: []string{"secretmanager.versions.access"},
+		}).Do()
+		requireSMError(t, err, http.StatusNotFound, "NOT_FOUND", want)
 	}
 }

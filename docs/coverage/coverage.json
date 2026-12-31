@@ -27880,7 +27880,11 @@
           },
           {
             "name": "GetSecretIAMPolicy",
-            "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+            "doc": "GetSecretIAMPolicy returns the default version 1 view of the policy."
+          },
+          {
+            "name": "GetSecretIAMPolicyVersion",
+            "doc": "GetSecretIAMPolicyVersion returns the policy with up to the requested"
           },
           {
             "name": "GetSecretLocation"
@@ -27892,6 +27896,10 @@
           {
             "name": "ListSecretLocations",
             "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
+            "name": "ListSecretLocationsFiltered",
+            "doc": "ListSecretLocationsFiltered applies a Secret Manager list filter before pagination."
           },
           {
             "name": "PatchSecret",

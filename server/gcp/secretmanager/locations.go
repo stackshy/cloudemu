@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -63,7 +64,16 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 		return
 	}
 
-	locations, err := h.gcp.ListSecretLocations(r.Context())
+	ctx := scope.WithProject(r.Context(), rt.project)
+	var (
+		locations []secretsdriver.GCPLocation
+		err       error
+	)
+	if filter := r.URL.Query().Get("filter"); filter != "" {
+		locations, err = h.gcp.ListSecretLocationsFiltered(ctx, filter)
+	} else {
+		locations, err = h.gcp.ListSecretLocations(ctx)
+	}
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -72,14 +82,6 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 	all := make([]locationJSON, 0, len(locations))
 	for _, l := range locations {
 		all = append(all, toLocationJSON(rt.project, l))
-	}
-
-	filter := r.URL.Query().Get("filter")
-
-	all, err = filterLocations(all, filter)
-	if err != nil {
-		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
-		return
 	}
 
 	page, err := pagination.KeyedPage(all,
@@ -91,23 +93,6 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, listLocationsResponse{Locations: page.Items, NextPageToken: page.NextPageToken})
-}
-
-func filterLocations(all []locationJSON, filter string) ([]locationJSON, error) {
-	match, err := compileFilter(filter)
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]locationJSON, 0, len(all))
-
-	for _, l := range all {
-		if match(filterItem(l)) {
-			out = append(out, l)
-		}
-	}
-
-	return out, nil
 }
 
 func toLocationJSON(project string, l secretsdriver.GCPLocation) locationJSON {

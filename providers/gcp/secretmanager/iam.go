@@ -2,6 +2,8 @@ package secretmanager
 
 import (
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -16,10 +18,18 @@ const conditionalPolicyVersion = 3
 // roleExpr matches a predefined role or a project or organization custom role.
 const roleExpr = `^((projects|organizations)/[^/]+/)?roles/[^/]+$`
 
-// GetSecretIAMPolicy returns the secret's stored IAM policy. An existing secret
-// with no policy yet returns an empty, versioned policy (real GCP never 404s
-// getIamPolicy on an existing resource).
+// GetSecretIAMPolicy returns the default view for clients that omit the version.
 func (m *Mock) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCPIAMPolicy, error) {
+	return m.GetSecretIAMPolicyVersion(ctx, name, 0)
+}
+
+// GetSecretIAMPolicyVersion formats a copy so a legacy read cannot change the
+// stored policy. See https://cloud.google.com/iam/docs/allow-policies#versions.
+func (m *Mock) GetSecretIAMPolicyVersion(ctx context.Context, name string, version int) (*driver.GCPIAMPolicy, error) {
+	if err := checkPolicyVersion(version); err != nil {
+		return nil, err
+	}
+
 	sd, err := m.find(ctx, name)
 	if err != nil {
 		return nil, err
@@ -29,7 +39,25 @@ func (m *Mock) GetSecretIAMPolicy(ctx context.Context, name string) (*driver.GCP
 		return &driver.GCPIAMPolicy{Version: 1, Etag: resourceiamdriver.InitialEtag()}, nil
 	}
 
-	return sd.iam.Clone(), nil
+	policy := sd.iam.Clone()
+	policy.Version = 1
+	for i := range policy.Bindings {
+		b := &policy.Bindings[i]
+		if b.Condition == nil {
+			continue
+		}
+		if version == conditionalPolicyVersion {
+			policy.Version = conditionalPolicyVersion
+			break
+		}
+
+		// IAM marks conditional roles with an opaque hash in version 1.
+		const suffixBytes = 10
+		digest := sha256.Sum256([]byte(fmt.Sprintf("%q", *b.Condition)))
+		b.Role += fmt.Sprintf("_withcond_%x", digest[:suffixBytes])
+		b.Condition = nil
+	}
+	return policy, nil
 }
 
 // SetSecretIAMPolicy stores the secret's IAM policy and returns it with a
@@ -63,13 +91,20 @@ func (m *Mock) SetSecretIAMPolicy(ctx context.Context, name string, policy drive
 	return stored.Clone(), nil
 }
 
+func checkPolicyVersion(version int) error {
+	switch version {
+	case 0, 1, conditionalPolicyVersion:
+		return nil
+	default:
+		return invalid("invalid policy version %d: valid values are 0, 1 and 3", version)
+	}
+}
+
 // checkPolicy enforces the policy version, role and member rules of
 // https://cloud.google.com/iam/docs/reference/rest/v1/Policy.
 func checkPolicy(policy *driver.GCPIAMPolicy) error {
-	switch policy.Version {
-	case 0, 1, conditionalPolicyVersion:
-	default:
-		return invalid("invalid policy version %d: valid values are 0, 1 and 3", policy.Version)
+	if err := checkPolicyVersion(policy.Version); err != nil {
+		return err
 	}
 
 	for _, b := range policy.Bindings {

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/secretfilter"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -43,4 +44,28 @@ func (m *Mock) GetSecretLocation(ctx context.Context, id string) (*driver.GCPLoc
 	}
 
 	return nil, errors.New(errors.NotFound, "location "+id+" not found")
+}
+
+// ListSecretLocationsFiltered matches the public fields of each location.
+func (m *Mock) ListSecretLocationsFiltered(ctx context.Context, filter string) ([]driver.GCPLocation, error) {
+	match, err := secretfilter.Compile(filter)
+	if err != nil {
+		return nil, errors.NewReason(errors.InvalidArgument, "invalidArgument", "invalid filter: "+filter)
+	}
+	all, err := m.ListSecretLocations(ctx)
+	if err != nil {
+		return nil, err
+	}
+	project, _ := splitScope(m.project(ctx))
+	out := make([]driver.GCPLocation, 0, len(all))
+	for _, l := range all {
+		if match(map[string]any{
+			"name":        "projects/" + project + "/locations/" + l.ID,
+			"locationId":  l.ID,
+			"displayName": l.DisplayName,
+		}) {
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }

@@ -384,3 +384,27 @@ func TestCreateSecretRequiresReplication(t *testing.T) {
 		t.Fatalf("a refused create stored the secret: %v", err)
 	}
 }
+
+func TestListSecretLocationsFiltered(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := scope.WithProject(t.Context(), "other")
+	all, err := m.ListSecretLocations(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, all)
+	unfiltered, err := m.ListSecretLocationsFiltered(ctx, "")
+	require.NoError(t, err)
+	assert.Equal(t, all, unfiltered)
+
+	for _, filter := range []string{
+		"location_id=us-central1", "displayName=IOWA", "name=projects/other/locations/us-central1",
+	} {
+		got, err := m.ListSecretLocationsFiltered(ctx, filter)
+		require.NoError(t, err)
+		assert.Equal(t, []driver.GCPLocation{{ID: "us-central1", DisplayName: "Iowa"}}, got, filter)
+	}
+	none, err := m.ListSecretLocationsFiltered(ctx, "name=projects/p/locations/us-central1")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	_, err = m.ListSecretLocationsFiltered(ctx, "((")
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+}

@@ -12,6 +12,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/secretfilter"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -221,7 +222,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route)
 
 	filter := r.URL.Query().Get("filter")
 
-	match, err := compileFilter(filter)
+	match, err := secretfilter.Compile(filter)
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
 		return

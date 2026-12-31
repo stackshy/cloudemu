@@ -312,6 +312,8 @@ type GCPSecrets interface {
 	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
 	// ListSecretLocations returns the locations of the request project.
 	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
+	// ListSecretLocationsFiltered applies a Secret Manager list filter before pagination.
+	ListSecretLocationsFiltered(ctx context.Context, filter string) ([]GCPLocation, error)
 	GetSecretLocation(ctx context.Context, id string) (*GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
@@ -337,9 +339,11 @@ type GCPSecrets interface {
 	// mask. A non-empty patch.Etag must match the secret's currently stored
 	// etag or the call fails with GCPReasonEtagMismatch.
 	PatchSecret(ctx context.Context, name string, patch GCPSecretPatch) (*SecretInfo, error)
-	// GetSecretIAMPolicy returns the secret's stored IAM policy (an empty
-	// versioned policy when none has been set).
+	// GetSecretIAMPolicy returns the default version 1 view of the policy.
 	GetSecretIAMPolicy(ctx context.Context, name string) (*GCPIAMPolicy, error)
+	// GetSecretIAMPolicyVersion returns the policy with up to the requested
+	// version. Request version 3 to read binding conditions.
+	GetSecretIAMPolicyVersion(ctx context.Context, name string, version int) (*GCPIAMPolicy, error)
 	// SetSecretIAMPolicy stores the secret's IAM policy and returns it with a
 	// refreshed etag.
 	SetSecretIAMPolicy(ctx context.Context, name string, policy GCPIAMPolicy) (*GCPIAMPolicy, error)
