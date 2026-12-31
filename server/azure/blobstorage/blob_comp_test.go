@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -123,6 +125,37 @@ func TestSDKStageAndCommitBlockList(t *testing.T) {
 
 	if got := e.download(t, "k1"); got != "Hello, block world" {
 		t.Errorf("committed blob = %q, want %q", got, "Hello, block world")
+	}
+}
+
+func TestSDKStageBlockRefusesAnotherIDLength(t *testing.T) {
+	e := newBlobEnv(t)
+	ctx := context.Background()
+	bb := e.blockBlob(t, "/ctr1/k1")
+
+	stage := func(id string) error {
+		_, err := bb.StageBlock(ctx, id, streaming.NopCloser(bytes.NewReader([]byte("x"))), nil)
+
+		return err
+	}
+
+	if err := stage("YQ=="); err != nil {
+		t.Fatalf("first block: %v", err)
+	}
+
+	err := stage("YWJjZGVm")
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidBlobOrBlock" {
+		t.Fatalf("block with a longer ID: want 400 InvalidBlobOrBlock, got %v", err)
+	}
+
+	if err := stage("Yg=="); err != nil {
+		t.Fatalf("block with an ID of the same length: %v", err)
+	}
+
+	if _, err := bb.CommitBlockList(ctx, []string{"YQ==", "Yg=="}, nil); err != nil {
+		t.Fatalf("CommitBlockList: %v", err)
 	}
 }
 

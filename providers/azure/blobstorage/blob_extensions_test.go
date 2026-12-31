@@ -2,8 +2,12 @@ package blobstorage
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -37,6 +41,63 @@ func TestStageAndCommitBlockList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "foobar", string(obj.Data))
 	assert.Equal(t, "text/plain", obj.Info.ContentType)
+}
+
+func TestStageBlockRefusesAnotherIDLength(t *testing.T) {
+	ctx := context.Background()
+	clk := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(clk)))
+	require.NoError(t, m.CreateBucket(ctx, "c1"))
+
+	refused := func(blob, id string) {
+		t.Helper()
+
+		err := m.StageBlock(ctx, "c1", blob, id, []byte("no"))
+		assert.Equal(t, driver.BlobReasonInvalidBlobOrBlock, cerrors.ReasonOf(err), "id %q: %v", id, err)
+	}
+
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("foo")))
+	refused("k1", "YWJjZGVm")
+	refused("k1", "YQ")
+
+	// Another blob has its own length, and an ID sent again replaces its block.
+	require.NoError(t, m.StageBlock(ctx, "c1", "k2", "YWJjZGVm", []byte("other")))
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("new")))
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "Yg==", []byte("bar")))
+
+	_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("YQ==", "Yg=="), "text/plain", nil, nil)
+	require.NoError(t, err)
+
+	obj, err := m.GetObject(ctx, "c1", "k1")
+	require.NoError(t, err)
+	assert.Equal(t, "newbar", string(obj.Data))
+
+	// Only blocks that still wait for a commit count: neither committed ones nor
+	// expired ones do.
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("after commit")))
+	refused("k1", "YQ==")
+	clk.Advance(stagedBlockTTL + time.Second)
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("after expiry")))
+}
+
+// Two uploads at once with IDs of different lengths cannot both go in.
+func TestStageBlockIDLengthHoldsForConcurrentUploads(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "c1"))
+
+	for i := range 50 {
+		blob := fmt.Sprintf("k%d", i)
+		errs := make([]error, 2)
+
+		var wg sync.WaitGroup
+		for j, id := range []string{"YQ==", "YWJjZGVm"} {
+			wg.Go(func() { errs[j] = m.StageBlock(ctx, "c1", blob, id, []byte("x")) })
+		}
+
+		wg.Wait()
+		assert.NotEqual(t, errs[0] == nil, errs[1] == nil, "blob %s: %v", blob, errs)
+	}
 }
 
 func TestPutBlockBlobContentPropertiesRoundTrip(t *testing.T) {
