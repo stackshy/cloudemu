@@ -522,6 +522,8 @@ func TestTopicConfigNames(t *testing.T) {
 		{"leader.replication.throttled.replicas", "banana"},
 		{"follower.replication.throttled.replicas", "0:1,2"},
 		{"message.format.version", "banana"},
+		{"compression.type", "ZSTD"},
+		{"message.timestamp.type", "createtime"},
 	} {
 		name, val := bad[0], bad[1]
 		bad := topic(map[string]string{name: val})
@@ -547,5 +549,34 @@ func TestTopicConfigNames(t *testing.T) {
 
 	if _, err := m.CreateTopic(ctx, valid); err != nil {
 		t.Fatalf("valid boundary configs: %v", err)
+	}
+
+	// Kafka trims a value and reads a boolean ignoring case; the value is
+	// stored as sent.
+	lenient := map[string]string{
+		"unclean.leader.election.enable": "False", "preallocate": "TRUE",
+		"retention.ms": " 2000 ", "compression.type": "zstd ",
+		"min.cleanable.dirty.ratio": "\t0.5\n",
+	}
+	loose := topic(lenient)
+	loose.ID = "t3"
+
+	got, err := m.CreateTopic(ctx, loose)
+	if err != nil {
+		t.Fatalf("create with lenient values: %v", err)
+	}
+
+	if !maps.Equal(got.Configs, lenient) {
+		t.Fatalf("create: configs = %q, want them as sent", got.Configs)
+	}
+
+	for name, val := range lenient {
+		if got, err = m.UpdateTopic(ctx, loose, []string{"configs." + name}); err != nil {
+			t.Fatalf("update %s=%q: %v", name, val, err)
+		}
+
+		if got.Configs[name] != val {
+			t.Fatalf("update %s = %q, want %q", name, got.Configs[name], val)
+		}
 	}
 }

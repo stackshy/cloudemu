@@ -154,7 +154,7 @@ var topicConfigRules = map[string]func(string) bool{
 	"unclean.leader.election.enable":          cfgBool,
 }
 
-func cfgBool(v string) bool { return v == "true" || v == "false" }
+func cfgBool(v string) bool { return strings.EqualFold(v, "true") || strings.EqualFold(v, "false") }
 
 func cfgAtLeast(minVal int64) func(string) bool {
 	return func(v string) bool {
@@ -179,7 +179,7 @@ func cfgInt32AtLeast(minVal int64) func(string) bool {
 
 // cfgThrottledReplicas accepts "*" or a list of partitionId:brokerId entries.
 func cfgThrottledReplicas(v string) bool {
-	if strings.TrimSpace(v) == "*" {
+	if v == "*" {
 		return true
 	}
 
@@ -203,7 +203,7 @@ func cfgOneOf(allowed ...string) func(string) bool {
 }
 
 func cfgCleanupPolicy(v string) bool {
-	if strings.TrimSpace(v) == "" {
+	if v == "" {
 		return false
 	}
 
@@ -538,7 +538,8 @@ func validateTopic(t *mkdriver.Topic) error {
 			return cerrors.Newf(cerrors.InvalidArgument, "configs: unknown topic config name %q", name)
 		}
 
-		if !check(value) {
+		// Kafka trims every value before it parses it (ConfigDef.parseType).
+		if !check(strings.TrimSpace(value)) {
 			return cerrors.Newf(cerrors.InvalidArgument, "configs: invalid value %q for topic config %q", value, name)
 		}
 	}
