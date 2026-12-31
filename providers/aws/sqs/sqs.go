@@ -669,7 +669,8 @@ func (m *Mock) SendMessage(ctx context.Context, input driver.SendMessageInput) (
 		return nil, err
 	}
 
-	if qd.maxMessageSize > 0 && len(input.Body) > qd.maxMessageSize {
+	messageSize := messageSizeBytes(input.Body, input.MessageAttributes)
+	if qd.maxMessageSize > 0 && messageSize > qd.maxMessageSize {
 		return nil, errors.Newf(errors.InvalidArgument,
 			"One or more parameters are invalid. Reason: Message must be shorter than %d bytes.", qd.maxMessageSize)
 	}
@@ -1513,7 +1514,7 @@ func (m *Mock) SendMessageBatch(
 
 	totalBytes := 0
 	for i := range entries {
-		totalBytes += len(entries[i].Body)
+		totalBytes += messageSizeBytes(entries[i].Body, entries[i].MessageAttributes)
 	}
 
 	if totalBytes > maxBatchRequestBytes {
@@ -1547,6 +1548,19 @@ func (m *Mock) SendMessageBatch(
 	}
 
 	return result, nil
+}
+
+// messageSizeBytes returns the SQS message size counted toward the per-message
+// and batch limits: the body plus every user message attribute component.
+// SystemAttributes are excluded because AWS does not count them toward message
+// size.
+func messageSizeBytes(body string, attrs map[string]driver.MessageAttributeValue) int {
+	size := len(body)
+	for name, attr := range attrs {
+		size += len(name) + len(attr.DataType) + len(attr.StringValue) + len(attr.BinaryValue)
+	}
+
+	return size
 }
 
 func batchEntryToSendInput(queue string, entry *driver.BatchSendEntry) driver.SendMessageInput {

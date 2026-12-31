@@ -448,6 +448,29 @@ func TestSendMessageBatchTotalSize(t *testing.T) {
 		requireNoError(t, recvErr)
 		assertEqual(t, 0, len(messages))
 	})
+
+	t.Run("counts user message attributes toward the aggregate", func(t *testing.T) {
+		m, _ := newTestMock()
+		q := createStdQueue(m, "batch-attrs-over-limit")
+		attrs := map[string]driver.MessageAttributeValue{
+			"x": {DataType: "String", StringValue: "abcdef"},
+		}
+
+		_, err := m.SendMessageBatch(ctx, q.URL, []driver.BatchSendEntry{
+			{ID: "a", Body: strings.Repeat("a", 524280), MessageAttributes: attrs},
+			{ID: "b", Body: strings.Repeat("b", 524280), MessageAttributes: attrs},
+		})
+		assertCode(t, err, errors.InvalidArgument)
+		assertEqual(t, "BatchRequestTooLong", errors.ReasonOf(err))
+		assertEqual(t, "Batch requests cannot be longer than 1048576 bytes. You have sent 1048586 bytes.", errors.Message(err))
+
+		messages, recvErr := m.ReceiveMessages(ctx, driver.ReceiveMessageInput{
+			QueueURL:    q.URL,
+			MaxMessages: 10,
+		})
+		requireNoError(t, recvErr)
+		assertEqual(t, 0, len(messages))
+	})
 }
 
 func TestDeleteMessageBatch(t *testing.T) {
@@ -616,6 +639,33 @@ func TestQueueMaximumMessageSize(t *testing.T) {
 		assertCode(t, err, errors.InvalidArgument)
 	})
 
+	t.Run("counts user message attributes toward the per-message limit", func(t *testing.T) {
+		attrMock, _ := newTestMock()
+		attrQueue, err := attrMock.CreateQueue(ctx, driver.QueueConfig{
+			Name: "attr-size-q", MaxMessageSize: 1024,
+		})
+		requireNoError(t, err)
+		attrs := map[string]driver.MessageAttributeValue{
+			"x": {DataType: "String", StringValue: "abcdef"},
+		}
+
+		_, err = attrMock.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: attrQueue.URL, Body: strings.Repeat("a", 1011), MessageAttributes: attrs,
+		})
+		requireNoError(t, err)
+
+		_, err = attrMock.SendMessage(ctx, driver.SendMessageInput{
+			QueueURL: attrQueue.URL, Body: strings.Repeat("b", 1012), MessageAttributes: attrs,
+		})
+		assertCode(t, err, errors.InvalidArgument)
+
+		messages, recvErr := attrMock.ReceiveMessages(ctx, driver.ReceiveMessageInput{
+			QueueURL: attrQueue.URL, MaxMessages: 10,
+		})
+		requireNoError(t, recvErr)
+		assertEqual(t, 1, len(messages))
+	})
+
 	t.Run("omitting a custom stored limit still conflicts", func(t *testing.T) {
 		custom, _ := newTestMock()
 		_, err := custom.CreateQueue(ctx, driver.QueueConfig{Name: "size-q", MaxMessageSize: 1024})
@@ -624,6 +674,17 @@ func TestQueueMaximumMessageSize(t *testing.T) {
 		_, err = custom.CreateQueue(ctx, driver.QueueConfig{Name: "size-q"})
 		assertCode(t, err, errors.AlreadyExists)
 	})
+}
+
+func TestMessageSizeBytes(t *testing.T) {
+	attrs := map[string]driver.MessageAttributeValue{
+		"str": {DataType: "String.custom", StringValue: "hi"},
+		"num": {DataType: "Number", StringValue: "42"},
+		"bin": {DataType: "Binary.png", BinaryValue: []byte{1, 2, 3}},
+	}
+
+	assertEqual(t, 48, messageSizeBytes("abc", attrs))
+	assertEqual(t, 3, messageSizeBytes("abc", nil))
 }
 
 func TestSetQueueAttributes(t *testing.T) {

@@ -118,6 +118,44 @@ func TestSDKSendMessageBatchTooLong(t *testing.T) {
 	}
 }
 
+// TestSDKSendMessageBatchTooLongFromAttributes covers the 1 MiB aggregate
+// limit counting user message attribute names, data types, and values.
+func TestSDKSendMessageBatchTooLongFromAttributes(t *testing.T) {
+	client, _ := newSDKClient(t)
+	ctx := context.Background()
+	url := mustCreateQueue(t, client, "too-long-attrs-batch")
+
+	attrs := map[string]types.MessageAttributeValue{
+		"x": {
+			DataType:    aws.String("String"),
+			StringValue: aws.String("abcdef"),
+		},
+	}
+	_, err := client.SendMessageBatch(ctx, &awssqs.SendMessageBatchInput{
+		QueueUrl: aws.String(url),
+		Entries: []types.SendMessageBatchRequestEntry{
+			{Id: aws.String("a"), MessageBody: aws.String(strings.Repeat("a", 524280)), MessageAttributes: attrs},
+			{Id: aws.String("b"), MessageBody: aws.String(strings.Repeat("b", 524280)), MessageAttributes: attrs},
+		},
+	})
+	const wantCode = "AWS.SimpleQueueService.BatchRequestTooLong"
+	if code := apiErrorCode(t, err); code != wantCode {
+		t.Fatalf("error code = %q, want %s", code, wantCode)
+	}
+
+	recv, err := client.ReceiveMessage(ctx, &awssqs.ReceiveMessageInput{
+		QueueUrl:            aws.String(url),
+		MaxNumberOfMessages: 10,
+	})
+	if err != nil {
+		t.Fatalf("ReceiveMessage: %v", err)
+	}
+
+	if len(recv.Messages) != 0 {
+		t.Fatalf("received %d messages, want 0 (rejected batch must enqueue nothing)", len(recv.Messages))
+	}
+}
+
 // TestSDKSendMessageBatchEmpty covers finding 3: an empty batch must reject with
 // EmptyBatchRequest across all three batch operations.
 func TestSDKSendMessageBatchEmpty(t *testing.T) {
