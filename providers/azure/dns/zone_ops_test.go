@@ -79,3 +79,24 @@ func TestCreateZoneIfAbsent(t *testing.T) {
 	_, err := m.CreateZoneIfAbsent(ctx, cfg)
 	require.NoError(t, err)
 }
+
+func TestZoneNamesIgnoreLetterCase(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	in := scope.Scope{Subscription: "sub", ResourceGroup: "rg"}
+
+	created, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "Example.com", Scope: in})
+	require.NoError(t, err)
+
+	_, err = m.CreateZoneIfAbsent(ctx, driver.ZoneConfig{Name: "example.COM", Scope: in})
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err))
+
+	updated, err := m.UpdateZone(ctx, driver.ZoneConfig{Name: "example.com", Scope: in, Tags: map[string]string{"env": "dev"}})
+	require.NoError(t, err)
+	assert.Equal(t, created.ID, updated.ID)
+	assert.Equal(t, "Example.com", updated.Name)
+
+	zones, err := m.ListZones(ctx, in)
+	require.NoError(t, err)
+	assert.Len(t, zones, 1)
+}

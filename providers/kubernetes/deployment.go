@@ -6,7 +6,11 @@ import (
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/validation"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -171,6 +175,10 @@ func (s *ClusterState) updateDeployment(req *Request, namespace, name string) (*
 		return nil, err
 	}
 
+	if err := deploymentSelectorError(cur, &in); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: in.DeepCopy()}, nil
 	}
@@ -230,6 +238,10 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 		return nil, err
 	}
 
+	if err := deploymentSelectorError(cur, patched); err != nil {
+		return nil, err
+	}
+
 	if req.dryRun() {
 		return &Result{Object: patched.DeepCopy()}, nil
 	}
@@ -249,6 +261,17 @@ func (s *ClusterState) patchDeployment(req *Request, namespace, name string) (*R
 	s.wDeployments.publish(EventModified, namespace, *patched.DeepCopy())
 
 	return &Result{Object: patched.DeepCopy()}, nil
+}
+
+// deploymentSelectorError answers 422, as the apiserver does, to an update or
+// patch that changes spec.selector.
+func deploymentSelectorError(cur, next *appsv1.Deployment) error {
+	errs := validation.ValidateImmutableField(next.Spec.Selector, cur.Spec.Selector, field.NewPath("spec", "selector"))
+	if len(errs) == 0 {
+		return nil
+	}
+
+	return statusError(&apierrors.NewInvalid(schema.GroupKind{Group: apiGroupApps, Kind: "Deployment"}, cur.Name, errs).ErrStatus)
 }
 
 // generationFor advances metadata.generation only when the spec actually

@@ -91,3 +91,61 @@ func TestSinkUpdateLeavesStoredDestination(t *testing.T) {
 	_, err = m.UpdateSink(ctx, "projects/p", "old", &driver.SinkUpdate{SetDestination: true, Destination: "still-bad"})
 	assert.Equal(t, errors.InvalidArgument, errors.GetCode(err))
 }
+
+func TestConcurrentMetricUpserts(t *testing.T) {
+	m := newTestMock()
+
+	var wg sync.WaitGroup
+
+	for range 16 {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, err := m.UpdateLogMetric(context.Background(), testProject,
+				&driver.LogBasedMetric{Name: "up", Filter: "severity>=ERROR"})
+			assert.NoError(t, err)
+		}()
+	}
+
+	wg.Wait()
+
+	metrics, err := m.ListLogMetrics(context.Background(), testProject)
+	require.NoError(t, err)
+	assert.Len(t, metrics, 1)
+}
+
+func TestUpdateMetricLabels(t *testing.T) {
+	m, ctx := newTestMock(), t.Context()
+	metric := &driver.LogBasedMetric{
+		Name: "requests", Filter: "severity>=INFO",
+		Labels:          []driver.MetricLabel{{Key: "k", ValueType: "STRING"}},
+		LabelExtractors: map[string]string{"k": "EXTRACT(jsonPayload.k)"},
+	}
+	_, err := m.CreateLogMetric(ctx, testProject, metric)
+	require.NoError(t, err)
+
+	metric.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "changed type: %v", err)
+
+	metric.Labels, metric.LabelExtractors = nil, nil
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "removed label: %v", err)
+
+	got, err := m.GetLogMetric(ctx, testProject, metric.Name)
+	require.NoError(t, err)
+	require.Equal(t, []driver.MetricLabel{{Key: "k", ValueType: "STRING"}}, got.Labels)
+
+	// The default label type is STRING. New labels and description changes are allowed.
+	metric.Labels = []driver.MetricLabel{{Key: "n", ValueType: "BOOL"}, {Key: "k", Description: "updated"}}
+	metric.LabelExtractors = map[string]string{"k": "EXTRACT(jsonPayload.k)", "n": "EXTRACT(jsonPayload.n)"}
+	updated, err := m.UpdateLogMetric(ctx, testProject, metric)
+	require.NoError(t, err)
+	assert.Equal(t, "updated", updated.Labels[1].Description)
+
+	updated.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, updated)
+	assert.True(t, errors.IsInvalidArgument(err), "changed returned label: %v", err)
+}
