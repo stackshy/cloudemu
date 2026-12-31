@@ -192,6 +192,10 @@ func (m *Mock) CreateAccountConnection(_ context.Context, cfg driver.AccountConn
 func (m *Mock) GetAccountConnection(
 	_ context.Context, resourceGroup, account, name string,
 ) (*driver.AccountConnection, error) {
+	if err := m.requireAccount(resourceGroup, account); err != nil {
+		return nil, err
+	}
+
 	c, ok := m.accountConnections.Get(childKey(resourceGroup, account, csConnectionsColl, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "connection %q not found", name)
@@ -206,6 +210,10 @@ func (m *Mock) GetAccountConnection(
 func (m *Mock) UpdateAccountConnection(
 	_ context.Context, resourceGroup, account, name string, upd driver.AccountConnectionUpdate,
 ) (*driver.AccountConnection, error) {
+	if err := m.requireAccount(resourceGroup, account); err != nil {
+		return nil, err
+	}
+
 	k := childKey(resourceGroup, account, csConnectionsColl, name)
 
 	var result *driver.AccountConnection
@@ -227,6 +235,10 @@ func (m *Mock) UpdateAccountConnection(
 func (m *Mock) DeleteAccountConnection(ctx context.Context, resourceGroup, account, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup,
 		"Microsoft.CognitiveServices/accounts/connections", account, name)
+
+	if err := m.requireAccount(resourceGroup, account); err != nil {
+		return err
+	}
 
 	if !m.accountConnections.Delete(childKey(resourceGroup, account, csConnectionsColl, name)) {
 		return errors.Newf(errors.NotFound, "connection %q not found", name)
@@ -280,6 +292,10 @@ func (m *Mock) CreateProjectConnection(_ context.Context, cfg driver.AccountConn
 func (m *Mock) GetProjectConnection(
 	_ context.Context, resourceGroup, account, project, name string,
 ) (*driver.AccountConnection, error) {
+	if err := m.requireProject(resourceGroup, account, project); err != nil {
+		return nil, err
+	}
+
 	c, ok := m.projectConnections.Get(projectConnectionKey(resourceGroup, account, project, name))
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "project connection %q not found", name)
@@ -294,6 +310,10 @@ func (m *Mock) GetProjectConnection(
 func (m *Mock) UpdateProjectConnection(
 	_ context.Context, resourceGroup, account, project, name string, upd driver.AccountConnectionUpdate,
 ) (*driver.AccountConnection, error) {
+	if err := m.requireProject(resourceGroup, account, project); err != nil {
+		return nil, err
+	}
+
 	k := projectConnectionKey(resourceGroup, account, project, name)
 
 	var result *driver.AccountConnection
@@ -315,6 +335,10 @@ func (m *Mock) UpdateProjectConnection(
 func (m *Mock) DeleteProjectConnection(ctx context.Context, resourceGroup, account, project, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup,
 		"Microsoft.CognitiveServices/accounts/projects/connections", account, project, name)
+
+	if err := m.requireProject(resourceGroup, account, project); err != nil {
+		return err
+	}
 
 	if !m.projectConnections.Delete(projectConnectionKey(resourceGroup, account, project, name)) {
 		return errors.Newf(errors.NotFound, "project connection %q not found", name)

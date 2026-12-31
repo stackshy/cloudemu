@@ -101,6 +101,9 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "https://aoai-updated.example.com", *apiKeyProps.Target)
 	assert.Equal(t, armcognitiveservices.ConnectionCategoryAzureOpenAI, *apiKeyProps.Category)
+	require.Contains(t, apiKeyProps.Metadata, "env")
+	require.NotNil(t, apiKeyProps.Metadata["env"])
+	assert.Equal(t, "dev", *apiKeyProps.Metadata["env"])
 	assertNoConnKey("account connection GET after PATCH", gotAcctConn.Properties)
 
 	acctPage, err := acctConnClient.NewListPager(rg, acct, nil).NextPage(ctx)
@@ -129,7 +132,7 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	assert.Equal(t, "https://search.example.com", *aadProps.Target)
 
 	// PATCH project connection.
-	_, err = projConnClient.Update(ctx, rg, acct, "proj-1", "proj-search", &armcognitiveservices.ProjectConnectionsClientUpdateOptions{
+	updatedProjConn, err := projConnClient.Update(ctx, rg, acct, "proj-1", "proj-search", &armcognitiveservices.ProjectConnectionsClientUpdateOptions{
 		Connection: &armcognitiveservices.ConnectionUpdateContent{
 			Properties: &armcognitiveservices.AADAuthTypeConnectionProperties{
 				Target: to.Ptr("https://search-v2.example.com"),
@@ -137,6 +140,10 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	aadProps, ok = updatedProjConn.Properties.(*armcognitiveservices.AADAuthTypeConnectionProperties)
+	require.True(t, ok, "expected AADAuthTypeConnectionProperties after PATCH, got %T", updatedProjConn.Properties)
+	assert.Equal(t, "https://search-v2.example.com", *aadProps.Target)
+	assert.Equal(t, armcognitiveservices.ConnectionCategoryCognitiveSearch, *aadProps.Category)
 
 	// List with includeAll=true returns both project connection and shared account connection.
 	projPageAll, err := projConnClient.NewListPager(rg, acct, "proj-1", &armcognitiveservices.ProjectConnectionsClientListOptions{
