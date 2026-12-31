@@ -20,6 +20,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -46,13 +47,7 @@ func newCostExplorerClient(t *testing.T) *ce.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return ce.NewFromConfig(cfg, func(o *ce.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }
@@ -277,13 +272,7 @@ func newMultiRegionCostExplorerClient(t *testing.T) *ce.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(ctx,
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return ce.NewFromConfig(cfg, func(o *ce.Options) { o.BaseEndpoint = aws.String(ts.URL) })
 }

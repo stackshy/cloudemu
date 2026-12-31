@@ -1,0 +1,186 @@
+# get a missing key
+GET rg:Microsoft.Compute/sshPublicKeys/ghost?api-version=2023-09-01
+
+# update a missing key
+PATCH rg:Microsoft.Compute/sshPublicKeys/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# delete a missing key
+DELETE rg:Microsoft.Compute/sshPublicKeys/ghost?api-version=2023-09-01
+
+# generate a pair for a missing key
+POST rg:Microsoft.Compute/sshPublicKeys/ghost/generateKeyPair?api-version=2023-09-01
+
+# create a key without a location
+PUT rg:Microsoft.Compute/sshPublicKeys/key?api-version=2023-09-01
+{"properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
+
+# create a key in another region
+PUT rg:Microsoft.Compute/sshPublicKeys/west?api-version=2023-09-01
+{"location":"westus","properties":{"publicKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILLQzj6zPrPl44uI8cOTzRFrek7E8SUa9+Dd9cM8MxKv"}}
+
+# get the key of another region
+GET rg:Microsoft.Compute/sshPublicKeys/west?api-version=2023-09-01
+
+# create an empty disk without a size
+PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Empty"}}}
+
+# create a disk without creation data or size
+PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+{"location":"eastus","properties":{}}
+
+# create a disk without a create option
+PUT rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+{"properties":{"creationData":{},"diskSizeGB":10}}
+
+# get the disk without a location
+GET rg:Microsoft.Compute/disks/d?api-version=2023-04-02
+
+# create a disk in another region
+PUT rg:Microsoft.Compute/disks/west?api-version=2023-04-02
+{"location":"westus","properties":{"diskSizeGB":10}}
+
+# repeat the disk without a location
+PUT rg:Microsoft.Compute/disks/west?api-version=2023-04-02
+{"properties":{"diskSizeGB":12}}
+
+# get the disk of another region
+GET rg:Microsoft.Compute/disks/west?api-version=2023-04-02
+
+# get a missing disk
+GET rg:Microsoft.Compute/disks/ghost?api-version=2023-04-02
+
+# get a disk of another group
+GET rg2:Microsoft.Compute/disks/d?api-version=2023-04-02
+
+# delete a missing disk
+DELETE rg:Microsoft.Compute/disks/ghost?api-version=2023-04-02
+
+# grant access to a missing disk
+POST rg:Microsoft.Compute/disks/ghost/beginGetAccess?api-version=2023-04-02
+{"access":"Read","durationInSeconds":60}
+
+# revoke access to a missing disk
+POST rg:Microsoft.Compute/disks/ghost/endGetAccess?api-version=2023-04-02
+
+# grant access to a disk without a level or duration
+POST rg:Microsoft.Compute/disks/d/beginGetAccess?api-version=2023-04-02
+{}
+
+# grant access to a disk with a negative duration
+POST rg:Microsoft.Compute/disks/d/beginGetAccess?api-version=2023-04-02
+{"access":"Write","durationInSeconds":-5}
+
+# create a disk from a missing snapshot
+PUT rg:Microsoft.Compute/disks/copy?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/ghost"}}}
+
+# create a disk from a disk
+PUT rg:Microsoft.Compute/disks/copy2?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+
+# create a snapshot without a source
+PUT rg:Microsoft.Compute/snapshots/s?api-version=2023-04-02
+{"location":"eastus","properties":{}}
+
+# create a snapshot of a missing disk
+PUT rg:Microsoft.Compute/snapshots/s?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/ghost"}}}
+
+# create a snapshot of an id that is no disk
+PUT rg:Microsoft.Compute/snapshots/s?api-version=2023-04-02
+{"location":"eastus","properties":{"creationData":{"createOption":"Copy","sourceResourceId":"vol-1"}}}
+
+# create a snapshot without a location
+PUT rg:Microsoft.Compute/snapshots/s?api-version=2023-04-02
+{"properties":{"creationData":{"sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+
+# create a snapshot in another region
+PUT rg:Microsoft.Compute/snapshots/west?api-version=2023-04-02
+{"location":"westus","properties":{"creationData":{"sourceResourceId":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}
+
+# get the snapshot of another region
+GET rg:Microsoft.Compute/snapshots/west?api-version=2023-04-02
+
+# get a missing snapshot
+GET rg:Microsoft.Compute/snapshots/ghost?api-version=2023-04-02
+
+# update a missing snapshot
+PATCH rg:Microsoft.Compute/snapshots/ghost?api-version=2023-04-02
+{"tags":{"a":"b"}}
+
+# delete a missing snapshot
+DELETE rg:Microsoft.Compute/snapshots/ghost?api-version=2023-04-02
+
+# grant access to a missing snapshot
+POST rg:Microsoft.Compute/snapshots/ghost/beginGetAccess?api-version=2023-04-02
+{}
+
+# revoke access to a missing snapshot
+POST rg:Microsoft.Compute/snapshots/ghost/endGetAccess?api-version=2023-04-02
+
+# grant access to a snapshot without a level or duration
+POST rg:Microsoft.Compute/snapshots/s/beginGetAccess?api-version=2023-04-02
+{}
+
+# create an image without a source
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{}}
+
+# create an image of a missing machine
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"sourceVirtualMachine":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/virtualMachines/ghost"}}}
+
+# create an image of an id that is no machine
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"sourceVirtualMachine":{"id":"i-1"}}}
+
+# create an image from a malformed snapshot id
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"storageProfile":{"osDisk":{"snapshot":{"id":"snap"}}}}}
+
+# create an image from a missing snapshot
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"storageProfile":{"osDisk":{"snapshot":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/ghost"}}}}}
+
+# create an image from a malformed disk id
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"storageProfile":{"osDisk":{"managedDisk":{"id":"disk"}}}}}
+
+# create an image from a missing disk
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"storageProfile":{"osDisk":{"managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/ghost"}}}}}
+
+# create an image from a disk of another group
+PUT rg2:Microsoft.Compute/images/i?api-version=2023-09-01
+{"location":"eastus","properties":{"storageProfile":{"osDisk":{"managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk
+PUT rg:Microsoft.Compute/images/i?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk without osType
+PUT rg:Microsoft.Compute/images/noostype?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osState":"Generalized","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a disk with an unknown osState
+PUT rg:Microsoft.Compute/images/badosstate?api-version=2023-09-01
+{"properties":{"storageProfile":{"osDisk":{"osType":"Linux","osState":"Bogus","managedDisk":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/disks/d"}}}}}
+
+# create an image from a snapshot
+PUT rg:Microsoft.Compute/images/snap?api-version=2023-09-01
+{"location":"westus","properties":{"storageProfile":{"osDisk":{"osType":"Windows","osState":"Specialized","snapshot":{"id":"/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/snapshots/s"}}}}}
+
+# get the image of another region
+GET rg:Microsoft.Compute/images/snap?api-version=2023-09-01
+
+# get a missing image
+GET rg:Microsoft.Compute/images/ghost?api-version=2023-09-01
+
+# update a missing image
+PATCH rg:Microsoft.Compute/images/ghost?api-version=2023-09-01
+{"tags":{"a":"b"}}
+
+# delete a missing image
+DELETE rg:Microsoft.Compute/images/ghost?api-version=2023-09-01

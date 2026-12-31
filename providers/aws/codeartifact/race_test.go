@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -29,12 +30,12 @@ func TestConcurrentCreateDomainExactlyOneWins(t *testing.T) {
 
 			_, err := m.CreateDomain(context.Background(), &driver.CreateDomainInput{Name: "same-name"})
 
-			var apiErr *driver.APIError
+			var apiErr *cerrors.Error
 
 			switch {
 			case err == nil:
 				wins.Add(1)
-			case errors.As(err, &apiErr) && apiErr.Exception == driver.ExConflict:
+			case errors.As(err, &apiErr) && apiErr.Reason == driver.ExConflict:
 				conflicts.Add(1)
 			}
 		}()

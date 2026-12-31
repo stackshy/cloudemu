@@ -9,17 +9,16 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	rex "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -285,25 +284,25 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("")})
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, len(out.Resources), 3, "control bucket + EKS cluster + node group")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:cluster"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:cluster"),
 			"EKS cluster must be indexed")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:nodegroup"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:nodegroup"),
 			"EKS node group must be indexed")
 	})
 
-	t.Run("service:kubernetes narrows to the EKS resources", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+	t.Run("service:eks narrows to the EKS resources", func(t *testing.T) {
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 		assert.Len(t, out.Resources, 2, "cluster + node group, not the bucket")
 	})
 
 	t.Run("cluster ARN is EKS-shaped", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 
 		var clusterARN string
 		for _, r := range out.Resources {
-			if aws.ToString(r.ResourceType) == "kubernetes:cluster" {
+			if aws.ToString(r.ResourceType) == "eks:cluster" {
 				clusterARN = aws.ToString(r.Arn)
 			}
 		}
@@ -326,13 +325,7 @@ func rexHasResourceType(resources []rextypes.Resource, want string) bool {
 func newREXClient(t *testing.T, baseURL string) *rex.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")),
-	)
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "k", "s", "")
 
 	return rex.NewFromConfig(cfg, func(o *rex.Options) {
 		o.BaseEndpoint = aws.String(baseURL)

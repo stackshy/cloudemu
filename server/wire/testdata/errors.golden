@@ -1,0 +1,11 @@
+[pairs]
+## awsjson.WriteError 400 SerializationException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SerializationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SerializationException"
+}
+

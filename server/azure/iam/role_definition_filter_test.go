@@ -14,7 +14,7 @@ import (
 // TestSDKAzureIAMRoleDefinitionFilterByName is what azurerm does to resolve
 // role_definition_name: list roleDefinitions at the assignment scope with
 // $filter=roleName eq '<name>' and require exactly one result. The id must be
-// rooted at the queried scope and carry the well-known built-in GUID.
+// rooted at the subscription and carry the well-known built-in GUID.
 func TestSDKAzureIAMRoleDefinitionFilterByName(t *testing.T) {
 	cf, ts := newClientFactory(t)
 	roleDefs := cf.NewRoleDefinitionsClient()
@@ -53,7 +53,7 @@ func TestSDKAzureIAMRoleDefinitionFilterByName(t *testing.T) {
 				t.Fatalf("got %d role definitions, want exactly 1", len(got))
 			}
 
-			wantID := c.scope + "/providers/Microsoft.Authorization/roleDefinitions/" + c.guid
+			wantID := testScope + "/providers/Microsoft.Authorization/roleDefinitions/" + c.guid
 			if id := getStringPtr(got[0].ID); id != wantID {
 				t.Fatalf("id = %q, want %q", id, wantID)
 			}

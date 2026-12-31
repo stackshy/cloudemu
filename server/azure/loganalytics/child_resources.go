@@ -3,8 +3,9 @@ package loganalytics
 import (
 	"net/http"
 
-	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
 // childRequest is the inbound CreateOrUpdate body for a workspace child.
@@ -41,7 +42,7 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 			return
 		}
 
-		h.listChildren(w, rp)
+		h.listChildren(w, r, rp)
 
 		return
 	}
@@ -50,9 +51,9 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	case http.MethodPut:
 		h.putChild(w, r, rp)
 	case http.MethodGet:
-		h.getChild(w, rp)
+		h.getChild(w, r, rp)
 	case http.MethodDelete:
-		h.deleteChild(w, rp)
+		h.deleteChild(w, r, rp)
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -64,54 +65,67 @@ func (h *Handler) putChild(w http.ResponseWriter, r *http.Request, rp *azurearm.
 		return
 	}
 
-	res := &laprov.ChildResource{
-		Workspace: workspaceKey(rp), Kind: rp.SubResource, Name: rp.SubResourceName,
-		Etag: req.Etag, Properties: req.Properties,
+	child := &logdriver.ChildResource{
+		Kind: rp.SubResource, Name: rp.SubResourceName, Etag: req.Etag, Properties: req.Properties,
 	}
 	if rp.SubResource == subTables {
-		res.Properties = withProvisioningState(res.Properties)
+		child.Properties = withProvisioningState(child.Properties)
 	}
 
-	h.arm.SetChild(res)
-	azurearm.WriteJSON(w, http.StatusOK, h.childToJSON(rp, res))
-}
-
-func (h *Handler) getChild(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	res, ok := h.arm.Child(workspaceKey(rp), rp.SubResource, rp.SubResourceName)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", rp.SubResource+" "+rp.SubResourceName+" not found")
+	res, err := h.logs.PutWorkspaceChild(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, child)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, h.childToJSON(rp, res))
 }
 
-// deleteChild removes a workspace child. The missing-resource status differs per
-// child type, matching the Log Analytics REST reference exactly:
-//   - tables:        204 No Content ("Resource does not exist")
-//   - dataExports:   404 Not Found (documented response, which the SDK ignores)
-//   - savedSearches: only 200 is documented; a miss falls through to a 404
-//     ErrorResponse ("Other Status Codes")
-func (h *Handler) deleteChild(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	if h.arm.DeleteChild(workspaceKey(rp), rp.SubResource, rp.SubResourceName) {
+func (h *Handler) getChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	res, err := h.logs.GetWorkspaceChild(r.Context(),
+		rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
+	if cerrors.IsNotFound(err) {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, rp.SubResource+" "+rp.SubResourceName+" not found"))
+		return
+	}
+
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, h.childToJSON(rp, res))
+}
+
+// deleteChild removes a workspace child. A child whose absence is no error
+// answers 204.
+func (h *Handler) deleteChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	existed, err := h.logs.DeleteWorkspaceChild(r.Context(),
+		rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	if existed {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 
-	if rp.SubResource == subTables {
-		w.WriteHeader(http.StatusNoContent)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h *Handler) listChildren(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	items, err := h.logs.ListWorkspaceChildren(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, rp.SubResource)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "NotFound", rp.SubResource+" "+rp.SubResourceName+" not found")
-}
-
-func (h *Handler) listChildren(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	items := h.arm.Children(workspaceKey(rp), rp.SubResource)
 	out := childListResult{Value: make([]childJSON, 0, len(items))}
 
-	for _, res := range items {
-		out.Value = append(out.Value, h.childToJSON(rp, res))
+	for i := range items {
+		out.Value = append(out.Value, h.childToJSON(rp, &items[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
@@ -120,7 +134,7 @@ func (h *Handler) listChildren(w http.ResponseWriter, rp *azurearm.ResourcePath)
 // childToJSON renders a stored child as its ARM envelope. The id nests the child
 // under the workspace ARM id; the type is the parent/child dotted form real ARM
 // returns.
-func (*Handler) childToJSON(rp *azurearm.ResourcePath, res *laprov.ChildResource) childJSON {
+func (*Handler) childToJSON(rp *azurearm.ResourcePath, res *logdriver.ChildResource) childJSON {
 	wsID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeWorkspaces, rp.ResourceName)
 
 	return childJSON{

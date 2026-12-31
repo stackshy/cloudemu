@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -193,7 +195,7 @@ func TestMetricFilterDefaultValuePerPeriod(t *testing.T) {
 	putMessages(t, m, "INFO c")
 	require.Len(t, mon.inNamespace("App"), 3)
 
-	raw, err := m.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 	require.NoError(t, m.Restore(ctx, raw))
 

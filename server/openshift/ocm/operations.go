@@ -1,48 +1,14 @@
 package ocm
 
 import (
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"strconv"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsregions"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
+	ocmdriver "github.com/stackshy/cloudemu/v2/services/ocm/driver"
 )
-
-// tokenLifetime is how long a minted SSO access token claims to be valid.
-const tokenLifetime = 900 * time.Second
-
-// serveToken mints an SSO access token for any credentials, so `rosa login`
-// (client-credentials or offline-token grant) succeeds against the emulator.
-// The token is an unsigned JWT: rosa (ocm-sdk-go) parses it without verifying
-// the signature and reads exp and typ, and rejects a token that is not a JWT.
-// Nothing checks it.
-func (*Handler) serveToken(w http.ResponseWriter, _ *http.Request) {
-	now := time.Now()
-
-	writeJSON(w, http.StatusOK, tokenResponse{
-		AccessToken: unsignedJWT(map[string]any{
-			"jti": "cloudemu-ocm-" + idgen.GenerateID(""), "typ": "Bearer",
-			"iat": now.Unix(), "exp": now.Add(tokenLifetime).Unix(),
-			"preferred_username": "cloudemu", "sub": "cloudemu",
-		}),
-		TokenType: "Bearer",
-		ExpiresIn: int(tokenLifetime.Seconds()),
-		Scope:     "openid",
-	})
-}
-
-// unsignedJWT encodes claims as a JWT with "alg":"none" and an empty signature.
-func unsignedJWT(claims map[string]any) string {
-	enc := base64.RawURLEncoding
-	payload, _ := json.Marshal(claims)
-
-	return enc.EncodeToString([]byte(`{"alg":"none","typ":"JWT"}`)) + "." + enc.EncodeToString(payload) + "."
-}
 
 func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request) {
 	var body struct {
@@ -59,7 +25,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in := ocm.ClusterInput{Name: body.Name, Properties: body.Properties}
+	in := ocmdriver.ClusterInput{Name: body.Name, Properties: body.Properties}
 	if body.AWS != nil && body.AWS.STS != nil {
 		in.STSRoleARN = body.AWS.STS.RoleARN
 		in.STSSupportRoleARN = body.AWS.STS.SupportRoleARN
@@ -110,7 +76,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 
 	match, err := parseSearch(q.Get("search"))
 	if err != nil {
-		writeOCMError(w, http.StatusBadRequest, err.Error())
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return
 	}
@@ -166,8 +132,8 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, id strin
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) getCredentials(w http.ResponseWriter, _ *http.Request, id string) {
-	kubeconfig, err := h.be.Kubeconfig(id)
+func (h *Handler) getCredentials(w http.ResponseWriter, r *http.Request, id string) {
+	kubeconfig, err := h.be.Kubeconfig(r.Context(), id)
 	if err != nil {
 		writeCErr(w, err)
 
@@ -187,38 +153,12 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeOCMError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		writeCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid request body: "+err.Error()))
 
 		return false
 	}
 
 	return true
-}
-
-// writeOCMError writes the OCM error envelope. Real OCM uses the numeric HTTP
-// status as the error id, builds the code from it (CLUSTERS-MGMT-404) and
-// links the error under /api/clusters_mgmt/v1/errors/{id}.
-func writeOCMError(w http.ResponseWriter, status int, reason string) {
-	id := strconv.Itoa(status)
-	writeJSON(w, status, ocmError{
-		Kind: "Error", ID: id, Href: ocmErrorsPath + id, Code: "CLUSTERS-MGMT-" + id, Reason: reason,
-	})
-}
-
-// writeCErr maps a cloudemu error to the OCM error envelope + HTTP status.
-func writeCErr(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		status = http.StatusNotFound
-	case cerrors.IsInvalidArgument(err):
-		status = http.StatusBadRequest
-	case cerrors.IsAlreadyExists(err):
-		status = http.StatusConflict
-	}
-
-	writeOCMError(w, status, err.Error())
 }
 
 // normalizeVersion strips OCM's "openshift-v" version-id prefix to a bare

@@ -2,6 +2,7 @@ package blobstorage
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -48,4 +49,45 @@ func TestRegenerateStorageAccountKeyInvalidName(t *testing.T) {
 	_, err := m.RegenerateStorageAccountKey(ctx, "acct1", "key9")
 	require.Error(t, err)
 	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
+// TestKeysUnderLock: of many first reads one key pair is kept, and rotations of
+// both keys at the same time lose none.
+func TestKeysUnderLock(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const callers = 32
+
+	first := make([]string, callers)
+
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() {
+			keys, err := m.ListStorageAccountKeys(ctx, "acct1")
+			if err == nil && len(keys) == 2 {
+				first[i] = keys[0].Value + keys[1].Value
+			}
+		})
+	}
+	wg.Wait()
+
+	for i := range first {
+		require.Equal(t, first[0], first[i], "two first reads got different keys")
+	}
+
+	for range callers {
+		before, err := m.ListStorageAccountKeys(ctx, "acct1")
+		require.NoError(t, err)
+
+		for _, name := range []string{"key1", "key2"} {
+			wg.Go(func() { _, _ = m.RegenerateStorageAccountKey(ctx, "acct1", name) })
+		}
+		wg.Wait()
+
+		after, err := m.ListStorageAccountKeys(ctx, "acct1")
+		require.NoError(t, err)
+		require.NotEqual(t, before[0].Value, after[0].Value, "the rotation of key1 was lost")
+		require.NotEqual(t, before[1].Value, after[1].Value, "the rotation of key2 was lost")
+	}
 }

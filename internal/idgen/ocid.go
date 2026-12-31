@@ -11,6 +11,10 @@ const DefaultRealm = "oc1"
 // regionCodeLen is the length of the region code embedded in an OCID.
 const regionCodeLen = 3
 
+// ocidPrefixParts is the number of dot-separated segments up to and including
+// an OCID's resource type.
+const ocidPrefixParts = 2
+
 // regionCodes maps an OCI region name to the three-letter code that appears
 // inside an OCID.
 //
@@ -103,4 +107,15 @@ func GlobalOCID(resourceType, realm string) string {
 // leading "a" run of a real one and the shared monotonic counter.
 func uniqueSuffix() string {
 	return fmt.Sprintf("aaaaaaaa%016x", next())
+}
+
+// OCIDType returns the resource type segment of an OCID, or "" for a string
+// that is not one.
+func OCIDType(id string) string {
+	parts := strings.SplitN(id, ".", ocidPrefixParts+1)
+	if len(parts) <= ocidPrefixParts {
+		return ""
+	}
+
+	return parts[1]
 }

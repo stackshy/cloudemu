@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // serviceDirectorySnapshot is the full serialized state of the Service Directory
 // mock. Each store holds fully-exported driver value types keyed by their full
@@ -21,10 +21,13 @@ type serviceDirectorySnapshot struct {
 	Endpoints  json.RawMessage `json:"endpoints,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every namespace, service, and endpoint as JSON.
-// includeAssets is unused: Service Directory is control-plane only and holds no
+// IncludeBodies is unused: Service Directory is control-plane only and holds no
 // bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -48,14 +51,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every namespace, service, and endpoint under its original
 // resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap serviceDirectorySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("servicedirectory: parse snapshot: %w", err)
 	}
 

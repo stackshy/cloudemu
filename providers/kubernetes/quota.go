@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"fmt"
-	"net/http"
 	"strconv"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -207,7 +206,7 @@ func quotaExceededStatus(quotaName, resourcePlural, group string, used, limit in
 	return &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
 		Status:   metav1.StatusFailure,
-		Code:     http.StatusForbidden,
+		Code:     statusForbidden,
 		Reason:   metav1.StatusReasonForbidden,
 		Message:  msg,
 	}

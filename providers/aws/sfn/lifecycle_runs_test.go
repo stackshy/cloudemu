@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
 
@@ -102,7 +104,8 @@ func TestCloseCancelsParkedRuns(t *testing.T) {
 	}
 }
 
-// Restore stops the runs of the state it replaces.
+// A run that was parked when the state was saved comes back ABORTED, and the
+// Close of the replaced provider stops the run itself.
 func TestRestoreCancelsParkedRuns(t *testing.T) {
 	p := newAWS(t)
 	ctx := context.Background()
@@ -111,22 +114,27 @@ func TestRestoreCancelsParkedRuns(t *testing.T) {
 	def := `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
 	arn := startStandard(t, p, "restore", def, `{}`)
 
-	snap, err := p.SFN.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, p.SFN, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
 	base := runtime.NumGoroutine()
 
-	if err = p.SFN.Restore(ctx, snap); err != nil {
-		t.Fatalf("Restore: %v", err)
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
 	}
 
 	if n := settledGoroutines(base - 1); n >= base {
-		t.Fatalf("goroutines after Restore = %d, want below %d (the parked run stopped)", n, base)
+		t.Fatalf("goroutines after Close = %d, want below %d (the parked run stopped)", n, base)
 	}
 
-	got, _ := p.SFN.DescribeExecution(ctx, arn)
+	restored := newAWS(t)
+	if err = restored.SFN.Restore(ctx, snap); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, _ := restored.SFN.DescribeExecution(ctx, arn)
 	if got.Status != driver.ExecStatusAborted {
 		t.Fatalf("restored in-flight execution = %s, want ABORTED", got.Status)
 	}
@@ -293,7 +301,7 @@ func TestRestoreAcceptsLegacyClosedTokenLedger(t *testing.T) {
 	token := "AQCEAAAAKgAAAAMAAAAAAAAAAelegacy"
 
 	legacy := `{"tasks":{"` + token + `":"arn:aws:states:us-east-1:000000000000:execution:sm:e"}}`
-	if err := p.SFN.Restore(ctx, []byte(legacy)); err != nil {
+	if err := p.SFN.Restore(ctx, snapshot.Segment{State: []byte(legacy)}); err != nil {
 		t.Fatalf("Restore of legacy snapshot: %v", err)
 	}
 

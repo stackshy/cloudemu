@@ -1,6 +1,6 @@
 // Package mysqlflex provides an in-memory mock of Azure Database for MySQL,
 // Flexible Server. It implements relationaldb/driver.RelationalDB so the same
-// backend serves both the portable API (relationaldb.DB) and the SDK-compat
+// backend serves both the typed Go API and the SDK-compat
 // HTTP layer (server/azure/mysqlflex).
 //
 // MySQL Flexible Server is flat: a flexibleServer maps directly to a database
@@ -18,7 +18,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -56,7 +59,13 @@ var (
 
 // Mock is the in-memory Azure MySQL Flexible Server implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
+
+	// engineOps holds a server while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	instances *memstore.Store[rdsdriver.Instance]
 	snapshots *memstore.Store[rdsdriver.Snapshot]
@@ -64,6 +73,10 @@ type Mock struct {
 	databases      *memstore.Store[rdsdriver.Database]
 	firewallRules  *memstore.Store[rdsdriver.FirewallRule]
 	configurations *memstore.Store[rdsdriver.Configuration]
+	// adminPasswords holds the administrator password of each server with a
+	// real database, to make that again after a restore. No operation returns
+	// it.
+	adminPasswords *memstore.Store[string]
 
 	// instSettle overlays a transient Starting / Updating window over a server's
 	// stored available state so create/modify/restart report the real Azure
@@ -74,16 +87,23 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new MySQL Flexible Server mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:      memstore.New[rdsdriver.Instance](),
-		snapshots:      memstore.New[rdsdriver.Snapshot](),
-		databases:      memstore.New[rdsdriver.Database](),
-		firewallRules:  memstore.New[rdsdriver.FirewallRule](),
-		configurations: memstore.New[rdsdriver.Configuration](),
+		writes:         writes,
+		instances:      memstore.New[rdsdriver.Instance](counted),
+		snapshots:      memstore.New[rdsdriver.Snapshot](counted),
+		databases:      memstore.New[rdsdriver.Database](counted),
+		firewallRules:  memstore.New[rdsdriver.FirewallRule](counted),
+		configurations: memstore.New[rdsdriver.Configuration](counted),
+		adminPasswords: memstore.New[string](counted),
 		instSettle:     settle.NewSet(),
 		opts:           opts,
 	}
@@ -104,7 +124,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // emitInstanceMetrics pushes a representative datapoint set on the
 // Microsoft.DBforMySQL/flexibleServers namespace, matching the metric names
 // that real Azure Monitor surfaces for MySQL Flex.
-func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readOps, writeOps float64) {
+func (m *Mock) emitInstanceMetrics(ctx context.Context, instanceID string, cpuPct, connections, readOps, writeOps float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -112,7 +132,7 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readO
 	now := m.opts.Clock.Now()
 	dims := map[string]string{"resourceId": m.armResourceID(instanceID)}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "cpu_percent",
 			Value: cpuPct, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "active_connections",
@@ -123,7 +143,9 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuPct, connections, readO
 			Value: readOps, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: providerNamespace + "/" + resourceTypeFlexible, MetricName: "iops",
 			Value: writeOps, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 func (m *Mock) armResourceID(instanceID string) string {
@@ -154,11 +176,18 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "server name is required")
 	}
 
+	if err := checkHAMode(cfg.HighAvailabilityMode); err != nil {
+		return nil, err
+	}
+
 	// Resolve the engine up front so dbengine matches the family (cfg.Engine may
 	// arrive empty; Azure MySQL Flex is always MySQL).
 	if cfg.Engine == "" {
 		cfg.Engine = defaultEngine
 	}
+
+	release := m.engineOps.HoldKeys(ctx, cfg.ID)
+	defer release()
 
 	inst, err := m.reserveInstance(cfg)
 	if err != nil {
@@ -181,7 +210,8 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out.State = m.settleState(cfg.ID, out.State)
 
-	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	release()
+	m.emitInstanceMetrics(ctx, cfg.ID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return &out, nil
 }
@@ -194,12 +224,20 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.instances.Get(cfg.ID); ok {
+	if stored, ok := m.instances.Get(cfg.ID); ok {
+		if !stored.Scope.Matches(cfg.Scope) {
+			return rdsdriver.Instance{}, nameInUse(cfg.ID)
+		}
+
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "MySQL Flexible Server %q already exists", cfg.ID)
 	}
 
 	inst := m.newInstance(cfg)
 	m.instances.Set(cfg.ID, inst)
+
+	if m.opts.DatabaseEngine != nil {
+		m.adminPasswords.Set(cfg.ID, cfg.MasterUserPassword)
+	}
 
 	return inst, nil
 }
@@ -265,7 +303,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		SubnetGroupName:         cfg.SubnetGroupName,
 		Location:                region,
 		AvailabilityZone:        cfg.AvailabilityZone,
-		HighAvailabilityMode:    cfg.HighAvailabilityMode,
+		HighAvailabilityMode:    rdsdriver.HAModeOr(cfg.HighAvailabilityMode, cfg.MultiAZ),
 		StandbyAvailabilityZone: cfg.StandbyAvailabilityZone,
 		AzureFlex:               resolveFlexOptions(cfg.AzureFlex),
 		CreatedAt:               m.opts.Clock.Now().UTC(),
@@ -298,6 +336,7 @@ func (m *Mock) rollbackReserved(id string) {
 	defer m.mu.Unlock()
 
 	m.instances.Delete(id)
+	m.adminPasswords.Delete(id)
 }
 
 // DescribeInstances returns all instances if ids is empty, else only matching ones.
@@ -339,21 +378,58 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.ModifyInstanceInScope(ctx, id, input, scope.Scope{})
+}
+
+// GetInstanceInScope returns a server of filter.
+func (m *Mock) GetInstanceInScope(_ context.Context, id string, filter scope.Scope) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
 	}
 
-	// Rotate the administrator password on the backing engine (a no-op when the
-	// request carries none) so the new credential actually authenticates (the
-	// MySQL engine recreates the user).
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+	if !inst.Scope.Matches(filter) {
+		return nil, outOfScope(id)
+	}
+
+	inst.State = m.settleState(inst.ID, inst.State)
+
+	return &inst, nil
+}
+
+// ModifyInstanceInScope applies the supplied changes to a server of filter.
+//
+//nolint:gocritic // input matches the driver interface signature.
+func (m *Mock) ModifyInstanceInScope(
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, filter scope.Scope,
+) (*rdsdriver.Instance, error) {
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
 		return nil, err
 	}
 
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if inst, ok := m.instances.Get(id); ok && !inst.Scope.Matches(filter) {
+		return nil, outOfScope(id)
+	}
+
+	if err := m.rotatePassword(ctx, id, input.MasterUserPassword); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
+	}
+
+	inst := stored.Clone()
 	applyModify(&inst, &input)
 
 	m.instances.Set(id, inst)
@@ -367,6 +443,27 @@ func (m *Mock) ModifyInstance(
 	out.State = m.settleState(id, out.State)
 
 	return &out, nil
+}
+
+// rotatePassword sets a new administrator password on the real database backing
+// the server, if any, so the new credential authenticates. An empty password is
+// a no-op. The caller holds the server's engine key and not mu: the engine can
+// take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id, password string) error {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
+	}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return err
+	}
+
+	if password != "" && m.opts.DatabaseEngine != nil {
+		m.adminPasswords.Set(id, password)
+	}
+
+	return nil
 }
 
 // applyModify overlays the non-empty fields of input onto inst; a zero-valued
@@ -395,6 +492,9 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 
 	if input.MultiAZ != nil {
 		inst.MultiAZ = *input.MultiAZ
+		if rdsdriver.HAEnabled(inst.HighAvailabilityMode) != inst.MultiAZ {
+			inst.HighAvailabilityMode = rdsdriver.HAModeOr("", inst.MultiAZ)
+		}
 	}
 
 	applyModifyHA(inst, input)
@@ -466,15 +566,15 @@ func (m *Mock) DeleteInstanceInScope(ctx context.Context, id string, filter scop
 	return m.deleteInstanceScoped(ctx, id, filter)
 }
 
-// PurgeResourceGroup deletes every server recorded under the resource group,
+// Purge deletes every server recorded under the resource group,
 // with its databases, firewall rules and configurations. It backs the ARM
 // resource-group delete cascade. An unscoped server is never selected.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	var errs []error
 
 	for _, id := range m.instances.Keys() {
 		inst, ok := m.instances.Get(id)
-		if !ok || !inst.Scope.InResourceGroup(subscription, resourceGroup) {
+		if !ok || !inst.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 			continue
 		}
 
@@ -486,27 +586,32 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 	return errors.Join(errs...)
 }
 
-// deleteInstanceScoped performs the get-check-delete under a single lock
-// acquisition so the scope check and the delete are atomic. A zero filter
+// deleteInstanceScoped checks the scope, removes the server, then tears the
+// real database down without holding mu. The engine key keeps a create, a
+// password change or another delete of the same server out meanwhile. A zero filter
 // matches any scope (see scope.Scope.Matches), so DeleteInstance's unscoped
 // callers are unaffected.
-func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) (err error) {
+	at := m.serverScope(id)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforMySQL/flexibleServers", id)
+
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
 
 	inst, ok := m.instances.Get(id)
 	if !ok || !inst.Scope.Matches(filter) {
 		return cerrors.Newf(cerrors.NotFound, "MySQL Flexible Server %q not found", id)
 	}
 
-	// Tear down the real database backing the server, if any.
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
-		return err
-	}
-
+	m.mu.Lock()
 	m.instances.Delete(id)
+	m.adminPasswords.Delete(id)
 	m.instSettle.Clear(id)
 	m.deleteChildren(id)
+	m.mu.Unlock()
+
+	// Tear down the real database backing the server, if any.
+	dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
 
 	return nil
 }
@@ -537,19 +642,19 @@ func (m *Mock) deleteChildren(server string) {
 }
 
 // StartInstance moves a stopped server back to runnable.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable,
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable,
 		cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning, "start")
 }
 
 // StopInstance moves a runnable server to stopped.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped,
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped,
 		cpuMetricStopped, 0, 0, 0, "stop")
 }
 
 // RebootInstance restarts a running server.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -570,12 +675,12 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
-	m.emitInstanceMetrics(id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, id, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, conns, readOps, writeOps float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, conns, readOps, writeOps float64, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -600,7 +705,7 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns, readOps, writ
 	// new terminal state is observed immediately.
 	m.instSettle.Clear(id)
 
-	m.emitInstanceMetrics(id, cpu, conns, readOps, writeOps)
+	m.emitInstanceMetrics(ctx, id, cpu, conns, readOps, writeOps)
 
 	return nil
 }
@@ -644,8 +749,8 @@ func (*Mock) StopCluster(_ context.Context, _ string) error {
 
 // CreateSnapshot creates a portable-only synthetic backup. Azure exposes MySQL
 // Flex backups via Microsoft.DataProtection, not flexibleServers itself, so
-// the SDK-compat handler does not surface this op. Portable callers can still
-// drive backups through relationaldb.DB.
+// the SDK-compat handler does not surface this op. Go callers can still
+// drive backups through the typed API.
 func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "snapshot id is required")
@@ -728,10 +833,14 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new server name is required")
+	}
+
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -774,6 +883,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		Port:                  defaultPort,
 		State:                 rdsdriver.StateAvailable,
 		Location:              m.opts.Region,
+		HighAvailabilityMode:  rdsdriver.HAModeDisabled,
 		CreatedAt:             now,
 		Tags:                  copyTags(input.Tags),
 	}
@@ -785,7 +895,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	m.instSettle.Begin(input.NewInstanceID, rdsdriver.StateCreating, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitInstanceMetrics(input.NewInstanceID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
+	m.emitInstanceMetrics(ctx, input.NewInstanceID, cpuMetricRunning, connectionMetricValue, diskReadOpsRunning, diskWriteOpsRunning)
 
 	out := inst
 	out.State = m.settleState(input.NewInstanceID, out.State)

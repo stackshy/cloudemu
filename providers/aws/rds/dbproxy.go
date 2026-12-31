@@ -6,7 +6,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -27,7 +26,7 @@ func errProxyNotFound(name string) error {
 }
 
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateDBProxy(ctx context.Context, cfg rdsdriver.DBProxyConfig) (*rdsdriver.DBProxy, error) {
+func (m *Mock) CreateDBProxy(_ context.Context, cfg rdsdriver.DBProxyConfig) (*rdsdriver.DBProxy, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBProxyName is required")
 	}
@@ -43,7 +42,7 @@ func (m *Mock) CreateDBProxy(ctx context.Context, cfg rdsdriver.DBProxyConfig) (
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB proxy %q already exists", cfg.Name)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	proxy := rdsdriver.DBProxy{
 		Name:                cfg.Name,
 		ARN:                 proxyARN(region, m.opts.AccountID, cfg.Name),

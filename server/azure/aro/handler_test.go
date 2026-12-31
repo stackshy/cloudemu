@@ -13,6 +13,7 @@ import (
 	aroprovider "github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 // TestAROHandler_ARMLifecycle drives the ARO control plane over the real ARM
@@ -21,7 +22,7 @@ import (
 func TestAROHandler_ARMLifecycle(t *testing.T) {
 	// Data plane.
 	api := kubernetes.NewAPIServer()
-	dp := httptest.NewServer(api)
+	dp := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(dp.Close)
 	api.SetBaseURL(dp.URL)
 
@@ -173,7 +174,8 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 		"Microsoft.RedHatOpenShift/openShiftClusters/ocp1?api-version=2023-09-04"
 
 	if r := do(t, http.MethodPut, arm.URL+path,
-		`{"location":"eastus","tags":{"env":"dev"},"properties":{"clusterProfile":{"version":"4.14.16"}}}`); r.status != http.StatusCreated {
+		`{"location":"eastus","tags":{"env":"dev"},"properties":{"clusterProfile":{"version":"4.14.16"},`+
+			`"apiserverProfile":{"visibility":"Private"}}}`); r.status != http.StatusCreated {
 		t.Fatalf("PUT create: status %d, want 201\n%s", r.status, r.body)
 	}
 
@@ -183,7 +185,7 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 		t.Fatalf("PATCH: status %d, want 200\n%s", patch.status, patch.body)
 	}
 
-	for _, want := range []string{`"env":"prod"`, `"version":"4.14.16"`, `"location":"eastus"`} {
+	for _, want := range []string{`"env":"prod"`, `"version":"4.14.16"`, `"location":"eastus"`, `"visibility":"Private"`} {
 		if !strings.Contains(patch.body, want) {
 			t.Errorf("PATCH response lacks %s\n%s", want, patch.body)
 		}
@@ -193,6 +195,7 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 		{http.MethodPatch, `{"properties":{"clusterProfile":{"version":"4.12.1"}}}`, "properties.clusterProfile.version"},
 		{http.MethodPut, `{"location":"eastus","properties":{"clusterProfile":{"version":"4.16.0"}}}`, "properties.clusterProfile.version"},
 		{http.MethodPut, `{"location":"westus"}`, "location"},
+		{http.MethodPatch, `{"properties":{"apiserverProfile":{"visibility":"Public"}}}`, "properties.apiserverProfile.visibility"},
 	} {
 		r := do(t, c.method, arm.URL+path, c.body)
 		if r.status != http.StatusBadRequest || !strings.Contains(r.body, `"PropertyChangeNotAllowed"`) ||

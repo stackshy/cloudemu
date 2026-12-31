@@ -1,0 +1,597 @@
+== api key without a key
+400
+{"code":"InvalidParameter","message":"key is required"}
+== compartment without a parent
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== compartment without a description
+400
+{"code":"InvalidParameter","message":"description is required"}
+== compartment without a name
+400
+{"code":"InvalidParameter","message":"compartment name is required"}
+== compartments in an unknown state
+400
+{"code":"InvalidParameter","message":"lifecycleState GONE is not one of CREATING, ACTIVE, INACTIVE, DELETING, DELETED"}
+== dynamic group without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== dynamic group without a rule
+400
+{"code":"InvalidParameter","message":"matchingRule is required"}
+== unknown identity action
+404
+{"code":"NotFound","message":"unknown identity action: frob"}
+== membership without a user
+400
+{"code":"InvalidParameter","message":"userId and groupId are required"}
+== membership without a group
+400
+{"code":"InvalidParameter","message":"userId and groupId are required"}
+== policy without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== user without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== group without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== unknown work request
+404
+{"code":"NotAuthorizedOrNotFound","message":"work request ocid1.workrequest.oc1..x not found"}
+== log group without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== move of a log group to nowhere
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== log groups with a foreign page token
+400
+{"code":"InvalidParameter","message":"page \"zz\" is not a cursor this API returned in opc-next-page"}
+== entries without a specversion
+400
+{"code":"InvalidParameter","message":"specversion is required"}
+== move of a log to nowhere
+400
+{"code":"InvalidParameter","message":"targetLogGroupId is required"}
+== alarm with a suppression
+400
+{"code":"InvalidParameter","message":"alarm suppression is not supported by this emulator"}
+== alarm with overrides
+400
+{"code":"InvalidParameter","message":"alarm overrides is not supported by this emulator"}
+== suppression on an unknown alarm
+400
+{"code":"InvalidParameter","message":"alarm suppression is not supported by this emulator"}
+== overrides on an unknown alarm
+400
+{"code":"InvalidParameter","message":"alarm overrides is not supported by this emulator"}
+== update of an unknown alarm
+404
+{"code":"NotAuthorizedOrNotFound","message":"alarm \"x\" not found"}
+== no metric data
+400
+{"code":"InvalidParameter","message":"metricData is required"}
+== too much metric data
+400
+{"code":"InvalidParameter","message":"metricData holds 51 entries, more than the 50 one request accepts"}
+== metric data without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required on every metricData entry"}
+== summary without a query
+400
+{"code":"InvalidParameter","message":"query is required"}
+== table without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== table without limits
+400
+{"code":"InvalidParameter","message":"tableLimits is required"}
+== table without a name
+400
+{"code":"InvalidParameter","message":"name is required"}
+== tables by an unknown key
+400
+{"code":"InvalidParameter","message":"sortBy size is not timeCreated or name"}
+== tables in an unknown order
+400
+{"code":"InvalidParameter","message":"sortOrder UP is not ASC or DESC"}
+== tables in an unknown state
+400
+{"code":"InvalidParameter","message":"lifecycleState GONE is not one of ALL, CREATING, UPDATING, ACTIVE, DELETING, DELETED, FAILED, INACTIVE"}
+== move of a table to nowhere
+400
+{"code":"InvalidParameter","message":"toCompartmentId is required"}
+== table of another compartment
+404
+{"code":"NotAuthorizedOrNotFound","message":"table \"t\" not found in compartment \"$other\""}
+== index on a JSON path
+400
+{"code":"InvalidParameter","message":"JSON-path index keys (jsonPath, jsonFieldType) are not supported; CloudEmu indexes declared columns"}
+== query without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== query without a statement
+400
+{"code":"InvalidParameter","message":"statement is required"}
+== prepared query without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== prepared query without a statement
+400
+{"code":"InvalidParameter","message":"statement is required"}
+== prepared query
+501
+{"code":"NotImplemented","message":"prepared query is not emulated: CloudEmu has no prepared-statement handle to hand back or bind variables to"}
+== row without a value
+400
+{"code":"InvalidParameter","message":"value is required"}
+== row without a key
+400
+{"code":"InvalidParameter","message":"at least one key parameter is required"}
+== row with a malformed key
+400
+{"code":"InvalidParameter","message":"key id is not a column:value pair"}
+== delete of a row without a key
+400
+{"code":"InvalidParameter","message":"at least one key parameter is required"}
+== topic without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== move of a topic to nowhere
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== topics by an unknown key
+400
+{"code":"InvalidParameter","message":"sortBy must be TIMECREATED or LIFECYCLESTATE"}
+== topics in an unknown order
+400
+{"code":"InvalidParameter","message":"sortOrder must be ASC or DESC"}
+== topics with a foreign page token
+400
+{"code":"InvalidParameter","message":"page \"zz\" is not a page token this listing issued"}
+== subscription without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== subscription without a topic
+400
+{"code":"InvalidParameter","message":"topicId is required"}
+== confirmation without a token
+400
+{"code":"InvalidParameter","message":"token is required"}
+== confirmation without a protocol
+400
+{"code":"InvalidParameter","message":"protocol is required"}
+== unsubscription without a token
+400
+{"code":"InvalidParameter","message":"token is required"}
+== bucket without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== bucket in another namespace
+400
+{"code":"InvalidParameter","message":"moving a bucket to another namespace is not emulated; namespace must be $namespace"}
+== unknown namespace
+404
+{"code":"NotAuthorizedOrNotFound","message":"namespace other not found"}
+== part without an upload
+400
+{"code":"InvalidParameter","message":"uploadId is required"}
+== patch without an upload
+400
+{"code":"InvalidParameter","message":"uploadId is required"}
+== patch of an upload
+405
+{"code":"MethodNotAllowed","message":"PATCH is not allowed on /n/$namespace/b/$bucket/u/o"}
+== upload without an object
+400
+{"code":"InvalidParameter","message":"object is required"}
+== commit without an etag
+400
+{"code":"InvalidParameter","message":"partsToCommit part 1 needs the etag UploadPart returned"}
+== object with another MD5
+400
+{"code":"InvalidParameter","message":"the Content-MD5 \"AAAA\" does not match the MD5 of the request body"}
+== part with another MD5
+400
+{"code":"InvalidParameter","message":"the Content-MD5 \"AAAA\" does not match the MD5 of the request body"}
+== copy without a destination
+400
+{"code":"InvalidParameter","message":"sourceObjectName, destinationRegion, destinationBucket and destinationObjectName are required"}
+== copy to another region
+400
+{"code":"InvalidParameter","message":"cross-region copy is not emulated; destinationRegion must be us-ashburn-1"}
+== copy to another namespace
+400
+{"code":"InvalidParameter","message":"cross-namespace copy is not emulated; destinationNamespace must be $namespace"}
+== tier without an object
+400
+{"code":"InvalidParameter","message":"objectName and storageTier are required"}
+== tier of nothing
+400
+{"code":"InvalidParameter","message":"objectName and storageTier are required"}
+== unknown object
+404
+{"code":"ObjectNotFound","message":"The object 'none' was not found in the bucket '$bucket'"}
+== read with a stale etag
+412
+{"code":"IfMatchFailed","message":"the if-match ETag \"stale\" does not match the current ETag"}
+== read of two ranges
+400
+{"code":"InvalidParameter","message":"only a single byte range is supported, got \"bytes=0-0,1-1\""}
+== read beyond the end
+416
+{"code":"InvalidRange","message":"range \"bytes=9-10\" is not satisfiable for an object of 4 bytes"}
+== pre-authenticated request for no object
+400
+{"code":"InvalidParameter","message":"a pre-authenticated request addresses an object under /o/"}
+== vault without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== vault with defined tags
+400
+{"code":"InvalidParameter","message":"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"}
+== vault from a file
+400
+{"code":"InvalidParameter","message":"restoreFromFile is not emulated"}
+== vault from an object
+400
+{"code":"InvalidParameter","message":"restoreFromObjectStore is not emulated"}
+== external vault
+400
+{"code":"InvalidParameter","message":"externalKeyManagerMetadata is not emulated"}
+== update of a vault with defined tags
+400
+{"code":"InvalidParameter","message":"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"}
+== move of a vault to nowhere
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== key without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== key without a shape
+400
+{"code":"InvalidParameter","message":"keyShape is required"}
+== key with defined tags
+400
+{"code":"InvalidParameter","message":"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"}
+== key with a rotation schedule
+400
+{"code":"InvalidParameter","message":"autoKeyRotationDetails is not emulated"}
+== external key
+400
+{"code":"InvalidParameter","message":"externalKeyReference is not emulated"}
+== key in a wanted state
+400
+{"code":"InvalidParameter","message":"desiredState is not emulated"}
+== update of a key's shape
+400
+{"code":"InvalidParameter","message":"keyShape cannot be changed after a key is created"}
+== encryption without a key
+400
+{"code":"InvalidParameter","message":"keyId is required"}
+== encryption of nothing
+400
+{"code":"InvalidParameter","message":"plaintext is required"}
+== decryption without a key
+400
+{"code":"InvalidParameter","message":"keyId is required"}
+== decryption of nothing
+400
+{"code":"InvalidParameter","message":"ciphertext is required"}
+== data key without a key
+400
+{"code":"InvalidParameter","message":"keyId is required"}
+== data key without a shape
+400
+{"code":"InvalidParameter","message":"keyShape is required"}
+== data key that may be plain or not
+400
+{"code":"InvalidParameter","message":"includePlaintextKey is required"}
+== signature without a key
+400
+{"code":"InvalidParameter","message":"keyId is required"}
+== signature without an algorithm
+400
+{"code":"InvalidParameter","message":"signingAlgorithm is required"}
+== signature of nothing
+400
+{"code":"InvalidParameter","message":"message is required"}
+== verification without a key version
+400
+{"code":"InvalidParameter","message":"keyVersionId is required"}
+== verification of nothing
+400
+{"code":"InvalidParameter","message":"signature is required"}
+== secret without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== secret without content
+400
+{"code":"InvalidParameter","message":"secretContent is required"}
+== secret with defined tags
+400
+{"code":"InvalidParameter","message":"definedTags is not emulated: CloudEmu models no tag namespaces, use freeformTags"}
+== secret with rules
+400
+{"code":"InvalidParameter","message":"secretRules is not emulated"}
+== secret that rotates
+400
+{"code":"InvalidParameter","message":"rotationConfig is not emulated"}
+== secret that is generated
+400
+{"code":"InvalidParameter","message":"secretGenerationContext is not emulated"}
+== secret in another encoding
+400
+{"code":"InvalidParameter","message":"secretContent.contentType PLAIN is not supported; only BASE64 is"}
+== update of a secret's key
+400
+{"code":"InvalidParameter","message":"keyId cannot be changed on update"}
+== secret version zero
+400
+{"code":"InvalidParameter","message":"secretVersionNumber 0 is not a version number"}
+== bundle of version zero
+400
+{"code":"InvalidParameter","message":"versionNumber 0 is not a version number"}
+== backup of no volume
+400
+{"code":"InvalidParameter","message":"volumeId is required"}
+== backup of no boot volume
+400
+{"code":"InvalidParameter","message":"bootVolumeId is required"}
+== volume backup read as a boot volume backup
+404
+{"code":"NotAuthorizedOrNotFound","message":"backup $backup is not a bootVolumeBackups member"}
+== unknown volume backup
+404
+{"code":"NotAuthorizedOrNotFound","message":"volume backup ocid1.volumebackup.oc1.iad.x not found"}
+== boot volume without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== boot volume from nothing
+400
+{"code":"InvalidParameter","message":"sourceDetails is required: a boot volume is cloned from one or restored from a backup"}
+== boot volume attached to no instance
+400
+{"code":"InvalidParameter","message":"instanceId and bootVolumeId are required"}
+== no boot volume attached
+400
+{"code":"InvalidParameter","message":"instanceId and bootVolumeId are required"}
+== move of an instance to nowhere
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== move of a volume as an instance
+404
+{"code":"NotAuthorizedOrNotFound","message":"resource $volume not found"}
+== move of an unknown volume
+404
+{"code":"NotAuthorizedOrNotFound","message":"resource ocid1.volume.oc1.iad.x not found"}
+== image without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== instance configuration without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== instance configuration without launch details
+400
+{"code":"InvalidParameter","message":"instanceDetails.launchDetails is required"}
+== update of the launch details
+400
+{"code":"InvalidParameter","message":"instanceDetails cannot be updated; create a new instance configuration"}
+== pool without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== pool without a configuration
+400
+{"code":"InvalidParameter","message":"instanceConfigurationId is required"}
+== launch without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== launch without a shape
+400
+{"code":"InvalidParameter","message":"shape is required"}
+== launch without an availability domain
+400
+{"code":"InvalidParameter","message":"availabilityDomain is required"}
+== launch without a subnet
+400
+{"code":"InvalidParameter","message":"createVnicDetails.subnetId is required"}
+== launch without an image
+400
+{"code":"InvalidParameter","message":"imageId or sourceDetails is required"}
+== size of a fixed shape
+400
+{"code":"InvalidParameter","message":"shapeConfig is only valid for a flexible shape; VM.Standard2.1 is fixed"}
+== too many OCPUs
+400
+{"code":"InvalidParameter","message":"shapeConfig.ocpus 9999 is outside 1-114 for VM.Standard.E4.Flex"}
+== too much memory
+400
+{"code":"InvalidParameter","message":"shapeConfig.memoryInGBs 99999 is outside 1-1760 for VM.Standard.E4.Flex"}
+== too much memory per OCPU
+400
+{"code":"InvalidParameter","message":"shapeConfig.memoryInGBs 512 exceeds 64 GB per OCPU for 1 OCPUs on VM.Standard.E4.Flex"}
+== resize beyond the shape
+400
+{"code":"InvalidParameter","message":"shapeConfig.ocpus 9999 is outside 1-114 for VM.Standard.E4.Flex"}
+== resize to a fixed shape with a size
+400
+{"code":"InvalidParameter","message":"shapeConfig is only valid for a flexible shape; VM.Standard2.1 is fixed"}
+== instances by an unknown key
+400
+{"code":"InvalidParameter","message":"sortBy must be TIMECREATED or DISPLAYNAME"}
+== instances in an unknown order
+400
+{"code":"InvalidParameter","message":"sortOrder must be ASC or DESC"}
+== instance without an action
+400
+{"code":"InvalidParameter","message":"action is required"}
+== update of an unknown instance
+404
+{"code":"NotAuthorizedOrNotFound","message":"instance ocid1.instance.oc1.iad.x not found"}
+== unknown instance
+404
+{"code":"NotAuthorizedOrNotFound","message":"instance ocid1.instance.oc1.iad.x not found"}
+== VNIC for no instance
+400
+{"code":"InvalidParameter","message":"instanceId and createVnicDetails.subnetId are required"}
+== VNIC without details
+400
+{"code":"InvalidParameter","message":"instanceId and createVnicDetails.subnetId are required"}
+== VNIC without a subnet
+400
+{"code":"InvalidParameter","message":"instanceId and createVnicDetails.subnetId are required"}
+== volume without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== unknown volume
+404
+{"code":"NotAuthorizedOrNotFound","message":"volume ocid1.volume.oc1.iad.x not found"}
+== volume attached to no instance
+400
+{"code":"InvalidParameter","message":"instanceId and volumeId are required"}
+== no volume attached
+400
+{"code":"InvalidParameter","message":"instanceId and volumeId are required"}
+== volume group without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== unknown source and no compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== volume group from an unknown source
+501
+{"code":"NotImplemented","message":"volume group source type x is not emulated; use volumeIds or volumeGroupId"}
+== image of nothing without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== image of nothing
+501
+{"code":"NotImplemented","message":"only instanceId-sourced images are emulated; imageSourceDetails imports from Object Storage"}
+== VCN without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== VCN with a bad DNS label
+400
+{"code":"InvalidParameter","message":"dnsLabel must start with a letter, contain only letters and digits, and be at most 15 characters"}
+== VCN with two CIDR fields
+400
+{"code":"InvalidParameter","message":"cidrBlock and cidrBlocks are mutually exclusive"}
+== VCN without a CIDR
+400
+{"code":"InvalidParameter","message":"VCN CIDR block is required"}
+== VCNs in an unknown state
+400
+{"code":"InvalidParameter","message":"lifecycleState GONE is not one of PROVISIONING, AVAILABLE, TERMINATING, TERMINATED"}
+== added CIDR that is empty
+400
+{"code":"InvalidParameter","message":"cidrBlock is required"}
+== removed CIDR that is empty
+400
+{"code":"InvalidParameter","message":"cidrBlock is required"}
+== move of a VCN to nowhere
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== VCNs with a foreign page token
+400
+{"code":"InvalidParameter","message":"page \"zz\" is not a page token this listing issued"}
+== subnet without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== subnet with a bad DNS label
+400
+{"code":"InvalidParameter","message":"dnsLabel must start with a letter, contain only letters and digits, and be at most 15 characters"}
+== route table without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== security list without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== DHCP options without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== security group without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== update of an unknown security rule
+404
+{"code":"NotAuthorizedOrNotFound","message":"security rule \"x\" not found"}
+== removal of an unknown security rule
+404
+{"code":"NotAuthorizedOrNotFound","message":"security rule x not found in $nsg"}
+== unknown VNIC
+404
+{"code":"NotAuthorizedOrNotFound","message":"vnic ocid1.vnic.oc1.iad.x not found"}
+== private IP on no VNIC
+400
+{"code":"InvalidParameter","message":"vnicId is required"}
+== private IPs of nothing
+400
+{"code":"InvalidParameter","message":"vnicId or subnetId is required"}
+== internet gateway without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== NAT gateway without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== service gateway without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== service gateway without a service
+400
+{"code":"InvalidParameter","message":"at least one service is required"}
+== peering gateway without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== peering with no gateway
+400
+{"code":"InvalidParameter","message":"peerId is required"}
+== public IP without a compartment
+400
+{"code":"InvalidParameter","message":"compartmentId is required"}
+== ephemeral public IP on nothing
+400
+{"code":"InvalidParameter","message":"privateIpId is required for an ephemeral public IP"}
+== move of an ephemeral public IP
+400
+{"code":"InvalidParameter","message":"ephemeral public IP $publicIp cannot be reassigned or unassigned; delete it instead"}
+== public IP in a private subnet
+400
+{"code":"InvalidParameter","message":"subnet $noPublic prohibits public IPs on its VNICs"}
+== unknown vcns
+404
+{"code":"NotAuthorizedOrNotFound","message":"vcn ocid1.none.oc1.iad.x not found"}
+== unknown subnets
+404
+{"code":"NotAuthorizedOrNotFound","message":"subnet ocid1.none.oc1.iad.x not found"}
+== unknown routeTables
+404
+{"code":"NotAuthorizedOrNotFound","message":"routeTable ocid1.none.oc1.iad.x not found"}
+== unknown securityLists
+404
+{"code":"NotAuthorizedOrNotFound","message":"securityList ocid1.none.oc1.iad.x not found"}
+== unknown dhcps
+404
+{"code":"NotAuthorizedOrNotFound","message":"dhcpOptions ocid1.none.oc1.iad.x not found"}
+== unknown networkSecurityGroups
+404
+{"code":"NotAuthorizedOrNotFound","message":"networkSecurityGroup ocid1.none.oc1.iad.x not found"}
+== unknown internetGateways
+404
+{"code":"NotAuthorizedOrNotFound","message":"internetGateway ocid1.none.oc1.iad.x not found"}
+== unknown natGateways
+404
+{"code":"NotAuthorizedOrNotFound","message":"natGateway ocid1.none.oc1.iad.x not found"}
+== unknown serviceGateways
+404
+{"code":"NotAuthorizedOrNotFound","message":"serviceGateway ocid1.none.oc1.iad.x not found"}
+== unknown localPeeringGateways
+404
+{"code":"NotAuthorizedOrNotFound","message":"localPeeringGateway ocid1.none.oc1.iad.x not found"}
+== unknown publicIps
+404
+{"code":"NotAuthorizedOrNotFound","message":"publicIp ocid1.none.oc1.iad.x not found"}
+== unknown privateIps
+404
+{"code":"NotAuthorizedOrNotFound","message":"privateIp ocid1.none.oc1.iad.x not found"}

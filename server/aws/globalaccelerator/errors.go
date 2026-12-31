@@ -2,10 +2,11 @@ package globalaccelerator
 
 import (
 	"encoding/json"
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	gadriver "github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
 
@@ -22,56 +23,39 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // writeError writes an AWS JSON 1.1 error response. The SDK reads the __type
 // member (and X-Amzn-Errortype header) to select a typed exception.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
+func writeError(w http.ResponseWriter, e awsjson.Entry, msg string) {
 	w.Header().Set("Content-Type", contentTypeJSON11)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
+	w.Header().Set("X-Amzn-Errortype", e.Type)
+	w.WriteHeader(e.Status)
 
 	_ = json.NewEncoder(w).Encode(map[string]string{
-		"__type":  errType,
+		"__type":  e.Type,
 		"Message": msg,
 	})
 }
 
-// statusForException returns the HTTP status the real API pairs with a Global
-// Accelerator exception name. Every documented client exception is a 400 except
-// InternalServiceErrorException.
-func statusForException(exception string) int {
-	if exception == gadriver.ExInternalService {
-		return http.StatusInternalServerError
-	}
-
-	return http.StatusBadRequest
+// errorTable holds the Global Accelerator exceptions that differ from the
+// shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.Errors().With(wire.Table[awsjson.Entry]{Codes: map[cerrors.Code]awsjson.Entry{
+		cerrors.NotFound:           {Status: http.StatusBadRequest, Type: gadriver.ExAcceleratorNotFound},
+		cerrors.InvalidArgument:    {Status: http.StatusBadRequest, Type: gadriver.ExInvalidArgument},
+		cerrors.FailedPrecondition: {Status: http.StatusBadRequest, Type: gadriver.ExInvalidArgument},
+		cerrors.Internal:           {Status: http.StatusInternalServerError, Type: gadriver.ExInternalService},
+		cerrors.Aborted:            {Status: http.StatusBadRequest, Type: "ConflictException"},
+	}, Reasons: awsjson.Reasons(map[int][]string{
+		http.StatusBadRequest: {
+			gadriver.ExAcceleratorNotDisabled, gadriver.ExAcceleratorNotFound, gadriver.ExAssociatedEndpointGroup,
+			gadriver.ExAssociatedListenerFound, gadriver.ExEndpointGroupAlreadyExists, gadriver.ExEndpointGroupNotFound,
+			gadriver.ExInvalidArgument, gadriver.ExInvalidPortRange, gadriver.ExLimitExceeded, gadriver.ExListenerNotFound,
+		},
+		http.StatusInternalServerError: {gadriver.ExInternalService},
+	})})
 }
 
-// exceptionForCode maps a canonical cloudemu code to a Global Accelerator
-// exception name for errors that did not carry an explicit driver.APIError tag.
-func exceptionForCode(err error) (status int, errType string) {
-	switch {
-	case cerrors.IsNotFound(err):
-		return http.StatusBadRequest, gadriver.ExAcceleratorNotFound
-	case cerrors.IsFailedPrecondition(err):
-		return http.StatusBadRequest, gadriver.ExInvalidArgument
-	case cerrors.IsInvalidArgument(err):
-		return http.StatusBadRequest, gadriver.ExInvalidArgument
-	default:
-		return http.StatusInternalServerError, gadriver.ExInternalService
-	}
-}
-
-// writeErr maps a driver error to the precise Global Accelerator exception.
-// Tagged driver.APIError values are honored first so the exact exception name is
-// preserved; untagged errors fall back to the canonical-code mapping.
+// writeErr writes err as errorTable answers it: by the exception name in its
+// reason, else by its code.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *gadriver.APIError
-	if errors.As(err, &apiErr) {
-		writeError(w, statusForException(apiErr.Exception), apiErr.Exception, msg)
-
-		return
-	}
-
-	status, errType := exceptionForCode(err)
-	writeError(w, status, errType, msg)
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	writeError(w, e, msg)
 }

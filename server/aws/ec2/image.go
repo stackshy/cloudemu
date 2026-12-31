@@ -1,7 +1,6 @@
 package ec2
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
 	"strconv"
@@ -66,17 +65,6 @@ type deregisterImageResponseXML struct {
 	Return    bool     `xml:"return"`
 }
 
-// awsImageCreator is the AWS-specific CreateImage capability: it carries the
-// NoReboot flag and client BlockDeviceMapping.N overrides that the base
-// computedriver.Compute.CreateImage does not model. The AWS EC2 provider
-// implements it; a driver that does not falls back to the base CreateImage.
-type awsImageCreator interface {
-	CreateImageWithOptions(
-		ctx context.Context, cfg computedriver.ImageConfig, noReboot bool,
-		overrides []computedriver.ImageBlockDeviceMapping, noDevices, dotSetDevices []string,
-	) (*computedriver.ImageInfo, error)
-}
-
 func (h *Handler) createImage(w http.ResponseWriter, r *http.Request) {
 	info, err := h.createImageInfo(r)
 	if err != nil {
@@ -102,7 +90,7 @@ func (h *Handler) createImageInfo(r *http.Request) (*computedriver.ImageInfo, er
 		Tags:        mergeTagSpecs(awsquery.TagSpecs(r.Form), "image"),
 	}
 
-	creator, ok := h.compute.(awsImageCreator)
+	creator, ok := h.compute.(computedriver.ImageOptionsCreator)
 	if !ok {
 		return h.compute.CreateImage(r.Context(), cfg)
 	}
@@ -220,7 +208,7 @@ func parseImageBlockDeviceMappings(r *http.Request) []computedriver.ImageBlockDe
 // is InvalidSnapshot.NotFound (RegisterImage never reports InvalidAMIID).
 func writeRegisterImageErr(w http.ResponseWriter, err error) {
 	if cerrors.IsAlreadyExists(err) {
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAMIName.Duplicate", cerrors.Message(err))
+		writeErr(w, cerrors.NewReason(cerrors.AlreadyExists, "InvalidAMIName.Duplicate", cerrors.Message(err)))
 		return
 	}
 
@@ -243,14 +231,8 @@ func (h *Handler) deregisterImage(w http.ResponseWriter, r *http.Request) {
 //nolint:dupl // per-resource describe+filter pattern; siblings in volume/snapshot
 func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	ids := awsquery.ListStrings(r.Form, "ImageId")
-	filters := awsquery.Filters(r.Form)
 
-	if err := validateImageFilters(filters); err != nil {
-		writeImageErr(w, err)
-		return
-	}
-
-	imgs, err := h.compute.DescribeImages(r.Context(), ids)
+	imgs, err := describeCompute(h, r, ids, h.compute.DescribeImages, computedriver.FilteredDescriber.DescribeImagesFiltered)
 	if err != nil {
 		writeImageErr(w, err)
 		return
@@ -259,9 +241,7 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	out := make([]imageXML, 0, len(imgs))
 
 	for i := range imgs {
-		if imageMatchesFilters(&imgs[i], filters) {
-			out = append(out, toImageXML(&imgs[i]))
-		}
+		out = append(out, toImageXML(&imgs[i]))
 	}
 
 	page, next := pageNetworkingXML(out, r, func(im imageXML) string { return im.ImageID })
@@ -272,63 +252,6 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 		ImagesSet: page,
 		NextToken: next,
 	})
-}
-
-func validateImageFilters(filters []awsquery.Filter) error {
-	for _, f := range filters {
-		if isStorageTagFilter(f.Name) {
-			continue
-		}
-
-		switch f.Name {
-		case filterImageID, filterName, filterState, filterOwnerID, filterArchitecture,
-			filterRootDeviceType, filterVirtualizationType, filterHypervisor, filterImageType:
-		default:
-			return newInvalidParameterErr("The filter '" + f.Name + "' is invalid")
-		}
-	}
-
-	return nil
-}
-
-func imageMatchesFilters(img *computedriver.ImageInfo, filters []awsquery.Filter) bool {
-	for _, f := range filters {
-		if !imageMatchesFilter(img, f) {
-			return false
-		}
-	}
-
-	return true
-}
-
-//nolint:gocyclo // flat field dispatch; one case per supported DescribeImages filter
-func imageMatchesFilter(img *computedriver.ImageInfo, f awsquery.Filter) bool {
-	if matched, isTag := matchStorageTagFilter(img.Tags, f); isTag {
-		return matched
-	}
-
-	switch f.Name {
-	case filterImageID:
-		return containsString(f.Values, img.ID)
-	case filterName:
-		return containsString(f.Values, img.Name)
-	case filterState:
-		return containsString(f.Values, nonEmpty(img.State, stateAvailable))
-	case filterOwnerID:
-		return containsString(f.Values, img.OwnerID)
-	case filterArchitecture:
-		return containsString(f.Values, nonEmpty(img.Architecture, "x86_64"))
-	case filterRootDeviceType:
-		return containsString(f.Values, img.RootDeviceType)
-	case filterVirtualizationType:
-		return containsString(f.Values, img.VirtualizationType)
-	case filterHypervisor:
-		return containsString(f.Values, img.Hypervisor)
-	case filterImageType:
-		return containsString(f.Values, img.ImageType)
-	default:
-		return false
-	}
 }
 
 type launchPermissionXML struct {
@@ -510,16 +433,6 @@ func imagePermissionGrants(r *http.Request, side string) (groups, users []string
 }
 
 func toImageXML(img *computedriver.ImageInfo) imageXML {
-	state := img.State
-	if state == "" {
-		state = stateAvailable
-	}
-
-	arch := img.Architecture
-	if arch == "" {
-		arch = "x86_64"
-	}
-
 	bdms := make([]imageBlockDeviceMappingXML, 0, len(img.BlockDeviceMappings))
 	for _, b := range img.BlockDeviceMappings {
 		bdms = append(bdms, imageBlockDeviceMappingXML{
@@ -533,12 +446,12 @@ func toImageXML(img *computedriver.ImageInfo) imageXML {
 
 	return imageXML{
 		ImageID:             img.ID,
-		State:               state,
+		State:               img.State,
 		OwnerID:             img.OwnerID,
 		Name:                img.Name,
 		Description:         img.Description,
 		CreationDate:        img.CreatedAt,
-		Architecture:        arch,
+		Architecture:        img.Architecture,
 		ImageType:           img.ImageType,
 		Public:              imageIsPublic(img),
 		RootDeviceType:      img.RootDeviceType,

@@ -16,6 +16,9 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -51,8 +54,8 @@ func collections() []string {
 	}
 }
 
-// Matches returns true for the Cloud Monitoring collections under /v3/projects/.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for the Cloud Monitoring collections under /v3/projects/.
+func (*Handler) claims(r *http.Request) bool {
 	rest, ok := strings.CutPrefix(r.URL.Path, "/v3/projects/")
 	if !ok {
 		return false
@@ -61,6 +64,18 @@ func (*Handler) Matches(r *http.Request) bool {
 	parts := strings.Split(rest, "/")
 
 	return len(parts) > 1 && slices.Contains(collections(), parts[1])
+}
+
+// Routes declares the Monitoring collections of a project.
+func (h *Handler) Routes() []server.Route {
+	cs := collections()
+	templates := make([]string, 0, len(cs))
+
+	for _, c := range cs {
+		templates = append(templates, "/v3/projects/{project}/"+c+"/**")
+	}
+
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("monitoring", h.claims, templates...))
 }
 
 // route is a parsed resource path: the collection under parent and the
@@ -185,25 +200,13 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 func writeError(w http.ResponseWriter, status int, statusCode, msg string) {
-	gcprest.NoteError(w, statusCode, msg)
+	wire.NoteError(w, statusCode, msg)
 	writeJSON(w, status, errorEnvelope{
 		Error: errorBody{Code: status, Message: msg, Status: statusCode},
 	})
 }
 
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, statusMissing, msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, statusInvalid, msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -144,13 +144,6 @@ func (h *Handler) putProximityPlacementGroup(
 		return
 	}
 
-	if req.Location == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "LocationRequired",
-			"The location property is required for this definition.")
-
-		return
-	}
-
 	_, getErr := store.GetProximityPlacementGroup(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 
 	ppg := computedriver.AzureProximityPlacementGroup{
@@ -212,21 +205,13 @@ func (h *Handler) patchProximityPlacementGroup(
 func (h *Handler) deleteProximityPlacementGroup(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.AzureProximityPlacementGroups,
 ) {
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName,
-		resourceTypeProximityPlacementGroups, rp.ResourceName)
-
-	vms, sets := h.ppgMembers(r.Context(), rp.Subscription, id)
-	if len(vms)+len(sets) > 0 {
-		azurearm.WriteError(w, http.StatusConflict, codeOperationNotAllowed,
-			"Proximity Placement Group '"+rp.ResourceName+"' cannot be deleted because it is in use by "+
-				"virtual machines or availability sets. Remove them from the group first.")
-
-		return
-	}
-
 	// The SDK accepts only 200 for this delete, so an absent group is a 200
 	// too, which keeps the delete idempotent.
-	_ = store.DeleteProximityPlacementGroup(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	err := store.DeleteProximityPlacementGroup(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	if err != nil && !cerrors.IsNotFound(err) {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -289,39 +274,4 @@ func (h *Handler) ppgMembers(ctx context.Context, subscription, id string) (vms,
 	}
 
 	return vms, sets
-}
-
-// checkProximityPlacementGroup validates a proximityPlacementGroup reference
-// on a VM or availability set: the group must exist (404) and sit in the
-// resource's location (400 InvalidParameter). An empty reference is valid.
-func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subResource, location string) *armError {
-	if ref == nil || ref.ID == "" {
-		return nil
-	}
-
-	store, ok := h.compute.(computedriver.AzureProximityPlacementGroups)
-	if !ok {
-		return nil
-	}
-
-	pp, ok := azurearm.ParsePath(ref.ID)
-	if !ok || pp.ResourceName == "" || !strings.EqualFold(pp.ResourceType, resourceTypeProximityPlacementGroups) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"Proximity placement group id '" + ref.ID + "' is malformed."}
-	}
-
-	ppg, err := store.GetProximityPlacementGroup(ctx, pp.Subscription, pp.ResourceGroup, pp.ResourceName)
-	if err != nil {
-		return &armError{http.StatusNotFound, codeResourceNotFound,
-			"The Resource 'Microsoft.Compute/proximityPlacementGroups/" + pp.ResourceName +
-				"' under resource group '" + pp.ResourceGroup + "' was not found."}
-	}
-
-	if location != "" && subscriptions.NormalizeLocation(ppg.Location) != subscriptions.NormalizeLocation(location) {
-		return &armError{http.StatusBadRequest, codeInvalidParameter,
-			"Proximity placement group '" + ref.ID + "' is in location '" + ppg.Location +
-				"', which differs from the resource location '" + location + "'."}
-	}
-
-	return nil
 }

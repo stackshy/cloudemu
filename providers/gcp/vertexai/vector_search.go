@@ -2,6 +2,7 @@ package vertexai
 
 import (
 	"context"
+	"slices"
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -19,7 +20,7 @@ func (m *Mock) CreateIndex(_ context.Context, cfg driver.IndexConfig) (*driver.O
 
 	out := *idx
 
-	return m.doneOp(cfg.Location, name), &out, nil
+	return m.doneOp(cfg.Location, name, "CreateIndex", &out), &out, nil
 }
 
 func (m *Mock) GetIndex(_ context.Context, name string) (*driver.Index, error) {
@@ -52,7 +53,7 @@ func (m *Mock) DeleteIndex(_ context.Context, name string) (*driver.Operation, e
 
 	m.indexes.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteIndex", nil), nil
 }
 
 func (m *Mock) UpsertDatapoints(_ context.Context, index string, datapoints []driver.Datapoint) error {
@@ -98,7 +99,7 @@ func (m *Mock) CreateIndexEndpoint(_ context.Context, cfg driver.IndexEndpointCo
 
 	out := *ie
 
-	return m.doneOp(cfg.Location, name), &out, nil
+	return m.doneOp(cfg.Location, name, "CreateIndexEndpoint", &out), &out, nil
 }
 
 func (m *Mock) GetIndexEndpoint(_ context.Context, name string) (*driver.IndexEndpoint, error) {
@@ -107,7 +108,7 @@ func (m *Mock) GetIndexEndpoint(_ context.Context, name string) (*driver.IndexEn
 		return nil, errors.Newf(errors.NotFound, "index endpoint %q not found", name)
 	}
 
-	return cloneIndexEndpoint(ie), nil
+	return ie.Clone(), nil
 }
 
 func (m *Mock) ListIndexEndpoints(_ context.Context, location string) ([]driver.IndexEndpoint, error) {
@@ -115,7 +116,7 @@ func (m *Mock) ListIndexEndpoints(_ context.Context, location string) ([]driver.
 
 	for _, ie := range m.indexEndpoints.All() {
 		if location == "" || locationOf(ie.Name) == location {
-			out = append(out, *cloneIndexEndpoint(ie))
+			out = append(out, *ie.Clone())
 		}
 	}
 
@@ -129,48 +130,45 @@ func (m *Mock) DeleteIndexEndpoint(_ context.Context, name string) (*driver.Oper
 
 	m.indexEndpoints.Delete(name)
 
-	return m.doneOp(locationOf(name), name), nil
+	return m.doneOp(locationOf(name), name, "DeleteIndexEndpoint", nil), nil
 }
 
 func (m *Mock) DeployIndex(
 	_ context.Context, indexEndpoint string, di driver.DeployedIndex,
 ) (*driver.Operation, *driver.IndexEndpoint, error) {
-	ie, ok := m.indexEndpoints.Get(indexEndpoint)
-	if !ok {
-		return nil, nil, errors.Newf(errors.NotFound, "index endpoint %q not found", indexEndpoint)
-	}
-
 	if di.ID == "" {
 		di.ID = m.newID()
 	}
 
-	updated := cloneIndexEndpoint(ie)
-	updated.DeployedIndexes = append(updated.DeployedIndexes, di)
-	m.indexEndpoints.Set(indexEndpoint, updated)
-
-	return m.doneOp(locationOf(indexEndpoint), indexEndpoint), cloneIndexEndpoint(updated), nil
+	return m.editIndexEndpoint("DeployIndex", indexEndpoint, di, func(ie *driver.IndexEndpoint) {
+		ie.DeployedIndexes = append(ie.DeployedIndexes, di)
+	})
 }
 
 func (m *Mock) UndeployIndex(_ context.Context, indexEndpoint, deployedIndexID string) (*driver.Operation, *driver.IndexEndpoint, error) {
-	ie, ok := m.indexEndpoints.Get(indexEndpoint)
-	if !ok {
-		return nil, nil, errors.Newf(errors.NotFound, "index endpoint %q not found", indexEndpoint)
+	return m.editIndexEndpoint("UndeployIndex", indexEndpoint, nil, func(ie *driver.IndexEndpoint) {
+		ie.DeployedIndexes = slices.DeleteFunc(ie.DeployedIndexes, func(d driver.DeployedIndex) bool { return d.ID == deployedIndexID })
+	})
+}
+
+// editIndexEndpoint applies edit to an index endpoint and returns a finished
+// operation of type opType that answers with result, and a copy of the endpoint.
+func (m *Mock) editIndexEndpoint(
+	opType, name string, result any, edit func(ie *driver.IndexEndpoint),
+) (*driver.Operation, *driver.IndexEndpoint, error) {
+	var out *driver.IndexEndpoint
+
+	found, _ := m.indexEndpoints.Mutate(name, func(p **driver.IndexEndpoint) error {
+		edit(*p)
+		out = (*p).Clone()
+
+		return nil
+	})
+	if !found {
+		return nil, nil, errors.Newf(errors.NotFound, "index endpoint %q not found", name)
 	}
 
-	updated := cloneIndexEndpoint(ie)
-
-	kept := make([]driver.DeployedIndex, 0, len(updated.DeployedIndexes))
-
-	for _, d := range updated.DeployedIndexes {
-		if d.ID != deployedIndexID {
-			kept = append(kept, d)
-		}
-	}
-
-	updated.DeployedIndexes = kept
-	m.indexEndpoints.Set(indexEndpoint, updated)
-
-	return m.doneOp(locationOf(indexEndpoint), indexEndpoint), cloneIndexEndpoint(updated), nil
+	return m.doneOp(locationOf(name), name, opType, result), out, nil
 }
 
 // maxNeighbors bounds the synthesized neighbor count so an unvalidated (or

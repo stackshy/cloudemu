@@ -1,17 +1,23 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+)
 
 // ServiceConfig describes a search service to create or update.
 type ServiceConfig struct {
-	Name           string
-	ResourceGroup  string
-	Location       string
-	SKUName        string // free | basic | standard | standard2 | standard3 | storage_optimized_l1 | ...
-	ReplicaCount   int
-	PartitionCount int
-	HostingMode    string // default | highDensity
-	Tags           map[string]string
+	Name             string
+	ResourceGroup    string
+	Location         string
+	SKUName          string // free | basic | standard | standard2 | standard3 | storage_optimized_l1 | ...
+	ReplicaCount     int
+	PartitionCount   int
+	HostingMode      string // default | highDensity
+	DisableLocalAuth *bool
+	Identity         *azureidentity.Identity
+	Tags             map[string]string
 }
 
 // Service is a Microsoft.Search/searchServices resource.
@@ -24,6 +30,8 @@ type Service struct {
 	ReplicaCount      int
 	PartitionCount    int
 	HostingMode       string
+	DisableLocalAuth  bool
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	Endpoint          string
 	Status            string
 	ProvisioningState string
@@ -63,12 +71,22 @@ type PrivateEndpointConnection struct {
 	ProvisioningState string
 }
 
+// ServiceUpdate carries the mutable fields of a search service PATCH.
+type ServiceUpdate struct {
+	ReplicaCount     int
+	PartitionCount   int
+	DisableLocalAuth *bool
+	Identity         *azureidentity.Identity
+	Tags             map[string]string
+}
+
 // SearchControl is the Microsoft.Search ARM control-plane surface.
 type SearchControl interface {
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
 	GetService(ctx context.Context, resourceGroup, name string) (*Service, error)
 	DeleteService(ctx context.Context, resourceGroup, name string) error
 	UpdateService(ctx context.Context, resourceGroup, name string, replicas, partitions int, tags map[string]string) (*Service, error)
+	PatchService(ctx context.Context, resourceGroup, name string, upd ServiceUpdate) (*Service, error)
 	ListServicesByResourceGroup(ctx context.Context, resourceGroup string) ([]Service, error)
 	ListServices(ctx context.Context) ([]Service, error)
 

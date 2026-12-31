@@ -4,7 +4,6 @@ import (
 	"errors"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
@@ -39,7 +38,7 @@ func (h *Handler) putParameter(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if code, ok := policyErrorCode(err); ok {
-			wire.WriteJSONError(w, http.StatusBadRequest, code, cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, code))
 			return
 		}
 
@@ -47,27 +46,27 @@ func (h *Handler) putParameter(w http.ResponseWriter, r *http.Request) {
 		// real Parameter Store with HierarchyTypeMismatchException, not the
 		// generic ValidationException.
 		if errors.Is(err, ssmdriver.ErrTypeMismatch) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "HierarchyTypeMismatchException", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "HierarchyTypeMismatchException"))
 			return
 		}
 
 		// An unrecognized Type is UnsupportedParameterType, not the generic
 		// ValidationException that InvalidArgument maps to.
 		if errors.Is(err, ssmdriver.ErrUnsupportedType) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "UnsupportedParameterType", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "UnsupportedParameterType"))
 			return
 		}
 
 		// A KeyId that can't be used to encrypt (disabled/deleted key, etc.) is
 		// the distinct InvalidKeyId, not a generic ValidationException or 500.
 		if errors.Is(err, ssmdriver.ErrInvalidKeyID) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidKeyId", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidKeyId"))
 			return
 		}
 
 		// A name deeper than 15 levels has its own code in real Parameter Store.
 		if errors.Is(err, ssmdriver.ErrHierarchyLevelLimit) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "HierarchyLevelLimitExceededException", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "HierarchyLevelLimitExceededException"))
 			return
 		}
 
@@ -89,14 +88,14 @@ func (h *Handler) getParameter(w http.ResponseWriter, r *http.Request) {
 		// The parameter existed but the requested version/label didn't. AWS
 		// returns the distinct ParameterVersionNotFound, not ParameterNotFound.
 		if errors.Is(err, ssmdriver.ErrVersionNotFound) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ParameterVersionNotFound", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "ParameterVersionNotFound"))
 			return
 		}
 
 		// Decrypting through an unusable KMS key (disabled/deleted) is the
 		// distinct InvalidKeyId, not a 500 that leaks the KMS failure message.
 		if errors.Is(err, ssmdriver.ErrInvalidKeyID) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidKeyId", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidKeyId"))
 			return
 		}
 
@@ -116,7 +115,7 @@ func (h *Handler) getParameters(w http.ResponseWriter, r *http.Request) {
 	found, invalid, err := h.store.GetParameters(r.Context(), req.Names, req.WithDecryption)
 	if err != nil {
 		if errors.Is(err, ssmdriver.ErrInvalidKeyID) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidKeyId", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidKeyId"))
 			return
 		}
 
@@ -148,17 +147,17 @@ func (h *Handler) getParametersByPath(w http.ResponseWriter, r *http.Request) {
 		// GetParametersByPath rejects an unsupported filter key/option with the
 		// distinct InvalidFilterKey/InvalidFilterOption, not ValidationException.
 		if errors.Is(err, ssmdriver.ErrInvalidFilterKey) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidFilterKey", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidFilterKey"))
 			return
 		}
 
 		if errors.Is(err, ssmdriver.ErrInvalidFilterOption) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidFilterOption", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidFilterOption"))
 			return
 		}
 
 		if errors.Is(err, ssmdriver.ErrInvalidKeyID) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidKeyId", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidKeyId"))
 			return
 		}
 
@@ -274,7 +273,7 @@ func (h *Handler) getParameterHistory(w http.ResponseWriter, r *http.Request) {
 	history, err := h.store.GetParameterHistory(r.Context(), req.Name, req.WithDecryption)
 	if err != nil {
 		if errors.Is(err, ssmdriver.ErrInvalidKeyID) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidKeyId", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "InvalidKeyId"))
 			return
 		}
 
@@ -322,7 +321,7 @@ func (h *Handler) labelParameterVersion(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		// The parameter exists but the version doesn't.
 		if errors.Is(err, ssmdriver.ErrVersionNotFound) {
-			wire.WriteJSONError(w, http.StatusBadRequest, "ParameterVersionNotFound", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, "ParameterVersionNotFound"))
 			return
 		}
 

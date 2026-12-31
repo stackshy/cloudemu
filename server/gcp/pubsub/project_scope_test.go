@@ -12,8 +12,12 @@ import (
 	pubsubv1 "google.golang.org/api/pubsub/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	pubsubprov "github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 const (
@@ -22,15 +26,15 @@ const (
 )
 
 // newScopedService serves a Pub/Sub handler whose default project is p-a and
-// returns a client plus the handler, so tests can drive the in-process
+// returns a client plus the provider, so tests can drive the in-process
 // cross-service publish path too.
-func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
+func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsubprov.API) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, projA, projB))
 	h := pubsub.New(cloud.PubSub, projA)
 
-	ts := httptest.NewServer(server.New(h))
+	ts := httptest.NewServer(server.MustNew(servetest.OpenGates("gcp"), h))
 	t.Cleanup(ts.Close)
 
 	svc, err := pubsubv1.NewService(context.Background(),
@@ -39,7 +43,7 @@ func newScopedService(t *testing.T) (*pubsubv1.Service, *pubsub.Handler) {
 		t.Fatalf("NewService: %v", err)
 	}
 
-	return svc, h
+	return svc, cloud.PubSub
 }
 
 func topicPath(project, name string) string { return "projects/" + project + "/topics/" + name }
@@ -190,15 +194,15 @@ func TestPubSubCrossProjectSubscription(t *testing.T) {
 // GCS notification and Monitoring channel path) reaches only the named
 // project's topic.
 func TestPubSubCrossServicePublishProject(t *testing.T) {
-	svc, h := newScopedService(t)
+	svc, ps := newScopedService(t)
 
 	for _, p := range []string{projA, projB} {
 		mustCreateTopic(t, svc, p, "t-id", nil)
 		mustCreateSub(t, svc, p, "s-id", topicPath(p, "t-id"))
 	}
 
-	h.PublishToTopic(context.Background(), projB, "t-id", []byte("to-b"), nil)
-	h.PublishMessage(context.Background(), projB, "t-id", []byte("to-b-2"), nil)
+	ps.PublishEvent(t.Context(), projB, "t-id", &mqdriver.PubSubMessage{Data: "to-b"})
+	ps.PublishIncident(t.Context(), topicPath(projB, "t-id"), []byte("to-b-2"))
 
 	want := map[string]int{projA: 0, projB: 2}
 	for p, n := range want {

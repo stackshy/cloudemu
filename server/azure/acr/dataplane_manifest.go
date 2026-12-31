@@ -3,6 +3,9 @@ package acr
 import (
 	"net/http"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
 )
 
 // v2Prefix and v2ManifestsMarker locate the OCI-distribution manifest path
@@ -16,10 +19,6 @@ import (
 const (
 	v2Prefix         = "/v2/"
 	v2ManifestMarker = "manifests"
-
-	// defaultManifestMediaType is used when an image was pushed without a
-	// media type, mirroring the provider's own fallback.
-	defaultManifestMediaType = "application/vnd.docker.distribution.manifest.v2+json"
 )
 
 // parseV2ManifestPath splits a /v2/{name}/manifests/{reference} path into the
@@ -60,7 +59,7 @@ func (h *Handler) serveV2Manifest(w http.ResponseWriter, r *http.Request, repo, 
 	case http.MethodDelete:
 		h.deleteManifestContent(w, r, repo, reference)
 	default:
-		writeErr(w, http.StatusMethodNotAllowed, "UNSUPPORTED", "unsupported ACR operation")
+		writeCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported ACR operation"))
 	}
 }
 
@@ -69,13 +68,14 @@ func (h *Handler) serveV2Manifest(w http.ResponseWriter, r *http.Request, repo, 
 // response body with a Docker-Content-Digest header.
 func (h *Handler) getManifestContent(w http.ResponseWriter, r *http.Request, repo, reference string) {
 	if _, err := h.registry.GetRepository(r.Context(), repo); err != nil {
-		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", "repository "+repo+" not found")
+		writeCErr(w, cerrors.New(cerrors.NotFound, "repository "+repo+" not found"))
 		return
 	}
 
 	img, err := h.registry.GetImage(r.Context(), repo, reference)
 	if err != nil {
-		writeErr(w, http.StatusNotFound, "MANIFEST_UNKNOWN", "manifest "+reference+" not found in repository "+repo)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, distribution.CodeManifestUnknown,
+			"manifest "+reference+" not found in repository "+repo))
 		return
 	}
 
@@ -84,12 +84,7 @@ func (h *Handler) getManifestContent(w http.ResponseWriter, r *http.Request, rep
 		body = "{}"
 	}
 
-	mediaType := img.MediaType
-	if mediaType == "" {
-		mediaType = defaultManifestMediaType
-	}
-
-	w.Header().Set("Content-Type", mediaType)
+	w.Header().Set("Content-Type", img.MediaType)
 	w.Header().Set("Docker-Content-Digest", img.Digest)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(body)) //nolint:gosec // G705: manifest JSON/OCI document echoed with its own Content-Type, not an HTML sink.
@@ -102,12 +97,13 @@ func (h *Handler) getManifestContent(w http.ResponseWriter, r *http.Request, rep
 // codes rather than a generic 404.
 func (h *Handler) deleteManifestContent(w http.ResponseWriter, r *http.Request, repo, reference string) {
 	if _, err := h.registry.GetRepository(r.Context(), repo); err != nil {
-		writeErr(w, http.StatusNotFound, "NAME_UNKNOWN", "repository "+repo+" not found")
+		writeCErr(w, cerrors.New(cerrors.NotFound, "repository "+repo+" not found"))
 		return
 	}
 
 	if err := h.registry.DeleteImage(r.Context(), repo, reference); err != nil {
-		writeErr(w, http.StatusNotFound, "MANIFEST_UNKNOWN", "manifest "+reference+" not found in repository "+repo)
+		writeCErr(w, cerrors.NewReason(cerrors.NotFound, distribution.CodeManifestUnknown,
+			"manifest "+reference+" not found in repository "+repo))
 		return
 	}
 

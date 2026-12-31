@@ -20,7 +20,7 @@ func newArchiveServer(t *testing.T) (*httptest.Server, *recordingEngine, *gcppro
 	t.Helper()
 
 	eng := newRecordingEngine()
-	cloud := cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithFunctionEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		Storage:        cloud.GCS,

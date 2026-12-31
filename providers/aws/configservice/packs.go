@@ -28,15 +28,17 @@ func (m *Mock) PutConformancePack(_ context.Context, pack driver.ConformancePack
 	now := m.now()
 
 	if existing, ok := m.packs.Get(pack.ConformancePackName); ok {
-		existing.mu.Lock()
-		pack.ConformancePackArn = existing.pack.ConformancePackArn
-		pack.ConformancePackID = existing.pack.ConformancePackID
-		pack.State = driver.PackStateCreateComplete
-		pack.LastUpdateRequestedTime = now
-		pack.InputParameters = copyTags(pack.InputParameters)
-		pack.Tags = copyTags(existing.pack.Tags)
-		existing.pack = pack
-		existing.mu.Unlock()
+		_ = m.editPack(existing, func(cur *packData) error {
+			pack.ConformancePackArn = cur.pack.ConformancePackArn
+			pack.ConformancePackID = cur.pack.ConformancePackID
+			pack.State = driver.PackStateCreateComplete
+			pack.LastUpdateRequestedTime = now
+			pack.InputParameters = copyTags(pack.InputParameters)
+			pack.Tags = copyTags(cur.pack.Tags)
+			cur.pack = pack
+
+			return nil
+		})
 
 		return pack.ConformancePackArn, nil
 	}
@@ -47,15 +49,17 @@ func (m *Mock) PutConformancePack(_ context.Context, pack driver.ConformancePack
 	defer m.createMu.Unlock()
 
 	if existing, ok := m.packs.Get(pack.ConformancePackName); ok {
-		existing.mu.Lock()
-		pack.ConformancePackArn = existing.pack.ConformancePackArn
-		pack.ConformancePackID = existing.pack.ConformancePackID
-		pack.State = driver.PackStateCreateComplete
-		pack.LastUpdateRequestedTime = now
-		pack.InputParameters = copyTags(pack.InputParameters)
-		pack.Tags = copyTags(existing.pack.Tags)
-		existing.pack = pack
-		existing.mu.Unlock()
+		_ = m.editPack(existing, func(cur *packData) error {
+			pack.ConformancePackArn = cur.pack.ConformancePackArn
+			pack.ConformancePackID = cur.pack.ConformancePackID
+			pack.State = driver.PackStateCreateComplete
+			pack.LastUpdateRequestedTime = now
+			pack.InputParameters = copyTags(pack.InputParameters)
+			pack.Tags = copyTags(cur.pack.Tags)
+			cur.pack = pack
+
+			return nil
+		})
 
 		return pack.ConformancePackArn, nil
 	}
@@ -119,9 +123,7 @@ func (m *Mock) allPacks() []driver.ConformancePack {
 			continue
 		}
 
-		pd.mu.RLock()
 		out = append(out, copyPack(&pd.pack))
-		pd.mu.RUnlock()
 	}
 
 	return out

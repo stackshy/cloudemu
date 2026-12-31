@@ -3,6 +3,7 @@ package redshift
 import (
 	"context"
 	"regexp"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -57,10 +58,7 @@ func (m *Mock) ModifyClusterIamRoles(
 	cluster.DefaultIAMRoleARN = def
 	m.clusters.Set(id, cluster)
 
-	out := cluster
-	out.Tags = m.tagsLocked(out.ARN)
-
-	return &out, nil
+	return m.readClusterLocked(cluster), nil
 }
 
 func validateModifyRoleARNs(add, remove []string, defaultRole *string) error {
@@ -243,8 +241,8 @@ func (m *Mock) validateModifyIdentity(cluster *rdbdriver.Cluster, input *rdbdriv
 	return nil
 }
 
-// renameClusterLocked moves a cluster to newID, carrying its tags, settle
-// window and event-subscription source references. The caller holds m.mu and
+// renameClusterLocked moves a cluster to newID, carrying its tags, audit
+// logging and event-subscription source references. The caller holds m.mu and
 // has checked that newID is free.
 func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 	oldID, oldARN := cluster.ID, cluster.ARN
@@ -261,24 +259,29 @@ func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 		m.tagsByARN[cluster.ARN] = tags
 	}
 
+	if status, ok := m.logging.Get(oldID); ok {
+		m.logging.Delete(oldID)
+		m.logging.Set(newID, status)
+	}
+
 	subs := m.eventSubs.All()
 	for name := range subs {
-		sub := subs[name]
-		if sub.SourceType != sourceCluster {
+		if sub := subs[name]; sub.SourceType != sourceCluster || !slices.Contains(sub.SourceIDs, oldID) {
 			continue
 		}
 
-		changed := false
-
-		for i, src := range sub.SourceIDs {
-			if src == oldID {
-				sub.SourceIDs[i] = newID
-				changed = true
+		m.eventSubs.Update(name, func(cur rdbdriver.RedshiftEventSubscription) rdbdriver.RedshiftEventSubscription {
+			ids := make([]string, len(cur.SourceIDs))
+			for i, src := range cur.SourceIDs {
+				ids[i] = src
+				if src == oldID {
+					ids[i] = newID
+				}
 			}
-		}
 
-		if changed {
-			m.eventSubs.Set(name, sub)
-		}
+			cur.SourceIDs = ids
+
+			return cur
+		})
 	}
 }

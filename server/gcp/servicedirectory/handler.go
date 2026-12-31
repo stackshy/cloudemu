@@ -36,6 +36,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	sddriver "github.com/stackshy/cloudemu/v2/services/servicedirectory/driver"
 )
@@ -179,13 +182,21 @@ func parseEndpointTail(rt *route, rest []string) bool {
 	return len(rest) == 0 // endpoint item, else trailing junk
 }
 
-// Matches claims the Service Directory namespaces/services/endpoints hierarchy.
+// claims accepts the Service Directory namespaces/services/endpoints hierarchy.
 // The namespaces resource-segment guard keeps it disjoint from every other
 // /v1/projects/ handler.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the namespaces on both API versions.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("servicedirectory", h.claims,
+		"/"+apiV1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
+		"/"+apiV1Beta1+"/projects/{project}/locations/{location}/"+namespacesSeg+"/**",
+	))
 }
 
 // rpcSet bundles the five collection/item handlers for one resource level so a
@@ -202,7 +213,7 @@ type rpcSet struct {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Service Directory path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Service Directory path"))
 		return
 	}
 
@@ -254,5 +265,5 @@ func dispatchItem(w http.ResponseWriter, r *http.Request, rt *route, s rpcSet) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

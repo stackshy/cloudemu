@@ -380,13 +380,33 @@ func TestComputeStat(t *testing.T) {
 		{name: "default is average", stat: "", want: 25.0},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			assert.InDelta(t, tt.want, computeStat(values, tt.stat), 0.001)
+	ctx := context.Background()
+	m, clk := newTestMock()
+
+	read := func(stat string) []float64 {
+		t.Helper()
+
+		res, err := m.GetMetricData(ctx, driver.GetMetricInput{
+			Namespace: "NS", MetricName: "M", StartTime: clk.Now(), EndTime: clk.Now().Add(time.Minute), Period: 60, Stat: stat,
 		})
+		require.NoError(t, err)
+
+		return res.Values
 	}
 
 	t.Run("empty values", func(t *testing.T) {
-		assert.Equal(t, 0.0, computeStat(nil, "Average"))
+		assert.Empty(t, read("Average"))
 	})
+
+	for i, v := range values {
+		require.NoError(t, m.PutMetricData(ctx, []driver.MetricDatum{
+			{Namespace: "NS", MetricName: "M", Value: v, Timestamp: clk.Now().Add(time.Duration(i) * time.Second)},
+		}))
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			assert.InDeltaSlice(t, []float64{tt.want}, read(tt.stat), 0.001)
+		})
+	}
 }

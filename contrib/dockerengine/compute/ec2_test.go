@@ -11,12 +11,12 @@ import (
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/ec2"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/compute"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 // TestComputeEC2ConsoleOutputE2E runs the exact flow a real user runs against AWS:
@@ -26,9 +26,7 @@ import (
 // backed by a real Docker container (no cloud account). Then terminate and assert
 // the console output is no longer available.
 func TestComputeEC2ConsoleOutputE2E(t *testing.T) {
-	if !dtest.DockerUp() {
-		t.Skip("docker daemon not available")
-	}
+	dtest.RequireDocker(t)
 
 	eng := compute.New()
 	t.Cleanup(func() { _ = eng.Close() })

@@ -32,9 +32,7 @@ func (m *Mock) itemReferencedByWebACL(arn string) bool {
 	needle := []byte(arn)
 
 	for _, wd := range m.webACLs.All() {
-		wd.mu.RLock()
 		referenced := bytes.Contains(wd.acl.Rules, needle)
-		wd.mu.RUnlock()
 
 		if referenced {
 			return true
@@ -47,9 +45,7 @@ func (m *Mock) itemReferencedByWebACL(arn string) bool {
 // webACLByARN finds a stored web ACL by its ARN.
 func (m *Mock) webACLByARN(arn string) (*webACLData, bool) {
 	for _, wd := range m.webACLs.All() {
-		wd.mu.RLock()
 		match := wd.acl.ARN == arn
-		wd.mu.RUnlock()
 
 		if match {
 			return wd, true
@@ -75,9 +71,7 @@ func (m *Mock) AssociateWebACL(_ context.Context, webACLARN, resourceARN string)
 		return nonexistent("web ACL %q not found", webACLARN)
 	}
 
-	wd.mu.RLock()
 	scope := wd.acl.Scope
-	wd.mu.RUnlock()
 
 	if scope != driver.ScopeRegional {
 		return invalidParameter("only REGIONAL web ACLs can be associated with a resource")
@@ -160,9 +154,6 @@ func (m *Mock) GetWebACLForResource(_ context.Context, resourceARN string) (*dri
 	if !ok {
 		return nil, nil //nolint:nilnil // association points at a deleted ACL; treat as none.
 	}
-
-	wd.mu.RLock()
-	defer wd.mu.RUnlock()
 
 	out := copyWebACL(&wd.acl)
 

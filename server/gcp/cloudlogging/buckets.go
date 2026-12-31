@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -93,7 +94,7 @@ func serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 	if bucket, rest, nested := strings.Cut(rt.id, "/"); nested {
 		collection, view, _ := strings.Cut(rest, "/")
 		if collection != viewsCollection {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 			return
 		}
 
@@ -204,7 +205,7 @@ func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPL
 	case rt.verb == verbUpdateAsync && rt.id != "":
 		run = updateFromBody
 	case rt.verb != verbCreateAsync || rt.id != "":
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 		return
 	}
 
@@ -270,13 +271,13 @@ func serveViews(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		patch: func() {
 			var body logViewJSON
 			if gcprest.DecodeJSON(w, r, &body) {
-				mask := r.URL.Query().Get("updateMask")
-				if mask == "" {
-					mask = "filter,description"
+				var mask []string
+				if raw := r.URL.Query().Get("updateMask"); raw != "" {
+					mask = strings.Split(raw, ",")
 				}
 
 				v, err := gcp.UpdateView(r.Context(), rt.parent, rt.location, bucket, id,
-					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, strings.Split(mask, ","))
+					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, mask)
 				respond(w, v, err, convert)
 			}
 		},

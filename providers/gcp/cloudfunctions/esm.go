@@ -93,34 +93,37 @@ func (m *Mock) ListEventSourceMappings(_ context.Context, functionName string) (
 func (m *Mock) UpdateEventSourceMapping(
 	_ context.Context, uuid string, cfg driver.EventSourceMappingConfig,
 ) (*driver.EventSourceMappingInfo, error) {
-	info, ok := m.mappings.Get(uuid)
-	if !ok {
+	var result *driver.EventSourceMappingInfo
+
+	found, _ := m.mappings.Mutate(uuid, func(p **driver.EventSourceMappingInfo) error {
+		info := *p
+
+		if cfg.FunctionName != "" {
+			info.FunctionName = cfg.FunctionName
+		}
+
+		if cfg.EventSourceArn != "" {
+			info.EventSourceArn = cfg.EventSourceArn
+		}
+
+		if cfg.BatchSize != 0 {
+			info.BatchSize = cfg.BatchSize
+		}
+
+		info.Enabled = cfg.Enabled
+		info.State = stateDisabled
+
+		if cfg.Enabled {
+			info.State = stateEnabled
+		}
+
+		result = info.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, cerrors.Newf(cerrors.NotFound, "event source mapping %s not found", uuid)
 	}
 
-	if cfg.FunctionName != "" {
-		info.FunctionName = cfg.FunctionName
-	}
-
-	if cfg.EventSourceArn != "" {
-		info.EventSourceArn = cfg.EventSourceArn
-	}
-
-	if cfg.BatchSize != 0 {
-		info.BatchSize = cfg.BatchSize
-	}
-
-	info.Enabled = cfg.Enabled
-
-	if cfg.Enabled {
-		info.State = stateEnabled
-	} else {
-		info.State = stateDisabled
-	}
-
-	m.mappings.Set(uuid, info)
-
-	result := *info
-
-	return &result, nil
+	return result, nil
 }

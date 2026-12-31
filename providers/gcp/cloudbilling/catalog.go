@@ -1,5 +1,12 @@
 package cloudbilling
 
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/cloudbilling/driver"
+)
+
 // Seeded identifiers. The billing-account id follows GCP's
 // XXXXXX-XXXXXX-XXXXXX shape; the service ids mirror real Cloud Billing
 // catalog ids for Compute Engine and Cloud Storage.
@@ -17,18 +24,18 @@ const (
 )
 
 // seedAccount is the open billing account every new backend starts with.
-func seedAccount() *BillingAccount {
-	return &BillingAccount{
-		Name:         AccountsPrefix + SeedAccountID,
+func seedAccount() *driver.BillingAccount {
+	return &driver.BillingAccount{
+		Name:         driver.AccountsPrefix + SeedAccountID,
 		Open:         true,
 		DisplayName:  "CloudEmu Billing Account",
 		CurrencyCode: usd,
 	}
 }
 
-// Services returns the static service catalog.
-func Services() []*Service {
-	return []*Service{
+// ListServices returns the static service catalog.
+func (*Mock) ListServices(_ context.Context) ([]driver.Service, error) {
+	return []driver.Service{
 		{
 			Name:               "services/" + computeServiceID,
 			ServiceID:          computeServiceID,
@@ -41,43 +48,42 @@ func Services() []*Service {
 			DisplayName:        "Cloud Storage",
 			BusinessEntityName: gcpBusinessKey,
 		},
-	}
+	}, nil
 }
 
-// SKUs returns the static SKUs of a catalog service; ok is false for a
-// service the catalog does not hold.
-func SKUs(serviceID string) (skus []*SKU, ok bool) {
+// ListSkus returns the static SKUs of a catalog service.
+func (*Mock) ListSkus(_ context.Context, serviceID string) ([]driver.SKU, error) {
 	switch serviceID {
 	case computeServiceID:
-		return []*SKU{newSKU(computeServiceID, "D041-B8A1-6E0B", "N1 Predefined Instance Core running in Americas",
-			"h", "hour", 0, computeCoreHourNanos)}, true
+		return []driver.SKU{newSKU(computeServiceID, "D041-B8A1-6E0B", "N1 Predefined Instance Core running in Americas",
+			"h", "hour", 0, computeCoreHourNanos)}, nil
 	case storageServiceID:
-		return []*SKU{newSKU(storageServiceID, "E5F0-6A5D-7BAD", "Standard Storage US Regional",
-			"GiBy.mo", "gibibyte month", 0, storageGiBMonthNanos)}, true
+		return []driver.SKU{newSKU(storageServiceID, "E5F0-6A5D-7BAD", "Standard Storage US Regional",
+			"GiBy.mo", "gibibyte month", 0, storageGiBMonthNanos)}, nil
 	default:
-		return nil, false
+		return nil, cerrors.Newf(cerrors.NotFound, "service not found: %s", serviceID)
 	}
 }
 
 // newSKU builds a seeded SKU priced at units + nanos per usage unit in USD.
-func newSKU(serviceID, skuID, desc, usageUnit, usageUnitDesc string, units, nanos int64) *SKU {
-	return &SKU{
+func newSKU(serviceID, skuID, desc, usageUnit, usageUnitDesc string, units, nanos int64) driver.SKU {
+	return driver.SKU{
 		Name:                "services/" + serviceID + "/skus/" + skuID,
 		SkuID:               skuID,
 		Description:         desc,
 		ServiceProviderName: "Google",
 		ServiceRegions:      []string{"us-central1"},
-		PricingInfo: []PricingInfo{{
+		PricingInfo: []driver.PricingInfo{{
 			Summary:                "",
 			CurrencyConversionRate: 1,
-			PricingExpression: &PricingExpression{
+			PricingExpression: &driver.PricingExpression{
 				UsageUnit:            usageUnit,
 				UsageUnitDescription: usageUnitDesc,
 				BaseUnit:             usageUnit,
 				DisplayQuantity:      1,
-				TieredRates: []TieredRate{{
+				TieredRates: []driver.TieredRate{{
 					StartUsageAmount: 0,
-					UnitPrice:        &Money{CurrencyCode: usd, Units: units, Nanos: nanos},
+					UnitPrice:        &driver.Money{CurrencyCode: usd, Units: units, Nanos: nanos},
 				}},
 			},
 		}},

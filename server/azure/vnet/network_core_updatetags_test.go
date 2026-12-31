@@ -7,6 +7,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // The core Azure VNet-family resources (virtualNetworks, networkSecurityGroups,
@@ -22,7 +24,7 @@ func TestSDKVirtualNetworkUpdateTags(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +86,7 @@ func TestSDKNetworkSecurityGroupUpdateTags(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +131,7 @@ func TestSDKRouteTableUpdateTags(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewRouteTablesClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewRouteTablesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +188,7 @@ func TestSDKPublicIPAddressUpdateTags(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,7 +244,7 @@ func TestSDKNatGatewayUpdateTags(t *testing.T) {
 	ctx := context.Background()
 	opts := clientOpts(ts)
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +264,7 @@ func TestSDKNatGatewayUpdateTags(t *testing.T) {
 
 	pipID := "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/publicIPAddresses/pip-nat"
 
-	client, err := armnetwork.NewNatGatewaysClient("sub-1", fakeCred{}, opts)
+	client, err := armnetwork.NewNatGatewaysClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -317,7 +319,7 @@ func TestSDKNetworkInterfaceUpdateTags(t *testing.T) {
 
 	subnetID := seedNICSubnet(t, ctx, opts)
 
-	client, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, opts)
+	client, err := armnetwork.NewInterfacesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +384,7 @@ func TestSDKVirtualNetworkUpdateTagsAnchorImmutable(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +449,7 @@ func TestSDKNetworkSecurityGroupUpdateTagsAnchorImmutable(t *testing.T) {
 	ts := newVNetServer(t)
 	ctx := context.Background()
 
-	client, err := armnetwork.NewSecurityGroupsClient("sub-1", fakeCred{}, clientOpts(ts))
+	client, err := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -503,7 +505,7 @@ func TestSDKNetworkSecurityGroupUpdateTagsAnchorImmutable(t *testing.T) {
 func seedNICSubnet(t *testing.T, ctx context.Context, opts *arm.ClientOptions) string {
 	t.Helper()
 
-	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -520,7 +522,7 @@ func seedNICSubnet(t *testing.T, ctx context.Context, opts *arm.ClientOptions) s
 
 	pollDone(t, vp)
 
-	subnets, err := armnetwork.NewSubnetsClient("sub-1", fakeCred{}, opts)
+	subnets, err := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -5,30 +5,20 @@ import (
 	"encoding/hex"
 	"regexp"
 	"runtime"
+	"strconv"
+	"strings"
 	"time"
 
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // defaultKubernetesVersion is what /version reports for a cluster that no cloud
 // control plane has given a version, such as one on the standalone Kubernetes
 // port. It matches the kubelet version the synthetic nodes report.
 const defaultKubernetesVersion = "1.31.0"
-
-// Distribution picks which managed-Kubernetes build a cluster's /version looks
-// like. Each cloud stamps its own suffix on gitVersion and some mark the minor
-// with a "+".
-type Distribution string
-
-// Supported distributions.
-const (
-	DistributionUpstream Distribution = "upstream"
-	DistributionEKS      Distribution = "eks"
-	DistributionAKS      Distribution = "aks"
-	DistributionGKE      Distribution = "gke"
-)
 
 const (
 	// buildDate is a fixed, parseable build timestamp. The emulator has no
@@ -50,7 +40,7 @@ var versionPattern = regexp.MustCompile(`^v?1\.(\d+)(?:\.(\d+))?(-gke\.(?:0|[1-9
 // Kubernetes version v. It reports false when v is not a concrete 1.x version
 // (for example "latest", "-" or an empty string), so callers keep whatever the
 // cluster reported before.
-func serverVersionFor(d Distribution, v string) (version.Info, bool) {
+func serverVersionFor(d k8sdriver.Distribution, v string) (version.Info, bool) {
 	m := versionPattern.FindStringSubmatch(v)
 	if m == nil {
 		return version.Info{}, false
@@ -61,7 +51,7 @@ func serverVersionFor(d Distribution, v string) (version.Info, bool) {
 		patch = "0"
 	}
 
-	if gkeBuild != "" && d != DistributionGKE {
+	if gkeBuild != "" && d != k8sdriver.DistributionGKE {
 		return version.Info{}, false
 	}
 
@@ -72,11 +62,11 @@ func serverVersionFor(d Distribution, v string) (version.Info, bool) {
 	var gitVersion string
 
 	switch d {
-	case DistributionEKS:
+	case k8sdriver.DistributionEKS:
 		// EKS: {"minor":"31+","gitVersion":"v1.31.4-eks-2d5f260"}.
 		minorField += "+"
 		gitVersion = base + "-eks-" + commit[:eksHashLen]
-	case DistributionGKE:
+	case k8sdriver.DistributionGKE:
 		// GKE: {"minor":"31+","gitVersion":"v1.31.4-gke.1256000"}.
 		if gkeBuild == "" {
 			gkeBuild = gkeDefaultBuild
@@ -84,7 +74,7 @@ func serverVersionFor(d Distribution, v string) (version.Info, bool) {
 
 		minorField += "+"
 		gitVersion = base + gkeBuild
-	case DistributionAKS, DistributionUpstream:
+	case k8sdriver.DistributionAKS, k8sdriver.DistributionUpstream:
 		// AKS runs upstream builds: {"minor":"31","gitVersion":"v1.31.2"}.
 		gitVersion = base
 	}
@@ -121,9 +111,10 @@ func goVersionFor(minor string) string {
 	return runtime.Version()
 }
 
-// defaultServerVersion is the /version of a cluster with no cloud parent.
-func defaultServerVersion() version.Info {
-	info, _ := serverVersionFor(DistributionUpstream, defaultKubernetesVersion)
+// DefaultServerVersion is the /version of a cluster with no cloud parent. The
+// OpenAPI documents report it when the path names no cluster.
+func DefaultServerVersion() version.Info {
+	info, _ := serverVersionFor(k8sdriver.DistributionUpstream, defaultKubernetesVersion)
 
 	return info
 }
@@ -142,7 +133,7 @@ func commitFor(seed string) string {
 // It drops any switch scheduled by SetClusterVersionAt. It reports false,
 // leaving the cluster as it was, when uid is unknown or v is not a concrete
 // 1.x version.
-func (s *APIServer) SetClusterVersion(uid string, d Distribution, v string) bool {
+func (s *APIServer) SetClusterVersion(uid string, d k8sdriver.Distribution, v string) bool {
 	state := s.Lookup(uid)
 	if state == nil {
 		return false
@@ -167,7 +158,7 @@ func (s *APIServer) SetClusterVersion(uid string, d Distribution, v string) bool
 // control-plane upgrade that is still in progress. When at is not in the
 // future it behaves like SetClusterVersion. The return value is as for
 // SetClusterVersion.
-func (s *APIServer) SetClusterVersionAt(uid string, d Distribution, v string, clock config.Clock, at time.Time) bool {
+func (s *APIServer) SetClusterVersionAt(uid string, d k8sdriver.Distribution, v string, clock config.Clock, at time.Time) bool {
 	if clock == nil || !clock.Now().Before(at) {
 		return s.SetClusterVersion(uid, d, v)
 	}
@@ -216,11 +207,23 @@ func (s *ClusterState) ServerVersion() version.Info {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	return s.serverVersionLocked()
+}
+
+// serverVersionLocked is ServerVersion for a caller that holds s.mu.
+func (s *ClusterState) serverVersionLocked() version.Info {
 	if p := s.pendingVersion; p != nil && !p.clock.Now().Before(p.at) {
 		return p.info
 	}
 
 	return s.serverVersion
+}
+
+// minorOf is the minor version of info, which managed builds write as "31+".
+func minorOf(info version.Info) int { //nolint:gocritic // hugeParam: version.Info travels by value, as in ServerVersion.
+	n, _ := strconv.Atoi(strings.TrimSuffix(info.Minor, "+"))
+
+	return n
 }
 
 // targetServerVersionLocked is the version the cluster reports once any

@@ -13,46 +13,11 @@ import (
 const destinationTargetID = "destination"
 
 // eventFilterJSON is the Eventarc v1 EventFilter shape.
-type eventFilterJSON struct {
-	Attribute string `json:"attribute,omitempty"`
-	Operator  string `json:"operator,omitempty"`
-	Value     string `json:"value,omitempty"`
-}
-
-// cloudRunJSON is the subset of the Eventarc v1 CloudRun destination we
-// round-trip.
-type cloudRunJSON struct {
-	Service string `json:"service,omitempty"`
-	Region  string `json:"region,omitempty"`
-	Path    string `json:"path,omitempty"`
-}
+type eventFilterJSON = ebdriver.EventarcFilter
 
 // destinationJSON is the Eventarc v1 Destination shape. Exactly one of the
 // destination kinds is set; networkConfig goes with httpEndpoint.
-type destinationJSON struct {
-	CloudRun      *cloudRunJSON      `json:"cloudRun,omitempty"`
-	CloudFunction string             `json:"cloudFunction,omitempty"`
-	Workflow      string             `json:"workflow,omitempty"`
-	GKE           *gkeJSON           `json:"gke,omitempty"`
-	HTTPEndpoint  *httpEndpointJSON  `json:"httpEndpoint,omitempty"`
-	NetworkConfig *networkConfigJSON `json:"networkConfig,omitempty"`
-}
-
-type gkeJSON struct {
-	Cluster   string `json:"cluster,omitempty"`
-	Location  string `json:"location,omitempty"`
-	Namespace string `json:"namespace,omitempty"`
-	Service   string `json:"service,omitempty"`
-	Path      string `json:"path,omitempty"`
-}
-
-type httpEndpointJSON struct {
-	URI string `json:"uri,omitempty"`
-}
-
-type networkConfigJSON struct {
-	NetworkAttachment string `json:"networkAttachment,omitempty"`
-}
+type destinationJSON = ebdriver.EventarcDestination
 
 // triggerJSON is the Eventarc v1 Trigger resource.
 type triggerJSON struct {
@@ -87,14 +52,18 @@ type listTriggersResponse struct {
 	NextPageToken string        `json:"nextPageToken,omitempty"`
 }
 
-// operationJSON is a google.longrunning.Operation. Eventarc's create and delete
-// are async; the mock returns a completed operation immediately with the
-// resulting resource in Response (create) or nil (delete).
-type operationJSON struct {
-	Name     string          `json:"name"`
-	Done     bool            `json:"done"`
-	Metadata json.RawMessage `json:"metadata,omitempty"`
-	Response any             `json:"response,omitempty"`
+// spec returns the fields of the trigger that a caller sets.
+func (t *triggerJSON) spec() *ebdriver.EventarcTriggerSpec {
+	out := &ebdriver.EventarcTriggerSpec{
+		EventFilters: t.EventFilters, ServiceAccount: t.ServiceAccount, Destination: t.Destination, Labels: t.Labels,
+		Channel: t.Channel, EventDataContentType: t.EventDataContentType, RetryPolicy: t.RetryPolicy,
+	}
+
+	if t.Transport != nil && t.Transport.Pubsub != nil {
+		out.Topic = t.Transport.Pubsub.Topic
+	}
+
+	return out
 }
 
 // triggerResourceName builds the fully-qualified Eventarc trigger name.
@@ -134,24 +103,19 @@ func decodeEventPattern(pattern string) []eventFilterJSON {
 
 // destinationTarget folds a trigger destination into the single driver Target
 // the rule stores. The destination is serialized into the target's Input so it
-// round-trips faithfully; the ARN carries a human-readable summary. A dest
-// with every sub-field empty (no cloudRun/cloudFunction/workflow) is rejected
-// the same as a nil one. It names nowhere to route to.
-func destinationTarget(dest *destinationJSON) (ebdriver.Target, bool) {
-	if dest == nil || destinationSummary(dest) == "" {
-		return ebdriver.Target{}, false
-	}
-
+// round-trips faithfully; the ARN carries a human-readable summary. The provider
+// has checked that dest is set.
+func destinationTarget(dest *destinationJSON) (ebdriver.Target, error) {
 	input, err := json.Marshal(dest)
 	if err != nil {
-		return ebdriver.Target{}, false
+		return ebdriver.Target{}, err
 	}
 
 	return ebdriver.Target{
 		ID:    destinationTargetID,
-		ARN:   destinationSummary(dest),
+		ARN:   ebdriver.EventarcDestinationSummary(dest),
 		Input: string(input),
-	}, true
+	}, nil
 }
 
 // destinationFromTargets reconstructs the trigger destination from the driver
@@ -171,25 +135,6 @@ func destinationFromTargets(targets []ebdriver.Target) *destinationJSON {
 	}
 
 	return nil
-}
-
-// destinationSummary is a short human-readable identifier for a destination,
-// used as the driver target's ARN.
-func destinationSummary(dest *destinationJSON) string {
-	switch {
-	case dest.CloudRun != nil && dest.CloudRun.Service != "":
-		return "cloudRun/" + dest.CloudRun.Service
-	case dest.CloudFunction != "":
-		return dest.CloudFunction
-	case dest.Workflow != "":
-		return dest.Workflow
-	case dest.GKE != nil && dest.GKE.Service != "":
-		return "gke/" + dest.GKE.Service
-	case dest.HTTPEndpoint != nil && dest.HTTPEndpoint.URI != "":
-		return dest.HTTPEndpoint.URI
-	default:
-		return ""
-	}
 }
 
 // toTriggerJSON converts a driver rule into its Eventarc Trigger element.

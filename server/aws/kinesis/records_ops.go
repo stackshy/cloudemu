@@ -140,11 +140,8 @@ func (h *Handler) getRecords(w http.ResponseWriter, r *http.Request) {
 
 		if req.Limit != nil {
 			if *req.Limit == 0 {
-				return nil, &kinesisdriver.APIError{
-					Exception: kinesisdriver.ExInvalidArgument,
-					Err: cerrors.Newf(cerrors.InvalidArgument,
-						"Limit 0 is invalid: it must be between 1 and %d", kinesisdriver.MaxGetRecordsLimit),
-				}
+				return nil, cerrors.NewReasonf(cerrors.InvalidArgument, kinesisdriver.ExInvalidArgument,
+					"Limit 0 is invalid: it must be between 1 and %d", kinesisdriver.MaxGetRecordsLimit)
 			}
 
 			limit = *req.Limit

@@ -3,6 +3,7 @@ package nosql
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
@@ -17,7 +18,7 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, rt route) {
 
 		return
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, codeNotFound, "unknown query sub-resource "+rt.ID)
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.NotFound, "unknown query sub-resource "+rt.ID))
 		return
 	}
 
@@ -38,24 +39,15 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if req.Statement == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "statement is required")
-		return
-	}
-
-	if req.IsPrepared {
+	// The driver refuses a query without a compartment or statement, prepared or not.
+	if req.IsPrepared && req.CompartmentID != "" && req.Statement != "" {
 		unemulated(w, r, "prepared query",
 			"CloudEmu has no prepared-statement handle to hand back or bind variables to")
 
 		return
 	}
 
-	items, err := h.extras.QueryOCI(r.Context(), req.CompartmentID, req.Statement, 0)
+	items, next, err := h.extras.QueryOCI(r.Context(), req.CompartmentID, req.Statement, ocirest.Page(r), ocirest.Limit(r))
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -65,5 +57,6 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request) {
 		items = []map[string]any{}
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, queryResultCollection{Items: paginate(w, r, items)})
+	ocirest.SetNextPage(w, next)
+	ocirest.WriteJSON(w, r, http.StatusOK, queryResultCollection{Items: items})
 }

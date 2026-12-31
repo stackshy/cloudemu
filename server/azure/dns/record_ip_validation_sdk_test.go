@@ -3,6 +3,7 @@ package dns_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -162,5 +163,40 @@ func TestSDKAzureDNSAcceptsMappedAAAA(t *testing.T) {
 
 	if len(got.Properties.AaaaRecords) != 1 || *got.Properties.AaaaRecords[0].IPv6Address != "::ffff:1.2.3.4" {
 		t.Fatalf("AAAA read back as %+v", got.Properties.AaaaRecords)
+	}
+}
+
+// TestSDKAzureDNSRejectsLargeRecordSet checks that a PUT with 21 A records is
+// rejected with 400 and that one with 20 is accepted.
+func TestSDKAzureDNSRejectsLargeRecordSet(t *testing.T) {
+	zones, records := newDNSClients(t)
+	ctx := context.Background()
+
+	const zone = "large.com"
+
+	if _, err := zones.CreateOrUpdate(ctx, testRG, zone, armdns.Zone{Location: to.Ptr("global")}, nil); err != nil {
+		t.Fatalf("Zones.CreateOrUpdate: %v", err)
+	}
+
+	put := func(name string, n int) error {
+		props := &armdns.RecordSetProperties{TTL: to.Ptr(int64(300))}
+		for i := range n {
+			props.ARecords = append(props.ARecords, &armdns.ARecord{IPv4Address: to.Ptr(fmt.Sprintf("192.0.2.%d", i))})
+		}
+
+		_, err := records.CreateOrUpdate(ctx, testRG, zone, name, armdns.RecordTypeA, armdns.RecordSet{Properties: props}, nil)
+
+		return err
+	}
+
+	if err := put("full", 20); err != nil {
+		t.Fatalf("PUT with 20 records: %v", err)
+	}
+
+	err := put("over", 21)
+
+	var rerr *azcore.ResponseError
+	if !errors.As(err, &rerr) || rerr.StatusCode != http.StatusBadRequest {
+		t.Fatalf("PUT with 21 records: got %v, want 400", err)
 	}
 }

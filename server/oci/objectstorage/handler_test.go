@@ -16,9 +16,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/internal/servetest/workrequests"
 	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	ociobjectstorage "github.com/stackshy/cloudemu/v2/server/oci/objectstorage"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -43,7 +45,7 @@ func newFixture(t *testing.T) fixture {
 	mock := osprovider.New(opts)
 
 	return fixture{
-		handler: ociobjectstorage.New(mock, workrequest.New(opts)),
+		handler: ociobjectstorage.New(osprovider.NewAPI(mock, workrequests.New(opts).Chain, "objectstorage")),
 		mock:    mock,
 		ns:      mock.Namespace(),
 	}
@@ -66,7 +68,7 @@ func (f fixture) do(t *testing.T, method, path string, body any) *httptest.Respo
 
 	req := httptest.NewRequest(method, path, reader)
 	rec := httptest.NewRecorder()
-	f.handler.ServeHTTP(rec, req)
+	workrequests.Serve(f.handler).ServeHTTP(rec, req)
 
 	return rec
 }
@@ -121,16 +123,16 @@ func TestMatches(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
-			assert.Equal(t, tc.expect, f.handler.Matches(req))
+			assert.Equal(t, tc.expect, servetest.Claims(f.handler, req))
 		})
 	}
 }
 
 func TestExtrasAbsentServes501(t *testing.T) {
-	h := ociobjectstorage.New(bareBucket{}, nil)
+	h := ociobjectstorage.New(bareBucket{})
 	req := httptest.NewRequest(http.MethodGet, "/n", nil)
 	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+	workrequests.Serve(h).ServeHTTP(rec, req)
 
 	assert.Equal(t, http.StatusNotImplemented, rec.Code)
 	assert.Contains(t, rec.Body.String(), "namespaces")
@@ -165,14 +167,14 @@ func TestNamespaceMetadataWithBPrefixedNamespace(t *testing.T) {
 		config.WithTenancyOCID("ocid1.tenancy.oc1..probe0100"),
 	)
 	mock := osprovider.New(opts)
-	f := fixture{handler: ociobjectstorage.New(mock, workrequest.New(opts)), mock: mock, ns: mock.Namespace()}
+	f := fixture{handler: ociobjectstorage.New(osprovider.NewAPI(mock, workrequests.New(opts).Chain, "objectstorage")), mock: mock, ns: mock.Namespace()}
 
 	require.True(t, strings.HasPrefix(f.ns, "b"), "fixture namespace must start with b, got %q", f.ns)
 
 	rec := f.do(t, http.MethodGet, "/n/"+f.ns, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-	var meta osprovider.NamespaceMetadata
+	var meta driver.OCINamespaceMetadata
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &meta))
 	assert.Equal(t, f.ns, meta.Namespace)
@@ -245,7 +247,7 @@ func TestObjectWire(t *testing.T) {
 	req.Header.Set("Content-Type", "text/plain")
 	req.Header.Set("opc-meta-owner", "ada")
 	rec := httptest.NewRecorder()
-	f.handler.ServeHTTP(rec, req)
+	workrequests.Serve(f.handler).ServeHTTP(rec, req)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.NotEmpty(t, rec.Header().Get("ETag"))
 	assert.NotEmpty(t, rec.Header().Get("opc-content-md5"))
@@ -573,7 +575,7 @@ func TestVersioningUnsupportedIsNamed(t *testing.T) {
 	}{Bucket: mock, Extras: mock}
 
 	f := fixture{
-		handler: ociobjectstorage.New(store, workrequest.New(opts)),
+		handler: ociobjectstorage.New(store),
 		mock:    mock,
 		ns:      mock.Namespace(),
 	}
@@ -682,7 +684,7 @@ func TestListObjectsDefaultPageSizeIsOCIs1000(t *testing.T) {
 
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	assert.Len(t, list.Objects, 100)
-	assert.NotEmpty(t, list.NextStartWith)
+	assert.Equal(t, "k-100", list.NextStartWith, "the name of the next object")
 
 	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start="+list.NextStartWith, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
@@ -692,8 +694,14 @@ func TestListObjectsDefaultPageSizeIsOCIs1000(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
 	assert.Len(t, list.Objects, 50)
 
-	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start=%7Bbroken", nil)
-	assert.Equal(t, http.StatusBadRequest, rec.Code)
+	// start is any object name: one past the last object lists nothing.
+	rec = f.do(t, http.MethodGet, f.bucketPath("photos")+"/o?start=%7Bpast", nil)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	list.Objects = nil
+
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &list))
+	assert.Empty(t, list.Objects)
 
 	rec = f.do(t, http.MethodGet, f.bucketPath("missing")+"/o", nil)
 	assert.Equal(t, http.StatusNotFound, rec.Code)
@@ -1173,17 +1181,18 @@ func TestObjectActionWireErrors(t *testing.T) {
 	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 }
 
-// copyObject needs the shared work-request store; without one it says so
-// rather than pretending the copy was accepted.
-func TestCopyObjectWithoutWorkRequests(t *testing.T) {
-	opts := config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(testCompartment))
-	mock := osprovider.New(opts)
-	f := fixture{handler: ociobjectstorage.New(mock, nil), mock: mock, ns: mock.Namespace()}
+// TestCopyObjectWithoutARegistry: a server assembled without the operations
+// registry still serves the call, with no work request to poll.
+func TestCopyObjectWithoutARegistry(t *testing.T) {
+	mock := osprovider.New(config.NewOptions(config.WithRegion("us-ashburn-1"), config.WithCompartmentID(testCompartment)))
+	f := fixture{handler: ociobjectstorage.New(mock), mock: mock, ns: mock.Namespace()}
 	f.createBucket(t, "src")
+	require.NoError(t, mock.PutObject(t.Context(), "src", "a", []byte("v"), "text/plain", nil))
 
 	rec := f.do(t, http.MethodPost, f.bucketPath("src")+"/actions/copyObject", map[string]any{
-		"sourceObjectName": "a", "destinationRegion": "us-ashburn-1",
+		"sourceObjectName": "a", "destinationRegion": "us-ashburn-1", "destinationNamespace": f.ns,
 		"destinationBucket": "src", "destinationObjectName": "b",
 	})
-	assert.Equal(t, http.StatusNotImplemented, rec.Code)
+	assert.Equal(t, http.StatusAccepted, rec.Code, rec.Body.String())
+	assert.Empty(t, rec.Header().Get(ocirest.HeaderWorkRequestID))
 }

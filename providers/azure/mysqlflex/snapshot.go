@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // mysqlFlexSnapshot is the full serialized state of the MySQL Flexible Server
 // mock. Every store holds a fully-exported rdsdriver value, so each round-trips
@@ -21,17 +24,21 @@ type mysqlFlexSnapshot struct {
 	Databases      json.RawMessage `json:"databases,omitempty"`
 	FirewallRules  json.RawMessage `json:"firewallRules,omitempty"`
 	Configurations json.RawMessage `json:"configurations,omitempty"`
+	AdminPasswords json.RawMessage `json:"adminPasswords,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // MySQL Flex holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap mysqlFlexSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *mysqlFlexSnapshot) error {
@@ -44,6 +51,7 @@ func (m *Mock) snapshotStores(snap *mysqlFlexSnapshot) error {
 		{&snap.Databases, m.databases.Snapshot},
 		{&snap.FirewallRules, m.firewallRules.Snapshot},
 		{&snap.Configurations, m.configurations.Snapshot},
+		{&snap.AdminPasswords, m.adminPasswords.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -60,9 +68,9 @@ func (m *Mock) snapshotStores(snap *mysqlFlexSnapshot) error {
 
 // Restore rebuilds every store under its original keys, so a restored database's
 // identity and its server cross-reference still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap mysqlFlexSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("mysqlflex: parse snapshot: %w", err)
 	}
 
@@ -75,6 +83,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Databases, m.databases.LoadSnapshot},
 		{snap.FirewallRules, m.firewallRules.LoadSnapshot},
 		{snap.Configurations, m.configurations.LoadSnapshot},
+		{snap.AdminPasswords, m.adminPasswords.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -87,5 +96,43 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
+	// Older states hold servers without an HA mode.
+	for _, id := range m.instances.Keys() {
+		m.instances.Update(id, func(inst rdsdriver.Instance) rdsdriver.Instance {
+			inst.HighAvailabilityMode = rdsdriver.HAModeOr(inst.HighAvailabilityMode, inst.MultiAZ)
+
+			return inst
+		})
+	}
+
 	return nil
+}
+
+// ReconcileEngines gives every server that had a real database an empty one. A
+// server made from a backup never had one.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.DatabaseEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("server", m.instances.Keys(), func(id string) error {
+		release := m.engineOps.HoldKeys(ctx, id)
+		defer release()
+
+		inst, ok := m.instances.Get(id)
+		password, backed := m.adminPasswords.Get(id)
+
+		// Without a password, the endpoint tells whether an engine backed it.
+		if !ok || (!backed && inst.Endpoint == id+endpointSuffix) {
+			return nil
+		}
+
+		if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+			return err
+		}
+
+		m.finalizeInstance(id, inst)
+
+		return nil
+	})
 }

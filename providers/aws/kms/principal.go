@@ -43,12 +43,11 @@ func validateGrantPrincipal(field, p string) error {
 			return nil
 		}
 
-		return driver.NewAPIError(driver.ExInvalidArn, errors.InvalidArgument,
-			"%s %s is not a valid principal ARN", field, p)
+		return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidArn, "%s %s is not a valid principal ARN", field, p)
 	}
 
 	if !isPrincipalARN(p) {
-		return driver.NewAPIError(driver.ExInvalidArn, errors.InvalidArgument,
+		return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidArn,
 			"%s %s does not refer to a valid principal", field, p)
 	}
 

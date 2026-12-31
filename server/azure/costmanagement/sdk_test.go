@@ -6,7 +6,6 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,18 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const subscriptionScope = "subscriptions/123456789012"
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // newCostClient seeds an Azure estate (two VMs + a public IP, all of which
 // price on the always-on inventory) and returns a live armcostmanagement
@@ -49,10 +43,10 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 	require.NoError(t, err)
 
 	srv := azureserver.New(azureserver.Drivers{
-		VirtualMachines:   cloudP.VirtualMachines,
-		Network:           cloudP.VNet,
-		ResourceDiscovery: cloudP.ResourceDiscovery,
-		SubscriptionID:    "123456789012",
+		VirtualMachines: cloudP.VirtualMachines,
+		Network:         cloudP.VNet,
+		CostManagement:  cloudP.CostManagement,
+		SubscriptionID:  "123456789012",
 	})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -72,7 +66,7 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 		},
 	}
 
-	client, err := armcostmanagement.NewQueryClient(fakeCred{}, opts)
+	client, err := armcostmanagement.NewQueryClient(sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client

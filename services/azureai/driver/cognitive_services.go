@@ -1,6 +1,10 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+)
 
 // AccountConfig describes a Cognitive Services account (the "Azure AI resource"
 // / AI Foundry / Azure OpenAI account) to create or update.
@@ -12,15 +16,19 @@ type AccountConfig struct {
 	SKUName       string // S0, F0, ...
 	CustomDomain  string
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing account
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // AccountUpdate carries the mutable fields of an account PATCH. A nil pointer
 // means "field absent from the request body", so leave it unchanged; a non-nil
-// pointer applies the value (an empty *Tags map still merges nothing).
+// pointer applies the value (an empty *Tags map clears all tags).
 type AccountUpdate struct {
-	Tags         *map[string]string // nil = no change; non-nil = merge into existing tags
-	SKUName      *string            // nil = no change
-	CustomDomain *string            // nil = no change; recomputes the endpoint when set
+	Tags         *map[string]string      // nil = no change; non-nil = replace existing tags
+	SKUName      *string                 // nil = no change
+	CustomDomain *string                 // nil = no change; recomputes the endpoint when set
+	Identity     *azureidentity.Identity // nil = no change; type None removes it
 }
 
 // Account is a Microsoft.CognitiveServices/accounts resource.
@@ -35,6 +43,7 @@ type Account struct {
 	CustomDomain      string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
@@ -99,6 +108,7 @@ type RaiPolicyConfig struct {
 	Name          string
 	Mode          string // Default | Deferred | Blocking | Asynchronous_filter
 	BasePolicy    string
+	Tags          map[string]string
 }
 
 // RaiPolicy is a Microsoft.CognitiveServices/accounts/raiPolicies resource.
@@ -107,6 +117,7 @@ type RaiPolicy struct {
 	Name       string
 	Mode       string
 	BasePolicy string
+	Tags       map[string]string `json:",omitempty"`
 	CreatedAt  string
 }
 
@@ -201,6 +212,20 @@ type CognitiveServices interface {
 	GetRaiPolicy(ctx context.Context, resourceGroup, account, name string) (*RaiPolicy, error)
 	DeleteRaiPolicy(ctx context.Context, resourceGroup, account, name string) error
 	ListRaiPolicies(ctx context.Context, resourceGroup, account string) ([]RaiPolicy, error)
+
+	// RAI blocklists and items (accounts/raiBlocklists).
+	CreateRaiBlocklist(ctx context.Context, cfg RaiBlocklistConfig) (*RaiBlocklist, error)
+	GetRaiBlocklist(ctx context.Context, resourceGroup, account, name string) (*RaiBlocklist, error)
+	DeleteRaiBlocklist(ctx context.Context, resourceGroup, account, name string) error
+	ListRaiBlocklists(ctx context.Context, resourceGroup, account string) ([]RaiBlocklist, error)
+	CreateRaiBlocklistItem(ctx context.Context, cfg RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
+	GetRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) (*RaiBlocklistItem, error)
+	DeleteRaiBlocklistItem(ctx context.Context, resourceGroup, account, blocklist, name string) error
+	ListRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string) ([]RaiBlocklistItem, error)
+	BatchAddRaiBlocklistItems(
+		ctx context.Context, resourceGroup, account, blocklist string, items []RaiBlocklistItemConfig,
+	) (*RaiBlocklist, error)
+	BatchDeleteRaiBlocklistItems(ctx context.Context, resourceGroup, account, blocklist string, names []string) error
 
 	// Commitment plans (accounts/commitmentPlans).
 	CreateCommitmentPlan(ctx context.Context, cfg CommitmentPlanConfig) (*CommitmentPlan, error)

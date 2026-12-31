@@ -2,6 +2,7 @@ package aws
 
 import (
 	"context"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -28,6 +29,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -59,17 +61,12 @@ func assertRegion(t *testing.T, service, arn, want string) {
 // us-east-1 default). It also asserts a us-east-1 client still gets us-east-1,
 // and that a global service (IAM) stays region-less.
 func TestRegionAwarenessAWSCompat(t *testing.T) {
-	cloud := cloudemu.NewAWS()
-	sess := compat.BootAWS(t, awsserver.Drivers{
-		ECR: cloud.ECR, SQS: cloud.SQS, SNS: cloud.SNS, Lambda: cloud.Lambda,
-		DynamoDB: cloud.DynamoDB, KMS: cloud.KMS, CloudWatchLogs: cloud.CloudWatchLogs,
-		Kinesis: cloud.Kinesis, RDS: cloud.RDS, ElastiCache: cloud.ElastiCache,
-		SFN: cloud.SFN, ECS: cloud.ECS, EKS: cloud.EKS, IAM: cloud.IAM,
-	})
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
-	cfg := sess.Config()
-	endpoint := sess.Endpoint()
+	cfg := sdkconfig.AWS(ts.URL, regionDefault, "test", "test", "")
+	endpoint := ts.URL
 
 	t.Run("ecr", func(t *testing.T) {
 		c := awsecr.NewFromConfig(cfg, func(o *awsecr.Options) {

@@ -178,7 +178,7 @@ func TestResultPathMergesOntoRaw(t *testing.T) {
 		t.Fatalf("Parse: %v", err)
 	}
 
-	res := Run(nil, def, &RunInput{
+	res := Run(context.Background(), def, &RunInput{
 		Input: `{"detail":{"id":1},"meta":"keep"}`, StartTime: time.Unix(0, 0),
 	})
 

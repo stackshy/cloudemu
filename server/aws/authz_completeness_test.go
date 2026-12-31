@@ -8,66 +8,114 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
-// fullServer builds the AWS server with every handler registered.
-func fullServer(t *testing.T) (*server.Server, authzSets) {
+// fullServer builds every AWS handler and a server over them for the routing checks.
+func fullServer(t *testing.T) (*server.Server, []server.Handler) {
 	t.Helper()
 
 	d := DriversFrom(cloudemu.NewAWS())
 	d.EnforceAuth = true
-	d.K8sAPI = kubernetes.NewAPIServer()
 
-	return newServer(d)
+	hs := handlers(d)
+
+	gates := servetest.OpenGates("aws")
+	gates.Authenticators[ecr.AuthBasic] = gates.Authenticators[gates.DefaultAuth]
+
+	return server.MustNew(gates, hs...), hs
+}
+
+// targetServices is the IAM service of every X-Amz-Target prefix the server
+// serves, written down here independently of the handlers' routes.
+func targetServices() map[string]string {
+	return map[string]string{
+		"DynamoDB_20120810.":                    "dynamodb",
+		"DynamoDBStreams_20120810.":             "dynamodb",
+		"AmazonSQS.":                            "sqs",
+		"AmazonSSM.":                            "ssm",
+		"TrentService.":                         "kms",
+		"CertificateManager.":                   "acm",
+		"AWSStepFunctions.":                     "states",
+		"Kinesis_20131202.":                     "kinesis",
+		"CloudTrail_20131101.":                  "cloudtrail",
+		"AWSGlue.":                              "glue",
+		"OpenSearchServerless.":                 "aoss",
+		"AWSKendraFrontendService.":             "kendra",
+		"AmazonAthena.":                         "athena",
+		"AWSCognitoIdentityProviderService.":    "cognito-idp",
+		"StarlingDoveService.":                  "config",
+		"AWSWAF_20190729.":                      "wafv2",
+		"AmazonEC2ContainerServiceV20141113.":   "ecs",
+		"AmazonEC2ContainerRegistry_V20150921.": "ecr",
+		"Route53Resolver.":                      "route53resolver",
+		"AWSEvents.":                            "events",
+		"Logs_20140328.":                        "logs",
+		"GraniteServiceVersion20100801.":        "cloudwatch",
+		"SageMaker.":                            "sagemaker",
+		"secretsmanager.":                       "secretsmanager",
+		"KeyspacesService.":                     "cassandra",
+		"AmazonMemoryDB.":                       "memorydb",
+		"NetworkFirewall_20201112.":             "network-firewall",
+		"ResourceGroupsTaggingAPI_20170126.":    "tag",
+		"TransferService.":                      "transfer",
+		"Timestream_20181101.":                  "timestream",
+		"HealthLake.":                           "healthlake",
+		"AppRunner.":                            "apprunner",
+		"GlobalAccelerator_V20180706.":          "globalaccelerator",
+		"AWSInsightsIndexService.":              "ce",
+		"ServiceQuotasV20190624.":               "servicequotas",
+		"ElasticMapReduce.":                     "elasticmapreduce",
+		"com.amazonaws.cloudtrail.v20131101.CloudTrail_20131101.": "cloudtrail",
+	}
+}
+
+// targetPrefixes are the X-Amz-Target prefixes h declares.
+func targetPrefixes(h server.Handler) []string {
+	var out []string
+
+	for _, r := range h.Routes() {
+		if p := r.Match.TargetPrefix; p != "" {
+			out = append(out, p)
+		}
+	}
+
+	return out
 }
 
 // TestEveryHandlerDeclaresAuthorization fails when a handler is registered
 // without telling the gate how IAM authorizes it. Every handler must name its
-// IAM service; a JSON-RPC handler's service must be in the target table; only
-// the Kubernetes data plane is left to authentication alone.
+// IAM service; a JSON-RPC route must name an operation prefix of targetServices.
+// The Kubernetes data plane is not one of them: it is mounted with its own gates.
 func TestEveryHandlerDeclaresAuthorization(t *testing.T) {
-	srv, sets := fullServer(t)
+	_, hs := fullServer(t)
 
-	tableServices := map[string]bool{}
-	for _, svc := range jsonRPCServiceByTarget {
-		tableServices[svc] = true
+	if len(hs) < 70 {
+		t.Fatalf("only %d handlers registered; the full server should have every service", len(hs))
 	}
 
-	handlers := srv.Handlers()
-	if len(handlers) < 70 {
-		t.Fatalf("only %d handlers registered; the full server should have every service", len(handlers))
-	}
-
-	for _, h := range handlers {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 		svc := iamService(h)
-		_, resolver := h.(awsauthz.Resolver)
-
 		switch {
-		case sets.authnOnly[h]:
-			if name != "*kubernetes.APIServer" {
-				t.Errorf("%s is authn-only; only the Kubernetes data plane may be", name)
-			}
 		case !servicePrefix.MatchString(svc):
 			t.Errorf("%s declares no valid IAM service (%q)", name, svc)
-		case sets.jsonRPC[h] && resolver:
-			t.Errorf("%s is both a JSON-RPC handler and a Resolver", name)
-		case sets.jsonRPC[h] && !tableServices[svc]:
-			t.Errorf("JSON-RPC handler %s serves %q, which no X-Amz-Target prefix maps to", name, svc)
 		}
-	}
 
-	if len(sets.authnOnly) != 1 {
-		t.Errorf("authn-only handlers = %d, want 1 (Kubernetes)", len(sets.authnOnly))
+		for _, prefix := range targetPrefixes(h) {
+			if got := targetServices()[prefix]; got != svc {
+				t.Errorf("target prefix %s of %s: IAM service %q in the table, %q on the handler", prefix, name, got, svc)
+			}
+		}
 	}
 }
 
 // TestHandlerIAMServicesMatchTable pins every handler's IAM service prefix,
-// and checks the JSON-RPC target table routes each prefix to a handler that
-// declares the same service.
+// and checks that each X-Amz-Target prefix routes to a handler that declares
+// the same service, and to a plan that names that service and operation.
 func TestHandlerIAMServicesMatchTable(t *testing.T) {
 	want := map[string]string{
 		// Tier 1: op-level checks.
@@ -98,13 +146,11 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*resourcegroupstaggingapi.Handler": "tag", "*transfer.Handler": "transfer", "*timestreamwrite.Handler": "timestream",
 		"*healthlake.Handler": "healthlake", "*apprunner.Handler": "apprunner", "*globalaccelerator.Handler": "globalaccelerator",
 		"*costexplorer.Handler": "ce", "*servicequotas.Handler": "servicequotas", "*emr.Handler": "elasticmapreduce",
-		// Kubernetes RBAC, not IAM.
-		"*kubernetes.APIServer": "",
 	}
 
-	srv, sets := fullServer(t)
+	srv, hs := fullServer(t)
 
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 
 		svc, ok := want[name]
@@ -118,34 +164,27 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		}
 	}
 
-	matched := map[server.Handler]bool{}
+	g := &Entry{}
 
-	for prefix, svc := range jsonRPCServiceByTarget {
+	for prefix, svc := range targetServices() {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("{}"))
 		req.Header.Set("X-Amz-Target", prefix+"Probe")
 		req.Header.Set("Content-Type", amzJSON11)
 
-		h := srv.Match(req)
+		_, route, h := srv.Resolve(req)
 		if h == nil {
 			t.Errorf("target prefix %s routes to no handler", prefix)
 			continue
 		}
 
 		_, resolver := h.(awsauthz.Resolver)
-		if !sets.jsonRPC[h] && !resolver {
-			t.Errorf("target prefix %s routes to %T, which is neither a JSON-RPC handler nor a Resolver", prefix, h)
+		if plan := g.resolvePlan(req, route, h, true); !resolver &&
+			(plan.kind != planChecks || len(plan.checks) != 1 || plan.checks[0].Action != svc+":Probe") {
+			t.Errorf("target prefix %s on %T: plan %+v, want the check %s:Probe", prefix, h, plan, svc)
 		}
 
 		if got := iamService(h); got != svc {
 			t.Errorf("target prefix %s maps to %q but routes to %T serving %q", prefix, svc, h, got)
-		}
-
-		matched[h] = true
-	}
-
-	for h := range sets.jsonRPC {
-		if !matched[h] {
-			t.Errorf("JSON-RPC handler %T has no X-Amz-Target prefix in the table", h)
 		}
 	}
 }
@@ -158,9 +197,9 @@ func TestOpLevelRESTHandlersAreResolvers(t *testing.T) {
 		"*s3.Handler": true, "*lambda.Handler": true, "*route53.Handler": true, "*cloudfront.Handler": true,
 	}
 
-	srv, _ := fullServer(t)
+	_, hs := fullServer(t)
 
-	for _, h := range srv.Handlers() {
+	for _, h := range hs {
 		name := fmt.Sprintf("%T", h)
 		if !want[name] {
 			continue

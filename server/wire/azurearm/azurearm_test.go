@@ -111,7 +111,10 @@ func TestWriteCErrMapping(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "missing"), http.StatusNotFound, "ResourceNotFound"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "dup"), http.StatusConflict, "Conflict"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "bad"), http.StatusBadRequest, "InvalidParameter"},
-		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "PreconditionFailed"},
+		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "fp"), http.StatusConflict, "Conflict"},
+		{"PermissionDenied", cerrors.New(cerrors.PermissionDenied, "no"), http.StatusForbidden, "AuthorizationFailed"},
+		{"PermissionDenied with a reason", cerrors.NewReason(cerrors.PermissionDenied, "LinkedAuthorizationFailed", "no"),
+			http.StatusForbidden, "LinkedAuthorizationFailed"},
 		{"Unknown", errors.New("boom"), http.StatusInternalServerError, "InternalError"},
 	}
 
@@ -148,7 +151,7 @@ func TestWriteCErrMessageHasNoInternalPrefix(t *testing.T) {
 		{"NotFound", cerrors.New(cerrors.NotFound, "vm 'foo' not found"), "ResourceNotFound", "vm 'foo' not found", http.StatusNotFound, "NotFound:"},
 		{"AlreadyExists", cerrors.New(cerrors.AlreadyExists, "storage account 'bar' already exists"), "Conflict", "storage account 'bar' already exists", http.StatusConflict, "AlreadyExists:"},
 		{"InvalidArgument", cerrors.New(cerrors.InvalidArgument, "invalid sku"), "InvalidParameter", "invalid sku", http.StatusBadRequest, "InvalidArgument:"},
-		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "resource in use"), "PreconditionFailed", "resource in use", http.StatusConflict, "FailedPrecondition:"},
+		{"FailedPrecondition", cerrors.New(cerrors.FailedPrecondition, "resource in use"), "Conflict", "resource in use", http.StatusConflict, "FailedPrecondition:"},
 	}
 
 	for _, c := range cases {
@@ -247,5 +250,21 @@ func TestDecodeJSONOK(t *testing.T) {
 
 	if out.Foo != "bar" {
 		t.Errorf("foo=%s", out.Foo)
+	}
+}
+
+func TestParsePathDoubleSlashAsOne(t *testing.T) {
+	rp, ok := azurearm.ParsePath("/subscriptions/s/providers/Microsoft.Compute//availabilitySets/aset1")
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+
+	if rp.Provider != "Microsoft.Compute" || rp.ResourceType != "availabilitySets" || rp.ResourceName != "aset1" || rp.Depth != 1 {
+		t.Errorf("rp=%+v", rp)
+	}
+
+	rp, ok = azurearm.ParsePath("/subscriptions/s/resourceGroups/rg/providers/Microsoft.Compute/locations/eastus//publishers")
+	if !ok || rp.ResourceType != "locations" || rp.ResourceName != "eastus" || rp.SubResource != "publishers" {
+		t.Errorf("rp=%+v ok=%v", rp, ok)
 	}
 }

@@ -39,37 +39,70 @@ const (
 	readWriteAll      = "All"
 )
 
-// trailData is a trail plus its logging status, selectors, and lock.
+// trailData is a trail plus its logging status and selectors. Stored values
+// are never edited in place: writers go through the edit helpers below, which
+// edit a clone under the store's lock.
 type trailData struct {
 	trail    driver.Trail
 	status   driver.TrailStatus
 	selors   []driver.EventSelector
 	advSel   []driver.AdvancedEventSelector
 	insights []driver.InsightSelector
-	mu       sync.RWMutex
 }
 
-// edsData is an event data store plus federation state and its lock.
+// edsData is an event data store plus federation state.
 type edsData struct {
 	eds               driver.EventDataStore
 	insights          []driver.InsightSelector
 	federationRoleARN string
 	federationStatus  string
 	maxEventSize      string
-	mu                sync.RWMutex
 }
 
-// channelData is a channel plus its lock.
+// channelData is a stored channel.
 type channelData struct {
 	channel      driver.Channel
 	maxEventSize string
-	mu           sync.RWMutex
 }
 
-// dashboardData is a dashboard plus its lock.
+// dashboardData is a stored dashboard.
 type dashboardData struct {
 	dashboard driver.Dashboard
-	mu        sync.RWMutex
+}
+
+// edit runs fn on a clone of the value under k in s and stores the clone when
+// fn succeeds; a missing key is notFound(k).
+func edit[V any](s *memstore.Store[*V], k string, notFound func(string) error, fn func(*V) error) error {
+	found, err := s.Mutate(k, func(p **V) error { return fn(*p) })
+	if !found {
+		return notFound(k)
+	}
+
+	return err
+}
+
+func (m *Mock) editTrail(td *trailData, fn func(*trailData) error) error {
+	return edit(m.trails, td.trail.Name, errTrailNotFound, fn)
+}
+
+func (m *Mock) editEDS(ed *edsData, fn func(*edsData) error) error {
+	return edit(m.eds, ed.eds.ARN, errEDSNotFound, fn)
+}
+
+func (m *Mock) editChannel(cd *channelData, fn func(*channelData) error) error {
+	return edit(m.channels, cd.channel.ARN, errChannelNotFound, fn)
+}
+
+func (m *Mock) editDashboard(dd *dashboardData, fn func(*dashboardData) error) error {
+	return edit(m.dashboards, dd.dashboard.Name, errResourceNotFound, fn)
+}
+
+func (m *Mock) editImport(d *importData, fn func(*importData) error) error {
+	return edit(m.imports, d.imp.ID, errImportNotFound, fn)
+}
+
+func (m *Mock) editQuery(d *queryData, fn func(*queryData) error) error {
+	return edit(m.queries, d.q.ID, errQueryNotFound, fn)
 }
 
 // Mock is an in-memory implementation of AWS CloudTrail.

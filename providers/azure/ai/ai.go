@@ -16,10 +16,20 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+)
+
+// Dimensions of the metrics this package emits.
+const (
+	dimKind       = "kind"
+	dimModel      = "model"
+	dimDeployment = "deployment"
+	dimEndpoint   = "endpoint"
 )
 
 // Compile-time check that Mock implements the CognitiveServices surface.
@@ -33,14 +43,18 @@ const (
 
 // Mock is the in-memory Azure AI service.
 type Mock struct {
+	containers.Reporter
+
 	// CognitiveServices stores.
-	accounts         *memstore.Store[*driver.Account]
-	accountKeys      *memstore.Store[*driver.AccountKeys]
-	deployments      *memstore.Store[*driver.Deployment]
-	projects         *memstore.Store[*driver.Project]
-	raiPolicies      *memstore.Store[*driver.RaiPolicy]
-	commitmentPlans  *memstore.Store[*driver.CommitmentPlan]
-	privateEndpoints *memstore.Store[*driver.PrivateEndpointConnection]
+	accounts          *memstore.Store[*driver.Account]
+	accountKeys       *memstore.Store[*driver.AccountKeys]
+	deployments       *memstore.Store[*driver.Deployment]
+	projects          *memstore.Store[*driver.Project]
+	raiPolicies       *memstore.Store[*driver.RaiPolicy]
+	raiBlocklists     *memstore.Store[*driver.RaiBlocklist]
+	raiBlocklistItems *memstore.Store[*driver.RaiBlocklistItem]
+	commitmentPlans   *memstore.Store[*driver.CommitmentPlan]
+	privateEndpoints  *memstore.Store[*driver.PrivateEndpointConnection]
 
 	// Data-plane stores (assistants API).
 	assistants *memstore.Store[*driver.Assistant]
@@ -69,28 +83,30 @@ type Mock struct {
 // New creates a new Azure AI mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		accounts:         memstore.New[*driver.Account](),
-		accountKeys:      memstore.New[*driver.AccountKeys](),
-		deployments:      memstore.New[*driver.Deployment](),
-		projects:         memstore.New[*driver.Project](),
-		raiPolicies:      memstore.New[*driver.RaiPolicy](),
-		commitmentPlans:  memstore.New[*driver.CommitmentPlan](),
-		privateEndpoints: memstore.New[*driver.PrivateEndpointConnection](),
-		assistants:       memstore.New[*driver.Assistant](),
-		threads:          memstore.New[*driver.Thread](),
-		messages:         memstore.New[*driver.ThreadMessage](),
-		runs:             memstore.New[*driver.Run](),
-		mlWorkspaces:     memstore.New[*driver.MLWorkspace](),
-		computes:         memstore.New[*driver.Compute](),
-		mlEndpoints:      memstore.New[*driver.Endpoint](),
-		mlDeploys:        memstore.New[*driver.EndpointDeployment](),
-		jobs:             memstore.New[*driver.Job](),
-		assets:           memstore.New[*driver.Asset](),
-		datastores:       memstore.New[*driver.Datastore](),
-		connections:      memstore.New[*driver.Connection](),
-		mlSchedules:      memstore.New[*driver.MLSchedule](),
-		registries:       memstore.New[*driver.Registry](),
-		opts:             opts,
+		accounts:          memstore.New[*driver.Account](),
+		accountKeys:       memstore.New[*driver.AccountKeys](),
+		deployments:       memstore.New[*driver.Deployment](),
+		projects:          memstore.New[*driver.Project](),
+		raiPolicies:       memstore.New[*driver.RaiPolicy](),
+		raiBlocklists:     memstore.New[*driver.RaiBlocklist](),
+		raiBlocklistItems: memstore.New[*driver.RaiBlocklistItem](),
+		commitmentPlans:   memstore.New[*driver.CommitmentPlan](),
+		privateEndpoints:  memstore.New[*driver.PrivateEndpointConnection](),
+		assistants:        memstore.New[*driver.Assistant](),
+		threads:           memstore.New[*driver.Thread](),
+		messages:          memstore.New[*driver.ThreadMessage](),
+		runs:              memstore.New[*driver.Run](),
+		mlWorkspaces:      memstore.New[*driver.MLWorkspace](),
+		computes:          memstore.New[*driver.Compute](),
+		mlEndpoints:       memstore.New[*driver.Endpoint](),
+		mlDeploys:         memstore.New[*driver.EndpointDeployment](),
+		jobs:              memstore.New[*driver.Job](),
+		assets:            memstore.New[*driver.Asset](),
+		datastores:        memstore.New[*driver.Datastore](),
+		connections:       memstore.New[*driver.Connection](),
+		mlSchedules:       memstore.New[*driver.MLSchedule](),
+		registries:        memstore.New[*driver.Registry](),
+		opts:              opts,
 	}
 }
 
@@ -126,12 +142,12 @@ func copyMap(in map[string]string) map[string]string {
 
 // emitMetric pushes an auto-metric to the wired monitoring backend (no-op when
 // monitoring is unset). Failures never affect the control plane.
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: csProvider, MetricName: metricName, Value: value,
 		Unit: "Count", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
@@ -173,12 +189,13 @@ func accountEndpoint(subdomain, kind string) string {
 func cloneAccount(a *driver.Account) *driver.Account {
 	out := *a
 	out.Tags = copyMap(a.Tags)
+	out.Identity = a.Identity.Clone()
 
 	return &out
 }
 
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
-func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driver.Account, error) {
+func (m *Mock) CreateAccount(ctx context.Context, cfg driver.AccountConfig) (*driver.Account, error) {
 	switch {
 	case cfg.Name == "":
 		return nil, errors.New(errors.InvalidArgument, "account name is required")
@@ -202,6 +219,10 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		updated.SKUName = csOrDefaultSKU(cfg.SKUName)
 		updated.Tags = copyMap(cfg.Tags)
 
+		if cfg.Identity != nil {
+			updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+		}
+
 		if cfg.CustomDomain != "" && cfg.CustomDomain != updated.CustomDomain {
 			updated.CustomDomain = cfg.CustomDomain
 			updated.Endpoint = accountEndpoint(accountSubdomain(updated.CustomDomain, updated.Name), updated.Kind)
@@ -212,8 +233,9 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		return cloneAccount(&updated), nil
 	}
 
+	id := idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, csProvider, "accounts", cfg.Name)
 	acct := &driver.Account{
-		ID:                idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, csProvider, "accounts", cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		ResourceGroup:     cfg.ResourceGroup,
 		Location:          cfg.Location,
@@ -223,10 +245,11 @@ func (m *Mock) CreateAccount(_ context.Context, cfg driver.AccountConfig) (*driv
 		CustomDomain:      cfg.CustomDomain,
 		ProvisioningState: driver.StateSucceeded,
 		Tags:              copyMap(cfg.Tags),
+		Identity:          azureidentity.Resolve(cfg.Identity, id),
 		CreatedAt:         m.now(),
 	}
 	m.accounts.Set(k, acct)
-	m.emitMetric("account/count", 1, map[string]string{"kind": kind})
+	m.emitMetric(ctx, "account/count", 1, map[string]string{dimKind: kind})
 
 	return cloneAccount(acct), nil
 }
@@ -240,7 +263,9 @@ func (m *Mock) GetAccount(_ context.Context, resourceGroup, name string) (*drive
 	return cloneAccount(a), nil
 }
 
-func (m *Mock) DeleteAccount(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteAccount(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.CognitiveServices/accounts", name)
+
 	if !m.accounts.Delete(key(resourceGroup, name)) {
 		return errors.Newf(errors.NotFound, "account %q not found", name)
 	}
@@ -249,8 +274,8 @@ func (m *Mock) DeleteAccount(_ context.Context, resourceGroup, name string) erro
 }
 
 // UpdateAccount applies a PATCH: only fields present in upd change; omitted
-// fields (nil pointers) are preserved. Tags are merged into the existing set,
-// never wiped by an absent tags block.
+// fields (nil pointers) are preserved. Non-nil tags replace the existing set
+// wholesale, matching Azure Resource Manager semantics.
 func (m *Mock) UpdateAccount(
 	_ context.Context, resourceGroup, name string, upd driver.AccountUpdate,
 ) (*driver.Account, error) {
@@ -265,17 +290,19 @@ func (m *Mock) UpdateAccount(
 	updated.Tags = copyMap(a.Tags)
 
 	if upd.Tags != nil {
-		if updated.Tags == nil {
-			updated.Tags = make(map[string]string, len(*upd.Tags))
-		}
-
-		for tk, tv := range *upd.Tags {
-			updated.Tags[tk] = tv
+		if *upd.Tags == nil {
+			updated.Tags = map[string]string{}
+		} else {
+			updated.Tags = copyMap(*upd.Tags)
 		}
 	}
 
 	if upd.SKUName != nil {
 		updated.SKUName = csOrDefaultSKU(*upd.SKUName)
+	}
+
+	if upd.Identity != nil {
+		updated.Identity = azureidentity.Resolve(upd.Identity, updated.ID)
 	}
 
 	if upd.CustomDomain != nil && *upd.CustomDomain != updated.CustomDomain {
@@ -362,12 +389,12 @@ func (m *Mock) RegenerateAccountKey(_ context.Context, resourceGroup, name, keyN
 	return &out, nil
 }
 
-func (m *Mock) ListAccountUsages(_ context.Context, resourceGroup, name string) ([]driver.Usage, error) {
+func (m *Mock) ListAccountUsages(ctx context.Context, resourceGroup, name string) ([]driver.Usage, error) {
 	if !m.accounts.Has(key(resourceGroup, name)) {
 		return nil, errors.Newf(errors.NotFound, "account %q not found", name)
 	}
 
-	deps, _ := m.ListDeployments(context.Background(), resourceGroup, name)
+	deps, _ := m.ListDeployments(ctx, resourceGroup, name)
 
 	return []driver.Usage{
 		{Name: "TokensPerMinute", CurrentValue: float64(len(deps)) * 1000, Limit: 240000, Unit: "Count"},
