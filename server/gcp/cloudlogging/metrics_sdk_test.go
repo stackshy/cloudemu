@@ -106,3 +106,31 @@ func TestSDKLogMetricUpdateCreates(t *testing.T) {
 		Context(ctx).Do()
 	assertCode(t, "Metrics.Update(missing, no filter)", err, 400)
 }
+
+func TestSDKLogMetricUpdateName(t *testing.T) {
+	svc := newLoggingService(t)
+	metrics := svc.Projects.Metrics
+	name := parityParent + "/metrics/m2"
+	bad := &logging.LogMetric{Name: "other", Filter: "severity>=ERROR"}
+
+	_, err := metrics.Update(name, bad).Context(t.Context()).Do()
+	assertCode(t, "Update(mismatched name)", err, 400)
+
+	list, err := metrics.List(parityParent).Context(t.Context()).Do()
+	if err != nil || len(list.Metrics) != 0 {
+		t.Fatalf("List after rejected upsert = %+v, %v", list, err)
+	}
+
+	created, err := metrics.Update(name, &logging.LogMetric{Filter: "severity>=INFO"}).Context(t.Context()).Do()
+	if err != nil || created.Name != "m2" {
+		t.Fatalf("Update(omitted name) = %+v, %v", created, err)
+	}
+
+	_, err = metrics.Update(name, bad).Context(t.Context()).Do()
+	assertCode(t, "Update(existing, mismatched name)", err, 400)
+
+	got, err := metrics.Get(name).Context(t.Context()).Do()
+	if err != nil || got.Filter != created.Filter {
+		t.Fatalf("Get after rejected update = %+v, %v", got, err)
+	}
+}

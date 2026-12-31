@@ -249,6 +249,14 @@ func (m *Mock) ListLogMetrics(_ context.Context, project string) ([]driver.LogBa
 // The kind and value type of an existing metric are immutable.
 func (m *Mock) UpdateLogMetric(ctx context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
 	next := *metric
+	if next.UpdateID != "" {
+		if next.Name != "" && next.Name != next.UpdateID {
+			return nil, errors.Newf(errors.InvalidArgument, "metric name %q must match metric ID %q", next.Name, next.UpdateID)
+		}
+
+		next.Name, next.UpdateID = next.UpdateID, ""
+	}
+
 	if err := normalizeMetric(&next); err != nil {
 		return nil, err
 	}

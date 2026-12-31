@@ -55,6 +55,9 @@ type ExclusionUpdate struct {
 // LogBasedMetric is a Cloud Logging log-based metric (logging.projects.metrics):
 // a counter/distribution metric whose value is derived from matching log entries.
 type LogBasedMetric struct {
+	// UpdateID is the target metric ID when supplied separately from Name.
+	// It is an input to UpdateLogMetric only.
+	UpdateID       string `json:"-"`
 	Name           string
 	Description    string
 	Filter         string
