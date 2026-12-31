@@ -8,6 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 const (
@@ -239,6 +240,33 @@ func hpaReplicaBounds(obj *unstructured.Unstructured) (minReplicas, maxReplicas 
 	}
 
 	return minReplicas, maxReplicas
+}
+
+// prepareHPA refuses replica limits that the apiserver refuses. It reads them
+// from the object, because hpaReplicaBounds repairs wrong ones.
+func prepareHPA(obj *unstructured.Unstructured) error {
+	minReplicas, found, _ := unstructured.NestedInt64(obj.Object, "spec", "minReplicas")
+	if !found {
+		minReplicas = defaultHPAMinReplicas
+	}
+
+	maxReplicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "maxReplicas")
+
+	var errs field.ErrorList
+
+	path := field.NewPath("spec", "maxReplicas")
+
+	if maxReplicas < 1 {
+		errs = append(errs, field.Invalid(path, maxReplicas, "must be greater than 0"))
+	}
+
+	if maxReplicas < minReplicas {
+		errs = append(errs, field.Invalid(path, maxReplicas, "must be greater than or equal to `minReplicas`"))
+	}
+
+	kind := obj.GetKind()
+
+	return invalidFields(kind+"."+apiGroupAutoscaling, kind, obj.GetName(), errs)
 }
 
 func clampReplicas(n, minReplicas, maxReplicas int) int {
