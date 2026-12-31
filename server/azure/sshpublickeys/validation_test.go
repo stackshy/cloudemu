@@ -498,16 +498,7 @@ func TestSSHKeyGeneratedKeyPairReplacesStoredKey(t *testing.T) {
 // when it was created keyless and received a tags-only update first (which
 // records the provider-minted placeholder).
 func TestSDKSSHPublicKeyGeneratedKeyReadback(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{
-		VirtualMachines: cloudP.VirtualMachines,
-		SSHPublicKeys:   cloudP.VirtualMachines,
-	})
-
-	ts := httptest.NewTLSServer(srv)
-	t.Cleanup(ts.Close)
-
-	ensureRG(t, ts, "sub-1", "rg-1")
+	ts := newKeyValidationServer(t)
 
 	client := newSSHClient(t, ts)
 	ctx := context.Background()
