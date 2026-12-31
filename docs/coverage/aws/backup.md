@@ -179,4 +179,6 @@ Settings is the account and Region settings surface. Updates merge into the
 - `ListBackupPlanTemplates` and `GetBackupPlanFromTemplate` are not implemented, because AWS does not document the ids and contents of its managed templates.
 - AWS does not document the following, so they are the emulator's choice: exception message texts, the SNS message texts of copy and restore jobs and of started and stopped jobs, the `BackupVaultName` metric dimension name, every resource type being opted in by default, and `ResourceNotFoundException` for a resource that does not exist.
 - A snapshot or AMI behind a recovery point can still be deleted through the service that owns it. AWS refuses `ec2 delete-snapshot` and `deregister-image` for those that AWS Backup manages.
+- Tag operations accept a recovery point whose ARN is that of a native snapshot, such as an EBS one. The AWS documents disagree on this: the `TagResource` reference lists EBS, the developer guide leaves tagging those to the service that owns the snapshot.
+- A report plan created without `Formats` is read back without them. AWS documents that it then delivers CSV, but not whether it returns that.
 - IAM roles are checked for their ARN format only.
