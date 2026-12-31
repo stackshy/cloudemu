@@ -33,6 +33,7 @@ func (m *Mock) PutScopedSubscription(
 
 	out := driver.EventGridScopedSubscription{Scope: scopeID, Name: sub.Name, Properties: slices.Clone(sub.Properties)}
 	m.storeScoped(&out)
+	m.validateSubscription(out.Name, out.Scope, string(out.Properties))
 
 	out = out.Clone()
 

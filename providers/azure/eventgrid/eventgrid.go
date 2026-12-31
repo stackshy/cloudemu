@@ -365,6 +365,7 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 	}
 
 	bd.rules.Set(cfg.Name, rd)
+	m.sendValidation(cfg.Name, bd.info.ARN, &rd.dest)
 
 	result := rule
 

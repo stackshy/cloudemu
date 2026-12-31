@@ -170,6 +170,7 @@ func (m *Mock) PutSystemTopicSubscription(_ context.Context, topic driver.EventG
 	}
 
 	m.putDeliveryRule(deliveryBusName(out.Source), systemRuleKey(topic, sub.Name), string(sub.Properties))
+	m.validateSubscription(sub.Name, out.Source, string(sub.Properties))
 
 	return nil
 }

@@ -163,9 +163,13 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 	}
 
 	for _, rd := range matched {
-		n := notification{topicName: event.EventBus, body: egBody, contentType: eventGridContentType}
+		n := notification{
+			topicName: event.EventBus, body: egBody, contentType: eventGridContentType,
+			eventType: aegNotification, subscription: subscriptionName(rd.rule.Name),
+			dataVersion: dataVersionOrDefault(event.DataVersion),
+		}
 		if event.CloudEvent != nil || rd.dest.DeliverySchema == cloudEventSchema {
-			n.body, n.contentType = ceBody, cloudEventContentType
+			n.body, n.contentType, n.dataVersion = ceBody, cloudEventContentType, ""
 		}
 
 		m.dispatchDestination(ctx, &rd.dest, n)
@@ -177,6 +181,12 @@ type notification struct {
 	topicName   string
 	body        []byte
 	contentType string
+
+	// The aeg-* headers of a webhook request. dataVersion is empty in the
+	// CloudEvents schema, which has neither version header.
+	eventType    string
+	subscription string
+	dataVersion  string
 }
 
 // dispatchDestination routes one rendered envelope to a single subscription
@@ -302,14 +312,24 @@ func (m *Mock) queueWebhook(ctx context.Context, url string, n notification) {
 
 	header := outbound.Header{}
 	header.Set("Content-Type", n.contentType)
-	header.Set("Aeg-Event-Type", "Notification")
+	header.Set("Aeg-Event-Type", n.eventType)
+	header.Set("Aeg-Subscription-Name", n.subscription)
+	// A delivery is tried once, so its count is always zero.
+	header.Set("Aeg-Delivery-Count", "0")
+
+	if n.dataVersion != "" {
+		header.Set("Aeg-Data-Version", n.dataVersion)
+		header.Set("Aeg-Metadata-Version", metadataVersion)
+	}
 	// Carry the incremented depth across the webhook round-trip so a publish
 	// endpoint that re-enters PutEvents keeps counting toward the cap.
 	header.Set(recursionguard.DepthHeader, strconv.Itoa(depth+1))
 
 	r := outbound.Request{Method: outbound.MethodPost, URL: url, Header: header, Body: n.body}
 
-	if !m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) }) {
+	// A validation request is not an event, so losing one is not a drop.
+	queued := m.deliveries.Submit(func(ctx context.Context) { _, _ = m.httpClient.Do(ctx, r) })
+	if !queued && n.eventType != aegValidation {
 		m.countDropped(ctx, n.topicName)
 	}
 }
