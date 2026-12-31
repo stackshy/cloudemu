@@ -438,9 +438,11 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 	}
 
 	for name, call := range map[string]func() error{
-		"threshold 0s": threshold("0s"), "threshold 120s": threshold("120s"), "alert alignment": alignment("60s"),
-		"promql": promQL("60s", "30s"), "promql defaults": promQL("", ""), "auto close": autoClose("1800s"),
-		"uptime": uptime("10.500s"), "rolling": rolling("86400s"), "list alignment": align("60s"),
+		"threshold 0s": threshold("0s"), "threshold 120s": threshold("120s"), "threshold +60s": threshold("+60s"),
+		"alert alignment": alignment("60s"),
+		"promql":          promQL("60s", "30s"), "promql defaults": promQL("", ""), "auto close": autoClose("1800s"),
+		"uptime": uptime("10.500s"), "uptime +10.500s": uptime("+10.500s"),
+		"rolling": rolling("86400s"), "list alignment": align("60s"), "list alignment +60s": align("+60s"),
 	} {
 		if err := call(); err != nil {
 			t.Errorf("%s refused: %v", name, err)

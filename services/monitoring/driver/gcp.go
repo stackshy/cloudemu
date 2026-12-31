@@ -87,10 +87,11 @@ type GCPTimeSeriesQuery struct {
 }
 
 // ParseGCPDuration reads a google.protobuf.Duration in its JSON form: decimal
-// seconds with the suffix "s", such as "60s" or "1.5s".
+// seconds with the suffix "s" and an optional leading sign, such as "60s",
+// "+60s" or "1.5s".
 func ParseGCPDuration(s string) (time.Duration, bool) {
 	seconds, ok := strings.CutSuffix(s, "s")
-	if !ok || strings.Trim(seconds, "-.0123456789") != "" {
+	if !ok || strings.Trim(seconds, "+-.0123456789") != "" {
 		return 0, false
 	}
 
