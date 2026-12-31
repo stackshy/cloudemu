@@ -48,8 +48,21 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	acctConnClient, err := armcognitiveservices.NewAccountConnectionsClient(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
 	require.NoError(t, err)
 
+	assertNoConnKey := func(label string, p armcognitiveservices.ConnectionPropertiesV2Classification) {
+		t.Helper()
+
+		apiProps, isAPI := p.(*armcognitiveservices.APIKeyAuthConnectionProperties)
+		if !isAPI {
+			return
+		}
+
+		if apiProps.Credentials != nil && apiProps.Credentials.Key != nil {
+			t.Fatalf("%s leaked credentials.key", label)
+		}
+	}
+
 	// Account connection with ApiKey auth.
-	_, err = acctConnClient.Create(ctx, rg, acct, "acct-aoai", &armcognitiveservices.AccountConnectionsClientCreateOptions{
+	createdAcctConn, err := acctConnClient.Create(ctx, rg, acct, "acct-aoai", &armcognitiveservices.AccountConnectionsClientCreateOptions{
 		Connection: &armcognitiveservices.ConnectionPropertiesV2BasicResource{
 			Properties: &armcognitiveservices.APIKeyAuthConnectionProperties{
 				Category:      to.Ptr(armcognitiveservices.ConnectionCategoryAzureOpenAI),
@@ -61,6 +74,7 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	assertNoConnKey("account connection PUT", createdAcctConn.Properties)
 
 	gotAcctConn, err := acctConnClient.Get(ctx, rg, acct, "acct-aoai", nil)
 	require.NoError(t, err)
@@ -68,9 +82,10 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	require.True(t, ok, "expected APIKeyAuthConnectionProperties, got %T", gotAcctConn.Properties)
 	assert.Equal(t, "https://aoai.example.com", *apiKeyProps.Target)
 	assert.Equal(t, armcognitiveservices.ConnectionCategoryAzureOpenAI, *apiKeyProps.Category)
+	assertNoConnKey("account connection GET", gotAcctConn.Properties)
 
 	// PATCH account connection target while preserving category/metadata.
-	_, err = acctConnClient.Update(ctx, rg, acct, "acct-aoai", &armcognitiveservices.AccountConnectionsClientUpdateOptions{
+	updatedAcctConn, err := acctConnClient.Update(ctx, rg, acct, "acct-aoai", &armcognitiveservices.AccountConnectionsClientUpdateOptions{
 		Connection: &armcognitiveservices.ConnectionUpdateContent{
 			Properties: &armcognitiveservices.APIKeyAuthConnectionProperties{
 				Target: to.Ptr("https://aoai-updated.example.com"),
@@ -78,6 +93,7 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+	assertNoConnKey("account connection PATCH", updatedAcctConn.Properties)
 
 	gotAcctConn, err = acctConnClient.Get(ctx, rg, acct, "acct-aoai", nil)
 	require.NoError(t, err)
@@ -85,10 +101,12 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "https://aoai-updated.example.com", *apiKeyProps.Target)
 	assert.Equal(t, armcognitiveservices.ConnectionCategoryAzureOpenAI, *apiKeyProps.Category)
+	assertNoConnKey("account connection GET after PATCH", gotAcctConn.Properties)
 
 	acctPage, err := acctConnClient.NewListPager(rg, acct, nil).NextPage(ctx)
 	require.NoError(t, err)
 	require.Len(t, acctPage.Value, 1)
+	assertNoConnKey("account connection LIST", acctPage.Value[0].Properties)
 
 	// Project connection with AAD auth.
 	projConnClient, err := armcognitiveservices.NewProjectConnectionsClient(sub, sdkconfig.AzureCredential(), armClientOptions(ts))
@@ -127,12 +145,20 @@ func TestSDKAccountAndProjectConnectionsCRUDAndFilters(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, projPageAll.Value, 2)
 
-	// Delete both (204 accepted by SDK).
+	for _, item := range projPageAll.Value {
+		assertNoConnKey("project connection LIST includeAll", item.Properties)
+	}
+
+	// Delete both (204 accepted by SDK), and verify deleting missing connections returns 204.
+	_, err = projConnClient.Delete(ctx, rg, acct, "proj-1", "proj-search", nil)
+	require.NoError(t, err)
 	_, err = projConnClient.Delete(ctx, rg, acct, "proj-1", "proj-search", nil)
 	require.NoError(t, err)
 	_, err = projConnClient.Get(ctx, rg, acct, "proj-1", "proj-search", nil)
 	assertConnHTTPStatus(t, err, http.StatusNotFound)
 
+	_, err = acctConnClient.Delete(ctx, rg, acct, "acct-aoai", nil)
+	require.NoError(t, err)
 	_, err = acctConnClient.Delete(ctx, rg, acct, "acct-aoai", nil)
 	require.NoError(t, err)
 	_, err = acctConnClient.Get(ctx, rg, acct, "acct-aoai", nil)

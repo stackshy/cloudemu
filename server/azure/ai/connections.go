@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
 )
@@ -80,8 +81,69 @@ func setOptionalConnectionExtras(props map[string]any, c *csdriver.AccountConnec
 		props["useWorkspaceManagedIdentity"] = *c.UseWorkspaceManagedIdentity
 	}
 
-	if c.Credentials != nil {
-		props["credentials"] = c.Credentials
+	if creds := sanitizeConnectionCredentials(c.Credentials); len(creds) > 0 {
+		props["credentials"] = creds
+	}
+}
+
+func isConnectionSecretKey(key string) bool {
+	lower := strings.ToLower(key)
+	if strings.HasSuffix(lower, "password") || strings.HasSuffix(lower, "secret") {
+		return true
+	}
+
+	switch lower {
+	case "key", "keys", "sas", "pat", "developertoken", "refreshtoken",
+		"securitytoken", "secretaccesskey", "sastoken", "certificate", "kerberoskeytab":
+		return true
+	default:
+		return false
+	}
+}
+
+func sanitizeConnectionCredentials(in map[string]any) map[string]any {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make(map[string]any, len(in))
+
+	for k, v := range in {
+		if isConnectionSecretKey(k) {
+			continue
+		}
+
+		if child, ok := v.(map[string]any); ok {
+			if cleaned := sanitizeConnectionCredentials(child); len(cleaned) > 0 {
+				out[k] = cleaned
+			}
+
+			continue
+		}
+
+		out[k] = sanitizeConnectionValue(v)
+	}
+
+	if len(out) == 0 {
+		return nil
+	}
+
+	return out
+}
+
+func sanitizeConnectionValue(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		return sanitizeConnectionCredentials(t)
+	case []any:
+		out := make([]any, len(t))
+		for i, el := range t {
+			out[i] = sanitizeConnectionValue(el)
+		}
+
+		return out
+	default:
+		return v
 	}
 }
 
@@ -232,7 +294,7 @@ func serveConnectionItem(w http.ResponseWriter, r *http.Request, resType string,
 		c, err := ops.patch(&body)
 		writeConnection(w, resType, c, err)
 	case http.MethodDelete:
-		if err := ops.del(); err != nil {
+		if err := ops.del(); err != nil && !errors.IsNotFound(err) {
 			azurearm.WriteCErr(w, err)
 
 			return

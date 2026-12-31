@@ -43,6 +43,10 @@ func TestAccountAndProjectConnectionsLifecycle(t *testing.T) {
 		t.Fatalf("unexpected account connection: %+v", acctConn)
 	}
 
+	if acctConn.Credentials["key"] != "secret-1" {
+		t.Fatalf("provider should retain credentials.key, got %+v", acctConn.Credentials)
+	}
+
 	newTarget := "https://aoai-v2.example.com"
 
 	patched, err := src.UpdateAccountConnection(ctx, "rg-1", "acct-1", "shared-aoai", driver.AccountConnectionUpdate{
@@ -84,6 +88,10 @@ func TestAccountAndProjectConnectionsLifecycle(t *testing.T) {
 
 	if got, err := dst.GetProjectConnection(ctx, "rg-1", "acct-1", "proj-1", "proj-aad"); err != nil || got.AuthType != "AAD" {
 		t.Fatalf("restored project connection: %+v err=%v", got, err)
+	}
+
+	if got, err := dst.GetAccountConnection(ctx, "rg-1", "acct-1", "shared-aoai"); err != nil || got.Credentials["key"] != "secret-1" {
+		t.Fatalf("restored account connection should retain credentials.key, got %+v err=%v", got, err)
 	}
 
 	// Deleting project cascades its connections while preserving account connections.
