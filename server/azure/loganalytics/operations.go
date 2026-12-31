@@ -10,15 +10,25 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// createOrUpdateWorkspace serves Workspaces.CreateOrUpdate: 201 for a new
-// workspace, 200 for an update.
-func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+// updateWorkspace serves Workspaces.Update, a PATCH of an existing workspace.
+func (h *Handler) updateWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var req workspaceRequest
 	if !azurearm.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	ws, created, err := h.logs.CreateOrUpdateWorkspace(r.Context(), &logdriver.WorkspaceConfig{
+	ws, err := h.logs.UpdateWorkspace(r.Context(), req.config(rp))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(ws))
+}
+
+// config turns the request body into the driver input for the workspace rp names.
+func (req *workspaceRequest) config(rp *azurearm.ResourcePath) *logdriver.WorkspaceConfig {
+	return &logdriver.WorkspaceConfig{
 		LogGroupConfig: logdriver.LogGroupConfig{
 			Name:          rp.ResourceName,
 			RetentionDays: req.retentionDays(),
@@ -28,7 +38,18 @@ func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request
 		Location: req.Location,
 		SKU:      req.skuName(),
 		Settings: req.settings(),
-	})
+	}
+}
+
+// createOrUpdateWorkspace serves Workspaces.CreateOrUpdate: 201 for a new
+// workspace, 200 for an update.
+func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var req workspaceRequest
+	if !azurearm.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	ws, created, err := h.logs.CreateOrUpdateWorkspace(r.Context(), req.config(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

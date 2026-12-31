@@ -18979,6 +18979,10 @@
           {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          },
+          {
+            "name": "UpdateWorkspace",
+            "doc": "UpdateWorkspace changes an existing workspace, as an ARM PATCH does. A"
           }
         ]
       },
