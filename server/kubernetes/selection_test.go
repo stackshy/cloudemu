@@ -171,7 +171,9 @@ func selectorKinds(cs k8sclient.Interface) map[string]kindClient {
 		},
 		"jobs": {
 			create: func(ctx context.Context, m metav1.ObjectMeta) error {
-				_, err := cs.BatchV1().Jobs(selectorNS).Create(ctx, &batchv1.Job{ObjectMeta: m}, create)
+				job := &batchv1.Job{ObjectMeta: m}
+				job.Spec.Template.Spec.RestartPolicy = corev1.RestartPolicyNever
+				_, err := cs.BatchV1().Jobs(selectorNS).Create(ctx, job, create)
 				return err
 			},
 			list: func(ctx context.Context, o metav1.ListOptions) (runtime.Object, error) {
@@ -541,6 +543,7 @@ func TestWatch_LeavingSelectorCarriesOldObject(t *testing.T) {
 	job, err := jobs.Create(ctx, &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "batch/v1", "kind": "Job",
 		"metadata": map[string]any{"name": "w1", "labels": map[string]any{"app": "a"}},
+		"spec":     map[string]any{"template": map[string]any{"spec": map[string]any{"restartPolicy": "Never"}}},
 	}}, metav1.CreateOptions{})
 	requireNoErr(t, err)
 
