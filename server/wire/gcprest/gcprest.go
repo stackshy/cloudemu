@@ -328,4 +328,6 @@ type Operation struct {
 	SelfLink      string `json:"selfLink"`
 	Zone          string `json:"zone,omitempty"`
 	Region        string `json:"region,omitempty"`
+	// ClientOpID is the requestId of the request.
+	ClientOpID string `json:"clientOperationId,omitempty"`
 }
