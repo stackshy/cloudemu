@@ -1,5 +1,11 @@
 package memorydb
 
+import (
+	"slices"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
 // nodeTypeFamilies returns the MemoryDB node-type families, each ordered from the
 // smallest to the largest node in the family. Scaling in MemoryDB moves a cluster
 // to a different node within the same family, so the allowed scale-up / scale-down
@@ -24,6 +30,22 @@ func nodeTypeFamilies() [][]string {
 			"db.r7g.8xlarge", "db.r7g.12xlarge", "db.r7g.16xlarge",
 		},
 	}
+}
+
+// validNodeType refuses a node type that is in no family. An empty one is fine:
+// the caller then uses the default, the snapshot's or the current type.
+func validNodeType(nodeType string) error {
+	if nodeType == "" {
+		return nil
+	}
+
+	for _, fam := range nodeTypeFamilies() {
+		if slices.Contains(fam, nodeType) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "invalid node type %q", nodeType)
 }
 
 // allowedNodeTypeUpdates returns the node types a cluster of the given current
