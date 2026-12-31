@@ -32,11 +32,21 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 		Scope:   scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
 	}
 
+	create := h.dns.CreateZone
+
 	// CreateOrUpdate is upsert. Try to update a zone that already exists in
 	// THIS scope; only create when none does. Matching by scope (not just
 	// name) means a same-named zone in another resource group is never
-	// hijacked; it stays a distinct zone.
-	if info, uerr := h.dns.UpdateZone(r.Context(), cfg); uerr == nil {
+	// hijacked; it stays a distinct zone. With If-None-Match: * it only creates.
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		zones, err := h.zones()
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		create = zones.CreateZoneIfAbsent
+	} else if info, uerr := h.dns.UpdateZone(r.Context(), cfg); uerr == nil {
 		azurearm.WriteJSON(w, http.StatusOK, toZoneJSON(rp, info))
 		return
 	} else if !cerrors.IsNotFound(uerr) {
@@ -44,7 +54,7 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	info, err := h.dns.CreateZone(r.Context(), cfg)
+	info, err := create(r.Context(), cfg)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

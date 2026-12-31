@@ -66,6 +66,19 @@ func (a *API) CreateZone(ctx context.Context, cfg driver.ZoneConfig) (*driver.Zo
 		func(ctx context.Context) (*driver.ZoneInfo, error) { return a.Mock.CreateZone(ctx, cfg) })
 }
 
+func (a *API) CreateZoneIfAbsent(ctx context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateZoneIfAbsent(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "dns", Native: a.native, Operation: "CreateZoneIfAbsent", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.ZoneInfo, error) { return a.Mock.CreateZoneIfAbsent(ctx, cfg) })
+}
+
 func (a *API) DeleteHealthCheck(ctx context.Context, id string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
