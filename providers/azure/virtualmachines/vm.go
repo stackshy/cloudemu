@@ -42,6 +42,7 @@ var (
 	_ driver.KeyPairGenerator        = (*Mock)(nil)
 	_ driver.AzureDiskAccessor       = (*Mock)(nil)
 	_ driver.AzureSSHKeyUpdater      = (*Mock)(nil)
+	_ driver.AzureScopedSSHKeys      = (*Mock)(nil)
 	_ driver.AzureDiskDeleteOptioner = (*Mock)(nil)
 )
 
@@ -236,7 +237,11 @@ type Mock struct {
 	// treeMu makes each parent/child check and its write one step for host
 	// groups, reservation groups and galleries, so a child create cannot land
 	// in a parent that a concurrent delete has just found empty.
-	treeMu      sync.Mutex
+	treeMu sync.Mutex
+	// keyPairMu makes a scoped SSH key create-or-replace (existence check
+	// plus write) one step, so concurrent PUTs of one name cannot interleave
+	// their checks and writes.
+	keyPairMu   sync.Mutex
 	sm          *statemachine.Machine
 	opts        *config.Options
 	ipCounter   atomic.Int64
@@ -1719,10 +1724,43 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 	return describeResources(m.images, ids), nil
 }
 
+// validateSSHPublicKey refuses a public key value that is not a valid SSH
+// public key, as Azure does. An empty value is allowed: it means no key
+// material was supplied, and the caller mints or keeps its own.
+//
+// ssh.ParseAuthorizedKey alone is not enough: it reads a whole
+// authorized_keys file — skipping lines it cannot read and stopping after
+// the first key — so "hello\nssh-ed25519 ..." would pass and the junk would
+// be stored with the key. A publicKey is a single key line: past trailing
+// newlines (the form ssh.MarshalAuthorizedKey emits) it must contain no
+// further line breaks, parse with no authorized_keys options, and leave no
+// remainder.
+func validateSSHPublicKey(publicKey string) error {
+	if publicKey == "" {
+		return nil
+	}
+
+	line := strings.TrimRight(publicKey, "\r\n")
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(options) > 0 || strings.TrimSpace(string(rest)) != "" {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	return nil
+}
+
 // CreateKeyPair creates a new key pair.
 func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driver.KeyPairInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "key pair name must not be empty")
+	}
+
+	if err := validateSSHPublicKey(cfg.Tags[publicKeyTag]); err != nil {
+		return nil, err
 	}
 
 	key := m.keyPairKey(cfg.Tags[subTag], cfg.Tags[rgTag], cfg.Name)
@@ -1832,6 +1870,12 @@ func (m *Mock) UpdateKeyPair(_ context.Context, name string, publicKey *string, 
 }
 
 func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
+	if publicKey != nil {
+		if err := validateSSHPublicKey(*publicKey); err != nil {
+			return nil, err
+		}
+	}
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		if publicKey != nil {
 			kp.PublicKey = *publicKey
