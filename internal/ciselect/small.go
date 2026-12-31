@@ -27,7 +27,7 @@ const guardLists = guards + "/testdata"
 // the repository is built on them but the provider, the server and the handlers
 // that name them. In doubt the plan stays as it is.
 func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
-	if p.Why != "" || p.Text || !p.Code {
+	if p.Shared != "" || p.Text || !p.Code {
 		return
 	}
 
@@ -42,7 +42,6 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 
 	p.Small = of
 	p.Tests = s.testsOf(p.Tests, of, dirs, graphs)
-	p.Compile = p.Compile && slices.ContainsFunc(dirs, s.named)
 	p.Clouds = nil
 
 	for _, name := range of {
@@ -65,10 +64,6 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 		p.Tests = sorted(p.Tests)
 	}
 }
-
-// named reports whether a contrib module can name a symbol of a package. Every
-// service is somewhere below what the modules import, so that alone says nothing.
-func (s *services) named(dir string) bool { return under(dir, "services") || s.contrib[dir] }
 
 // touched returns the services of a small change and the packages it changes,
 // or why it is shared.
@@ -250,7 +245,7 @@ func (p *plan) fixturesOnly(changes []change, s *services) {
 		dirs = append(dirs, dir)
 	}
 
-	if p.Why == "" && len(dirs) > 0 {
+	if len(dirs) > 0 {
 		p.Terraform, p.SkipFixtures = s.terraform(dirs)
 	}
 }
