@@ -241,9 +241,16 @@ func TestNotFoundNamesTheResource(t *testing.T) {
 		"p":             "Secret [projects/p/secrets/x] not found.",
 		"p@us-central1": "Secret [projects/p/locations/us-central1/secrets/x] not found.",
 	} {
-		_, err := m.GetSecret(scope.WithProject(context.Background(), project), "x")
-		assert.True(t, cerrors.IsNotFound(err), "%v", err)
-		assert.Equal(t, want, cerrors.Message(err))
+		ctx := scope.WithProject(t.Context(), project)
+		_, get := m.GetSecret(ctx, "x")
+		_, getPolicy := m.GetSecretIAMPolicy(ctx, "x")
+		_, setPolicy := m.SetSecretIAMPolicy(ctx, "x", driver.GCPIAMPolicy{})
+		_, permissions := m.TestSecretIAMPermissions(ctx, "x", nil)
+
+		for _, err := range []error{get, getPolicy, setPolicy, permissions} {
+			assert.True(t, cerrors.IsNotFound(err), "%v", err)
+			assert.Equal(t, want, cerrors.Message(err))
+		}
 	}
 }
 
