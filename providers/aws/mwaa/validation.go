@@ -86,7 +86,7 @@ func workerLimit(raw json.RawMessage) (float64, bool) {
 // PATCH leaves it out: AWS compares the pair the environment would have after
 // the update, and a PATCH may send only one of the two.
 func workerLimitField(incoming, stored map[string]json.RawMessage, field string) json.RawMessage {
-	if raw := incoming[field]; len(raw) > 0 {
+	if raw, ok := incoming[field]; ok {
 		return raw
 	}
 

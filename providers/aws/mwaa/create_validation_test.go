@@ -175,6 +175,14 @@ func TestUpdateEnvironmentWorkerLimits(t *testing.T) {
 		}, true},
 		{"only the maximum", map[string]json.RawMessage{"MaxWorkers": json.RawMessage(`20`)}, true},
 		{"only the minimum", map[string]json.RawMessage{"MinWorkers": json.RawMessage(`2`)}, true},
+		// A member the PATCH sends as null or as a nil raw message is known to
+		// be unknown: there is no stored maximum to be above after the merge.
+		{"maximum sent as a nil message", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`21`), "MaxWorkers": nil,
+		}, true},
+		{"maximum sent as null", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`21`), "MaxWorkers": json.RawMessage(`null`),
+		}, true},
 	}
 
 	for _, tc := range cases {
