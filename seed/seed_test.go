@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -94,6 +95,42 @@ func TestSeedAWSReadViaSDK(t *testing.T) {
 func TestLoadMalformed(t *testing.T) {
 	if _, err := seed.Load([]byte(`{not json`)); err == nil {
 		t.Fatal("Load of malformed JSON returned nil error")
+	}
+}
+
+func TestLoadRejectsTrailingData(t *testing.T) {
+	for _, input := range []string{`{} {}`, `{} junk`, `{}]`} {
+		if _, err := seed.Load([]byte(input)); err == nil {
+			t.Errorf("Load(%q) accepted trailing data", input)
+		}
+	}
+}
+
+func TestLoadAllowsCustomItemFields(t *testing.T) {
+	input := `{"tables":[{"name":"users","partitionKey":"id","items":[{"id":"1","nickname":"Sam"}]}]}`
+	f, err := seed.Load([]byte(input + "\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Tables[0].Items[0]["nickname"]; got != "Sam" {
+		t.Errorf("nickname = %v, want Sam", got)
+	}
+}
+
+func TestLoadRejectsUnknownFields(t *testing.T) {
+	for _, tc := range []struct {
+		field string
+		input string
+	}{
+		{"bucketz", `{"bucketz":[{"name":"demo"}]}`},
+		{"objectz", `{"buckets":[{"name":"demo","objectz":[{"key":"a"}]}]}`},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			_, err := seed.Load([]byte(tc.input))
+			if err == nil || !strings.Contains(err.Error(), tc.field) {
+				t.Fatalf("Load error = %v, want an error naming %q", err, tc.field)
+			}
+		})
 	}
 }
 

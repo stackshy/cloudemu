@@ -125,6 +125,26 @@ curl http://127.0.0.1:4566/_cloudemu/snapshot > backup.json
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot -T backup.json
 ```
 
+The server can also keep save points in its memory. Save one, empty the server, and go back. The `aws` commands need the test credentials from [Connect your code](connect.md#aws):
+
+```sh
+aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before
+curl -X POST http://127.0.0.1:4566/_cloudemu/reset
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before/rewind
+aws --endpoint-url http://127.0.0.1:4566 s3 ls # demo is there again
+```
+
+You can also copy, list and delete them:
+
+```sh
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before/fork/copy
+curl http://127.0.0.1:4566/_cloudemu/snapshot/
+curl -X DELETE http://127.0.0.1:4566/_cloudemu/snapshot/before
+```
+
+These save points are gone when the server stops. The ones of `cloudemu snapshot save` are files and stay.
+
 ## Run real databases, functions and containers
 
 Normally a Postgres you create in RDS has no port to connect to, and a Lambda answers with its own input. With the `:engines` image they are real:

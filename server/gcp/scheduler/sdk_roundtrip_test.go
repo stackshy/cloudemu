@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -352,19 +353,234 @@ func TestSDKPatchNestedMaskKeepsSiblings(t *testing.T) {
 	}
 }
 
-// TestSDKPatchUnknownMask400: a mask path the Job does not have is refused, and
-// the message names it.
+// TestSDKPatchUnknownMask400: a mask path the Job does not have (including
+// malformed underscore paths) is refused, names the path, and leaves the job
+// unchanged.
 func TestSDKPatchUnknownMask400(t *testing.T) {
 	svc := newSchedulerService(t)
 	name := testParent + "/jobs/badmask"
 
 	createSDKJob(t, svc, &sched.Job{Name: name, Schedule: "0 * * * *", HttpTarget: &sched.HttpTarget{Uri: "https://e.example"}})
 
-	_, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{Description: "x"}).UpdateMask("noSuchField").Do()
+	for _, path := range []string{"noSuchField", "description_", "description__", "_description", "http_target_.uri", "http_target.http__method"} {
+		_, err := svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
+			Description: "x",
+			HttpTarget:  &sched.HttpTarget{Uri: "https://new.example", HttpMethod: "PUT"},
+		}).UpdateMask(path).Do()
+		assertGoogleErr(t, err, 400)
+
+		if !strings.Contains(err.Error(), path) {
+			t.Errorf("mask %q: error %v does not name the path", path, err)
+		}
+
+		got, err := svc.Projects.Locations.Jobs.Get(name).Do()
+		if err != nil {
+			t.Fatalf("Get after rejected mask %q: %v", path, err)
+		}
+
+		if got.Description != "" || got.HttpTarget.Uri != "https://e.example" || got.HttpTarget.HttpMethod != "POST" {
+			t.Errorf("mask %q changed stored job: %+v %+v", path, got, got.HttpTarget)
+		}
+	}
+}
+
+// TestSDKSystemHeaders verifies case-insensitive system header handling over
+// the real SDK: HTTP targets always return Google-Cloud-Scheduler as User-Agent
+// and default Content-Type only when none is set in any letter case.
+func TestSDKSystemHeaders(t *testing.T) {
+	svc := newSchedulerService(t)
+
+	for i, tc := range []struct{ in, want map[string]string }{
+		{
+			map[string]string{"user-agent": "MyUA/1.0", "content-type": "application/json", "X-A": "1"},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "content-type": "application/json", "X-A": "1"},
+		},
+		{
+			map[string]string{"User-Agent": ""},
+			map[string]string{"User-Agent": "Google-Cloud-Scheduler", "Content-Type": "application/octet-stream"},
+		},
+	} {
+		created := createSDKJob(t, svc, &sched.Job{
+			Name:     fmt.Sprintf("%s/jobs/hdr-%d", testParent, i),
+			Schedule: "0 * * * *",
+			HttpTarget: &sched.HttpTarget{
+				Uri: "https://e.example", HttpMethod: "POST", Body: b64("{}"), Headers: tc.in,
+			},
+		})
+		if !maps.Equal(created.HttpTarget.Headers, tc.want) {
+			t.Errorf("create headers %v = %v, want %v", tc.in, created.HttpTarget.Headers, tc.want)
+		}
+
+		got, err := svc.Projects.Locations.Jobs.Get(created.Name).Do()
+		if err != nil {
+			t.Fatalf("Get %s: %v", created.Name, err)
+		}
+
+		if !maps.Equal(got.HttpTarget.Headers, tc.want) {
+			t.Errorf("get headers %v = %v, want %v", tc.in, got.HttpTarget.Headers, tc.want)
+		}
+	}
+
+	ae := createSDKJob(t, svc, &sched.Job{
+		Name:     testParent + "/jobs/hdr-ae",
+		Schedule: "0 * * * *",
+		AppEngineHttpTarget: &sched.AppEngineHttpTarget{
+			RelativeUri: "/", Headers: map[string]string{"user-agent": "MyUA/1.0"},
+		},
+	})
+	if want := map[string]string{"user-agent": "MyUA/1.0"}; !maps.Equal(ae.AppEngineHttpTarget.Headers, want) {
+		t.Errorf("App Engine headers = %v, want %v", ae.AppEngineHttpTarget.Headers, want)
+	}
+}
+
+// TestSDKPatchTargetCountRejected checks that a masked patch leaving zero or
+// two targets returns 400 and leaves the stored job unchanged.
+func TestSDKPatchTargetCountRejected(t *testing.T) {
+	svc := newSchedulerService(t)
+	name := testParent + "/jobs/oneof-sdk"
+
+	createSDKJob(t, svc, &sched.Job{
+		Name:         name,
+		Schedule:     "0 * * * *",
+		PubsubTarget: &sched.PubsubTarget{TopicName: "projects/demo/topics/events"},
+	})
+
+	for _, tc := range []struct {
+		name string
+		job  *sched.Job
+		mask string
+	}{
+		{"add second target", &sched.Job{HttpTarget: &sched.HttpTarget{Uri: "https://b.example"}}, "httpTarget.uri"},
+		{"clear only target", &sched.Job{}, "pubsubTarget"},
+	} {
+		_, err := svc.Projects.Locations.Jobs.Patch(name, tc.job).UpdateMask(tc.mask).Do()
+		assertGoogleErr(t, err, 400)
+
+		got, err := svc.Projects.Locations.Jobs.Get(name).Do()
+		if err != nil {
+			t.Fatalf("Get after %s: %v", tc.name, err)
+		}
+
+		if got.PubsubTarget == nil || got.PubsubTarget.TopicName != "projects/demo/topics/events" ||
+			got.HttpTarget != nil || got.AppEngineHttpTarget != nil {
+			t.Fatalf("stored job changed by rejected patch (%s): %+v", tc.name, got)
+		}
+	}
+}
+
+// TestSDKBodyRequiresCompatibleMethod checks body/method validation on create
+// and patch via the real SDK, confirming a rejected patch leaves the job intact.
+func TestSDKBodyRequiresCompatibleMethod(t *testing.T) {
+	svc := newSchedulerService(t)
+
+	_, err := svc.Projects.Locations.Jobs.Create(testParent, &sched.Job{
+		Name:       testParent + "/jobs/bad-http-body",
+		Schedule:   "0 * * * *",
+		HttpTarget: &sched.HttpTarget{Uri: "https://e.example", HttpMethod: "GET", Body: b64("b")},
+	}).Do()
 	assertGoogleErr(t, err, 400)
 
-	if !strings.Contains(err.Error(), "noSuchField") {
-		t.Errorf("error %v does not name the path", err)
+	_, err = svc.Projects.Locations.Jobs.Create(testParent, &sched.Job{
+		Name:                testParent + "/jobs/bad-ae-body",
+		Schedule:            "0 * * * *",
+		AppEngineHttpTarget: &sched.AppEngineHttpTarget{RelativeUri: "/", HttpMethod: "PATCH", Body: b64("b")},
+	}).Do()
+	assertGoogleErr(t, err, 400)
+
+	name := testParent + "/jobs/body-patch-sdk"
+	createSDKJob(t, svc, &sched.Job{
+		Name:       name,
+		Schedule:   "0 * * * *",
+		HttpTarget: &sched.HttpTarget{Uri: "https://e.example", HttpMethod: "POST", Body: b64("keep")},
+	})
+
+	_, err = svc.Projects.Locations.Jobs.Patch(name, &sched.Job{
+		HttpTarget: &sched.HttpTarget{HttpMethod: "GET"},
+	}).UpdateMask("httpTarget.httpMethod").Do()
+	assertGoogleErr(t, err, 400)
+
+	got, err := svc.Projects.Locations.Jobs.Get(name).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.HttpTarget.HttpMethod != "POST" || got.HttpTarget.Body != b64("keep") {
+		t.Fatalf("stored job changed by rejected patch: %+v", got.HttpTarget)
+	}
+}
+
+// TestSDKPatchAppEngineRoutingHostIgnored checks that masking the output-only
+// appEngineHttpTarget.appEngineRouting.host is a no-op via the real SDK.
+func TestSDKPatchAppEngineRoutingHostIgnored(t *testing.T) {
+	svc := newSchedulerService(t)
+	evilPatch := &sched.Job{
+		AppEngineHttpTarget: &sched.AppEngineHttpTarget{
+			AppEngineRouting: &sched.AppEngineRouting{Host: "evil.example"},
+		},
+	}
+
+	aeName := testParent + "/jobs/ae-host-sdk"
+	createSDKJob(t, svc, &sched.Job{
+		Name:     aeName,
+		Schedule: "0 * * * *",
+		AppEngineHttpTarget: &sched.AppEngineHttpTarget{
+			RelativeUri:      "/",
+			AppEngineRouting: &sched.AppEngineRouting{Service: "web"},
+		},
+	})
+
+	if _, err := svc.Projects.Locations.Jobs.Patch(aeName, evilPatch).UpdateMask("appEngineHttpTarget.appEngineRouting.host").Do(); err != nil {
+		t.Fatalf("Patch host with routing: %v", err)
+	}
+
+	got, err := svc.Projects.Locations.Jobs.Get(aeName).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.AppEngineHttpTarget.AppEngineRouting == nil || got.AppEngineHttpTarget.AppEngineRouting.Host != "" ||
+		got.AppEngineHttpTarget.AppEngineRouting.Service != "web" {
+		t.Fatalf("routing after host patch = %+v, want service web and empty host", got.AppEngineHttpTarget.AppEngineRouting)
+	}
+
+	nilName := testParent + "/jobs/ae-nil-host-sdk"
+	createSDKJob(t, svc, &sched.Job{
+		Name:                nilName,
+		Schedule:            "0 * * * *",
+		AppEngineHttpTarget: &sched.AppEngineHttpTarget{RelativeUri: "/"},
+	})
+
+	if _, err := svc.Projects.Locations.Jobs.Patch(nilName, evilPatch).UpdateMask("app_engine_http_target.app_engine_routing.host").Do(); err != nil {
+		t.Fatalf("Patch host without routing: %v", err)
+	}
+
+	got, err = svc.Projects.Locations.Jobs.Get(nilName).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.AppEngineHttpTarget.AppEngineRouting != nil {
+		t.Fatalf("routing allocated by output-only host patch: %+v", got.AppEngineHttpTarget.AppEngineRouting)
+	}
+
+	pubName := testParent + "/jobs/pub-host-sdk"
+	createSDKJob(t, svc, &sched.Job{
+		Name:         pubName,
+		Schedule:     "0 * * * *",
+		PubsubTarget: &sched.PubsubTarget{TopicName: "projects/demo/topics/events"},
+	})
+
+	if _, err := svc.Projects.Locations.Jobs.Patch(pubName, evilPatch).UpdateMask("appEngineHttpTarget.appEngineRouting.host").Do(); err != nil {
+		t.Fatalf("Patch host on pubsub job: %v", err)
+	}
+
+	got, err = svc.Projects.Locations.Jobs.Get(pubName).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.AppEngineHttpTarget != nil || got.PubsubTarget == nil {
+		t.Fatalf("pubsub job changed by output-only host patch: %+v", got)
 	}
 }
 
