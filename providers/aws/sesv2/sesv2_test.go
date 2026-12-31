@@ -2,7 +2,6 @@ package sesv2_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -59,11 +58,28 @@ func TestCreateDomainIdentityGetsDkimTokens(t *testing.T) {
 
 	// DKIM tokens are domain-independent selectors and never embed the domain
 	// (real SES tokens are used to build "<token>._domainkey.<domain>" CNAMEs).
+	seen := make(map[string]bool, len(id.DkimTokens))
 	for _, tok := range id.DkimTokens {
-		if strings.Contains(tok, "example.com") || strings.Contains(tok, ".") {
-			t.Fatalf("DKIM token should be a bare selector, got %q", tok)
+		if len(tok) != 32 || !isLowerAlphaNum(tok) {
+			t.Fatalf("DKIM token should be 32 lowercase alphanumeric characters, got %q", tok)
+		}
+
+		if seen[tok] {
+			t.Fatalf("DKIM tokens should be distinct, got duplicate %q", tok)
+		}
+
+		seen[tok] = true
+	}
+}
+
+func isLowerAlphaNum(s string) bool {
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
 		}
 	}
+
+	return true
 }
 
 func TestCreateEmailIdentityRequiresName(t *testing.T) {
