@@ -6,7 +6,7 @@
 # the label by hand. To send a pull request back, remove the label and the assignee:
 # it then needs a new review of CodeRabbit, after a push or `@coderabbitai review`.
 # One in the merge queue is skipped: GitHub calls it UNKNOWN, not MERGEABLE.
-# With more than 100 checks or threads it isn't handed over, only by hand.
+# With more than 100 checks, threads or removed labels it isn't handed over, only by hand.
 # Needs REPO, and gh with a token that may write to pull requests. It never reads a
 # title, a text or code of the contributor.
 set -euo pipefail
@@ -20,7 +20,7 @@ query='query($owner:String!,$name:String!,$endCursor:String){repository(owner:$o
     number isDraft mergeable headRefOid author{login} labels(first:50){nodes{name}} assignees(first:10){nodes{login}}
     latestOpinionatedReviews(first:20){nodes{state author{login}}}
     reviewThreads(first:100){pageInfo{hasNextPage} nodes{isResolved comments(first:1){nodes{author{login}}}}}
-    timelineItems(last:50,itemTypes:[UNLABELED_EVENT]){nodes{... on UnlabeledEvent{createdAt label{name}}}}
+    timelineItems(last:100,itemTypes:[UNLABELED_EVENT]){pageInfo{hasPreviousPage} nodes{... on UnlabeledEvent{createdAt label{name}}}}
     commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100){pageInfo{hasNextPage} nodes{
       ... on CheckRun{name conclusion summary startedAt checkSuite{app{slug} workflowRun{workflow{name}}}}}}}}}}}}}}'
 
@@ -33,7 +33,7 @@ choose='
   def checks: [rollup | (.nodes // [])[] | select(.name)]
     | group_by([.checkSuite.app.slug, .checkSuite.workflowRun.workflow.name, .name]) | map(max_by(.startedAt // ""));
   def sent_back: [.timelineItems.nodes[] | select(.label.name == $label) | .createdAt] | max // "";
-  def reviewed: sent_back as $since | any(checks[]; .checkSuite.app.slug == "coderabbitai"
+  def reviewed: sent_back as $since | (.timelineItems.pageInfo.hasPreviousPage | not) and any(checks[]; .checkSuite.app.slug == "coderabbitai"
     and ((.summary // "") | startswith("Result: Success - Review completed")) and (.startedAt // "") > $since);
   def answered: (.reviewThreads.pageInfo.hasNextPage | not)
     and all(.reviewThreads.nodes[]; .isResolved or .comments.nodes[0].author.login != "coderabbitai");
@@ -57,7 +57,8 @@ choose='
 todo="$(gh api graphql --paginate -F owner="${REPO%/*}" -F name="${REPO#*/}" -f query="$query" |
   jq -rs --arg label "$label" --argjson people "$maintainers" "$choose")"
 
-# The assignee comes last: without one, the next run does all steps again.
+# The assignee comes first and the label last: after a failure the next run does all
+# steps again, with the same maintainer.
 hand_over() { # <number> <commit> <author> <maintainer> <ask for a review>
   local pr="$1" head="$2" author="$3" who="$4" ask="$5" now
 
@@ -68,12 +69,12 @@ hand_over() { # <number> <commit> <author> <maintainer> <ask for a review>
   fi
 
   echo "#$pr of $author goes to $who"
-  gh api "repos/$REPO/issues/$pr/labels" -f "labels[]=$label" --silent || return 1
+  gh api "repos/$REPO/issues/$pr/assignees" -f "assignees[]=$who" --silent || return 1
   if [ "$ask" = true ]; then
     gh api "repos/$REPO/pulls/$pr/requested_reviewers" -f "reviewers[]=$who" --silent || return 1
   fi
   gh api "repos/$REPO/issues/$pr/comments" --silent -f body="CodeRabbit is done here. @$who reviews this pull request now, and CodeRabbit won't look at new commits. @$author, please fix what @$who asks for in this same branch." || return 1
-  gh api "repos/$REPO/issues/$pr/assignees" -f "assignees[]=$who" --silent
+  gh api "repos/$REPO/issues/$pr/labels" -f "labels[]=$label" --silent
 }
 
 failed=0

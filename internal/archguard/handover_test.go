@@ -22,6 +22,7 @@ type rabbitPR struct {
 	sentBack                                              string   // when the label was removed
 	rerun                                                 bool     // the red check ran again and passed
 	many                                                  bool     // more checks than one page
+	cut                                                   bool     // more removed labels than one page
 	opinions                                              []string // <login> <state>
 }
 
@@ -87,6 +88,8 @@ func (p rabbitPR) json() map[string]any {
 		removed = nodes(m{"createdAt": "2026-12-31T" + p.sentBack + "Z", "label": m{"name": "human-review"}})
 	}
 
+	removed["pageInfo"] = m{"hasPreviousPage": p.cut}
+
 	return m{
 		"headRefOid": "c1", "timelineItems": removed,
 		"number": p.number, "author": m{"login": p.author}, "isDraft": p.draft, "mergeable": mergeable,
@@ -123,6 +126,7 @@ func TestHandoverScript(t *testing.T) {
 		"conflict":        {prs: []rabbitPR{{number: 7, author: "ada", conflict: true}}},
 		"red-then-green":  {prs: []rabbitPR{{number: 7, author: "ada", red: true, rerun: true}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
 		"many-checks":     {prs: []rabbitPR{{number: 7, author: "ada", many: true}}},
+		"many-removals":   {prs: []rabbitPR{{number: 7, author: "ada", cut: true}}},
 		"sent-back":       {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "10:30:00"}}},
 		"reviewed-again":  {prs: []rabbitPR{{number: 7, author: "ada", sentBack: "09:30:00"}}, want: []string{"#7 of ada goes to " + nitin}, asks: true},
 		"assigned-author": {prs: []rabbitPR{{number: 7, author: nitin, assigned: nitin, label: true}}, want: []string{"#7 of " + nitin + " goes to " + gajendra}, asks: true},
@@ -135,7 +139,7 @@ func TestHandoverScript(t *testing.T) {
 		"fewest":          {prs: []rabbitPR{busy(1, nitin), busy(2, gajendra), busy(3, arunesh), {number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + satyam}, asks: true},
 		"who-looked":      {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", opinions: []string{arunesh + " CHANGES_REQUESTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
 		"who-approved":    {prs: []rabbitPR{{number: 7, author: "ada", opinions: []string{"bob APPROVED", satyam + " APPROVED"}}}, want: []string{"#7 of ada goes to " + satyam}},
-		"keeps-its-owner": {prs: []rabbitPR{{number: 7, author: "ada", assigned: arunesh}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
+		"next-run":        {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", assigned: arunesh}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
 		"one-each": {prs: []rabbitPR{{number: 9, author: "ada"}, {number: 8, author: "ada"}, {number: 7, author: "ada"}, {number: 6, author: "ada"}, {number: 5, author: "ada"}},
 			want: []string{"#5 of ada goes to " + nitin, "#6 of ada goes to " + gajendra, "#7 of ada goes to " + satyam, "#8 of ada goes to " + arunesh, "#9 of ada goes to " + nitin}, asks: true},
 	} {
@@ -176,7 +180,7 @@ func TestHandoverScript(t *testing.T) {
 				t.Fatalf("handed over %q, want %q", got, tc.want)
 			}
 
-			// Every write goes to the right pull request and names the right person, the assignee last.
+			// Every write goes to the right pull request and names the right person, the label last.
 			var calls, want []string
 
 			for _, call := range r.calls {
@@ -188,7 +192,7 @@ func TestHandoverScript(t *testing.T) {
 			for _, line := range tc.want {
 				number, rest, _ := strings.Cut(strings.TrimPrefix(line, "#"), " of ")
 				_, who, _ := strings.Cut(rest, " goes to ")
-				want = append(want, "issues/"+number+"/labels -f labels[]=human-review --silent")
+				want = append(want, "issues/"+number+"/assignees -f assignees[]="+who+" --silent")
 
 				if ask := "pulls/" + number + "/requested_reviewers"; tc.asks {
 					want = append(want, ask+" -f reviewers[]="+who+" --silent")
@@ -199,7 +203,7 @@ func TestHandoverScript(t *testing.T) {
 				}
 
 				want = append(want, "issues/"+number+"/comments --silent -f body=CodeRabbit is done here. @"+who,
-					"issues/"+number+"/assignees -f assignees[]="+who+" --silent")
+					"issues/"+number+"/labels -f labels[]=human-review --silent")
 			}
 
 			if !slices.Equal(calls, want) {
