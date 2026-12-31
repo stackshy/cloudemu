@@ -165,12 +165,11 @@ func (m *Mock) add(r *entry) {
 	}
 }
 
-// remove deletes the record named name and reports whether it existed. The
-// caller holds m.mu.
-func (m *Mock) remove(name string) bool {
+// remove deletes the record named name if it exists. The caller holds m.mu.
+func (m *Mock) remove(name string) {
 	r, ok := m.records.Get(name)
 	if !ok {
-		return false
+		return
 	}
 
 	m.records.Delete(name)
@@ -183,8 +182,6 @@ func (m *Mock) remove(name string) bool {
 	} else {
 		m.parents[r.op.Parent] = names
 	}
-
-	return true
 }
 
 // oldest returns the name of the record created first. The caller holds m.mu
@@ -269,15 +266,32 @@ func matches(op *opdriver.Operation, f *opdriver.Filter) bool {
 	return true
 }
 
+// mutationTarget checks the same record that will be changed. A name can
+// be reused by another service, so the caller holds the write lock.
+func (m *Mock) mutationTarget(ctx context.Context, name string) (*entry, error) {
+	scope := opdriver.MutationScopeFrom(ctx)
+
+	r, ok := m.records.Get(name)
+	if !ok || (scope.Owner != "" && scope.Owner != r.op.Service) {
+		return nil, notFound(name)
+	}
+
+	if slices.Contains(scope.Unsupported, r.op.Service) {
+		return nil, cerrors.New(cerrors.NotFound, "Method not found.")
+	}
+
+	return r, nil
+}
+
 // CancelOperation implements opdriver.Operations. A finished operation keeps
 // its result; only a pending operation is marked canceled.
-func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operation, error) {
+func (m *Mock) CancelOperation(ctx context.Context, name string) (*opdriver.Operation, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	r, ok := m.records.Get(name)
-	if !ok {
-		return nil, notFound(name)
+	r, err := m.mutationTarget(ctx, name)
+	if err != nil {
+		return nil, err
 	}
 
 	op := r.observed(m.clock.Now())
@@ -301,13 +315,15 @@ func (m *Mock) CancelOperation(_ context.Context, name string) (*opdriver.Operat
 }
 
 // DeleteOperation implements opdriver.Operations.
-func (m *Mock) DeleteOperation(_ context.Context, name string) error {
+func (m *Mock) DeleteOperation(ctx context.Context, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.remove(name) {
-		return notFound(name)
+	if _, err := m.mutationTarget(ctx, name); err != nil {
+		return err
 	}
+
+	m.remove(name)
 
 	return nil
 }

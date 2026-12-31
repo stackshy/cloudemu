@@ -457,3 +457,22 @@ func TestOperationRegistryCreateDeleteBounded(t *testing.T) {
 	requireNoError(t, m.DeleteOperation(context.Background(), keep.Name))
 	assertEqual(t, len(m.parents), 0)
 }
+
+func TestMutationScopeChecksCurrentOwner(t *testing.T) {
+	m := New(testClock(), Limits{})
+	op := record(t, m, testParent, "reused")
+	ctx := opdriver.WithMutationScope(t.Context(), opdriver.MutationScope{Owner: op.Service})
+
+	replacement, err := m.Record(opdriver.Start{
+		Name: op.Name, Kind: op.Kind, Service: "another", PendingUntil: m.clock.Now().Add(time.Minute),
+	})
+	requireNoError(t, err)
+
+	_, err = m.CancelOperation(ctx, op.Name)
+	assertNotFound(t, err)
+	assertNotFound(t, m.DeleteOperation(ctx, op.Name))
+
+	got, err := m.GetOperation(t.Context(), op.Name)
+	requireNoError(t, err)
+	assertEqual(t, *got, replacement)
+}

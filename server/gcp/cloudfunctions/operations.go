@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -85,7 +86,7 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		writeErr(w, cerrors.New(cerrors.NotFound, "Method not found."))
+		gcprest.WriteOperationMethodNotFound(w)
 		return
 	}
 
@@ -111,6 +112,9 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // OperationRenderer renders the messages of a Cloud Functions operation.
 type OperationRenderer struct{}
+
+// MissingMethods keeps the shared location endpoint from bypassing v2 restrictions.
+func (OperationRenderer) MissingMethods() lro.Missing { return lro.NoCancel | lro.NoDelete }
 
 // RenderOperationResult implements gcprest.ResultRenderer. The response is the
 // deployed function, or Empty after a delete.

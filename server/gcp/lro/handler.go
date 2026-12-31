@@ -58,24 +58,17 @@ type MethodProvider interface {
 	MissingMethods() Missing
 }
 
-// lacksMethod reports whether service's API lacks the operations method selected
-// by HTTP method (POST is only ever cancel).
-func (h *Handler) lacksMethod(service, method string) bool {
-	mp, ok := h.renderers[service].(MethodProvider)
-	if !ok {
-		return false
+// mutationScope describes which services expose the requested method.
+func (h *Handler) mutationScope(method Missing) opdriver.MutationScope {
+	var scope opdriver.MutationScope
+
+	for service, rd := range h.renderers {
+		if mp, ok := rd.(MethodProvider); ok && mp.MissingMethods()&method != 0 {
+			scope.Unsupported = append(scope.Unsupported, service)
+		}
 	}
 
-	missing := mp.MissingMethods()
-
-	switch method {
-	case http.MethodPost:
-		return missing&NoCancel != 0
-	case http.MethodDelete:
-		return missing&NoDelete != 0
-	default:
-		return false
-	}
+	return scope
 }
 
 // Handler answers GET, POST …:cancel, and DELETE on location-scoped operation
@@ -140,25 +133,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
-	case cancel || r.Method == http.MethodDelete:
-		op, err := h.ops.GetOperation(r.Context(), name)
-		if err != nil {
-			writeErr(w, name, err)
-			return
-		}
+	case cancel:
+		ctx := opdriver.WithMutationScope(r.Context(), h.mutationScope(NoCancel))
+		_, err := h.ops.CancelOperation(ctx, name)
 
-		if h.lacksMethod(op.Service, r.Method) {
-			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "Method not found."))
-			return
-		}
-
-		if cancel {
-			_, err = h.ops.CancelOperation(r.Context(), name)
-		} else {
-			err = h.ops.DeleteOperation(r.Context(), name)
-		}
-
-		writeEmpty(w, name, err)
+		writeEmpty(w, err)
+	case r.Method == http.MethodDelete:
+		ctx := opdriver.WithMutationScope(r.Context(), h.mutationScope(NoDelete))
+		writeEmpty(w, h.ops.DeleteOperation(ctx, name))
 	default:
 		h.serveGet(w, r, name)
 	}
@@ -168,7 +150,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveGet(w http.ResponseWriter, r *http.Request, name string) {
 	op, err := h.ops.GetOperation(r.Context(), name)
 	if err != nil {
-		writeErr(w, name, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -177,22 +159,13 @@ func (h *Handler) serveGet(w http.ResponseWriter, r *http.Request, name string) 
 
 // writeEmpty answers Operations.Cancel and Operations.Delete, whose response is
 // empty. A cancel on a finished operation leaves its result untouched.
-func writeEmpty(w http.ResponseWriter, name string, err error) {
+func writeEmpty(w http.ResponseWriter, err error) {
 	if err != nil {
-		writeErr(w, name, err)
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
-}
-
-func writeErr(w http.ResponseWriter, name string, err error) {
-	if cerrors.IsNotFound(err) {
-		notFound(w, name)
-		return
-	}
-
-	gcprest.WriteCErr(w, err)
 }
 
 // writeRecord answers a poll with op, rendered by the service that owns it.

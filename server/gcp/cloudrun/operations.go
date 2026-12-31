@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
@@ -61,12 +62,9 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (h *OperationsHandler) delete(w http.ResponseWriter, r *http.Request, p *crPath) {
 	name := p.parent() + "/operations/" + p.name
-	if _, err := opdriver.ServiceOperation(r.Context(), h.ops, driver.OperationService, name); err != nil {
-		writeErr(w, err)
-		return
-	}
+	ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{Owner: driver.OperationService})
 
-	if err := h.ops.DeleteOperation(r.Context(), name); err != nil {
+	if err := h.ops.DeleteOperation(ctx, name); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -81,7 +79,7 @@ func (h *OperationsHandler) cancelNotFound(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	writeErr(w, cerrors.New(cerrors.NotFound, "Method not found."))
+	gcprest.WriteOperationMethodNotFound(w)
 }
 
 func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -141,6 +139,9 @@ func renderOperation(op *opdriver.Operation) (map[string]any, error) {
 // OperationRenderer renders the messages of a Cloud Run operation. Both are the
 // resource the operation worked on.
 type OperationRenderer struct{}
+
+// MissingMethods keeps the shared location endpoint from bypassing v2 restrictions.
+func (OperationRenderer) MissingMethods() lro.Missing { return lro.NoCancel }
 
 // RenderOperationResult implements gcprest.ResultRenderer. The collection in
 // the target's name says which driver type the record's Result is.

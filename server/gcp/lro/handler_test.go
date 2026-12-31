@@ -162,13 +162,14 @@ func TestDeleteRegisteredOperationRemovesIt(t *testing.T) {
 	ops := operations.New(config.RealClock{}, operations.Limits{})
 	recordOp(t, ops, opdriver.Start{Service: "widgets"})
 
-	h := lro.New(ops, nil)
+	// Delete must not depend on a separate Get that could see a different owner.
+	h := lro.New(failingOps{ops}, nil)
 
 	if code, body := do(t, h, http.MethodDelete, opPath); code != http.StatusOK {
 		t.Fatalf("delete = %d %s, want 200", code, body)
 	}
 
-	if code, body := get(t, h, opPath); code != http.StatusNotFound {
+	if code, body := get(t, lro.New(ops, nil), opPath); code != http.StatusNotFound {
 		t.Fatalf("get after delete = %d %s, want 404", code, body)
 	}
 }

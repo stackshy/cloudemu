@@ -127,6 +127,27 @@ type Operations interface {
 	DeleteOperation(ctx context.Context, name string) error
 }
 
+// MutationScope limits a cancel or delete to the services addressed by the
+// request. A shared endpoint can exclude owners that lack the method.
+type MutationScope struct {
+	Owner       string
+	Unsupported []string
+}
+
+type mutationScopeKey struct{}
+
+// WithMutationScope lets the store check the owner under the mutation lock.
+func WithMutationScope(ctx context.Context, scope MutationScope) context.Context {
+	return context.WithValue(ctx, mutationScopeKey{}, scope)
+}
+
+// MutationScopeFrom returns the request's scope. The zero value allows all owners.
+func MutationScopeFrom(ctx context.Context) MutationScope {
+	scope, _ := ctx.Value(mutationScopeKey{}).(MutationScope)
+
+	return scope
+}
+
 // ServiceOperation returns the record named name when service owns it. A record
 // of another service is NotFound: an API polls only its own operations.
 func ServiceOperation(ctx context.Context, ops Operations, service, name string) (*Operation, error) {

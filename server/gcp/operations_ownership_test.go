@@ -71,12 +71,7 @@ func opName(t *testing.T, body string) string {
 }
 
 // TestFullServerRealOperationsStillResolveAfterFix guards the fix's main
-// regression risk: closing the fake-success hole must not break polling a
-// REAL operation. artifactregistry and memorystore are a representative
-// subset of the four operations-minting handlers. They share the identical
-// doneOperation -> h.ops.Register mechanism eventarc and alloydb use (see
-// server/gcp/{eventarc,alloydb} which the standalone Matches-gating tests in
-// each package cover directly).
+// regression risk: real operations must remain available to their owners.
 func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 	ts := fullServer(t)
 
@@ -92,6 +87,15 @@ func TestFullServerRealOperationsStillResolveAfterFix(t *testing.T) {
 
 	if code, body := do(t, ts, http.MethodPost, arOp+":cancel", ""); code != http.StatusOK {
 		t.Fatalf("AR op cancel: code=%d body=%s (want 200)", code, body)
+	}
+
+	// A v2 Cloud Run delete cannot remove another service's operation.
+	if code, body := do(t, ts, http.MethodDelete, "/v2/"+opName(t, createBody), ""); code != http.StatusNotFound {
+		t.Fatalf("Cloud Run delete of AR operation = %d %s, want 404", code, body)
+	}
+
+	if code, body := do(t, ts, http.MethodGet, arOp, ""); code != http.StatusOK {
+		t.Fatalf("AR operation after Cloud Run delete = %d %s, want 200", code, body)
 	}
 
 	// memorystore: create, poll (done), then delete (removes the record so a
@@ -175,6 +179,20 @@ func TestOperationMethodsPerService(t *testing.T) {
 			}
 
 			check("cancel", http.MethodPost, op+":cancel", tc.cancel)
+			if opPrefix == "/v2/" {
+				shared := "/v1/" + opName(t, created)
+				check("shared cancel", http.MethodPost, shared+":cancel", false)
+				if !tc.delete {
+					check("shared delete", http.MethodDelete, shared, false)
+				}
+			}
+
+			if tc.name == "cloudrun" {
+				if code, body := do(t, ts, http.MethodDelete, op+"/extra", ""); code == http.StatusOK {
+					t.Fatalf("unexpected success deleting an invalid path: %s", body)
+				}
+			}
+
 			check("delete", http.MethodDelete, op, tc.delete)
 
 			want := http.StatusOK
