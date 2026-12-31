@@ -24,7 +24,7 @@ pull_request() {
   first "is:pr" || return 0
   say "Thanks for your first pull request to CloudEmu, @$LOGIN!
 
-A maintainer starts the tests and reviews it. You can keep pushing to this branch in the meantime. If a check turns red, [When CI is red]($guide#when-ci-is-red) says what to do.
+CodeRabbit writes a first review in a few minutes. Fix what it found, or answer under the comment if you think it is wrong. A maintainer starts the tests and reviews it after that. You can keep pushing to this branch in the meantime. If a check turns red, [When CI is red]($guide#when-ci-is-red) says what to do.
 
 Questions? Just ask here."
 }

@@ -22,7 +22,7 @@ func TestWelcomeScript(t *testing.T) {
 		says                         string // part of the comment, empty when it says nothing
 		assigns                      bool
 	}{
-		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!"},
+		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!\n\nCodeRabbit writes a first review"},
 		"first one not in the search":    {what: "pull-request", found: "0", says: "Thanks for your first pull request"},
 		"second pull request":            {what: "pull-request", found: "2"},
 		"first merge":                    {what: "merged", found: "1", says: "Your first contribution to CloudEmu is merged."},

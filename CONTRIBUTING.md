@@ -21,7 +21,9 @@ Thanks for helping out! You don't need a cloud account for any of this, only [Go
 
 5. Open the pull request against `development`. Say what you changed and why.
 
-6. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
+6. CodeRabbit writes the first review by itself, and looks again after each push. Fix what it found, or answer under the comment if you think it is wrong. It is a program and makes mistakes. If no review comes, write `@coderabbitai review` in a comment of its own. After that, a maintainer reviews it.
+
+7. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, tests it together with the changes before it, and merges it when the tests pass. If one fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
 Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
 
