@@ -17,13 +17,6 @@ type AzureVMBody struct {
 	HasNetworkConfig   bool
 }
 
-// AzureVMPut is an ARM PUT on a virtual machine.
-type AzureVMPut struct {
-	Name   string
-	Config InstanceConfig
-	Body   AzureVMBody
-}
-
 // AzureVMDisk is one disk of a virtual machine's storageProfile.
 type AzureVMDisk struct {
 	VMName        string
@@ -31,7 +24,9 @@ type AzureVMDisk struct {
 	Subscription  string
 	OSDisk        bool
 	// LUN is the slot of a data disk.
-	LUN           int
+	LUN int
+	// Location is the region of the VM, which its disks share.
+	Location      string
 	Name          string
 	CreateOption  string
 	ManagedDiskID string
@@ -45,16 +40,15 @@ type AzureCapturedDisk struct {
 	OSType string
 }
 
-// AzureVMDeployment are the parts of an ARM virtual machine call that a plain
-// RunInstances or CreateVolume does not carry.
+// AzureVMDeployment are the rules of an ARM virtual machine call that a plain
+// RunInstances or CreateVolume does not carry. The calls change nothing: the
+// VM and its disks are still made with RunInstances and CreateVolume.
 type AzureVMDeployment interface {
-	// CreateVM refuses a body without a required property. It creates the VM
-	// when the group has none of that name, and otherwise returns that one
-	// unchanged with created false.
-	CreateVM(ctx context.Context, put AzureVMPut) (vm *Instance, created bool, err error)
-	// CreateVMDisk creates the volume of one disk of a VM. An Attach creates
-	// none and returns "", but has to name its managed disk.
-	CreateVMDisk(ctx context.Context, instanceID string, disk AzureVMDisk) (volumeID string, err error)
+	// CheckVMBody refuses a body without a required property.
+	CheckVMBody(body AzureVMBody) error
+	// VMDiskConfig is the volume to create for one disk of a VM. An Attach
+	// creates none and gets the zero value, but has to name its managed disk.
+	VMDiskConfig(disk AzureVMDisk) (VolumeConfig, error)
 	// CaptureDisk fills in the VHD prefix and OS type of a capture template.
 	CaptureDisk(ctx context.Context, instanceID, vhdPrefix string) (AzureCapturedDisk, error)
 }

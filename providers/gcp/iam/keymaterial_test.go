@@ -36,3 +36,16 @@ func TestNewServiceAccountKeyMaterial(t *testing.T) {
 		t.Errorf("headers %v", kept.Headers)
 	}
 }
+
+func TestCreatedServiceAccountKey(t *testing.T) {
+	m := New(nil)
+	keys := []driver.AccessKeyInfo{{AccessKeyID: "a"}, {AccessKeyID: "b"}}
+
+	if k, err := m.CreatedServiceAccountKey(keys, "b"); err != nil || k.AccessKeyID != "b" {
+		t.Errorf("CreatedServiceAccountKey = %v, %v", k, err)
+	}
+
+	if _, err := m.CreatedServiceAccountKey(keys, "c"); err == nil {
+		t.Error("a key that is not listed was accepted")
+	}
+}

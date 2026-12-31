@@ -32,30 +32,15 @@ func (*Mock) ResourceLocation(requested string) string {
 	return cmp.Or(requested, defaultLocation)
 }
 
-// CreateVM creates the virtual machine of an ARM PUT. A VM of that name in the
-// resource group is returned as it is, with created false.
-//
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateVM(ctx context.Context, put driver.AzureVMPut) (*driver.Instance, bool, error) {
-	if err := validateVMBody(&put.Body); err != nil {
-		return nil, false, err
-	}
-
-	if vm, err := m.FindVM(ctx, put.Config.ResourceGroup, put.Name); err == nil {
-		return vm, false, nil
-	}
-
-	instances, err := m.RunInstances(ctx, put.Config, 1)
-	if err != nil {
-		return nil, false, err
-	}
-
-	return &instances[0], true, nil
-}
-
-// validateVMBody checks the properties Compute requires on a VM PUT: a size, a
+// CheckVMBody checks the properties Compute requires on a VM PUT: a size, a
 // storage profile with an image or an attached OS disk, an osProfile for a
 // marketplace image, and a network configuration.
+//
+//cloudemu:nointercept reads no state; RunInstances of the same request is wrapped
+func (*Mock) CheckVMBody(body driver.AzureVMBody) error {
+	return validateVMBody(&body)
+}
+
 func validateVMBody(b *driver.AzureVMBody) error {
 	if b.ScaleSetID != "" {
 		return nil
@@ -88,14 +73,15 @@ func missingProperty(b *driver.AzureVMBody) string {
 	return ""
 }
 
-// CreateVMDisk makes the disk one storageProfile entry of the VM instanceID asks
-// to create, in the VM's region, an OS disk as FromImage when it names no create
-// option. An Attach creates nothing and returns "", but has to name its disk.
+// VMDiskConfig is the volume one storageProfile entry of a VM asks to create,
+// an OS disk as FromImage when it names no create option. An Attach creates
+// nothing and gets the zero value, but has to name its disk.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateVMDisk(ctx context.Context, instanceID string, disk driver.AzureVMDisk) (string, error) {
+//cloudemu:nointercept reads no state; CreateVolume of the same disk is wrapped
+func (*Mock) VMDiskConfig(disk driver.AzureVMDisk) (driver.VolumeConfig, error) {
 	if strings.EqualFold(disk.CreateOption, createOptionAttach) {
-		return "", checkAttachedDisk(&disk)
+		return driver.VolumeConfig{}, checkAttachedDisk(&disk)
 	}
 
 	name, createOption := disk.Name, disk.CreateOption
@@ -106,22 +92,12 @@ func (m *Mock) CreateVMDisk(ctx context.Context, instanceID string, disk driver.
 		name = cmp.Or(name, fmt.Sprintf("%s_datadisk_%d", disk.VMName, disk.LUN))
 	}
 
-	var location string
-	if inst, ok := m.instances.Get(instanceID); ok {
-		location = toInstance(inst).Region
-	}
-
-	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{
+	return driver.VolumeConfig{
 		Size:       disk.SizeGB,
 		VolumeType: disk.StorageType,
-		Location:   location,
+		Location:   disk.Location,
 		Tags:       vmDiskTags(name, disk.ResourceGroup, disk.Subscription, createOption),
-	})
-	if err != nil {
-		return "", err
-	}
-
-	return vol.ID, nil
+	}, nil
 }
 
 // checkAttachedDisk requires the managed disk an Attach names.
@@ -150,6 +126,8 @@ func vmDiskTags(name, resourceGroup, subscription, createOption string) map[stri
 }
 
 // CaptureDisk fills in the VHD prefix and OS type of a capture template.
+//
+//cloudemu:nointercept a read for the capture template, after FindVM and CheckCapture
 func (m *Mock) CaptureDisk(_ context.Context, instanceID, vhdPrefix string) (driver.AzureCapturedDisk, error) {
 	inst, ok := m.instances.Get(instanceID)
 	if !ok {

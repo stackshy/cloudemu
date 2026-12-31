@@ -51,13 +51,10 @@ func (*Mock) NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, pri
 	return hex.EncodeToString(idRaw), privPEM, stored, nil
 }
 
-// StoredServiceAccountKey returns the key keyID of the service account email.
-func (m *Mock) StoredServiceAccountKey(ctx context.Context, email, keyID string) (*driver.AccessKeyInfo, error) {
-	keys, err := m.ListAccessKeys(ctx, email)
-	if err != nil {
-		return nil, err
-	}
-
+// CreatedServiceAccountKey returns the key keyID of keys.
+//
+//cloudemu:nointercept reads no state; ImportAccessKey and ListAccessKeys are wrapped
+func (*Mock) CreatedServiceAccountKey(keys []driver.AccessKeyInfo, keyID string) (*driver.AccessKeyInfo, error) {
 	for i := range keys {
 		if keys[i].AccessKeyID == keyID {
 			return &keys[i], nil

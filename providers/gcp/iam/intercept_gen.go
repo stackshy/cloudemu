@@ -789,21 +789,6 @@ func (a *API) SetUserDisabled(ctx context.Context, name string, disabled bool) e
 		func(ctx context.Context) error { return a.Mock.SetUserDisabled(ctx, name, disabled) })
 }
 
-func (a *API) StoredServiceAccountKey(ctx context.Context, email string, keyID string) (*driver.AccessKeyInfo, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.StoredServiceAccountKey(ctx, email, keyID)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "iam", Native: a.native, Operation: "StoredServiceAccountKey", CanFail: true},
-		func() map[string]any { return map[string]any{"email": email, "keyID": keyID} },
-		func(ctx context.Context) (*driver.AccessKeyInfo, error) {
-			return a.Mock.StoredServiceAccountKey(ctx, email, keyID)
-		})
-}
-
 func (a *API) TokenLifetimeGCP(ctx context.Context, account string, lifetime string, scopes []string) (time.Duration, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

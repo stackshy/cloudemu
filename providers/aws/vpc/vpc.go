@@ -110,8 +110,6 @@ type Mock struct {
 	// read-modify-write the callers do on top.
 	mu sync.RWMutex
 
-	instanceResolver InstanceResolver
-
 	vpcs           *memstore.Store[*vpcData]
 	subnets        *memstore.Store[*subnetData]
 	securityGroups *memstore.Store[*sgData]

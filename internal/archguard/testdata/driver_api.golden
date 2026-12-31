@@ -1517,8 +1517,8 @@ services/compute/driver.AzureVMController.PowerOff(context.Context, string) erro
 services/compute/driver.AzureVMController.UpdateInstance(context.Context, string, InstanceConfig) error
 services/compute/driver.AzureVMDeleter.DeleteInstances(context.Context, []string) error
 services/compute/driver.AzureVMDeployment.CaptureDisk(context.Context, string, string) (AzureCapturedDisk, error)
-services/compute/driver.AzureVMDeployment.CreateVM(context.Context, AzureVMPut) (*Instance, bool, error)
-services/compute/driver.AzureVMDeployment.CreateVMDisk(context.Context, string, AzureVMDisk) (string, error)
+services/compute/driver.AzureVMDeployment.CheckVMBody(AzureVMBody) error
+services/compute/driver.AzureVMDeployment.VMDiskConfig(AzureVMDisk) (VolumeConfig, error)
 services/compute/driver.AzureVMExtensionImages.GetExtensionImageVersion(context.Context, string, string, string) (*AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageTypes(context.Context, string) ([]AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageVersions(context.Context, string, string) ([]AzureExtensionImageVersion, error)
@@ -3170,8 +3170,8 @@ services/iam/driver.GCPExtras.UpdateRole(context.Context, string, string) (*Role
 services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]string) (*UserInfo, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
+services/iam/driver.GCPKeyMaker.CreatedServiceAccountKey([]AccessKeyInfo, string) (*AccessKeyInfo, error)
 services/iam/driver.GCPKeyMaker.NewServiceAccountKeyMaterial(string, string) (string, string, string, error)
-services/iam/driver.GCPKeyMaker.StoredServiceAccountKey(context.Context, string, string) (*AccessKeyInfo, error)
 services/iam/driver.GCPSigningKeys.SigningKeys(context.Context, string) (SigningKeys, bool)
 services/iam/driver.GroupMemberLister.ListGroupMembers(context.Context, string) ([]UserInfo, error)
 services/iam/driver.GroupPolicies.AttachGroupPolicy(context.Context, string, string) error
@@ -4303,6 +4303,7 @@ services/networkfirewall/driver.VPCEndpointAssociations.CreateVpcEndpointAssocia
 services/networkfirewall/driver.VPCEndpointAssociations.DeleteVpcEndpointAssociation(context.Context, string) (*VPCEndpointAssociation, error)
 services/networkfirewall/driver.VPCEndpointAssociations.DescribeVpcEndpointAssociation(context.Context, string) (*VPCEndpointAssociation, error)
 services/networkfirewall/driver.VPCEndpointAssociations.ListVpcEndpointAssociations(context.Context, string, ListOptions) ([]VPCEndpointAssociation, string, error)
+services/networking/driver.AWSInstanceTargets.InstanceTargetError(string, bool) error
 services/networking/driver.AzureApplicationSecurityGroups.DeleteAzureApplicationSecurityGroup(context.Context, string, string) bool
 services/networking/driver.AzureApplicationSecurityGroups.FindAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, error)
 services/networking/driver.AzureApplicationSecurityGroups.GetAzureApplicationSecurityGroup(context.Context, string, string) (AzureApplicationSecurityGroup, bool)

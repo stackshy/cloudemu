@@ -201,21 +201,6 @@ func (a *API) CancelSpotRequests(ctx context.Context, requestIDs []string) error
 		func(ctx context.Context) error { return a.Mock.CancelSpotRequests(ctx, requestIDs) })
 }
 
-func (a *API) CaptureDisk(ctx context.Context, instanceID string, vhdPrefix string) (driver.AzureCapturedDisk, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CaptureDisk(ctx, instanceID, vhdPrefix)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CaptureDisk", CanFail: true},
-		func() map[string]any { return map[string]any{"instanceID": instanceID, "vhdPrefix": vhdPrefix} },
-		func(ctx context.Context) (driver.AzureCapturedDisk, error) {
-			return a.Mock.CaptureDisk(ctx, instanceID, vhdPrefix)
-		})
-}
-
 func (a *API) CheckCapture(ctx context.Context, instanceID string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -342,32 +327,6 @@ func (a *API) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*d
 		func(ctx context.Context, out *driver.SnapshotInfo) (opdriver.Start, bool) {
 			return a.Mock.createSnapshotOperation(ctx, cfg, out)
 		})
-}
-
-func (a *API) CreateVM(ctx context.Context, put driver.AzureVMPut) (*driver.Instance, bool, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CreateVM(ctx, put)
-	}
-
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVM", CanFail: true},
-		func() map[string]any { return map[string]any{"put": put} },
-		func(ctx context.Context) (*driver.Instance, bool, error) { return a.Mock.CreateVM(ctx, put) })
-}
-
-func (a *API) CreateVMDisk(ctx context.Context, instanceID string, disk driver.AzureVMDisk) (string, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CreateVMDisk(ctx, instanceID, disk)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateVMDisk", CanFail: true},
-		func() map[string]any { return map[string]any{"instanceID": instanceID, "disk": disk} },
-		func(ctx context.Context) (string, error) { return a.Mock.CreateVMDisk(ctx, instanceID, disk) })
 }
 
 func (a *API) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {

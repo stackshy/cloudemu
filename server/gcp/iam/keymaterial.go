@@ -165,7 +165,12 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 		return nil, "", importErr
 	}
 
-	k, err := maker.StoredServiceAccountKey(ctx, email, keyID)
+	keys, err := h.iam.ListAccessKeys(ctx, email)
+	if err != nil {
+		return nil, "", err
+	}
+
+	k, err := maker.CreatedServiceAccountKey(keys, keyID)
 	if err != nil {
 		return nil, "", err
 	}

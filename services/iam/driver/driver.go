@@ -422,6 +422,7 @@ type GCPKeyMaker interface {
 	// NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the
 	// client, and the PEM to store, which records algorithm and keyType.
 	NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error)
-	// StoredServiceAccountKey returns a key just stored for email.
-	StoredServiceAccountKey(ctx context.Context, email, keyID string) (*AccessKeyInfo, error)
+	// CreatedServiceAccountKey picks the key just stored out of the account's
+	// keys, and fails when it is not among them.
+	CreatedServiceAccountKey(keys []AccessKeyInfo, keyID string) (*AccessKeyInfo, error)
 }

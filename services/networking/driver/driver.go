@@ -762,9 +762,16 @@ type SecurityGroupRuleRevoker interface {
 
 // NetworkInterfaceAttacher is the AWS-specific ENI attach surface
 // (ec2:AttachNetworkInterface), completing the ENI attach/detach lifecycle. It
-// returns the new attachment id. The instance's existence is verified by the
-// wire layer (which holds the compute driver); the networking provider only
-// records the attachment.
+// returns the new attachment id. The wire layer looks the instance up
+// and AWSInstanceTargets answers for one that is missing; the attachment itself
+// takes any id.
 type NetworkInterfaceAttacher interface {
 	AttachNetworkInterface(ctx context.Context, networkInterfaceID, instanceID string, deviceIndex int) (string, error)
+}
+
+// AWSInstanceTargets answers for the instance an address or a network
+// interface is to go to (AWS).
+type AWSInstanceTargets interface {
+	// InstanceTargetError refuses an instance that was not found.
+	InstanceTargetError(instanceID string, found bool) error
 }
