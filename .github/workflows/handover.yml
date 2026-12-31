@@ -27,6 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: development # also when started by hand on another branch
           sparse-checkout: .github/scripts
           persist-credentials: false
       - name: Give the ready ones to a maintainer
