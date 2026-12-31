@@ -466,17 +466,54 @@ func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
 	require.NotNil(t, p.conditions[0].primary)
 	assert.Equal(t, time.Minute, p.conditions[0].primary.AlignmentPeriod)
 
-	// New policies still reject lowercase "and" and "1m".
-	_, err = dst.GCPCreate(ctx, driver.GCPAlertPolicies, "projects/"+testProject, "", map[string]any{
-		"displayName": "strict", "combiner": "OR",
-		"conditions": []any{map[string]any{
+	// A change of another field keeps the stored old forms.
+	stored, err := dst.GCPGet(ctx, driver.GCPAlertPolicies, pt.name)
+	require.NoError(t, err)
+
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, map[string]any{"enabled": false}, []string{"enabled"})
+	require.NoError(t, err)
+
+	stored["displayName"] = "renamed"
+	stored["enabled"] = false
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, stored, nil)
+	require.NoError(t, err)
+
+	// A newly supplied value is checked, in an update and in a create.
+	refused := func(err error, contains string) {
+		t.Helper()
+		require.Error(t, err)
+		assert.True(t, cerrors.IsInvalidArgument(err), err)
+		assert.Contains(t, err.Error(), contains)
+	}
+	condition := func(filter, duration string) []any {
+		return []any{map[string]any{
 			"displayName": "c",
 			condThreshold: map[string]any{
-				"filter":     `metric.type="custom.googleapis.com/app/requests" and resource.type="global"`,
-				"comparison": "COMPARISON_GT", "thresholdValue": 1.0, "duration": "1m",
+				"filter": filter, "comparison": "COMPARISON_GT", "thresholdValue": 1.0, "duration": duration,
 			},
-		}},
-	})
-	require.Error(t, err)
-	assert.True(t, cerrors.IsInvalidArgument(err))
+		}}
+	}
+
+	const (
+		upper = `metric.type="custom.googleapis.com/app/requests" AND resource.type="global"`
+		lower = `metric.type="custom.googleapis.com/app/requests" and resource.type="global"`
+	)
+
+	for _, tc := range []struct{ filter, duration, contains string }{
+		{upper, "1m", "duration"},
+		{lower, "60s", "parse"},
+	} {
+		_, err = dst.GCPCreate(ctx, driver.GCPAlertPolicies, "projects/"+testProject, "", map[string]any{
+			"displayName": "strict", "combiner": "OR", "conditions": condition(tc.filter, tc.duration),
+		})
+		refused(err, tc.contains)
+
+		_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
+			map[string]any{"conditions": condition(tc.filter, tc.duration)}, []string{"conditions"})
+		refused(err, tc.contains)
+	}
+
+	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name,
+		map[string]any{"alertStrategy": map[string]any{"autoClose": "2h"}}, []string{"alert_strategy"})
+	refused(err, "auto_close")
 }

@@ -271,6 +271,15 @@ func (m *Mock) prepareUpdateLocked(r *resource, name string, next map[string]any
 		}
 	}
 
+	if r.Kind == driver.GCPAlertPolicies {
+		if err := checkUserLabels(next); err != nil {
+			return err
+		}
+
+		// cloneDoc gives the stored numbers the type those of next have.
+		return m.prepareAlertPolicyLocked(r.Parent, next, cloneDoc(r.Doc))
+	}
+
 	return m.prepareLocked(r.Kind, r.Parent, next)
 }
 
@@ -327,7 +336,7 @@ func (m *Mock) prepareLocked(kind, parent string, doc map[string]any) error {
 
 	switch kind {
 	case driver.GCPAlertPolicies:
-		return m.prepareAlertPolicyLocked(parent, doc)
+		return m.prepareAlertPolicyLocked(parent, doc, nil)
 	case driver.GCPUptimeCheckConfigs:
 		return prepareUptimeCheck(doc)
 	case driver.GCPGroups:

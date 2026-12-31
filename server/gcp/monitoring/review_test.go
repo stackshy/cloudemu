@@ -15,6 +15,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -22,7 +24,11 @@ import (
 func listSeries(t *testing.T, svc *monitoring.Service, project, filter string) []*monitoring.TimeSeries {
 	t.Helper()
 
-	now := time.Now()
+	return listSeriesAt(t, svc, project, filter, time.Now())
+}
+
+func listSeriesAt(t *testing.T, svc *monitoring.Service, project, filter string, now time.Time) []*monitoring.TimeSeries {
+	t.Helper()
 
 	out, err := svc.Projects.TimeSeries.List("projects/" + project).Filter(filter).
 		IntervalStartTime(rfc(now.Add(-time.Hour))).IntervalEndTime(rfc(now.Add(time.Hour))).Do()
@@ -512,5 +518,84 @@ func TestPagePointsWithOneEndTime(t *testing.T) {
 
 	if all, paged := list(100), list(1); all != 3 || paged != all {
 		t.Fatalf("%d points in one page, %d in pages of one, want 3", all, paged)
+	}
+}
+
+// gcloud cancels an active snooze by sending its start back cut to
+// milliseconds, with a new end and no update mask.
+func TestSnoozeCancelWithMillisecondStart(t *testing.T) {
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+
+	policy, err := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{testCondition()},
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := clk.Now().Add(123456 * time.Microsecond)
+	snooze := &monitoring.Snooze{
+		DisplayName: "s", Criteria: &monitoring.Criteria{Policies: []string{policy.Name}},
+		Interval: &monitoring.TimeInterval{StartTime: rfc(start), EndTime: rfc(start.Add(time.Hour))},
+	}
+
+	created, err := svc.Projects.Snoozes.Create(parent, snooze).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clk.Advance(time.Minute)
+
+	snooze.Interval = &monitoring.TimeInterval{StartTime: rfc(start.Truncate(time.Millisecond)), EndTime: rfc(clk.Now())}
+
+	got, err := svc.Projects.Snoozes.Patch(created.Name, snooze).Do()
+	if err != nil || got.Interval.EndTime != rfc(clk.Now()) {
+		t.Fatalf("cancel = %+v, %v", got, err)
+	}
+}
+
+// A policy restored from an older snapshot, with a lowercase "and" and Go
+// durations, can have another field patched.
+func TestPatchRestoredLegacyPolicy(t *testing.T) {
+	src := cloudemu.NewGCP(config.WithGCPProjects("p1"))
+	dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
+
+	serve := func(h http.Handler) *monitoring.Service {
+		ts := httptest.NewServer(h)
+		t.Cleanup(ts.Close)
+
+		return newClient(t, ts)
+	}
+
+	cond := testCondition()
+	cond.ConditionThreshold.Filter = `metric.type="` + custom + `" AND resource.type="global"`
+	cond.ConditionThreshold.Duration = "60s"
+
+	created, err := serve(gcpserver.New(gcpserver.Drivers{Monitoring: src.CloudMonitoring})).
+		Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{cond},
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := snapshottest.Take(t.Context(), src.CloudMonitoring, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	legacy := strings.NewReplacer(` AND `, ` and `, `"duration":"60s"`, `"duration":"1m"`).Replace(string(state.State))
+	state.State = []byte(legacy)
+
+	if err := dst.CloudMonitoring.Restore(t.Context(), state); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := serve(gcpserver.New(gcpserver.Drivers{Monitoring: dst.CloudMonitoring})).
+		Projects.AlertPolicies.Patch(created.Name, &monitoring.AlertPolicy{DisplayName: "renamed"}).
+		UpdateMask("displayName").Do()
+	if err != nil || got.DisplayName != "renamed" || got.Conditions[0].ConditionThreshold.Duration != "1m" {
+		t.Fatalf("patch = %+v, %v", got, err)
 	}
 }

@@ -41,14 +41,18 @@ func conditionKinds() []string {
 	return []string{condThreshold, condAbsent, condLog, condMQL, condPromQL, condSQL}
 }
 
-func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error {
+// prepareAlertPolicyLocked validates doc and fills its defaults. stored is the
+// policy doc replaces, or nil on create. Conditions and durations it already
+// holds are not checked again, so a policy restored from an older snapshot can
+// still be updated.
+func (m *Mock) prepareAlertPolicyLocked(parent string, doc, stored map[string]any) error {
 	setDefault(doc, fieldEnabled, true)
 
 	if str(doc, fieldDisplayName) == "" {
 		return invalidField("alert_policy.display_name", "a display name is required.")
 	}
 
-	query, err := checkConditions(list(doc, "conditions"))
+	query, err := checkConditions(list(doc, "conditions"), list(stored, "conditions"))
 	if err != nil {
 		return err
 	}
@@ -61,34 +65,51 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 		return invalidField("alert_policy.documentation.content", "at most %d characters are allowed.", maxDocumentation)
 	}
 
-	if err := checkAlertStrategy(obj(doc, "alertStrategy")); err != nil {
+	if err := checkAlertStrategy(obj(doc, "alertStrategy"), obj(stored, "alertStrategy")); err != nil {
 		return err
 	}
 
 	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
 }
 
-// checkAlertStrategy validates the durations of a policy's alert strategy.
-func checkAlertStrategy(s map[string]any) error {
+// checkAlertStrategy validates the durations of a policy's alert strategy that
+// differ from the stored ones.
+func checkAlertStrategy(s, stored map[string]any) error {
 	const field = "alert_policy.alert_strategy"
 
-	if err := checkDuration(field+".auto_close", str(s, "autoClose")); err != nil {
-		return err
+	if v := str(s, "autoClose"); v != str(stored, "autoClose") {
+		if err := checkDuration(field+".auto_close", v); err != nil {
+			return err
+		}
 	}
 
 	for _, c := range list(s, "notificationChannelStrategy") {
+		if isStored(c, list(stored, "notificationChannelStrategy")) {
+			continue
+		}
+
 		strategy, _ := c.(map[string]any)
 		if err := checkDuration(field+".notification_channel_strategy.renotify_interval", str(strategy, "renotifyInterval")); err != nil {
 			return err
 		}
 	}
 
-	return checkDuration(field+".notification_rate_limit.period", str(obj(s, "notificationRateLimit"), "period"))
+	period := str(obj(s, "notificationRateLimit"), "period")
+	if period == str(obj(stored, "notificationRateLimit"), "period") {
+		return nil
+	}
+
+	return checkDuration(field+".notification_rate_limit.period", period)
+}
+
+// isStored reports whether v is one of the stored entries, unchanged.
+func isStored(v any, stored []any) bool {
+	return slices.ContainsFunc(stored, func(s any) bool { return reflect.DeepEqual(s, v) })
 }
 
 // checkConditions validates a policy's conditions and reports whether it is a
 // query or log policy.
-func checkConditions(conds []any) (query bool, err error) {
+func checkConditions(conds, stored []any) (query bool, err error) {
 	if len(conds) == 0 || len(conds) > maxConditions {
 		return false, invalidField("alert_policy.conditions", "a policy needs between 1 and %d conditions.", maxConditions)
 	}
@@ -96,7 +117,7 @@ func checkConditions(conds []any) (query bool, err error) {
 	for i, c := range conds {
 		cond, _ := c.(map[string]any)
 
-		kind, err := checkCondition("alert_policy.conditions["+strconv.Itoa(i)+"]", cond)
+		kind, err := conditionKind("alert_policy.conditions["+strconv.Itoa(i)+"]", cond, isStored(c, stored))
 		if err != nil {
 			return false, err
 		}
@@ -141,9 +162,10 @@ func (m *Mock) checkPolicyChannelsLocked(parent string, channels []string) error
 	return nil
 }
 
-// checkCondition validates one condition and returns its variant.
-func checkCondition(field string, cond map[string]any) (string, error) {
-	if str(cond, fieldDisplayName) == "" {
+// conditionKind returns the variant of one condition, and validates the
+// condition unless it is already stored.
+func conditionKind(field string, cond map[string]any, stored bool) (string, error) {
+	if !stored && str(cond, fieldDisplayName) == "" {
 		return "", invalidField(field+".display_name", "a display name is required.")
 	}
 
@@ -160,6 +182,10 @@ func checkCondition(field string, cond map[string]any) (string, error) {
 	}
 
 	kind := found[0]
+	if stored {
+		return kind, nil
+	}
+
 	body := obj(cond, kind)
 
 	switch kind {
@@ -414,7 +440,8 @@ func (m *Mock) checkSnoozeUpdate(name string, cur, next map[string]any, mask []s
 	}
 
 	nextStart, _, err := snoozeInterval(next)
-	if err != nil || nextStart.Equal(start) {
+	// gcloud sends the old start back cut to milliseconds.
+	if err != nil || nextStart.Truncate(time.Millisecond).Equal(start.Truncate(time.Millisecond)) {
 		return err
 	}
 

@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -197,4 +198,116 @@ func TestSnoozeTimeRules(t *testing.T) {
 	clk.Advance(time.Hour) // now == end
 	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, bName, bDoc("extended-at-end", time.Hour, 3*time.Hour), []string{"interval.end_time"})
 	refused("extended at exact end", err, cerrors.IsFailedPrecondition, "ended")
+
+	// gcloud cancels an active snooze by sending its start back cut to
+	// milliseconds, with a new end and no mask.
+	fine := clk.Now().Add(time.Hour + 123456789*time.Nanosecond)
+	cancel := func(start time.Time) map[string]any {
+		return map[string]any{
+			"displayName": "s", "criteria": map[string]any{"policies": []any{first}},
+			"interval": map[string]any{
+				"startTime": start.Format(time.RFC3339Nano), "endTime": clk.Now().Format(time.RFC3339Nano),
+			},
+		}
+	}
+
+	doc := cancel(fine)
+	obj(doc, "interval")["endTime"] = fine.Add(time.Hour).Format(time.RFC3339Nano)
+	precise, err := m.GCPCreate(ctx, driver.GCPSnoozes, "projects/p", "", doc)
+	requireNoError(t, err)
+	clk.Advance(90 * time.Minute)
+
+	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, str(precise, fieldName), cancel(fine.Truncate(time.Millisecond).Add(time.Millisecond)), nil)
+	refused("start moved by a millisecond", err, cerrors.IsFailedPrecondition, "start_time")
+	_, err = m.GCPUpdate(ctx, driver.GCPSnoozes, str(precise, fieldName), cancel(fine.Truncate(time.Millisecond)), nil)
+	requireNoError(t, err)
+}
+
+// Creating an existing descriptor again keeps its labels, and the label limit
+// counts them; a refused create changes nothing.
+func TestDescriptorRecreateKeepsLabelsInProvider(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	create := func(keys ...string) (map[string]any, error) {
+		labels := make([]any, len(keys))
+		for i, k := range keys {
+			labels[i] = map[string]any{"key": k}
+		}
+
+		return m.GCPCreate(ctx, driver.GCPMetricDescriptors, "projects/p", "", map[string]any{
+			"type": "custom.googleapis.com/m", "metricKind": "GAUGE", "valueType": "INT64", "labels": labels,
+		})
+	}
+	keys := func(doc map[string]any) string {
+		var out []string
+
+		for _, l := range list(doc, "labels") {
+			label, _ := l.(map[string]any)
+			out = append(out, str(label, "key"))
+		}
+
+		return strings.Join(out, ",")
+	}
+
+	_, err := create("a", "b")
+	requireNoError(t, err)
+
+	got, err := create("c")
+	requireNoError(t, err)
+	assertEqual(t, "a,b,c", keys(got))
+
+	more := make([]string, 28)
+	for i := range more {
+		more[i] = "k" + strconv.Itoa(i)
+	}
+
+	if _, err = create(more...); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("31 merged labels: err = %v", err)
+	}
+
+	got, err = m.GCPGet(ctx, driver.GCPMetricDescriptors, "projects/p/metricDescriptors/custom.googleapis.com/m")
+	requireNoError(t, err)
+	assertEqual(t, "a,b,c", keys(got))
+}
+
+// A reduction across series keeps the alignment window of DELTA points.
+func TestReducedDeltaKeepsItsIntervalInProvider(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newTestMock()
+	end := clk.Now()
+
+	for _, label := range []string{"x", "y"} {
+		for i := range 3 {
+			v := int64(10 * (i + 1))
+			requireNoError(t, m.GCPWriteTimeSeries(ctx, "test-project", []driver.GCPTimeSeries{{
+				MetricType: "custom.googleapis.com/m", MetricLabels: map[string]string{"a": label},
+				ResourceType: "global", MetricKind: "CUMULATIVE",
+				Points: []driver.GCPPoint{{
+					StartTime: end.Add(-time.Hour), EndTime: end.Add(time.Duration(i-2) * time.Minute),
+					Value: driver.GCPValue{Int64: &v},
+				}},
+			}}))
+		}
+	}
+
+	got, err := m.GCPListTimeSeries(ctx, &driver.GCPTimeSeriesQuery{
+		Project: "test-project", Filter: `metric.type="custom.googleapis.com/m"`,
+		StartTime: end.Add(-2 * time.Minute), EndTime: end,
+		Aggregation: &driver.GCPAggregation{
+			AlignmentPeriod: time.Minute, PerSeriesAligner: "ALIGN_DELTA", CrossSeriesReducer: "REDUCE_SUM",
+		},
+	})
+	requireNoError(t, err)
+
+	if len(got) != 1 || got[0].MetricKind != "DELTA" || len(got[0].Points) == 0 {
+		t.Fatalf("series = %+v", got)
+	}
+
+	for i, pt := range got[0].Points {
+		wantEnd := end.Add(-time.Duration(i) * time.Minute)
+		if !pt.EndTime.Equal(wantEnd) || !pt.StartTime.Equal(wantEnd.Add(-time.Minute)) {
+			t.Errorf("point %d: [%v, %v], want one minute ending at %v", i, pt.StartTime, pt.EndTime, wantEnd)
+		}
+	}
 }
