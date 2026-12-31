@@ -1,7 +1,9 @@
 package cloudlogging
 
 import (
+	"cmp"
 	"context"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -205,9 +207,19 @@ func increasing(bounds []float64) bool {
 	return len(bounds) > 0 && slices.IsSorted(bounds) && len(slices.Compact(slices.Clone(bounds))) == len(bounds)
 }
 
+// Keep descriptor labels private so editing a request or response cannot
+// change a stored label before UpdateLogMetric compares it.
+func cloneMetric(mm *driver.LogBasedMetric) driver.LogBasedMetric {
+	out := *mm
+	out.Labels = slices.Clone(mm.Labels)
+	out.LabelExtractors = maps.Clone(mm.LabelExtractors)
+
+	return out
+}
+
 // CreateLogMetric stores a new log-based metric.
 func (m *Mock) CreateLogMetric(_ context.Context, project string, metric *driver.LogBasedMetric) (*driver.LogBasedMetric, error) {
-	stored := *metric
+	stored := cloneMetric(metric)
 	if err := normalizeMetric(&stored); err != nil {
 		return nil, err
 	}
@@ -219,7 +231,7 @@ func (m *Mock) CreateLogMetric(_ context.Context, project string, metric *driver
 		return nil, errors.Newf(errors.AlreadyExists, "Metric %s already exists.", stored.Name)
 	}
 
-	result := stored
+	result := cloneMetric(&stored)
 
 	return &result, nil
 }
@@ -235,14 +247,14 @@ func (m *Mock) GetLogMetric(_ context.Context, project, name string) (*driver.Lo
 		return nil, metricNotFound(name)
 	}
 
-	result := *mm
+	result := cloneMetric(mm)
 
 	return &result, nil
 }
 
 // ListLogMetrics lists a project's metrics in name order.
 func (m *Mock) ListLogMetrics(_ context.Context, project string) ([]driver.LogBasedMetric, error) {
-	return sorted(m.metrics, resourceKey(project, ""), deref[driver.LogBasedMetric]), nil
+	return sorted(m.metrics, resourceKey(project, ""), cloneMetric), nil
 }
 
 // UpdateLogMetric replaces a metric, or creates it when it does not exist.
@@ -278,12 +290,16 @@ func (m *Mock) UpdateLogMetric(ctx context.Context, project string, metric *driv
 // replaceMetric overwrites a stored metric with a normalized one. found is
 // false when the metric does not exist.
 func (m *Mock) replaceMetric(project string, metric *driver.LogBasedMetric) (updated *driver.LogBasedMetric, found bool, err error) {
-	next := *metric
+	next := cloneMetric(metric)
 
 	found, err = m.metrics.Mutate(resourceKey(project, metric.Name), func(stored **driver.LogBasedMetric) error {
 		old := *stored
 		if old.ValueType != next.ValueType || old.MetricKind != next.MetricKind {
 			return errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
+		}
+
+		if err := checkLabelUpdate(old.Labels, next.Labels); err != nil {
+			return err
 		}
 
 		next.CreatedAt = old.CreatedAt
@@ -296,9 +312,26 @@ func (m *Mock) replaceMetric(project string, metric *driver.LogBasedMetric) (upd
 		return nil, found, err
 	}
 
-	result := next
+	result := cloneMetric(&next)
 
 	return &result, true, nil
+}
+
+// A metric can gain labels and change their descriptions. Existing keys and
+// types are fixed, with STRING the default for an omitted label type.
+func checkLabelUpdate(old, next []driver.MetricLabel) error {
+	for _, label := range old {
+		i := slices.IndexFunc(next, func(l driver.MetricLabel) bool { return l.Key == label.Key })
+		if i < 0 {
+			return errors.Newf(errors.InvalidArgument, "metric label %q cannot be removed", label.Key)
+		}
+
+		if cmp.Or(next[i].ValueType, typeString) != cmp.Or(label.ValueType, typeString) {
+			return errors.Newf(errors.InvalidArgument, "value_type of metric label %q cannot be changed", label.Key)
+		}
+	}
+
+	return nil
 }
 
 // DeleteLogMetric removes a metric.

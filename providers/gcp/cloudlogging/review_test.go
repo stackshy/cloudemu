@@ -115,3 +115,37 @@ func TestConcurrentMetricUpserts(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, metrics, 1)
 }
+
+func TestUpdateMetricLabels(t *testing.T) {
+	m, ctx := newTestMock(), t.Context()
+	metric := &driver.LogBasedMetric{
+		Name: "requests", Filter: "severity>=INFO",
+		Labels:          []driver.MetricLabel{{Key: "k", ValueType: "STRING"}},
+		LabelExtractors: map[string]string{"k": "EXTRACT(jsonPayload.k)"},
+	}
+	_, err := m.CreateLogMetric(ctx, testProject, metric)
+	require.NoError(t, err)
+
+	metric.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "changed type: %v", err)
+
+	metric.Labels, metric.LabelExtractors = nil, nil
+	_, err = m.UpdateLogMetric(ctx, testProject, metric)
+	assert.True(t, errors.IsInvalidArgument(err), "removed label: %v", err)
+
+	got, err := m.GetLogMetric(ctx, testProject, metric.Name)
+	require.NoError(t, err)
+	require.Equal(t, []driver.MetricLabel{{Key: "k", ValueType: "STRING"}}, got.Labels)
+
+	// The default label type is STRING. New labels and description changes are allowed.
+	metric.Labels = []driver.MetricLabel{{Key: "n", ValueType: "BOOL"}, {Key: "k", Description: "updated"}}
+	metric.LabelExtractors = map[string]string{"k": "EXTRACT(jsonPayload.k)", "n": "EXTRACT(jsonPayload.n)"}
+	updated, err := m.UpdateLogMetric(ctx, testProject, metric)
+	require.NoError(t, err)
+	assert.Equal(t, "updated", updated.Labels[1].Description)
+
+	updated.Labels[0].ValueType = "INT64"
+	_, err = m.UpdateLogMetric(ctx, testProject, updated)
+	assert.True(t, errors.IsInvalidArgument(err), "changed returned label: %v", err)
+}
