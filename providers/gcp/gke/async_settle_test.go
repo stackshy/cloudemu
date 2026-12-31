@@ -300,6 +300,62 @@ func TestAsyncSettleClusterNodeUpgrade(t *testing.T) {
 	}
 }
 
+// observingClock runs onNow on each clock read, which lets a test look at the
+// mock in the middle of a call.
+type observingClock struct {
+	*config.FakeClock
+	onNow func()
+}
+
+func (c *observingClock) Now() time.Time {
+	if f := c.onNow; f != nil {
+		c.onNow = nil
+		f()
+		c.onNow = f
+	}
+
+	return c.FakeClock.Now()
+}
+
+// TestAsyncSettleOperationNeverPublishedDone checks that no list made while a
+// settling operation is being recorded reports it DONE.
+func TestAsyncSettleOperationNeverPublishedDone(t *testing.T) {
+	fc := &observingClock{FakeClock: config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))}
+	opts := config.NewOptions(config.WithClock(fc), config.WithProjectID("mock-project"), config.WithAsyncSettle())
+	m := New(opts, operations.New(opts.Clock, operations.Limits{}))
+	ctx := context.Background()
+
+	_, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: "us-central1"})
+	requireNoError(t, err)
+
+	fc.Advance(settle.DefaultGKEClusterSettle)
+
+	seen := false
+	fc.onNow = func() {
+		ops, lerr := m.ListOperations(ctx, "us-central1")
+		requireNoError(t, lerr)
+
+		for i := range ops {
+			if ops[i].OperationType != opTypeUpgradeNodes {
+				continue
+			}
+
+			seen = true
+
+			if ops[i].Status != opStatusRunning {
+				t.Errorf("listed upgrade status = %q, want %q", ops[i].Status, opStatusRunning)
+			}
+		}
+	}
+
+	_, err = m.UpdateCluster(ctx, "us-central1", "prod", &gkedriver.UpdateClusterInput{NodeVersion: "-"})
+	requireNoError(t, err)
+
+	if !seen {
+		t.Fatal("the upgrade operation was never listed during the call")
+	}
+}
+
 // TestAsyncSettleDefaultOff confirms the default (AsyncSettle unset) path is
 // byte-for-byte synchronous: cluster, node pool, and operation report their
 // terminal state immediately, with no transient state.
