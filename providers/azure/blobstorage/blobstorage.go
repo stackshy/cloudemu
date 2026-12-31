@@ -1306,6 +1306,10 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 
 // PutObjectTagging sets tags on a blob.
 func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
+	if err := validateBlobTags(tags); err != nil {
+		return err
+	}
+
 	copied := make(map[string]string, len(tags))
 	for k, v := range tags {
 		copied[k] = v

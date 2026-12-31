@@ -13,14 +13,23 @@ import (
 type sendMessageRequest struct {
 	Message      *fcmMessage `json:"message"`
 	ValidateOnly bool        `json:"validateOnly,omitempty"`
+	// ValidateOnlyProto is ValidateOnly under its proto field name. ProtoJSON
+	// parsers accept both names, and the Firebase Admin SDKs send this one.
+	ValidateOnlyProto bool `json:"validate_only,omitempty"`
 }
 
 type fcmMessage struct {
+	FID          string            `json:"fid,omitempty"`
 	Topic        string            `json:"topic,omitempty"`
 	Token        string            `json:"token,omitempty"`
 	Condition    string            `json:"condition,omitempty"`
 	Data         map[string]string `json:"data,omitempty"`
 	Notification *fcmNotification  `json:"notification,omitempty"`
+	Android      *fcmAndroid       `json:"android,omitempty"`
+}
+
+type fcmAndroid struct {
+	Data map[string]string `json:"data,omitempty"`
 }
 
 type fcmNotification struct {
@@ -34,15 +43,10 @@ type messageResponse struct {
 	Name string `json:"name"`
 }
 
-// sendMessage maps messages:send to GCPMessages.SendMessage.
+// sendMessage maps messages:send to the GCPMessages operation for this request.
 func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) {
 	var body sendMessageRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if body.Message == nil {
-		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "message is required"))
 		return
 	}
 
@@ -52,25 +56,18 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	if err := x.CheckMessageTarget(r.Context(), body.Message.Token, body.Message.Topic, body.Message.Condition); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
+	msg := body.driverMessage()
 
-	if body.ValidateOnly {
-		// Dry run: only check the request. Real FCM returns a made-up message name.
+	if msg.ValidateOnly && body.Message.fitsTargetCheck() {
+		if err := x.CheckMessageTarget(r.Context(), msg.Token, msg.Topic, msg.Condition); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
 		gcprest.WriteJSON(w, http.StatusOK, messageResponse{
-			Name: "projects/" + rt.project + "/messages/fake_message_id",
+			Name: "projects/" + rt.project + "/messages/" + notifdriver.GCPDryRunMessageID,
 		})
 		return
-	}
-
-	msg := notifdriver.GCPMessage{
-		Token: body.Message.Token, Topic: body.Message.Topic, Condition: body.Message.Condition, Data: body.Message.Data,
-	}
-
-	if n := body.Message.Notification; n != nil {
-		msg.Title, msg.Body = n.Title, n.Body
 	}
 
 	out, err := x.SendMessage(r.Context(), msg)
@@ -82,4 +79,36 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, messageResponse{
 		Name: "projects/" + rt.project + "/messages/" + out.MessageID,
 	})
+}
+
+// fitsTargetCheck reports whether CheckMessageTarget can carry the whole
+// request. FIDs and payloads need SendMessage even for a dry run.
+func (m *fcmMessage) fitsTargetCheck() bool {
+	return m != nil && m.FID == "" && m.Data == nil && m.Android == nil && m.Notification == nil
+}
+
+func (body *sendMessageRequest) driverMessage() notifdriver.GCPMessage {
+	msg := body.Message
+	if msg == nil {
+		return notifdriver.GCPMessage{MessageMissing: true}
+	}
+
+	in := notifdriver.GCPMessage{
+		FID:          msg.FID,
+		Token:        msg.Token,
+		Topic:        msg.Topic,
+		Condition:    msg.Condition,
+		Data:         msg.Data,
+		ValidateOnly: body.ValidateOnly || body.ValidateOnlyProto,
+	}
+
+	if n := msg.Notification; n != nil {
+		in.Title, in.Body = n.Title, n.Body
+	}
+
+	if msg.Android != nil {
+		in.AndroidData = msg.Android.Data
+	}
+
+	return in
 }

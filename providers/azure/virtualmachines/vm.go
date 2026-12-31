@@ -4,6 +4,7 @@ package virtualmachines
 import (
 	"cmp"
 	"context"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -42,6 +43,7 @@ var (
 	_ driver.KeyPairGenerator        = (*Mock)(nil)
 	_ driver.AzureDiskAccessor       = (*Mock)(nil)
 	_ driver.AzureSSHKeyUpdater      = (*Mock)(nil)
+	_ driver.AzureScopedSSHKeys      = (*Mock)(nil)
 	_ driver.AzureDiskDeleteOptioner = (*Mock)(nil)
 )
 
@@ -236,7 +238,11 @@ type Mock struct {
 	// treeMu makes each parent/child check and its write one step for host
 	// groups, reservation groups and galleries, so a child create cannot land
 	// in a parent that a concurrent delete has just found empty.
-	treeMu      sync.Mutex
+	treeMu sync.Mutex
+	// keyPairMu makes a scoped SSH key create-or-replace (existence check
+	// plus write) one step, so concurrent PUTs of one name cannot interleave
+	// their checks and writes.
+	keyPairMu   sync.Mutex
 	sm          *statemachine.Machine
 	opts        *config.Options
 	ipCounter   atomic.Int64
@@ -1618,7 +1624,12 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 		}
 	case cfg.OSDiskID != "":
 		// Disk-sourced image: OSDiskID is the source disk's ARM ID, not a driver
-		// volume key. ImageSource checks that the disk exists.
+		// volume key. ImageSource checks that the disk exists. Azure also requires
+		// the OS disk's osType and osState here; a VM capture has neither in the
+		// request and derives them from the VM.
+		if err := validateImageOSDisk(cfg.OSType, cfg.OSState); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, cerrors.New(cerrors.InvalidArgument, "image requires a source VM or OS disk")
 	}
@@ -1643,21 +1654,58 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 	return &result, nil
 }
 
-// UpdateImageTags replaces the tag set of an existing image in place, backing
-// the Azure Microsoft.Compute/images PATCH. The wire handler owns the merge with
-// the image's cloudemu-internal tags, so this simply stores the tags it is given
-// and returns the updated image.
+// validateImageOSDisk requires the two values Azure demands on the OS disk of an
+// image made from a disk or snapshot, with no default for either.
+func validateImageOSDisk(osType, osState string) error {
+	if err := oneOf("osDisk.osType", &osType, "", osTypeWindows, osTypeLinux); err != nil {
+		return err
+	}
+
+	return oneOf("osDisk.osState", &osState, "", osStateGeneralized, osStateSpecialized)
+}
+
+const reservedImageTagPrefix = "cloudemu:"
+
+// UpdateImageTags atomically updates the user tags of an existing image in place,
+// backing the Azure Microsoft.Compute/images PATCH. A nil tags map leaves user
+// tags untouched; a non-nil map (including an empty map) replaces user tags
+// wholesale. Existing cloudemu:-prefixed bookkeeping tags are always preserved
+// and cannot be overwritten by caller-supplied keys.
 func (m *Mock) UpdateImageTags(_ context.Context, id string, tags map[string]string) (*driver.ImageInfo, error) {
-	img, ok := m.images.Get(id)
+	var result driver.ImageInfo
+
+	ok := m.images.Update(id, func(cur *driver.ImageInfo) *driver.ImageInfo {
+		updated := *cur
+		if tags == nil {
+			updated.Tags = copyTags(cur.Tags)
+		} else {
+			merged := make(map[string]string, len(tags)+len(cur.Tags))
+
+			for k, v := range tags {
+				if strings.HasPrefix(k, reservedImageTagPrefix) {
+					continue
+				}
+
+				merged[k] = v
+			}
+
+			for k, v := range cur.Tags {
+				if strings.HasPrefix(k, reservedImageTagPrefix) {
+					merged[k] = v
+				}
+			}
+
+			updated.Tags = merged
+		}
+
+		result = updated
+		result.Tags = copyTags(updated.Tags)
+
+		return &updated
+	})
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "image %q not found", id)
 	}
-
-	updated := *img
-	updated.Tags = copyTags(tags)
-	m.images.Set(id, &updated)
-
-	result := updated
 
 	return &result, nil
 }
@@ -1677,10 +1725,43 @@ func (m *Mock) DescribeImages(_ context.Context, ids []string) ([]driver.ImageIn
 	return describeResources(m.images, ids), nil
 }
 
+// validateSSHPublicKey refuses a public key value that is not a valid SSH
+// public key, as Azure does. An empty value is allowed: it means no key
+// material was supplied, and the caller mints or keeps its own.
+//
+// ssh.ParseAuthorizedKey alone is not enough: it reads a whole
+// authorized_keys file — skipping lines it cannot read and stopping after
+// the first key — so "hello\nssh-ed25519 ..." would pass and the junk would
+// be stored with the key. A publicKey is a single key line: past trailing
+// newlines (the form ssh.MarshalAuthorizedKey emits) it must contain no
+// further line breaks, parse with no authorized_keys options, and leave no
+// remainder.
+func validateSSHPublicKey(publicKey string) error {
+	if publicKey == "" {
+		return nil
+	}
+
+	line := strings.TrimRight(publicKey, "\r\n")
+	if line == "" || strings.ContainsAny(line, "\r\n") {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
+	if err != nil || len(options) > 0 || strings.TrimSpace(string(rest)) != "" {
+		return cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key")
+	}
+
+	return nil
+}
+
 // CreateKeyPair creates a new key pair.
 func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driver.KeyPairInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "key pair name must not be empty")
+	}
+
+	if err := validateSSHPublicKey(cfg.Tags[publicKeyTag]); err != nil {
+		return nil, err
 	}
 
 	key := m.keyPairKey(cfg.Tags[subTag], cfg.Tags[rgTag], cfg.Name)
@@ -1690,7 +1771,7 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 
 	keyType := cfg.KeyType
 	if keyType == "" {
-		keyType = "rsa"
+		keyType = keyTypeRSA
 	}
 
 	kp := &driver.KeyPairInfo{
@@ -1719,20 +1800,26 @@ func (m *Mock) CreateKeyPair(_ context.Context, cfg driver.KeyPairConfig) (*driv
 func (m *Mock) GenerateKeyPair(_ context.Context, name string) (*driver.KeyPairInfo, error) {
 	key, _, _ := m.findKeyPair(name)
 
-	return m.generateKeyPairAt(key, name)
+	return m.generateKeyPairAt(key, name, keyTypeRSA)
 }
 
-func (m *Mock) generateKeyPairAt(key, name string) (*driver.KeyPairInfo, error) {
+func (m *Mock) generateKeyPairAt(key, name, keyType string) (*driver.KeyPairInfo, error) {
 	if !m.keyPairs.Has(key) {
 		return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %q not found", name)
 	}
 
-	pub, priv, err := generateRSAKeyPair()
+	generate := generateRSAKeyPair
+	if keyType == keyTypeEd25519 {
+		generate = generateEd25519KeyPair
+	}
+
+	pub, priv, err := generate()
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "generate key pair: %v", err)
 	}
 
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
+		kp.KeyType = keyType
 		kp.PublicKey = pub
 		kp.PrivateKey = priv
 		kp.Fingerprint = "fp-" + name
@@ -1755,6 +1842,12 @@ func (m *Mock) editKeyPair(key, name string, fn func(*driver.KeyPairInfo)) (*dri
 
 	return result, nil
 }
+
+// The key types of a key pair.
+const (
+	keyTypeRSA     = "rsa"
+	keyTypeEd25519 = "ed25519"
+)
 
 // rsaKeyBits is the modulus size Azure uses for generated SSH key pairs.
 const rsaKeyBits = 2048
@@ -1780,6 +1873,27 @@ func generateRSAKeyPair() (publicKey, privateKey string, err error) {
 	return string(ssh.MarshalAuthorizedKey(sshPub)), string(privPEM), nil
 }
 
+// generateEd25519KeyPair returns a fresh Ed25519 key pair: the public key in
+// OpenSSH authorized_keys form and the private key in OpenSSH PEM form.
+func generateEd25519KeyPair() (publicKey, privateKey string, err error) {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return "", "", err
+	}
+
+	privPEM, err := ssh.MarshalPrivateKey(priv, "")
+	if err != nil {
+		return "", "", err
+	}
+
+	sshPub, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		return "", "", err
+	}
+
+	return string(ssh.MarshalAuthorizedKey(sshPub)), string(pem.EncodeToMemory(privPEM)), nil
+}
+
 // UpdateKeyPair updates the public key and/or tags of an existing key pair
 // (Azure sshPublicKeys PATCH Update). A nil publicKey leaves the key material
 // unchanged; a non-nil tags map replaces the resource's tags.
@@ -1790,6 +1904,12 @@ func (m *Mock) UpdateKeyPair(_ context.Context, name string, publicKey *string, 
 }
 
 func (m *Mock) updateKeyPairAt(key, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
+	if publicKey != nil {
+		if err := validateSSHPublicKey(*publicKey); err != nil {
+			return nil, err
+		}
+	}
+
 	return m.editKeyPair(key, name, func(kp *driver.KeyPairInfo) {
 		if publicKey != nil {
 			kp.PublicKey = *publicKey

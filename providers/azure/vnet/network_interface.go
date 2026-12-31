@@ -533,7 +533,9 @@ func toAzureNIC(n *nicData) driver.AzureNIC {
 // so every NIC gets its own address (a plain counter's %08x string is a fixed
 // length, which is why the octets must derive from the id's content, not len).
 func generateMAC() string {
-	h := fmt.Sprintf("%08x", fnvHash32(idgen.GenerateID("mac-")))
+	// Azure returns the whole address in upper case (AZ-052), so the hex
+	// digits of the hash are formatted with %X, not %x.
+	h := fmt.Sprintf("%08X", fnvHash32(idgen.GenerateID("mac-")))
 
 	return fmt.Sprintf("00-0D-3A-%s-%s-%s", h[0:2], h[2:4], h[4:6])
 }

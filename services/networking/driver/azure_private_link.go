@@ -96,6 +96,7 @@ type AzurePrivateLinkService struct {
 	Name                    string
 	ResourceGroup           string
 	Location                string
+	Alias                   string
 	Tags                    map[string]string
 	LoadBalancerFrontendIDs []string
 	IPConfigurations        []AzurePrivateLinkServiceIPConfiguration

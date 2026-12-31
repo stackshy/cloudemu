@@ -322,6 +322,9 @@ type GlobalServices struct {
 	STS               *sts.API
 	OCM               *ocm.API
 	S3Names           *s3.NameReservation
+	// ResourceExplorer holds the Resource Explorer indexes and views of the
+	// account, which one region's aggregator index reads for every region.
+	ResourceExplorer *resourceexplorer2.Registry
 }
 
 // newGlobalServices constructs a fresh set of shared global services. Called
@@ -341,6 +344,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		STS:               sts.NewAPI(sts.New(o), chain, "sts"),
 		OCM:               ocm.NewAPI(ocm.New(o), intercept.New(o, ocmCloudName), "ocm"),
 		S3Names:           s3.NewNameReservation(),
+		ResourceExplorer:  resourceexplorer2.NewRegistry(),
 	}
 }
 
@@ -356,6 +360,7 @@ func (p *Provider) Globals() *GlobalServices {
 		STS:               p.STS,
 		OCM:               p.OCM,
 		S3Names:           p.S3.NameReservation(),
+		ResourceExplorer:  p.ResourceExplorer.Registry(),
 	}
 }
 
@@ -462,7 +467,7 @@ func newProviderMocks(o *config.Options, chain *intercept.Chain, g *GlobalServic
 		CloudFront:          g.CloudFront,
 		SavingsPlans:        g.SavingsPlans,
 		STS:                 g.STS,
-		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.New(o), chain, "resourceexplorer2"),
+		ResourceExplorer:    resourceexplorer2.NewAPI(resourceexplorer2.NewInRegistry(o, g.ResourceExplorer), chain, "resourceexplorer2"),
 		OCM:                 g.OCM,
 		AccountID:           o.AccountID,
 		Region:              o.Region,
@@ -545,7 +550,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs.Mock)
 	p.Athena.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	p.Athena.SetCatalog(p.Glue.Mock)
-	p.EMR.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	wireEMR(p)
 	wireAppFlow(p)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC.Mock)
@@ -603,6 +608,10 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.Redshift.SetSubnetResolver(p.VPC.Mock)
 	// A Redshift event subscription checks that its SNS topic exists.
 	p.Redshift.SetTopicLookup(p.SNS.Mock)
+	// Redshift events go to the SNS topics of the matching subscriptions.
+	p.Redshift.SetSNSPublisher(p.SNS.Mock)
+	// Redshift EnableLogging checks that its log bucket exists.
+	p.Redshift.SetBucketLookup(p.S3.Mock)
 	p.EKS.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
 	// An EKS cluster's resourcesVpcConfig.vpcId is derived from its subnets,
 	// matching real EKS (which auto-creates the cluster SG and infers the VPC).
@@ -663,6 +672,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderAWS, o.AccountID, o.Region, awsDrivers(p),
 	).Intercepted(chain, "resourcegroupstaggingapi")
+	// Last, once the services it lists are wired: a search from another region
+	// may read it at once.
+	p.ResourceExplorer.SetInventory(p.ResourceDiscovery.Raw())
 
 	return p
 }
@@ -732,6 +744,13 @@ func wireLifecycleEvents(p *Provider) {
 	p.Batch.SetEventPublisher(p.EventBridge.Mock)
 	p.CodeArtifact.SetEventPublisher(p.EventBridge.Mock)
 	p.ServiceQuotas.SetEventPublisher(p.EventBridge.Mock)
+}
+
+// wireEMR connects EMR to CloudWatch for its cluster metrics and to the default
+// EventBridge bus for its cluster and step state changes.
+func wireEMR(p *Provider) {
+	p.EMR.SetMonitoring(p.CloudWatch.Mock.AutoMetrics())
+	p.EMR.SetEventPublisher(p.EventBridge.Mock)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's

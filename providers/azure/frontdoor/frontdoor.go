@@ -8,6 +8,7 @@ package frontdoor
 
 import (
 	"context"
+	"maps"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -83,6 +84,8 @@ func (m *Mock) CreateOrUpdateProfile(
 	return &out, !existed, nil
 }
 
+const originResponseTimeoutKey = "originResponseTimeoutSeconds"
+
 // GetProfile returns the stored profile.
 func (m *Mock) GetProfile(_ context.Context, rg, name string) (*driver.AzureFrontDoorProfile, error) {
 	p, ok := m.profiles.Get(profileKey(rg, name))
@@ -91,6 +94,43 @@ func (m *Mock) GetProfile(_ context.Context, rg, name string) (*driver.AzureFron
 	}
 
 	out := p.Clone()
+
+	return &out, nil
+}
+
+// UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
+// to an existing profile in one atomic step.
+func (m *Mock) UpdateProfile(
+	_ context.Context, rg, name string, upd driver.AzureFrontDoorProfileUpdate,
+) (*driver.AzureFrontDoorProfile, error) {
+	var out driver.AzureFrontDoorProfile
+
+	found, err := m.profiles.Mutate(profileKey(rg, name), func(p *driver.AzureFrontDoorProfile) error {
+		if upd.Tags != nil {
+			p.Tags = maps.Clone(upd.Tags)
+		}
+
+		if upd.OriginResponseTimeoutSeconds != nil {
+			props := maps.Clone(p.OtherProps)
+			if props == nil {
+				props = make(map[string]any, 1)
+			}
+
+			props[originResponseTimeoutKey] = *upd.OriginResponseTimeoutSeconds
+			p.OtherProps = props
+		}
+
+		out = p.Clone()
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "front door profile %q not found", name)
+	}
 
 	return &out, nil
 }

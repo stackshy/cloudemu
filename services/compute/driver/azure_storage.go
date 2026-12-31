@@ -54,6 +54,19 @@ type AzureScopedSSHKeys interface {
 	UpdateKeyPairScoped(
 		ctx context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
 	) (*KeyPairInfo, error)
+	// CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one
+	// provider operation: it validates a non-nil publicKey before mutating
+	// anything, then creates the key or replaces the existing one — key
+	// material and tags — in place. A nil publicKey carries no key
+	// material: a create stores none, and a replace drops any previously
+	// supplied key, matching what a PUT without properties.publicKey
+	// returns. A refused call leaves a stored key exactly as it was.
+	CreateOrUpdateKeyPairScoped(
+		ctx context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
+	) (*KeyPairInfo, error)
 	GenerateKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (*KeyPairInfo, error)
+	// GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
+	// encryption type, "RSA" or "Ed25519". Any other type is InvalidArgument.
+	GenerateKeyPairOfType(ctx context.Context, subscription, resourceGroup, name, encryptionType string) (*KeyPairInfo, error)
 	DeleteKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) error
 }

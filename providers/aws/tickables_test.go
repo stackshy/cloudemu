@@ -19,7 +19,7 @@ func TestTickOrder(t *testing.T) {
 
 	got := p.Tickables()
 	want := []config.Tickable{
-		p.ELB, p.SQS, p.RDS, p.EMR, p.EFS, p.OpenSearch, p.AppFlow, p.Kafka, p.ServiceQuotas, p.Athena,
+		p.ELB, p.SQS, p.RDS, p.Redshift, p.EMR, p.EFS, p.OpenSearch, p.AppFlow, p.Kafka, p.ServiceQuotas, p.Athena,
 		p.CloudWatch,
 		p.SSM, p.Batch, p.CloudFormation,
 	}

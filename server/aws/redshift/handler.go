@@ -16,7 +16,6 @@ import (
 	"net/http"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -43,7 +42,6 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 	"DeleteClusterSnapshot":          {},
 	"RestoreFromClusterSnapshot":     {},
 	"GetClusterCredentials":          {},
-	"DescribeLoggingStatus":          {},
 	"PauseCluster":                   {},
 	"ResumeCluster":                  {},
 	"CreateClusterParameterGroup":    {},
@@ -87,10 +85,9 @@ func (*Handler) Routes() []server.Route {
 // action, is Redshift's.
 func claimsAction(action string) bool {
 	// EC2 and ELBv2 have the tag verbs too.
-	_, served := redshiftActions[action]
 	_, shared := ambiguousTagActions[action]
 
-	return served && !shared
+	return knownAction(action) && !shared
 }
 
 // ambiguousTagActions are the tag verbs Redshift shares with other
@@ -130,8 +127,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.restoreFromClusterSnapshot(w, r)
 	case "GetClusterCredentials":
 		h.getClusterCredentials(w, r)
-	case "DescribeLoggingStatus":
-		h.describeLoggingStatus(w, r)
 	case "PauseCluster":
 		h.pauseCluster(w, r)
 	case "ResumeCluster":
@@ -173,7 +168,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeEventCategories":
 		h.describeEventCategories(w, r)
 	default:
-		writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown Redshift action: "+action))
+		h.serveFeature(w, r, action)
 	}
 }
 

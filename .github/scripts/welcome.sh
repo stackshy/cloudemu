@@ -24,9 +24,9 @@ pull_request() {
   first "is:pr" || return 0
   say "Thanks for your first pull request to CloudEmu, @$LOGIN!
 
-A maintainer starts the tests and reviews it. You can keep pushing to this branch in the meantime. If a check turns red, [When CI is red]($guide#when-ci-is-red) says what to do.
+CodeRabbit writes a first review in a few minutes. Fix what it found, or answer under the comment if you think it is wrong. A maintainer starts the tests and reviews it after that. You can keep pushing to this branch in the meantime. If a check turns red, [When CI is red]($guide#when-ci-is-red) says what to do.
 
-Questions? Just ask here."
+Questions? Just ask here. And if you like CloudEmu, a [star]($site) helps other people find it."
 }
 
 merged() {
@@ -54,7 +54,8 @@ take() {
     return 0
   fi
 
-  taken="$(count "is:issue is:open assignee:$LOGIN")"
+  # The list of issues, not the search, which learns of an assignment too late.
+  taken="$(gh api "repos/$REPO/issues?state=open&assignee=$LOGIN&per_page=100" --jq 'map(select(.pull_request | not)) | length')"
   if [ "$taken" -ge "$max_taken" ]; then
     say "@$LOGIN, you already have $taken open issues. Please finish one of them first, so there is something left for others."
     return 0
