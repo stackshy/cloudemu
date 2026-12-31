@@ -2341,4 +2341,6 @@ type AlloyDBDatabaseFlag struct {
 	RequiresDBRestart bool
 	AllowedValues     []string
 	Min, Max          int64
+	// DBVersions are the database versions that have the flag.
+	DBVersions []string
 }

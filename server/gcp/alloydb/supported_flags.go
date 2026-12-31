@@ -33,8 +33,13 @@ type listFlagsResponse struct {
 }
 
 func (h *Handler) serveFlags(w http.ResponseWriter, r *http.Request, p *alloyPath) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.Method)
+		return
+	}
+
 	c, ok := h.alloyCap()
-	if r.Method != http.MethodGet || !ok {
+	if !ok {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported AlloyDB request")
 		return
 	}
@@ -57,7 +62,7 @@ func toWireFlag(p *alloyPath, f *rdsdriver.AlloyDBDatabaseFlag) databaseFlag {
 	out := databaseFlag{
 		Name:     "projects/" + p.project + "/locations/" + p.location + "/flags/" + f.Name,
 		FlagName: f.Name, ValueType: f.ValueType, RequiresDBRestart: f.RequiresDBRestart,
-		SupportedDBVersions: []string{"POSTGRES_14", "POSTGRES_15", "POSTGRES_16"},
+		SupportedDBVersions: f.DBVersions,
 	}
 
 	if f.AllowedValues != nil {
