@@ -24068,7 +24068,7 @@
       },
       {
         "name": "DeletePrivateZone",
-        "doc": "DeletePrivateZone removes the zone and cascades to its links and records,"
+        "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
       {
         "name": "DeleteRecordSet",
