@@ -216,6 +216,8 @@ type Mock struct {
 	// hmacKeys holds project-scoped service-account HMAC keys keyed by access id
 	// (Projects.hmacKeys). Lazily created in New so the store is always non-nil.
 	hmacKeys *memstore.Store[*hmacKeyRecord]
+	// projectNumbers answers a project's number; see project_number.go.
+	projectNumbers func(project string) string
 	// resumables holds the open resumable upload sessions.
 	resumables resumableUploads
 	// writeMu serializes the changes to a bucket's live, noncurrent and
@@ -306,16 +308,19 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
+	project := scope.ProjectOr(ctx, m.opts.ProjectID)
+	number := m.projectNumber(project)
+
 	bkt := newBucketMeta(&bucketSettings{
 		metageneration:      1,
 		updated:             now,
-		acl:                 projectPrivateACL(),
-		defaultObjectACL:    projectPrivateACL(),
+		acl:                 projectPrivateACL(number),
+		defaultObjectACL:    projectPrivateACL(number),
 		softDeleteSeconds:   defaultSoftDeleteSeconds,
 		softDeleteEffective: now,
 	})
 	bkt.Name, bkt.Region, bkt.CreatedAt = name, m.opts.Region, now
-	bkt.Project = scope.ProjectOr(ctx, m.opts.ProjectID)
+	bkt.Project = project
 
 	m.buckets.Set(name, bkt)
 
@@ -528,7 +533,7 @@ func (m *Mock) writeObject(
 		return nil, nil, err
 	}
 
-	objACL, err := newObjectACL(bkt, &w.attrs)
+	objACL, err := m.newObjectACL(bkt, &w.attrs)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1028,7 +1033,7 @@ func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string,
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	dstACL, err := newObjectACL(dstBkt, &driver.GCSObjectAttrs{})
+	dstACL, err := m.newObjectACL(dstBkt, &driver.GCSObjectAttrs{})
 	if err != nil {
 		return nil, err
 	}
@@ -1224,7 +1229,7 @@ func (m *Mock) writeMultipart(
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	mpACL, err := newObjectACL(bkt, &driver.GCSObjectAttrs{})
+	mpACL, err := m.newObjectACL(bkt, &driver.GCSObjectAttrs{})
 	if err != nil {
 		return nil, err
 	}
@@ -1648,10 +1653,12 @@ func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageCla
 // BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
 // defaults of those that were never set.
 func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucketMeta, error) {
-	s, err := m.settingsOf(bucket)
-	if err != nil {
-		return driver.GCSBucketMeta{}, err
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return driver.GCSBucketMeta{}, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
+
+	s := bkt.settings.Load()
 
 	return driver.GCSBucketMeta{
 		Location:       cmp.Or(s.location, defaultBucketLocation),
@@ -1660,6 +1667,7 @@ func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucke
 		Updated:        s.updated,
 		Versioning:     s.versioning,
 		VersioningSet:  s.versioningSet,
+		ProjectNumber:  m.projectNumber(bkt.Project),
 	}, nil
 }
 
