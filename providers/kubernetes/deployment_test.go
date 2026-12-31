@@ -117,6 +117,71 @@ func TestDeployment_LifecycleAndPatch(t *testing.T) {
 	resp.Body.Close()
 }
 
+// TestDeployment_SelectorIsImmutable changes a Deployment by PATCH and PUT: a new
+// selector is refused with 422, everything else in the spec may change.
+func TestDeployment_SelectorIsImmutable(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	list := base + "/apis/apps/v1/namespaces/default/deployments"
+	do(t, http.MethodPost, list, mustJSON(t, makeDeployment("api", 1))).Body.Close()
+
+	other := makeDeployment("api", 1)
+	other.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "other"}}
+	other.Spec.Template.Labels = map[string]string{"app": "other"}
+
+	image := makeDeployment("api", 2)
+	image.Spec.Template.Spec.Containers[0].Image = "nginx:2"
+
+	tests := []struct {
+		name, method, body string
+		refused            bool
+	}{
+		{"patch selector", http.MethodPatch,
+			`{"spec":{"selector":{"matchLabels":{"app":"other"}},"template":{"metadata":{"labels":{"app":"other"}}}}}`, true},
+		{"patch adds an expression", http.MethodPatch,
+			`{"spec":{"selector":{"matchExpressions":[{"key":"app","operator":"Exists"}]}}}`, true},
+		{"patch removes selector", http.MethodPatch, `{"spec":{"selector":null}}`, true},
+		{"put selector", http.MethodPut, string(mustJSON(t, other)), true},
+		{"patch template label", http.MethodPatch, `{"spec":{"template":{"metadata":{"labels":{"new":"1"}}}}}`, false},
+		{"put image and replicas", http.MethodPut, string(mustJSON(t, image)), false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req, err := http.NewRequestWithContext(t.Context(), tc.method, list+"/api", bytes.NewReader([]byte(tc.body)))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			req.Header.Set("Content-Type", "application/merge-patch+json")
+
+			resp, err := http.DefaultClient.Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !tc.refused {
+				resp.Body.Close()
+
+				if resp.StatusCode != http.StatusOK {
+					t.Fatalf("got %d, want 200", resp.StatusCode)
+				}
+
+				return
+			}
+
+			var status metav1.Status
+			mustDecode(t, resp.Body, &status)
+
+			if resp.StatusCode != http.StatusUnprocessableEntity || status.Details == nil ||
+				len(status.Details.Causes) != 1 || status.Details.Causes[0].Field != "spec.selector" {
+				t.Fatalf("got %d %+v, want 422 for spec.selector", resp.StatusCode, status)
+			}
+		})
+	}
+}
+
 func TestDeployment_AllNamespacesListAndDefaultReplicas(t *testing.T) {
 	base, cleanup := newFixture(t)
 	t.Cleanup(cleanup)
