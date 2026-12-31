@@ -368,6 +368,10 @@ func (m *Mock) storeVirtualNetworkLink(
 
 	rev := m.nextLinkRevisionLocked(key)
 
+	// A new write supersedes any sweep marker for this key: a rollback of
+	// the swept write must not undo over this one (see rollbackLinkWrite).
+	m.sweptLinks.Delete(key)
+
 	out := storedLink.Clone()
 
 	return &out, !existed, previous, rev, nil
@@ -490,6 +494,7 @@ func (m *Mock) deleteLinkIfRevision(ctx context.Context, rg, zone, name string, 
 
 	if ok && current == revision {
 		m.deleteLinkLocked(key)
+		m.sweptLinks.Delete(key)
 	} else {
 		ok = false
 	}
@@ -640,7 +645,10 @@ func (m *Mock) UpdateVirtualNetworkLink(
 	// A partial update is a newer write: a create rollback in flight must
 	// not undo over it. linksMu is held by the caller, and the Mutate above
 	// has landed, so the revision taken here is fresh.
-	m.nextLinkRevisionLocked(linkKey(rg, zone, name))
+	key := linkKey(rg, zone, name)
+
+	m.nextLinkRevisionLocked(key)
+	m.sweptLinks.Delete(key)
 
 	return &out, nil
 }
@@ -651,6 +659,9 @@ func (m *Mock) DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name stri
 
 	m.linksMu.Lock()
 	deleted := m.deleteLinkLocked(linkKey(rg, zone, name))
+	// A caller delete supersedes any sweep marker for this key, so the
+	// swept write's rollback cannot resurrect the link afterwards.
+	m.sweptLinks.Delete(linkKey(rg, zone, name))
 	m.linksMu.Unlock()
 
 	if !deleted {

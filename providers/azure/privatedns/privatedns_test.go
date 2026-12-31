@@ -2,6 +2,7 @@ package privatedns_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strconv"
 	"strings"
@@ -618,6 +619,134 @@ func TestRefusedLinkCreateKeepsNewerWrite(t *testing.T) {
 
 	if got.Tags["gen"] != "newer" {
 		t.Errorf("link after refused create = %+v, want the newer write intact", got)
+	}
+}
+
+// TestRefusedUpdateRollbackAfterSweepAndCallerDelete proves a stale sweep
+// marker cannot resurrect a link: W1's refused update (L0→A overwritten by
+// L→B) is stuck before its rollback when a sweep removes its write, a newer
+// caller recreates the link, and the caller deletes it again — W1's
+// rollback must then leave the link deleted, not restore L0.
+func TestRefusedUpdateRollbackAfterSweepAndCallerDelete(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var sweepErr, writeErr, deleteErr error
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		// W1's post-store re-check: the vnet B delete sweeps W1's write,
+		// a newer caller recreates the link (to B, back in presence for
+		// its own checks), and the caller deletes it again. Only then
+		// does the re-check answer false.
+		if !m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(vnetID string) bool {
+			return strings.EqualFold(vnetID, vnetB)
+		}) {
+			sweepErr = errors.New("sweep did not remove the link")
+		}
+
+		_, _, writeErr = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+			VirtualNetworkID: vnetB,
+			Tags:             map[string]string{"gen": "newer"},
+		})
+
+		deleteErr = m.DeleteVirtualNetworkLink(ctx, rg, zone, "l")
+
+		delete(nets.present, vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link to deleted B = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	requireNoError(t, sweepErr, "sweep of W1 write")
+	requireNoError(t, writeErr, "newer write")
+	requireNoError(t, deleteErr, "caller delete")
+
+	if got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after W1 rollback = %+v, %v; want deleted (no resurrection of the previous link)", got, err)
+	}
+}
+
+// TestRefusedUpdateRollbackAfterSweepRestoresPrevious proves the legitimate
+// swept rollback still works: when the sweep removes a refused update's own
+// write and nothing writes the link again, the rollback restores the
+// previous link.
+func TestRefusedUpdateRollbackAfterSweepRestoresPrevious(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	const (
+		vnetA = "/vnets/a"
+		vnetB = "/vnets/b"
+	)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetA,
+		Tags:             map[string]string{"orig": "yes"},
+	})
+	requireNoError(t, err, "create link to A")
+
+	nets := &mutableNetworks{present: map[string]bool{vnetA: true, vnetB: true}}
+
+	var swept bool
+
+	nets.onCall = func(id string, call int) {
+		if id != vnetB || call != 2 {
+			return
+		}
+
+		swept = m.DeleteVirtualNetworkLinkMatching(ctx, rg, zone, "l", func(vnetID string) bool {
+			return strings.EqualFold(vnetID, vnetB)
+		})
+		delete(nets.present, vnetB)
+	}
+	m.SetNetworks(nets)
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l", driver.VirtualNetworkLink{
+		VirtualNetworkID: vnetB,
+		Tags:             map[string]string{"orig": "no"},
+	})
+	if cerrors.ReasonOf(err) != driver.ReasonInvalidReference {
+		t.Fatalf("update link to deleted B = %v, want %s", err, driver.ReasonInvalidReference)
+	}
+
+	if !swept {
+		t.Fatal("sweep did not remove the refused update's write")
+	}
+
+	got, err := m.GetVirtualNetworkLink(ctx, rg, zone, "l")
+	requireNoError(t, err, "get link after swept refused update")
+
+	if got.VirtualNetworkID != vnetA || got.Tags["orig"] != "yes" {
+		t.Errorf("link after swept refused update = %+v, want the previous link to A restored", got)
 	}
 }
 
