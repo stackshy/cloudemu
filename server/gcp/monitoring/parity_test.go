@@ -378,8 +378,9 @@ func TestResourcesSurviveSnapshot(t *testing.T) {
 // TestFilterOrAndParentheses checks the OR operator and parentheses, that OR
 // binds tighter than AND, and that operators must be uppercase.
 func TestFilterOrAndParentheses(t *testing.T) {
-	svc := newScopedClient(t)
-	now := time.Now()
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+	now := clk.Now()
 
 	if err := write(svc, intSeries(now, 1, "a"), intSeries(now, 1, "b"), intSeries(now, 1, "c")); err != nil {
 		t.Fatal(err)
@@ -404,7 +405,7 @@ func TestFilterOrAndParentheses(t *testing.T) {
 		`(` + metric + `) AND metric.labels.a = one_of("b", "c")`:                                   "bc",
 	} {
 		got := ""
-		for _, s := range listSeries(t, svc, "p1", filter) {
+		for _, s := range listSeriesAt(t, svc, "p1", filter, now) {
 			got += s.Metric.Labels["a"]
 		}
 
@@ -442,9 +443,21 @@ func TestFilterOrAndParentheses(t *testing.T) {
 	wantCode(t, err, http.StatusBadRequest, "resource.type")
 
 	cond.ConditionThreshold.Filter = metric + ` AND (resource.type="global" OR resource.type="gce_instance")`
-	if _, err = svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
+	created, err := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
 		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{cond},
-	}).Do(); err != nil {
+	}).Do()
+	if err != nil {
 		t.Fatalf("OR of resource types refused: %v", err)
+	}
+
+	read, err := svc.Projects.AlertPolicies.Get(created.Name).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, p := range []*monitoring.AlertPolicy{created, read} {
+		if got := p.Conditions[0].ConditionThreshold.Filter; got != cond.ConditionThreshold.Filter {
+			t.Errorf("filter = %q, want %q", got, cond.ConditionThreshold.Filter)
+		}
 	}
 }

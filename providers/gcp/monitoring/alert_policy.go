@@ -9,6 +9,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/protoduration"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -314,7 +315,7 @@ func parseDuration(field, s string) (time.Duration, error) {
 		return 0, nil
 	}
 
-	d, ok := driver.ParseGCPDuration(s)
+	d, ok := protoduration.Parse(s)
 	if !ok {
 		return 0, invalidField(field, "%q is not a duration in seconds with the suffix \"s\", such as \"60s\".", s)
 	}
@@ -330,7 +331,7 @@ func parseStoredDuration(s string) (time.Duration, error) {
 		return 0, nil
 	}
 
-	if d, ok := driver.ParseGCPDuration(s); ok {
+	if d, ok := protoduration.Parse(s); ok {
 		return d, nil
 	}
 

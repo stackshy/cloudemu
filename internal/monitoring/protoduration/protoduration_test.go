@@ -1,11 +1,11 @@
-package driver
+package protoduration
 
 import (
 	"testing"
 	"time"
 )
 
-func TestParseGCPDuration(t *testing.T) {
+func TestParse(t *testing.T) {
 	tests := []struct {
 		in   string
 		want time.Duration
@@ -26,9 +26,9 @@ func TestParseGCPDuration(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		got, ok := ParseGCPDuration(tc.in)
+		got, ok := Parse(tc.in)
 		if ok != tc.ok || got != tc.want {
-			t.Errorf("ParseGCPDuration(%q) = (%v, %v), want (%v, %v)", tc.in, got, ok, tc.want, tc.ok)
+			t.Errorf("Parse(%q) = (%v, %v), want (%v, %v)", tc.in, got, ok, tc.want, tc.ok)
 		}
 	}
 }

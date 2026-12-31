@@ -86,20 +86,6 @@ type GCPTimeSeriesQuery struct {
 	Secondary   *GCPAggregation
 }
 
-// ParseGCPDuration reads a google.protobuf.Duration in its JSON form: decimal
-// seconds with the suffix "s" and an optional leading sign, such as "60s",
-// "+60s" or "1.5s".
-func ParseGCPDuration(s string) (time.Duration, bool) {
-	seconds, ok := strings.CutSuffix(s, "s")
-	if !ok || strings.Trim(seconds, "+-.0123456789") != "" {
-		return 0, false
-	}
-
-	d, err := time.ParseDuration(s)
-
-	return d, err == nil
-}
-
 // Key identifies the series among those of its project; time series are listed
 // in its order.
 func (s *GCPTimeSeries) Key() string {

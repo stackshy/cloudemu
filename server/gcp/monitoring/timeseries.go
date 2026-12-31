@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/monitoring/protoduration"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -190,7 +191,7 @@ func aggregationParam(q url.Values, prefix string) (*mondriver.GCPAggregation, e
 	}
 
 	if period != "" {
-		d, ok := mondriver.ParseGCPDuration(period)
+		d, ok := protoduration.Parse(period)
 		if !ok {
 			return nil, fieldError(prefix+"alignmentPeriod", period)
 		}

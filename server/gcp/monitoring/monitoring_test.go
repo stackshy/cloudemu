@@ -3,9 +3,12 @@ package monitoring_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -314,7 +317,15 @@ func assertMonitoringErrorHasNoCodePrefix(t *testing.T, body io.Reader) {
 // TestDurationsAreProtoJSON checks that Duration fields take decimal seconds
 // with an "s" suffix only, and that alert conditions refuse a negative one.
 func TestDurationsAreProtoJSON(t *testing.T) {
-	svc := newScopedClient(t)
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+	now := clk.Now()
+
+	for _, at := range []time.Time{now.Add(-90 * time.Second), now.Add(-30 * time.Second)} {
+		if err := write(svc, intSeries(at, 1, "a")); err != nil {
+			t.Fatal(err)
+		}
+	}
 
 	policy := func(edit func(*monitoring.AlertPolicy)) func() error {
 		return func() error {
@@ -323,9 +334,12 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 				AlertStrategy: &monitoring.AlertStrategy{},
 			}
 			edit(p)
-			_, err := svc.Projects.AlertPolicies.Create(parent, p).Do()
+			got, err := svc.Projects.AlertPolicies.Create(parent, p).Do()
+			if err != nil {
+				return err
+			}
 
-			return err
+			return keeps(p, got)
 		}
 	}
 	threshold := func(d string) func() error {
@@ -366,20 +380,39 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 	}
 	uptime := func(d string) func() error {
 		return func() error {
-			_, err := svc.Projects.UptimeCheckConfigs.Create(parent, &monitoring.UptimeCheckConfig{
+			got, err := svc.Projects.UptimeCheckConfigs.Create(parent, &monitoring.UptimeCheckConfig{
 				DisplayName: "u", Timeout: d, HttpCheck: &monitoring.HttpCheck{},
 				MonitoredResource: &monitoring.MonitoredResource{Type: "uptime_url"},
 			}).Do()
+			if err != nil {
+				return err
+			}
 
-			return err
+			return keeps(&monitoring.UptimeCheckConfig{Timeout: d}, got)
 		}
 	}
 	align := func(d string) func() error {
 		return func() error {
-			_, err := svc.Projects.TimeSeries.List(parent).Filter(`metric.type="` + custom + `"`).
-				IntervalEndTime(rfc(time.Now())).AggregationAlignmentPeriod(d).AggregationPerSeriesAligner("ALIGN_MEAN").Do()
+			out, err := svc.Projects.TimeSeries.List(parent).Filter(`metric.type="` + custom + `"`).
+				IntervalStartTime(rfc(now.Add(-2 * time.Minute))).IntervalEndTime(rfc(now)).
+				AggregationAlignmentPeriod(d).AggregationPerSeriesAligner("ALIGN_MEAN").Do()
+			if err != nil {
+				return err
+			}
 
-			return err
+			var ends []string
+
+			for _, series := range out.TimeSeries {
+				for _, p := range series.Points {
+					ends = append(ends, p.Interval.EndTime)
+				}
+			}
+
+			if want := []string{rfc(now), rfc(now.Add(-time.Minute))}; !slices.Equal(ends, want) {
+				return fmt.Errorf("points end at %v, want %v", ends, want)
+			}
+
+			return nil
 		}
 	}
 
@@ -387,26 +420,30 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	objective := func(sent *monitoring.ServiceLevelObjective) error {
+		got, err := svc.Services.ServiceLevelObjectives.Create(parent+"/services/s", sent).Do()
+		if err != nil {
+			return err
+		}
+
+		return keeps(sent, got)
+	}
 	rolling := func(d string) func() error {
 		return func() error {
-			_, err := svc.Services.ServiceLevelObjectives.Create(parent+"/services/s", &monitoring.ServiceLevelObjective{
+			return objective(&monitoring.ServiceLevelObjective{
 				Goal: 0.9, RollingPeriod: d,
 				ServiceLevelIndicator: &monitoring.ServiceLevelIndicator{BasicSli: &monitoring.BasicSli{}},
-			}).Do()
-
-			return err
+			})
 		}
 	}
 	windowPeriod := func(d string) func() error {
 		return func() error {
-			_, err := svc.Services.ServiceLevelObjectives.Create(parent+"/services/s", &monitoring.ServiceLevelObjective{
+			return objective(&monitoring.ServiceLevelObjective{
 				Goal: 0.9, RollingPeriod: "86400s",
 				ServiceLevelIndicator: &monitoring.ServiceLevelIndicator{
 					WindowsBased: &monitoring.WindowsBasedSli{WindowPeriod: d},
 				},
-			}).Do()
-
-			return err
+			})
 		}
 	}
 
@@ -445,7 +482,52 @@ func TestDurationsAreProtoJSON(t *testing.T) {
 		"rolling": rolling("86400s"), "list alignment": align("60s"), "list alignment +60s": align("+60s"),
 	} {
 		if err := call(); err != nil {
-			t.Errorf("%s refused: %v", name, err)
+			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// keeps reports an error when got lacks or changes a value that sent has.
+func keeps(sent, got any) error {
+	var want, have any
+
+	for v, out := range map[any]*any{sent: &want, got: &have} {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return err
+		}
+
+		if err := json.Unmarshal(b, out); err != nil {
+			return err
+		}
+	}
+
+	if !contains(have, want) {
+		return fmt.Errorf("got %v, want it to keep %v", have, want)
+	}
+
+	return nil
+}
+
+func contains(have, want any) bool {
+	switch w := want.(type) {
+	case map[string]any:
+		h, ok := have.(map[string]any)
+		for k, v := range w {
+			ok = ok && contains(h[k], v)
+		}
+
+		return ok
+	case []any:
+		h, ok := have.([]any)
+		ok = ok && len(h) == len(w)
+
+		for i := 0; ok && i < len(w); i++ {
+			ok = contains(h[i], w[i])
+		}
+
+		return ok
+	default:
+		return reflect.DeepEqual(have, want)
 	}
 }
