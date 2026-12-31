@@ -101,3 +101,8 @@ func TestCreateCacheReservesAliases(t *testing.T) {
 		})
 	}
 }
+
+// resourceName is the full name of an instance.
+func resourceName(project, location, id string) string {
+	return "projects/" + project + "/locations/" + location + "/instances/" + id
+}

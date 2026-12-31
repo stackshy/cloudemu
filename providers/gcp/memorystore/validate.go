@@ -112,10 +112,12 @@ func placeZones(tags map[string]string, tier string) error {
 	region := tags[driver.RedisLocationTag]
 	primary, alternative := tags[driver.RedisZoneTag], tags[driver.RedisAlternativeZoneTag]
 
-	for field, zone := range map[string]string{"locationId": primary, "alternativeLocationId": alternative} {
-		if zone != "" && region != "" && !zoneOf(zone, region) {
-			return errors.Newf(errors.InvalidArgument, "%s %q is not a zone of region %s", field, zone, region)
-		}
+	if err := checkZone("locationId", primary, region); err != nil {
+		return err
+	}
+
+	if err := checkZone("alternativeLocationId", alternative, region); err != nil {
+		return err
 	}
 
 	switch {
@@ -130,6 +132,15 @@ func placeZones(tags map[string]string, tier string) error {
 	}
 
 	return nil
+}
+
+// checkZone checks that zone, when one is named, belongs to region.
+func checkZone(field, zone, region string) error {
+	if zone == "" || region == "" || zoneOf(zone, region) {
+		return nil
+	}
+
+	return errors.Newf(errors.InvalidArgument, "%s %q is not a zone of region %s", field, zone, region)
 }
 
 // zoneOf reports whether zone is a zone of region, such as us-central1-a.

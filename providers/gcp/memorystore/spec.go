@@ -337,7 +337,9 @@ func subnetPrefixes(subnet *netdriver.SubnetInfo) []netip.Prefix {
 	// A subnet without secondary ranges has no tag to decode.
 	_ = json.Unmarshal([]byte(subnet.Tags[netdriver.GCPSubnetSecondaryTag]), &secondary)
 
-	cidrs := []string{subnet.CIDRBlock}
+	cidrs := make([]string, 1, 1+len(secondary))
+	cidrs[0] = subnet.CIDRBlock
+
 	for i := range secondary {
 		cidrs = append(cidrs, secondary[i].IPCIDRRange)
 	}
@@ -503,8 +505,8 @@ func (m *Mock) usedRanges(except string, network networkRef) *usedAddresses {
 		}
 	}
 
-	for key, pending := range m.creating {
-		hold(key, pending.addresses)
+	for key := range m.creating {
+		hold(key, m.creating[key].addresses)
 	}
 
 	for key, cd := range m.caches.All() {

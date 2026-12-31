@@ -128,11 +128,6 @@ func (m *Mock) settleStatus(selfLink, final string) string {
 	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
 }
 
-// resourceName is the full name of an instance.
-func resourceName(project, location, id string) string {
-	return "projects/" + project + "/locations/" + location + "/instances/" + id
-}
-
 // find returns the cache a name addresses and its store key. An instance id is
 // unique per project and location, so an instance created through the API is
 // keyed by its full resource name. A portable caller may use a short id: a full
@@ -303,7 +298,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	tags := make(map[string]string, len(cfg.Tags))
 	maps.Copy(tags, cfg.Tags)
 
-	if err := checkRequest(spec, tags, tier); err != nil {
+	if err = checkRequest(spec, tags, tier); err != nil {
 		return nil, err
 	}
 
@@ -387,6 +382,7 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	}
 
 	info := cd.info
+
 	m.caches.Delete(key)
 	m.instSettle.Clear(info.Name)
 	m.mu.Unlock()
@@ -547,7 +543,7 @@ func (m *Mock) updateInstance(
 			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
 
-	if err := checkLabels(cfg.Tags, cd.info.Tags); err != nil {
+	if err = checkLabels(cfg.Tags, cd.info.Tags); err != nil {
 		return nil, err
 	}
 
