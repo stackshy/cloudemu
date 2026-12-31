@@ -665,6 +665,22 @@ services/azuresearch/driver.SearchDataPlane.ResetIndexer(context.Context, string
 services/azuresearch/driver.SearchDataPlane.RunIndexer(context.Context, string, string) error
 services/azuresearch/driver.SearchDataPlane.SearchDocuments(context.Context, string, string, SearchRequest) (*SearchResponse, error)
 services/azuresearch/driver.SearchDataPlane.SuggestDocuments(context.Context, string, string, string, string, int) ([]SuggestResult, error)
+services/backup/driver.Audit.CreateFramework(context.Context, *Framework) (*Framework, error)
+services/backup/driver.Audit.CreateReportPlan(context.Context, *ReportPlan) (*ReportPlan, error)
+services/backup/driver.Audit.DeleteFramework(context.Context, string) error
+services/backup/driver.Audit.DeleteReportPlan(context.Context, string) error
+services/backup/driver.Audit.DescribeFramework(context.Context, string) (*Framework, error)
+services/backup/driver.Audit.DescribeReportPlan(context.Context, string) (*ReportPlan, error)
+services/backup/driver.Audit.ListFrameworks(context.Context, Page) ([]*Framework, string, error)
+services/backup/driver.Audit.ListReportPlans(context.Context, Page) ([]*ReportPlan, string, error)
+services/backup/driver.Audit.UpdateFramework(context.Context, *UpdateFrameworkInput) (*Framework, error)
+services/backup/driver.Audit.UpdateReportPlan(context.Context, *UpdateReportPlanInput) (*ReportPlan, error)
+services/backup/driver.Backup embeds Audit
+services/backup/driver.Backup embeds Jobs
+services/backup/driver.Backup embeds LegalHolds
+services/backup/driver.Backup embeds RecoveryPoints
+services/backup/driver.Backup embeds RestoreTesting
+services/backup/driver.Backup embeds Settings
 services/backup/driver.Backup.CreateBackupPlan(context.Context, *CreatePlanInput) (*Plan, error)
 services/backup/driver.Backup.CreateBackupSelection(context.Context, *CreateSelectionInput) (*Selection, error)
 services/backup/driver.Backup.CreateBackupVault(context.Context, *CreateVaultInput) (*Vault, error)
@@ -675,7 +691,9 @@ services/backup/driver.Backup.DeleteBackupVaultAccessPolicy(context.Context, str
 services/backup/driver.Backup.DeleteBackupVaultLockConfiguration(context.Context, string) error
 services/backup/driver.Backup.DeleteBackupVaultNotifications(context.Context, string) error
 services/backup/driver.Backup.DescribeBackupVault(context.Context, string) (*Vault, error)
+services/backup/driver.Backup.ExportBackupPlanTemplate(context.Context, string) (*PlanBody, error)
 services/backup/driver.Backup.GetBackupPlan(context.Context, string, string) (*Plan, PlanVersion, error)
+services/backup/driver.Backup.GetBackupPlanFromJSON(context.Context, *PlanBody) (*PlanBody, error)
 services/backup/driver.Backup.GetBackupSelection(context.Context, string, string) (*Selection, error)
 services/backup/driver.Backup.GetBackupVaultAccessPolicy(context.Context, string) (*Vault, string, error)
 services/backup/driver.Backup.GetBackupVaultNotifications(context.Context, string) (*Vault, Notifications, error)
@@ -690,6 +708,47 @@ services/backup/driver.Backup.PutBackupVaultNotifications(context.Context, *PutV
 services/backup/driver.Backup.TagResource(context.Context, string, map[string]string) error
 services/backup/driver.Backup.UntagResource(context.Context, string, []string) error
 services/backup/driver.Backup.UpdateBackupPlan(context.Context, *UpdatePlanInput) (*Plan, error)
+services/backup/driver.Jobs.DescribeBackupJob(context.Context, string) (*BackupJob, error)
+services/backup/driver.Jobs.DescribeCopyJob(context.Context, string) (*CopyJob, error)
+services/backup/driver.Jobs.DescribeRestoreJob(context.Context, string) (*RestoreJob, error)
+services/backup/driver.Jobs.GetRestoreJobMetadata(context.Context, string) (map[string]string, error)
+services/backup/driver.Jobs.ListBackupJobs(context.Context, *JobFilter, Page) ([]*BackupJob, string, error)
+services/backup/driver.Jobs.ListCopyJobs(context.Context, *JobFilter, Page) ([]*CopyJob, string, error)
+services/backup/driver.Jobs.ListRestoreJobs(context.Context, *JobFilter, Page) ([]*RestoreJob, string, error)
+services/backup/driver.Jobs.ListRestoreJobsByProtectedResource(context.Context, *JobFilter, Page) ([]*RestoreJob, string, error)
+services/backup/driver.Jobs.StartBackupJob(context.Context, *StartBackupJobInput) (*BackupJob, error)
+services/backup/driver.Jobs.StartCopyJob(context.Context, *StartCopyJobInput) (*CopyJob, error)
+services/backup/driver.Jobs.StartRestoreJob(context.Context, *StartRestoreJobInput) (*RestoreJob, error)
+services/backup/driver.Jobs.StopBackupJob(context.Context, string) error
+services/backup/driver.LegalHolds.CancelLegalHold(context.Context, string, string, *int64) error
+services/backup/driver.LegalHolds.CreateLegalHold(context.Context, *LegalHold) (*LegalHold, error)
+services/backup/driver.LegalHolds.GetLegalHold(context.Context, string) (*LegalHold, error)
+services/backup/driver.LegalHolds.ListLegalHolds(context.Context, Page) ([]*LegalHold, string, error)
+services/backup/driver.LegalHolds.ListRecoveryPointsByLegalHold(context.Context, string, Page) ([]*RecoveryPoint, string, error)
+services/backup/driver.RecoveryPoints.DeleteRecoveryPoint(context.Context, string, string) error
+services/backup/driver.RecoveryPoints.DescribeProtectedResource(context.Context, string) (*ProtectedResource, error)
+services/backup/driver.RecoveryPoints.DescribeRecoveryPoint(context.Context, string, string) (*RecoveryPoint, error)
+services/backup/driver.RecoveryPoints.GetRecoveryPointRestoreMetadata(context.Context, string, string) (*RecoveryPoint, error)
+services/backup/driver.RecoveryPoints.GetSupportedResourceTypes(context.Context) ([]string, error)
+services/backup/driver.RecoveryPoints.ListProtectedResources(context.Context, Page) ([]*ProtectedResource, string, error)
+services/backup/driver.RecoveryPoints.ListProtectedResourcesByBackupVault(context.Context, string, Page) ([]*ProtectedResource, string, error)
+services/backup/driver.RecoveryPoints.ListRecoveryPointsByBackupVault(context.Context, string, *RecoveryPointFilter, Page) ([]*RecoveryPoint, string, error)
+services/backup/driver.RecoveryPoints.ListRecoveryPointsByResource(context.Context, string, Page) ([]*RecoveryPoint, string, error)
+services/backup/driver.RecoveryPoints.UpdateRecoveryPointLifecycle(context.Context, string, string, *Lifecycle) (*RecoveryPoint, error)
+services/backup/driver.RestoreTesting.CreateRestoreTestingPlan(context.Context, *RestoreTestingPlan) (*RestoreTestingPlan, error)
+services/backup/driver.RestoreTesting.CreateRestoreTestingSelection(context.Context, *RestoreTestingSelection) (*RestoreTestingSelection, error)
+services/backup/driver.RestoreTesting.DeleteRestoreTestingPlan(context.Context, string) error
+services/backup/driver.RestoreTesting.DeleteRestoreTestingSelection(context.Context, string, string) error
+services/backup/driver.RestoreTesting.GetRestoreTestingPlan(context.Context, string) (*RestoreTestingPlan, error)
+services/backup/driver.RestoreTesting.GetRestoreTestingSelection(context.Context, string, string) (*RestoreTestingSelection, error)
+services/backup/driver.RestoreTesting.ListRestoreTestingPlans(context.Context, Page) ([]*RestoreTestingPlan, string, error)
+services/backup/driver.RestoreTesting.ListRestoreTestingSelections(context.Context, string, Page) ([]*RestoreTestingSelection, string, error)
+services/backup/driver.RestoreTesting.UpdateRestoreTestingPlan(context.Context, *UpdateRestoreTestingPlanInput) (*RestoreTestingPlan, error)
+services/backup/driver.RestoreTesting.UpdateRestoreTestingSelection(context.Context, *UpdateRestoreTestingSelectionInput) (*RestoreTestingSelection, error)
+services/backup/driver.Settings.DescribeGlobalSettings(context.Context) (*GlobalSettings, error)
+services/backup/driver.Settings.DescribeRegionSettings(context.Context) (*RegionSettings, error)
+services/backup/driver.Settings.UpdateGlobalSettings(context.Context, map[string]string) error
+services/backup/driver.Settings.UpdateRegionSettings(context.Context, *RegionSettings) error
 services/backupdr/driver.BackupDR.CreateBackupVault(context.Context, *BackupVaultConfig) (*BackupVault, *Operation, error)
 services/backupdr/driver.BackupDR.DeleteBackupVault(context.Context, *DeleteBackupVaultRequest) (*Operation, error)
 services/backupdr/driver.BackupDR.GetBackupVault(context.Context, string, string, string) (*BackupVault, error)
@@ -1963,6 +2022,7 @@ services/database/driver.Backuper.CreateBackup(context.Context, string, string) 
 services/database/driver.Backuper.DeleteBackup(context.Context, string) (BackupInfo, error)
 services/database/driver.Backuper.DescribeBackup(context.Context, string) (BackupInfo, error)
 services/database/driver.Backuper.ListBackups(context.Context, string) ([]BackupInfo, error)
+services/database/driver.Backuper.ListBackupsFiltered(context.Context, BackupFilter) ([]BackupInfo, error)
 services/database/driver.Backuper.RestoreTableFromBackup(context.Context, string, string) error
 services/database/driver.Backuper.RestoreTableToPointInTime(context.Context, string, string, bool) error
 services/database/driver.ConditionalWriter.DeleteItemConditional(context.Context, string, map[string]any, Condition) (map[string]any, error)
