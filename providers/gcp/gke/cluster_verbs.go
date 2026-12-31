@@ -117,7 +117,7 @@ func (m *Mock) SetNetworkPolicy(_ context.Context, location, name string, np gke
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid networkPolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_NETWORK_POLICY", location, name, func(c *gkedriver.Cluster) {
+	return m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
 		c.Extra = withExtra(c.Extra, networkPolicyKey, raw)
 	})
 }
@@ -141,7 +141,7 @@ func (m *Mock) SetMaintenancePolicy(
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid maintenancePolicy: %v", err)
 	}
 
-	return m.mutateClusterOp("SET_MAINTENANCE_POLICY", location, name, func(c *gkedriver.Cluster) {
+	return m.mutateCluster(location, name, func(c *gkedriver.Cluster) {
 		c.Extra = withExtra(c.Extra, maintenancePolicyKey, raw)
 	})
 }

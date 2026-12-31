@@ -635,6 +635,14 @@ type gkeOperation struct {
 	StartTime     string `json:"startTime,omitempty"`
 	EndTime       string `json:"endTime,omitempty"`
 	SelfLink      string `json:"selfLink,omitempty"`
+
+	Error *gkeStatus `json:"error,omitempty"`
+}
+
+// gkeStatus mirrors container/v1.Status, the error of a failed operation.
+type gkeStatus struct {
+	Code    int    `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 // gkeServerConfig mirrors container/v1.ServerConfig for getServerConfig.
@@ -821,7 +829,7 @@ func toNodePoolResource(np *gkedriver.NodePool, ref apiRef, igmUrls []string) gk
 }
 
 func toOperationResource(op *gkedriver.Operation, ref apiRef) gkeOperation {
-	return gkeOperation{
+	out := gkeOperation{
 		Name:          op.Name,
 		OperationType: op.OperationType,
 		Status:        op.Status,
@@ -835,6 +843,12 @@ func toOperationResource(op *gkedriver.Operation, ref apiRef) gkeOperation {
 		EndTime:    op.EndTime.Format("2006-01-02T15:04:05.000Z"),
 		SelfLink:   ref.base() + "locations/" + op.Location + "/operations/" + op.Name,
 	}
+
+	if op.ErrorCode != 0 {
+		out.Error = &gkeStatus{Code: op.ErrorCode, Message: op.ErrorMessage}
+	}
+
+	return out
 }
 
 // defaultServerConfig returns the versions getServerConfig advertises. They are
