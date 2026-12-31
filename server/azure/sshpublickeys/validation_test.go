@@ -298,6 +298,16 @@ func TestSSHKeyValidationRefusesMultilineKey(t *testing.T) {
 		t.Errorf("after refused two-key PUT publicKey = %q, want untouched %q", got, validKeyA)
 	}
 
+	// A blank line after the key is a second line ending, not a trailing
+	// newline: refused, the old key is untouched.
+	status, body = doKeyReq(t, ts, http.MethodPut, keyPath("k1"),
+		putKeyBodyQuoted(validKeyB+"\n\n"))
+	assertInvalidKeyError(t, status, body, "PUT key with blank line after")
+
+	if got := storedPublicKey(t, ts, "k1"); got != validKeyA {
+		t.Errorf("after refused blank-line PUT publicKey = %q, want untouched %q", got, validKeyA)
+	}
+
 	// Multiline PATCH: refused, the old key is untouched.
 	status, body = doKeyReq(t, ts, http.MethodPatch, keyPath("k1"),
 		putKeyBodyQuoted("hello\n"+validKeyB))

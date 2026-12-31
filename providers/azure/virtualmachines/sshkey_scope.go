@@ -58,10 +58,58 @@ func (m *Mock) GetKeyPairScoped(_ context.Context, subscription, resourceGroup, 
 }
 
 // UpdateKeyPairScoped is UpdateKeyPair for the key in the given resource group.
+// The tag replacement and the write run under keyPairMu — the same lock a
+// scoped create-or-replace holds — and the publicKey tag is (re)derived here
+// from the stored key: with a supplied key it records that key, and with a
+// nil key (a tags-only update) it records the key current at write time, so
+// a merged tag set computed earlier cannot resurrect a stale key tag over a
+// key a concurrent PUT installed. CreateOrUpdateKeyPairScoped
+// calls updateKeyPairAt directly while already holding the lock.
 func (m *Mock) UpdateKeyPairScoped(
 	_ context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
 ) (*driver.KeyPairInfo, error) {
-	return m.updateKeyPairAt(m.keyPairKey(subscription, resourceGroup, name), name, publicKey, tags)
+	key := m.keyPairKey(subscription, resourceGroup, name)
+
+	m.keyPairMu.Lock()
+	defer m.keyPairMu.Unlock()
+
+	return m.updateKeyPairAt(key, name, publicKey, m.scopedUpdateTags(key, publicKey, tags))
+}
+
+// scopedUpdateTags copies the tags a scoped update stores, with the
+// publicKey tag derived from the write itself: the supplied key when there
+// is one, otherwise the stored key current now. A nil tags map stays nil
+// (keep the stored tags).
+func (m *Mock) scopedUpdateTags(key string, publicKey *string, tags map[string]string) map[string]string {
+	if tags == nil {
+		return nil
+	}
+
+	effective := copyTags(tags)
+
+	if publicKey != nil {
+		effective[publicKeyTag] = *publicKey
+
+		return effective
+	}
+
+	kp, ok := m.keyPairs.Get(key)
+	if !ok {
+		return effective
+	}
+
+	current := kp.Tags[publicKeyTag]
+	if current == "" {
+		current = kp.PublicKey
+	}
+
+	if current != "" {
+		effective[publicKeyTag] = current
+	} else {
+		delete(effective, publicKeyTag)
+	}
+
+	return effective
 }
 
 // CreateOrUpdateKeyPairScoped is the scoped create-or-replace behind an ARM
@@ -86,7 +134,7 @@ func (m *Mock) CreateOrUpdateKeyPairScoped(
 		}
 	}
 
-	effective := scopedKeyTags(subscription, resourceGroup, publicKey, tags)
+	effective := m.scopedKeyTags(subscription, resourceGroup, publicKey, tags)
 
 	m.keyPairMu.Lock()
 	defer m.keyPairMu.Unlock()
@@ -109,12 +157,23 @@ func (m *Mock) CreateOrUpdateKeyPairScoped(
 }
 
 // scopedKeyTags builds the tags a scoped create-or-replace stores: the
-// caller's tags with the scope recorded and the supplied key material
-// written under publicKeyTag (or removed when no key was supplied).
-func scopedKeyTags(subscription, resourceGroup string, publicKey *string, tags map[string]string) map[string]string {
+// caller's tags with the resolved scope recorded and the supplied key
+// material written under publicKeyTag (or removed when no key was supplied).
+// Caller-supplied scope tags are dropped first: the arguments (with the
+// provider's default subscription when none is given, as keyPairKey
+// resolves) are authoritative, so a stray cloudemu:azureSub tag can never
+// file the key under a different scope than the lookup will use.
+func (m *Mock) scopedKeyTags(subscription, resourceGroup string, publicKey *string, tags map[string]string) map[string]string {
 	effective := copyTags(tags)
 	if effective == nil {
 		effective = make(map[string]string)
+	}
+
+	delete(effective, subTag)
+	delete(effective, rgTag)
+
+	if subscription == "" {
+		subscription = m.opts.AccountID
 	}
 
 	if subscription != "" {
