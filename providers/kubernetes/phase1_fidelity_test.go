@@ -79,7 +79,7 @@ func TestDryRun_RegistryCreateNotPersisted(t *testing.T) {
 		"metadata": map[string]any{"name": "dryjob"},
 		"spec": map[string]any{
 			"template": map[string]any{"spec": map[string]any{
-				"containers": []any{map[string]any{"name": "c", "image": "img"}},
+				"restartPolicy": "Never", "containers": []any{map[string]any{"name": "c", "image": "img"}},
 			}},
 		},
 	})
@@ -300,7 +300,7 @@ func TestJobPodLabels(t *testing.T) {
 		"spec": map[string]any{
 			"completions": 1,
 			"template": map[string]any{"spec": map[string]any{
-				"containers": []any{map[string]any{"name": "c", "image": "img"}},
+				"restartPolicy": "Never", "containers": []any{map[string]any{"name": "c", "image": "img"}},
 			}},
 		},
 	})
@@ -368,7 +368,7 @@ func TestJobReconcile_ShrinkCorrectsSucceeded(t *testing.T) {
 			"spec": map[string]any{
 				"completions": completions,
 				"template": map[string]any{"spec": map[string]any{
-					"containers": []any{map[string]any{"name": "c", "image": "img"}},
+					"restartPolicy": "Never", "containers": []any{map[string]any{"name": "c", "image": "img"}},
 				}},
 			},
 		})

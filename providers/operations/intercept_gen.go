@@ -52,6 +52,23 @@ func (a *API) DeleteOperation(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteOperation(ctx, name) })
 }
 
+func (a *API) FirstOperation(ctx context.Context, requestID string, opType string, target string) (*opdriver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FirstOperation(ctx, requestID, opType, target)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "operations", Native: a.native, Operation: "FirstOperation", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"requestID": requestID, "opType": opType, "target": target}
+		},
+		func(ctx context.Context) (*opdriver.Operation, error) {
+			return a.Mock.FirstOperation(ctx, requestID, opType, target)
+		})
+}
+
 func (a *API) GetOperation(ctx context.Context, name string) (*opdriver.Operation, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

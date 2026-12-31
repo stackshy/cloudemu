@@ -484,28 +484,36 @@ services/azureai/driver.AzureAI embeds MachineLearning
 services/azureai/driver.CognitiveServices.BatchAddRaiBlocklistItems(context.Context, string, string, string, []RaiBlocklistItemConfig) (*RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.BatchDeleteRaiBlocklistItems(context.Context, string, string, string, []string) error
 services/azureai/driver.CognitiveServices.CreateAccount(context.Context, AccountConfig) (*Account, error)
+services/azureai/driver.CognitiveServices.CreateAccountConnection(context.Context, AccountConnectionConfig) (*AccountConnection, error)
 services/azureai/driver.CognitiveServices.CreateCommitmentPlan(context.Context, CommitmentPlanConfig) (*CommitmentPlan, error)
 services/azureai/driver.CognitiveServices.CreateDeployment(context.Context, DeploymentConfig) (*Deployment, error)
 services/azureai/driver.CognitiveServices.CreateProject(context.Context, ProjectConfig) (*Project, error)
+services/azureai/driver.CognitiveServices.CreateProjectConnection(context.Context, AccountConnectionConfig) (*AccountConnection, error)
 services/azureai/driver.CognitiveServices.CreateRaiBlocklist(context.Context, RaiBlocklistConfig) (*RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.CreateRaiBlocklistItem(context.Context, RaiBlocklistItemConfig) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.CreateRaiPolicy(context.Context, RaiPolicyConfig) (*RaiPolicy, error)
 services/azureai/driver.CognitiveServices.DeleteAccount(context.Context, string, string) error
+services/azureai/driver.CognitiveServices.DeleteAccountConnection(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteCommitmentPlan(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteDeployment(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeletePrivateEndpointConnection(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteProject(context.Context, string, string, string) error
+services/azureai/driver.CognitiveServices.DeleteProjectConnection(context.Context, string, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteRaiBlocklist(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteRaiBlocklistItem(context.Context, string, string, string, string) error
 services/azureai/driver.CognitiveServices.DeleteRaiPolicy(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.GetAccount(context.Context, string, string) (*Account, error)
+services/azureai/driver.CognitiveServices.GetAccountConnection(context.Context, string, string, string) (*AccountConnection, error)
 services/azureai/driver.CognitiveServices.GetCommitmentPlan(context.Context, string, string, string) (*CommitmentPlan, error)
+services/azureai/driver.CognitiveServices.GetDeletedAccount(context.Context, string, string, string) (*DeletedAccount, error)
 services/azureai/driver.CognitiveServices.GetDeployment(context.Context, string, string, string) (*Deployment, error)
 services/azureai/driver.CognitiveServices.GetPrivateEndpointConnection(context.Context, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.GetProject(context.Context, string, string, string) (*Project, error)
+services/azureai/driver.CognitiveServices.GetProjectConnection(context.Context, string, string, string, string) (*AccountConnection, error)
 services/azureai/driver.CognitiveServices.GetRaiBlocklist(context.Context, string, string, string) (*RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.GetRaiBlocklistItem(context.Context, string, string, string, string) (*RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.GetRaiPolicy(context.Context, string, string, string) (*RaiPolicy, error)
+services/azureai/driver.CognitiveServices.ListAccountConnections(context.Context, string, string, ConnectionListFilter) ([]AccountConnection, error)
 services/azureai/driver.CognitiveServices.ListAccountKeys(context.Context, string, string) (*AccountKeys, error)
 services/azureai/driver.CognitiveServices.ListAccountModels(context.Context, string, string) ([]AccountModel, error)
 services/azureai/driver.CognitiveServices.ListAccountSkus(context.Context, string, string) ([]AccountSKU, error)
@@ -513,15 +521,20 @@ services/azureai/driver.CognitiveServices.ListAccountUsages(context.Context, str
 services/azureai/driver.CognitiveServices.ListAccounts(context.Context) ([]Account, error)
 services/azureai/driver.CognitiveServices.ListAccountsByResourceGroup(context.Context, string) ([]Account, error)
 services/azureai/driver.CognitiveServices.ListCommitmentPlans(context.Context, string, string) ([]CommitmentPlan, error)
+services/azureai/driver.CognitiveServices.ListDeletedAccounts(context.Context) ([]DeletedAccount, error)
 services/azureai/driver.CognitiveServices.ListDeployments(context.Context, string, string) ([]Deployment, error)
 services/azureai/driver.CognitiveServices.ListPrivateEndpointConnections(context.Context, string, string) ([]PrivateEndpointConnection, error)
+services/azureai/driver.CognitiveServices.ListProjectConnections(context.Context, string, string, string, ConnectionListFilter) ([]AccountConnection, error)
 services/azureai/driver.CognitiveServices.ListProjects(context.Context, string, string) ([]Project, error)
 services/azureai/driver.CognitiveServices.ListRaiBlocklistItems(context.Context, string, string, string) ([]RaiBlocklistItem, error)
 services/azureai/driver.CognitiveServices.ListRaiBlocklists(context.Context, string, string) ([]RaiBlocklist, error)
 services/azureai/driver.CognitiveServices.ListRaiPolicies(context.Context, string, string) ([]RaiPolicy, error)
+services/azureai/driver.CognitiveServices.PurgeDeletedAccount(context.Context, string, string, string) error
 services/azureai/driver.CognitiveServices.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azureai/driver.CognitiveServices.RegenerateAccountKey(context.Context, string, string, string) (*AccountKeys, error)
 services/azureai/driver.CognitiveServices.UpdateAccount(context.Context, string, string, AccountUpdate) (*Account, error)
+services/azureai/driver.CognitiveServices.UpdateAccountConnection(context.Context, string, string, string, AccountConnectionUpdate) (*AccountConnection, error)
+services/azureai/driver.CognitiveServices.UpdateProjectConnection(context.Context, string, string, string, string, AccountConnectionUpdate) (*AccountConnection, error)
 services/azureai/driver.DataPlane.ChatCompletions(context.Context, string, string, ChatCompletionRequest) (*ChatCompletionResponse, error)
 services/azureai/driver.DataPlane.Completions(context.Context, string, string, CompletionsRequest) (*CompletionsResponse, error)
 services/azureai/driver.DataPlane.CreateAssistant(context.Context, AssistantConfig) (*Assistant, error)
@@ -611,26 +624,34 @@ services/azurefirewall/driver.AzureFirewalls.ListFirewallPolicies(context.Contex
 services/azurefirewall/driver.AzureFirewalls.ListRuleCollectionGroups(context.Context, string, string) ([]RuleCollectionGroup, error)
 services/azuresearch/driver.AzureSearch embeds SearchControl
 services/azuresearch/driver.AzureSearch embeds SearchDataPlane
+services/azuresearch/driver.SearchControl.CheckNameAvailability(context.Context, string, string) (*NameAvailability, error)
 services/azuresearch/driver.SearchControl.CreateQueryKey(context.Context, string, string, string) (*QueryKey, error)
 services/azuresearch/driver.SearchControl.CreateService(context.Context, ServiceConfig) (*Service, error)
 services/azuresearch/driver.SearchControl.DeletePrivateEndpointConnection(context.Context, string, string, string) error
 services/azuresearch/driver.SearchControl.DeleteQueryKey(context.Context, string, string, string) error
 services/azuresearch/driver.SearchControl.DeleteService(context.Context, string, string) error
 services/azuresearch/driver.SearchControl.DeleteSharedPrivateLink(context.Context, string, string, string) error
+services/azuresearch/driver.SearchControl.GetNSPConfiguration(context.Context, string, string, string) (*NSPConfiguration, error)
 services/azuresearch/driver.SearchControl.GetPrivateEndpointConnection(context.Context, string, string, string) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchControl.GetService(context.Context, string, string) (*Service, error)
 services/azuresearch/driver.SearchControl.GetSharedPrivateLink(context.Context, string, string, string) (*SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.GetUsageBySubscriptionSKU(context.Context, string, string) (*QuotaUsage, error)
 services/azuresearch/driver.SearchControl.ListAdminKeys(context.Context, string, string) (*AdminKeys, error)
+services/azuresearch/driver.SearchControl.ListNSPConfigurations(context.Context, string, string) ([]NSPConfiguration, error)
 services/azuresearch/driver.SearchControl.ListPrivateEndpointConnections(context.Context, string, string) ([]PrivateEndpointConnection, error)
+services/azuresearch/driver.SearchControl.ListPrivateLinkResources(context.Context, string, string) ([]PrivateLinkResource, error)
 services/azuresearch/driver.SearchControl.ListQueryKeys(context.Context, string, string) ([]QueryKey, error)
 services/azuresearch/driver.SearchControl.ListServices(context.Context) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListServicesByResourceGroup(context.Context, string) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListSharedPrivateLinks(context.Context, string, string) ([]SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.ListUsagesBySubscription(context.Context, string) ([]QuotaUsage, error)
 services/azuresearch/driver.SearchControl.PatchService(context.Context, string, string, ServiceUpdate) (*Service, error)
 services/azuresearch/driver.SearchControl.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchControl.PutSharedPrivateLink(context.Context, string, string, string, string, string) (*SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.ReconcileNSPConfiguration(context.Context, string, string, string) error
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
 services/azuresearch/driver.SearchControl.UpdateService(context.Context, string, string, int, int, map[string]string) (*Service, error)
+services/azuresearch/driver.SearchControl.UpgradeService(context.Context, string, string) (*Service, error)
 services/azuresearch/driver.SearchControl.UpsertPrivateEndpointConnection(context.Context, string, string, string, PrivateEndpointConnectionConfig) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchDataPlane.AutocompleteDocuments(context.Context, string, string, string, string, int) ([]string, error)
 services/azuresearch/driver.SearchDataPlane.CountDocuments(context.Context, string, string) (int64, error)
@@ -4908,6 +4929,7 @@ services/opensearch/driver.OpenSearch.UpdateVpcEndpoint(context.Context, string,
 services/opensearch/driver.OpenSearch.UpgradeDomain(context.Context, string, string, bool, map[string]string) (string, error)
 services/operations/driver.Operations.CancelOperation(context.Context, string) (*Operation, error)
 services/operations/driver.Operations.DeleteOperation(context.Context, string) error
+services/operations/driver.Operations.FirstOperation(context.Context, string, string, string) (*Operation, error)
 services/operations/driver.Operations.GetOperation(context.Context, string) (*Operation, error)
 services/operations/driver.Operations.ListOperations(context.Context, string, Filter) ([]Operation, error)
 services/operations/driver.Recorder.Record(Start) (Operation, error)

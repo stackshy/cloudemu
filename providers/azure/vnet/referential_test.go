@@ -421,3 +421,81 @@ func TestEffectiveRoutes(t *testing.T) {
 	_, err = m.ListAzureEffectiveRoutes(ctx, linkRG, "ghost")
 	assert.True(t, cerrors.IsNotFound(err))
 }
+
+// TestDeleteVPCRemovesPrivateDNSLinks proves deleting a virtual network
+// removes the private DNS links that point at it (as Azure does), so a zone
+// delete afterwards is not refused over a link to a network that no longer
+// exists — while links to live networks survive and keep refusing.
+func TestDeleteVPCRemovesPrivateDNSLinks(t *testing.T) {
+	ctx := context.Background()
+	m, dns := newDNSMock(t, linkZone)
+
+	makeVNet := func(name string) (string, string) {
+		t.Helper()
+
+		vn, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{
+			armVNetNameTag: name, armVNetRGTag: linkRG,
+		}})
+		require.NoError(t, err)
+
+		armID := m.vnetID(ctx, vn.ID)
+		require.NotEmpty(t, armID)
+
+		return vn.ID, armID
+	}
+
+	link := func(name, vnetID string) {
+		t.Helper()
+
+		reg := false
+
+		_, _, err := dns.CreateOrUpdateVirtualNetworkLink(ctx, linkRG, linkZone, name,
+			pddriver.VirtualNetworkLink{VirtualNetworkID: vnetID, RegistrationEnabled: &reg})
+		require.NoError(t, err)
+	}
+
+	vn1, id1 := makeVNet("vn-one")
+	vn2, id2 := makeVNet("vn-two")
+
+	link("l1", id1)
+	link("l2", id2)
+
+	// While both networks live, the zone delete is refused and the zone and
+	// its links stay in place.
+	err := dns.DeletePrivateZone(ctx, linkRG, linkZone)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v, want FailedPrecondition", err)
+	assert.Equal(t, pddriver.ReasonCannotDeleteResource, cerrors.ReasonOf(err))
+
+	_, err = dns.GetPrivateZone(ctx, linkRG, linkZone)
+	require.NoError(t, err)
+
+	generation := dns.Generation()
+
+	// Deleting vn1 removes only its link; the zone now counts one link and
+	// the delete is still refused over the live vn2 link.
+	require.NoError(t, m.DeleteVPC(ctx, vn1))
+
+	_, err = dns.GetVirtualNetworkLink(ctx, linkRG, linkZone, "l1")
+	assert.True(t, cerrors.IsNotFound(err), "link to deleted vnet still stored: %v", err)
+
+	got, err := dns.GetVirtualNetworkLink(ctx, linkRG, linkZone, "l2")
+	require.NoError(t, err)
+	assert.Equal(t, id2, got.VirtualNetworkID)
+
+	assert.Greater(t, dns.Generation(), generation, "removing links must advance the generation")
+
+	zoneAfter, err := dns.GetPrivateZone(ctx, linkRG, linkZone)
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), zoneAfter.NumberOfVirtualNetworkLinks)
+
+	err = dns.DeletePrivateZone(ctx, linkRG, linkZone)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v, want FailedPrecondition over live link", err)
+
+	// Deleting vn2 removes the last link; the zone delete now succeeds.
+	require.NoError(t, m.DeleteVPC(ctx, vn2))
+
+	_, err = dns.GetVirtualNetworkLink(ctx, linkRG, linkZone, "l2")
+	assert.True(t, cerrors.IsNotFound(err), "link to deleted vnet still stored: %v", err)
+
+	require.NoError(t, dns.DeletePrivateZone(ctx, linkRG, linkZone))
+}

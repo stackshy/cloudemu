@@ -42,15 +42,8 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 		return nil
 	}
 
-	purgeGroupKeys(m.accounts, in.ResourceGroup)
-	purgeGroupKeys(m.accountKeys, in.ResourceGroup)
-	purgeGroupKeys(m.deployments, in.ResourceGroup)
-	purgeGroupKeys(m.projects, in.ResourceGroup)
-	purgeGroupKeys(m.raiPolicies, in.ResourceGroup)
-	purgeGroupKeys(m.raiBlocklists, in.ResourceGroup)
-	purgeGroupKeys(m.raiBlocklistItems, in.ResourceGroup)
-	purgeGroupKeys(m.commitmentPlans, in.ResourceGroup)
-	purgeGroupKeys(m.privateEndpoints, in.ResourceGroup)
+	m.purgeCognitiveServicesInGroup(in.ResourceGroup)
+
 	purgeGroupKeys(m.mlWorkspaces, in.ResourceGroup)
 	purgeGroupKeys(m.computes, in.ResourceGroup)
 	purgeGroupKeys(m.mlEndpoints, in.ResourceGroup)
@@ -63,6 +56,71 @@ func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	purgeGroupKeys(m.registries, in.ResourceGroup)
 
 	return nil
+}
+
+// purgeCognitiveServicesInGroup deletes live Cognitive Services accounts and
+// their children in resourceGroup while retaining soft-deleted accounts and
+// their children so they can still be restored after the group is recreated.
+func (m *Mock) purgeCognitiveServicesInGroup(resourceGroup string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.pruneExpiredDeletedAccountsLocked()
+
+	preserved := make(map[string]struct{})
+
+	for _, d := range m.deletedAccounts.All() {
+		if strings.EqualFold(d.Account.ResourceGroup, resourceGroup) {
+			preserved[strings.ToLower(d.Account.Name)] = struct{}{}
+		}
+	}
+
+	var purgedLive []string
+
+	for _, k := range m.accounts.Keys() {
+		if rg, _, ok := strings.Cut(k, "/"); ok && strings.EqualFold(rg, resourceGroup) {
+			if a, exists := m.accounts.Get(k); exists {
+				purgedLive = append(purgedLive, a.Name)
+			}
+
+			m.accounts.Delete(k)
+		}
+	}
+
+	purgeGroupKeysExceptAccounts(m.accountKeys, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.deployments, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.projects, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.raiPolicies, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.raiBlocklists, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.raiBlocklistItems, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.commitmentPlans, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.privateEndpoints, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.accountConnections, resourceGroup, preserved)
+	purgeGroupKeysExceptAccounts(m.projectConnections, resourceGroup, preserved)
+
+	for _, name := range purgedLive {
+		if !m.hasAnyAccountWithNameLocked(name) {
+			m.purgeAccountDataPlaneLocked(name)
+		}
+	}
+}
+
+// purgeGroupKeysExceptAccounts deletes every entry in resourceGroup whose
+// account segment is not in preserved (both compared case-insensitively).
+func purgeGroupKeysExceptAccounts[V any](store *memstore.Store[V], resourceGroup string, preserved map[string]struct{}) {
+	for _, k := range store.Keys() {
+		rg, rest, ok := strings.Cut(k, "/")
+		if !ok || !strings.EqualFold(rg, resourceGroup) {
+			continue
+		}
+
+		acct, _, _ := strings.Cut(rest, "/")
+		if _, keep := preserved[strings.ToLower(acct)]; keep {
+			continue
+		}
+
+		store.Delete(k)
+	}
 }
 
 // purgeGroupKeys deletes every entry whose "{rg}/..." key starts with the

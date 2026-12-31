@@ -4,7 +4,7 @@
 These are the Azure services CloudEmu has. Follow a link to see the operations. The [list of all clouds](../README.md) shows what the others have.
 
 - [ACR](./acr.md): 15 operations
-- [AI](./ai.md): 102 operations
+- [AI](./ai.md): 115 operations
 - [AKS](./aks.md): 18 operations
 - [APIManagement](./apimanagement.md): 23 operations
 - [ARMDeployments](./armdeployments.md): 7 operations
@@ -75,7 +75,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [SQL](./sql.md): 21 operations
 - [SQLVirtualMachine](./sqlvirtualmachine.md): 6 operations
 - [ScopeTags](./scopetags.md): 2 operations
-- [Search](./search.md): 55 operations
+- [Search](./search.md): 63 operations
 - [SignalR](./signalr.md): 5 operations
 - [Snapshots](./snapshots.md): 5 operations
 - [Sshpublickeys](./sshpublickeys.md): 7 operations

@@ -35,6 +35,8 @@ type Service struct {
 	Endpoint          string
 	Status            string
 	ProvisioningState string
+	UpgradeAvailable  string
+	ServiceUpgradedAt string
 	Tags              map[string]string
 	CreatedAt         string
 }
@@ -86,6 +88,45 @@ type ServiceUpdate struct {
 	Tags             map[string]string
 }
 
+// PrivateLinkResource describes a supported private link resource type for a search service.
+type PrivateLinkResource struct {
+	ID                string
+	Name              string
+	GroupID           string
+	RequiredMembers   []string
+	RequiredZoneNames []string
+}
+
+// NSPConfiguration describes a network security perimeter configuration on a search service.
+type NSPConfiguration struct {
+	ID                string
+	Name              string
+	ProvisioningState string
+	PerimeterID       string
+	PerimeterLocation string
+	PerimeterGUID     string
+	AssociationName   string
+	AccessMode        string
+	ProfileName       string
+}
+
+// QuotaUsage reports the current subscription usage and limit for a search SKU in a region.
+type QuotaUsage struct {
+	ID             string
+	Unit           string
+	CurrentValue   int32
+	Limit          int32
+	Name           string
+	LocalizedValue string
+}
+
+// NameAvailability reports whether a search service name is valid and unused.
+type NameAvailability struct {
+	Available bool
+	Reason    string
+	Message   string
+}
+
 // SearchControl is the Microsoft.Search ARM control-plane surface.
 type SearchControl interface {
 	CreateService(ctx context.Context, cfg ServiceConfig) (*Service, error)
@@ -114,4 +155,15 @@ type SearchControl interface {
 	GetPrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) (*PrivateEndpointConnection, error)
 	DeletePrivateEndpointConnection(ctx context.Context, resourceGroup, name, connName string) error
 	ListPrivateEndpointConnections(ctx context.Context, resourceGroup, name string) ([]PrivateEndpointConnection, error)
+
+	ListPrivateLinkResources(ctx context.Context, resourceGroup, name string) ([]PrivateLinkResource, error)
+
+	GetNSPConfiguration(ctx context.Context, resourceGroup, name, configName string) (*NSPConfiguration, error)
+	ListNSPConfigurations(ctx context.Context, resourceGroup, name string) ([]NSPConfiguration, error)
+	ReconcileNSPConfiguration(ctx context.Context, resourceGroup, name, configName string) error
+
+	UpgradeService(ctx context.Context, resourceGroup, name string) (*Service, error)
+	ListUsagesBySubscription(ctx context.Context, location string) ([]QuotaUsage, error)
+	GetUsageBySubscriptionSKU(ctx context.Context, location, skuName string) (*QuotaUsage, error)
+	CheckNameAvailability(ctx context.Context, name, resourceType string) (*NameAvailability, error)
 }

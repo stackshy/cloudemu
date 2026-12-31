@@ -60,8 +60,8 @@ func listPage[T any](
 }
 
 // pageObjects returns one page of objects and common prefixes in name order,
-// counted together toward the limit. The page starts at the name in
-// opts.PageToken, inclusive, and page.Next names the object after it.
+// counted together toward the limit. PageToken is inclusive, StartAfter
+// is exclusive, and page.Next names the first object of the next page.
 func pageObjects(objects pagination.Ranger[*objectData], opts *driver.ListOptions) pagination.NamePage[*objectData] {
 	limit := opts.MaxKeys
 	if limit <= 0 {
@@ -69,7 +69,10 @@ func pageObjects(objects pagination.Ranger[*objectData], opts *driver.ListOption
 	}
 
 	return pagination.PageNames(objects,
-		pagination.Names{Prefix: opts.Prefix, Delimiter: opts.Delimiter, From: opts.PageToken}, limit)
+		pagination.Names{
+			Prefix: opts.Prefix, Delimiter: opts.Delimiter,
+			From: opts.PageToken, After: opts.StartAfter,
+		}, limit)
 }
 
 // positionSeparator stands between a version id and its place in the chain in

@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mldriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 func endpointKind(collection string) string {
@@ -139,13 +140,19 @@ func (h *MachineLearningHandler) computeAction(w http.ResponseWriter, r *http.Re
 // --- Endpoints + deployments ---
 
 func endpointJSON(e *mldriver.Endpoint) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id": e.ID, "name": e.Name, "type": mlProvider + "/workspaces/" + endpointCollection(e.Kind),
 		"properties": map[string]any{
 			"authMode": e.AuthMode, "description": e.Description,
 			"scoringUri": e.ScoringURI, "provisioningState": e.ProvisioningState, "traffic": e.Traffic,
 		},
 	}
+
+	if e.Identity != nil {
+		out["identity"] = e.Identity
+	}
+
+	return out
 }
 
 func endpointCollection(kind string) string {
@@ -188,6 +195,7 @@ func (h *MachineLearningHandler) serveEndpoints(w http.ResponseWriter, r *http.R
 	switch r.Method {
 	case http.MethodPut:
 		var body struct {
+			Identity   *azureidentity.Identity `json:"identity"`
 			Properties struct {
 				AuthMode    string `json:"authMode"`
 				Description string `json:"description"`
@@ -201,6 +209,7 @@ func (h *MachineLearningHandler) serveEndpoints(w http.ResponseWriter, r *http.R
 		e, err := h.svc.CreateEndpoint(r.Context(), mldriver.EndpointConfig{
 			Workspace: ws, ResourceGroup: p.resourceGroup, Name: ep, Kind: kind,
 			AuthMode: body.Properties.AuthMode, Description: body.Properties.Description,
+			Identity: body.Identity,
 		})
 		writeML(w, endpointJSON, e, err)
 	case http.MethodGet:

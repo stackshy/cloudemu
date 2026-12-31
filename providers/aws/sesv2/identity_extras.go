@@ -96,9 +96,12 @@ func (m *Mock) PutEmailIdentityDkimSigningAttributes(_ context.Context, identity
 		origin = driver.DkimOriginAWSSES
 	}
 
-	tokens := dkimTokens(identity)
+	tokens, err := dkimTokens()
+	if err != nil {
+		return nil, err
+	}
 
-	err := m.editIdentity(identity, func(id *driver.Identity) error {
+	err = m.editIdentity(identity, func(id *driver.Identity) error {
 		id.DkimSigningOrigin = origin
 		id.DkimStatus = driver.StatusSuccess
 

@@ -11,6 +11,7 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -92,6 +93,26 @@ func TestDeletesReportTheARMID(t *testing.T) {
 			must(t, err)
 			must(t, p.DNS.DeleteZone(ctx, z.ID))
 		}, []string{group + "Microsoft.Network/dnsZones/z.test"}},
+		"private dns zone purge": {func(t *testing.T, p *Provider) {
+			_, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, "rg1", "example.internal", pddriver.PrivateZone{})
+			must(t, err)
+
+			_, _, err = p.PrivateDNS.CreateOrUpdateVirtualNetworkLink(ctx, "rg1", "example.internal", "link-1", pddriver.VirtualNetworkLink{})
+			must(t, err)
+
+			must(t, p.PrivateDNS.Mock.Purge(ctx, scope.Scope{ResourceGroup: "rg1"}))
+		}, []string{group + "Microsoft.Network/privateDnsZones/example.internal"}},
+		"private dns zone refused delete": {func(t *testing.T, p *Provider) {
+			_, _, err := p.PrivateDNS.CreateOrUpdatePrivateZone(ctx, "rg1", "example.internal", pddriver.PrivateZone{})
+			must(t, err)
+
+			_, _, err = p.PrivateDNS.CreateOrUpdateVirtualNetworkLink(ctx, "rg1", "example.internal", "link-1", pddriver.VirtualNetworkLink{})
+			must(t, err)
+
+			if err := p.PrivateDNS.DeletePrivateZone(ctx, "rg1", "example.internal"); err == nil {
+				t.Error("deleted a zone that still has a virtual network link")
+			}
+		}, nil},
 		"failed delete": {func(t *testing.T, p *Provider) {
 			if err := p.Cache.DeleteCache(ctx, "missing"); err == nil {
 				t.Error("deleted a missing cache")
