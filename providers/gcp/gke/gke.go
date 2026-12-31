@@ -1561,6 +1561,7 @@ func (m *Mock) CancelOperation(ctx context.Context, location, name string) error
 	}
 
 	_, err = m.ops.CancelOperation(ctx, name)
+
 	return err
 }
 
