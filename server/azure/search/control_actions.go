@@ -3,6 +3,7 @@ package search
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -151,17 +152,19 @@ func (h *ControlHandler) serveSharedLink(w http.ResponseWriter, r *http.Request,
 		l, err := h.svc.GetSharedPrivateLink(r.Context(), rg, name, link)
 		writeRes(w, sharedLinkJSON, l, err)
 	case http.MethodDelete:
-		if err := h.svc.DeleteSharedPrivateLink(r.Context(), rg, name, link); err != nil {
+		if err := h.svc.DeleteSharedPrivateLink(r.Context(), rg, name, link); err != nil && !cerrors.IsNotFound(err) {
 			azurearm.WriteCErr(w, err)
 
 			return
 		}
 
-		azurearm.WriteJSON(w, http.StatusOK, map[string]any{})
+		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeMethodNotAllowed(w)
 	}
 }
+
+const fieldDescription = "description"
 
 func pecJSON(c *srchdriver.PrivateEndpointConnection) map[string]any {
 	return map[string]any{
@@ -169,7 +172,7 @@ func pecJSON(c *srchdriver.PrivateEndpointConnection) map[string]any {
 		"properties": map[string]any{
 			"provisioningState": c.ProvisioningState,
 			"privateLinkServiceConnectionState": map[string]any{
-				"status": c.Status, "description": c.Description,
+				"status": c.Status, fieldDescription: c.Description,
 			},
 		},
 	}
@@ -209,7 +212,8 @@ func (h *ControlHandler) servePEC(w http.ResponseWriter, r *http.Request, rp *az
 		var body struct {
 			Properties struct {
 				State struct {
-					Status string `json:"status"`
+					Status      string `json:"status"`
+					Description string `json:"description"`
 				} `json:"privateLinkServiceConnectionState"`
 			} `json:"properties"`
 		}
@@ -218,7 +222,10 @@ func (h *ControlHandler) servePEC(w http.ResponseWriter, r *http.Request, rp *az
 			return
 		}
 
-		c, err := h.svc.PutPrivateEndpointConnection(r.Context(), rg, name, conn, body.Properties.State.Status)
+		c, err := h.svc.UpsertPrivateEndpointConnection(r.Context(), rg, name, conn, srchdriver.PrivateEndpointConnectionConfig{
+			Status:      body.Properties.State.Status,
+			Description: body.Properties.State.Description,
+		})
 		writeRes(w, pecJSON, c, err)
 	case http.MethodGet:
 		c, err := h.svc.GetPrivateEndpointConnection(r.Context(), rg, name, conn)

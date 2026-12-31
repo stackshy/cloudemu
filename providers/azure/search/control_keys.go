@@ -181,12 +181,21 @@ func (m *Mock) ListSharedPrivateLinks(_ context.Context, resourceGroup, name str
 // --- Private endpoint connections ---
 
 func (m *Mock) PutPrivateEndpointConnection(
-	_ context.Context, resourceGroup, name, connName, status string,
+	ctx context.Context, resourceGroup, name, connName, status string,
+) (*driver.PrivateEndpointConnection, error) {
+	return m.UpsertPrivateEndpointConnection(ctx, resourceGroup, name, connName, driver.PrivateEndpointConnectionConfig{
+		Status: status,
+	})
+}
+
+func (m *Mock) UpsertPrivateEndpointConnection(
+	_ context.Context, resourceGroup, name, connName string, cfg driver.PrivateEndpointConnectionConfig,
 ) (*driver.PrivateEndpointConnection, error) {
 	if err := m.requireService(resourceGroup, name); err != nil {
 		return nil, err
 	}
 
+	status := cfg.Status
 	if status == "" {
 		status = "Approved"
 	}
@@ -195,6 +204,7 @@ func (m *Mock) PutPrivateEndpointConnection(
 		ID:                m.svcChildID(resourceGroup, name, "privateEndpointConnections/"+connName),
 		Name:              connName,
 		Status:            status,
+		Description:       cfg.Description,
 		ProvisioningState: driver.StateSucceeded,
 	}
 	m.privateConns.Set(key(resourceGroup, name, "pec", connName), c)

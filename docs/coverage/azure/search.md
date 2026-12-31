@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for Search on Azure. In Go, it is the interface `driver.AzureSearch` of the `azuresearch` service. See also [all Azure services](./README.md).
 
-## Operations (54)
+## Operations (55)
 
 - `AutocompleteDocuments`
 - `CountDocuments`
@@ -59,6 +59,7 @@ This page lists what CloudEmu can do for Search on Azure. In Go, it is the inter
 - `SearchDocuments`
 - `SuggestDocuments`
 - `UpdateService`
+- `UpsertPrivateEndpointConnection`
 
 ## Optional capabilities
 
@@ -88,6 +89,7 @@ SearchControl is the Microsoft.Search ARM control-plane surface.
 - `PutSharedPrivateLink`
 - `RegenerateAdminKey`
 - `UpdateService`
+- `UpsertPrivateEndpointConnection`
 
 ### SearchDataPlane
 

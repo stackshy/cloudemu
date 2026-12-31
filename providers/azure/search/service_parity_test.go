@@ -3,11 +3,14 @@ package search
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"sync"
 	"sync/atomic"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
@@ -217,5 +220,108 @@ func TestServiceValidationAndImmutableLocation(t *testing.T) {
 		Name: "loc-svc", ResourceGroup: "rg1", Location: "westus",
 	}); !errors.IsFailedPrecondition(err) {
 		t.Fatalf("location change: got err %v, want FailedPrecondition", err)
+	}
+}
+
+func TestSkillsetSkillsRoundTripAndSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src := newSnapshotTestMock()
+
+	inputSkills := []map[string]any{
+		{
+			"@odata.type": "#Microsoft.Skills.Text.SplitSkill",
+			"name":        "split",
+			"inputs":      []any{map[string]any{"name": "text", "source": "/document/content"}},
+		},
+	}
+
+	created, err := src.CreateOrUpdateSkillset(ctx, "svc-a", driver.Skillset{
+		Name:        "enrich",
+		Description: "test skillset",
+		Skills:      inputSkills,
+	})
+	if err != nil {
+		t.Fatalf("CreateOrUpdateSkillset: %v", err)
+	}
+
+	// Mutating the caller's slice/map must not corrupt stored state.
+	inputSkills[0]["name"] = "mutated"
+	inputSkills[0]["inputs"].([]any)[0].(map[string]any)["name"] = "mutated"
+
+	want := []map[string]any{
+		{
+			"@odata.type": "#Microsoft.Skills.Text.SplitSkill",
+			"name":        "split",
+			"inputs":      []any{map[string]any{"name": "text", "source": "/document/content"}},
+		},
+	}
+
+	if created.SkillCount != 1 || !reflect.DeepEqual(created.Skills, want) {
+		t.Fatalf("created skillset mismatch: got %+v", created)
+	}
+
+	got, err := src.GetSkillset(ctx, "svc-a", "enrich")
+	if err != nil || !reflect.DeepEqual(got.Skills, want) {
+		t.Fatalf("GetSkillset mismatch: got %+v err=%v", got, err)
+	}
+
+	// Mutating the returned copy must not corrupt stored state.
+	got.Skills[0]["name"] = "mutated-get"
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newSnapshotTestMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	list, err := dst.ListSkillsets(ctx, "svc-a")
+	if err != nil || len(list) != 1 || !reflect.DeepEqual(list[0].Skills, want) {
+		t.Fatalf("restored ListSkillsets mismatch: got %+v err=%v", list, err)
+	}
+}
+
+func TestPrivateEndpointConnectionDescriptionAndSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src := newSnapshotTestMock()
+
+	if _, err := src.CreateService(ctx, driver.ServiceConfig{
+		Name: "svc-pec", ResourceGroup: "rg1", Location: "eastus",
+	}); err != nil {
+		t.Fatalf("CreateService: %v", err)
+	}
+
+	created, err := src.UpsertPrivateEndpointConnection(ctx, "rg1", "svc-pec", "pec-1", driver.PrivateEndpointConnectionConfig{
+		Description: "approved for app",
+	})
+	if err != nil {
+		t.Fatalf("UpsertPrivateEndpointConnection: %v", err)
+	}
+
+	if created.Status != "Approved" || created.Description != "approved for app" {
+		t.Fatalf("created PEC mismatch: %+v", created)
+	}
+
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	dst := newSnapshotTestMock()
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	got, err := dst.GetPrivateEndpointConnection(ctx, "rg1", "svc-pec", "pec-1")
+	if err != nil || got.Description != "approved for app" {
+		t.Fatalf("restored GetPrivateEndpointConnection mismatch: got %+v err=%v", got, err)
+	}
+
+	list, err := dst.ListPrivateEndpointConnections(ctx, "rg1", "svc-pec")
+	if err != nil || len(list) != 1 || list[0].Description != "approved for app" {
+		t.Fatalf("restored ListPrivateEndpointConnections mismatch: got %+v err=%v", list, err)
 	}
 }

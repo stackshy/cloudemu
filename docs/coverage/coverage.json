@@ -3126,6 +3126,9 @@
       },
       {
         "name": "UpdateService"
+      },
+      {
+        "name": "UpsertPrivateEndpointConnection"
       }
     ],
     "optionalCapabilities": [
@@ -3192,6 +3195,9 @@
           },
           {
             "name": "UpdateService"
+          },
+          {
+            "name": "UpsertPrivateEndpointConnection"
           }
         ]
       },

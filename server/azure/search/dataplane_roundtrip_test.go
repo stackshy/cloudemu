@@ -237,10 +237,18 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 	})
 	assert.Equal(t, "blob1", ds["name"])
 
+	skill := map[string]any{
+		"@odata.type": "#Microsoft.Skills.Text.SplitSkill",
+		"name":        "split",
+	}
 	ss := do(t, http.MethodPut, url+"/skillsets/enrich", map[string]any{
-		"name": "enrich", "skills": []any{map[string]any{"x": 1}},
+		"name": "enrich", "skills": []any{skill},
 	})
 	assert.Equal(t, "enrich", ss["name"])
+	assert.Equal(t, []any{skill}, ss["skills"])
+
+	gotSS := do(t, http.MethodGet, url+"/skillsets/enrich", nil)
+	assert.Equal(t, []any{skill}, gotSS["skills"])
 
 	ix := do(t, http.MethodPut, url+"/indexers/idxr", map[string]any{
 		"name": "idxr", "dataSourceName": "blob1", "targetIndexName": "products", "skillsetName": "enrich",
@@ -263,7 +271,9 @@ func TestIndexersDataSourcesSkillsetsSynonymsAliases(t *testing.T) {
 
 	assert.Len(t, do(t, http.MethodGet, url+"/indexers", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/datasources", nil)["value"], 1)
-	assert.Len(t, do(t, http.MethodGet, url+"/skillsets", nil)["value"], 1)
+	ssList := do(t, http.MethodGet, url+"/skillsets", nil)["value"].([]any)
+	require.Len(t, ssList, 1)
+	assert.Equal(t, []any{skill}, ssList[0].(map[string]any)["skills"])
 	assert.Len(t, do(t, http.MethodGet, url+"/synonymmaps", nil)["value"], 1)
 	assert.Len(t, do(t, http.MethodGet, url+"/aliases", nil)["value"], 1)
 

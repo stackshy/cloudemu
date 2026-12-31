@@ -75,7 +75,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [SQL](./sql.md): 21 operations
 - [SQLVirtualMachine](./sqlvirtualmachine.md): 6 operations
 - [ScopeTags](./scopetags.md): 2 operations
-- [Search](./search.md): 54 operations
+- [Search](./search.md): 55 operations
 - [SignalR](./signalr.md): 5 operations
 - [Snapshots](./snapshots.md): 5 operations
 - [Sshpublickeys](./sshpublickeys.md): 7 operations
