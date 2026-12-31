@@ -94,8 +94,8 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 
 GCPKeyMaker makes the RSA keys of GCP service accounts.
 
+- `CreatedServiceAccountKey`: CreatedServiceAccountKey picks the key just stored out of the account's
 - `NewServiceAccountKeyMaterial`: NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the
-- `StoredServiceAccountKey`: StoredServiceAccountKey returns a key just stored for email.
 
 ### GCPSigningKeys
 

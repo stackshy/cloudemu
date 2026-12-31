@@ -224,11 +224,11 @@ AzureVMDeleter is an optional Azure-only capability that removes VMs
 
 ### AzureVMDeployment
 
-AzureVMDeployment are the parts of an ARM virtual machine call that a plain
+AzureVMDeployment are the rules of an ARM virtual machine call that a plain
 
 - `CaptureDisk`: CaptureDisk fills in the VHD prefix and OS type of a capture template.
-- `CreateVM`: CreateVM refuses a body without a required property. It creates the VM
-- `CreateVMDisk`: CreateVMDisk creates the volume of one disk of a VM. An Attach creates
+- `CheckVMBody`: CheckVMBody refuses a body without a required property.
+- `VMDiskConfig`: VMDiskConfig is the volume to create for one disk of a VM. An Attach
 
 ### AzureVMExtensionImages
 

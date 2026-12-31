@@ -7456,19 +7456,19 @@
       },
       {
         "name": "AzureVMDeployment",
-        "doc": "AzureVMDeployment are the parts of an ARM virtual machine call that a plain",
+        "doc": "AzureVMDeployment are the rules of an ARM virtual machine call that a plain",
         "operations": [
           {
             "name": "CaptureDisk",
             "doc": "CaptureDisk fills in the VHD prefix and OS type of a capture template."
           },
           {
-            "name": "CreateVM",
-            "doc": "CreateVM refuses a body without a required property. It creates the VM"
+            "name": "CheckVMBody",
+            "doc": "CheckVMBody refuses a body without a required property."
           },
           {
-            "name": "CreateVMDisk",
-            "doc": "CreateVMDisk creates the volume of one disk of a VM. An Attach creates"
+            "name": "VMDiskConfig",
+            "doc": "VMDiskConfig is the volume to create for one disk of a VM. An Attach"
           }
         ]
       },
@@ -16054,12 +16054,12 @@
         "doc": "GCPKeyMaker makes the RSA keys of GCP service accounts.",
         "operations": [
           {
-            "name": "NewServiceAccountKeyMaterial",
-            "doc": "NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the"
+            "name": "CreatedServiceAccountKey",
+            "doc": "CreatedServiceAccountKey picks the key just stored out of the account's"
           },
           {
-            "name": "StoredServiceAccountKey",
-            "doc": "StoredServiceAccountKey returns a key just stored for email."
+            "name": "NewServiceAccountKeyMaterial",
+            "doc": "NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the"
           }
         ]
       },
@@ -21348,6 +21348,16 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "AWSInstanceTargets",
+        "doc": "AWSInstanceTargets answers for the instance an address or a network",
+        "operations": [
+          {
+            "name": "InstanceTargetError",
+            "doc": "InstanceTargetError refuses an instance that was not found."
+          }
+        ]
+      },
       {
         "name": "AzureApplicationSecurityGroups",
         "doc": "AzureApplicationSecurityGroups is the Azure-only application-security-group",
