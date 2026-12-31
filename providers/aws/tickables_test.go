@@ -10,8 +10,8 @@ import (
 
 // TestTickOrder checks the serve ticker reaches the region's own time-driven
 // services, so queue gauges, service metrics, due alarms, parameter policies,
-// quota requests under review, settling stack operations and Batch job
-// state-change events run without a read. The metric producers come before
+// quota requests under review, settling stack operations and Batch and
+// Backup state-change events run without a read. The metric producers come before
 // CloudWatch, so alarms see the metrics published in the same tick; SSM,
 // CloudFormation and Batch come last.
 func TestTickOrder(t *testing.T) {
@@ -19,7 +19,8 @@ func TestTickOrder(t *testing.T) {
 
 	got := p.Tickables()
 	want := []config.Tickable{
-		p.ELB, p.SQS, p.RDS, p.Redshift, p.EMR, p.EFS, p.OpenSearch, p.AppFlow, p.Kafka, p.ServiceQuotas, p.Athena,
+		p.ELB, p.SQS, p.RDS, p.Redshift, p.EMR, p.EFS, p.OpenSearch, p.AppFlow, p.Backup, p.Kafka, p.ServiceQuotas,
+		p.Athena,
 		p.CloudWatch,
 		p.SSM, p.Batch, p.CloudFormation,
 	}

@@ -31,3 +31,9 @@ func missingParam(msg string) error {
 func invalidRequest(format string, args ...any) error {
 	return errors.NewReasonf(errors.FailedPrecondition, driver.ExInvalidRequest, format, args...)
 }
+
+// invalidState builds an InvalidResourceStateException-tagged error, used when a
+// resource is in a state that does not allow the operation.
+func invalidState(format string, args ...any) error {
+	return errors.NewReasonf(errors.FailedPrecondition, driver.ExInvalidState, format, args...)
+}
