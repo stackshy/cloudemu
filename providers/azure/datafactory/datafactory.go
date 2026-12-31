@@ -94,11 +94,12 @@ func nextFactoryETag(k, createTime, prevETag string, seq uint64) string {
 }
 
 func etagMatches(stored, given string) bool {
-	norm := func(e string) string {
-		return strings.Trim(strings.TrimPrefix(strings.TrimSpace(e), "W/"), `"`)
+	given = strings.TrimSpace(given)
+	if strings.HasPrefix(given, "W/") || strings.HasPrefix(given, "w/") {
+		return false
 	}
 
-	return norm(stored) == norm(given)
+	return strings.Trim(strings.TrimSpace(stored), `"`) == strings.Trim(given, `"`)
 }
 
 func checkFactoryIfMatch(existed bool, existingETag, ifMatch, name string) error {

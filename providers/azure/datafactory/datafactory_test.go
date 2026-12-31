@@ -544,3 +544,37 @@ func TestRestoreBackfillsLegacyEmptyETag(t *testing.T) {
 		t.Fatalf("PUT matching ETag after backfill: %v", err)
 	}
 }
+
+func TestIfMatchRejectsWeakETags(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	created := mustCreate(t, m, driver.FactoryConfig{
+		Name: "adf-weak", ResourceGroup: "rg1", Location: "eastus",
+		Tags: map[string]string{"env": "dev"}, PublicNetworkAccess: driver.PublicNetworkAccessEnabled,
+	})
+
+	disabled := driver.PublicNetworkAccessDisabled
+	for _, weak := range []string{"W/" + created.ETag, "w/" + created.ETag} {
+		if _, _, err := m.CreateOrUpdateFactory(ctx, driver.FactoryConfig{
+			Name: "adf-weak", ResourceGroup: "rg1", Location: "eastus",
+			Tags: map[string]string{"env": "prod"}, PublicNetworkAccess: disabled, IfMatch: weak,
+		}); cerrors.GetCode(err) != cerrors.Aborted {
+			t.Fatalf("PUT weak If-Match %s: got %v, want Aborted", weak, err)
+		}
+
+		if _, err := m.PatchFactory(ctx, "rg1", "adf-weak", driver.FactoryUpdate{
+			Tags: map[string]string{"env": "prod"}, PublicNetworkAccess: &disabled, IfMatch: weak,
+		}); cerrors.GetCode(err) != cerrors.Aborted {
+			t.Fatalf("PATCH weak If-Match %s: got %v, want Aborted", weak, err)
+		}
+	}
+
+	got, err := m.GetFactory(ctx, "rg1", "adf-weak")
+	if err != nil {
+		t.Fatalf("GetFactory: %v", err)
+	}
+
+	if got.ETag != created.ETag || got.PublicNetworkAccess != driver.PublicNetworkAccessEnabled || got.Tags["env"] != "dev" {
+		t.Fatalf("weak If-Match modified factory: got %+v, want %+v", got, created)
+	}
+}
