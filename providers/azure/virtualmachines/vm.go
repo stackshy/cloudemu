@@ -1618,7 +1618,12 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 		}
 	case cfg.OSDiskID != "":
 		// Disk-sourced image: OSDiskID is the source disk's ARM ID, not a driver
-		// volume key. ImageSource checks that the disk exists.
+		// volume key. ImageSource checks that the disk exists. Azure also requires
+		// the OS disk's osType and osState here; a VM capture has neither in the
+		// request and derives them from the VM.
+		if err := validateImageOSDisk(cfg.OSType, cfg.OSState); err != nil {
+			return nil, err
+		}
 	default:
 		return nil, cerrors.New(cerrors.InvalidArgument, "image requires a source VM or OS disk")
 	}
@@ -1641,6 +1646,16 @@ func (m *Mock) CreateImage(_ context.Context, cfg driver.ImageConfig) (*driver.I
 	result := *img
 
 	return &result, nil
+}
+
+// validateImageOSDisk requires the two values Azure demands on the OS disk of an
+// image made from a disk or snapshot, with no default for either.
+func validateImageOSDisk(osType, osState string) error {
+	if err := oneOf("osDisk.osType", &osType, "", osTypeWindows, osTypeLinux); err != nil {
+		return err
+	}
+
+	return oneOf("osDisk.osState", &osState, "", osStateGeneralized, osStateSpecialized)
 }
 
 const reservedImageTagPrefix = "cloudemu:"
