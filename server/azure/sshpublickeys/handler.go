@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"strings"
 
-	"golang.org/x/crypto/ssh"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -135,15 +133,6 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	// Azure refuses a publicKey that is not a valid SSH public key. Check
-	// before the old key of this name is deleted below, so a refused PUT
-	// leaves the existing key untouched.
-	if req.Properties.PublicKey != "" && !validSSHPublicKeyLine(req.Properties.PublicKey) {
-		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "publicKey is not a valid SSH public key"))
-
-		return
-	}
-
 	cfg := computedriver.KeyPairConfig{
 		Name:    rp.ResourceName,
 		KeyType: "rsa",
@@ -152,12 +141,29 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	// ARM CreateOrUpdate is idempotent: a repeated PUT replaces the resource
 	// in place rather than failing with AlreadyExists. Names are unique per
-	// resource group, so only this group's key is replaced.
-	if _, err := h.find(r.Context(), rp); err == nil {
-		_ = h.deleteKey(r.Context(), rp)
+	// resource group, so only this group's key is replaced. When the PUT
+	// carries a new publicKey over an existing key, update in place through
+	// the scoped provider call: it validates the key before mutating
+	// anything, so a refused PUT leaves the old key untouched and the handler
+	// needs no copy of the provider's key parsing. Without a carried key the
+	// replace keeps the delete+create shape; the merged tags then carry no
+	// caller-supplied key material, so that create cannot fail validation.
+	var key *computedriver.KeyPairInfo
+
+	var err error
+
+	if _, findErr := h.find(r.Context(), rp); findErr == nil && req.Properties.PublicKey != "" {
+		scoped, _ := h.keys() // find succeeded above, so the scoped calls are available
+		publicKey := req.Properties.PublicKey
+		key, err = scoped.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, &publicKey, cfg.Tags)
+	} else {
+		if findErr == nil {
+			_ = h.deleteKey(r.Context(), rp)
+		}
+
+		key, err = h.compute.CreateKeyPair(r.Context(), cfg)
 	}
 
-	key, err := h.compute.CreateKeyPair(r.Context(), cfg)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -363,10 +369,19 @@ func toSSHKeyResponse(key *computedriver.KeyPairInfo, rp azurearm.ResourcePath, 
 // the cloudemu-internal name, resource-group, and public-key tags.
 const extraSlots = 3
 
+// mergeTags copies the caller-visible tags in and then sets the internal
+// cloudemu: tags from the request itself. Internal tags present in the
+// caller input are ignored: they are set only here, from the explicit
+// arguments, so a user-supplied cloudemu:publicKey (or name/resource-group/
+// subscription tag) can never become stored state.
 func mergeTags(in map[string]string, name, publicKey, resourceGroup, subscription string) map[string]string {
 	out := make(map[string]string, len(in)+extraSlots)
 
 	for k, v := range in {
+		if isInternalTag(k) {
+			continue
+		}
+
 		out[k] = v
 	}
 
@@ -387,30 +402,19 @@ func mergeTags(in map[string]string, name, publicKey, resourceGroup, subscriptio
 	return out
 }
 
-// validSSHPublicKeyLine reports whether value is a single SSH public key
-// line, as Azure requires of a publicKey. It mirrors validateSSHPublicKey in
-// the Azure VM provider: ssh.ParseAuthorizedKey reads whole authorized_keys
-// files (skipping unreadable lines, stopping at the first key), so past
-// trailing newlines the value must be one line with no authorized_keys
-// options and no remainder. The handler checks it before replacing a stored
-// key; the provider enforces it again on create and update.
-func validSSHPublicKeyLine(value string) bool {
-	line := strings.TrimRight(value, "\r\n")
-	if line == "" || strings.ContainsAny(line, "\r\n") {
-		return false
-	}
-
-	_, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(line))
-
-	return err == nil && len(options) == 0 && strings.TrimSpace(string(rest)) == ""
-}
-
 func tagOr(m map[string]string, key, fallback string) string {
 	if v, ok := m[key]; ok {
 		return v
 	}
 
 	return fallback
+}
+
+// isInternalTag reports whether key is one of the cloudemu: tags that record
+// request-derived state on a key pair. Callers never set them directly:
+// mergeTags sets them from the request, stripInternalTags hides them.
+func isInternalTag(key string) bool {
+	return key == armNameTag || key == publicKeyTag || key == rgTag || key == subTag
 }
 
 func stripInternalTags(in map[string]string) map[string]string {
@@ -421,7 +425,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag || k == publicKeyTag || k == rgTag || k == subTag {
+		if isInternalTag(k) {
 			continue
 		}
 

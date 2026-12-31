@@ -166,6 +166,83 @@ func TestSSHKeyValidationRefusesNonKey(t *testing.T) {
 	}
 }
 
+// TestSSHPublicKeyInternalTagInTagsIsIgnored proves a caller-supplied
+// internal (cloudemu:) tag in tags cannot lose or replace the stored key:
+// on PUT without properties.publicKey the internal publicKey tag is dropped
+// and the request proceeds as an ordinary PUT without a key, and on PATCH
+// it never becomes the key material.
+func TestSSHPublicKeyInternalTagInTagsIsIgnored(t *testing.T) {
+	ts := newKeyValidationServer(t)
+
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k1"), putKeyBody(validKeyA)); status != http.StatusOK {
+		t.Fatalf("PUT valid key status = %d, want 200", status)
+	}
+
+	// PUT with only the internal tag set to a non-key: the existing key must
+	// not be lost to a 400 raised after its deletion, and the tag value must
+	// not become the stored key.
+	status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k1"),
+		`{"location":"eastus","tags":{"cloudemu:publicKey":"hello"}}`)
+	if status != http.StatusOK {
+		t.Fatalf("PUT internal-tag-only status = %d, want 200 (existing key must survive)", status)
+	}
+
+	if got := storedPublicKey(t, ts, "k1"); got == "hello" {
+		t.Errorf("after internal-tag PUT publicKey = %q, want internal tag ignored", got)
+	}
+
+	// A fresh key created the same way also ignores the internal tag.
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k2"),
+		`{"location":"eastus","tags":{"cloudemu:publicKey":"hello"}}`); status != http.StatusOK {
+		t.Fatalf("PUT internal tag on new key status = %d, want 200", status)
+	}
+
+	if got := storedPublicKey(t, ts, "k2"); got == "hello" {
+		t.Errorf("new key publicKey = %q, want internal tag ignored", got)
+	}
+
+	// A valid PUT over an existing key still replaces the key material.
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("k1"), putKeyBody(validKeyB)); status != http.StatusOK {
+		t.Fatalf("PUT valid key over existing status = %d, want 200", status)
+	}
+
+	if got := storedPublicKey(t, ts, "k1"); got != validKeyB {
+		t.Errorf("after valid PUT over existing publicKey = %q, want %q", got, validKeyB)
+	}
+
+	// PATCH carrying the internal tag: user tags apply, key material and
+	// the old key are untouched by the bogus internal value.
+	status, body := doKeyReq(t, ts, http.MethodPatch, keyPath("k1"),
+		`{"tags":{"cloudemu:publicKey":"hello","team":"infra"}}`)
+	if status != http.StatusOK {
+		t.Fatalf("PATCH internal tag status = %d, want 200", status)
+	}
+
+	tags, _ := body["tags"].(map[string]any)
+	if tags["team"] != "infra" {
+		t.Errorf("after PATCH tags = %v, want team=infra applied", tags)
+	}
+
+	if got := storedPublicKey(t, ts, "k1"); got != validKeyB {
+		t.Errorf("after PATCH internal tag publicKey = %q, want preserved %q", got, validKeyB)
+	}
+
+	// PATCH with the internal tag on a key created without a publicKey:
+	// also ignored, never stored as the key.
+	if status, _ := doKeyReq(t, ts, http.MethodPut, keyPath("nokey"), `{"location":"eastus"}`); status != http.StatusOK {
+		t.Fatalf("PUT without publicKey status = %d, want 200", status)
+	}
+
+	if status, _ := doKeyReq(t, ts, http.MethodPatch, keyPath("nokey"),
+		`{"tags":{"cloudemu:publicKey":"hello"}}`); status != http.StatusOK {
+		t.Fatalf("PATCH internal tag on nokey status = %d, want 200", status)
+	}
+
+	if got := storedPublicKey(t, ts, "nokey"); got == "hello" {
+		t.Errorf("nokey publicKey = %q, want internal tag ignored", got)
+	}
+}
+
 // TestSSHKeyValidationRefusesMultilineKey proves a publicKey carrying more
 // than one line — a junk line before a real key, or two keys — is refused
 // with 400 and creates/changes nothing, while a single-line key with a
