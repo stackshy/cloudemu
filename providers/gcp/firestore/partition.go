@@ -16,6 +16,10 @@ func (m *Mock) PartitionQuery(ctx context.Context, query driver.FirestoreQuery, 
 		return nil, err
 	}
 
+	if err := checkQueryArrays(&query); err != nil {
+		return nil, err
+	}
+
 	if err := validatePartitionQuery(&query, count); err != nil {
 		return nil, err
 	}

@@ -101,8 +101,9 @@ func utf16Len(s string) int {
 
 // CreateBucketWithOptions implements driver.BucketCreator, the CreateBucket API:
 // it refuses a name outside the bucket naming rules, which CreateBucket of the
-// Go API does not. It validates the CreateBucketConfiguration tag set, creates the bucket in opts.Region, and
-// stores the tags, so an invalid tag set never leaves a bucket behind.
+// Go API does not. It validates the CreateBucketConfiguration tag set, creates
+// the bucket in opts.Region, and stores the tags, so an invalid tag set never
+// leaves a bucket behind.
 func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts driver.CreateBucketOptions) error {
 	if err := checkBucketName(name); err != nil {
 		return err

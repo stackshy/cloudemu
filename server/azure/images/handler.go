@@ -25,9 +25,6 @@ const (
 	osTypeTag          = "cloudemu:osType"
 	snapshotSrcTag     = "cloudemu:sourceSnapshot"
 
-	// snapshotARMNameTag mirrors the constant in server/azure/snapshots so a
-	// source-snapshot ARM ID can be resolved to its stored snapshot.
-
 	// osTypeLinux is reported for a captured VM whose OS type is unknown.
 	osTypeLinux = "Linux"
 
