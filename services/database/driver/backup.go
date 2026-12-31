@@ -3,12 +3,24 @@ package driver
 import "context"
 
 // Backup status/type constants a DynamoDB on-demand backup carries. A backup is
-// synchronous in the emulator, so it lands AVAILABLE immediately, and every
-// backup this surface creates is a user-initiated (USER) backup.
+// synchronous in the emulator, so it lands AVAILABLE immediately. A backup is
+// user-initiated (USER), made by DynamoDB itself (SYSTEM, which the emulator
+// never does) or taken by the AWS Backup service (AWS_BACKUP).
 const (
 	BackupStatusAvailable = "AVAILABLE"
 	BackupTypeUser        = "USER"
+	BackupTypeSystem      = "SYSTEM"
+	BackupTypeAWSBackup   = "AWS_BACKUP"
+	// BackupTypeAll selects USER and SYSTEM backups in a BackupFilter.
+	BackupTypeAll = "ALL"
 )
+
+// BackupFilter narrows a list of backups. An empty TableName selects every
+// table, and an empty Type the USER backups.
+type BackupFilter struct {
+	TableName string
+	Type      string // a backup type or BackupTypeAll
+}
 
 // BackupInfo describes a single on-demand table backup. SourceTable is the
 // schema snapshot of the table at backup time (name, keys, attributes, billing
@@ -20,7 +32,7 @@ type BackupInfo struct {
 	BackupArn   string
 	BackupName  string
 	Status      string  // BackupStatusAvailable
-	Type        string  // BackupTypeUser
+	Type        string  // BackupTypeUser, BackupTypeSystem or BackupTypeAWSBackup
 	CreatedUnix float64 // backup creation time (Unix seconds)
 	SizeBytes   int64   // approximate on-the-wire size of the backed-up items
 	ItemCount   int64   // number of items captured
@@ -37,9 +49,12 @@ type Backuper interface {
 	CreateBackup(ctx context.Context, table, backupName string) (BackupInfo, error)
 	// DescribeBackup returns the backup identified by backupArn.
 	DescribeBackup(ctx context.Context, backupArn string) (BackupInfo, error)
-	// ListBackups returns every backup, or only those of tableName when it is
+	// ListBackups returns the USER backups, or only those of tableName when it is
 	// non-empty, ordered by BackupArn.
 	ListBackups(ctx context.Context, tableName string) ([]BackupInfo, error)
+	// ListBackupsFiltered returns the backups filter selects, ordered by
+	// BackupArn.
+	ListBackupsFiltered(ctx context.Context, filter BackupFilter) ([]BackupInfo, error)
 	// DeleteBackup removes the backup identified by backupArn, returning its
 	// last description.
 	DeleteBackup(ctx context.Context, backupArn string) (BackupInfo, error)

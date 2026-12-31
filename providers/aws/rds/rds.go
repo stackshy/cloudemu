@@ -1827,6 +1827,8 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig)
 		InstanceClass:  inst.InstanceClass,
 		StorageType:    inst.StorageType,
 		Iops:           inst.Iops,
+		Encrypted:      inst.StorageEncrypted,
+		KmsKeyID:       inst.KmsKeyID,
 	}
 
 	now := m.opts.Clock.Now()
@@ -1981,6 +1983,8 @@ func (m *Mock) planInstanceRestore(
 		AllocatedStorage:           snap.AllocatedStorage,
 		StorageType:                defaults.storageType,
 		Iops:                       defaults.iops,
+		StorageEncrypted:           snap.Encrypted,
+		KmsKeyID:                   snap.KmsKeyID,
 		MasterUsername:             defaults.username,
 		DBName:                     defaults.dbName,
 		Endpoint:                   endpointFor(input.NewInstanceID, region, "abcd1234"),
@@ -2122,6 +2126,8 @@ func (m *Mock) CreateClusterSnapshot(
 		// the Go zero value instead of the source's actual shape.
 		AllocatedStorage: cluster.AllocatedStorage,
 		EngineMode:       cluster.EngineMode,
+		Encrypted:        cluster.StorageEncrypted,
+		KmsKeyID:         cluster.KmsKeyID,
 	}
 
 	m.clusterSnapshots.Set(cfg.ID, snap)
@@ -2264,6 +2270,8 @@ func (m *Mock) planClusterRestore(input rdsdriver.RestoreClusterInput) (*rdsdriv
 		State:               rdsdriver.StateAvailable,
 		AllocatedStorage:    snap.AllocatedStorage,
 		EngineMode:          snap.EngineMode,
+		StorageEncrypted:    snap.Encrypted,
+		KmsKeyID:            snap.KmsKeyID,
 		DBClusterResourceID: resourceID("cluster-", input.NewClusterID),
 		AvailabilityZones:   availabilityZones(region),
 		CreatedAt:           m.opts.Clock.Now().UTC(),

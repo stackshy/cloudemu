@@ -12,6 +12,8 @@
 //	     /v2/{parent}/exclusions[/{exclusion}]
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
+//	GET  /v2/{parent}/locations/{l}/operations[/{operation}]
+//	POST .../operations/{operation}:cancel
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
 package cloudlogging
 
