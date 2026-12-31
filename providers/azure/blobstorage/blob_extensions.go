@@ -431,6 +431,7 @@ func (m *Mock) CreateAppendBlob(
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(blob, obj)
 	})
+	ctr.staging.Delete(blob) // Put Blob drops the uncommitted blocks for every blob type.
 
 	info := objectInfo(obj)
 

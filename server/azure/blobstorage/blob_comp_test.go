@@ -159,6 +159,37 @@ func TestSDKStageBlockRefusesAnotherIDLength(t *testing.T) {
 	}
 }
 
+// Put Blob drops the uncommitted blocks, so they can't be committed and an ID of
+// another length is fine again.
+func TestSDKPutBlobDropsStagedBlocks(t *testing.T) {
+	e := newBlobEnv(t)
+	ctx := context.Background()
+	bb := e.blockBlob(t, "/ctr1/k1")
+
+	if _, err := bb.StageBlock(ctx, "YQ==", streaming.NopCloser(bytes.NewReader([]byte("old"))), nil); err != nil {
+		t.Fatalf("StageBlock: %v", err)
+	}
+
+	if _, err := bb.Upload(ctx, streaming.NopCloser(bytes.NewReader([]byte("whole"))), nil); err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+
+	_, err := bb.CommitBlockList(ctx, []string{"YQ=="}, nil)
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) || respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidBlockList" {
+		t.Fatalf("commit of a dropped block: want 400 InvalidBlockList, got %v", err)
+	}
+
+	if _, err := bb.StageBlock(ctx, "YWJjZGVm", streaming.NopCloser(bytes.NewReader([]byte("new"))), nil); err != nil {
+		t.Fatalf("block with a longer ID after Put Blob: %v", err)
+	}
+
+	if got := e.download(t, "k1"); got != "whole" {
+		t.Errorf("blob = %q, want %q", got, "whole")
+	}
+}
+
 func TestSDKSetMetadataPreservesContent(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()

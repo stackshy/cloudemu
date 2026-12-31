@@ -83,21 +83,41 @@ func TestStageBlockRefusesAnotherIDLength(t *testing.T) {
 // Put Blob drops the uncommitted blocks of the blob, so they neither fix the
 // length of the next ID nor can be committed any more.
 func TestPutBlobDropsStagedBlocks(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-	require.NoError(t, m.CreateBucket(ctx, "c1"))
+	puts := map[string]func(ctx context.Context, m *Mock) error{
+		"block blob": func(ctx context.Context, m *Mock) error {
+			return m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil)
+		},
+		"append blob": func(ctx context.Context, m *Mock) error {
+			_, err := m.CreateAppendBlob(ctx, "c1", "k1", "text/plain", nil)
 
-	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
-	require.NoError(t, m.StageBlock(ctx, "c1", "k2", "YQ==", []byte("other blob")))
-	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil))
+			return err
+		},
+		"page blob": func(ctx context.Context, m *Mock) error {
+			_, err := m.CreatePageBlob(ctx, "c1", "k1", 512, nil, nil)
 
-	_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("YQ=="), "text/plain", nil, nil)
-	require.Error(t, err)
-	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+			return err
+		},
+	}
 
-	// The blocks of another blob stay.
-	_, err = m.CommitBlockList(ctx, "c1", "k2", latestBlocks("YQ=="), "text/plain", nil, nil)
-	require.NoError(t, err)
+	for name, put := range puts {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			m := newTestMock()
+			require.NoError(t, m.CreateBucket(ctx, "c1"))
+
+			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
+			require.NoError(t, m.StageBlock(ctx, "c1", "k2", "YQ==", []byte("other blob")))
+			require.NoError(t, put(ctx, m))
+
+			_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("YQ=="), "text/plain", nil, nil)
+			require.Error(t, err)
+			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+
+			// The blocks of another blob stay.
+			_, err = m.CommitBlockList(ctx, "c1", "k2", latestBlocks("YQ=="), "text/plain", nil, nil)
+			require.NoError(t, err)
+		})
+	}
 }
 
 // Two uploads at once with IDs of different lengths cannot both go in.
