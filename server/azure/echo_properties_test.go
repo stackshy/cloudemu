@@ -795,6 +795,92 @@ func TestEchoDoesNotLeakContainerAppSecretValue(t *testing.T) {
 	}
 }
 
+// TestEchoDoesNotLeakMachineLearningCredentialKey is the regression for #2220:
+// a Machine Learning datastore or workspace connection accepts a key on write,
+// and GET must not return it. The overlay used to treat credentials.key as an
+// unmodeled property and echo it. A non-secret sibling still round-trips, and a
+// plain key on another resource stays ordinary data.
+func TestEchoDoesNotLeakMachineLearningCredentialKey(t *testing.T) {
+	ts, c := echoTestServer(t)
+	base := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.MachineLearningServices/workspaces/ws1"
+	putJSON(t, c, base+"?api-version=2024-04-01", map[string]any{"location": "eastus"})
+
+	const secret = "TOPSECRET"
+	conn := base + "/connections/cn?api-version=2024-04-01"
+	created := putJSON(t, c, conn, map[string]any{
+		"properties": map[string]any{
+			"category": "ApiKey",
+			"target":   "https://x.test",
+			"authType": "ApiKey",
+			"credentials": map[string]any{
+				"key": secret,
+			},
+			"note": "keep-me",
+		},
+	})
+	createdRaw, err := json.Marshal(created)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(createdRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the connection key: %s", createdRaw)
+	}
+
+	raw := getRawBody(t, c, conn)
+	if bytes.Contains(raw, []byte(secret)) {
+		t.Fatalf("GET leaked the connection key: %s", raw)
+	}
+	if props(t, getJSON(t, c, conn))["note"] != "keep-me" {
+		t.Fatalf("GET dropped the non-secret note: %s", raw)
+	}
+
+	ds := base + "/datastores/ds?api-version=2024-04-01"
+	dsCreated := putJSON(t, c, ds, map[string]any{
+		"properties": map[string]any{
+			"datastoreType": "AzureBlob",
+			"accountName":   "acct",
+			"containerName": "data",
+			"credentials": map[string]any{
+				"credentialsType": "AccountKey",
+				"secrets": map[string]any{
+					"secretsType": "AccountKey",
+					"key":         secret,
+				},
+			},
+		},
+	})
+	dsCreatedRaw, err := json.Marshal(dsCreated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(dsCreatedRaw, []byte(secret)) {
+		t.Fatalf("create response leaked the datastore key: %s", dsCreatedRaw)
+	}
+
+	dsRaw := getRawBody(t, c, ds)
+	if bytes.Contains(dsRaw, []byte(secret)) {
+		t.Fatalf("GET leaked the datastore key: %s", dsRaw)
+	}
+	dsProps := props(t, getJSON(t, c, ds))
+	creds, _ := dsProps["credentials"].(map[string]any)
+	if creds["credentialsType"] != "AccountKey" {
+		t.Fatalf("GET dropped datastore credentialsType: %v", dsProps["credentials"])
+	}
+
+	sql := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Sql/servers/keysrv"
+	putJSON(t, c, sql+"?api-version=2021-11-01", map[string]any{"location": "eastus"})
+	db := sql + "/databases/keydb?api-version=2021-11-01"
+	putJSON(t, c, db, map[string]any{
+		"location": "eastus",
+		"properties": map[string]any{
+			"key": "ordinary-key",
+		},
+	})
+	if props(t, getJSON(t, c, db))["key"] != "ordinary-key" {
+		t.Fatalf("GET dropped a plain key on a non-Machine-Learning resource: %v", props(t, getJSON(t, c, db)))
+	}
+}
+
 func bytesReader(t *testing.T, v map[string]any) *bytes.Reader {
 	t.Helper()
 

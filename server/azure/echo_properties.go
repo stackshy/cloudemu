@@ -365,7 +365,7 @@ func captureUnmodeled(
 		return stored
 	}
 
-	fresh := missingProperties(reqProps, respProps, "")
+	fresh := missingProperties(reqProps, respProps, "", id)
 	if r.Method == http.MethodPatch {
 		fresh = mergeProperties(fresh, stored)
 	}
@@ -440,12 +440,21 @@ func captureUnmodeled(
 // over-match every unmodeled "value" elsewhere (env vars, DNS records, tags),
 // silently dropping legitimate round-tripped data.
 //
+// 4. Machine Learning datastore and connection credentials: a key under
+// credentials, or under credentials.secrets, is write-only on those two
+// resources. Azure returns the key only from listSecrets. A plain "key"
+// elsewhere, including on another resource, stays ordinary data.
+//
 // The rule is matched case-insensitively at any nesting depth (missingProperties
 // and sanitizeUnmodeled recurse into nested objects and arrays, threading the
 // containing key as parent), and never suppresses a field a handler legitimately
 // returns.
-func writeOnlyProperty(parent, key string) bool {
+func writeOnlyProperty(resourceID, parent, key string) bool {
 	lower := strings.ToLower(key)
+
+	if machineLearningCredentialSecret(resourceID, parent, lower) {
+		return true
+	}
 
 	if strings.HasSuffix(lower, "password") || strings.HasSuffix(lower, "secret") {
 		return true
@@ -477,6 +486,38 @@ func writeOnlyProperty(parent, key string) bool {
 	}
 }
 
+// machineLearningCredentialSecret reports whether key, already lowercased, is a
+// write-only secret on a Machine Learning datastore or workspace connection.
+// Azure accepts these on write and returns them only from listSecrets. The
+// match is limited to those two resources so a plain key elsewhere stays data.
+// Password-style names (clientSecret, password) are already covered by the
+// suffix rule in writeOnlyProperty.
+func machineLearningCredentialSecret(resourceID, parent, lower string) bool {
+	id := strings.ToLower(resourceID)
+	if !strings.Contains(id, "/providers/microsoft.machinelearningservices/") {
+		return false
+	}
+
+	if !strings.Contains(id, "/datastores/") && !strings.Contains(id, "/connections/") {
+		return false
+	}
+
+	switch {
+	case strings.EqualFold(parent, "credentials"):
+		switch lower {
+		case "key", "keys", "sas", "pat", "developertoken", "refreshtoken", "securitytoken", "secretaccesskey":
+			return true
+		}
+	case strings.EqualFold(parent, "secrets"):
+		switch lower {
+		case "key", "sastoken", "certificate":
+			return true
+		}
+	}
+
+	return false
+}
+
 // sanitizeUnmodeled deep-copies a captured request value with every write-only
 // secret key (writeOnlyProperty) removed at every depth. It guards the wholesale
 // capture path in missingProperties: when the handler drops an entire object or
@@ -488,24 +529,24 @@ func writeOnlyProperty(parent, key string) bool {
 // holds v, so the path-aware write-only rule (a "value" under "secrets") applies
 // inside verbatim-captured subtrees too; array elements inherit their array's
 // key as parent.
-func sanitizeUnmodeled(v any, parent string) any {
+func sanitizeUnmodeled(v any, parent, resourceID string) any {
 	switch t := v.(type) {
 	case map[string]any:
 		out := make(map[string]any, len(t))
 
 		for k, val := range t {
-			if writeOnlyProperty(parent, k) {
+			if writeOnlyProperty(resourceID, parent, k) {
 				continue
 			}
 
-			out[k] = sanitizeUnmodeled(val, k)
+			out[k] = sanitizeUnmodeled(val, k, resourceID)
 		}
 
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, el := range t {
-			out[i] = sanitizeUnmodeled(el, parent)
+			out[i] = sanitizeUnmodeled(el, parent, resourceID)
 		}
 
 		return out
@@ -542,7 +583,7 @@ func isZeroScalarJSON(v any) bool {
 // every level so they are never captured, persisted, or echoed. parent is the
 // key whose object req is (empty at the properties root), threaded so the
 // path-aware write-only rule can see a key's container.
-func missingProperties(req, resp map[string]any, parent string) map[string]any {
+func missingProperties(req, resp map[string]any, parent, resourceID string) map[string]any {
 	if len(req) == 0 {
 		return nil
 	}
@@ -550,12 +591,12 @@ func missingProperties(req, resp map[string]any, parent string) map[string]any {
 	out := map[string]any{}
 
 	for k, reqVal := range req {
-		if writeOnlyProperty(parent, k) {
+		if writeOnlyProperty(resourceID, parent, k) {
 			continue
 		}
 
 		respVal, present := resp[k]
-		if val, keep := missingEntry(k, reqVal, respVal, present); keep {
+		if val, keep := missingEntry(k, reqVal, respVal, present, resourceID); keep {
 			out[k] = val
 		}
 	}
@@ -571,7 +612,7 @@ func missingProperties(req, resp map[string]any, parent string) map[string]any {
 // diff: it returns the value to store under k and whether to store it. Split out
 // of missingProperties so each shape (absent, nested object, nested array) reads
 // as one branch.
-func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
+func missingEntry(k string, reqVal, respVal any, present bool, resourceID string) (any, bool) {
 	if !present {
 		// A request scalar at its JSON zero value (null/""/false/0) that the
 		// response doesn't echo is far more likely a field the handler DOES
@@ -602,7 +643,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 		// keys the loop visits directly, not those buried in a subtree the handler
 		// dropped entirely (e.g. a VM osProfile the response omits, carrying
 		// adminPassword).
-		return sanitizeUnmodeled(reqVal, k), true
+		return sanitizeUnmodeled(reqVal, k, resourceID), true
 	}
 
 	if reqChild, ok := reqVal.(map[string]any); ok {
@@ -611,7 +652,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 			return nil, false
 		}
 
-		nested := missingProperties(reqChild, respChild, k)
+		nested := missingProperties(reqChild, respChild, k, resourceID)
 
 		return nested, len(nested) > 0
 	}
@@ -622,7 +663,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 			return nil, false
 		}
 
-		nested := missingArrayElements(reqArr, respArr, k)
+		nested := missingArrayElements(reqArr, respArr, k, resourceID)
 
 		return nested, nested != nil
 	}
@@ -648,7 +689,7 @@ func missingEntry(k string, reqVal, respVal any, present bool) (any, bool) {
 // captured verbatim by the caller's !present branch instead). parent is the key
 // this array is stored under, passed to each element's diff so a path-aware
 // write-only rule (a "value" under "secrets") sees the array's key.
-func missingArrayElements(req, resp []any, parent string) []any {
+func missingArrayElements(req, resp []any, parent, resourceID string) []any {
 	n := len(resp)
 	if len(req) < n {
 		n = len(req)
@@ -663,7 +704,7 @@ func missingArrayElements(req, resp []any, parent string) []any {
 		respEl, respOK := resp[i].(map[string]any)
 
 		if reqOK && respOK {
-			if nested := missingProperties(reqEl, respEl, parent); len(nested) > 0 {
+			if nested := missingProperties(reqEl, respEl, parent, resourceID); len(nested) > 0 {
 				out[i] = nested
 				found = true
 			}
