@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net"
+	"net/netip"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -127,12 +129,16 @@ func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.
 		c := cfg.IPConfigs[i]
 
 		if c.SubnetID != "" {
-			cidr, err := m.referencedSubnetCIDR(ctx, c.SubnetID)
+			prefixes, err := m.referencedSubnetPrefixes(ctx, c.SubnetID)
 			if err != nil {
 				return nil, err
 			}
 
-			c.SubnetCIDR = cidr
+			if err = checkStaticIP(&c, prefixes); err != nil {
+				return nil, err
+			}
+
+			c.SubnetCIDR = prefixes[0]
 		}
 
 		if c.PublicIPID != "" {
@@ -147,30 +153,65 @@ func (m *Mock) resolveNICRefs(ctx context.Context, rg, name string, cfg *driver.
 	return out, m.checkNICSecurityGroup(ctx, cfg.NetworkSecurityGroupID)
 }
 
-// referencedSubnetCIDR returns the range of the subnet an ip configuration
-// names by its ARM id, or by the driver id a library caller holds.
-func (m *Mock) referencedSubnetCIDR(ctx context.Context, id string) (string, error) {
+// checkStaticIP refuses a Static address that Azure can't assign: one outside
+// the subnet's ranges, or one of the five addresses it reserves in each. An
+// IPv6 address passes, since only IPv4 ranges are modeled.
+func checkStaticIP(c *driver.AzureIPConfig, prefixes []string) error {
+	if c.AllocationMethod != allocationStatic || c.PrivateIP == "" || prefixes[0] == "" {
+		return nil
+	}
+
+	if ip, err := netip.ParseAddr(c.PrivateIP); err == nil && ip.Is6() {
+		return nil
+	}
+
+	if slices.ContainsFunc(prefixes, func(cidr string) bool { return ipalloc.Azure.Usable(cidr, c.PrivateIP) }) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"private IP address %s is outside subnet range %s or reserved by Azure", c.PrivateIP, strings.Join(prefixes, ","))
+}
+
+// referencedSubnetPrefixes returns the ranges of the subnet an ip configuration
+// names by its ARM id, or by the driver id a library caller holds. The first
+// one is the range that Dynamic addresses come from.
+func (m *Mock) referencedSubnetPrefixes(ctx context.Context, id string) ([]string, error) {
 	if s, ok := m.subnets.Get(id); ok {
-		return s.CIDRBlock, nil
+		return subnetPrefixes(s.CIDRBlock, s.Tags), nil
 	}
 
 	ref, ok := driver.ParseAzureResourceID(id)
 	if !ok || ref.Type != typeVirtualNetworks || ref.Child != typeSubnets {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "malformed subnet id %q", id)
 	}
 
 	vnet, err := m.FindAzureVNet(ctx, "", ref.Name)
 	if err != nil {
-		return "", cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "ipConfiguration references vnet %q which does not exist", ref.Name)
 	}
 
 	subnet, err := m.FindAzureSubnet(ctx, vnet.ID, ref.ChildName)
 	if err != nil {
-		return "", cerrors.Newf(cerrors.InvalidArgument,
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"ipConfiguration references subnet %q which does not exist in vnet %q", ref.ChildName, ref.Name)
 	}
 
-	return subnet.CIDRBlock, nil
+	return subnetPrefixes(subnet.CIDRBlock, subnet.Tags), nil
+}
+
+// subnetPrefixes returns the subnet's own range, then the others that a
+// subnet with several addressPrefixes keeps in its tags.
+func subnetPrefixes(cidr string, tags map[string]string) []string {
+	prefixes := []string{cidr}
+
+	for _, p := range strings.Split(tags[armSubnetPrefixesTag], ",") {
+		if p != "" && p != cidr {
+			prefixes = append(prefixes, p)
+		}
+	}
+
+	return prefixes
 }
 
 // checkNICPublicIP refuses a public IP that does not exist or that another
@@ -609,6 +650,7 @@ const (
 	armVNetRGTag           = "cloudemu:azureVNetResourceGroup"
 	armSubnetNameTag       = "cloudemu:azureSubnet"
 	armSubnetRouteTableTag = "cloudemu:azureSubnetRouteTable"
+	armSubnetPrefixesTag   = "cloudemu:azureSubnetPrefixes"
 	armRouteTableNameTag   = "cloudemu:azureRouteTableName"
 	armRouteTableRGTag     = "cloudemu:azureRouteTableResourceGroup"
 	armVMNameTag           = "cloudemu:azureName"
