@@ -17,6 +17,7 @@ var actionMethods = map[string]string{
 	subListQuery:   http.MethodPost,
 	subCreateQuery: http.MethodPost,
 	subDeleteQuery: http.MethodDelete,
+	subUpgrade:     http.MethodPost,
 }
 
 // serveServiceAction handles the key verbs under a service.
@@ -59,6 +60,15 @@ func (h *ControlHandler) serveServiceAction(w http.ResponseWriter, r *http.Reque
 		}
 
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{})
+	case subUpgrade:
+		if rp.SubResourceName != "" {
+			azurearm.WriteUnknownType(w, r, rp)
+
+			return
+		}
+
+		s, err := h.svc.UpgradeService(r.Context(), rg, name)
+		writeRes(w, serviceJSON, s, err)
 	default:
 		azurearm.WriteUnknownType(w, r, rp)
 	}
@@ -97,7 +107,7 @@ func sharedLinkJSON(l *srchdriver.SharedPrivateLink) map[string]any {
 	return map[string]any{
 		"id": l.ID, "name": l.Name, "type": searchProvider + "/searchServices/sharedPrivateLinkResources",
 		"properties": map[string]any{
-			"groupId": l.GroupID, "privateLinkResourceId": l.PrivateLinkID,
+			fieldGroupID: l.GroupID, "privateLinkResourceId": l.PrivateLinkID,
 			"status": l.Status, "provisioningState": l.ProvisioningState,
 		},
 	}
