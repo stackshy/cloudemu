@@ -1,0 +1,36 @@
+name: Hand over
+
+# Gives a pull request to one maintainer once CodeRabbit is done with it.
+#
+# On a schedule, because GitHub starts no workflow when a comment is resolved. It
+# runs our own script on development and never the code of a pull request.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: hand-over
+
+jobs:
+  handover:
+    name: Hand over
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # the script
+      checks: read # is the review done and is CI green
+      issues: write # label, assign and comment
+      pull-requests: write # ask for the review
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Give the ready ones to a maintainer
+        run: .github/scripts/handover.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
