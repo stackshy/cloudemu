@@ -62,6 +62,10 @@ type Cluster struct {
 	// minimum 100 GiB); 0 when no brokerCapacityConfig was supplied.
 	BrokerDiskSizeGib int64
 
+	// BrokerCount is the number of brokers the service provisioned, owned by the
+	// provider. It grows with vcpuCount and never shrinks.
+	BrokerCount int64
+
 	Labels map[string]string
 
 	State        string

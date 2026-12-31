@@ -499,6 +499,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		}
 
 		hs = append(hs, kafkaH)
+
+		if d.Operations != nil {
+			opsH := managedkafkasrv.NewOperations(d.Operations)
+			opsH.SetSharedPath()
+			hs = append(hs, opsH)
+		}
 	}
 
 	if d.GKE != nil {

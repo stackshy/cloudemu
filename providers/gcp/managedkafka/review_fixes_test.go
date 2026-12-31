@@ -51,7 +51,7 @@ func TestCreateDefaultsAndOptionalFields(t *testing.T) {
 	}
 
 	full := cluster("f1")
-	full.KafkaVersion = "4.3.x"
+	full.KafkaVersion = "3.7.x"
 	full.TLS = &mkdriver.TLSConfig{
 		SSLPrincipalMappingRules: "RULE:^CN=(.*?),OU=S.*$/$1/,DEFAULT",
 		CAPools:                  []string{"projects/other/locations/europe-west1/caPools/pool"},
@@ -70,7 +70,7 @@ func TestCreateDefaultsAndOptionalFields(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 
-	if got.KafkaVersion != "4.3.x" || got.TLS == nil ||
+	if got.KafkaVersion != "3.7.x" || got.TLS == nil ||
 		got.TLS.SSLPrincipalMappingRules != "RULE:^CN=(.*?),OU=S.*$/$1/,DEFAULT" ||
 		len(got.TLS.CAPools) != 1 || got.TLS.CAPools[0] != "projects/other/locations/europe-west1/caPools/pool" ||
 		!got.AllowBrokerDownscaleOnClusterUpscale || got.BrokerDiskSizeGib != 150 {
@@ -130,7 +130,7 @@ func TestMaskOptionalFields(t *testing.T) {
 	mustCreate(t, m, "c1")
 
 	want := cluster("c1")
-	want.KafkaVersion = "4.3.x"
+	want.KafkaVersion = "3.7.x"
 	want.TLS = &mkdriver.TLSConfig{SSLPrincipalMappingRules: "DEFAULT", CAPools: []string{"projects/a/locations/b/caPools/c"}}
 	want.AllowBrokerDownscaleOnClusterUpscale = true
 	want.BrokerDiskSizeGib = 200
@@ -139,7 +139,7 @@ func TestMaskOptionalFields(t *testing.T) {
 		mask  []string
 		check func(c *mkdriver.Cluster) bool
 	}{
-		{[]string{"kafka_version"}, func(c *mkdriver.Cluster) bool { return c.KafkaVersion == "4.3.x" && c.TLS == nil }},
+		{[]string{"kafka_version"}, func(c *mkdriver.Cluster) bool { return c.KafkaVersion == "3.7.x" && c.TLS == nil }},
 		{[]string{"tlsConfig.sslPrincipalMappingRules"}, func(c *mkdriver.Cluster) bool {
 			return c.TLS != nil && c.TLS.SSLPrincipalMappingRules == "DEFAULT" && len(c.TLS.CAPools) == 0
 		}},
