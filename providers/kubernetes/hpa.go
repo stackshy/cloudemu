@@ -242,9 +242,9 @@ func hpaReplicaBounds(obj *unstructured.Unstructured) (minReplicas, maxReplicas 
 	return minReplicas, maxReplicas
 }
 
-// prepareHPA refuses replica limits that the apiserver refuses. It reads them
+// validateHPA refuses replica limits that the apiserver refuses. It reads them
 // from the object, because hpaReplicaBounds repairs wrong ones.
-func prepareHPA(obj *unstructured.Unstructured) error {
+func validateHPA(obj *unstructured.Unstructured) error {
 	minReplicas, found, _ := unstructured.NestedInt64(obj.Object, "spec", "minReplicas")
 	if !found {
 		minReplicas = defaultHPAMinReplicas
