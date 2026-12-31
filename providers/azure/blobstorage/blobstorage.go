@@ -609,6 +609,9 @@ func (m *Mock) putBlockBlobInternal(
 	}
 
 	m.storeBlob(ctx, ctr, obj)
+	// A Put Blob drops the uncommitted blocks of the blob, as a commit does.
+	// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
+	ctr.staging.Delete(key)
 
 	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
