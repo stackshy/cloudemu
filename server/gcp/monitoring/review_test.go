@@ -421,8 +421,9 @@ func TestDistributionBucketLimits(t *testing.T) {
 // the alignment window of DELTA points, also after a secondary aggregation, and
 // leaves GAUGE points at a single instant.
 func TestReducedDeltaKeepsItsInterval(t *testing.T) {
-	svc := newScopedClient(t)
-	end := time.Now().Truncate(time.Second)
+	clk := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	svc := newScopedClient(t, config.WithClock(clk))
+	end := clk.Now().Truncate(time.Second)
 
 	for i := range 4 {
 		for _, label := range []string{"x", "y"} {
