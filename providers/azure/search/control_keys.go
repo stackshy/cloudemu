@@ -158,6 +158,10 @@ func (m *Mock) DeleteSharedPrivateLink(ctx context.Context, resourceGroup, name,
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices/sharedPrivateLinkResources",
 		name, linkName)
 
+	if err := m.requireService(resourceGroup, name); err != nil {
+		return err
+	}
+
 	if !m.sharedLinks.Delete(key(resourceGroup, name, "spl", linkName)) {
 		return errors.Newf(errors.NotFound, "shared private link %q not found", linkName)
 	}

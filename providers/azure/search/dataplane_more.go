@@ -2,6 +2,7 @@ package search
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -159,6 +160,10 @@ func cloneAnyValue(v any) any {
 		}
 
 		return out
+	case []map[string]any:
+		return cloneSkills(t)
+	case []string:
+		return slices.Clone(t)
 	default:
 		return v
 	}
@@ -194,7 +199,7 @@ func cloneSkillset(sk *driver.Skillset) driver.Skillset {
 	out := *sk
 	out.Skills = cloneSkills(sk.Skills)
 
-	if len(out.Skills) > 0 {
+	if out.Skills != nil {
 		out.SkillCount = len(out.Skills)
 	}
 

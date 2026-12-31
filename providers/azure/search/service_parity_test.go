@@ -284,6 +284,81 @@ func TestSkillsetSkillsRoundTripAndSnapshot(t *testing.T) {
 	}
 }
 
+func TestSkillsetEmptySliceAndNestedTypedCopies(t *testing.T) {
+	ctx := context.Background()
+	m := newSnapshotTestMock()
+
+	empty, err := m.CreateOrUpdateSkillset(ctx, "svc-a", driver.Skillset{
+		Name:       "empty",
+		Skills:     []map[string]any{},
+		SkillCount: 3,
+	})
+	if err != nil || empty.SkillCount != 0 {
+		t.Fatalf("explicit empty Skills should reset SkillCount to 0, got %+v err=%v", empty, err)
+	}
+
+	countOnly, err := m.CreateOrUpdateSkillset(ctx, "svc-a", driver.Skillset{
+		Name:       "count-only",
+		SkillCount: 3,
+	})
+	if err != nil || countOnly.SkillCount != 3 {
+		t.Fatalf("nil Skills should preserve SkillCount=3, got %+v err=%v", countOnly, err)
+	}
+
+	inputs := []map[string]any{{"name": "text"}}
+	tags := []string{"a"}
+	skills := []map[string]any{{"name": "split", "inputs": inputs, "tags": tags}}
+
+	created, err := m.CreateOrUpdateSkillset(ctx, "svc-a", driver.Skillset{Name: "nested", Skills: skills})
+	if err != nil {
+		t.Fatalf("CreateOrUpdateSkillset nested: %v", err)
+	}
+
+	inputs[0]["name"] = "mutated-in"
+	tags[0] = "mutated-in"
+	created.Skills[0]["inputs"].([]map[string]any)[0]["name"] = "mutated-created"
+	created.Skills[0]["tags"].([]string)[0] = "mutated-created"
+
+	got, err := m.GetSkillset(ctx, "svc-a", "nested")
+	if err != nil {
+		t.Fatalf("GetSkillset nested: %v", err)
+	}
+
+	if got.Skills[0]["inputs"].([]map[string]any)[0]["name"] != "text" || got.Skills[0]["tags"].([]string)[0] != "a" {
+		t.Fatalf("stored nested values mutated after create: %+v", got.Skills)
+	}
+
+	got.Skills[0]["inputs"].([]map[string]any)[0]["name"] = "mutated-get"
+	got.Skills[0]["tags"].([]string)[0] = "mutated-get"
+
+	listed, err := m.ListSkillsets(ctx, "svc-a")
+	if err != nil {
+		t.Fatalf("ListSkillsets nested: %v", err)
+	}
+
+	var found *driver.Skillset
+
+	for i := range listed {
+		if listed[i].Name == "nested" {
+			found = &listed[i]
+		}
+	}
+
+	if found == nil || found.Skills[0]["inputs"].([]map[string]any)[0]["name"] != "text" ||
+		found.Skills[0]["tags"].([]string)[0] != "a" {
+		t.Fatalf("stored nested values mutated after get: %+v", found)
+	}
+
+	found.Skills[0]["inputs"].([]map[string]any)[0]["name"] = "mutated-list"
+	found.Skills[0]["tags"].([]string)[0] = "mutated-list"
+
+	final, err := m.GetSkillset(ctx, "svc-a", "nested")
+	if err != nil || final.Skills[0]["inputs"].([]map[string]any)[0]["name"] != "text" ||
+		final.Skills[0]["tags"].([]string)[0] != "a" {
+		t.Fatalf("stored nested values mutated after list: %+v err=%v", final, err)
+	}
+}
+
 func TestPrivateEndpointConnectionDescriptionAndSnapshot(t *testing.T) {
 	ctx := context.Background()
 	src := newSnapshotTestMock()

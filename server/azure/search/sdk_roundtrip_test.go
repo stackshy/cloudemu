@@ -473,6 +473,12 @@ func TestSDKSharedPrivateLinkDeleteAndPECDescription(t *testing.T) {
 	require.ErrorAs(t, err, &respErr)
 	assert.Equal(t, http.StatusNotFound, respErr.StatusCode)
 
+	// Deleting a shared private link on a missing service must return 404.
+	_, err = splClient.BeginDelete(ctx, rg, "missing-search-svc", "blob", nil, nil)
+	var missingSvcErr *azcore.ResponseError
+	require.ErrorAs(t, err, &missingSvcErr)
+	assert.Equal(t, http.StatusNotFound, missingSvcErr.StatusCode)
+
 	// Private endpoint connection preserves description across update, get, and list.
 	pecClient := cf.NewPrivateEndpointConnectionsClient()
 	const desc = "approved for search app"

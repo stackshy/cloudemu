@@ -152,10 +152,18 @@ func (h *ControlHandler) serveSharedLink(w http.ResponseWriter, r *http.Request,
 		l, err := h.svc.GetSharedPrivateLink(r.Context(), rg, name, link)
 		writeRes(w, sharedLinkJSON, l, err)
 	case http.MethodDelete:
-		if err := h.svc.DeleteSharedPrivateLink(r.Context(), rg, name, link); err != nil && !cerrors.IsNotFound(err) {
-			azurearm.WriteCErr(w, err)
+		if err := h.svc.DeleteSharedPrivateLink(r.Context(), rg, name, link); err != nil {
+			if !cerrors.IsNotFound(err) {
+				azurearm.WriteCErr(w, err)
 
-			return
+				return
+			}
+
+			if _, svcErr := h.svc.GetService(r.Context(), rg, name); svcErr != nil {
+				azurearm.WriteCErr(w, svcErr)
+
+				return
+			}
 		}
 
 		w.WriteHeader(http.StatusNoContent)
