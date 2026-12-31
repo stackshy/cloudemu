@@ -86,6 +86,9 @@ type ProjectConfig struct {
 	DisplayName   string
 	Description   string
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing project
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // Project is a Microsoft.CognitiveServices/accounts/projects resource (AI
@@ -98,6 +101,7 @@ type Project struct {
 	Description       string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
