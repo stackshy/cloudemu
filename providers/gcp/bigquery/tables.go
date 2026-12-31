@@ -67,6 +67,75 @@ func defaultModes(fields []driver.Field) {
 	}
 }
 
+func validateFieldChange(oldByName map[string]driver.Field, newField *driver.Field) error {
+	oldField, ok := oldByName[strings.ToLower(newField.Name)]
+	if !ok {
+		if canonicalFieldMode(newField.Mode) == fieldModeRequired {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a REQUIRED column %q is not allowed", newField.Name)
+		}
+
+		return nil
+	}
+
+	if canonicalFieldType(oldField.Type) != canonicalFieldType(newField.Type) {
+		return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
+	}
+
+	if err := validateModeAndNested(&oldField, newField); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// checkAppendedFields rejects new columns inserted before existing
+// ones; BigQuery only allows appending columns at the end.
+func checkAppendedFields(oldByName map[string]driver.Field, newSchema []driver.Field) error {
+	seenNewField := false
+
+	for _, f := range newSchema {
+		_, ok := oldByName[strings.ToLower(f.Name)]
+		if ok && seenNewField {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a column in the middle of the schema is not allowed; append new columns at the end")
+		}
+
+		if !ok {
+			seenNewField = true
+		}
+	}
+
+	return nil
+}
+
+func checkRemovedFields(oldSchema []driver.Field, newByName map[string]driver.Field) error {
+	for _, oldField := range oldSchema {
+		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "removing column %q is not allowed", oldField.Name)
+		}
+	}
+
+	return nil
+}
+
+func validateModeAndNested(oldField, newField *driver.Field) error {
+	oldMode := canonicalFieldMode(oldField.Mode)
+	newMode := canonicalFieldMode(newField.Mode)
+
+	if oldMode != newMode && !(oldMode == fieldModeRequired && newMode == fieldModeNullable) {
+		return cerrors.Newf(
+			cerrors.InvalidArgument,
+			"changing the mode of column %q from %q to %q is not allowed",
+			newField.Name, oldMode, newMode,
+		)
+	}
+
+	if len(oldField.Fields) > 0 || len(newField.Fields) > 0 {
+		return validateSchemaChange(oldField.Fields, newField.Fields)
+	}
+
+	return nil
+}
+
 // GetTable returns the table, or NotFound.
 func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (*driver.Table, error) {
 	entry, ok := m.datasets.Get(dsKey(project, datasetID))
@@ -155,6 +224,12 @@ func (m *Mock) applyTable(
 
 		if err := checkTablePatch(tbl, patch, replace); err != nil {
 			return err
+		}
+
+		if patch.SchemaSet {
+			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil {
+				return err
+			}
 		}
 
 		applyTableFields(tbl, patch, replace)
@@ -282,7 +357,7 @@ func mergeView(existing, v *driver.ViewDefinition, replace bool) *driver.ViewDef
 // BigQuery returns whatever case the request used.
 func upperEnums(fields []driver.Field) {
 	for i := range fields {
-		fields[i].Type = strings.ToUpper(fields[i].Type)
+		fields[i].Type = strings.ToUpper(strings.TrimSpace(fields[i].Type))
 		fields[i].Mode = strings.ToUpper(fields[i].Mode)
 		upperEnums(fields[i].Fields)
 	}
@@ -318,4 +393,90 @@ func (m *Mock) DeleteTable(_ context.Context, project, datasetID, tableID string
 
 func notFoundTable(project, datasetID, tableID string) error {
 	return cerrors.Newf(cerrors.NotFound, "Not found: Table %s:%s.%s", project, datasetID, tableID)
+}
+
+const (
+	fieldTypeInt64    = "INT64"
+	fieldTypeInteger  = "INTEGER"
+	fieldTypeFloat64  = "FLOAT64"
+	fieldTypeFloat    = "FLOAT"
+	fieldTypeBool     = "BOOL"
+	fieldTypeBoolean  = "BOOLEAN"
+	fieldTypeRecord   = "RECORD"
+	fieldTypeStruct   = "STRUCT"
+	fieldModeNullable = "NULLABLE"
+	fieldModeRequired = "REQUIRED"
+)
+
+func isValidFieldType(fieldType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(fieldType)) {
+	case "STRING", "NUMERIC", "BIGNUMERIC", "DATE", "DATETIME", "TIME",
+		"TIMESTAMP", "GEOGRAPHY", "JSON", "BYTES", "INTERVAL", "RANGE", "FOREIGN",
+		fieldTypeInt64, fieldTypeInteger,
+		fieldTypeFloat64, fieldTypeFloat,
+		fieldTypeBool, fieldTypeBoolean,
+		fieldTypeRecord, fieldTypeStruct:
+		return true
+	default:
+		return false
+	}
+}
+
+func canonicalFieldType(fieldType string) string {
+	upper := strings.ToUpper(strings.TrimSpace(fieldType))
+	switch upper {
+	case fieldTypeInteger:
+		return fieldTypeInt64
+	case fieldTypeFloat:
+		return fieldTypeFloat64
+	case fieldTypeBoolean:
+		return fieldTypeBool
+	case fieldTypeStruct:
+		return fieldTypeRecord
+	default:
+		return upper
+	}
+}
+
+func canonicalFieldMode(mode string) string {
+	upper := strings.ToUpper(strings.TrimSpace(mode))
+	if upper == "" {
+		return fieldModeNullable
+	}
+
+	return upper
+}
+
+// validateSchemaChange compares a validated schema with the stored one.
+func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
+	// Only adding REQUIRED to an existing schema is forbidden.
+	if len(oldSchema) == 0 {
+		return nil
+	}
+
+	newByName := make(map[string]driver.Field, len(newSchema))
+	for _, field := range newSchema {
+		newByName[strings.ToLower(field.Name)] = field
+	}
+
+	if err := checkRemovedFields(oldSchema, newByName); err != nil {
+		return err
+	}
+
+	oldByName := make(map[string]driver.Field, len(oldSchema))
+	for _, field := range oldSchema {
+		oldByName[strings.ToLower(field.Name)] = field
+	}
+
+	if err := checkAppendedFields(oldByName, newSchema); err != nil {
+		return err
+	}
+
+	for _, newField := range newSchema {
+		if err := validateFieldChange(oldByName, &newField); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

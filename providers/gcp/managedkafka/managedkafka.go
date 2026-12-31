@@ -126,6 +126,10 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 		return nil, nil, err
 	}
 
+	if err := validateKmsKey(c.KmsKey, c.Location); err != nil {
+		return nil, nil, err
+	}
+
 	stored := c.Clone()
 	applyClusterDefaults(&stored)
 
@@ -143,6 +147,7 @@ func (m *Mock) CreateCluster(_ context.Context, c *mkdriver.Cluster) (*mkdriver.
 
 	now := m.opts.Clock.Now().UTC()
 	stored.State = stateActive
+	stored.BrokerCount = brokersFor(stored.VcpuCount)
 	stored.CreateTime = now
 	stored.UpdateTime = now
 	m.clusters.Set(key, stored)
@@ -221,6 +226,18 @@ func (m *Mock) UpdateCluster(_ context.Context, c *mkdriver.Cluster, mask []stri
 		return nil, nil, err
 	}
 
+	oldBrokers := brokerCount(&stored)
+	newBrokers := brokerCount(&next)
+
+	if err := validateDownscale(next.VcpuCount, oldBrokers); err != nil {
+		return nil, nil, err
+	}
+
+	if err := validateUpscaleBrokerDrop(&stored, &next, oldBrokers, newBrokers); err != nil {
+		return nil, nil, err
+	}
+
+	next.BrokerCount = newBrokers
 	next.UpdateTime = m.opts.Clock.Now().UTC()
 	m.clusters.Set(key, next)
 

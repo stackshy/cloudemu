@@ -84,6 +84,18 @@ func (*Mock) CheckManagementPolicyName(account, name string) error {
 	return policyNotFound(account)
 }
 
+// CheckBlobServiceName returns InvalidArgument for any blob service but
+// "default", the only one an account has.
+//
+//cloudemu:nointercept a check of the service's name; no Azure operation
+func (*Mock) CheckBlobServiceName(name string) error {
+	if strings.EqualFold(name, "default") {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "The blob service name %q is not valid. The only name is \"default\".", name)
+}
+
 func policyNotFound(account string) error {
 	return cerrors.NewReason(cerrors.NotFound, "ManagementPolicyNotFound", "No ManagementPolicy found for account "+account)
 }

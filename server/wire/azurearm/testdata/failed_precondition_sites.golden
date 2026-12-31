@@ -117,6 +117,8 @@ providers/azure/virtualmachines checkAvailabilitySetUnused | FailedPrecondition 
 providers/azure/virtualmachines checkPlacementGroupUnused | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Proximity Placement Group '%s' cannot be deleted because it is in use by virtual machines or availability sets. Remove them from the group first.
 providers/azure/virtualmachines checkSameAvailabilitySet | FailedPrecondition | PropertyChangeNotAllowed | table of server/azure/virtualmachines | Changing property 'availabilitySet.id' is not allowed.
 providers/azure/virtualmachines modifyStopped | FailedPrecondition |  | table of server/azure/virtualmachines | instance %q must be stopped to modify
+providers/azure/virtualmachines rejectOSProfileChange | FailedPrecondition | PropertyChangeNotAllowed | table of server/azure/virtualmachines | Changing property 'properties.osProfile.adminUsername' is not allowed.
+providers/azure/virtualmachines rejectOSProfileChange | FailedPrecondition | PropertyChangeNotAllowed | table of server/azure/virtualmachines | Changing property 'properties.osProfile.computerName' is not allowed.
 providers/azure/virtualmachines runningInstance | FailedPrecondition | OperationNotAllowed | table of server/azure/virtualmachines | Virtual machine '%s' is not running. This operation requires the VM to be in the running state.
 providers/azure/vnet AssociateAddress | FailedPrecondition |  | 409 Conflict | public IP %q is already associated
 providers/azure/vnet AttachInternetGateway | FailedPrecondition |  | 409 Conflict | internet gateway %q is already attached

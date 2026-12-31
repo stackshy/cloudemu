@@ -22,12 +22,6 @@ const (
 	minTableExpirationMs = 3600000 // one hour
 )
 
-// Schema field types that hold nested fields.
-const (
-	fieldTypeRecord = "RECORD"
-	fieldTypeStruct = "STRUCT"
-)
-
 // flexibleNameSymbols are the symbols a column name may hold besides letters,
 // numbers, marks, connectors, dashes, and white space.
 const flexibleNameSymbols = "&%=+:'<>#|"
@@ -269,12 +263,15 @@ func checkFieldType(f *driver.Field, depth int) error {
 		return invalidValue("mode", f.Mode)
 	}
 
-	fieldType := strings.ToUpper(f.Type)
-	if !slices.Contains(fieldTypes(), fieldType) {
-		return invalidValue("type", f.Type)
+	if !isValidFieldType(f.Type) {
+		return invalidf("unknown field type %q", f.Type)
 	}
 
-	if fieldType != fieldTypeRecord && fieldType != fieldTypeStruct {
+	if canonicalFieldType(f.Type) != fieldTypeRecord {
+		if len(f.Fields) != 0 {
+			return invalidf("Field %s must be a RECORD to contain nested fields", f.Name)
+		}
+
 		return nil
 	}
 
@@ -364,14 +361,6 @@ func validTableType(t string) bool {
 		return true
 	default:
 		return false
-	}
-}
-
-// fieldTypes lists the schema field types, with their documented aliases.
-func fieldTypes() []string {
-	return []string{
-		"STRING", "BYTES", "INTEGER", "INT64", "FLOAT", "FLOAT64", "BOOLEAN", "BOOL", "TIMESTAMP", "DATE", "TIME",
-		"DATETIME", "INTERVAL", "GEOGRAPHY", "NUMERIC", "BIGNUMERIC", "JSON", fieldTypeRecord, fieldTypeStruct, "RANGE", "FOREIGN",
 	}
 }
 
