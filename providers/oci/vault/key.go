@@ -461,6 +461,10 @@ func (m *Mock) enabledKeyLocked(keyID, vaultID string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "key %s does not belong to vault %s", keyID, vaultID)
 	}
 
+	if k.Shape.Algorithm != AlgorithmAES {
+		return cerrors.New(cerrors.InvalidArgument, "key must be symmetric (AES)")
+	}
+
 	_, err = m.requireEnabledKeyLocked(keyID)
 
 	return err
