@@ -395,18 +395,18 @@ func (a *API) CancelStatement(ctx context.Context, req map[string]any) (map[stri
 		func(ctx context.Context) (map[string]any, error) { return a.Mock.CancelStatement(ctx, req) })
 }
 
-func (a *API) CheckSchemaVersionValidity(ctx context.Context, arg1 string, definition string) (bool, string) {
+func (a *API) CheckSchemaVersionValidity(ctx context.Context, dataFormat string, definition string) (bool, string) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.CheckSchemaVersionValidity(ctx, arg1, definition)
+		return a.Mock.CheckSchemaVersionValidity(ctx, dataFormat, definition)
 	}
 
 	return intercept.Call2N(ctx, a.chain, config.Op{Service: "glue", Native: a.native, Operation: "CheckSchemaVersionValidity"},
-		func() map[string]any { return map[string]any{"arg1": arg1, "definition": definition} },
+		func() map[string]any { return map[string]any{"dataFormat": dataFormat, "definition": definition} },
 		func(ctx context.Context) (bool, string) {
-			return a.Mock.CheckSchemaVersionValidity(ctx, arg1, definition)
+			return a.Mock.CheckSchemaVersionValidity(ctx, dataFormat, definition)
 		})
 }
 
