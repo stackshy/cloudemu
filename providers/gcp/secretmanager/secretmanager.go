@@ -77,15 +77,15 @@ func (m *Mock) project(ctx context.Context) string {
 // splitScope splits a store scope into its project and, for the regional
 // secrets kept under "{project}@{location}", its location. A project id never
 // contains "@".
-func splitScope(scope string) (project, location string) {
-	project, location, _ = strings.Cut(scope, "@")
+func splitScope(storeScope string) (project, location string) {
+	project, location, _ = strings.Cut(storeScope, "@")
 
 	return project, location
 }
 
 // scopeName is the resource name of the parent that a store scope stands for.
-func scopeName(scope string) string {
-	project, location := splitScope(scope)
+func scopeName(storeScope string) string {
+	project, location := splitScope(storeScope)
 	if location == "" {
 		return "projects/" + project
 	}
