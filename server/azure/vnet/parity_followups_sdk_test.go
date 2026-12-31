@@ -2,12 +2,14 @@ package vnet_test
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
@@ -134,39 +136,53 @@ func TestSDKSecurityRulePriorityCodes(t *testing.T) {
 // A rule with a protocol or port that does not exist is refused, both alone and
 // inside its group.
 func TestSDKSecurityRuleUnknownValues(t *testing.T) {
-	ts := newParityServer(t)
 	ctx := context.Background()
-	nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
-	rules, _ := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
-	props := &armnetwork.SecurityRulePropertiesFormat{
-		Priority: to.Ptr(int32(100)), Direction: to.Ptr(armnetwork.SecurityRuleDirectionInbound),
-		Access: to.Ptr(armnetwork.SecurityRuleAccessAllow), Protocol: to.Ptr(armnetwork.SecurityRuleProtocol("Foo")),
-		SourcePortRange: to.Ptr("*"), DestinationPortRange: to.Ptr("22"),
-		SourceAddressPrefix: to.Ptr("*"), DestinationAddressPrefix: to.Ptr("*"),
+	wantBadRequest := func(t *testing.T, err error) {
+		t.Helper()
+
+		var re *azcore.ResponseError
+		if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest {
+			t.Fatalf("want status 400, got %v", err)
+		}
 	}
 
-	_, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg", armnetwork.SecurityGroup{
-		Location: to.Ptr("eastus"),
-		Properties: &armnetwork.SecurityGroupPropertiesFormat{
-			SecurityRules: []*armnetwork.SecurityRule{{Name: to.Ptr("a"), Properties: props}},
-		},
-	}, nil)
-	if err == nil {
-		t.Fatal("group with protocol Foo was accepted")
-	}
+	for _, tc := range []struct{ name, protocol, port string }{
+		{"protocol Foo", "Foo", "22"},
+		{"port 70000", "Tcp", "70000"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newParityServer(t)
+			nsgs, _ := armnetwork.NewSecurityGroupsClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
+			rules, _ := armnetwork.NewSecurityRulesClient("sub-1", sdkconfig.AzureCredential(), clientOpts(ts))
 
-	p, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg", armnetwork.SecurityGroup{Location: to.Ptr("eastus")}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
+			props := &armnetwork.SecurityRulePropertiesFormat{
+				Priority: to.Ptr(int32(100)), Direction: to.Ptr(armnetwork.SecurityRuleDirectionInbound),
+				Access: to.Ptr(armnetwork.SecurityRuleAccessAllow), Protocol: to.Ptr(armnetwork.SecurityRuleProtocol(tc.protocol)),
+				SourcePortRange: to.Ptr("*"), DestinationPortRange: to.Ptr(tc.port),
+				SourceAddressPrefix: to.Ptr("*"), DestinationAddressPrefix: to.Ptr("*"),
+			}
 
-	if _, err := p.PollUntilDone(ctx, nil); err != nil {
-		t.Fatal(err)
-	}
+			_, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg", armnetwork.SecurityGroup{
+				Location: to.Ptr("eastus"),
+				Properties: &armnetwork.SecurityGroupPropertiesFormat{
+					SecurityRules: []*armnetwork.SecurityRule{{Name: to.Ptr("a"), Properties: props}},
+				},
+			}, nil)
+			wantBadRequest(t, err)
 
-	if _, err := rules.BeginCreateOrUpdate(ctx, "rg-1", "nsg", "a", armnetwork.SecurityRule{Properties: props}, nil); err == nil {
-		t.Fatal("rule with protocol Foo was accepted")
+			p, err := nsgs.BeginCreateOrUpdate(ctx, "rg-1", "nsg", armnetwork.SecurityGroup{Location: to.Ptr("eastus")}, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := p.PollUntilDone(ctx, nil); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = rules.BeginCreateOrUpdate(ctx, "rg-1", "nsg", "a", armnetwork.SecurityRule{Properties: props}, nil)
+			wantBadRequest(t, err)
+		})
 	}
 }
 

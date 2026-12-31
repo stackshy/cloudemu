@@ -96,9 +96,8 @@ func validateAzureNSGValues(rule *AzureNSGRule) error {
 		}
 	}
 
-	ports := []string{rule.SourcePortRange, rule.DestinationPortRange}
-	ports = append(ports, rule.SourcePortRanges...)
-	ports = append(ports, rule.DestinationPortRanges...)
+	ports := slices.Concat([]string{rule.SourcePortRange, rule.DestinationPortRange},
+		rule.SourcePortRanges, rule.DestinationPortRanges)
 
 	for _, p := range ports {
 		if _, _, ok := ParsePortRange(p); !ok {
