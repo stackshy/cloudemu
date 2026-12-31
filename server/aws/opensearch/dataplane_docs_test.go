@@ -222,7 +222,8 @@ func TestDataPlaneCatAsJSON(t *testing.T) {
 
 func TestDataPlaneWaitForActiveShards(t *testing.T) {
 	d := newDataPlane(t)
-	d.want("PUT", "/i/_doc/1?wait_for_active_shards=1", `{}`, 201)
+	d.want("PUT", "/i/_doc/1?wait_for_active_shards=1", `{"a":1}`, 201)
+	d.want("GET", "/i/_doc/1", "", 200, `"found":true`, `"_source":{"a":1}`)
 	d.want("PUT", "/i/_doc/2?wait_for_active_shards=2", `{}`, 501, "wait_for_active_shards=2")
 	d.want("GET", "/i/_doc/2", "", 404)
 }

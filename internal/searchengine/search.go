@@ -23,18 +23,17 @@ const (
 
 // SearchRequest is a parsed search body.
 type SearchRequest struct {
-	query        any
-	from, size   int
-	trackTotal   int
-	minScore     float64
-	sort         []sortKey
-	after        []any
-	source       driver.SourceFilter
-	version      bool
-	seqNo        bool
-	trackScores  bool
-	hasMinScore  bool
-	explicitSort bool
+	query       any
+	from, size  int
+	trackTotal  int
+	minScore    float64
+	sort        []sortKey
+	after       []any
+	source      driver.SourceFilter
+	version     bool
+	seqNo       bool
+	trackScores bool
+	hasMinScore bool
 }
 
 // keySort is the member of a search body that holds the sort.
@@ -161,8 +160,6 @@ func (r *SearchRequest) option(k string, v any) error {
 		r.trackTotal, err = trackTotal(v)
 	case keySort:
 		written, _ := v.(json.RawMessage)
-
-		r.explicitSort = true
 		r.sort, err = parseSort(written)
 	case "search_after":
 		list, ok := v.([]any)
@@ -346,11 +343,15 @@ func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]s
 
 // page sorts the hits and cuts the requested page.
 func (v View) page(hits []scored, shards driver.SearchShards, req *SearchRequest) (*driver.SearchResult, error) {
+	if err := req.settle(hits); err != nil {
+		return nil, err
+	}
+
 	slices.SortFunc(hits, func(a, b scored) int { return req.compare(&a, &b) })
 
 	out := &driver.SearchResult{Shards: shards, Hits: driver.Hits{Total: totalOf(len(hits), req.trackTotal), Hits: []driver.Hit{}}}
 
-	withScores := !req.explicitSort || req.trackScores || slices.ContainsFunc(req.sort, func(k sortKey) bool { return k.field == sortScore })
+	withScores := len(req.sort) == 0 || req.trackScores || slices.ContainsFunc(req.sort, func(k sortKey) bool { return k.field == sortScore })
 
 	if withScores && len(hits) > 0 && req.size > 0 {
 		best := slices.MaxFunc(hits, func(a, b scored) int { return cmp.Compare(a.score, b.score) })

@@ -80,7 +80,8 @@ func TestWireRegionOpenSearchDataPlane(t *testing.T) {
 // TestS3KeysUnderOpenSearchRoot checks that an S3 request keeps an object key
 // that looks like a data-plane path.
 func TestS3KeysUnderOpenSearchRoot(t *testing.T) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS(config.WithClock(clock))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()

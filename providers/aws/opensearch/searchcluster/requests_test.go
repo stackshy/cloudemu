@@ -1,6 +1,7 @@
 package searchcluster
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -11,23 +12,21 @@ import (
 // The case that matters most for a partial date: a delete by query up to "2024"
 // must not reach past January 1.
 func TestDeleteByPartialDate(t *testing.T) {
-	c := seedBooks(t)
-	put(t, c, "i", "new year", `{"when":"2024-01-01T12:00:00Z"}`)
+	for _, tt := range []struct{ bound, left string }{
+		{"2024", "1 2 3 4 day2"},
+		// The date before "||" is not rounded up, only a "/" step is.
+		{"2024-01-01||", "1 2 3 4 day1 day2"}, {"2024-01-01||+1d", "1 2 3 4 day2"}, {"2024-01-01||+1d/d", "1 2 3 4"},
+	} {
+		c := seedBooks(t)
+		put(t, c, "i", "day1", `{"when":"2024-01-01T12:00:00Z"}`)
+		put(t, c, "i", "day2", `{"when":"2024-01-02T12:00:00Z"}`)
 
-	res, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"when":{"lte":"2024"}}}}`), ResolveOptions{})
-	if err != nil || res.Deleted != 1 {
-		t.Fatalf("deleted = %+v, %v, want one document", res, err)
-	}
+		if _, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"when":{"lte":"`+tt.bound+`"}}}}`), ResolveOptions{}); err != nil {
+			t.Fatal(err)
+		}
 
-	wantIDs(t, c, `{"match_all":{}}`, "1 2 3 4")
-
-	// The date before "||" is not rounded up, only a "/" step is.
-	put(t, c, "i", "next day", `{"when":"2024-01-02T12:00:00Z"}`)
-
-	for bound, want := range map[string]int{"2024-01-01||+1d": 0, "2024-01-01||+1d/d": 1} {
-		body := `{"query":{"range":{"when":{"gt":"2024-01-01","lte":"` + bound + `"}}}}`
-		if res, err := c.DeleteByQuery("i", []byte(body), ResolveOptions{}); err != nil || res.Deleted != want {
-			t.Errorf("up to %s deleted = %+v, %v, want %d", bound, res, err, want)
+		if got := strings.Join(searchIDs(t, c, `{"sort":["_doc"]}`), " "); got != tt.left {
+			t.Errorf("after a delete up to %s = %s, want %s", tt.bound, got, tt.left)
 		}
 	}
 }
@@ -248,5 +247,89 @@ func TestTextWithoutTermsExists(t *testing.T) {
 	res, err := c.DeleteByQuery("i", []byte(`{"query":{"bool":{"must_not":{"exists":{"field":"f"}}}}}`), ResolveOptions{})
 	if err != nil || res.Deleted != 3 {
 		t.Fatalf("deleted = %+v, %v, want 3", res, err)
+	}
+}
+
+// A search_after value gets the numeric type of the field.
+func TestSearchAfterHasTheTypeOfTheField(t *testing.T) {
+	c, _ := newTestCluster(t)
+	mustIndex(t, c, "i", `{"mappings":{"properties":{"l":{"type":"long"},"i":{"type":"integer"},"f":{"type":"float"},
+		"s":{"type":"scaled_float","scaling_factor":10},"d":{"type":"date","format":"yyyy-MM-dd"},"b":{"type":"boolean"}}}}`)
+	put(t, c, "i", "1", `{"l":9007199254740992,"i":2,"f":0.1,"s":0.1,"d":"1970-01-02","b":false}`)
+	put(t, c, "i", "2", `{"l":9007199254740993,"i":3,"f":0.2,"s":0.2,"d":"1970-01-03","b":true}`)
+
+	for _, tt := range []struct{ field, after, want string }{
+		{"l", `"9007199254740992"`, "2"}, {"l", `9007199254740992`, "2"}, {"l", `"9007199254740992.0"`, "2"}, {"l", `-0.5`, "1 2"},
+		{"i", `2.9`, "2"}, {"i", `"2"`, "2"}, {"f", `0.1`, "2"}, {"f", `"0.1"`, "2"}, {"s", `0.1`, "2"},
+		{"d", `86400000`, "2"}, {"d", `"1970-01-02"`, "2"}, {"b", `0`, "2"}, {"_doc", `-1`, "1 2"},
+	} {
+		if got := strings.Join(searchIDs(t, c, `{"sort":["`+tt.field+`"],"search_after":[`+tt.after+`]}`), " "); got != tt.want {
+			t.Errorf("%s after %s = %q, want %q", tt.field, tt.after, got, tt.want)
+		}
+	}
+
+	for _, tt := range []struct {
+		field, after string
+		code         cerrors.Code
+		typ          string
+	}{
+		{"d", `"now"`, cerrors.Internal, "illegal_state_exception"}, {"d", `"now-1d"`, cerrors.Internal, "illegal_state_exception"},
+		{"d", `"86400000"`, cerrors.InvalidArgument, illegalArgument}, {"i", `"2.5"`, cerrors.InvalidArgument, illegalArgument},
+		{"l", `"x"`, cerrors.InvalidArgument, illegalArgument}, {"f", `1e39`, cerrors.InvalidArgument, illegalArgument},
+	} {
+		_, err := c.Search("i", []byte(`{"sort":["`+tt.field+`"],"search_after":[`+tt.after+`]}`), ResolveOptions{})
+		wantError(t, err, tt.code, tt.typ)
+	}
+
+	wantIDs(t, c, `{"range":{"l":{"lt":9007199254740993}}}`, "1")
+}
+
+// Indexes can map one field in different ways.
+func TestSortAcrossMappings(t *testing.T) {
+	c, _ := newTestCluster(t)
+	put(t, c, "a", "big", `{"n":9007199254740993}`)
+	put(t, c, "b", "decimal", `{"n":9007199254740992.0}`)
+	put(t, c, "c", "long", `{"n":9007199254740992}`)
+	put(t, c, "a", "small", `{"n":1}`)
+	put(t, c, "b", "half", `{"n":1.5}`)
+
+	res, err := c.Search("a,b,c", []byte(`{"sort":["n"]}`), ResolveOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ids []string
+	for i := range res.Hits.Hits {
+		ids = append(ids, res.Hits.Hits[i].ID)
+	}
+
+	// As doubles the three large numbers are equal, and the index decides.
+	if got := strings.Join(ids, " "); got != "small half big decimal long" {
+		t.Errorf("sorted = %s", got)
+	}
+
+	mustIndex(t, c, "k", `{"mappings":{"properties":{"n":{"type":"keyword"}}}}`)
+	put(t, c, "k", "none", `{}`)
+
+	if _, err := c.Search("a,k", []byte(`{"sort":["n"]}`), ResolveOptions{}); err != nil {
+		t.Errorf("a missing value has no type: %v", err)
+	}
+
+	put(t, c, "k", "text", `{"n":""}`)
+
+	_, err = c.Search("a,k", []byte(`{"sort":["n"]}`), ResolveOptions{})
+	wantError(t, err, cerrors.Unimplemented, driver.TypeUnsupported)
+}
+
+func TestEmptySortKeepsScores(t *testing.T) {
+	c := seedBooks(t)
+
+	want, err := c.Search("i", []byte(`{}`), ResolveOptions{})
+	if err != nil || want.Hits.MaxScore == nil {
+		t.Fatalf("search = %+v, %v", want, err)
+	}
+
+	if got, err := c.Search("i", []byte(`{"sort":[]}`), ResolveOptions{}); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("with an empty sort = %+v, %v, want %+v", got, err, want)
 	}
 }

@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"math"
 	"slices"
+	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -29,6 +32,8 @@ type sortKey struct {
 	missingFirst bool
 	mode         string
 	unmappedType string
+	// wide compares numbers as floats: the hits hold both kinds of number.
+	wide bool
 }
 
 // parseSort reads the "sort" of a search body.
@@ -281,9 +286,13 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 	}
 
 	var c int
-	if a.isText || b.isText {
+
+	switch {
+	case a.isText:
 		c = cmp.Compare(a.text, b.text)
-	} else {
+	case k.wide:
+		c = cmp.Compare(a.num.f, b.num.f)
+	default:
 		c = a.num.compare(b.num)
 	}
 
@@ -292,6 +301,29 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 	}
 
 	return c
+}
+
+// settle prepares the sort keys for hits of indexes that map a field in
+// different ways. Whole and decimal numbers compare as floats. Text and numbers
+// have no order: OpenSearch fails to merge them.
+func (r *SearchRequest) settle(hits []scored) error {
+	for i := range r.sort {
+		holds := func(is func(v sortValue) bool) bool {
+			return slices.ContainsFunc(hits, func(h scored) bool { return !h.keys[i].missing && is(h.keys[i]) })
+		}
+
+		text := holds(func(v sortValue) bool { return v.isText })
+		whole := holds(func(v sortValue) bool { return !v.isText && v.num.isInt })
+		decimal := holds(func(v sortValue) bool { return !v.isText && !v.num.isInt })
+
+		if text && (whole || decimal) {
+			return driver.Unsupported("a sort on [%s], which is text in one index and a number in another", r.sort[i].field)
+		}
+
+		r.sort[i].wide = whole && decimal
+	}
+
+	return nil
 }
 
 // compare orders two hits; without a sort by score, then in index order.
@@ -339,28 +371,36 @@ func (h *scored) reached(sorts []boundSort, cursor []sortValue) bool {
 	return len(cursor) > 0
 }
 
-// cursorValue parses a search_after value as the sorted field reports it.
+// cursorValue parses a search_after value as the type the field sorts by.
 func (v View) cursorValue(b *boundSort, raw any) (sortValue, error) {
-	name := b.key.field
-
 	switch {
 	case raw == nil:
 		return sortValue{missing: true}, nil
 	case b.kind == kindKeyword || b.kind == kindText:
 		return sortValue{isText: true, text: scalarString(raw)}, nil
 	case b.kind == kindDate && !isNumber(raw):
-		// "sort" returned the value in milliseconds.
-		formats := b.formats + formatSeparator + formatEpochMillis
-
-		ms, ok := resolveDate(scalarString(raw), formats, v.Clock.Now(), false)
-		if !ok {
-			return sortValue{}, illegal("Failed to parse search_after value for field [%s].", name)
-		}
-
-		return sortValue{num: intNumber(ms)}, nil
+		return v.cursorDate(b, scalarString(raw))
 	default:
-		return cursorNumber(name, raw)
+		return cursorNumber(b, raw)
 	}
+}
+
+func (v View) cursorDate(b *boundSort, s string) (sortValue, error) {
+	if strings.HasPrefix(s, "now") {
+		return sortValue{}, driver.NewSearchError(cerrors.Internal, "illegal_state_exception",
+			"now() is not allowed in [search_after] key", driver.SearchFailure{})
+	}
+
+	ms, ok := resolveDate(s, b.formats, v.Clock.Now(), false)
+	if !ok {
+		return sortValue{}, badCursor(b)
+	}
+
+	return sortValue{num: intNumber(ms)}, nil
+}
+
+func badCursor(b *boundSort) error {
+	return illegal("Failed to parse search_after value for field [%s].", b.key.field)
 }
 
 func isNumber(v any) bool {
@@ -369,16 +409,47 @@ func isNumber(v any) bool {
 	return ok
 }
 
-func cursorNumber(name string, raw any) (sortValue, error) {
-	num := field{kind: kindDouble}
-	if _, isDouble := raw.(string); !isDouble && !strings.ContainsAny(scalarString(raw), ".eE") {
-		num.kind = kindLong
+// cursorNumber converts a number, or a string that holds one. A JSON decimal is
+// cut for a field of whole numbers. A string must fit the type; only a long
+// takes a decimal, rounded down.
+func cursorNumber(b *boundSort, raw any) (sortValue, error) {
+	s := scalarString(raw)
+	num := field{kind: cursorKind(b)}
+
+	_, _, whole := intBounds(num.kind)
+	if whole && !isNumber(raw) {
+		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+			return sortValue{num: intNumber(n)}, nil
+		}
+
+		f, err := strconv.ParseFloat(s, 64)
+		if err != nil || num.kind != kindLong {
+			return sortValue{}, badCursor(b)
+		}
+
+		s = strconv.FormatFloat(math.Floor(f), 'f', -1, 64)
 	}
 
-	n, why := num.parseNumber(scalarString(raw), false)
+	n, why := num.parseNumber(s, true)
 	if why != "" {
-		return sortValue{}, illegal("Failed to parse search_after value for field [%s].", name)
+		return sortValue{}, badCursor(b)
 	}
 
 	return sortValue{num: n}, nil
+}
+
+// cursorKind is the numeric type a cursor value gets.
+func cursorKind(b *boundSort) string {
+	switch {
+	case b.key.field == sortScore:
+		return kindFloat
+	case b.kind == kindDate:
+		return kindLong
+	case b.key.field == sortDoc, b.kind == kindBoolean:
+		return kindInteger
+	case b.kind == kindScaledFloat:
+		return kindDouble
+	default:
+		return b.kind
+	}
 }
