@@ -41,11 +41,13 @@ func (m *Mock) GetSecretIAMPolicyVersion(ctx context.Context, name string, versi
 
 	policy := sd.iam.Clone()
 	policy.Version = 1
+
 	for i := range policy.Bindings {
 		b := &policy.Bindings[i]
 		if b.Condition == nil {
 			continue
 		}
+
 		if version == conditionalPolicyVersion {
 			policy.Version = conditionalPolicyVersion
 			break
@@ -53,10 +55,12 @@ func (m *Mock) GetSecretIAMPolicyVersion(ctx context.Context, name string, versi
 
 		// IAM marks conditional roles with an opaque hash in version 1.
 		const suffixBytes = 10
+
 		digest := sha256.Sum256([]byte(fmt.Sprintf("%q", *b.Condition)))
 		b.Role += fmt.Sprintf("_withcond_%x", digest[:suffixBytes])
 		b.Condition = nil
 	}
+
 	return policy, nil
 }
 

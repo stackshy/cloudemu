@@ -22,7 +22,9 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt *route
 		pol *secretsdriver.GCPIAMPolicy
 		err error
 	)
+
 	const option = "options.requestedPolicyVersion"
+
 	query := r.URL.Query()
 	if query.Has(option) {
 		version, parseErr := strconv.Atoi(query.Get(option))
@@ -30,6 +32,7 @@ func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt *route
 			gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "requestedPolicyVersion must be an integer"))
 			return
 		}
+
 		pol, err = h.gcp.GetSecretIAMPolicyVersion(r.Context(), rt.secret, version)
 	} else {
 		pol, err = h.gcp.GetSecretIAMPolicy(r.Context(), rt.secret)

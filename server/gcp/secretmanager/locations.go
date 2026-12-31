@@ -65,10 +65,12 @@ func (h *Handler) serveLocations(w http.ResponseWriter, r *http.Request, rt loca
 	}
 
 	ctx := scope.WithProject(r.Context(), rt.project)
+
 	var (
 		locations []secretsdriver.GCPLocation
 		err       error
 	)
+
 	if filter := r.URL.Query().Get("filter"); filter != "" {
 		locations, err = h.gcp.ListSecretLocationsFiltered(ctx, filter)
 	} else {
