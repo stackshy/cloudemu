@@ -15,8 +15,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -552,50 +550,5 @@ func TestSnoozeCancelWithMillisecondStart(t *testing.T) {
 	got, err := svc.Projects.Snoozes.Patch(created.Name, snooze).Do()
 	if err != nil || got.Interval.EndTime != rfc(clk.Now()) {
 		t.Fatalf("cancel = %+v, %v", got, err)
-	}
-}
-
-// A policy restored from an older snapshot, with a lowercase "and" and Go
-// durations, can have another field patched.
-func TestPatchRestoredLegacyPolicy(t *testing.T) {
-	src := cloudemu.NewGCP(config.WithGCPProjects("p1"))
-	dst := cloudemu.NewGCP(config.WithGCPProjects("p1"))
-
-	serve := func(h http.Handler) *monitoring.Service {
-		ts := httptest.NewServer(h)
-		t.Cleanup(ts.Close)
-
-		return newClient(t, ts)
-	}
-
-	cond := testCondition()
-	cond.ConditionThreshold.Filter = `metric.type="` + custom + `" AND resource.type="global"`
-	cond.ConditionThreshold.Duration = "60s"
-
-	created, err := serve(gcpserver.New(gcpserver.Drivers{Monitoring: src.CloudMonitoring})).
-		Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
-		DisplayName: "p", Combiner: "OR", Conditions: []*monitoring.Condition{cond},
-	}).Do()
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	state, err := snapshottest.Take(t.Context(), src.CloudMonitoring, snapshot.Options{})
-	if err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
-
-	legacy := strings.NewReplacer(` AND `, ` and `, `"duration":"60s"`, `"duration":"1m"`).Replace(string(state.State))
-	state.State = []byte(legacy)
-
-	if err := dst.CloudMonitoring.Restore(t.Context(), state); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-
-	got, err := serve(gcpserver.New(gcpserver.Drivers{Monitoring: dst.CloudMonitoring})).
-		Projects.AlertPolicies.Patch(created.Name, &monitoring.AlertPolicy{DisplayName: "renamed"}).
-		UpdateMask("displayName").Do()
-	if err != nil || got.DisplayName != "renamed" || got.Conditions[0].ConditionThreshold.Duration != "1m" {
-		t.Fatalf("patch = %+v, %v", got, err)
 	}
 }

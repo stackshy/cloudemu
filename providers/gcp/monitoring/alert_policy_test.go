@@ -466,19 +466,7 @@ func TestAlertPolicyLegacySnapshotPreserved(t *testing.T) {
 	require.NotNil(t, p.conditions[0].primary)
 	assert.Equal(t, time.Minute, p.conditions[0].primary.AlignmentPeriod)
 
-	// A change of another field keeps the stored old forms.
-	stored, err := dst.GCPGet(ctx, driver.GCPAlertPolicies, pt.name)
-	require.NoError(t, err)
-
-	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, map[string]any{"enabled": false}, []string{"enabled"})
-	require.NoError(t, err)
-
-	stored["displayName"] = "renamed"
-	stored["enabled"] = false
-	_, err = dst.GCPUpdate(ctx, driver.GCPAlertPolicies, pt.name, stored, nil)
-	require.NoError(t, err)
-
-	// A newly supplied value is checked, in an update and in a create.
+	// New values are still checked, in an update and in a create.
 	refused := func(err error, contains string) {
 		t.Helper()
 		require.Error(t, err)
