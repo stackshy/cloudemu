@@ -73,7 +73,7 @@ take() {
   fi
 
   # Ask for a star only when /take is the first thing someone does here.
-  if [ "$taken" -eq 0 ] && [ "$(count "author:$LOGIN is:pr")" -eq 0 ]; then ask=$'\n\n'"$star"; fi
+  if [ "$taken" -eq 0 ] && [ "$(count "author:$LOGIN is:pr")" -eq 0 ] && [ "$(count "author:$LOGIN is:issue")" -eq 0 ]; then ask=$'\n\n'"$star"; fi
 
   # GitHub leaves out a person it can't assign and reports no error.
   now="$(gh api "repos/$REPO/issues/$NUMBER/assignees" -f "assignees[]=$LOGIN" --jq '[.assignees[].login] | join(" ")')"
