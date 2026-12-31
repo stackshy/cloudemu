@@ -105,4 +105,5 @@ func TestListNameFilterWildcardsSDK(t *testing.T) {
 	refused, ok := common.IsServiceError(err)
 	require.True(t, ok, "%v", err)
 	assert.Equal(t, http.StatusBadRequest, refused.GetHTTPStatusCode())
+	assert.Equal(t, "InvalidParameter", refused.GetCode())
 }

@@ -35,9 +35,9 @@ func checkTableFilter(f *driver.OCITableFilter) error {
 	return nil
 }
 
-// nameMatcher compiles OCI's name query parameter, a shell-glob pattern (*, ?
-// and []) that ignores case and covers the whole name. An empty pattern
-// matches every name; a malformed one is refused.
+// nameMatcher compiles OCI's name query parameter with path.Match: *, ?, and
+// [], ignoring case and covering the whole name. An empty pattern matches
+// every name; a pattern path.Match rejects is refused.
 func nameMatcher(pattern string) (func(name string) bool, error) {
 	if pattern == "" {
 		return func(string) bool { return true }, nil
