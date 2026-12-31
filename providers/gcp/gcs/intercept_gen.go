@@ -1067,6 +1067,19 @@ func (a *API) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteReques
 		func(ctx context.Context) (*driver.GCSRewriteResult, error) { return a.Mock.RewriteObjectGCS(ctx, req) })
 }
 
+func (a *API) ServiceAgentEmail(ctx context.Context, project string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ServiceAgentEmail(ctx, project)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ServiceAgentEmail", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project} },
+		func(ctx context.Context) (string, error) { return a.Mock.ServiceAgentEmail(ctx, project) })
+}
+
 func (a *API) SetACLGCS(ctx context.Context, bucket string, scope string, object string, mode string, entry []byte) ([]byte, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

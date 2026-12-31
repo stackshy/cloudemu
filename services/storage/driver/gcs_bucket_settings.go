@@ -21,6 +21,12 @@ type GCSKeyVerifier interface {
 	VerifyCustomerKeyGCS(objectSHA256, suppliedSHA256 string) error
 }
 
+// GCSServiceAgents names the service account Cloud Storage acts as in a
+// project.
+type GCSServiceAgents interface {
+	ServiceAgentEmail(ctx context.Context, project string) (string, error)
+}
+
 // GCSBucketOwner names the project a bucket belongs to.
 type GCSBucketOwner interface {
 	BucketProject(ctx context.Context, name string) (string, error)

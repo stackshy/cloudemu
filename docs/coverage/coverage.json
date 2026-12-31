@@ -31164,6 +31164,15 @@
         ]
       },
       {
+        "name": "GCSServiceAgents",
+        "doc": "GCSServiceAgents names the service account Cloud Storage acts as in a",
+        "operations": [
+          {
+            "name": "ServiceAgentEmail"
+          }
+        ]
+      },
+      {
         "name": "GCSSoftDelete",
         "doc": "GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring",
         "operations": [

@@ -153,6 +153,12 @@ GCSRewriter is objects.rewrite and objects.copy.
 
 - `RewriteObjectGCS`
 
+### GCSServiceAgents
+
+GCSServiceAgents names the service account Cloud Storage acts as in a
+
+- `ServiceAgentEmail`
+
 ### GCSSoftDelete
 
 GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring
