@@ -3,9 +3,8 @@ package cloudlogging
 import (
 	"net/http"
 	"strings"
-	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -91,11 +90,11 @@ func bucketConverter(parent string) func(*logdriver.LogBucket) logBucketJSON {
 }
 
 // serveBuckets serves a location's buckets and their views.
-func (h *Handler) serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+func serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	if bucket, rest, nested := strings.Cut(rt.id, "/"); nested {
 		collection, view, _ := strings.Cut(rest, "/")
 		if collection != viewsCollection {
-			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+			gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 			return
 		}
 
@@ -105,7 +104,7 @@ func (h *Handler) serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdr
 	}
 
 	if rt.verb != "" {
-		h.serveAsyncBucket(w, r, gcp, rt)
+		serveAsyncBucket(w, r, gcp, rt)
 		return
 	}
 
@@ -149,7 +148,12 @@ func createFromBody(
 		id = body.Name
 	}
 
-	b, err := gcp.CreateBucket(r.Context(), rt.parent, rt.location, &logdriver.LogBucket{
+	call := gcp.CreateBucket
+	if rt.verb == verbCreateAsync {
+		call = gcp.CreateBucketAsync
+	}
+
+	b, err := call(r.Context(), rt.parent, rt.location, &logdriver.LogBucket{
 		Name: id, Description: body.Description, RetentionDays: body.RetentionDays, Locked: body.Locked,
 		AnalyticsEnabled: body.AnalyticsEnabled, RestrictedFields: body.RestrictedFields,
 		IndexConfigs: body.indexConfigs(), CMEKKeyName: body.kmsKey(),
@@ -183,7 +187,12 @@ func updateFromBody(
 		return maskHas(mask, field)
 	}
 
-	b, err := gcp.UpdateBucket(r.Context(), rt.parent, rt.location, rt.id, &logdriver.BucketUpdate{
+	call := gcp.UpdateBucket
+	if rt.verb == verbUpdateAsync {
+		call = gcp.UpdateBucketAsync
+	}
+
+	b, err := call(r.Context(), rt.parent, rt.location, rt.id, &logdriver.BucketUpdate{
 		Description: body.Description, SetDescription: named("description", body.Description != ""),
 		RetentionDays: body.RetentionDays, SetRetentionDays: named("retentionDays", body.RetentionDays != 0),
 		Locked: body.Locked, SetLocked: named("locked", body.Locked),
@@ -198,16 +207,15 @@ func updateFromBody(
 }
 
 // serveAsyncBucket serves createAsync and updateAsync, which finish at once
-// and return a done operation holding the bucket. The operation is recorded, so
-// a later operations.get returns it again.
-func (h *Handler) serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+// and return a done operation holding the bucket.
+func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	run := createFromBody
 
 	switch {
 	case rt.verb == verbUpdateAsync && rt.id != "":
 		run = updateFromBody
 	case rt.verb != verbCreateAsync || rt.id != "":
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 		return
 	}
 
@@ -216,38 +224,12 @@ func (h *Handler) serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp l
 	}
 
 	if b, ok, err := run(w, r, gcp, rt); ok {
-		respond(w, b, err, func(b *logdriver.LogBucket) bucketOperationJSON {
-			out := bucketConverter(rt.parent)(b)
-			op := doneBucketOperation(b.UpdatedAt, &out)
-			h.ops.RegisterWithMetadata(op.Name, op.Response, op.Metadata)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
 
-			return op
-		})
-	}
-}
-
-// bucketOperationJSON is the google.longrunning.Operation of an async bucket
-// call.
-type bucketOperationJSON struct {
-	Name     string         `json:"name"`
-	Done     bool           `json:"done"`
-	Metadata map[string]any `json:"metadata"`
-	Response any            `json:"response"`
-}
-
-func doneBucketOperation(now time.Time, b *logBucketJSON) bucketOperationJSON {
-	const typePrefix = "type.googleapis.com/google.logging.v2."
-
-	location, _, _ := strings.Cut(b.Name, "/"+bucketsCollection+"/")
-
-	return bucketOperationJSON{
-		Name:     location + "/" + operationsCollection + "/" + opmeta.NewID(now),
-		Done:     true,
-		Metadata: map[string]any{typeKey: typePrefix + "BucketMetadata", "state": "OPERATION_STATE_SUCCEEDED"},
-		Response: struct {
-			Type string `json:"@type"`
-			logBucketJSON
-		}{typePrefix + "LogBucket", *b},
+		writeBucketOperation(w, r, rt.parent, b)
 	}
 }
 
@@ -285,13 +267,13 @@ func serveViews(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging
 		patch: func() {
 			var body logViewJSON
 			if gcprest.DecodeJSON(w, r, &body) {
-				mask := r.URL.Query().Get("updateMask")
-				if mask == "" {
-					mask = "filter,description"
+				var mask []string
+				if raw := r.URL.Query().Get("updateMask"); raw != "" {
+					mask = strings.Split(raw, ",")
 				}
 
 				v, err := gcp.UpdateView(r.Context(), rt.parent, rt.location, bucket, id,
-					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, strings.Split(mask, ","))
+					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, mask)
 				respond(w, v, err, convert)
 			}
 		},

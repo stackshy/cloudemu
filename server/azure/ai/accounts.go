@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 // armAccountBody is the ARM request body for an account PUT.
@@ -14,14 +15,15 @@ type armAccountBody struct {
 	SKU      *struct {
 		Name string `json:"name"`
 	} `json:"sku"`
-	Tags       map[string]string `json:"tags"`
+	Tags       map[string]string       `json:"tags"`
+	Identity   *azureidentity.Identity `json:"identity"`
 	Properties *struct {
 		CustomSubDomainName string `json:"customSubDomainName"`
 	} `json:"properties"`
 }
 
 func accountJSON(a *csdriver.Account) map[string]any {
-	return map[string]any{
+	out := map[string]any{
 		"id":       a.ID,
 		"name":     a.Name,
 		"type":     csProvider + "/accounts",
@@ -35,6 +37,12 @@ func accountJSON(a *csdriver.Account) map[string]any {
 			"customSubDomainName": a.CustomDomain,
 		},
 	}
+
+	if a.Identity != nil {
+		out["identity"] = a.Identity
+	}
+
+	return out
 }
 
 func (h *CognitiveServicesHandler) createOrUpdateAccount(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -49,6 +57,7 @@ func (h *CognitiveServicesHandler) createOrUpdateAccount(w http.ResponseWriter, 
 		Location:      body.Location,
 		Kind:          body.Kind,
 		Tags:          body.Tags,
+		Identity:      body.Identity,
 	}
 
 	if body.SKU != nil {
@@ -89,6 +98,7 @@ func (h *CognitiveServicesHandler) patchAccount(w http.ResponseWriter, r *http.R
 		SKU  *struct {
 			Name string `json:"name"`
 		} `json:"sku"`
+		Identity   *azureidentity.Identity `json:"identity"`
 		Properties *struct {
 			CustomSubDomainName *string `json:"customSubDomainName"`
 		} `json:"properties"`
@@ -98,7 +108,7 @@ func (h *CognitiveServicesHandler) patchAccount(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	upd := csdriver.AccountUpdate{Tags: body.Tags}
+	upd := csdriver.AccountUpdate{Tags: body.Tags, Identity: body.Identity}
 	if body.SKU != nil {
 		upd.SKUName = &body.SKU.Name
 	}

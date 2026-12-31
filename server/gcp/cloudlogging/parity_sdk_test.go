@@ -11,6 +11,9 @@ import (
 	logging "google.golang.org/api/logging/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -155,12 +158,12 @@ func TestSDKBucketAsync(t *testing.T) {
 // updateAsync can be polled, with Cloud Logging alone and next to Cloud Run
 // and Cloud Functions, which share the /v2 operations path.
 func TestSDKBucketAsyncOperationGet(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
 	for name, drivers := range map[string]gcpserver.Drivers{
-		"alone": {CloudLogging: cloud.CloudLogging},
+		"alone": {CloudLogging: cloud.CloudLogging, Operations: cloud.Operations},
 		"shared path": {
-			CloudLogging: cloud.CloudLogging, CloudRun: cloud.CloudRun, CloudFunctions: cloud.CloudFunctions,
+			CloudLogging: cloud.CloudLogging, Operations: cloud.Operations, CloudRun: cloud.CloudRun, CloudFunctions: cloud.CloudFunctions,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -227,7 +230,67 @@ func assertBucketOperation(t *testing.T, svc *logging.Service, name string, rete
 		t.Fatalf("operation response: %v", err)
 	}
 
-	if op.Name != name || !op.Done || len(op.Metadata) == 0 || bucket.RetentionDays != retentionDays {
+	var meta logging.BucketMetadata
+	if err := json.Unmarshal(op.Metadata, &meta); err != nil {
+		t.Fatal(err)
+	}
+
+	if meta.State != "OPERATION_STATE_SUCCEEDED" || meta.StartTime == "" || meta.EndTime == "" {
+		t.Errorf("unexpected bucket operation metadata: %s", op.Metadata)
+	}
+
+	if op.Name != name || !op.Done || bucket.RetentionDays != retentionDays {
 		t.Errorf("Operations.Get(%s) = %+v, bucket %+v; want done with retentionDays %d", name, op, bucket, retentionDays)
+	}
+}
+
+func TestSDKBucketOperationsAfterRestore(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	svc := newLoggingServiceFor(t, gcpserver.Drivers{CloudLogging: cloud.CloudLogging, Operations: cloud.Operations})
+	parent := parityParent + "/locations/global"
+	buckets := svc.Projects.Locations.Buckets
+
+	if _, err := buckets.Create(parent, &logging.LogBucket{}).BucketId("sync").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := buckets.CreateAsync(parent, &logging.LogBucket{RetentionDays: 8}).BucketId("async").Context(ctx).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = buckets.CreateAsync(parent, &logging.LogBucket{}).BucketId("async").Context(ctx).Do()
+	assertCode(t, "CreateAsync(duplicate)", err, 409)
+
+	// Only restore the operations. Polling cannot rely on a live bucket or the original server.
+	seg, err := snapshottest.Take(ctx, cloud.Operations, snapshot.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	if err := dst.Operations.Restore(ctx, seg); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := newLoggingServiceFor(t, gcpserver.Drivers{
+		CloudLogging: dst.CloudLogging, Operations: dst.Operations, CloudRun: dst.CloudRun, CloudFunctions: dst.CloudFunctions,
+	})
+	assertBucketOperation(t, restored, op.Name, 8)
+
+	ops := restored.Projects.Locations.Operations
+	page, err := ops.List(parent).Context(ctx).Do()
+	if err != nil || len(page.Operations) != 1 || page.Operations[0].Name != op.Name {
+		t.Fatalf("List = %+v, %v, want only %s", page, err, op.Name)
+	}
+
+	if _, err := ops.Cancel(op.Name, &logging.CancelOperationRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := ops.Get(op.Name).Context(ctx).Do()
+	if err != nil || got.Error == nil || got.Error.Code != 1 || len(got.Response) != 0 {
+		t.Fatalf("Get after cancel = %+v, %v", got, err)
 	}
 }

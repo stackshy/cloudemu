@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 )
 
@@ -149,7 +150,7 @@ func (h *Handler) invokeModel(w http.ResponseWriter, r *http.Request, modelID st
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "ValidationException", "read body: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 
 		return
 	}
@@ -166,12 +167,7 @@ func (h *Handler) invokeModel(w http.ResponseWriter, r *http.Request, modelID st
 		return
 	}
 
-	ct := res.ContentType
-	if ct == "" {
-		ct = contentTypeJSON
-	}
-
-	w.Header().Set("Content-Type", ct)
+	w.Header().Set("Content-Type", res.ContentType)
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(res.Body)
 }
@@ -348,7 +344,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "ValidationException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}

@@ -62,7 +62,7 @@ func (h *Handler) serveExtensions(w http.ResponseWriter, r *http.Request, rp azu
 
 	switch r.Method {
 	case http.MethodPut, http.MethodPatch:
-		putExtension(w, r, rp, store, inst.ID, inst.Region)
+		putExtension(w, r, rp, store, inst.ID)
 	case http.MethodGet:
 		ext, gerr := store.GetVMExtension(r.Context(), inst.ID, rp.SubResourceName)
 		if gerr != nil {
@@ -114,7 +114,7 @@ func listExtensions(
 //nolint:gocritic // rp is a request-scoped value
 func putExtension(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
-	store computedriver.AzureVMExtensions, instanceID, vmLocation string,
+	store computedriver.AzureVMExtensions, instanceID string,
 ) {
 	var req extensionRequest
 	if !azurearm.DecodeJSON(w, r, &req) {
@@ -123,7 +123,7 @@ func putExtension(
 
 	ext := computedriver.AzureVMExtension{
 		Name:       rp.SubResourceName,
-		Location:   defaultIfEmpty(req.Location, defaultIfEmpty(vmLocation, defaultVMSSLocation)),
+		Location:   req.Location,
 		Tags:       req.Tags,
 		Properties: req.Properties,
 	}

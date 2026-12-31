@@ -24,9 +24,9 @@ type emrSnapshot struct {
 	NextID    int64           `json:"nextId,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused
 // because EMR holds control-plane metadata only.
-func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (s *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -48,14 +48,14 @@ func (s *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		NextID:    s.nextID,
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds the mock's state under the original cluster, step, instance
 // group, and security-configuration identities.
-func (s *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (s *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap emrSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("emr: parse snapshot: %w", err)
 	}
 

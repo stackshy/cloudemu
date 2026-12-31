@@ -1,0 +1,79 @@
+== shards on a standard cache
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"shardCount/replicasPerPrimary require a Premium SKU"}}
+== replicas without a sku
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"shardCount/replicasPerPrimary require a Premium SKU"}}
+== update of a missing cache
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache c1 not found in resource group rg"}}
+== shards on a missing cache
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"shardCount/replicasPerPrimary require a Premium SKU"}}
+== setup a cache without a location, family or version
+201
+== the cache
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/c1","name":"c1","type":"Microsoft.Cache/redis","location":"eastus","properties":{"provisioningState":"Succeeded","redisVersion":"6.0","sku":{"name":"Standard","family":"C","capacity":1},"hostName":"c1.redis.cache.windows.net","sslPort":6380,"port":6379,"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
+== setup a premium cache
+201
+== the premium cache
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/p1","name":"p1","type":"Microsoft.Cache/redis","location":"westus","properties":{"provisioningState":"Succeeded","redisVersion":"7","sku":{"name":"Premium","family":"P","capacity":1},"hostName":"p1.redis.cache.windows.net","sslPort":6380,"port":6379,"shardCount":2,"enableNonSslPort":false,"publicNetworkAccess":"Enabled"}}
+== a missing cache
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache \"ghost\" not found"}}
+== the cache of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache c1 not found in resource group rg2"}}
+== update from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache c1 not found in resource group rg2"}}
+== create over the name of another resource group
+409 application/json
+{"error":{"code":"Conflict","message":"cache \"c1\" already exists"}}
+== delete from another resource group
+204 application/json
+
+== keys of a missing cache
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache \"ghost\" not found"}}
+== keys of a cache of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache c1 not found in resource group rg2"}}
+== regenerate an unknown key
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"keyType must be Primary or Secondary"}}
+== regenerate an unknown key of a missing cache
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"keyType must be Primary or Secondary"}}
+== regenerate a key of a cache of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"cache c1 not found in resource group rg2"}}
+== patch schedule of a missing cache
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'ghost' not found."}}
+== patch schedule of a cache of another resource group
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"Can not perform requested operation on nested resource. Parent resource 'c1' not found."}}
+== patch schedule without properties
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"properties.scheduleEntries is required"}}
+== patch schedule without entries
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"scheduleEntries must contain at least one entry"}}
+== patch schedule without a start hour
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"startHourUtc is required"}}
+== patch schedule with an hour out of range
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"startHourUtc -1 must be between 0 and 23"}}
+== patch schedule
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Cache/redis/c1/patchSchedules/default","name":"c1/default","type":"Microsoft.Cache/Redis/PatchSchedules","location":"eastus","properties":{"scheduleEntries":[{"dayOfWeek":"Monday","startHourUtc":2,"maintenanceWindow":"PT5H"}]}}
+== firewall rule without properties
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"properties.startIP and endIP are required"}}
+== firewall rule with empty properties
+400 application/json
+{"error":{"code":"InvalidRequestBody","message":"startIP \"\" is not a valid IPv4 address"}}

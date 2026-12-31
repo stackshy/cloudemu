@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 )
 
 func TestSDKSQLScriptsControlPlane(t *testing.T) {
@@ -98,7 +100,7 @@ func TestSDKSQLStateSurvivesSnapshot(t *testing.T) {
 		UniqueKeyPolicy: &armcosmos.UniqueKeyPolicy{UniqueKeys: []*armcosmos.UniqueKey{{Paths: []*string{to.Ptr("/email")}}}},
 	}, &armcosmos.CreateUpdateOptions{AutoscaleSettings: &armcosmos.AutoscaleSettings{MaxThroughput: to.Ptr[int32](4000)}})
 
-	data, err := src.CosmosDB.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src.CosmosDB, snapshot.Options{})
 	require.NoError(t, err)
 
 	dst := cloudemu.NewAzure()

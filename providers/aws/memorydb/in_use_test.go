@@ -59,7 +59,7 @@ func TestUpdateClusterRefusedKeepsACL(t *testing.T) {
 			t.Fatalf("%s: accepted", name)
 		}
 
-		var api *mdbdriver.APIError
+		var api *cerrors.Error
 		if _, err := m.DeleteACL(ctx, "old"); !errors.As(err, &api) || !cerrors.IsFailedPrecondition(err) {
 			t.Fatalf("%s: delete the ACL in use: got %v", name, err)
 		}

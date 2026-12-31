@@ -7,41 +7,26 @@ import (
 
 // notFound builds a ResourceNotFoundException-tagged error.
 func notFound(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExResourceNotFound,
-		Err:       errors.Newf(errors.NotFound, format, args...),
-	}
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, format, args...)
 }
 
 // conflict builds a ConflictException-tagged error for a duplicate resource.
 func conflict(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExConflict,
-		Err:       errors.Newf(errors.AlreadyExists, format, args...),
-	}
+	return errors.NewReasonf(errors.AlreadyExists, driver.ExConflict, format, args...)
 }
 
 // unsupported builds an UnsupportedOperationException-tagged error.
 func unsupported(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExUnsupportedOp,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExUnsupportedOp, format, args...)
 }
 
 // validation builds a ValidationException-tagged error for invalid input.
 func validation(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExValidation,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExValidation, format, args...)
 }
 
 // connectorFailure builds a ConnectorServerException-tagged error: the connector
 // endpoint could not return the data.
 func connectorFailure(format string, args ...any) error {
-	return &driver.APIError{
-		Exception: driver.ExConnectorServer,
-		Err:       errors.Newf(errors.InvalidArgument, format, args...),
-	}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExConnectorServer, format, args...)
 }

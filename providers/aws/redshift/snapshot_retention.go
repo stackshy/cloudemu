@@ -28,17 +28,11 @@ func validateManualRetention(days int) error {
 }
 
 // readSnapshotLocked returns the copy a read hands out: live tags from the
-// store, -1 for rows saved before retention was stored, and the days left
-// (none for -1). The caller holds m.mu.
+// store and the days left (none for -1). The caller holds m.mu.
 //
 //nolint:gocritic // takes a value on purpose: it returns an independent copy.
 func (m *Mock) readSnapshotLocked(snap rdbdriver.ClusterSnapshot) rdbdriver.ClusterSnapshot {
 	snap.Tags = m.tagsLocked(snap.ARN)
-
-	if snap.ManualSnapshotRetentionPeriod == 0 {
-		snap.ManualSnapshotRetentionPeriod = manualRetentionIndefinite
-	}
-
 	snap.ManualSnapshotRemainingDays = nil
 
 	if days := snap.ManualSnapshotRetentionPeriod; days != manualRetentionIndefinite {

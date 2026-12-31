@@ -1,0 +1,7 @@
+# a job with an input without a name
+PUT rg:Microsoft.StreamAnalytics/streamingjobs/j?api-version=2020-03-01
+{"location":"eastus","properties":{"inputs":[{"properties":{"type":"Stream"}}]}}
+
+# a job with a transformation without a name
+PUT rg:Microsoft.StreamAnalytics/streamingjobs/k?api-version=2020-03-01
+{"location":"eastus","properties":{"transformation":{"properties":{"query":"q"}}}}

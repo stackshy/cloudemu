@@ -2,7 +2,6 @@ package kms_test
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -98,9 +97,8 @@ func TestCreateGrantPrincipalValidation(t *testing.T) {
 		t.Fatalf("pattern violation: err = %v", err)
 	}
 
-	var apiErr *driver.APIError
-	if errors.As(err, &apiErr) {
-		t.Fatalf("pattern violation should be a plain validation error, got %s", apiErr.Exception)
+	if reason := cerrors.ReasonOf(err); reason != "" {
+		t.Fatalf("pattern violation should be a plain validation error, got %s", reason)
 	}
 
 	const wantMsg = "1 validation error detected: Value 'has space' at 'granteePrincipal' failed to satisfy constraint: " +

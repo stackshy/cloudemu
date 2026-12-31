@@ -56,7 +56,7 @@ func encodePageToken(offset int) string {
 }
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.notif.(topicTagger)
+	tagger, ok := h.notif.(notifdriver.SNSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return
@@ -75,7 +75,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request) {
-	tagger, ok := h.notif.(topicTagger)
+	tagger, ok := h.notif.(notifdriver.SNSTagger)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "tagging not supported"))
 		return

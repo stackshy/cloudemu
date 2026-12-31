@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"time"
@@ -19,7 +20,7 @@ func (s *Mock) buildInstanceGroups(c *driver.Cluster, in *driver.JobFlowInstance
 
 	if len(in.InstanceGroups) > 0 {
 		for _, cfg := range in.InstanceGroups {
-			c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, cfg, now))
+			c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, &cfg, now))
 		}
 
 		return
@@ -33,7 +34,7 @@ func (s *Mock) buildInstanceGroups(c *driver.Cluster, in *driver.JobFlowInstance
 		Name: strPtr("Master"), InstanceRole: "MASTER",
 		InstanceType: in.MasterInstanceType, InstanceCount: int32Ptr(1),
 	}
-	c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, master, now))
+	c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, &master, now))
 
 	coreCount := derefInt32(in.InstanceCount) - 1
 	if coreCount <= 0 {
@@ -49,12 +50,12 @@ func (s *Mock) buildInstanceGroups(c *driver.Cluster, in *driver.JobFlowInstance
 		Name: strPtr("Core"), InstanceRole: "CORE",
 		InstanceType: slaveType, InstanceCount: int32Ptr(coreCount),
 	}
-	c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, core, now))
+	c.InstanceGroups = append(c.InstanceGroups, s.buildGroup(c, &core, now))
 }
 
 // buildGroup creates one running driver.Instance group (and its instances) and indexes
 // it for ModifyInstanceGroups lookup.
-func (s *Mock) buildGroup(c *driver.Cluster, cfg driver.InstanceGroupConfigInput, now time.Time) *driver.InstanceGroup {
+func (s *Mock) buildGroup(c *driver.Cluster, cfg *driver.InstanceGroupConfigInput, now time.Time) *driver.InstanceGroup {
 	count := derefInt32(cfg.InstanceCount)
 	g := &driver.InstanceGroup{
 		ID:           s.newID("ig-"),
@@ -67,6 +68,8 @@ func (s *Mock) buildGroup(c *driver.Cluster, cfg driver.InstanceGroupConfigInput
 		Running:      count,
 		State:        igStateRunning,
 		Created:      now,
+
+		Configurations: copyConfigurations(cfg.Configurations),
 	}
 
 	s.fillInstances(c, g, now)
@@ -145,7 +148,7 @@ func recordBootstrap(c *driver.Cluster, actions []driver.BootstrapActionConfigIn
 
 // AddInstanceGroups appends driver.Instance groups to a live driver.Cluster (AddInstanceGroups).
 func (s *Mock) AddInstanceGroups(
-	clusterID string, groups []driver.InstanceGroupConfigInput,
+	_ context.Context, clusterID string, groups []driver.InstanceGroupConfigInput,
 ) (result *driver.Cluster, groupIDs []string, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -167,7 +170,7 @@ func (s *Mock) AddInstanceGroups(
 	ids := make([]string, 0, len(groups))
 
 	for _, cfg := range groups {
-		g := s.buildGroup(c, cfg, now)
+		g := s.buildGroup(c, &cfg, now)
 		c.InstanceGroups = append(c.InstanceGroups, g)
 		ids = append(ids, g.ID)
 	}
@@ -177,8 +180,9 @@ func (s *Mock) AddInstanceGroups(
 	return copyCluster(c), ids, nil
 }
 
-// ModifyInstanceGroups resizes driver.Instance groups by id (ModifyInstanceGroups).
-func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) error {
+// ModifyInstanceGroups resizes and reconfigures driver.Instance groups by id
+// (ModifyInstanceGroups).
+func (s *Mock) ModifyInstanceGroups(_ context.Context, configs []driver.InstanceGroupModifyInput) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -189,7 +193,7 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 	now := s.clock.Now().UTC()
 
 	for _, cfg := range configs {
-		if cfg.InstanceCount == nil {
+		if cfg.InstanceCount == nil && cfg.Configurations == nil {
 			continue
 		}
 
@@ -203,8 +207,12 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 		c := s.clusterOf(g.ID)
 		replaceGroup(c, g)
 
-		g.Requested = *cfg.InstanceCount
-		g.Running = *cfg.InstanceCount
+		if cfg.InstanceCount != nil {
+			g.Requested = *cfg.InstanceCount
+			g.Running = *cfg.InstanceCount
+		}
+
+		reconfigure(g, &cfg)
 
 		if c != nil {
 			s.fillInstances(c, g, now)
@@ -229,6 +237,10 @@ func (s *Mock) validateModifyInstanceGroups(configs []driver.InstanceGroupModify
 		if c != nil && isTerminal(c.State) {
 			return cerrors.Newf(cerrors.FailedPrecondition,
 				"Instance group '%s' cannot be modified because the cluster is terminated.", g.ID)
+		}
+
+		if err := validateReconfigurationType(cfg.ReconfigurationType); err != nil {
+			return err
 		}
 
 		if cfg.InstanceCount == nil {
@@ -262,7 +274,7 @@ func (s *Mock) clusterOf(groupID string) *driver.Cluster {
 }
 
 // ListInstanceGroups returns a driver.Cluster's driver.Instance groups (ListInstanceGroups).
-func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, error) {
+func (s *Mock) ListInstanceGroups(_ context.Context, clusterID string) ([]*driver.InstanceGroup, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -281,7 +293,7 @@ func (s *Mock) ListInstanceGroups(clusterID string) ([]*driver.InstanceGroup, er
 
 // ListInstances returns a driver.Cluster's instances, filtered by group id/type and
 // state (ListInstances).
-func (s *Mock) ListInstances(clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
+func (s *Mock) ListInstances(_ context.Context, clusterID string, f driver.InstanceFilter) ([]*driver.Instance, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -308,7 +320,7 @@ func (s *Mock) ListInstances(clusterID string, f driver.InstanceFilter) ([]*driv
 }
 
 // ListBootstrapActions returns a driver.Cluster's bootstrap actions (ListBootstrapActions).
-func (s *Mock) ListBootstrapActions(clusterID string) ([]driver.BootstrapAction, error) {
+func (s *Mock) ListBootstrapActions(_ context.Context, clusterID string) ([]driver.BootstrapAction, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

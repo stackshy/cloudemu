@@ -2,43 +2,36 @@ package cloudemu_test
 
 import (
 	"context"
-	"flag"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
-	cloudemu "github.com/stackshy/cloudemu/v2/contrib/testcontainers"
+	cloudemu "github.com/stackshy/cloudemu/contrib/testcontainers"
 )
 
 // testImage is built once from the repo Dockerfile so the test doesn't depend
 // on a published image. Override with CLOUDEMU_TEST_IMAGE to use another tag.
 const testImage = "cloudemu:tctest"
 
-// dockerOK is set by TestMain when the container tests can run. Tests that need
-// no Docker run either way.
-var dockerOK bool //nolint:gochecknoglobals // set once in TestMain, read by tests
-
+// requireDocker fails a container test on a host without Docker. It does not
+// skip: a skipped test would leave the CI job green with no container started.
 func requireDocker(t *testing.T) {
 	t.Helper()
-	if !dockerOK {
-		t.Skip("needs Docker (skipped in -short, with CLOUDEMU_SKIP_DOCKER, or when docker is missing)")
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Fatalf("this test needs Docker: %v. Without it, run only go test -run TestWithEnforceAuth", err)
 	}
 }
 
 func TestMain(m *testing.M) {
-	flag.Parse() // so testing.Short() is readable here
-	if testing.Short() || os.Getenv("CLOUDEMU_SKIP_DOCKER") != "" {
-		os.Exit(m.Run())
-	}
-	if _, err := exec.LookPath("docker"); err != nil {
-		os.Exit(m.Run()) // no docker → only the Docker-free tests run
-	}
-	dockerOK = true
-	if os.Getenv("CLOUDEMU_TEST_IMAGE") == "" {
+	if _, err := exec.LookPath("docker"); err == nil && os.Getenv("CLOUDEMU_TEST_IMAGE") == "" {
 		build := exec.Command("docker", "build", "-t", testImage, "../..")
 		build.Stdout, build.Stderr = os.Stderr, os.Stderr
 		if err := build.Run(); err != nil {
@@ -146,6 +139,79 @@ func TestEnforceAuthAdminToken(t *testing.T) {
 	if err := ctr.Seed(ctx, fixture); err != nil {
 		t.Fatalf("Seed with the token: %v", err)
 	}
+}
+
+// TestKubernetesEndpoint reads the API of an EKS cluster at KubernetesEndpoint
+// and the path of the cluster, and trusts only the CA that EKS returns.
+func TestKubernetesEndpoint(t *testing.T) {
+	requireDocker(t)
+	ctx := context.Background()
+
+	ctr, err := cloudemu.Run(ctx, cloudemu.WithImage(image()))
+	if err != nil {
+		t.Fatalf("Run: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_ = ctr.Terminate(ctx)
+	})
+
+	aws, err := ctr.AWSEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("AWSEndpoint: %v", err)
+	}
+	k8s, err := ctr.KubernetesEndpoint(ctx)
+	if err != nil {
+		t.Fatalf("KubernetesEndpoint: %v", err)
+	}
+
+	path, ca := createCluster(t, aws)
+	pool := x509.NewCertPool()
+	if !pool.AppendCertsFromPEM(ca) {
+		t.Fatalf("EKS returned no CA certificate: %q", ca)
+	}
+	client := &http.Client{Transport: &http.Transport{
+		// The name is in the certificate; the address of a Docker host may not be.
+		TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: pool, ServerName: "localhost"},
+	}}
+
+	resp, err := client.Get(k8s + path + "/api/v1/namespaces/default")
+	if err != nil {
+		t.Fatalf("GET the default namespace: %v", err)
+	}
+	defer resp.Body.Close()
+	if body, _ := io.ReadAll(resp.Body); resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET %s = %d: %s", resp.Request.URL, resp.StatusCode, body)
+	}
+}
+
+// createCluster makes an EKS cluster and returns the path of its API and its CA.
+func createCluster(t *testing.T, aws string) (path string, ca []byte) {
+	t.Helper()
+	resp, err := http.Post(aws+"/clusters", "application/json", strings.NewReader(`{
+		"name": "tc", "roleArn": "arn:aws:iam::000000000000:role/eks",
+		"resourcesVpcConfig": {"subnetIds": ["subnet-a", "subnet-b"]}}`))
+	if err != nil {
+		t.Fatalf("create the cluster: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var out struct {
+		Cluster struct {
+			Endpoint             string
+			CertificateAuthority struct{ Data []byte }
+		}
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("create the cluster = %d, decode: %v", resp.StatusCode, err)
+	}
+
+	u, err := url.Parse(out.Cluster.Endpoint)
+	if err != nil {
+		t.Fatalf("cluster endpoint: %v", err)
+	}
+	return u.Path, out.Cluster.CertificateAuthority.Data
 }
 
 func put(t *testing.T, url, body string) {

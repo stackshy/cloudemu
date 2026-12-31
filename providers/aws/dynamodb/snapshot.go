@@ -4,7 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/itemindex"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -22,6 +26,15 @@ type dynamoSnapshot struct {
 	Tables       map[string]*tableSnapshot          `json:"tables,omitempty"`
 	Backups      map[string]*backupSnapshot         `json:"backups,omitempty"`
 	GlobalTables map[string]*driver.GlobalTableInfo `json:"globalTables,omitempty"`
+	// TransactTokens are the ClientRequestTokens still remembered.
+	TransactTokens map[string]transactTokenSnapshot `json:"transactTokens,omitempty"`
+}
+
+// transactTokenSnapshot is one remembered ClientRequestToken's serialized
+// state.
+type transactTokenSnapshot struct {
+	Fingerprint string    `json:"fingerprint"`
+	StoredAt    time.Time `json:"storedAt"`
 }
 
 // backupSnapshot is one on-demand backup's serialized state: its description
@@ -33,7 +46,7 @@ type backupSnapshot struct {
 
 type tableSnapshot struct {
 	Config        driver.TableConfig                   `json:"config"`
-	Items         map[string]map[string]any            `json:"items,omitempty"`
+	Items         map[string]item                      `json:"items,omitempty"`
 	TTLConfig     driver.TTLConfig                     `json:"ttlConfig,omitempty"`
 	StreamConfig  driver.StreamConfig                  `json:"streamConfig,omitempty"`
 	StreamRecords []driver.StreamRecord                `json:"streamRecords,omitempty"`
@@ -50,26 +63,39 @@ type ciSnapshot struct {
 	LastUpdateUnix float64 `json:"lastUpdateUnix,omitempty"`
 }
 
-// Snapshot captures every table's full state as JSON. includeAssets is unused.
+// Snapshot captures every table's full state as JSON. IncludeBodies is unused.
 // DynamoDB items are the resource, so they are always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := dynamoSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables))}
+	f := frozenState{items: make(map[string]memstore.View[item], len(m.tables))}
+	snap := &f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(m.tables))
 
 	for name, td := range m.tables {
+		// Writers edit the table's fields in place, and replace items and stream
+		// records whole.
+		cfg, _ := memstore.CloneTree(td.config).(driver.TableConfig)
+
 		snap.Tables[name] = &tableSnapshot{
-			Config:        td.config,
-			Items:         td.items.All(),
+			Config:        cfg,
 			TTLConfig:     td.ttlConfig,
 			StreamConfig:  td.streamConfig,
-			StreamRecords: td.streamRecords,
+			StreamRecords: slices.Clip(td.streamRecords),
 			SeqCounter:    td.seqCounter.Load(),
-			Tags:          td.tags,
+			Tags:          maps.Clone(td.tags),
 			PITREnabled:   td.pitrEnabled,
-			KinesisDests:  td.kinesisDests,
+			KinesisDests:  maps.Clone(td.kinesisDests),
 			CI:            ciToSnapshot(td.ci),
+		}
+		f.items[name] = td.items.View()
+	}
+
+	if len(m.txIdempotency) > 0 {
+		snap.TransactTokens = make(map[string]transactTokenSnapshot, len(m.txIdempotency))
+		for token, rec := range m.txIdempotency {
+			snap.TransactTokens[token] = transactTokenSnapshot{Fingerprint: rec.fingerprint, StoredAt: rec.storedAt}
 		}
 	}
 
@@ -89,14 +115,34 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
-	return json.Marshal(snap)
+	return &f, nil
+}
+
+// frozenState is the state at the moment of a Snapshot, with the items of the
+// tables apart: they go into the tables when it is encoded.
+type frozenState struct {
+	dynamoSnapshot
+	items map[string]memstore.View[item]
+}
+
+func (f *frozenState) Encode(ctx context.Context, e *snapshot.Encoder) error {
+	snap := f.dynamoSnapshot
+	snap.Tables = make(map[string]*tableSnapshot, len(f.Tables))
+
+	for name, frozen := range f.Tables {
+		table := *frozen
+		table.Items = maps.Collect(f.items[name].All())
+		snap.Tables[name] = &table
+	}
+
+	return snapshot.Value(snap).Encode(ctx, e)
 }
 
 // Restore rebuilds every table under its original name and item keys, retyping
 // item numbers back into expr.Number so exact decimals survive the round-trip.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dynamoSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("dynamodb: parse snapshot: %w", err)
 	}
 
@@ -106,7 +152,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	for name, ts := range snap.Tables {
 		td := &tableData{
 			config:        ts.Config,
-			items:         memstore.New[map[string]any](),
+			items:         itemindex.NewItems[item](itemindex.Views(&ts.Config)),
 			ttlConfig:     ts.TTLConfig,
 			streamConfig:  ts.StreamConfig,
 			streamRecords: ts.StreamRecords,
@@ -131,6 +177,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 
 		m.backups[arn] = &backupData{info: bs.Info, items: items}
+	}
+
+	for token, rec := range snap.TransactTokens {
+		m.txIdempotency[token] = txIdempotencyRecord{fingerprint: rec.Fingerprint, storedAt: rec.StoredAt}
 	}
 
 	for name, info := range snap.GlobalTables {

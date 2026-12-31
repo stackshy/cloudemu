@@ -16,7 +16,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -122,6 +121,13 @@ type pendingEntry struct {
 	entry         driver.GCPLogEntry
 }
 
+// RecordAuditEntry stores one Cloud Audit Log entry of a served request.
+//
+//cloudemu:nointercept the sink the server reports every request to; no Cloud Logging operation
+func (m *Mock) RecordAuditEntry(ctx context.Context, e *driver.GCPLogEntry) error {
+	return m.WriteEntries(ctx, &driver.WriteEntriesRequest{Entries: []driver.GCPLogEntry{*e}})
+}
+
 // WriteEntries validates and stores a batch. Without PartialSuccess one bad
 // entry rejects the whole request.
 func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest) error {
@@ -148,7 +154,7 @@ func (m *Mock) WriteEntries(ctx context.Context, req *driver.WriteEntriesRequest
 	}
 
 	if first != nil {
-		return &driver.EntryErrors{Err: first, Entries: failed}
+		return errors.WithDetail(first, driver.EntryFailures{Entries: failed})
 	}
 
 	return nil
@@ -337,9 +343,7 @@ func truncateLabels(in map[string]string) map[string]string {
 
 func newInsertID() string {
 	b := make([]byte, insertIDBytes)
-	if _, err := rand.Read(b); err != nil {
-		return strconv.FormatInt(time.Now().UnixNano(), 36)
-	}
+	_, _ = rand.Read(b) // never fails
 
 	return hex.EncodeToString(b)
 }
@@ -361,7 +365,7 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 			return err
 		}
 
-		key := projectctx.Key(storeProject(p.parent), p.logID)
+		key := scope.Key(storeProject(p.parent), p.logID)
 		if _, ok := byLog[key]; !ok {
 			order = append(order, key)
 		}
@@ -370,8 +374,8 @@ func (m *Mock) store(ctx context.Context, pending []pendingEntry, now time.Time)
 	}
 
 	for _, key := range order {
-		project, logID, _ := projectctx.Split(key)
-		if err := m.appendEvents(projectctx.WithProject(ctx, project), logID, byLog[key]); err != nil {
+		project, logID, _ := scope.Split(key)
+		if err := m.appendEvents(scope.WithProject(ctx, project), logID, byLog[key]); err != nil {
 			return err
 		}
 	}
@@ -575,10 +579,7 @@ func (m *Mock) matching(t *listTarget, g *logGroup, filter node) []driver.GCPLog
 	var out []driver.GCPLogEntry
 
 	for _, s := range g.streams.SortedValues() {
-		s.mu.RLock()
-		events := append([]driver.LogEvent(nil), s.events...)
-		stream := s.info.Name
-		s.mu.RUnlock()
+		events, stream := s.events, s.info.Name
 
 		for i := range events {
 			if events[i].Timestamp.Before(cutoff) {

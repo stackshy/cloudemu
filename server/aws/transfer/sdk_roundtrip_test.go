@@ -8,13 +8,12 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awstransfer "github.com/aws/aws-sdk-go-v2/service/transfer"
 	transfertypes "github.com/aws/aws-sdk-go-v2/service/transfer/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -32,13 +31,7 @@ func newTransferClient(t *testing.T) *awstransfer.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awstransfer.NewFromConfig(cfg, func(o *awstransfer.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -193,5 +186,73 @@ func TestSDKDescribeServerNotFound(t *testing.T) {
 		}
 
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestSDKServerValidationAndUnknownTagARN(t *testing.T) {
+	ctx := context.Background()
+	c := newTransferClient(t)
+
+	_, err := c.CreateServer(ctx, &awstransfer.CreateServerInput{
+		Protocols: []transfertypes.Protocol{transfertypes.ProtocolFtp},
+	})
+
+	var ir *transfertypes.InvalidRequestException
+	if !errors.As(err, &ir) {
+		t.Fatalf("FTP on PUBLIC err = %v, want InvalidRequestException", err)
+	}
+
+	created, err := c.CreateServer(ctx, &awstransfer.CreateServerInput{
+		EndpointType: transfertypes.EndpointTypeVpc,
+	})
+	if err != nil {
+		t.Fatalf("CreateServer VPC: %v", err)
+	}
+
+	id := aws.ToString(created.ServerId)
+
+	_, err = c.UpdateServer(ctx, &awstransfer.UpdateServerInput{
+		ServerId:             aws.String(id),
+		IdentityProviderType: transfertypes.IdentityProviderTypeAwsLambda,
+		Protocols:            []transfertypes.Protocol{transfertypes.ProtocolSftp, transfertypes.ProtocolFtp},
+	})
+	if err != nil {
+		t.Fatalf("UpdateServer with AWS_LAMBDA and FTP: %v", err)
+	}
+
+	desc, err := c.DescribeServer(ctx, &awstransfer.DescribeServerInput{ServerId: aws.String(id)})
+	if err != nil {
+		t.Fatalf("DescribeServer: %v", err)
+	}
+
+	if desc.Server.IdentityProviderType != transfertypes.IdentityProviderTypeAwsLambda || len(desc.Server.Protocols) != 2 {
+		t.Fatalf("unexpected updated server: %+v", desc.Server)
+	}
+
+	_, err = c.UpdateServer(ctx, &awstransfer.UpdateServerInput{
+		ServerId:             aws.String(id),
+		IdentityProviderType: "BOGUS",
+	})
+	if !errors.As(err, &ir) {
+		t.Fatalf("bogus IdentityProviderType err = %v, want InvalidRequestException", err)
+	}
+
+	unknownARN := "arn:aws:transfer:us-east-1:123456789012:server/s-0000000000000000f"
+
+	_, err = c.TagResource(ctx, &awstransfer.TagResourceInput{
+		Arn:  aws.String(unknownARN),
+		Tags: []transfertypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}},
+	})
+
+	var nf *transfertypes.ResourceNotFoundException
+	if !errors.As(err, &nf) {
+		t.Fatalf("TagResource unknown ARN err = %v, want ResourceNotFoundException", err)
+	}
+
+	_, err = c.ListTagsForResource(ctx, &awstransfer.ListTagsForResourceInput{
+		Arn: aws.String(unknownARN),
+	})
+	if !errors.As(err, &nf) {
+		t.Fatalf("ListTagsForResource unknown ARN err = %v, want ResourceNotFoundException", err)
 	}
 }

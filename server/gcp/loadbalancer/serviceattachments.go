@@ -1,10 +1,7 @@
 package loadbalancer
 
 import (
-	"context"
 	"net/http"
-	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -20,7 +17,7 @@ import (
 // Surface: insert, get, list, patch (JSON merge patch), delete. The records and
 // the connection decisions live in the provider (GCPServiceAttachmentStore);
 // this handler only shapes the wire. Every mutation answers a DONE
-// compute#operation in the shared OperationRegistry.
+// compute#operation.
 const resourceServiceAttachments = lbdriver.GCPServiceAttachmentCollection
 
 // serviceAttachmentOutputOnly are members a client may echo back from a get
@@ -44,14 +41,13 @@ func (h *Handler) serviceAttachmentStore() (lbdriver.GCPServiceAttachmentStore, 
 func (h *Handler) routeServiceAttachments(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.serviceAttachmentStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"load balancer driver has no service attachment store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no service attachment store"))
 
 		return
 	}
 
 	if rp.Scope != gcprest.ScopeRegions {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "serviceAttachments are regional resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "serviceAttachments are regional resources"))
 		return
 	}
 
@@ -61,7 +57,7 @@ func (h *Handler) routeServiceAttachments(w http.ResponseWriter, r *http.Request
 	case rp.Action == "":
 		h.routeServiceAttachmentItem(w, r, rp, store)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -81,7 +77,7 @@ func (h *Handler) routeServiceAttachmentCollection(w http.ResponseWriter, r *htt
 
 		writeGCPResourceList(w, r, rp, items)
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -106,10 +102,10 @@ func (h *Handler) routeServiceAttachmentItem(w http.ResponseWriter, r *http.Requ
 			return
 		}
 
-		h.iam.Delete(gcpiam.ComputeName(rp))
-		h.writeServiceAttachmentOp(w, r, rp, rp.ResourceName, opDelete)
+		gcpiam.DeletePolicies(r.Context(), h.iam, gcpiam.ComputeName(rp))
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -123,28 +119,23 @@ func (h *Handler) insertServiceAttachment(w http.ResponseWriter, r *http.Request
 	}
 
 	name, _ := body["name"].(string)
-	if err := validateRFC1035Name(name); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
 
 	for _, k := range serviceAttachmentOutputOnly {
 		delete(body, k)
 	}
 
 	err := store.InsertGCPServiceAttachment(r.Context(), lbdriver.GCPResource{
-		Scope:             rp.ScopeName,
-		Name:              name,
-		ID:                numericID(resourceServiceAttachments + "/" + rp.ScopeName + "/" + name),
-		CreationTimestamp: time.Now().UTC().Format(time.RFC3339),
-		Body:              body,
+		Scope: rp.ScopeName,
+		Name:  name,
+		ID:    numericID(resourceServiceAttachments + "/" + rp.ScopeName + "/" + name),
+		Body:  body,
 	})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	h.writeServiceAttachmentOp(w, r, rp, name, opInsert)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -172,61 +163,5 @@ func (h *Handler) patchServiceAttachment(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	h.writeServiceAttachmentOp(w, r, rp, rp.ResourceName, opPatch)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeServiceAttachmentOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, name, opType string) {
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceServiceAttachments, name, opType))
-}
-
-// attachmentRef splits a ".../regions/{r}/serviceAttachments/{n}" target into
-// its region and name.
-func attachmentRef(ref string) (region, name string, ok bool) {
-	i := strings.Index(ref, pscServiceAttachmentsSegment)
-	if i < 0 {
-		return "", "", false
-	}
-
-	name = ref[i+len(pscServiceAttachmentsSegment):]
-
-	const regionsMarker = "regions/"
-
-	j := strings.LastIndex(ref[:i], regionsMarker)
-	if j < 0 || name == "" || strings.Contains(name, "/") {
-		return "", "", false
-	}
-
-	return ref[j+len(regionsMarker) : i], name, true
-}
-
-// validateAttachmentTarget checks a PSC consumer rule's service-attachment
-// target: the rule must be regional, in the attachment's region, and the
-// attachment must exist — GCP refuses an endpoint for an attachment it cannot
-// find.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateAttachmentTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
-	store, ok := h.serviceAttachmentStore()
-	if !ok || !strings.Contains(target, pscServiceAttachmentsSegment) {
-		return nil
-	}
-
-	region, name, parsed := attachmentRef(target)
-	if !parsed || rp.Scope != gcprest.ScopeRegions || region != rp.ScopeName {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.target': '%s'. A service attachment target must be in the forwarding rule's region.",
-			target)
-	}
-
-	if _, err := store.GetGCPServiceAttachment(attachmentCtx(ctx, target), region, name); err != nil {
-		if cerrors.IsNotFound(err) {
-			return invalidRefErr("target", target, "serviceAttachment")
-		}
-
-		return err
-	}
-
-	return nil
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

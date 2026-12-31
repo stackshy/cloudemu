@@ -1,6 +1,7 @@
 package memorystore
 
 import (
+	"context"
 	"maps"
 	"net/netip"
 	"slices"
@@ -278,4 +279,41 @@ func cloneSpec(s *driver.RedisSpec) *driver.RedisSpec {
 
 func versionAtLeast(version, floor string) bool {
 	return slices.Index(redisVersions, version) >= slices.Index(redisVersions, floor)
+}
+
+// updatableFields are the fields instances.patch can change. The rest are
+// immutable or changed through a custom method.
+func updatableFields() []string {
+	return []string{
+		"displayName", "labels", "memorySizeGb", "redisConfigs", "replicaCount", "authEnabled", "maintenancePolicy",
+		"readReplicasMode", "secondaryIpRange", "persistenceConfig", "maintenanceVersion",
+	}
+}
+
+// CheckInstanceMask implements driver.RedisInstanceOps.
+func (*Mock) CheckInstanceMask(_ context.Context, fields []string) error {
+	if slices.Contains(fields, "redisVersion") {
+		return errors.New(errors.InvalidArgument, "redisVersion cannot be changed with patch; use the upgrade method")
+	}
+
+	for _, f := range fields {
+		if sub, ok := strings.CutPrefix(f, "persistenceConfig."); ok && persistenceSubfield(sub) {
+			continue
+		}
+
+		if !slices.Contains(updatableFields(), f) {
+			return errors.New(errors.InvalidArgument, "field "+f+" in updateMask cannot be updated")
+		}
+	}
+
+	return nil
+}
+
+func persistenceSubfield(name string) bool {
+	switch name {
+	case "persistenceMode", "rdbSnapshotPeriod", "rdbSnapshotStartTime":
+		return true
+	}
+
+	return false
 }

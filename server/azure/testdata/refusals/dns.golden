@@ -1,0 +1,55 @@
+== setup create a private zone
+201
+== link a private zone to a missing network
+400 application/json
+{"error":{"code":"InvalidResourceReference","message":"Resource /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost referenced by resource was not found."}}
+== link a missing private zone to a missing network
+400 application/json
+{"error":{"code":"InvalidResourceReference","message":"Resource /subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/virtualNetworks/ghost referenced by resource was not found."}}
+== link with a malformed network id
+400 application/json
+{"error":{"code":"InvalidResourceReference","message":"Resource net referenced by resource was not found."}}
+== link without a network
+201 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.Network/privateDnsZones/priv.test/virtualNetworkLinks/bare","name":"bare","type":"Microsoft.Network/privateDnsZones/virtualNetworkLinks","location":"global","etag":"93ab9a82-0b39-b952-ce92-5a34516e25ba","properties":{"registrationEnabled":false,"virtualNetworkLinkState":"Completed","provisioningState":"Succeeded"}}
+== setup create a zone
+201
+== delete the SOA record set
+400 application/json
+{"error":{"code":"BadRequest","message":"the record set of type SOA at the zone apex cannot be deleted"}}
+== delete the apex NS record set
+400 application/json
+{"error":{"code":"BadRequest","message":"the record set of type NS at the zone apex cannot be deleted"}}
+== delete the apex NS record set of a missing zone
+400 application/json
+{"error":{"code":"BadRequest","message":"the record set of type NS at the zone apex cannot be deleted"}}
+== delete a missing record set
+204 application/json
+
+== delete a missing apex record set
+204 application/json
+
+== get a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== delete a missing zone
+204 application/json
+
+== update a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== get a zone of another group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"pub.test\" not found"}}
+== create a record set in a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== get a record set of a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== list the record sets of a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}
+== delete a record set of a missing zone
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"dns zone \"ghost.test\" not found"}}

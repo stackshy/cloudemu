@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -25,12 +25,6 @@ const (
 	gwName   = "appgw-1"
 	provider = "Microsoft.Network"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
 // Azure requires the group to exist first (the emulator enforces this via a
@@ -89,7 +83,7 @@ func newClient(t *testing.T) *armnetwork.ApplicationGatewaysClient {
 		},
 	}
 
-	client, err := armnetwork.NewApplicationGatewaysClient(testSub, fakeCred{}, opts)
+	client, err := armnetwork.NewApplicationGatewaysClient(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewApplicationGatewaysClient: %v", err)
 	}

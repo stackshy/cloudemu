@@ -17,9 +17,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
 // Compile-time check that Mock implements the Data Factory store.
@@ -28,6 +30,9 @@ var _ driver.Factories = (*Mock)(nil)
 const (
 	providerNamespace = "Microsoft.DataFactory"
 	factoriesType     = "factories"
+
+	minFactoryNameLen = 3
+	maxFactoryNameLen = 63
 
 	// emulatorTenantID is the single Azure AD directory (tenant) that all
 	// system-assigned identities in this emulator belong to. Real Azure has one
@@ -38,14 +43,22 @@ const (
 
 // Mock is an in-memory Data Factory store.
 type Mock struct {
+	containers.Reporter
+
 	factories *memstore.Store[driver.Factory]
 	opts      *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Data Factory mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		factories: memstore.New[driver.Factory](),
+		writes:    writes,
+		factories: memstore.New[driver.Factory](counted),
 		opts:      opts,
 	}
 }
@@ -62,21 +75,31 @@ func key(rg, name string) string {
 //
 //nolint:gocritic // hugeParam: cfg matches the driver interface signature; copied once on entry.
 func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig) (*driver.Factory, bool, error) {
-	switch {
-	case cfg.Name == "":
-		return nil, false, cerrors.New(cerrors.InvalidArgument, "factory name is required")
-	case cfg.ResourceGroup == "":
-		return nil, false, cerrors.New(cerrors.InvalidArgument, "resource group is required")
+	if err := validateFactoryConfig(&cfg); err != nil {
+		return nil, false, err
 	}
 
 	k := key(cfg.ResourceGroup, cfg.Name)
 
 	existing, existed := m.factories.Get(k)
+	if existed && cfg.Location != "" &&
+		subsdriver.NormalizeLocation(existing.Location) != subsdriver.NormalizeLocation(cfg.Location) {
+		return nil, false, cerrors.Newf(
+			cerrors.FailedPrecondition,
+			"cannot change location of existing factory %q from %q to %q",
+			cfg.Name, existing.Location, cfg.Location,
+		)
+	}
+
+	location := cfg.Location
+	if existed && location == "" {
+		location = existing.Location
+	}
 
 	f := driver.Factory{
 		Name:                cfg.Name,
 		ResourceGroup:       cfg.ResourceGroup,
-		Location:            cfg.Location,
+		Location:            location,
 		Tags:                copyStringMap(cfg.Tags),
 		Identity:            resolveIdentity(cfg.Identity, cfg.ResourceGroup, cfg.Name),
 		ProvisioningState:   driver.StateSucceeded,
@@ -133,6 +156,10 @@ func (m *Mock) UpdateFactory(
 	}
 
 	if identity != nil {
+		if err := validateIdentity(identity); err != nil {
+			return nil, err
+		}
+
 		f.Identity = resolveIdentity(identity, resourceGroup, name)
 	}
 
@@ -142,7 +169,9 @@ func (m *Mock) UpdateFactory(
 }
 
 // DeleteFactory deletes a factory.
-func (m *Mock) DeleteFactory(_ context.Context, resourceGroup, name string) error {
+func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
+
 	if !m.factories.Delete(key(resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
@@ -192,6 +221,78 @@ func defaultPublicNetworkAccess(v string) string {
 	}
 
 	return v
+}
+
+func validateFactoryConfig(cfg *driver.FactoryConfig) error {
+	if cfg.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "factory name is required")
+	}
+
+	if cfg.ResourceGroup == "" {
+		return cerrors.New(cerrors.InvalidArgument, "resource group is required")
+	}
+
+	if err := validateFactoryName(cfg.Name); err != nil {
+		return err
+	}
+
+	if err := validatePublicNetworkAccess(cfg.PublicNetworkAccess); err != nil {
+		return err
+	}
+
+	return validateIdentity(cfg.Identity)
+}
+
+func validateFactoryName(name string) error {
+	if len(name) < minFactoryNameLen || len(name) > maxFactoryNameLen {
+		return cerrors.Newf(cerrors.InvalidArgument, "factory name %q must be between 3 and 63 characters", name)
+	}
+
+	if strings.Contains(name, "--") {
+		return cerrors.Newf(cerrors.InvalidArgument, "factory name %q must not contain consecutive hyphens", name)
+	}
+
+	if !isASCIIAlnum(name[0]) || !isASCIIAlnum(name[len(name)-1]) {
+		return cerrors.Newf(cerrors.InvalidArgument, "factory name %q must start and end with a letter or digit", name)
+	}
+
+	for i := range len(name) {
+		c := name[i]
+		if !isASCIIAlnum(c) && c != '-' {
+			return cerrors.Newf(cerrors.InvalidArgument, "factory name %q may contain only letters, digits and hyphens", name)
+		}
+	}
+
+	return nil
+}
+
+func isASCIIAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+}
+
+func validatePublicNetworkAccess(v string) error {
+	if v == "" {
+		return nil
+	}
+
+	if strings.EqualFold(v, driver.PublicNetworkAccessEnabled) || strings.EqualFold(v, driver.PublicNetworkAccessDisabled) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "invalid publicNetworkAccess %q: must be Enabled or Disabled", v)
+}
+
+func validateIdentity(in *driver.ManagedIdentity) error {
+	if in == nil || in.Type == "" {
+		return nil
+	}
+
+	switch strings.ToLower(strings.ReplaceAll(in.Type, " ", "")) {
+	case "none", "systemassigned", "userassigned", "systemassigned,userassigned":
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid identity type %q", in.Type)
+	}
 }
 
 // resolveIdentity normalizes an incoming managed identity: for a system-assigned

@@ -75,9 +75,6 @@ func (m *Mock) GetDashboard(_ context.Context, nameOrARN string) (*driver.Dashbo
 		return nil, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	out := copyDashboard(&dd.dashboard)
 
 	return &out, nil
@@ -92,22 +89,27 @@ func (m *Mock) UpdateDashboard(_ context.Context, in driver.Dashboard) (*driver.
 		return nil, err
 	}
 
-	dd.mu.Lock()
-	defer dd.mu.Unlock()
+	var result *driver.Dashboard
 
-	d := &dd.dashboard
-	d.TerminationProtectionEnabled = in.TerminationProtectionEnabled
+	err = m.editDashboard(dd, func(dd *dashboardData) error {
+		d := &dd.dashboard
+		d.TerminationProtectionEnabled = in.TerminationProtectionEnabled
 
-	if in.RefreshScheduleFrequencyUnit != "" {
-		d.RefreshScheduleFrequencyUnit = in.RefreshScheduleFrequencyUnit
-		d.RefreshScheduleFrequencyVal = in.RefreshScheduleFrequencyVal
-		d.RefreshScheduleStatus = in.RefreshScheduleStatus
-	}
+		if in.RefreshScheduleFrequencyUnit != "" {
+			d.RefreshScheduleFrequencyUnit = in.RefreshScheduleFrequencyUnit
+			d.RefreshScheduleFrequencyVal = in.RefreshScheduleFrequencyVal
+			d.RefreshScheduleStatus = in.RefreshScheduleStatus
+		}
 
-	d.UpdatedAt = m.now()
-	out := copyDashboard(d)
+		d.UpdatedAt = m.now()
+		out := copyDashboard(d)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteDashboard removes a dashboard and its tags.
@@ -117,11 +119,9 @@ func (m *Mock) DeleteDashboard(_ context.Context, nameOrARN string) error {
 		return err
 	}
 
-	dd.mu.RLock()
 	protected := dd.dashboard.TerminationProtectionEnabled
 	name := dd.dashboard.Name
 	arn := dd.dashboard.ARN
-	dd.mu.RUnlock()
 
 	if protected {
 		return errInvalidParameter("dashboard %q has termination protection enabled", name)
@@ -139,9 +139,6 @@ func (m *Mock) ListDashboards(
 ) ([]driver.Dashboard, string, error) {
 	out, next := paginate(m.dashboards.All(), nextToken, maxResults,
 		func(dd *dashboardData) driver.Dashboard {
-			dd.mu.RLock()
-			defer dd.mu.RUnlock()
-
 			return copyDashboard(&dd.dashboard)
 		},
 		func(d driver.Dashboard) string { return d.Name },

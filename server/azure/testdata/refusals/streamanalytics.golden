@@ -1,0 +1,6 @@
+== a job with an input without a name
+400 application/json
+{"error":{"code":"InvalidParameter","message":"embedded inputs requires a name"}}
+== a job with a transformation without a name
+400 application/json
+{"error":{"code":"InvalidParameter","message":"embedded transformations requires a name"}}

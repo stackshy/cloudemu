@@ -92,21 +92,6 @@ func TestSinkUpdateLeavesStoredDestination(t *testing.T) {
 	assert.Equal(t, errors.InvalidArgument, errors.GetCode(err))
 }
 
-func TestRestoreDefaultsOldMetricDescriptor(t *testing.T) {
-	m, ctx := newTestMock(), context.Background()
-	m.metrics.Set("k", &driver.LogBasedMetric{Name: "old"})
-
-	data, err := m.Snapshot(ctx, true)
-	require.NoError(t, err)
-
-	restored := newTestMock()
-	require.NoError(t, restored.Restore(ctx, data))
-
-	got, ok := restored.metrics.Get("k")
-	require.True(t, ok)
-	assert.Equal(t, []string{"DELTA", "INT64", "1"}, []string{got.MetricKind, got.ValueType, got.Unit})
-}
-
 func TestConcurrentMetricUpserts(t *testing.T) {
 	m := newTestMock()
 

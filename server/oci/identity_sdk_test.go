@@ -183,12 +183,20 @@ func TestIdentitySDKCompartmentRoundTrip(t *testing.T) {
 		return err
 	}
 
-	assertServiceError(t, remove(child.Id), http.StatusConflict, "IncorrectState")
+	stateOf := func(id *string) identity.CompartmentLifecycleStateEnum {
+		c, err := iam.GetCompartment(ctx, identity.GetCompartmentRequest{CompartmentId: id, RequestMetadata: sdkMeta})
+		require.NoError(t, err)
+
+		return c.LifecycleState
+	}
+
+	require.NoError(t, remove(child.Id), "the delete of a compartment with a child is accepted and fails later")
+	assert.Equal(t, identity.CompartmentLifecycleStateActive, stateOf(child.Id))
+
 	require.NoError(t, remove(grandchild.Id))
 	require.NoError(t, remove(child.Id))
-
-	_, err = iam.GetCompartment(ctx, identity.GetCompartmentRequest{CompartmentId: child.Id, RequestMetadata: sdkMeta})
-	assertSDKNotFound(t, err)
+	assert.Equal(t, identity.CompartmentLifecycleStateDeleted, stateOf(child.Id))
+	assertServiceError(t, remove(child.Id), http.StatusConflict, "IncorrectState")
 }
 
 func TestIdentitySDKPrincipalsRoundTrip(t *testing.T) {

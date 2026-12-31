@@ -1,9 +1,9 @@
 package kinesisvideo
 
 import (
-	"fmt"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
 
@@ -32,8 +32,8 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(req.Tags) > maxTagItems {
-		writeError(w, http.StatusBadRequest, driver.ExTagsPerResourceExceeded,
-			fmt.Sprintf("Tags can have at most %d items, got %d", maxTagItems, len(req.Tags)))
+		writeErr(w, cerrors.NewReasonf(cerrors.InvalidArgument, driver.ExTagsPerResourceExceeded,
+			"Tags can have at most %d items, got %d", maxTagItems, len(req.Tags)))
 
 		return
 	}

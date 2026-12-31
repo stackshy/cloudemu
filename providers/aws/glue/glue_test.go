@@ -356,13 +356,13 @@ func TestDeleteSchemaVersionsReportsFailingVersion(t *testing.T) {
 }
 
 func isException(err error, want string) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if err == nil {
 		return false
 	}
 
 	for e := err; e != nil; {
-		if ae, ok := e.(*driver.APIError); ok {
+		if ae, ok := e.(*cerrors.Error); ok {
 			apiErr = ae
 
 			break
@@ -376,7 +376,7 @@ func isException(err error, want string) bool {
 		}
 	}
 
-	return apiErr != nil && apiErr.Exception == want
+	return apiErr != nil && apiErr.Reason == want
 }
 
 func s3Target() map[string]any {

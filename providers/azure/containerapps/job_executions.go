@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/cron"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/containerapps/driver"
 )
 
 // States a job execution reports.
@@ -30,32 +31,22 @@ const (
 	executionSuffixLen = 7
 )
 
-// JobExecution is one run of a job. EndTime is zero while it runs.
-type JobExecution struct {
-	Name      string
-	JobID     string
-	Status    string
-	StartTime time.Time
-	EndTime   time.Time
-	Template  JobTemplate
-}
-
 // executionRecord is a stored execution. Its state follows from the clock:
 // Running until FinishTime, then Succeeded, or Stopped if it was stopped.
 type executionRecord struct {
-	Name       string      `json:"name"`
-	StartTime  time.Time   `json:"startTime"`
-	FinishTime time.Time   `json:"finishTime"`
-	Stopped    bool        `json:"stopped,omitempty"`
-	Template   JobTemplate `json:"template"`
+	Name       string             `json:"name"`
+	StartTime  time.Time          `json:"startTime"`
+	FinishTime time.Time          `json:"finishTime"`
+	Stopped    bool               `json:"stopped,omitempty"`
+	Template   driver.JobTemplate `json:"template"`
 }
 
 func (e *executionRecord) running(now time.Time) bool {
 	return !e.Stopped && now.Before(e.FinishTime)
 }
 
-func (e *executionRecord) view(jobID string, now time.Time) JobExecution {
-	out := JobExecution{
+func (e *executionRecord) view(jobID string, now time.Time) driver.JobExecution {
+	out := driver.JobExecution{
 		Name: e.Name, JobID: jobID, Status: ExecutionSucceeded,
 		StartTime: e.StartTime, EndTime: e.FinishTime, Template: cloneJobTemplate(&e.Template),
 	}
@@ -73,13 +64,13 @@ func (e *executionRecord) view(jobID string, now time.Time) JobExecution {
 
 // StartJob starts an execution of the job, whatever its trigger type. override,
 // when set, replaces the containers of the job's template for this run.
-func (m *Mock) StartJob(_ context.Context, sub, rg, name string, override *JobTemplate) (JobExecution, error) {
+func (m *Mock) StartJob(_ context.Context, sub, rg, name string, override *driver.JobTemplate) (driver.JobExecution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k, job, err := m.currentJobLocked(sub, rg, name)
 	if err != nil {
-		return JobExecution{}, err
+		return driver.JobExecution{}, err
 	}
 
 	tmpl := cloneJobTemplate(&job.Template)
@@ -104,7 +95,7 @@ func (m *Mock) StartJob(_ context.Context, sub, rg, name string, override *JobTe
 }
 
 // ListJobExecutions returns the job's executions, newest first.
-func (m *Mock) ListJobExecutions(_ context.Context, sub, rg, name string) ([]JobExecution, error) {
+func (m *Mock) ListJobExecutions(_ context.Context, sub, rg, name string) ([]driver.JobExecution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -114,7 +105,7 @@ func (m *Mock) ListJobExecutions(_ context.Context, sub, rg, name string) ([]Job
 	}
 
 	records := m.sortedExecutionsLocked(k)
-	out := make([]JobExecution, 0, len(records))
+	out := make([]driver.JobExecution, 0, len(records))
 
 	for i := range records {
 		out = append(out, records[i].view(job.ARMID(), m.clock.Now()))
@@ -124,18 +115,18 @@ func (m *Mock) ListJobExecutions(_ context.Context, sub, rg, name string) ([]Job
 }
 
 // GetJobExecution returns one execution of the job.
-func (m *Mock) GetJobExecution(_ context.Context, sub, rg, name, execution string) (JobExecution, error) {
+func (m *Mock) GetJobExecution(_ context.Context, sub, rg, name, execution string) (driver.JobExecution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k, job, err := m.currentJobLocked(sub, rg, name)
 	if err != nil {
-		return JobExecution{}, err
+		return driver.JobExecution{}, err
 	}
 
 	exec, ok := m.executions.Get(childKey(k, execution))
 	if !ok {
-		return JobExecution{}, executionNotFound(name, execution)
+		return driver.JobExecution{}, executionNotFound(name, execution)
 	}
 
 	return exec.view(job.ARMID(), m.clock.Now()), nil
@@ -163,7 +154,7 @@ func (m *Mock) StopJobExecution(_ context.Context, sub, rg, name, execution stri
 
 // StopJob stops every running execution of the job and returns the ones it
 // stopped.
-func (m *Mock) StopJob(_ context.Context, sub, rg, name string) ([]JobExecution, error) {
+func (m *Mock) StopJob(_ context.Context, sub, rg, name string) ([]driver.JobExecution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -172,7 +163,7 @@ func (m *Mock) StopJob(_ context.Context, sub, rg, name string) ([]JobExecution,
 		return nil, err
 	}
 
-	stopped := []JobExecution{}
+	stopped := []driver.JobExecution{}
 
 	records := m.sortedExecutionsLocked(k)
 	for i := range records {
@@ -199,8 +190,8 @@ func (m *Mock) stopExecutionLocked(jobKey string, exec *executionRecord) bool {
 
 // currentJobLocked returns the job after recording the scheduled runs that
 // came due since it was last looked at.
-func (m *Mock) currentJobLocked(sub, rg, name string) (string, *Job, error) {
-	k := key(sub, rg, typeJobs, name)
+func (m *Mock) currentJobLocked(sub, rg, name string) (string, *driver.Job, error) {
+	k := key(sub, rg, driver.TypeJobs, name)
 
 	job, ok := m.jobs.Get(k)
 	if !ok {
@@ -215,7 +206,7 @@ func (m *Mock) currentJobLocked(sub, rg, name string) (string, *Job, error) {
 // recordDueRunsLocked adds an execution for every time the schedule fired up to
 // now. There is no timer: runs are worked out from the clock when a job or its
 // executions are used, so nothing has to be stopped on reset.
-func (m *Mock) recordDueRunsLocked(k string, job *Job) {
+func (m *Mock) recordDueRunsLocked(k string, job *driver.Job) {
 	if job.Configuration.TriggerType != TriggerSchedule || job.Configuration.ScheduleTriggerConfig == nil {
 		return
 	}
@@ -259,7 +250,7 @@ func (m *Mock) recordDueRunsLocked(k string, job *Job) {
 
 // runTime is how long an execution of the job runs. It never exceeds the
 // replica timeout.
-func runTime(job *Job) time.Duration {
+func runTime(job *driver.Job) time.Duration {
 	return min(executionRunTime, time.Duration(job.Configuration.ReplicaTimeout)*time.Second)
 }
 

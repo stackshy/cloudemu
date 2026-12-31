@@ -9,7 +9,11 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -23,7 +27,7 @@ func newMock(t *testing.T) (*Mock, *config.FakeClock) {
 
 	clk := config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithProjectID(testProject), config.WithClock(clk))), clk
+	return New(config.NewOptions(config.WithProjectID(testProject), config.WithClock(clk)), operations.New(config.RealClock{}, operations.Limits{})), clk
 }
 
 func vaultCfg(id string) *bdrdriver.BackupVaultConfig {
@@ -169,7 +173,8 @@ func TestUpdateMaskAndEtag(t *testing.T) {
 	}
 
 	// Stale etag (the create-time one) is rejected.
-	if _, _, err := m.UpdateBackupVault(ctx, patch, []string{"labels"}); !errors.Is(err, bdrdriver.ErrEtagMismatch) {
+	if _, _, err := m.UpdateBackupVault(ctx, patch, []string{"labels"}); !errors.Is(err, bdrdriver.ErrEtagMismatch) ||
+		cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale etag err = %v, want ErrEtagMismatch", err)
 	}
 
@@ -267,7 +272,7 @@ func TestSnapshotRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -280,11 +285,6 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	got, err := restored.GetBackupVault(ctx, testProject, testLocation, testVault)
 	if err != nil || got.UID != v.UID || got.Etag != v.Etag {
 		t.Fatalf("restored vault = %+v (err %v), want uid/etag of %+v", got, err, v)
-	}
-
-	_, op, err := restored.CreateBackupVault(ctx, vaultCfg("vault-2"))
-	if err != nil || !strings.Contains(op.Name, "/operation-2-") {
-		t.Fatalf("opSeq not restored: %v %+v", err, op)
 	}
 }
 
@@ -372,6 +372,17 @@ func TestRetentionLock(t *testing.T) {
 	}
 }
 
+func recordedOps(t *testing.T, m *Mock) int {
+	t.Helper()
+
+	ops, err := m.ops.ListOperations(t.Context(), "projects/"+testProject+"/locations/"+testLocation, opdriver.Filter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return len(ops)
+}
+
 func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 	m, _ := newMock(t)
 	ctx := context.Background()
@@ -380,7 +391,7 @@ func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	before := len(m.operations.All())
+	before := recordedOps(t, m)
 
 	dry := vaultCfg("dry-run")
 	dry.ValidateOnly = true
@@ -406,7 +417,7 @@ func TestValidateOnlyRecordsNoOperation(t *testing.T) {
 		}
 	}
 
-	if after := len(m.operations.All()); after != before {
+	if after := recordedOps(t, m); after != before {
 		t.Fatalf("validateOnly recorded %d operations", after-before)
 	}
 
@@ -429,8 +440,7 @@ func TestGetOperation(t *testing.T) {
 		t.Fatalf("GetOperation(%s) = %+v, %v", op.Name, got, err)
 	}
 
-	unknown, err := m.GetOperation(ctx, "projects/p/locations/l/operations/nope")
-	if err != nil || !unknown.Done || unknown.Type != "" {
-		t.Fatalf("unknown op = %+v, %v", unknown, err)
+	if unknown, err := m.GetOperation(ctx, "projects/p/locations/l/operations/nope"); !cerrors.IsNotFound(err) {
+		t.Fatalf("unknown op = %+v, %v; want not found", unknown, err)
 	}
 }

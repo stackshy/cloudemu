@@ -9,25 +9,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
-// partnerSourceManager is the AWS-specific EventBridge partner event source
-// surface, both the SaaS partner side and the customer side, asserted against
-// the provider (not part of the portable EventBus driver).
-type partnerSourceManager interface {
-	CreatePartnerEventSource(ctx context.Context, name, account string) (string, error)
-	DeletePartnerEventSource(ctx context.Context, name, account string) error
-	DescribePartnerEventSource(ctx context.Context, name string) (*ebdriver.PartnerEventSource, error)
-	ListPartnerEventSources(ctx context.Context, f ebdriver.EventSourceFilter) ([]ebdriver.PartnerEventSource, string, error)
-	ListPartnerEventSourceAccounts(
-		ctx context.Context, name string, limit int, nextToken string,
-	) ([]ebdriver.PartnerEventSourceAccount, string, error)
-	PutPartnerEventEntries(ctx context.Context, events []ebdriver.Event) ([]ebdriver.PutEventsEntryResult, error)
-	DescribeEventSource(ctx context.Context, name string) (*ebdriver.EventSource, error)
-	ListEventSources(ctx context.Context, f ebdriver.EventSourceFilter) ([]ebdriver.EventSource, string, error)
-	ActivateEventSource(ctx context.Context, name string) error
-	DeactivateEventSource(ctx context.Context, name string) error
-}
-
-type partnerSourceOp func(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request)
+type partnerSourceOp func(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request)
 
 func partnerSourceOps() map[string]partnerSourceOp {
 	return map[string]partnerSourceOp{
@@ -39,8 +21,8 @@ func partnerSourceOps() map[string]partnerSourceOp {
 		"PutPartnerEvents":               putPartnerEvents,
 		"DescribeEventSource":            describeEventSource,
 		"ListEventSources":               listEventSources,
-		"ActivateEventSource":            sourceAction(partnerSourceManager.ActivateEventSource),
-		"DeactivateEventSource":          sourceAction(partnerSourceManager.DeactivateEventSource),
+		"ActivateEventSource":            sourceAction(ebdriver.PartnerEventSources.ActivateEventSource),
+		"DeactivateEventSource":          sourceAction(ebdriver.PartnerEventSources.DeactivateEventSource),
 	}
 }
 
@@ -52,7 +34,7 @@ func (h *Handler) servePartnerSourceOp(w http.ResponseWriter, r *http.Request, o
 		return false
 	}
 
-	mgr, ok := h.bus.(partnerSourceManager)
+	mgr, ok := h.bus.(ebdriver.PartnerEventSources)
 	if !ok {
 		writeErr(w, cerrors.New(cerrors.Unimplemented, "partner event sources not supported"))
 		return true
@@ -115,7 +97,7 @@ func toEventSourceJSON(s *ebdriver.EventSource) eventSourceJSON {
 	}
 }
 
-func createPartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func createPartnerEventSource(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req partnerSourceRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -132,7 +114,7 @@ func createPartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter, r
 	}{arn})
 }
 
-func deletePartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func deletePartnerEventSource(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req partnerSourceRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -146,7 +128,7 @@ func deletePartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter, r
 	wire.WriteJSON(w, struct{}{})
 }
 
-func describePartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func describePartnerEventSource(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req partnerSourceRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -161,7 +143,7 @@ func describePartnerEventSource(mgr partnerSourceManager, w http.ResponseWriter,
 	wire.WriteJSON(w, partnerSourceJSON{Arn: src.ARN, Name: src.Name})
 }
 
-func listPartnerEventSources(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func listPartnerEventSources(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req listSourcesRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -186,7 +168,7 @@ func listPartnerEventSources(mgr partnerSourceManager, w http.ResponseWriter, r 
 	}{out, next})
 }
 
-func listPartnerEventSourceAccounts(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func listPartnerEventSourceAccounts(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req listSourcesRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -212,7 +194,7 @@ func listPartnerEventSourceAccounts(mgr partnerSourceManager, w http.ResponseWri
 	}{out, next})
 }
 
-func putPartnerEvents(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func putPartnerEvents(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req putPartnerEventsRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -236,7 +218,7 @@ func putPartnerEvents(mgr partnerSourceManager, w http.ResponseWriter, r *http.R
 	writeEntryResults(w, results)
 }
 
-func describeEventSource(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func describeEventSource(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req partnerSourceRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -251,7 +233,7 @@ func describeEventSource(mgr partnerSourceManager, w http.ResponseWriter, r *htt
 	wire.WriteJSON(w, toEventSourceJSON(src))
 }
 
-func listEventSources(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func listEventSources(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 	var req listSourcesRequest
 	if !wire.DecodeJSON(w, r, &req) {
 		return
@@ -278,8 +260,8 @@ func listEventSources(mgr partnerSourceManager, w http.ResponseWriter, r *http.R
 
 // sourceAction serves an operation that takes only the event source name and
 // answers an empty body.
-func sourceAction(act func(partnerSourceManager, context.Context, string) error) partnerSourceOp {
-	return func(mgr partnerSourceManager, w http.ResponseWriter, r *http.Request) {
+func sourceAction(act func(ebdriver.PartnerEventSources, context.Context, string) error) partnerSourceOp {
+	return func(mgr ebdriver.PartnerEventSources, w http.ResponseWriter, r *http.Request) {
 		var req partnerSourceRequest
 		if !wire.DecodeJSON(w, r, &req) {
 			return

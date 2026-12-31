@@ -13,18 +13,15 @@
 //	     /v2/{parent}/metrics[/{metric}]
 //	     /v2/{parent}/locations/{l}/buckets[/{bucket}[/views[/{view}]]]
 //	POST .../buckets:createAsync, .../buckets/{bucket}:updateAsync (done operations)
-//	GET  /v2/{parent}/locations/{l}/operations/{operation}
-//
-// The /v2/ URL space is disjoint from the /v1/projects/ family (Firestore, IAM,
-// ...), /compute/v1/, and /dns/v1/, so registration order relative to them is
-// unconstrained. Registered before the GCS fallback for consistency.
 package cloudlogging
 
 import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -42,7 +39,6 @@ const (
 	exclusionsCollection = "exclusions"
 	metricsCollection    = "metrics"
 	bucketsCollection    = "buckets"
-	operationsCollection = "operations"
 	viewsCollection      = "views"
 	projectsSeg          = "projects"
 	locationsSeg         = "locations"
@@ -51,19 +47,12 @@ const (
 // Handler serves logging.googleapis.com v2 requests against a logging driver.
 type Handler struct {
 	logs logdriver.Logging
-	// ops holds the createAsync and updateAsync operations a client polls.
-	ops *lro.Registry
 }
 
 // New returns a Cloud Logging handler backed by l.
 func New(l logdriver.Logging) *Handler {
-	return &Handler{logs: l, ops: lro.NewRegistry()}
+	return &Handler{logs: l}
 }
-
-// SetOperationRegistry records this handler's operations in the server-wide
-// registry instead of its own, so that Cloud Run and Cloud Functions, which
-// share the /v2 projects operations path, answer a poll too.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // route is a parsed {parent}/{collection} URL.
 type route struct {
@@ -102,7 +91,7 @@ func parseRoute(p string) (rt route, ok bool) {
 
 		return rt, true
 	case locationsSeg:
-		return parseLocationRoute(rt.parent, parts)
+		return parseBucketRoute(rt.parent, parts)
 	default:
 		return route{}, false
 	}
@@ -121,24 +110,12 @@ func parentFrom(kind, id string) (string, bool) {
 	}
 }
 
-// parseLocationRoute finishes a {parent}/locations/{l}/buckets or
-// {parent}/locations/{l}/operations/{operation} route.
-func parseLocationRoute(parent string, parts []string) (route, bool) {
-	const (
-		bucketSegments    = 5
-		operationSegments = 6
-	)
+// parseBucketRoute finishes a {parent}/locations/{l}/buckets route.
+func parseBucketRoute(parent string, parts []string) (route, bool) {
+	const bucketSegments = 5
 
 	if len(parts) < bucketSegments {
 		return route{}, false
-	}
-
-	if parts[4] == operationsCollection {
-		if len(parts) != operationSegments || parts[5] == "" || strings.Contains(parts[5], ":") {
-			return route{}, false
-		}
-
-		return route{parent: parent, location: parts[3], collection: operationsCollection, id: parts[5]}, true
 	}
 
 	collection, verb, _ := strings.Cut(parts[4], ":")
@@ -156,8 +133,8 @@ func parseLocationRoute(parent string, parts []string) (route, bool) {
 	return rt, true
 }
 
-// Matches claims the logging.googleapis.com v2 URL space.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts the logging.googleapis.com v2 URL space.
+func (*Handler) claims(r *http.Request) bool {
 	switch r.URL.Path {
 	case entriesWrite, entriesList, resourceDescriptors:
 		return true
@@ -168,12 +145,27 @@ func (*Handler) Matches(r *http.Request) bool {
 	return ok
 }
 
+// Routes declares the Logging API.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("logging", h.claims,
+		entriesWrite,
+		entriesList,
+		resourceDescriptors,
+
+		basePrefix+"{parentType}/{parent}/"+logsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+sinksCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+exclusionsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+metricsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+"/**",
+		basePrefix+"{parentType}/{parent}/"+locationsSeg+"/{location}/"+bucketsCollection+":"+verbCreateAsync,
+	))
+}
+
 // ServeHTTP routes on the path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	gcp, ok := h.logs.(logdriver.GCPLogging)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
-			"this logging backend does not implement Cloud Logging")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "this logging backend does not implement Cloud Logging"))
 		return
 	}
 
@@ -200,14 +192,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Cloud Logging path"))
 		return
 	}
 
-	h.serveResource(w, r, gcp, &rt)
+	serveResource(w, r, gcp, &rt)
 }
 
-func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+func serveResource(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
 	switch rt.collection {
 	case logsCollection:
 		serveLogs(w, r, gcp, rt)
@@ -217,12 +209,8 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, gcp logd
 		serveExclusions(w, r, gcp, rt)
 	case metricsCollection:
 		serveMetrics(w, r, gcp, rt)
-	case operationsCollection:
-		if allow(w, r, http.MethodGet) {
-			lro.ServeGet(w, h.ops, strings.TrimPrefix(r.URL.Path, basePrefix))
-		}
 	default:
-		h.serveBuckets(w, r, gcp, rt)
+		serveBuckets(w, r, gcp, rt)
 	}
 }
 
@@ -236,5 +224,5 @@ func allow(w http.ResponseWriter, r *http.Request, method string) bool {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

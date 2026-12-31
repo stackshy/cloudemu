@@ -4,7 +4,9 @@ import (
 	"context"
 	"testing"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // TestSnapshotRoundTripEKS proves a snapshot/restore round-trip preserves the
@@ -36,7 +38,7 @@ func TestSnapshotRoundTripEKS(t *testing.T) {
 		t.Fatalf("associate: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
