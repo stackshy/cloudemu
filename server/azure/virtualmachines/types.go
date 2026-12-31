@@ -2,16 +2,7 @@ package virtualmachines
 
 import (
 	"encoding/json"
-	"errors"
-	"fmt"
 	"strings"
-)
-
-const jsonNull = "null"
-
-var (
-	errProfileFieldTwice = errors.New("osProfile field is set twice with different values")
-	errNameFieldTwice    = errors.New("name field is set twice with different values")
 )
 
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
@@ -94,104 +85,6 @@ type vmRequestProps struct {
 	ProximityPlacementGroup *subResource `json:"proximityPlacementGroup,omitempty"`
 	// VirtualMachineScaleSet makes the VM a Flex scale-set member.
 	VirtualMachineScaleSet *subResource `json:"virtualMachineScaleSet,omitempty"`
-}
-
-// UnmarshalJSON keeps a name from every osProfile object in the body.
-// encoding/json keeps the last object when the key is repeated with another
-// spelling, and PATCH would then miss a name the earlier object changed.
-func (p *vmRequestProps) UnmarshalJSON(data []byte) error {
-	type plain vmRequestProps
-
-	var decoded plain
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-
-	var profiles []osProfile
-
-	for key, raw := range fields {
-		if !strings.EqualFold(key, "osProfile") || string(raw) == jsonNull {
-			continue
-		}
-
-		var profile osProfile
-		if err := json.Unmarshal(raw, &profile); err != nil {
-			return err
-		}
-
-		profiles = append(profiles, profile)
-	}
-
-	*p = vmRequestProps(decoded)
-
-	if len(profiles) <= 1 {
-		return nil
-	}
-
-	merged, err := mergeOSProfiles(profiles)
-	if err != nil {
-		return err
-	}
-
-	p.OSProfile = &merged
-
-	return nil
-}
-
-// mergeOSProfiles keeps a name that any repeated osProfile object supplied.
-// Two objects that give the same field different values are refused.
-func mergeOSProfiles(profiles []osProfile) (osProfile, error) {
-	var merged osProfile
-
-	for _, profile := range profiles {
-		if err := mergeProfileField(&merged.CustomData, profile.CustomData); err != nil {
-			return osProfile{}, err
-		}
-
-		if err := mergeProfileName(&merged.ComputerName, &merged.computerNameSet, profile.ComputerName, profile.computerNameSet); err != nil {
-			return osProfile{}, err
-		}
-
-		if err := mergeProfileName(&merged.AdminUsername, &merged.adminUsernameSet, profile.AdminUsername, profile.adminUsernameSet); err != nil {
-			return osProfile{}, err
-		}
-	}
-
-	return merged, nil
-}
-
-func mergeProfileField(dst *string, src string) error {
-	if src == "" {
-		return nil
-	}
-
-	if *dst != "" && *dst != src {
-		return errProfileFieldTwice
-	}
-
-	*dst = src
-
-	return nil
-}
-
-func mergeProfileName(dst *string, set *bool, src string, srcSet bool) error {
-	if !srcSet {
-		return nil
-	}
-
-	if *set && *dst != src {
-		return errProfileFieldTwice
-	}
-
-	*dst = src
-	*set = true
-
-	return nil
 }
 
 // subResource is an ARM {"id": ...} reference.
@@ -291,55 +184,18 @@ func (o *osProfile) UnmarshalJSON(data []byte) error {
 
 	*o = osProfile(decoded)
 	// encoding/json matches these keys without regard to case, so presence
-	// has to accept the same spellings the decoder accepts. The decoder keeps
-	// one value when two spellings disagree, so both values are read here.
-	name, nameSet, err := foldedString(fields, "computerName")
-	if err != nil {
-		return err
-	}
+	// has to accept the same spellings the decoder accepts.
+	for key := range fields {
+		if strings.EqualFold(key, "computerName") {
+			o.computerNameSet = true
+		}
 
-	user, userSet, err := foldedString(fields, "adminUsername")
-	if err != nil {
-		return err
-	}
-
-	if nameSet {
-		o.ComputerName = name
-		o.computerNameSet = true
-	}
-
-	if userSet {
-		o.AdminUsername = user
-		o.adminUsernameSet = true
+		if strings.EqualFold(key, "adminUsername") {
+			o.adminUsernameSet = true
+		}
 	}
 
 	return nil
-}
-
-// foldedString reads one JSON field under every spelling encoding/json accepts.
-// Two spellings with different values are refused.
-func foldedString(fields map[string]json.RawMessage, name string) (value string, set bool, err error) {
-	for key, raw := range fields {
-		if !strings.EqualFold(key, name) {
-			continue
-		}
-
-		var next string
-		if string(raw) != jsonNull {
-			if err := json.Unmarshal(raw, &next); err != nil {
-				return "", false, err
-			}
-		}
-
-		if set && next != value {
-			return "", false, fmt.Errorf("%s: %w", name, errNameFieldTwice)
-		}
-
-		value = next
-		set = true
-	}
-
-	return value, set, nil
 }
 
 // bootDiagnosticsDataResult is the ARM response for

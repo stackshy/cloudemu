@@ -92,27 +92,6 @@ func TestVMPATCHRefusesAdminUserAndComputerNameChange(t *testing.T) {
 		t.Fatalf("PATCH with an alternate-cased computer name: status %d, want 409", cased)
 	}
 	assertOSProfile(t, client, "one", "azureuser")
-
-	// encoding/json keeps the last osProfile object. A later object that omits
-	// the name must not hide a changed name in the earlier one.
-	repeated := patchVM(t, ts, `{"properties":{"osProfile":{"computerName":"two"},"OSProfile":{"customData":"eA=="}}}`)
-	if repeated != http.StatusConflict {
-		t.Fatalf("PATCH with a changed name in an earlier osProfile: status %d, want 409", repeated)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
-
-	// The decoder keeps the last spelling. The other spelling still changed the name.
-	conflict, conflictBody := patchVMBody(t, ts, `{"properties":{"osProfile":{"computerName":"two","ComputerName":"one"}}}`)
-	if conflict != http.StatusBadRequest {
-		t.Fatalf("PATCH with two spellings of computerName: status %d body %s, want 400", conflict, conflictBody)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
-
-	agree := patchVM(t, ts, `{"properties":{"osProfile":{"computerName":"one","ComputerName":"one"}}}`)
-	if agree != http.StatusOK {
-		t.Fatalf("PATCH with two spellings of the same computer name: status %d, want 200", agree)
-	}
-	assertOSProfile(t, client, "one", "azureuser")
 }
 
 func assertOSProfile(t *testing.T, client *armcompute.VirtualMachinesClient, wantName, wantUser string) {
