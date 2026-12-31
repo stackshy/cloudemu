@@ -616,6 +616,7 @@ services/azuresearch/driver.SearchControl.ListQueryKeys(context.Context, string,
 services/azuresearch/driver.SearchControl.ListServices(context.Context) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListServicesByResourceGroup(context.Context, string) ([]Service, error)
 services/azuresearch/driver.SearchControl.ListSharedPrivateLinks(context.Context, string, string) ([]SharedPrivateLink, error)
+services/azuresearch/driver.SearchControl.PatchService(context.Context, string, string, ServiceUpdate) (*Service, error)
 services/azuresearch/driver.SearchControl.PutPrivateEndpointConnection(context.Context, string, string, string, string) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchControl.PutSharedPrivateLink(context.Context, string, string, string, string, string) (*SharedPrivateLink, error)
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
@@ -2828,6 +2829,7 @@ services/frontdoor/driver.AzureFrontDoorProfiles.GetProfile(context.Context, str
 services/frontdoor/driver.AzureFrontDoorProfiles.ListEndpoints(context.Context, string, string) ([]AzureFrontDoorEndpoint, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListOriginGroups(context.Context, string, string) ([]AzureFrontDoorOriginGroup, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.ListProfiles(context.Context, string) ([]AzureFrontDoorProfile, error)
+services/frontdoor/driver.AzureFrontDoorProfiles.UpdateProfile(context.Context, string, string, AzureFrontDoorProfileUpdate) (*AzureFrontDoorProfile, error)
 services/gke/driver.GKE.CancelOperation(context.Context, string, string) error
 services/gke/driver.GKE.ClusterCA() string
 services/gke/driver.GKE.CompleteIPRotation(context.Context, string, string) (*Operation, error)

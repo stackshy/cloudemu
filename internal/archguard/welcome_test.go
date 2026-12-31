@@ -10,7 +10,8 @@ import (
 const welcomeScript = ".github/scripts/welcome.sh"
 
 // TestWelcomeScript runs the script of welcome.yml with a fake gh that answers
-// the search with found, the issue with issue and an assignment with assigned.
+// the search and the list of a person's issues with found, the issue with issue
+// and an assignment with assigned.
 func TestWelcomeScript(t *testing.T) {
 	t.Parallel()
 
@@ -21,8 +22,8 @@ func TestWelcomeScript(t *testing.T) {
 		says                         string // part of the comment, empty when it says nothing
 		assigns                      bool
 	}{
-		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!"},
-		"first one not in the search":    {what: "pull-request", found: "0", says: "Thanks for your first pull request"},
+		"first pull request":             {what: "pull-request", found: "1", says: "Thanks for your first pull request to CloudEmu, @ada!\n\nCodeRabbit writes a first review"},
+		"first one not in the search":    {what: "pull-request", found: "0", says: "a [star](https://github.com/stackshy/cloudemu) helps other people find it."},
 		"second pull request":            {what: "pull-request", found: "2"},
 		"first merge":                    {what: "merged", found: "1", says: "Your first contribution to CloudEmu is merged."},
 		"second merge":                   {what: "merged", found: "2"},
@@ -43,7 +44,7 @@ func TestWelcomeScript(t *testing.T) {
 			r := stepRun{
 				script: "bash " + shellQuote(script) + " " + tc.what, dir: t.TempDir(),
 				env: map[string]string{"REPO": "stackshy/cloudemu", "NUMBER": "7", "LOGIN": "ada"},
-				tools: map[string]string{"gh": `case "$*" in *search/issues*) echo ` + shellQuote(tc.found) +
+				tools: map[string]string{"gh": `case "$*" in *search/issues*assignee:*) echo 0 ;; *search/issues*|*issues\?*assignee=ada*) echo ` + shellQuote(tc.found) +
 					` ;; *assignees\[\]=*) echo ` + shellQuote(tc.assigned) + ` ;; *issues/7\ *) echo ` + shellQuote(tc.issue) + ` ;; esac`},
 			}.run(t)
 
@@ -60,6 +61,18 @@ func TestWelcomeScript(t *testing.T) {
 				t.Errorf("assigned = %v, want %v: %q", got, tc.assigns, calls)
 			}
 		})
+	}
+}
+
+// TestWelcomeRunsOneAfterTheOther keeps the limit of /take: runs at the same time
+// all count the issues before any of them is assigned.
+func TestWelcomeRunsOneAfterTheOther(t *testing.T) {
+	t.Parallel()
+
+	for name, job := range allWorkflows(t)["welcome.yml"].Jobs {
+		if c := job.Concurrency; len(c) != 2 || c["group"] != "welcome" || c["queue"] != "max" {
+			t.Errorf("%s: concurrency = %v, want all runs waiting in one group", name, c)
+		}
 	}
 }
 

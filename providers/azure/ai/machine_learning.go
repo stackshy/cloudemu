@@ -107,8 +107,8 @@ func (m *Mock) DeleteMLWorkspace(ctx context.Context, resourceGroup, name string
 }
 
 // UpdateMLWorkspace applies a PATCH: only fields present in upd change; omitted
-// fields (nil pointers) are preserved. Tags are merged into the existing set,
-// never wiped by an absent tags block.
+// fields (nil pointers) are preserved. Non-nil tags replace the existing set
+// wholesale, matching Azure Resource Manager semantics.
 func (m *Mock) UpdateMLWorkspace(
 	_ context.Context, resourceGroup, name string, upd driver.MLWorkspaceUpdate,
 ) (*driver.MLWorkspace, error) {
@@ -123,12 +123,10 @@ func (m *Mock) UpdateMLWorkspace(
 	updated.Tags = copyMap(w.Tags)
 
 	if upd.Tags != nil {
-		if updated.Tags == nil {
-			updated.Tags = make(map[string]string, len(*upd.Tags))
-		}
-
-		for tk, tv := range *upd.Tags {
-			updated.Tags[tk] = tv
+		if *upd.Tags == nil {
+			updated.Tags = map[string]string{}
+		} else {
+			updated.Tags = copyMap(*upd.Tags)
 		}
 	}
 

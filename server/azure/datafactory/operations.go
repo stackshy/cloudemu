@@ -3,6 +3,8 @@ package datafactory
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
@@ -22,11 +24,20 @@ func (h *Handler) createOrUpdateFactory(w http.ResponseWriter, r *http.Request, 
 
 	stored, _, err := h.df.CreateOrUpdateFactory(r.Context(), cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
+}
+
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 func (h *Handler) getFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -60,10 +71,15 @@ func (h *Handler) updateFactory(w http.ResponseWriter, r *http.Request, rp *azur
 	azurearm.WriteJSON(w, http.StatusOK, toFactoryJSON(rp, stored))
 }
 
-// deleteFactory removes the factory. Factories.Delete is synchronous; a 200 with
-// empty body completes the client.
+// deleteFactory removes the factory. Factories.Delete is synchronous: 200 on
+// deleting an existing factory, 204 No Content when the factory is absent.
 func (h *Handler) deleteFactory(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if derr := h.df.DeleteFactory(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
+		if cerrors.IsNotFound(derr) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		azurearm.WriteCErr(w, derr)
 		return
 	}
