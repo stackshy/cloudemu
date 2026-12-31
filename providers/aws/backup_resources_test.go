@@ -4,8 +4,10 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	backupdriver "github.com/stackshy/cloudemu/v2/services/backup/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -17,7 +19,7 @@ import (
 // provider and reads its event and its vault notification from SQS queues.
 func TestBackupJobReachesEventBridgeAndSNS(t *testing.T) {
 	ctx := context.Background()
-	p := cloudemu.NewAWS()
+	p := cloudemu.NewAWS(config.WithClock(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))))
 
 	check := func(err error) {
 		t.Helper()

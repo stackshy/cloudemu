@@ -155,6 +155,9 @@ func (m *Mock) UpdateReportPlan(_ context.Context, in *driver.UpdateReportPlanIn
 
 // DeleteReportPlan deletes a report plan by name.
 func (m *Mock) DeleteReportPlan(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.reportPlans.Delete(name) {
 		return notFound("Report plan %s not found", name)
 	}

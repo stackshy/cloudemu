@@ -64,8 +64,9 @@ func (m *Mock) held(p *driver.RecoveryPoint) bool {
 }
 
 // validateDateRange checks the date range of a selection. It is optional, but
-// takes both dates. A zero date is one the caller left out.
-func validateDateRange(s *driver.RecoveryPointSelection) error {
+// takes both dates, and neither may be in the future. A zero date is one the
+// caller left out.
+func validateDateRange(s *driver.RecoveryPointSelection, now time.Time) error {
 	if s == nil || (s.FromDate == nil && s.ToDate == nil) {
 		return nil
 	}
@@ -76,6 +77,10 @@ func validateDateRange(s *driver.RecoveryPointSelection) error {
 
 	if s.ToDate.Before(*s.FromDate) {
 		return invalidParam("DateRange ToDate must not be before FromDate")
+	}
+
+	if s.ToDate.After(now) {
+		return invalidParam("DateRange must not be in the future")
 	}
 
 	return nil
@@ -89,7 +94,7 @@ func (m *Mock) CreateLegalHold(_ context.Context, in *driver.LegalHold) (*driver
 		return nil, err
 	}
 
-	if err := validateDateRange(in.Selection); err != nil {
+	if err := validateDateRange(in.Selection, m.now()); err != nil {
 		return nil, err
 	}
 

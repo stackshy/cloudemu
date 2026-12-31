@@ -278,6 +278,9 @@ func (m *Mock) viewTestSelection(s *driver.RestoreTestingSelection) *driver.Rest
 	return out
 }
 
+// wildcard selects every protected resource of a type.
+const wildcard = "*"
+
 func validateTestSelection(s *driver.RestoreTestingSelection) error {
 	if err := requireParams("IamRoleArn", s.IamRoleArn, "ProtectedResourceType", s.ProtectedResourceType); err != nil {
 		return err
@@ -289,6 +292,10 @@ func validateTestSelection(s *driver.RestoreTestingSelection) error {
 
 	if !slices.Contains(testResourceTypes(), s.ProtectedResourceType) {
 		return invalidParam("Invalid ProtectedResourceType: %s", s.ProtectedResourceType)
+	}
+
+	if len(s.ProtectedResourceArns) > 1 && slices.Contains(s.ProtectedResourceArns, wildcard) {
+		return invalidParam("ProtectedResourceArns takes either %s or resource ARNs, not both", wildcard)
 	}
 
 	if s.ValidationWindowHours < 0 || s.ValidationWindowHours > maxTestWindowHours {
@@ -402,6 +409,9 @@ func (m *Mock) UpdateRestoreTestingSelection(
 
 // DeleteRestoreTestingSelection removes a selection from a plan.
 func (m *Mock) DeleteRestoreTestingSelection(_ context.Context, planName, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.testSels.Delete(testSelectionKey(planName, name)) {
 		return notFound("Restore testing selection %s not found in plan %s", name, planName)
 	}

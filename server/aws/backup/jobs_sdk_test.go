@@ -3,6 +3,9 @@ package backup_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -31,6 +34,10 @@ import (
 )
 
 const testRole = "arn:aws:iam::123456789012:role/backup"
+
+var testTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+func fixedClock() config.Option { return config.WithClock(config.NewFakeClock(testTime)) }
 
 // stack is one Region's server with the SDK clients the job tests use.
 type stack struct {
@@ -95,6 +102,26 @@ func (s *stack) backUp(t *testing.T, vault, resourceArn string) *backupapi.Descr
 
 	return must[*backupapi.DescribeBackupJobOutput](t)(s.backup.DescribeBackupJob(context.Background(),
 		&backupapi.DescribeBackupJobInput{BackupJobId: started.BackupJobId}))
+}
+
+// volumes describes the volumes of an instance by device.
+func (s *stack) volumes(t *testing.T, instance string) map[string]string {
+	t.Helper()
+
+	out := map[string]string{}
+	got := must[*ec2.DescribeVolumesOutput](t)(s.ec2.DescribeVolumes(context.Background(), &ec2.DescribeVolumesInput{}))
+
+	for i := range got.Volumes {
+		v := &got.Volumes[i]
+		for _, a := range v.Attachments {
+			if aws.ToString(a.InstanceId) == instance {
+				out[aws.ToString(a.Device)] = fmt.Sprintf("%d GiB %s, deleted with the instance: %t",
+					aws.ToInt32(v.Size), v.VolumeType, aws.ToBool(a.DeleteOnTermination))
+			}
+		}
+	}
+
+	return out
 }
 
 func (s *stack) restore(t *testing.T, point *string, metadata map[string]string) *backupapi.DescribeRestoreJobOutput {
@@ -260,6 +287,10 @@ func TestEBSBackupAndRestore(t *testing.T) {
 	restores := must[*backupapi.ListRestoreJobsByProtectedResourceOutput](t)(s.backup.ListRestoreJobsByProtectedResource(ctx,
 		&backupapi.ListRestoreJobsByProtectedResourceInput{ResourceArn: &arn}))
 
+	if name := byResource.RecoveryPoints[0].BackupVaultName; name != nil {
+		t.Fatalf("BackupVaultName = %s, which AWS returns for EC2 and EFS only", *name)
+	}
+
 	if len(byResource.RecoveryPoints) != 1 || len(restores.RestoreJobs) != 1 {
 		t.Fatalf("%d recovery points and %d restores of the resource, want 1 and 1", len(byResource.RecoveryPoints), len(restores.RestoreJobs))
 	}
@@ -275,18 +306,65 @@ func TestEBSBackupAndRestore(t *testing.T) {
 	wantCode(t, err, "ResourceNotFoundException")
 }
 
+// TestEBSRestoreMetadataLimits restores an encrypted volume with metadata that
+// a volume made from its snapshot cannot have.
+func TestEBSRestoreMetadataLimits(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+
+	vol := must[*ec2.CreateVolumeOutput](t)(s.ec2.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String("us-east-1a"), Size: aws.Int32(8), Encrypted: aws.Bool(true),
+	}))
+	j := s.backUp(t, "vault", "arn:aws:ec2:us-east-1:123456789012:volume/"+aws.ToString(vol.VolumeId))
+	requireBackedUp(t, j, "EBS")
+
+	_, err := s.backup.StartRestoreJob(ctx, &backupapi.StartRestoreJobInput{
+		RecoveryPointArn: j.RecoveryPointArn, IamRoleArn: aws.String(testRole), Metadata: map[string]string{"volumeSize": "7"},
+	})
+	wantCode(t, err, "InvalidParameterValueException")
+
+	created := requireRestored(t, s.restore(t, j.RecoveryPointArn, map[string]string{"encrypted": "false", "volumeSize": "9"}))
+	all := must[*ec2.DescribeVolumesOutput](t)(s.ec2.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{}))
+
+	if len(all.Volumes) != 2 {
+		t.Fatalf("%d volumes, want the source and one restored", len(all.Volumes))
+	}
+
+	for i := range all.Volumes {
+		if v := &all.Volumes[i]; strings.HasSuffix(created, aws.ToString(v.VolumeId)) && (!aws.ToBool(v.Encrypted) || aws.ToInt32(v.Size) != 9) {
+			t.Fatalf("restored volume: %d GiB, encrypted %t", aws.ToInt32(v.Size), aws.ToBool(v.Encrypted))
+		}
+	}
+}
+
 func TestEC2BackupAndRestore(t *testing.T) {
 	s := serve(t, cloudemu.NewAWS())
 	ctx := context.Background()
 	s.vault(t, "vault")
 
+	must[*ec2.CreateKeyPairOutput](t)(s.ec2.CreateKeyPair(ctx, &ec2.CreateKeyPairInput{KeyName: aws.String("ssh")}))
+
+	device := func(name string, size int32, kind ec2types.VolumeType, drop bool) ec2types.BlockDeviceMapping {
+		return ec2types.BlockDeviceMapping{DeviceName: &name, Ebs: &ec2types.EbsBlockDevice{
+			VolumeSize: &size, VolumeType: kind, DeleteOnTermination: &drop,
+		}}
+	}
 	run := must[*ec2.RunInstancesOutput](t)(s.ec2.RunInstances(ctx, &ec2.RunInstancesInput{
 		ImageId: aws.String("ami-12345678"), InstanceType: ec2types.InstanceTypeT3Micro, MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+		KeyName: aws.String("ssh"), BlockDeviceMappings: []ec2types.BlockDeviceMapping{
+			device("/dev/sda1", 20, ec2types.VolumeTypeGp2, true), device("/dev/sdf", 30, ec2types.VolumeTypeGp3, false),
+		},
 	}))
 	arn := "arn:aws:ec2:us-east-1:123456789012:instance/" + aws.ToString(run.Instances[0].InstanceId)
 
 	j := s.backUp(t, "vault", arn)
 	requireBackedUp(t, j, "EC2")
+
+	byResource := must[*backupapi.ListRecoveryPointsByResourceOutput](t)(s.backup.ListRecoveryPointsByResource(ctx, &backupapi.ListRecoveryPointsByResourceInput{ResourceArn: &arn}))
+	if name := aws.ToString(byResource.RecoveryPoints[0].BackupVaultName); name != "vault" {
+		t.Fatalf("BackupVaultName = %q, want vault", name)
+	}
 
 	created := requireRestored(t, s.restore(t, j.RecoveryPointArn, map[string]string{}))
 	got := must[*ec2.DescribeInstancesOutput](t)(s.ec2.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
@@ -296,6 +374,15 @@ func TestEC2BackupAndRestore(t *testing.T) {
 	in := got.Reservations[0].Instances[0]
 	if in.InstanceType != ec2types.InstanceTypeT3Micro || !strings.HasSuffix(aws.ToString(j.RecoveryPointArn), aws.ToString(in.ImageId)) {
 		t.Fatalf("restored instance = %s from %s", in.InstanceType, aws.ToString(in.ImageId))
+	}
+
+	if aws.ToString(in.KeyName) != "ssh" {
+		t.Errorf("key pair = %q, want the one of the source", aws.ToString(in.KeyName))
+	}
+
+	want := s.volumes(t, aws.ToString(run.Instances[0].InstanceId))
+	if disks := s.volumes(t, aws.ToString(in.InstanceId)); len(want) != 2 || !maps.Equal(disks, want) {
+		t.Fatalf("restored volumes = %v, want %v", disks, want)
 	}
 }
 
@@ -352,7 +439,7 @@ func TestEncryptedDatabaseBackup(t *testing.T) {
 		StorageEncrypted: aws.Bool(true), KmsKeyId: key,
 	}))
 
-	for _, arn := range []*string{db.DBInstance.DBInstanceArn, cluster.DBCluster.DBClusterArn} {
+	for i, arn := range []*string{db.DBInstance.DBInstanceArn, cluster.DBCluster.DBClusterArn} {
 		j := s.backUp(t, "vault", aws.ToString(arn))
 		if j.State != backuptypes.BackupJobStateCompleted || !j.IsEncrypted {
 			t.Errorf("job of %s = %s, encrypted %t", aws.ToString(arn), j.State, j.IsEncrypted)
@@ -364,6 +451,19 @@ func TestEncryptedDatabaseBackup(t *testing.T) {
 		if !p.IsEncrypted || aws.ToString(p.EncryptionKeyArn) != aws.ToString(key) {
 			t.Errorf("recovery point of %s: encrypted %t with %q", aws.ToString(arn), p.IsEncrypted, aws.ToString(p.EncryptionKeyArn))
 		}
+
+		id := []string{"DBInstanceIdentifier", "DBClusterIdentifier"}[i]
+		requireRestored(t, s.restore(t, j.RecoveryPointArn, map[string]string{id: "restored"}))
+	}
+
+	instances := must[*rds.DescribeDBInstancesOutput](t)(s.rds.DescribeDBInstances(ctx, &rds.DescribeDBInstancesInput{DBInstanceIdentifier: aws.String("restored")}))
+	if got := instances.DBInstances[0]; !aws.ToBool(got.StorageEncrypted) || aws.ToString(got.KmsKeyId) != *key {
+		t.Errorf("restored instance: encrypted %t with %q", aws.ToBool(got.StorageEncrypted), aws.ToString(got.KmsKeyId))
+	}
+
+	clusters := must[*rds.DescribeDBClustersOutput](t)(s.rds.DescribeDBClusters(ctx, &rds.DescribeDBClustersInput{DBClusterIdentifier: aws.String("restored")}))
+	if got := clusters.DBClusters[0]; !aws.ToBool(got.StorageEncrypted) || aws.ToString(got.KmsKeyId) != *key {
+		t.Errorf("restored cluster: encrypted %t with %q", aws.ToBool(got.StorageEncrypted), aws.ToString(got.KmsKeyId))
 	}
 }
 
@@ -573,7 +673,7 @@ func TestCrossRegionCopy(t *testing.T) {
 }
 
 func TestJobListsAndErrors(t *testing.T) {
-	s := serve(t, cloudemu.NewAWS())
+	s := serve(t, cloudemu.NewAWS(fixedClock()))
 	ctx := context.Background()
 	s.vault(t, "vault")
 	table := s.table(t, "orders")
@@ -585,7 +685,7 @@ func TestJobListsAndErrors(t *testing.T) {
 	var ids []string
 
 	pages := backupapi.NewListBackupJobsPaginator(s.backup, &backupapi.ListBackupJobsInput{
-		MaxResults: aws.Int32(2), ByResourceArn: &table, ByCreatedAfter: aws.Time(time.Now().Add(-time.Hour)),
+		MaxResults: aws.Int32(2), ByResourceArn: &table, ByCreatedAfter: aws.Time(testTime.Add(-time.Hour)),
 	})
 	for pages.HasMorePages() {
 		for _, j := range must[*backupapi.ListBackupJobsOutput](t)(pages.NextPage(ctx)).BackupJobs {
@@ -624,8 +724,29 @@ func TestJobListsAndErrors(t *testing.T) {
 	}
 }
 
+func TestUnsupportedBackupOptionsOverWire(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+	table := s.table(t, "orders")
+
+	for name, in := range map[string]backupapi.StartBackupJobInput{
+		"index":      {Index: backuptypes.IndexEnabled},
+		"air gapped": {LogicallyAirGappedBackupVaultArn: aws.String("arn:aws:backup:us-east-1:123456789012:backup-vault:lag")},
+	} {
+		in.BackupVaultName, in.ResourceArn, in.IamRoleArn = aws.String("vault"), &table, aws.String(testRole)
+
+		_, err := s.backup.StartBackupJob(ctx, &in)
+		if err == nil {
+			t.Fatalf("%s: no error", name)
+		}
+
+		wantCode(t, err, "InvalidRequestException")
+	}
+}
+
 func TestStopBackupJobOverWire(t *testing.T) {
-	s := serve(t, cloudemu.NewAWS(config.WithAsyncSettle()))
+	s := serve(t, cloudemu.NewAWS(fixedClock(), config.WithAsyncSettle()))
 	ctx := context.Background()
 	s.vault(t, "vault")
 
@@ -676,7 +797,7 @@ func TestSettingsOverWire(t *testing.T) {
 }
 
 func TestLegalHoldOverWire(t *testing.T) {
-	s := serve(t, cloudemu.NewAWS())
+	s := serve(t, cloudemu.NewAWS(fixedClock()))
 	ctx := context.Background()
 	s.vault(t, "vault")
 	j := s.backUp(t, "vault", s.table(t, "orders"))
@@ -685,7 +806,7 @@ func TestLegalHoldOverWire(t *testing.T) {
 		Title: aws.String("case"), Description: aws.String("d"),
 		RecoveryPointSelection: &backuptypes.RecoveryPointSelection{
 			VaultNames: []string{"vault"},
-			DateRange:  &backuptypes.DateRange{FromDate: aws.Time(time.Now().Add(-time.Hour)), ToDate: aws.Time(time.Now().Add(time.Hour))},
+			DateRange:  &backuptypes.DateRange{FromDate: aws.Time(testTime.Add(-time.Hour)), ToDate: aws.Time(testTime)},
 		},
 	}))
 
@@ -836,8 +957,8 @@ func TestBucketsNamedLikeBackupPaths(t *testing.T) {
 	signed := must[*http.Response](t)(http.Get(mustPresign(t, client, "resources", "k")))
 	defer signed.Body.Close()
 
-	if signed.StatusCode != http.StatusOK {
-		t.Fatalf("presigned GET = %d", signed.StatusCode)
+	if body := must[[]byte](t)(io.ReadAll(signed.Body)); signed.StatusCode != http.StatusOK || string(body) != "x" {
+		t.Fatalf("presigned GET = %d with body %q, want the object", signed.StatusCode, body)
 	}
 }
 

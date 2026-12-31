@@ -23,7 +23,6 @@ const (
 	eventRestoreJob   = "Restore Job State Change"
 	eventPoint        = "Recovery Point State Change"
 	eventTimeFormat   = "2006-01-02T15:04:05.000Z"
-	statusDeleting    = "DELETING"
 	percentDone       = 100
 	noTransferredSize = "0"
 )
@@ -56,11 +55,6 @@ func (m *Mock) publish(ctx context.Context, notices []notice) {
 	}
 }
 
-// expiredPoint is a recovery point whose retention ended, to be discarded.
-type expiredPoint struct {
-	resourceType, snapshotArn string
-}
-
 // sync brings published state up to date with the clock: it publishes every
 // state a job or recovery point entered since the last call and deletes the
 // recovery points whose retention has ended. It runs on every scheduler Tick
@@ -75,14 +69,43 @@ func (m *Mock) sync(ctx context.Context) bool {
 	m.purgeHolds(now)
 	m.mu.Unlock()
 
-	for _, e := range expired {
-		_ = m.discard(ctx, e.resourceType, e.snapshotArn)
+	notices = append(notices, pointNotices...)
+	changed := len(notices) > 0
+
+	for i := range expired {
+		n, deleted := m.removeExpired(ctx, &expired[i], now)
+		notices = append(notices, n...)
+		changed = changed || deleted || len(n) > 0
 	}
 
-	notices = append(notices, pointNotices...)
 	m.publish(ctx, notices)
 
-	return len(notices) > 0
+	return changed
+}
+
+// removeExpired deletes a recovery point that collectPoints marked. One whose
+// snapshot cannot be deleted stays EXPIRED, and the next sync tries it again.
+// Nothing is published about the partial backup of a stopped job.
+func (m *Mock) removeExpired(ctx context.Context, r *pointRecord, now time.Time) (notices []notice, deleted bool) {
+	err := m.finishDelete(ctx, r)
+
+	switch {
+	case r.Abandoned:
+	case err == nil:
+		notices = append(notices, pointNotice(r, now, driver.RecoveryPointDeleting))
+	case r.LastStatus != driver.RecoveryPointExpired:
+		m.mu.Lock()
+		m.points.Update(r.Point.RecoveryPointArn, func(p pointRecord) pointRecord {
+			p.LastStatus = driver.RecoveryPointExpired
+
+			return p
+		})
+		m.mu.Unlock()
+
+		notices = append(notices, pointNotice(r, now, driver.RecoveryPointExpired))
+	}
+
+	return notices, err == nil
 }
 
 // Tick publishes state changes that nobody polled for. It has the
@@ -128,21 +151,24 @@ func (m *Mock) collectJobs(now time.Time) []notice {
 	return out
 }
 
-// collectPoints advances every recovery point's published state and removes the
-// ones whose retention has ended. A legal hold keeps those as EXPIRED. The
-// caller holds m.mu.
-func (m *Mock) collectPoints(now time.Time) (notices []notice, expired []expiredPoint) {
+// collectPoints advances every recovery point's published state and marks the
+// ones whose retention has ended for deletion. A legal hold keeps those as
+// EXPIRED. The caller holds m.mu and deletes the marked ones.
+func (m *Mock) collectPoints(now time.Time) (notices []notice, expired []pointRecord) {
 	points := m.points.SortedValues()
 
 	for i := range points {
 		r := &points[i]
+		if r.Deleting {
+			continue
+		}
+
 		v := r.view(now)
 
-		if v.Status == driver.RecoveryPointExpired && !m.held(&r.Point) {
-			m.points.Delete(v.RecoveryPointArn)
+		if r.Abandoned || (v.Status == driver.RecoveryPointExpired && !m.held(&r.Point)) {
+			m.markDeleting(r)
 
-			expired = append(expired, expiredPoint{resourceType: v.ResourceType, snapshotArn: r.SnapshotArn})
-			notices = append(notices, pointNotice(r, now, statusDeleting))
+			expired = append(expired, *r)
 
 			continue
 		}

@@ -99,7 +99,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	restoreStore(m.vaults, snap.Vaults)
 	restoreStore(m.plans, snap.Plans)
 	restoreStore(m.selections, snap.Selections)
-	restoreStore(m.points, snap.Points)
+	m.restorePoints(snap.Points)
 	restoreStore(m.holds, snap.Holds)
 	restoreStore(m.frameworks, snap.Frameworks)
 	restoreStore(m.reportPlans, snap.ReportPlans)
@@ -118,6 +118,16 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	}
 
 	return nil
+}
+
+// restorePoints stores the saved recovery points. A deletion that was under way
+// when they were saved is not finished by anyone, so its mark is dropped.
+func (m *Mock) restorePoints(saved map[string]pointRecord) {
+	for arn := range saved {
+		r := saved[arn]
+		r.Deleting = false
+		m.points.Set(arn, r)
+	}
 }
 
 func (m *Mock) restoreJobRecords(snap *backupSnapshot) {

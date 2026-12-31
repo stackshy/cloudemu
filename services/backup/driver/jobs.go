@@ -103,6 +103,9 @@ type StartBackupJobInput struct {
 	Lifecycle             *Lifecycle
 	RecoveryPointTags     map[string]string
 	BackupOptions         map[string]string
+	// Index is ENABLED or DISABLED, or empty for none.
+	Index                            string
+	LogicallyAirGappedBackupVaultArn string
 }
 
 // StartCopyJobInput is the input to StartCopyJob.

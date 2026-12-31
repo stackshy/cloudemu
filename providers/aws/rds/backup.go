@@ -26,6 +26,8 @@ func (m *Mock) ImportSnapshotFrom(
 	snap := found[0]
 	if src != m {
 		snap.SourceDBSnapshotIdentifier = snap.ARN
+		// A KMS key belongs to one Region, so the copy uses the default one there.
+		snap.KmsKeyID = resolveKMSKeyID(snap.Encrypted, "")
 	}
 
 	snap.ID = target
@@ -37,6 +39,8 @@ func (m *Mock) ImportSnapshotFrom(
 	if !m.snapshots.SetIfAbsent(target, snap) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB snapshot %q already exists", target)
 	}
+
+	snap.Tags = copyTags(tags)
 
 	return &snap, nil
 }
@@ -58,6 +62,10 @@ func (m *Mock) ImportClusterSnapshotFrom(
 	}
 
 	snap := found[0]
+	if src != m {
+		snap.KmsKeyID = resolveKMSKeyID(snap.Encrypted, "")
+	}
+
 	snap.ID = target
 	snap.ARN = clusterSnapshotARN(m.opts.Region, m.opts.AccountID, target)
 	snap.State = rdsdriver.SnapshotAvailable
@@ -67,6 +75,8 @@ func (m *Mock) ImportClusterSnapshotFrom(
 	if !m.clusterSnapshots.SetIfAbsent(target, snap) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster snapshot %q already exists", target)
 	}
+
+	snap.Tags = copyTags(tags)
 
 	return &snap, nil
 }

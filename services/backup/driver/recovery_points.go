@@ -10,6 +10,7 @@ const (
 	RecoveryPointCreating  = "CREATING"
 	RecoveryPointCompleted = "COMPLETED"
 	RecoveryPointExpired   = "EXPIRED"
+	RecoveryPointDeleting  = "DELETING"
 )
 
 // Storage classes of a recovery point.

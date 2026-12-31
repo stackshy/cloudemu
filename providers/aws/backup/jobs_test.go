@@ -36,14 +36,18 @@ type fakeBackend struct {
 	captureErr error
 	discardErr error
 	onCapture  func()
+	onDiscard  func()
+	onRestore  func()
+	// gone makes every resource missing.
+	gone bool
 }
 
 func newBackend(region string) *fakeBackend {
 	return &fakeBackend{region: region, snapshots: map[string]bool{}}
 }
 
-func (*fakeBackend) Describe(_ context.Context, arn string) (*backup.Resource, error) {
-	if arn != testVolume && arn != testTable {
+func (b *fakeBackend) Describe(_ context.Context, arn string) (*backup.Resource, error) {
+	if b.gone || (arn != testVolume && arn != testTable) {
 		return nil, cerrors.New(cerrors.NotFound, "no such resource")
 	}
 
@@ -87,12 +91,20 @@ func (b *fakeBackend) Restore(_ context.Context, req *backup.RestoreRequest) (st
 		return "", cerrors.New(cerrors.AlreadyExists, "target is taken")
 	}
 
+	if b.onRestore != nil {
+		b.onRestore()
+	}
+
 	b.restored = append(b.restored, *req)
 
 	return "arn:restored", nil
 }
 
 func (b *fakeBackend) Discard(_ context.Context, arn string) error {
+	if b.onDiscard != nil {
+		b.onDiscard()
+	}
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -273,6 +285,13 @@ func TestBackupJobFailures(t *testing.T) {
 			if j := e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = tc.lc }); j.State != tc.want {
 				t.Errorf("lifecycle %+v: state = %s, want %s", tc.lc, j.State, tc.want)
 			}
+		}
+
+		points, _, err := e.ListRecoveryPointsByBackupVault(ctx, "vault", nil, driver.Page{})
+		requireNoError(t, err)
+
+		if len(points) != 1 || e.backend.count() != 1 {
+			t.Fatalf("%d recovery points and %d snapshots, want only those of the job that completed", len(points), e.backend.count())
 		}
 	})
 }
@@ -556,8 +575,8 @@ func TestNoExpirySentinelBreaksMaximumRetention(t *testing.T) {
 	requireNoError(t, e.PutBackupVaultLockConfiguration(context.Background(), &driver.PutVaultLockInput{Name: "vault", MaxRetentionDays: days(30)}))
 
 	j := e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = &driver.Lifecycle{DeleteAfterDays: days(-1)} })
-	if j.State != driver.StateFailed {
-		t.Fatalf("job = %+v, want FAILED", j)
+	if j.State != driver.StateFailed || j.RecoveryPointArn != "" || e.backend.count() != 0 {
+		t.Fatalf("job = %+v with %d snapshots, want FAILED and none", j, e.backend.count())
 	}
 }
 
@@ -809,9 +828,10 @@ func TestLegalHold(t *testing.T) {
 }
 
 func TestLegalHoldDateRange(t *testing.T) {
-	m := newMock()
+	m, clock := newMockAt(testStart)
 	ctx := context.Background()
-	from, to := testStart, testStart.Add(time.Hour)
+	from, to, future := testStart, testStart.Add(time.Hour), testStart.Add(time.Hour+time.Second)
+	clock.Advance(time.Hour)
 
 	for name, tc := range map[string]struct {
 		from, to *time.Time
@@ -821,6 +841,7 @@ func TestLegalHoldDateRange(t *testing.T) {
 		"only ToDate":     {nil, &to, driver.ExMissingParameter},
 		"zero ToDate":     {&from, &time.Time{}, driver.ExMissingParameter},
 		"ToDate is first": {&to, &from, driver.ExInvalidParameter},
+		"future ToDate":   {&from, &future, driver.ExInvalidParameter},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := m.CreateLegalHold(ctx, &driver.LegalHold{
@@ -1017,10 +1038,11 @@ func TestJobsSurviveSnapshot(t *testing.T) {
 func TestDefaultSettingsSurviveSnapshot(t *testing.T) {
 	ctx := context.Background()
 
-	data, err := snapshottest.Take(ctx, newMock(), snapshot.Options{})
+	saved, _ := newMockAt(testStart)
+	data, err := snapshottest.Take(ctx, saved, snapshot.Options{})
 	requireNoError(t, err)
 
-	fresh := newMock()
+	fresh, _ := newMockAt(testStart)
 	requireNoError(t, fresh.Restore(ctx, data))
 
 	s, err := fresh.DescribeRegionSettings(ctx)
@@ -1095,8 +1117,8 @@ func TestInterruptedJobFailsAfterRestore(t *testing.T) {
 func TestGenerationCountsSettings(t *testing.T) {
 	ctx := context.Background()
 	account := backup.NewAccount()
-	east := backup.New(config.NewOptions(config.WithRegion("us-east-1")))
-	west := backup.New(config.NewOptions(config.WithRegion("eu-west-1")))
+	east := backup.New(config.NewOptions(config.WithClock(config.NewFakeClock(testStart)), config.WithRegion("us-east-1")))
+	west := backup.New(config.NewOptions(config.WithClock(config.NewFakeClock(testStart)), config.WithRegion("eu-west-1")))
 	east.JoinAccount(account)
 	west.JoinAccount(account)
 
@@ -1117,7 +1139,7 @@ func TestGenerationCountsSettings(t *testing.T) {
 		}, Read: true},
 	))
 
-	late := backup.New(config.NewOptions(config.WithRegion("ap-south-1")))
+	late := backup.New(config.NewOptions(config.WithClock(config.NewFakeClock(testStart)), config.WithRegion("ap-south-1")))
 	late.JoinAccount(account)
 
 	got, err := late.DescribeGlobalSettings(ctx)

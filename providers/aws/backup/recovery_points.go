@@ -23,6 +23,11 @@ type pointRecord struct {
 	// LastStatus and ColdPublished track what was published.
 	LastStatus    string `json:"lastStatus,omitempty"`
 	ColdPublished bool   `json:"coldPublished,omitempty"`
+	// Deleting is set while the snapshot is being deleted, so that nothing
+	// changes the recovery point in the meantime.
+	Deleting bool `json:"deleting,omitempty"`
+	// Abandoned marks the partial backup of a stopped job.
+	Abandoned bool `json:"abandoned,omitempty"`
 }
 
 func (m *Mock) recoveryPointARN() string {
@@ -83,6 +88,10 @@ func (r *pointRecord) view(now time.Time) *driver.RecoveryPoint {
 	}
 
 	switch {
+	case r.Deleting:
+		p.Status = driver.RecoveryPointDeleting
+	case r.Abandoned:
+		p.Status = driver.RecoveryPointExpired
 	case now.Before(p.CompletionDate):
 		p.Status = driver.RecoveryPointCreating
 	case p.DeleteAt != nil && !now.Before(*p.DeleteAt):
@@ -157,8 +166,8 @@ func (m *Mock) GetRecoveryPointRestoreMetadata(ctx context.Context, vaultName, r
 func (m *Mock) checkDeletable(r *pointRecord) error {
 	p := r.view(m.now())
 
-	if p.Status == driver.RecoveryPointCreating {
-		return invalidState("Recovery point %s is being created and cannot be deleted", p.RecoveryPointArn)
+	if p.Status == driver.RecoveryPointCreating || p.Status == driver.RecoveryPointDeleting {
+		return invalidState("Recovery point %s is in status %s and cannot be deleted", p.RecoveryPointArn, p.Status)
 	}
 
 	if v, ok := m.vaults.Get(p.BackupVaultName); ok && v.Locked && p.Status != driver.RecoveryPointExpired {
@@ -172,38 +181,70 @@ func (m *Mock) checkDeletable(r *pointRecord) error {
 	return nil
 }
 
-func (m *Mock) deletablePoint(vaultName, arn string) (pointRecord, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// beginDelete marks a recovery point as being deleted, if it can be. It returns
+// the recovery point as it was before.
+func (m *Mock) beginDelete(vaultName, arn string) (pointRecord, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	r, err := m.getPoint(vaultName, arn)
 	if err != nil {
 		return r, err
 	}
 
-	err = m.checkDeletable(&r)
+	if err := m.checkDeletable(&r); err != nil {
+		return r, err
+	}
 
-	return r, err
+	m.markDeleting(&r)
+
+	return r, nil
+}
+
+// markDeleting stores that r is being deleted. The caller holds m.mu.
+func (m *Mock) markDeleting(r *pointRecord) {
+	marked := *r
+	marked.Deleting = true
+	m.points.Set(r.Point.RecoveryPointArn, marked)
+}
+
+// finishDelete deletes the snapshot behind a marked recovery point and then the
+// recovery point. When the snapshot cannot be deleted the recovery point stays.
+func (m *Mock) finishDelete(ctx context.Context, r *pointRecord) error {
+	err := m.discard(ctx, r.Point.ResourceType, r.SnapshotArn)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err == nil {
+		m.points.Delete(r.Point.RecoveryPointArn)
+
+		return nil
+	}
+
+	m.points.Update(r.Point.RecoveryPointArn, func(p pointRecord) pointRecord {
+		p.Deleting = false
+
+		return p
+	})
+
+	return err
 }
 
 // DeleteRecoveryPoint deletes a recovery point and the snapshot behind it.
 func (m *Mock) DeleteRecoveryPoint(ctx context.Context, vaultName, recoveryPointArn string) error {
 	m.sync(ctx)
 
-	r, err := m.deletablePoint(vaultName, recoveryPointArn)
+	r, err := m.beginDelete(vaultName, recoveryPointArn)
 	if err != nil {
 		return err
 	}
 
-	if err := m.discard(ctx, r.Point.ResourceType, r.SnapshotArn); err != nil {
+	if err := m.finishDelete(ctx, &r); err != nil {
 		return invalidRequest("Recovery point %s cannot be deleted: %s", recoveryPointArn, errors.Message(err))
 	}
 
-	if !m.points.Delete(recoveryPointArn) {
-		return notFound("Recovery point %s not found in backup vault %s", recoveryPointArn, vaultName)
-	}
-
-	m.publish(ctx, []notice{pointNotice(&r, m.now(), statusDeleting)})
+	m.publish(ctx, []notice{pointNotice(&r, m.now(), driver.RecoveryPointDeleting)})
 
 	return nil
 }
@@ -259,6 +300,10 @@ func (m *Mock) UpdateRecoveryPointLifecycle(
 	r, err := m.getPoint(vaultName, recoveryPointArn)
 	if err != nil {
 		return nil, err
+	}
+
+	if r.Deleting {
+		return nil, invalidState("Recovery point %s is being deleted", recoveryPointArn)
 	}
 
 	if lifecycle == nil {

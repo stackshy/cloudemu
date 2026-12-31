@@ -96,9 +96,19 @@ func (m *Mock) reserveCopyJob(in *driver.StartCopyJobInput, dst *driver.Vault) (
 		return rec, src, false, invalidRequest("Recovery point %s is in status %s and cannot be copied", in.RecoveryPointArn, status)
 	}
 
+	if src.view(now).StorageClass == driver.StorageClassCold {
+		return rec, src, false, invalidRequest("Recovery point %s is in cold storage and cannot be copied", in.RecoveryPointArn)
+	}
+
 	if !supportsCopy(src.Point.ResourceType, src.Managed) {
 		return rec, src, false, invalidRequest(
 			"Recovery point %s cannot be copied: AWS Backup does not fully manage it", in.RecoveryPointArn)
+	}
+
+	// A copy keeps the retention of its source unless the request sets one.
+	lifecycle := in.Lifecycle
+	if lifecycle == nil {
+		lifecycle = src.Point.Lifecycle
 	}
 
 	rec = copyJobRecord{
@@ -109,7 +119,7 @@ func (m *Mock) reserveCopyJob(in *driver.StartCopyJobInput, dst *driver.Vault) (
 			SourceBackupVaultArn:      src.Point.BackupVaultArn,
 			SourceRecoveryPointArn:    in.RecoveryPointArn,
 			DestinationBackupVaultArn: dst.Arn,
-			DestinationLifecycle:      copyLifecycle(in.Lifecycle),
+			DestinationLifecycle:      copyLifecycle(lifecycle),
 			ResourceArn:               src.Point.ResourceArn,
 			ResourceType:              src.Point.ResourceType,
 			ResourceName:              src.Point.ResourceName,
@@ -119,7 +129,7 @@ func (m *Mock) reserveCopyJob(in *driver.StartCopyJobInput, dst *driver.Vault) (
 		},
 	}
 
-	if msg := retentionViolation(dst, in.Lifecycle); msg != "" {
+	if msg := retentionViolation(dst, lifecycle); msg != "" {
 		rec.Timeline.fail(msg)
 	}
 
@@ -162,7 +172,8 @@ func (m *Mock) StartCopyJob(ctx context.Context, in *driver.StartCopyJobInput) (
 	return m.DescribeCopyJob(ctx, rec.Job.CopyJobID)
 }
 
-// copyPoint makes the copy and stores the new recovery point in dst.
+// copyPoint makes the copy and stores the new recovery point in dst. The copy
+// keeps the creation date of its source, which its lifecycle counts from.
 func (m *Mock) copyPoint(ctx context.Context, rec *copyJobRecord, src *pointRecord, dst *Mock) (string, error) {
 	resourceType := rec.Job.ResourceType
 
@@ -192,7 +203,6 @@ func (m *Mock) copyPoint(ctx context.Context, rec *copyJobRecord, src *pointReco
 	next.Point.SourceBackupVaultArn = src.Point.BackupVaultArn
 	next.Point.IamRoleArn = rec.Job.IamRoleArn
 	next.Point.Lifecycle = copyLifecycle(rec.Job.DestinationLifecycle)
-	next.Point.CreationDate = rec.Job.CreationDate
 	next.Point.CompletionDate = rec.Timeline.DoneAt
 	next.Point.LastRestoreTime = nil
 

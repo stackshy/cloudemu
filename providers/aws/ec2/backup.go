@@ -39,6 +39,7 @@ func (m *Mock) ImportSnapshot(
 	m.snapshots.Set(snap.ID, snap)
 
 	out := *snap
+	out.Tags = copyTags(snap.Tags)
 
 	return &out
 }
@@ -76,6 +77,8 @@ func (m *Mock) ImportImageFrom(
 	m.images.Set(img.ID, &img)
 
 	out := img
+	out.Tags = copyTags(img.Tags)
+	out.BlockDeviceMappings = slices.Clone(img.BlockDeviceMappings)
 
 	return &out, nil
 }

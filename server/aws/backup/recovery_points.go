@@ -143,15 +143,24 @@ func (h *Handler) listVaultRecoveryPoints(w http.ResponseWriter, r *http.Request
 	})
 }
 
+const (
+	typeEC2 = "EC2"
+	typeEFS = "EFS"
+)
+
 func resourcePointBody(p *driver.RecoveryPoint) map[string]any {
 	body := map[string]any{
 		fieldRecoveryPointArn: p.RecoveryPointArn,
-		fieldBackupVaultName:  p.BackupVaultName,
 		fieldVaultType:        vaultTypeBackup,
 		fieldStatus:           p.Status,
 		fieldCreationDate:     epochSeconds(p.CreationDate),
 		"BackupSizeBytes":     p.BackupSizeInBytes,
 		fieldIsParent:         false,
+	}
+
+	// AWS names the vault in this list only for these two types.
+	if p.ResourceType == typeEC2 || p.ResourceType == typeEFS {
+		body[fieldBackupVaultName] = p.BackupVaultName
 	}
 
 	putString(body, "ResourceName", p.ResourceName)

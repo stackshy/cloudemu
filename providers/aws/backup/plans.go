@@ -32,6 +32,12 @@ func validatePlanBody(body *driver.PlanBody) error {
 		return invalidParam("a backup plan must contain at least one rule")
 	}
 
+	for i := range body.Rules {
+		if body.Rules[i].RuleName == "" || body.Rules[i].TargetBackupVaultName == "" {
+			return missingParam("RuleName and TargetBackupVaultName are required for every rule")
+		}
+	}
+
 	return nil
 }
 
@@ -45,12 +51,6 @@ func (m *Mock) GetBackupPlanFromJSON(_ context.Context, body *driver.PlanBody) (
 
 	if err := validatePlanBody(body); err != nil {
 		return nil, err
-	}
-
-	for i := range body.Rules {
-		if body.Rules[i].RuleName == "" || body.Rules[i].TargetBackupVaultName == "" {
-			return nil, missingParam("RuleName and TargetBackupVaultName are required for every rule")
-		}
 	}
 
 	out := m.newVersion(*body).Body

@@ -3,6 +3,7 @@ package backup
 import (
 	"context"
 	"regexp"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
@@ -27,7 +28,7 @@ func validateAuditName(field, name string) error {
 }
 
 func validateDescription(description string) error {
-	if len(description) > maxAuditDescription {
+	if utf8.RuneCountInString(description) > maxAuditDescription {
 		return invalidParam("The description must be at most %d characters", maxAuditDescription)
 	}
 
@@ -42,6 +43,10 @@ func validateControls(controls []driver.FrameworkControl) error {
 	for i := range controls {
 		if controls[i].ControlName == "" {
 			return missingParam("ControlName is required")
+		}
+
+		if s := controls[i].ControlScope; s != nil && len(s.Tags) > 1 {
+			return invalidParam("ControlScope of %s must have at most one tag", controls[i].ControlName)
 		}
 	}
 
@@ -159,6 +164,9 @@ func (m *Mock) UpdateFramework(_ context.Context, in *driver.UpdateFrameworkInpu
 
 // DeleteFramework deletes a framework by name.
 func (m *Mock) DeleteFramework(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.frameworks.Delete(name) {
 		return notFound("Framework %s not found", name)
 	}

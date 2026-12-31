@@ -22,6 +22,8 @@ func (h *Handler) startBackupJob(w http.ResponseWriter, r *http.Request, _ param
 		Lifecycle             *lifecycleJSON    `json:"Lifecycle"`
 		RecoveryPointTags     map[string]string `json:"RecoveryPointTags"`
 		BackupOptions         map[string]string `json:"BackupOptions"`
+		Index                 string            `json:"Index"`
+		AirGappedVaultArn     string            `json:"LogicallyAirGappedBackupVaultArn"`
 	}
 
 	if !decodeBody(w, r, &req) {
@@ -38,6 +40,9 @@ func (h *Handler) startBackupJob(w http.ResponseWriter, r *http.Request, _ param
 		Lifecycle:             fromLifecycle(req.Lifecycle),
 		RecoveryPointTags:     req.RecoveryPointTags,
 		BackupOptions:         req.BackupOptions,
+		Index:                 req.Index,
+
+		LogicallyAirGappedBackupVaultArn: req.AirGappedVaultArn,
 	})
 	if err != nil {
 		writeErr(w, err)

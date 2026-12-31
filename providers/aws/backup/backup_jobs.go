@@ -48,6 +48,10 @@ func (m *Mock) validateBackupJob(in *driver.StartBackupJobInput) (string, error)
 		return "", err
 	}
 
+	if err := checkEmulated(in); err != nil {
+		return "", err
+	}
+
 	arn, ok := parseARN(in.ResourceArn)
 	if !ok {
 		return "", invalidParam("Invalid resource ARN: %s", in.ResourceArn)
@@ -64,6 +68,24 @@ func (m *Mock) validateBackupJob(in *driver.StartBackupJobInput) (string, error)
 	}
 
 	return resourceType, nil
+}
+
+// checkEmulated refuses the options of a backup job that the emulator would
+// otherwise leave out without a word.
+func checkEmulated(in *driver.StartBackupJobInput) error {
+	switch in.Index {
+	case "", "DISABLED":
+	case "ENABLED":
+		return invalidRequest("cloudemu does not emulate recovery point indexes")
+	default:
+		return invalidParam("Invalid Index: %s", in.Index)
+	}
+
+	if in.LogicallyAirGappedBackupVaultArn != "" {
+		return invalidRequest("cloudemu does not emulate logically air-gapped vaults")
+	}
+
+	return nil
 }
 
 // describeResource looks a resource up in its backend. It returns nil for a type
@@ -100,7 +122,7 @@ func (m *Mock) reserveBackupJob(
 		return rec, false, false, notFound("Backup vault %s not found", in.BackupVaultName)
 	}
 
-	if r, ok := byToken(m.backupJobs.SortedValues(), in.IdempotencyToken, func(r *backupJobRecord) string { return r.Timeline.Token }); ok {
+	if r, ok := m.startedBackupJob(in.IdempotencyToken); ok {
 		return r, false, false, nil
 	}
 
@@ -147,6 +169,11 @@ func windowOr(minutes *int64, fallback time.Duration) time.Duration {
 	return time.Duration(*minutes) * time.Minute
 }
 
+// startedBackupJob finds the job that an idempotency token already started.
+func (m *Mock) startedBackupJob(token string) (backupJobRecord, bool) {
+	return byToken(m.backupJobs.SortedValues(), token, func(r *backupJobRecord) string { return r.Timeline.Token })
+}
+
 // StartBackupJob backs a resource up into a vault.
 func (m *Mock) StartBackupJob(ctx context.Context, in *driver.StartBackupJobInput) (*driver.BackupJob, error) {
 	in = orEmpty(in)
@@ -159,6 +186,11 @@ func (m *Mock) StartBackupJob(ctx context.Context, in *driver.StartBackupJobInpu
 	req := *in
 	req.Lifecycle = newLifecycle(in.Lifecycle)
 	in = &req
+
+	// A repeated request returns its job even when the resource is gone by now.
+	if r, ok := m.startedBackupJob(in.IdempotencyToken); ok {
+		return m.DescribeBackupJob(ctx, r.Job.BackupJobID)
+	}
 
 	res, err := m.describeResource(ctx, resourceType, in.ResourceArn)
 	if err != nil {
@@ -320,13 +352,8 @@ func (m *Mock) ListBackupJobs(
 func (m *Mock) StopBackupJob(ctx context.Context, id string) error {
 	m.sync(ctx)
 
-	resourceType, snapshotArn, err := m.abortBackupJob(id)
-	if err != nil {
+	if err := m.abortBackupJob(id); err != nil {
 		return err
-	}
-
-	if snapshotArn != "" {
-		_ = m.discard(ctx, resourceType, snapshotArn)
 	}
 
 	m.sync(ctx)
@@ -334,29 +361,31 @@ func (m *Mock) StopBackupJob(ctx context.Context, id string) error {
 	return nil
 }
 
-func (m *Mock) abortBackupJob(id string) (resourceType, snapshotArn string, err error) {
+// abortBackupJob ends a job and abandons its recovery point, which the next sync
+// deletes.
+func (m *Mock) abortBackupJob(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	r, ok := m.backupJobs.Get(id)
 	if !ok {
-		return "", "", notFound("Backup job %s not found", id)
+		return notFound("Backup job %s not found", id)
 	}
 
 	now := m.now()
 	if r.Timeline.done(now) {
-		return "", "", invalidRequest("Backup job %s is in state %s and cannot be stopped", id, r.Timeline.Outcome)
+		return invalidRequest("Backup job %s is in state %s and cannot be stopped", id, r.Timeline.Outcome)
 	}
 
-	if p, ok := m.points.Get(r.Job.RecoveryPointArn); ok {
-		snapshotArn = p.SnapshotArn
+	m.points.Update(r.Job.RecoveryPointArn, func(p pointRecord) pointRecord {
+		p.Abandoned = true
 
-		m.points.Delete(r.Job.RecoveryPointArn)
-	}
+		return p
+	})
 
 	r.Job.RecoveryPointArn = ""
 	r.Timeline.abort(now, "Backup job was stopped by the user")
 	m.backupJobs.Set(id, r)
 
-	return r.Job.ResourceType, snapshotArn, nil
+	return nil
 }

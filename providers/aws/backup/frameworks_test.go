@@ -2,6 +2,7 @@ package backup_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
@@ -56,6 +57,26 @@ func TestFrameworks(t *testing.T) {
 
 	requireNoError(t, m.DeleteFramework(ctx, "fw"))
 	requireException(t, m.DeleteFramework(ctx, "fw"), driver.ExResourceNotFound)
+}
+
+func TestFrameworkLimits(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	control := func(tags map[string]string) []driver.FrameworkControl {
+		return []driver.FrameworkControl{{ControlName: "C", ControlScope: &driver.ControlScope{Tags: tags}}}
+	}
+	one, two := control(map[string]string{"a": "1"}), control(map[string]string{"a": "1", "b": "2"})
+
+	// The limit counts characters, not bytes.
+	_, err := m.CreateFramework(ctx, &driver.Framework{Name: "fw", Description: strings.Repeat("é", 1024), Controls: one})
+	requireNoError(t, err)
+	_, err = m.CreateFramework(ctx, &driver.Framework{Name: "long", Description: strings.Repeat("é", 1025), Controls: one})
+	requireException(t, err, driver.ExInvalidParameter)
+
+	_, err = m.CreateFramework(ctx, &driver.Framework{Name: "two", Controls: two})
+	requireException(t, err, driver.ExInvalidParameter)
+	_, err = m.UpdateFramework(ctx, &driver.UpdateFrameworkInput{Name: "fw", Controls: two})
+	requireException(t, err, driver.ExInvalidParameter)
 }
 
 func TestReportPlans(t *testing.T) {
@@ -120,6 +141,16 @@ func TestRestoreTesting(t *testing.T) {
 	_, err = m.CreateRestoreTestingSelection(ctx, sel)
 	requireException(t, err, driver.ExAlreadyExists)
 
+	mixed := []string{"*", testVolume}
+	_, err = m.UpdateRestoreTestingSelection(ctx, &driver.UpdateRestoreTestingSelectionInput{PlanName: "p", Name: "s", ProtectedResourceArns: mixed})
+	requireException(t, err, driver.ExInvalidParameter)
+	_, err = m.CreateRestoreTestingSelection(ctx, &driver.RestoreTestingSelection{
+		PlanName: "p", Name: "mixed", IamRoleArn: testRole, ProtectedResourceType: "EBS", ProtectedResourceArns: mixed,
+	})
+	requireException(t, err, driver.ExInvalidParameter)
+	_, err = m.UpdateRestoreTestingSelection(ctx, &driver.UpdateRestoreTestingSelectionInput{PlanName: "p", Name: "s", ProtectedResourceArns: mixed[:1]})
+	requireNoError(t, err)
+
 	requireException(t, m.DeleteRestoreTestingPlan(ctx, "p"), driver.ExInvalidRequest)
 	requireNoError(t, m.DeleteRestoreTestingSelection(ctx, "p", "s"))
 	requireNoError(t, m.DeleteRestoreTestingPlan(ctx, "p"))
@@ -148,7 +179,11 @@ func TestExportBackupPlanTemplate(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	_, err := m.ExportBackupPlanTemplate(ctx, "none")
+	// A plan that could not be imported again is refused.
+	_, err := m.CreateBackupPlan(ctx, &driver.CreatePlanInput{Body: driver.PlanBody{BackupPlanName: "p", Rules: []driver.Rule{{}}}})
+	requireException(t, err, driver.ExMissingParameter)
+
+	_, err = m.ExportBackupPlanTemplate(ctx, "none")
 	requireException(t, err, driver.ExResourceNotFound)
 
 	plan, err := m.CreateBackupPlan(ctx, &driver.CreatePlanInput{Body: driver.PlanBody{

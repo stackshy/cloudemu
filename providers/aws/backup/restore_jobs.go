@@ -145,7 +145,10 @@ func (m *Mock) runRestore(ctx context.Context, rec *restoreJobRecord, src *point
 		rec.Job.CreatedResourceArn = created
 		rec.Timeline.succeed()
 		m.points.Update(src.Point.RecoveryPointArn, func(p pointRecord) pointRecord {
-			p.Point.LastRestoreTime = copyTime(&rec.Timeline.DoneAt)
+			// A restore that began earlier can finish last.
+			if t := p.Point.LastRestoreTime; t == nil || t.Before(rec.Timeline.DoneAt) {
+				p.Point.LastRestoreTime = copyTime(&rec.Timeline.DoneAt)
+			}
 
 			return p
 		})

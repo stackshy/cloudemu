@@ -278,24 +278,31 @@ func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (
 		return "", cerrors.New(cerrors.FailedPrecondition, "cloudemu does not emulate file-level restores")
 	}
 
-	snapshot := lastSegment(req.SnapshotArn, "/")
-	if _, err := b.ec2.DescribeSnapshots(ctx, []string{snapshot}); err != nil {
+	snapshot, err := only(b.ec2.DescribeSnapshots(ctx, []string{lastSegment(req.SnapshotArn, "/")}))
+	if err != nil {
 		return "", err
 	}
 
 	cfg := computedriver.VolumeConfig{
-		SnapshotID: snapshot, VolumeType: setting(req, "volumeType"), AvailabilityZone: req.Lookup("availabilityZone"),
+		SnapshotID: snapshot.ID, VolumeType: setting(req, "volumeType"), AvailabilityZone: req.Lookup("availabilityZone"),
 		KmsKeyID: req.Lookup("kmsKeyId"), Tags: req.Tags,
 	}
 
-	var err error
 	if cfg.Size, err = intSetting(req, "volumeSize"); err != nil {
 		return "", err
+	}
+
+	if cfg.Size != 0 && cfg.Size < snapshot.Size {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid restore metadata volumeSize: %d GiB is smaller than the snapshot's %d GiB", cfg.Size, snapshot.Size)
 	}
 
 	if cfg.Encrypted, err = boolSetting(req, "encrypted", false); err != nil {
 		return "", err
 	}
+
+	// A volume made from an encrypted snapshot is always encrypted.
+	cfg.Encrypted = cfg.Encrypted || snapshot.Encrypted
 
 	// Performance recorded for one volume type does not fit another one.
 	perf := req
@@ -403,14 +410,14 @@ func (b instanceBackup) CopyTo(
 }
 
 func (b instanceBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (string, error) {
-	image := lastSegment(req.SnapshotArn, "/")
-	if _, err := b.ec2.DescribeImages(ctx, []string{image}); err != nil {
+	image, err := only(b.ec2.DescribeImages(ctx, []string{lastSegment(req.SnapshotArn, "/")}))
+	if err != nil {
 		return "", err
 	}
 
 	cfg := computedriver.InstanceConfig{
-		ImageID: image, InstanceType: setting(req, "InstanceType"), SubnetID: req.Lookup("SubnetId"), KeyName: req.Lookup("KeyName"),
-		IamInstanceProfileName: req.Lookup("IamInstanceProfileName"), Tags: req.Tags,
+		ImageID: image.ID, InstanceType: setting(req, "InstanceType"), SubnetID: req.Lookup("SubnetId"), KeyName: setting(req, "KeyName"),
+		IamInstanceProfileName: req.Lookup("IamInstanceProfileName"), Tags: req.Tags, BlockDeviceMappings: imageVolumes(image),
 	}
 
 	if groups := req.Lookup("SecurityGroupIds"); groups != "" {
@@ -425,6 +432,20 @@ func (b instanceBackup) Restore(ctx context.Context, req *backup.RestoreRequest)
 	}
 
 	return idgen.AWSARN("ec2", b.region, b.account, "instance/"+launched[0].ID), nil
+}
+
+// imageVolumes asks for a volume like each one the image was made from.
+func imageVolumes(image *computedriver.ImageInfo) []computedriver.BlockDeviceMapping {
+	out := make([]computedriver.BlockDeviceMapping, 0, len(image.BlockDeviceMappings))
+
+	for _, d := range image.BlockDeviceMappings {
+		out = append(out, computedriver.BlockDeviceMapping{
+			DeviceName: d.DeviceName, Boot: d.DeviceName == image.RootDeviceName, AutoDelete: d.DeleteOnTermination,
+			Size: d.VolumeSize, Type: d.VolumeType,
+		})
+	}
+
+	return out
 }
 
 // Discard deregisters the image and deletes its snapshots. A snapshot another
