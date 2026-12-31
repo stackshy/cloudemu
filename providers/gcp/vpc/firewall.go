@@ -255,7 +255,7 @@ const maxIPProtocolNumber = 255
 // written as its IANA number.
 // https://cloud.google.com/firewall/docs/firewalls#protocols_and_ports
 func firewallProtocols() []string {
-	return []string{"tcp", "udp", "icmp", "esp", "ah", "sctp", "ipip", "all"}
+	return strings.Fields("tcp udp icmp esp ah sctp ipip " + protocolAll)
 }
 
 // checkFirewallProtocols checks the protocol of every entry of an allowed or

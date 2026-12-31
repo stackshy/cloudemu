@@ -194,6 +194,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *sqlPa
 	}
 
 	q := r.URL.Query()
+
 	items, err = filterInstances(items, q.Get("filter"))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid filter: "+q.Get("filter"))
