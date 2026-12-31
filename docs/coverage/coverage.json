@@ -24615,6 +24615,10 @@
             "name": "RestartInstance"
           },
           {
+            "name": "SupportedDatabaseFlags",
+            "doc": "SupportedDatabaseFlags lists the flags an instance can set."
+          },
+          {
             "name": "UpdateAlloyDBBackup",
             "doc": "UpdateAlloyDBBackup changes the texts and labels of a backup."
           }
