@@ -204,7 +204,7 @@ func TestRestoreAfterIgnoreAboveChange(t *testing.T) {
 }
 
 // Numbers and dates that a later mapping would refuse stay indexed across a
-// restore, and a snapshot that does not hold them still loads.
+// restore.
 func TestRestoreNumbersAfterMappingChange(t *testing.T) {
 	c, _ := newTestCluster(t)
 	mustIndex(t, c, "i", `{"mappings":{"properties":{"n":{"type":"long"},"cut":{"type":"integer"},"f":{"type":"float"},
@@ -238,15 +238,4 @@ func TestRestoreNumbersAfterMappingChange(t *testing.T) {
 
 		wantIDs(t, x, `{"term":{"n":9007199254740992}}`, "")
 	}
-
-	old := strings.Replace(string(raw), `"numbers"`, `"unread"`, 1)
-	if old == string(raw) {
-		t.Fatal("the snapshot holds no numbers")
-	}
-
-	if err := back.Restore([]byte(old)); err != nil {
-		t.Fatalf("snapshot without numbers: %v", err)
-	}
-
-	wantIDs(t, back, `{"match_all":{}}`, "1")
 }

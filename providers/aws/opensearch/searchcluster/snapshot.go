@@ -44,7 +44,7 @@ type docSnapshot struct {
 	// Fields names the indexed fields of a document older than the last mapping
 	// change, which may hold values the present mapping would index.
 	Fields []string `json:"fields,omitempty"`
-	// Indexed holds the values of those fields; an older snapshot has none.
+	// Indexed holds what those fields have in the index.
 	searchengine.Indexed
 }
 
