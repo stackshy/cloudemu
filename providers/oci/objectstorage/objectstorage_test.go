@@ -490,6 +490,37 @@ func TestPreauthenticatedRequests(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
+func TestDeleteBucketWithAPreauthenticatedRequest(t *testing.T) {
+	for _, tc := range []struct{ name, object, access string }{
+		{"on the bucket", "", objectstorage.PARAnyObjectRead},
+		{"on an object", "k", objectstorage.PARObjectRead},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+			m := objectstorage.New(config.NewOptions(config.WithClock(clock)))
+			ctx := context.Background()
+			newBucket(t, m, testBucket)
+
+			par, err := m.CreatePAR(ctx, testBucket, driver.OCIPARSpec{
+				Name: "share", ObjectName: tc.object, AccessType: tc.access,
+				TimeExpires: clock.Now().Add(time.Hour),
+			})
+			require.NoError(t, err)
+
+			// An expired one is still listed until it is deleted.
+			clock.Advance(2 * time.Hour)
+
+			err = m.DeleteBucket(ctx, testBucket)
+			require.Error(t, err)
+			assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
+			assert.Equal(t, driver.OCIReasonBucketInUse, cerrors.ReasonOf(err))
+
+			require.NoError(t, m.DeletePAR(ctx, testBucket, par.ID))
+			require.NoError(t, m.DeleteBucket(ctx, testBucket))
+		})
+	}
+}
+
 func TestPARExpiryIsEnforced(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	m := objectstorage.New(config.NewOptions(

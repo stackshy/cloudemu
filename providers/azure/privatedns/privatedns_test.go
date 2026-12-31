@@ -2,12 +2,16 @@ package privatedns_test
 
 import (
 	"context"
+	"reflect"
+	"strconv"
+	"sync"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/privatedns"
 	"github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -30,6 +34,25 @@ func requireNoError(t *testing.T, err error, msg string) {
 func boolPtr(b bool) *bool { return &b }
 
 func int64Ptr(n int64) *int64 { return &n }
+
+// requireRecordSetUnchanged compares a record set read after a refused
+// change with the one read before it: type, name, TTL and the full record
+// data must be identical.
+func requireRecordSetUnchanged(t *testing.T, want, got *driver.RecordSet, what string) {
+	t.Helper()
+
+	if got.RecordType != want.RecordType || got.Name != want.Name {
+		t.Errorf("%s after refused delete = %s/%s, want unchanged %s/%s", what, got.RecordType, got.Name, want.RecordType, want.Name)
+	}
+
+	if (want.TTL == nil) != (got.TTL == nil) || (want.TTL != nil && got.TTL != nil && *got.TTL != *want.TTL) {
+		t.Errorf("%s ttl after refused delete = %v, want unchanged %v", what, got.TTL, want.TTL)
+	}
+
+	if !reflect.DeepEqual(got.RecordData, want.RecordData) {
+		t.Errorf("%s record data after refused delete = %v, want unchanged %v", what, got.RecordData, want.RecordData)
+	}
+}
 
 // TestZoneSeedsSOA proves creating a zone seeds the apex SOA record set, so the
 // computed numberOfRecordSets starts at 1.
@@ -155,8 +178,213 @@ func TestRecordRoundTrip(t *testing.T) {
 	}
 }
 
-// TestDeleteZoneCascades proves deleting a zone removes its links and records.
+// TestDeleteZoneCascades proves Azure semantics: deleting a zone that
+// still has a virtual network link is refused (FailedPrecondition) and
+// leaves the zone, the link and every record set (contents included)
+// intact; after the link is removed the delete succeeds and cascades to
+// the zone's records.
 func TestDeleteZoneCascades(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone")
+
+	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1",
+		driver.VirtualNetworkLink{VirtualNetworkID: "/vnets/v1"})
+	requireNoError(t, err, "create link")
+
+	_, _, err = m.CreateOrUpdateRecordSet(ctx, rg, zone, driver.RecordTypeA, "www",
+		driver.RecordSet{TTL: int64Ptr(300), RecordData: map[string]any{
+			"aRecords": []any{map[string]any{"ipv4Address": "10.0.0.1"}},
+		}})
+	requireNoError(t, err, "create A record")
+
+	// Snapshot the records as stored before the refused delete, so the
+	// post-refusal reads below can prove contents (not just existence)
+	// were left exactly as they were.
+	soaBefore, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@")
+	requireNoError(t, err, "get SOA before refused delete")
+
+	aBefore, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeA, "www")
+	requireNoError(t, err, "get A record before refused delete")
+
+	if err = m.DeletePrivateZone(ctx, rg, zone); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("delete zone with link = %v, want FailedPrecondition", err)
+	}
+
+	got, err := m.GetPrivateZone(ctx, rg, zone)
+	requireNoError(t, err, "zone survives refused delete")
+
+	if got.NumberOfVirtualNetworkLinks != 1 {
+		t.Errorf("links after refused delete = %d, want 1", got.NumberOfVirtualNetworkLinks)
+	}
+
+	linkGot, err := m.GetVirtualNetworkLink(ctx, rg, zone, "link-1")
+	requireNoError(t, err, "link after refused delete")
+
+	if linkGot.VirtualNetworkID != "/vnets/v1" {
+		t.Errorf("link virtualNetworkID after refused delete = %q, want unchanged /vnets/v1", linkGot.VirtualNetworkID)
+	}
+
+	soaAfter, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@")
+	requireNoError(t, err, "SOA after refused delete")
+	requireRecordSetUnchanged(t, soaBefore, soaAfter, "SOA")
+
+	aAfter, err := m.GetRecordSet(ctx, rg, zone, driver.RecordTypeA, "www")
+	requireNoError(t, err, "A record after refused delete")
+	requireRecordSetUnchanged(t, aBefore, aAfter, "A record")
+
+	requireNoError(t, m.DeleteVirtualNetworkLink(ctx, rg, zone, "link-1"), "delete link")
+	requireNoError(t, m.DeletePrivateZone(ctx, rg, zone), "delete zone once unlinked")
+
+	if _, err = m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@"); !cerrors.IsNotFound(err) {
+		t.Errorf("SOA after allowed delete = %v, want NotFound", err)
+	}
+}
+
+// TestDeleteZoneConcurrentExactOneSucceeds proves parallel deletes of one
+// zone settle exactly one winner: every other caller gets NotFound rather
+// than a second success (the remove itself is what arbitrates).
+func TestDeleteZoneConcurrentExactOneSucceeds(t *testing.T) {
+	ctx := context.Background()
+
+	for round := range 25 {
+		m := newMock()
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		const deleters = 20
+
+		errs := make([]error, deleters)
+
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+
+		for i := range deleters {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+				<-start
+				errs[i] = m.DeletePrivateZone(ctx, rg, zone)
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		succeeded, notFound := 0, 0
+
+		for i, err := range errs {
+			switch {
+			case err == nil:
+				succeeded++
+			case cerrors.IsNotFound(err):
+				notFound++
+			default:
+				t.Errorf("round %d deleter %d: unexpected error %v", round, i, err)
+			}
+		}
+
+		if succeeded != 1 || notFound != deleters-1 {
+			t.Fatalf("round %d: successes = %d, notFound = %d, want 1 and %d",
+				round, succeeded, notFound, deleters-1)
+		}
+	}
+}
+
+// TestDeleteZoneAndLinkCreateRaceInvariant proves a link created
+// concurrently with a zone delete can never slip past it: either the delete
+// is refused and every created link is really stored under the surviving
+// zone, or the delete succeeds and no link exists afterwards.
+func TestDeleteZoneAndLinkCreateRaceInvariant(t *testing.T) {
+	ctx := context.Background()
+
+	for round := range 25 {
+		m := newMock()
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, rg, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		const creators = 10
+
+		linkErrs := make([]error, creators)
+
+		var deleteErr error
+
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+			<-start
+			deleteErr = m.DeletePrivateZone(ctx, rg, zone)
+		}()
+
+		for i := range creators {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+				<-start
+				_, _, linkErrs[i] = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-"+strconv.Itoa(i), driver.VirtualNetworkLink{})
+			}()
+		}
+
+		close(start)
+		wg.Wait()
+
+		links, err := m.ListVirtualNetworkLinks(ctx, rg, zone)
+		requireNoError(t, err, "list links")
+
+		if deleteErr == nil {
+			if _, err := m.GetPrivateZone(ctx, rg, zone); !cerrors.IsNotFound(err) {
+				t.Errorf("round %d: delete succeeded but zone = %v", round, err)
+			}
+
+			if len(links) != 0 {
+				t.Errorf("round %d: delete succeeded but %d links remain", round, len(links))
+			}
+
+			for i, err := range linkErrs {
+				if err == nil {
+					t.Errorf("round %d: link %d created successfully yet zone delete succeeded", round, i)
+				}
+			}
+
+			continue
+		}
+
+		if !cerrors.IsFailedPrecondition(deleteErr) {
+			t.Fatalf("round %d: delete error = %v, want FailedPrecondition", round, deleteErr)
+		}
+
+		if _, err := m.GetPrivateZone(ctx, rg, zone); err != nil {
+			t.Errorf("round %d: delete refused but zone = %v", round, err)
+		}
+
+		for i, err := range linkErrs {
+			if err != nil {
+				continue
+			}
+
+			if _, err := m.GetVirtualNetworkLink(ctx, rg, zone, "link-"+strconv.Itoa(i)); err != nil {
+				t.Errorf("round %d: link %d created but missing afterwards: %v", round, i, err)
+			}
+		}
+	}
+}
+
+// TestPurgeDeletesZoneWithLinks proves purging a resource group still
+// removes its zones together with their virtual network links, even
+// though a plain zone delete refuses while links remain.
+func TestPurgeDeletesZoneWithLinks(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
@@ -166,14 +394,14 @@ func TestDeleteZoneCascades(t *testing.T) {
 	_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "link-1", driver.VirtualNetworkLink{})
 	requireNoError(t, err, "create link")
 
-	requireNoError(t, m.DeletePrivateZone(ctx, rg, zone), "delete zone")
+	requireNoError(t, m.Purge(ctx, scope.Scope{ResourceGroup: rg}), "purge resource group")
 
-	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); !cerrors.IsNotFound(err) {
-		t.Errorf("link after cascade = %v, want NotFound", err)
+	if _, err = m.GetPrivateZone(ctx, rg, zone); !cerrors.IsNotFound(err) {
+		t.Errorf("zone after purge = %v, want NotFound", err)
 	}
 
-	if _, err = m.GetRecordSet(ctx, rg, zone, driver.RecordTypeSOA, "@"); !cerrors.IsNotFound(err) {
-		t.Errorf("SOA after cascade = %v, want NotFound", err)
+	if _, err = m.GetVirtualNetworkLink(ctx, rg, zone, "link-1"); !cerrors.IsNotFound(err) {
+		t.Errorf("link after purge = %v, want NotFound", err)
 	}
 }
 

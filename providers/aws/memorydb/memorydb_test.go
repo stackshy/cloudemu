@@ -2,6 +2,7 @@ package memorydb
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -673,5 +674,53 @@ func TestTagsAndCatalogs(t *testing.T) {
 
 	if len(events) == 0 {
 		t.Error("expected lifecycle events after cluster create")
+	}
+}
+
+func TestClusterNodeTypeValidation(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for i, nodeType := range []string{"", "db.t4g.small", "db.r6g.16xlarge", "db.r6gd.xlarge", "db.r7g.large"} {
+		name := fmt.Sprintf("c%d", i)
+
+		if _, err := m.CreateCluster(ctx, mdbdriver.CreateClusterConfig{Name: name, NodeType: nodeType}); err != nil {
+			t.Errorf("create with node type %q: %v", nodeType, err)
+		}
+
+		updated, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", NodeType: nodeType})
+		if err != nil {
+			t.Errorf("update to node type %q: %v", nodeType, err)
+
+			continue
+		}
+
+		if nodeType != "" && updated.NodeType != nodeType {
+			t.Errorf("node type after the update = %q, want %q", updated.NodeType, nodeType)
+		}
+	}
+
+	for _, nodeType := range []string{"db.bogus.huge", "db.t4g.large", "db.r7g", "r7g.large"} {
+		if _, err := m.CreateCluster(ctx, mdbdriver.CreateClusterConfig{Name: "bad", NodeType: nodeType}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("create with node type %q: got %v, want InvalidArgument", nodeType, err)
+		}
+
+		if _, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", NodeType: nodeType}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("update to node type %q: got %v, want InvalidArgument", nodeType, err)
+		}
+	}
+
+	if _, err := m.DescribeClusters(ctx, []string{"bad"}); !cerrors.IsNotFound(err) {
+		t.Errorf("the refused cluster exists: %v", err)
+	}
+
+	// An update without a node type keeps the last valid one.
+	kept, err := m.UpdateCluster(ctx, mdbdriver.UpdateClusterConfig{Name: "c0", Description: "new"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if kept.NodeType != "db.r7g.large" {
+		t.Errorf("node type = %q, want db.r7g.large", kept.NodeType)
 	}
 }
