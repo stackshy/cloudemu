@@ -1552,4 +1552,20 @@ func TestResourceQuota_PVCNilToClassAssignment(t *testing.T) {
 	_, err = pvcs.Update(ctx, createdEmpty, metav1.UpdateOptions{})
 	require.True(t, apierrors.IsInvalid(err))
 	assert.Contains(t, err.Error(), "storage class is immutable")
+
+	// Explicit empty storageClassName "" -> null -> "fast" cannot clear immutability via PATCH.
+	_, err = pvcs.Patch(ctx, "explicit-empty", types.MergePatchType,
+		[]byte(`{"spec":{"storageClassName":null}}`), metav1.PatchOptions{})
+	require.True(t, apierrors.IsInvalid(err))
+	assert.Contains(t, err.Error(), "storage class is immutable")
+
+	stillEmpty, err := pvcs.Get(ctx, "explicit-empty", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, stillEmpty.Spec.StorageClassName)
+	assert.Empty(t, *stillEmpty.Spec.StorageClassName)
+
+	_, err = pvcs.Patch(ctx, "explicit-empty", types.MergePatchType,
+		[]byte(`{"spec":{"storageClassName":"fast"}}`), metav1.PatchOptions{})
+	require.True(t, apierrors.IsInvalid(err))
+	assert.Contains(t, err.Error(), "storage class is immutable")
 }

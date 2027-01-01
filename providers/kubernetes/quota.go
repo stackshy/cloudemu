@@ -100,15 +100,24 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 	return quotaEnforce(resourcePlural, objectNameOf(obj), matches)
 }
 
+func pvcStorageClassTransition(cur, next *unstructured.Unstructured) (nextSC string, assigning, immutable bool) {
+	curSC, curHasClass := pvcStorageClass(cur)
+	nextSC, nextHasClass := pvcStorageClass(next)
+
+	if curHasClass && (!nextHasClass || curSC != nextSC) {
+		return nextSC, false, true
+	}
+
+	return nextSC, !curHasClass && nextHasClass && nextSC != "", false
+}
+
 // checkPVCResizeQuotaLocked enforces PVC storage quota increases (and
 // nil-to-class storage class assignments) on update or patch without mutating
 // status.used. Callers hold s.mu and call releaseQuotaLocked after storing a
 // successful update.
 func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *unstructured.Unstructured) *metav1.Status {
-	curSC, curHasClass := pvcStorageClass(cur)
-	nextSC, nextHasClass := pvcStorageClass(next)
-
-	if curHasClass && curSC != nextSC {
+	nextSC, assigningClass, immutable := pvcStorageClassTransition(cur, next)
+	if immutable {
 		return pvcStorageClassImmutableStatus(next.GetName())
 	}
 
@@ -119,7 +128,6 @@ func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *un
 
 	curQty, _ := pvcStorageRequest(cur)
 	nextQty, nextSpec := pvcStorageRequest(next)
-	assigningClass := !curHasClass && nextHasClass && nextSC != ""
 
 	for _, obj := range sortedQuotasInNamespace(store, namespace) {
 		hard, _, err := unstructured.NestedStringMap(obj.Object, "spec", "hard")
