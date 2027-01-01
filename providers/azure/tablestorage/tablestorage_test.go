@@ -3,6 +3,7 @@ package tablestorage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -271,6 +272,92 @@ func TestQueryWithin(t *testing.T) {
 
 		opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
 	}
+}
+
+func TestQueryPageSize(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatal(err)
+	}
+
+	keys := func(i int) (string, string) {
+		pk := "a"
+		if i >= 1000 {
+			pk = "b"
+		}
+
+		return pk, fmt.Sprintf("%04d", i)
+	}
+
+	for i := 1000; i >= 0; i-- {
+		pk, rk := keys(i)
+		seed(t, m, "tbl", pk, rk, nil)
+	}
+
+	checkPages := func(t *testing.T, opts driver.QueryOptions, start int, sizes []int) {
+		t.Helper()
+
+		for page, size := range sizes {
+			res, err := m.QueryEntities(ctx, "tbl", opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(res.Entities) != size {
+				t.Fatalf("page %d has %d entities, want %d", page+1, len(res.Entities), size)
+			}
+
+			for i, entity := range res.Entities {
+				pk, rk := keys(start + i)
+				if entity["PartitionKey"] != pk || entity["RowKey"] != rk {
+					t.Fatalf("page %d entity %d has keys %v/%v, want %s/%s",
+						page+1, i, entity["PartitionKey"], entity["RowKey"], pk, rk)
+				}
+			}
+			start += size
+
+			var nextPK, nextRK string
+			if page+1 < len(sizes) {
+				nextPK, nextRK = keys(start)
+			}
+			if res.NextPartitionKey != nextPK || res.NextRowKey != nextRK {
+				t.Fatalf("page %d continues at %q/%q, want %q/%q", page+1,
+					res.NextPartitionKey, res.NextRowKey, nextPK, nextRK)
+			}
+
+			opts.NextPartitionKey, opts.NextRowKey = res.NextPartitionKey, res.NextRowKey
+		}
+	}
+
+	cases := []struct {
+		name  string
+		opts  driver.QueryOptions
+		start int
+		sizes []int
+	}{
+		{"default", driver.QueryOptions{}, 0, []int{1000, 1}},
+		{"above maximum", driver.QueryOptions{Top: 5000}, 0, []int{1000, 1}},
+		{"exact maximum", driver.QueryOptions{Top: 1000}, 0, []int{1000, 1}},
+		{"below maximum", driver.QueryOptions{Top: 500}, 0, []int{500, 500, 1}},
+		{"negative top", driver.QueryOptions{Top: -1}, 0, []int{1000, 1}},
+		{"exact fit", driver.QueryOptions{Filter: "RowKey ge '0001'"}, 1, []int{1000}},
+		{"exact fit before filtered row", driver.QueryOptions{Filter: "PartitionKey eq 'a'"}, 0, []int{1000}},
+		{"smaller result", driver.QueryOptions{Filter: "RowKey ge '0002'"}, 2, []int{999}},
+		{"empty result", driver.QueryOptions{Filter: "RowKey eq 'missing'"}, 0, []int{0}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			checkPages(t, tc.opts, tc.start, tc.sizes)
+		})
+	}
+
+	seed(t, m, "tbl", "a", "0999-extra", nil)
+	t.Run("filtered page boundary", func(t *testing.T) {
+		opts := driver.QueryOptions{Filter: "RowKey ne '0999-extra'", Select: "PartitionKey,RowKey"}
+		checkPages(t, opts, 0, []int{1000, 1})
+	})
 }
 
 func TestTableRefusals(t *testing.T) {
