@@ -150,4 +150,5 @@ type Factories interface {
 	ListFactories(ctx context.Context) ([]Factory, error)
 	// ListOperations returns the Microsoft.DataFactory provider operations catalog.
 	ListOperations(ctx context.Context) ([]Operation, error)
+	LinkedServices
 }
