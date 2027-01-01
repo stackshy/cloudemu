@@ -553,7 +553,7 @@ func (m *Mock) ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object,
 // caller's predefinedAcl or explicit acl when given, else a snapshot of the
 // bucket's default object ACL taken now. A bucket with UBLA enabled has no
 // legacy ACLs, so an explicit ACL request is rejected and nothing is stored.
-func (m *Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs, named namedACL) ([]aclEntry, error) {
+func (*Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs, named namedACL) ([]aclEntry, error) {
 	s := bkt.settings.Load()
 	requested := asksForACL(attrs)
 

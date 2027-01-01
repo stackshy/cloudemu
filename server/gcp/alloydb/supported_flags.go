@@ -67,7 +67,9 @@ func (h *Handler) serveFlags(w http.ResponseWriter, r *http.Request, p *alloyPat
 
 	size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
 
-	page, err := pagination.Paginate(flags, r.URL.Query().Get("pageToken"), size)
+	page, err := pagination.KeyedPage(flags,
+		func(f rdsdriver.AlloyDBDatabaseFlag) []string { return []string{f.Name} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), size)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid pageToken")
 		return

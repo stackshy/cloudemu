@@ -32,8 +32,8 @@ func TestProjectNumberInObjectName(t *testing.T) {
 	}
 
 	for _, path := range []string{
-		"/storage/v1/b/names/o/" + url.PathEscape(name),
-		"/storage/v1/b/names/o/" + name,
+		"/storage/v1/b/names/o/" + url.PathEscape(name) + "?alt=media",
+		"/storage/v1/b/names/o/" + name + "?alt=media",
 		"/names/" + name,
 	} {
 		if code, body := do(t, ts, http.MethodGet, path, ""); code != http.StatusOK || body != "content" {

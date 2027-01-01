@@ -221,7 +221,7 @@ func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryF
 
 // entryStatus is the code of a rejected entry and its number in google.rpc.Code.
 // An entry is refused for its project or for its content.
-func entryStatus(err error) (cerrors.Code, int) {
+func entryStatus(err error) (code cerrors.Code, rpcCode int) {
 	const rpcInvalidArgument, rpcPermissionDenied = 3, 7
 
 	if cerrors.IsPermissionDenied(err) {

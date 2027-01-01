@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
 )
 
 const imageVersionsSeg = "imageVersions"
@@ -36,7 +37,9 @@ func (h *Handler) serveImageVersions(w http.ResponseWriter, r *http.Request, rt 
 
 	size, _ := strconv.Atoi(r.URL.Query().Get("pageSize"))
 
-	page, err := pagination.Paginate(versions, r.URL.Query().Get("pageToken"), size)
+	page, err := pagination.KeyedPage(versions,
+		func(v cdriver.ImageVersion) []string { return []string{v.ID} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), size)
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return

@@ -52,7 +52,8 @@ func (h *Handler) fetchStaticIPs(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
-	page, err := pagination.Paginate(ips, r.URL.Query().Get("pageToken"), pageSize(r))
+	page, err := pagination.KeyedPage(ips, func(ip string) []string { return []string{ip} },
+		pagination.Ascending, r.URL.Query().Get("pageToken"), pageSize(r))
 	if err != nil {
 		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return

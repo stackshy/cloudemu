@@ -88,7 +88,7 @@ func (m *Mock) UpdateAutokeyConfig(
 		before := m.storedAutokey(in.Parent)
 		m.mu.Unlock()
 
-		next, err := nextAutokey(before, in, mask)
+		next, err := nextAutokey(&before, in, mask)
 		if err != nil {
 			return driver.GCPAutokeyConfig{}, err
 		}
@@ -106,8 +106,10 @@ func (m *Mock) UpdateAutokeyConfig(
 	}
 }
 
-// nextAutokey is cfg with the fields mask names taken from in.
-func nextAutokey(cfg driver.GCPAutokeyConfig, in *driver.GCPAutokeyConfig, mask []string) (driver.GCPAutokeyConfig, error) {
+// nextAutokey is stored with the fields mask names taken from in.
+func nextAutokey(stored, in *driver.GCPAutokeyConfig, mask []string) (driver.GCPAutokeyConfig, error) {
+	cfg := *stored
+
 	if in.Etag != "" && in.Etag != cfg.Etag {
 		return cfg, cerrors.Newf(cerrors.Aborted, "etag mismatch on %s", autokeyName(in.Parent))
 	}

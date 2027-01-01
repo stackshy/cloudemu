@@ -79,13 +79,13 @@ func (m *Mock) UpdateRAGEngineConfig(
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "ragManagedDbConfig must name exactly one tier")
 	}
 
-	cfg := *in
-	cfg.ManagedDB = cloneManagedDB(in.ManagedDB)
-	name := ragConfigName(cfg.Project, cfg.Location)
-	m.ragConfigs.Set(name, cfg)
-	cfg.ManagedDB = cloneManagedDB(in.ManagedDB)
+	stored, out := *in, *in
+	stored.ManagedDB = cloneManagedDB(in.ManagedDB)
+	out.ManagedDB = cloneManagedDB(in.ManagedDB)
+	name := ragConfigName(in.Project, in.Location)
+	m.ragConfigs.Set(name, stored)
 
-	return &cfg, m.doneOp(cfg.Location, name, "UpdateRagEngineConfig", &cfg), nil
+	return &out, m.doneOp(in.Location, name, "UpdateRagEngineConfig", &out), nil
 }
 
 // cloneManagedDB copies the tier object of a RAG Engine setting, so that the

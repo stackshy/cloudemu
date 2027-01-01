@@ -35,7 +35,8 @@ func TestHugePageSizeWithAToken(t *testing.T) {
 		field string
 		items int
 	}{
-		"/v1/projects?pageSize=" + huge + "&pageToken=1":                                 {field: "projects", items: 2},
+		// The default project is in the list too.
+		"/v1/projects?pageSize=" + huge + "&pageToken=1":                                 {field: "projects", items: 3},
 		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second: {field: "managedZones", items: 1},
 	} {
 		code, body := do(t, ts, http.MethodGet, path, "")
