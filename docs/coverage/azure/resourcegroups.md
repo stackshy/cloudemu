@@ -17,6 +17,12 @@ This page lists what CloudEmu can do for ResourceGroups on Azure. In Go, it is t
 
 Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
 
+### GroupRequirer
+
+GroupRequirer refuses a request on a resource group that does not exist. Like
+
+- `RequireResourceGroup`
+
 ### Membership
 
 Membership is what the server reads on requests that are no resource group

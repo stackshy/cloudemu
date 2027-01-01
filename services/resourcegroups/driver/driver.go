@@ -49,3 +49,10 @@ type Membership interface {
 	// List returns copies of a subscription's groups, ordered by name.
 	List(subscription string) []map[string]any
 }
+
+// GroupRequirer refuses a request on a resource group that does not exist. Like
+// Membership it takes no context, so a fault on the group operations does not
+// reach those requests.
+type GroupRequirer interface {
+	RequireResourceGroup(subscription, name string) error
+}

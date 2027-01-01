@@ -360,3 +360,10 @@ func (m *Mock) restoreFiles(snap *databricksSnapshot, seg snapshot.Segment) erro
 
 	return nil
 }
+
+// ExportFormat returns requested, or SOURCE when it is empty.
+//
+//cloudemu:nointercept reads no state, so there is nothing to record or fail
+func (*Mock) ExportFormat(requested string) string {
+	return cmp.Or(requested, "SOURCE")
+}

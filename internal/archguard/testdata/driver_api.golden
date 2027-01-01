@@ -1488,6 +1488,7 @@ services/compute/driver.AzureGalleries.ListGalleryImages(context.Context, string
 services/compute/driver.AzureGalleries.PutGallery(context.Context, AzureGallery) (*AzureGallery, error)
 services/compute/driver.AzureGalleries.PutGalleryImage(context.Context, AzureGalleryImage) (*AzureGalleryImage, error)
 services/compute/driver.AzureGalleries.PutGalleryImageVersion(context.Context, AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+services/compute/driver.AzureLocations.ResourceLocation(string) string
 services/compute/driver.AzureNamedStorage.DiskByID(context.Context, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindDisk(context.Context, string, string) (*VolumeInfo, error)
 services/compute/driver.AzureNamedStorage.FindImage(context.Context, string, string) (*ImageInfo, error)
@@ -1527,6 +1528,9 @@ services/compute/driver.AzureVMController.PatchInstance(context.Context, string,
 services/compute/driver.AzureVMController.PowerOff(context.Context, string) error
 services/compute/driver.AzureVMController.UpdateInstance(context.Context, string, InstanceConfig) error
 services/compute/driver.AzureVMDeleter.DeleteInstances(context.Context, []string) error
+services/compute/driver.AzureVMDeployment.CaptureDisk(context.Context, string, string) (AzureCapturedDisk, error)
+services/compute/driver.AzureVMDeployment.CheckVMBody(AzureVMBody) error
+services/compute/driver.AzureVMDeployment.VMDiskConfig(AzureVMDisk) (VolumeConfig, error)
 services/compute/driver.AzureVMExtensionImages.GetExtensionImageVersion(context.Context, string, string, string) (*AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageTypes(context.Context, string) ([]AzureExtensionImage, error)
 services/compute/driver.AzureVMExtensionImages.ListExtensionImageVersions(context.Context, string, string) ([]AzureExtensionImageVersion, error)
@@ -2364,6 +2368,7 @@ services/databricks/driver.UnityCatalogs.ListSchemas(context.Context, string, st
 services/databricks/driver.UnityCatalogs.ListTables(context.Context, string, string, string) ([]Table, error)
 services/databricks/driver.UnityCatalogs.UpdateCatalog(context.Context, string, string, CatalogUpdate) (*Catalog, error)
 services/databricks/driver.UnityCatalogs.UpdateSchema(context.Context, string, string, SchemaUpdate) (*Schema, error)
+services/databricks/driver.WorkspaceExportFormats.ExportFormat(string) string
 services/databricks/driver.WorkspaceFiles.DeleteWorkspaceObject(context.Context, string, string, bool) error
 services/databricks/driver.WorkspaceFiles.ExportWorkspaceObject(context.Context, string, string) ([]byte, error)
 services/databricks/driver.WorkspaceFiles.GetWorkspaceObject(context.Context, string, string) (*WorkspaceObject, error)
@@ -2775,6 +2780,7 @@ services/eventbus/driver.EventGrid embeds EventGridSystemTopics
 services/eventbus/driver.EventGrid embeds EventGridTopicKeys
 services/eventbus/driver.EventGrid embeds EventGridTopicTags
 services/eventbus/driver.EventGrid embeds EventGridTopicTypes
+services/eventbus/driver.EventGridBatches.CheckBatchSize(int) error
 services/eventbus/driver.EventGridDomains.CreateOrUpdateDomain(context.Context, EventGridRef, EventGridDomainInput) (*EventGridDomain, error)
 services/eventbus/driver.EventGridDomains.DeleteDomain(context.Context, EventGridRef) (bool, error)
 services/eventbus/driver.EventGridDomains.DeleteDomainTopic(context.Context, EventGridRef, string) (bool, error)
@@ -3188,6 +3194,8 @@ services/iam/driver.GCPExtras.UpdateRole(context.Context, string, string) (*Role
 services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]string) (*UserInfo, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
+services/iam/driver.GCPKeyMaker.CreatedServiceAccountKey([]AccessKeyInfo, string) (*AccessKeyInfo, error)
+services/iam/driver.GCPKeyMaker.NewServiceAccountKeyMaterial(string, string) (string, string, string, error)
 services/iam/driver.GCPSigningKeys.SigningKeys(context.Context, string) (SigningKeys, bool)
 services/iam/driver.GroupMemberLister.ListGroupMembers(context.Context, string) ([]UserInfo, error)
 services/iam/driver.GroupPolicies.AttachGroupPolicy(context.Context, string, string) error
@@ -4034,6 +4042,7 @@ services/messagequeue/driver.AzureNamespaces.ListNamespaces(context.Context, str
 services/messagequeue/driver.AzureNamespaces.PutNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, bool, error)
 services/messagequeue/driver.AzureNamespaces.SetNetworkRuleSet(context.Context, AzureNamespaceRef, *AzureNetworkRuleSet) (*AzureNamespace, error)
 services/messagequeue/driver.AzureNamespaces.UpdateNamespace(context.Context, AzureNamespaceRef, *AzureNamespaceInput) (*AzureNamespace, error)
+services/messagequeue/driver.AzureQueueAccounts.AccountName(string) string
 services/messagequeue/driver.AzureQueueStorage.CheckPopReceipt(string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueAgain(string, map[string]string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueName(string) error
@@ -5319,6 +5328,7 @@ services/resourceexplorer2/driver.Views.GetDefaultView(context.Context) (string,
 services/resourceexplorer2/driver.Views.GetView(context.Context, string) (*View, error)
 services/resourceexplorer2/driver.Views.ListViews(context.Context) ([]string, error)
 services/resourceexplorer2/driver.Views.UpdateView(context.Context, string, ViewUpdate) (*View, error)
+services/resourcegroups/driver.GroupRequirer.RequireResourceGroup(string, string) error
 services/resourcegroups/driver.Membership embeds scope.Containers
 services/resourcegroups/driver.Membership.Exists(string, string) bool
 services/resourcegroups/driver.Membership.Get(string, string) (map[string]any, bool)
