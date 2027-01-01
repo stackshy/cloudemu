@@ -59,8 +59,8 @@ func (m *Mock) checkDiskType(ctx context.Context, zone, diskType string) error {
 // every location.
 //
 //cloudemu:name DescribeVolumes
-func (m *Mock) ListDisksGCP(ctx context.Context, scope, location string) ([]driver.VolumeInfo, error) {
-	if err := m.checkLocation(ctx, scope, location); err != nil {
+func (m *Mock) ListDisksGCP(ctx context.Context, scopeType, location string) ([]driver.VolumeInfo, error) {
+	if err := m.checkLocation(ctx, scopeType, location); err != nil {
 		return nil, err
 	}
 

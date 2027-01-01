@@ -868,18 +868,18 @@ func (a *API) ListDiskTypesGCP(ctx context.Context, scope string, location strin
 		})
 }
 
-func (a *API) ListDisksGCP(ctx context.Context, scope string, location string) ([]driver.VolumeInfo, error) {
+func (a *API) ListDisksGCP(ctx context.Context, scopeType string, location string) ([]driver.VolumeInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListDisksGCP(ctx, scope, location)
+		return a.Mock.ListDisksGCP(ctx, scopeType, location)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumes", CanFail: true},
-		func() map[string]any { return map[string]any{"scope": scope, "location": location} },
+		func() map[string]any { return map[string]any{"scopeType": scopeType, "location": location} },
 		func(ctx context.Context) ([]driver.VolumeInfo, error) {
-			return a.Mock.ListDisksGCP(ctx, scope, location)
+			return a.Mock.ListDisksGCP(ctx, scopeType, location)
 		})
 }
 
