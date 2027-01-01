@@ -94,6 +94,133 @@ func TestSDKDeleteSubnetInUseBlocked(t *testing.T) {
 	}
 }
 
+// A private endpoint keeps its subnet from being deleted until the endpoint
+// itself is deleted. An endpoint in another subnet does not.
+func TestSDKDeleteSubnetWithPrivateEndpointBlocked(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+	opts := clientOpts(ts)
+
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	endpoints, _ := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
+
+	createTestVNet(t, ctx, vnets, "rg-1", "vnet-pe", "10.0.0.0/16")
+
+	for name, prefix := range map[string]string{"used": "10.0.1.0/24", "free": "10.0.2.0/24"} {
+		p, err := subnets.BeginCreateOrUpdate(ctx, "rg-1", "vnet-pe", name, armnetwork.Subnet{
+			Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr(prefix)},
+		}, nil)
+		if err != nil {
+			t.Fatalf("create subnet %s: %v", name, err)
+		}
+
+		pollDone(t, p)
+	}
+
+	peP, err := endpoints.BeginCreateOrUpdate(ctx, "rg-1", "pe-1", armnetwork.PrivateEndpoint{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.PrivateEndpointProperties{
+			Subnet: &armnetwork.Subnet{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/" +
+				"virtualNetworks/vnet-pe/subnets/used")},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create private endpoint: %v", err)
+	}
+
+	pollDone(t, peP)
+
+	freeP, err := subnets.BeginDelete(ctx, "rg-1", "vnet-pe", "free", nil)
+	if err != nil {
+		t.Fatalf("delete subnet without an endpoint: %v", err)
+	}
+
+	pollDone(t, freeP)
+
+	_, err = subnets.BeginDelete(ctx, "rg-1", "vnet-pe", "used", nil)
+	if err == nil {
+		t.Fatal("delete subnet with a private endpoint: want error, got nil")
+	}
+
+	if got := respStatus(t, err); got != 400 {
+		t.Fatalf("delete subnet with a private endpoint: status = %d, want 400", got)
+	}
+
+	var respErr *azcore.ResponseError
+	if errors.As(err, &respErr); respErr.ErrorCode != "InUseSubnetCannotBeDeleted" {
+		t.Fatalf("delete subnet with a private endpoint: code = %q, want InUseSubnetCannotBeDeleted", respErr.ErrorCode)
+	}
+
+	delP, err := endpoints.BeginDelete(ctx, "rg-1", "pe-1", nil)
+	if err != nil {
+		t.Fatalf("delete private endpoint: %v", err)
+	}
+
+	pollDone(t, delP)
+
+	usedP, err := subnets.BeginDelete(ctx, "rg-1", "vnet-pe", "used", nil)
+	if err != nil {
+		t.Fatalf("delete subnet after its endpoint: %v", err)
+	}
+
+	pollDone(t, usedP)
+}
+
+// Two resource groups can each have a virtual network with the same name. A
+// private endpoint protects the subnet of its own group only.
+func TestSDKDeleteSubnetPrivateEndpointOtherGroup(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+	opts := clientOpts(ts)
+
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	subnets, _ := armnetwork.NewSubnetsClient("sub-1", sdkconfig.AzureCredential(), opts)
+	endpoints, _ := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
+
+	for _, rg := range []string{"rg-1", "rg-2"} {
+		createTestVNet(t, ctx, vnets, rg, "net", "10.0.0.0/16")
+
+		p, err := subnets.BeginCreateOrUpdate(ctx, rg, "net", "apps", armnetwork.Subnet{
+			Properties: &armnetwork.SubnetPropertiesFormat{AddressPrefix: to.Ptr("10.0.1.0/24")},
+		}, nil)
+		if err != nil {
+			t.Fatalf("create subnet in %s: %v", rg, err)
+		}
+
+		pollDone(t, p)
+	}
+
+	peP, err := endpoints.BeginCreateOrUpdate(ctx, "rg-2", "pe-1", armnetwork.PrivateEndpoint{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.PrivateEndpointProperties{
+			Subnet: &armnetwork.Subnet{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-2/providers/Microsoft.Network/" +
+				"virtualNetworks/net/subnets/apps")},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create private endpoint: %v", err)
+	}
+
+	pollDone(t, peP)
+
+	_, err = subnets.BeginDelete(ctx, "rg-2", "net", "apps", nil)
+	if err == nil {
+		t.Fatal("delete subnet with a private endpoint: want error, got nil")
+	}
+
+	if got := respStatus(t, err); got != 400 {
+		t.Fatalf("delete subnet with a private endpoint: status = %d, want 400", got)
+	}
+
+	delP, err := subnets.BeginDelete(ctx, "rg-1", "net", "apps", nil)
+	if err != nil {
+		t.Fatalf("delete subnet with the same name in another group: %v", err)
+	}
+
+	pollDone(t, delP)
+}
+
 // Finding: CreateSubnet did zero CIDR validation: a prefix outside the
 // vnet's address space was silently accepted.
 func TestSDKCreateSubnetOutsideVNetAddressSpaceRejected(t *testing.T) {

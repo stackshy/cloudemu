@@ -51,7 +51,8 @@ func (m *Mock) checkVNetUnused(vnetID string) error {
 	return nil
 }
 
-// CheckSubnetUnused refuses a subnet that a network interface still uses.
+// CheckSubnetUnused refuses a subnet that a network interface or a private
+// endpoint still uses.
 func (m *Mock) CheckSubnetUnused(ctx context.Context, subnetID string) error {
 	subnet, ok := m.subnets.Get(subnetID)
 	if !ok || subnet.Tags[armSubnetNameTag] == "" {
@@ -66,16 +67,25 @@ func (m *Mock) CheckSubnetUnused(ctx context.Context, subnetID string) error {
 				continue
 			}
 
-			id := containers.ChildID(m.resourceID(ctx, nic.ResourceGroup, "networkInterfaces", nic.Name),
-				"ipConfigurations", nic.IPConfigs[i].Name)
+			return subnetInUse(name, containers.ChildID(m.resourceID(ctx, nic.ResourceGroup, "networkInterfaces", nic.Name),
+				"ipConfigurations", nic.IPConfigs[i].Name))
+		}
+	}
 
-			return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodeInUseSubnetCannotBeDeleted,
-				"Subnet %s is in use by %s and cannot be deleted. In order to delete the subnet, "+
-					"delete all the resources within the subnet. See aka.ms/deletesubnet.", name, id)
+	endpoints := m.azurePrivateEndpoints.SortedValues()
+	for i := range endpoints {
+		if m.namesSubnet(endpoints[i].SubnetID, subnet) {
+			return subnetInUse(name, m.resourceID(ctx, endpoints[i].ResourceGroup, "privateEndpoints", endpoints[i].Name))
 		}
 	}
 
 	return nil
+}
+
+func subnetInUse(name, user string) error {
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodeInUseSubnetCannotBeDeleted,
+		"Subnet %s is in use by %s and cannot be deleted. In order to delete the subnet, "+
+			"delete all the resources within the subnet. See aka.ms/deletesubnet.", name, user)
 }
 
 // namesSubnet reports whether an ARM subnet id names the subnet.
@@ -86,7 +96,7 @@ func (m *Mock) namesSubnet(armID string, subnet *subnetData) bool {
 	}
 
 	for _, vnet := range m.vpcs.SortedValues() {
-		if vnet.Tags[armVNetNameTag] == ref.Name {
+		if vnet.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(vnet.Tags[armVNetRGTag], ref.ResourceGroup) {
 			return vnet.ID == subnet.VPCID
 		}
 	}
