@@ -197,3 +197,37 @@ func boundRelation(bound string) string {
 
 	return "less than or equal"
 }
+
+// reconcileLimitRange persists the per-resource defaults Kubernetes supplies
+// for container limits, preserving any explicit values.
+func reconcileLimitRange(_ *ClusterState, obj *unstructured.Unstructured) {
+	raw, _, _ := unstructured.NestedFieldNoCopy(obj.Object, "spec", "limits")
+	items, _ := raw.([]any)
+
+	for _, entry := range items {
+		item, _ := entry.(map[string]any)
+		if item["type"] != string(corev1.LimitTypeContainer) {
+			continue
+		}
+
+		fillResourceDefaults(item, "default", "max")
+		fillResourceDefaults(item, "defaultRequest", "default")
+		fillResourceDefaults(item, "defaultRequest", "min")
+	}
+}
+
+func fillResourceDefaults(item map[string]any, target, source string) {
+	src, _ := item[source].(map[string]any)
+	dst, _ := item[target].(map[string]any)
+
+	for key, value := range src {
+		if dst == nil {
+			dst = map[string]any{}
+			item[target] = dst
+		}
+
+		if _, exists := dst[key]; !exists {
+			dst[key] = runtime.DeepCopyJSONValue(value)
+		}
+	}
+}

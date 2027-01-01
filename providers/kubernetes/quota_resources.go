@@ -64,7 +64,7 @@ func podEffectiveCompute(pod *corev1.Pod, resName corev1.ResourceName, isLimit b
 	if pod.Spec.Resources != nil {
 		if q, ok := resourceReqValue(pod.Spec.Resources, resName, isLimit); ok {
 			eff := q.DeepCopy()
-			addPositiveOverhead(&eff, pod.Spec.Overhead, resName)
+			addPositiveOverhead(&eff, pod.Spec.Overhead, resName, isLimit)
 
 			return eff, true
 		}
@@ -83,7 +83,7 @@ func podEffectiveCompute(pod *corev1.Pod, resName corev1.ResourceName, isLimit b
 		eff = initMax
 	}
 
-	addPositiveOverhead(&eff, pod.Spec.Overhead, resName)
+	addPositiveOverhead(&eff, pod.Spec.Overhead, resName, isLimit)
 
 	return eff, appsOK && initOK
 }
@@ -162,7 +162,11 @@ func isSidecarContainer(c *corev1.Container) bool {
 	return c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways
 }
 
-func addPositiveOverhead(dst *resource.Quantity, overhead corev1.ResourceList, resName corev1.ResourceName) {
+func addPositiveOverhead(dst *resource.Quantity, overhead corev1.ResourceList, resName corev1.ResourceName, isLimit bool) {
+	if isLimit && dst.IsZero() {
+		return
+	}
+
 	if q, ok := overhead[resName]; ok && q.Sign() > 0 {
 		dst.Add(q)
 	}

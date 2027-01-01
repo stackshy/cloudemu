@@ -183,6 +183,7 @@ func coreRegistryDefs() []*resourceDef {
 		{
 			group: "", version: "v1", kind: "LimitRange", listKind: "LimitRangeList",
 			plural: "limitranges", namespaced: true,
+			reconcile: reconcileLimitRange,
 		},
 	}
 }
