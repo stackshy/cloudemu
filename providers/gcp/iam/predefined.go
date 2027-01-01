@@ -208,6 +208,8 @@ func unlistedPermissions(role string) []string {
 // https://cloud.google.com/iam/docs/resource-types-with-policies
 func childTypes() map[string]string {
 	return map[string]string{
+		"aiplatform.dataItems":     "annotations",
+		"aiplatform.datasets":      "annotationSpecs annotations dataItems datasetVersions",
 		"aiplatform.entityTypes":   "features",
 		"aiplatform.featureGroups": "featureMonitors features",
 		"aiplatform.featurestores": "entityTypes features",

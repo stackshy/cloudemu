@@ -162,6 +162,38 @@ func TestSpannerDatabaseRoleUserIsGrantable(t *testing.T) {
 	}
 }
 
+// Dataset versions and data items live below a dataset.
+func TestDatasetScopeIncludesWhatIsBelowIt(t *testing.T) {
+	const (
+		dataset = "//aiplatform.googleapis.com/projects/demo/locations/us-central1/datasets/d"
+		perm    = "aiplatform.datasetVersions.create"
+	)
+
+	m := newTestMock()
+	ctx := scope.WithProject(t.Context(), "demo")
+
+	_, err := m.CreateRole(ctx, driver.RoleConfig{
+		Name: "versioner", Path: "demo", AssumeRolePolicyDoc: `{"includedPermissions":["` + perm + `"]}`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	testable, err := m.QueryTestablePermissions(ctx, dataset)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.ContainsFunc(testable, func(p gcproles.Permission) bool { return p.Name == perm }) {
+		t.Errorf("%s is not testable on a dataset", perm)
+	}
+
+	grantable, err := m.QueryGrantableRoles(ctx, dataset)
+	if err != nil || len(grantable.Custom) != 1 {
+		t.Errorf("custom roles of a dataset = %+v, %v, want the one with %s", grantable, err, perm)
+	}
+}
+
 // A caller that lists every project still gets the custom roles of the
 // resource's project only.
 func TestGrantableCustomRolesStayInTheResourceProject(t *testing.T) {
