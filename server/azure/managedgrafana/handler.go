@@ -9,6 +9,7 @@ package managedgrafana
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -125,7 +126,7 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 		return
 	}
 
-	in := mergePatch(&req)
+	in := mergePatch(&existing, &req)
 
 	s, _, err := h.store.CreateOrUpdate(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, existing.Location, &in)
@@ -195,8 +196,8 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 }
 
 // inputFromRequest builds a create/update Input from a PUT body. Pointer fields
-// are carried through verbatim so an absent field falls back to the stored (or
-// default) value in the driver.
+// are carried through verbatim so an absent field falls back to the default
+// value in the driver.
 func inputFromRequest(req *grafanaRequest) driver.Input {
 	in := driver.Input{
 		Tags:     req.Tags,
@@ -221,10 +222,112 @@ func inputFromRequest(req *grafanaRequest) driver.Input {
 	return in
 }
 
-// mergePatch builds the Input for a PATCH: only the fields present in the request
-// carry a non-nil pointer, so the driver preserves everything the PATCH did not
-// mention. It reuses inputFromRequest: a PATCH body is structurally the same as
-// a PUT body, and every field is optional.
-func mergePatch(req *grafanaRequest) driver.Input {
-	return inputFromRequest(req)
+// mergePatch builds the Input for a PATCH: the stored resource fills in every
+// field the request leaves out, so the driver's full-replace create/update
+// changes only what the PATCH names. Location is immutable and always comes
+// from the stored resource.
+func mergePatch(existing *driver.Grafana, req *grafanaRequest) driver.Input {
+	in := inputFromExisting(existing)
+
+	if req.Tags != nil {
+		in.Tags = req.Tags
+	}
+
+	if req.Sku != nil {
+		in.Sku = toDriverSku(req.Sku)
+	}
+
+	if req.Identity != nil {
+		in.Identity = toDriverIdentity(req.Identity)
+	}
+
+	if req.Properties != nil {
+		mergeProperties(&in, req.Properties)
+	}
+
+	return in
+}
+
+// inputFromExisting builds a full Input from the stored resource, so a PATCH
+// keeps every field it does not name.
+func inputFromExisting(s *driver.Grafana) driver.Input {
+	in := driver.Input{
+		Tags:                 s.Tags,
+		Sku:                  s.Sku,
+		Identity:             identityInputFrom(s.Identity),
+		PublicNetworkAccess:  stringPtr(s.PublicNetworkAccess),
+		ZoneRedundancy:       stringPtr(s.ZoneRedundancy),
+		APIKey:               stringPtr(s.APIKey),
+		DeterministicOutIP:   stringPtr(s.DeterministicOutboundIP),
+		DomainNameLabelScope: stringPtr(s.DomainNameLabelScope),
+		GrafanaMajorVersion:  stringPtr(s.GrafanaMajorVersion),
+	}
+
+	if len(s.MonitorWorkspaceIDs) > 0 {
+		ids := slices.Clone(s.MonitorWorkspaceIDs)
+		in.MonitorWorkspaceIDs = &ids
+	}
+
+	return in
+}
+
+// mergeProperties overlays the properties present in p onto in.
+func mergeProperties(in *driver.Input, p *propertiesRequest) {
+	if p.PublicNetworkAccess != nil {
+		in.PublicNetworkAccess = p.PublicNetworkAccess
+	}
+
+	if p.ZoneRedundancy != nil {
+		in.ZoneRedundancy = p.ZoneRedundancy
+	}
+
+	if p.APIKey != nil {
+		in.APIKey = p.APIKey
+	}
+
+	if p.DeterministicOutboundIP != nil {
+		in.DeterministicOutIP = p.DeterministicOutboundIP
+	}
+
+	if p.DomainNameLabelScope != nil {
+		in.DomainNameLabelScope = p.DomainNameLabelScope
+	}
+
+	if p.GrafanaMajorVersion != nil {
+		in.GrafanaMajorVersion = p.GrafanaMajorVersion
+	}
+
+	if p.GrafanaIntegrations != nil {
+		ids := integrationIDs(p.GrafanaIntegrations)
+		in.MonitorWorkspaceIDs = &ids
+	}
+}
+
+// stringPtr returns a pointer to v, or nil when v is empty.
+func stringPtr(v string) *string {
+	if v == "" {
+		return nil
+	}
+
+	return &v
+}
+
+// identityInputFrom rebuilds a create/update identity input from a stored
+// identity. Only the type and the user-assigned id keys are carried, so the
+// mock re-mints the same deterministic ids.
+func identityInputFrom(in *driver.Identity) *driver.Identity {
+	if in == nil {
+		return nil
+	}
+
+	out := &driver.Identity{Type: in.Type}
+
+	if len(in.UserAssigned) > 0 {
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
+		for id := range in.UserAssigned {
+			out.UserAssigned[id] = driver.UserAssignedValue{}
+		}
+	}
+
+	return out
 }

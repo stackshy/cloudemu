@@ -225,6 +225,57 @@ func TestWirePatchMergesAndPreservesComputed(t *testing.T) {
 	}
 }
 
+func TestWireSecondPutReplacesOmittedSettings(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "graf1" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", code, raw)
+	}
+
+	// A second PUT that leaves settings out must reset them to defaults and
+	// clear the tags, as real Azure does.
+	second := `{"location": "West US", "sku": {"name": "Standard"}}`
+
+	code, raw := do(t, srv, http.MethodPut, path, second)
+	if code != http.StatusOK {
+		t.Fatalf("second put status = %d (%s)", code, raw)
+	}
+
+	got := decode(t, raw)
+	if got.Properties.APIKey != "Disabled" || got.Properties.ZoneRedundancy != "Disabled" {
+		t.Errorf("toggles not reset: apiKey=%q zr=%q", got.Properties.APIKey, got.Properties.ZoneRedundancy)
+	}
+
+	if got.Properties.DeterministicOutboundIP != "Disabled" || len(got.Properties.OutboundIPs) != 0 {
+		t.Errorf("outbound settings not reset: det=%q outboundIPs=%v",
+			got.Properties.DeterministicOutboundIP, got.Properties.OutboundIPs)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Errorf("tags = %v, want cleared", got.Tags)
+	}
+
+	if got.Identity != nil {
+		t.Errorf("identity = %+v, want nil", got.Identity)
+	}
+
+	if got.Properties.GrafanaIntegrations != nil {
+		t.Errorf("grafanaIntegrations = %+v, want nil", got.Properties.GrafanaIntegrations)
+	}
+
+	code, raw = do(t, srv, http.MethodGet, path, "")
+	if code != http.StatusOK {
+		t.Fatalf("get status = %d (%s)", code, raw)
+	}
+
+	stored := decode(t, raw)
+	if stored.Properties.APIKey != "Disabled" || stored.Properties.ZoneRedundancy != "Disabled" || len(stored.Tags) != 0 {
+		t.Errorf("stored resource not replaced: apiKey=%q zr=%q tags=%v",
+			stored.Properties.APIKey, stored.Properties.ZoneRedundancy, stored.Tags)
+	}
+}
+
 func TestWirePatchOnMissingIs404(t *testing.T) {
 	srv := newServer(t)
 	path := basePath + "nope" + apiVer
