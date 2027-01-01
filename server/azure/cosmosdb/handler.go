@@ -657,10 +657,12 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 
 	table := qualify(account, db, body.ID)
 	h.recordOffer(table, r)
-	h.setContainerAttrs(table, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy)
+
+	attrs := containerAttrsFromResource(&body)
+	h.setContainerAttrs(table, &attrs)
 
 	writeJSON(w, http.StatusCreated,
-		h.makeContainerResource(account, db, body.ID, body.PartitionKey, body.DefaultTTL, body.UniqueKeyPolicy, body.IndexingPolicy))
+		h.makeContainerResource(account, db, body.ID, body.PartitionKey, &attrs))
 }
 
 func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account, db string) {
@@ -694,8 +696,7 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 
 		attrs := h.containerAttrs(t)
 		out.DocumentCollections = append(out.DocumentCollections,
-			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
-				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
+			h.makeContainerResource(account, db, coll, pk, &attrs))
 	}
 
 	out.Count = len(out.DocumentCollections)
@@ -721,8 +722,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 
 		attrs := h.containerAttrs(table)
 		writeJSON(w, http.StatusOK,
-			h.makeContainerResource(account, db, coll, pk, attrs.defaultTTL,
-				uniqueKeyPolicyFromDef(attrs.uniqueKeys), attrs.indexingPolicy))
+			h.makeContainerResource(account, db, coll, pk, &attrs))
 	case http.MethodDelete:
 		if err := h.db.DeleteTable(r.Context(), table); err != nil {
 			writeErr(w, err)
@@ -863,7 +863,7 @@ func (h *Handler) makeDatabaseResource(account, id string) databaseResource {
 }
 
 func (h *Handler) makeContainerResource(
-	account, db, id string, pk *partitionKeyDef, defaultTTL *int32, uk *uniqueKeyPolicy, indexing map[string]any,
+	account, db, id string, pk *partitionKeyDef, attrs *containerAttrs,
 ) containerResource {
 	// The container's _rid doubles as its offer resource id: the SDK reads _rid
 	// off the container, then queries /offers by it. Qualifying by account and
@@ -884,15 +884,21 @@ func (h *Handler) makeContainerResource(
 			TS:    tsOf(h.db.Meta().ContainerUpdatedAt(table)),
 			Attac: attachmentsLink,
 		},
-		Docs:            "docs/",
-		Sprocs:          "sprocs/",
-		Triggers:        "triggers/",
-		UDFs:            "udfs/",
-		Conflicts:       "conflicts/",
-		PartitionKey:    pk,
-		IndexingPolicy:  indexing,
-		DefaultTTL:      defaultTTL,
-		UniqueKeyPolicy: uk,
+		Docs:                     "docs/",
+		Sprocs:                   "sprocs/",
+		Triggers:                 "triggers/",
+		UDFs:                     "udfs/",
+		Conflicts:                "conflicts/",
+		PartitionKey:             pk,
+		IndexingPolicy:           attrs.indexingPolicy,
+		DefaultTTL:               attrs.defaultTTL,
+		UniqueKeyPolicy:          uniqueKeyPolicyFromDef(attrs.uniqueKeys),
+		ConflictResolutionPolicy: attrs.conflictResolutionPolicy,
+		ComputedProperties:       attrs.computedProperties,
+		VectorEmbeddingPolicy:    attrs.vectorEmbeddingPolicy,
+		FullTextPolicy:           attrs.fullTextPolicy,
+		GeospatialConfig:         attrs.geospatialConfig,
+		AnalyticalStorageTTL:     attrs.analyticalStorageTTL,
 	}
 }
 
