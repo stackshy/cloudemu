@@ -295,9 +295,6 @@ func (m *Mock) DeliverExternal(ctx context.Context, name, body string) error {
 	return err
 }
 
-// CreateQueue creates a new Service Bus queue.
-//
-//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func checkQueueConfig(cfg *driver.QueueConfig) error {
 	if cfg.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "queue name is required")
@@ -310,6 +307,9 @@ func checkQueueConfig(cfg *driver.QueueConfig) error {
 	return checkMetadataNames(cfg.Metadata)
 }
 
+// CreateQueue creates a new Service Bus queue.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
 	if err := checkQueueConfig(&cfg); err != nil {
 		return nil, err
