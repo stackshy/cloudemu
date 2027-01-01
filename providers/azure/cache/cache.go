@@ -339,6 +339,61 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	return &result, nil
 }
 
+// replaceCache writes cfg as the whole desired state of an existing cache, the
+// ARM create-or-replace semantics a PUT has. Fields only a create sets (the
+// location, endpoint, access keys and creation time) are preserved, and the data
+// plane store pointer is kept.
+func (m *Mock) replaceCache(cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	var result driver.CacheInfo
+
+	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
+		updated := *cd
+		replaceCacheConfig(&updated.info, &cfg)
+		result = withDefaults(updated.info)
+
+		return &updated
+	})
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
+	}
+
+	return &result, nil
+}
+
+// replaceCacheConfig writes every mutable field of info from cfg, so a setting
+// the request omits returns to its create-time default rather than keeping the
+// stored value. That is the whole difference between a PUT and a PATCH here.
+func replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	info.NodeType = cmp.Or(requestedNodeType(cfg), "Standard_C1")
+	info.SKUFamily = cfg.SKUFamily
+	info.SKUCapacity = cfg.SKUCapacity
+	info.ShardCount = cfg.ShardCount
+	info.ReplicasPerPrimary = cfg.ReplicasPerPrimary
+
+	info.RedisConfiguration = cloneStringMap(cfg.RedisConfiguration)
+
+	nonSSL := defaultEnableNonSSLPort
+	if cfg.EnableNonSSLPort != nil {
+		nonSSL = *cfg.EnableNonSSLPort
+	}
+
+	info.EnableNonSSLPort = &nonSSL
+
+	info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	info.PublicNetworkAccess = cmp.Or(cfg.PublicNetworkAccess, defaultPublicNetworkAccess)
+	info.RedisVersion = cmp.Or(cfg.RedisVersion, defaultRedisVersion)
+	info.Zones = slices.Clone(cfg.Zones)
+	info.Tags = maps.Clone(cfg.Tags)
+
+	if cfg.Identity != nil {
+		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
+	}
+
+	if !cfg.Scope.IsZero() {
+		info.Scope = cfg.Scope
+	}
+}
+
 // Access key names accepted by RegenerateCacheKey.
 const (
 	keyPrimary   = "Primary"

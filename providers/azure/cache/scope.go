@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -57,6 +58,31 @@ func (m *Mock) UpdateCacheInScope(ctx context.Context, cfg driver.CacheConfig) (
 	}
 
 	return m.UpdateCache(ctx, cfg)
+}
+
+// ReplaceCacheInScope replaces the cache with cfg when it lives in the resource
+// group of cfg.Scope. A PUT carries the whole desired state (ARM create or
+// replace), so a setting the request omits goes back to its create-time default
+// instead of keeping the stored one; a PATCH keeps merging through
+// UpdateCacheInScope. A cache's location is set at create and never changes.
+//
+//nolint:gocritic // cfg by value, as in UpdateCache
+func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	if err := checkClustering(&cfg); err != nil {
+		return nil, err
+	}
+
+	info, err := m.GetCache(ctx, cfg.Name)
+	if err != nil || !inResourceGroup(info, cfg.Scope) {
+		return nil, notInResourceGroup(cfg.Name, cfg.Scope)
+	}
+
+	if cfg.Location != "" && !strings.EqualFold(cfg.Location, info.Location) {
+		return nil, errors.NewReason(errors.InvalidArgument, "InvalidParameterValue",
+			"location can only be set at create")
+	}
+
+	return m.replaceCache(cfg)
 }
 
 // CheckKeyRequest judges the rotation of a key of a cache of the resource group
