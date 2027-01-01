@@ -860,9 +860,10 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 
 	// The poll URLs of every service's operations.
 	hs = append(hs, operationssrv.New(d.Operations, map[string]azurearm.ResultRenderer{
-		"Microsoft.Compute":    virtualmachines.OperationResults{},
-		"Microsoft.DocumentDB": managedcassandra.OperationResults{},
-		"Microsoft.Resources":  deploymentssrv.OperationResults{},
+		"Microsoft.Compute":        virtualmachines.OperationResults{},
+		"Microsoft.DocumentDB":     managedcassandra.OperationResults{},
+		"Microsoft.Resources":      deploymentssrv.OperationResults{},
+		"Microsoft.SignalRService": signalrsrv.OperationResults{},
 	}))
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group

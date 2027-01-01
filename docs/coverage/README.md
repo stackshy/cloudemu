@@ -176,7 +176,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `serviceusage`: GCP [ServiceUsage](./gcp/serviceusage.md) (6 operations)
 - `sesv2`: AWS [SESV2](./aws/sesv2.md) (113 operations)
 - `sfn`: AWS [SFN](./aws/sfn.md) (37 operations)
-- `signalr`: Azure [SignalR](./azure/signalr.md) (6 operations)
+- `signalr`: Azure [SignalR](./azure/signalr.md) (7 operations)
 - `snapshots`: Azure [Snapshots](./azure/snapshots.md) (5 operations)
 - `spanner`: GCP [Spanner](./gcp/spanner.md) (27 operations)
 - `sql`: Azure [SQL](./azure/sql.md) (21 operations)
