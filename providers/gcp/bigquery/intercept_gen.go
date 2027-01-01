@@ -159,21 +159,6 @@ func (a *API) ListDatasets(ctx context.Context, project string) ([]*driver.Datas
 		func(ctx context.Context) ([]*driver.Dataset, error) { return a.Mock.ListDatasets(ctx, project) })
 }
 
-func (a *API) ListDatasetsPage(ctx context.Context, project string, opts driver.DatasetListOptions) (*driver.DatasetPage, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.ListDatasetsPage(ctx, project, opts)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "ListDatasetsPage", CanFail: true},
-		func() map[string]any { return map[string]any{"project": project, "opts": opts} },
-		func(ctx context.Context) (*driver.DatasetPage, error) {
-			return a.Mock.ListDatasetsPage(ctx, project, opts)
-		})
-}
-
 func (a *API) ListTables(ctx context.Context, project string, datasetID string) ([]*driver.Table, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -185,21 +170,6 @@ func (a *API) ListTables(ctx context.Context, project string, datasetID string) 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "ListTables", CanFail: true},
 		func() map[string]any { return map[string]any{"project": project, "datasetID": datasetID} },
 		func(ctx context.Context) ([]*driver.Table, error) { return a.Mock.ListTables(ctx, project, datasetID) })
-}
-
-func (a *API) ListTablesPage(ctx context.Context, project string, datasetID string, opts driver.PageOptions) (*driver.TablePage, error) {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.ListTablesPage(ctx, project, datasetID, opts)
-	}
-
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "bigquery", Native: a.native, Operation: "ListTablesPage", CanFail: true},
-		func() map[string]any { return map[string]any{"project": project, "datasetID": datasetID, "opts": opts} },
-		func(ctx context.Context) (*driver.TablePage, error) {
-			return a.Mock.ListTablesPage(ctx, project, datasetID, opts)
-		})
 }
 
 func (a *API) PatchDataset(ctx context.Context, project string, datasetID string, patch *driver.DatasetPatch) (*driver.Dataset, error) {

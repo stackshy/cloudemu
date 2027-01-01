@@ -2,6 +2,7 @@ package bigquery
 
 import (
 	"net/http"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -47,20 +48,27 @@ func (h *Handler) getDataset(w http.ResponseWriter, r *http.Request, rt route) {
 
 // listDatasets handles GET /datasets.
 func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route) {
-	opts, ok := datasetListOptions(w, r.URL.Query())
+	params, ok := decodeDatasetListParams(w, r.URL.Query())
 	if !ok {
 		return
 	}
 
-	page, err := h.bq.ListDatasetsPage(r.Context(), rt.project, opts)
+	datasets, err := h.bq.ListDatasets(r.Context(), rt.project)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	items := make([]datasetListEntry, 0, len(page.Datasets))
+	datasets = slices.DeleteFunc(datasets, func(ds *driver.Dataset) bool { return !params.selects(ds) })
 
-	for _, ds := range page.Datasets {
+	page, next, ok := pageOf(w, datasets, func(ds *driver.Dataset) string { return ds.DatasetID }, params.pageParams)
+	if !ok {
+		return
+	}
+
+	items := make([]datasetListEntry, 0, len(page))
+
+	for _, ds := range page {
 		items = append(items, datasetListEntry{
 			Kind:             kindDataset,
 			ID:               datasetIDStr(ds.ProjectID, ds.DatasetID),
@@ -74,7 +82,7 @@ func (h *Handler) listDatasets(w http.ResponseWriter, r *http.Request, rt route)
 	gcprest.WriteJSON(w, http.StatusOK, datasetList{
 		Kind:          kindDatasetList,
 		Etag:          listEtag,
-		NextPageToken: page.NextPageToken,
+		NextPageToken: next,
 		Datasets:      items,
 	})
 }

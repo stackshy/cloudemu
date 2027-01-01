@@ -64,11 +64,6 @@ type BigQuery interface {
 	GetDatasetView(ctx context.Context, project, datasetID, view string) (*Dataset, error)
 	// ListDatasets returns every dataset in project, ordered by datasetId.
 	ListDatasets(ctx context.Context, project string) ([]*Dataset, error)
-	// ListDatasetsPage returns one page of the datasets that opts selects, ordered
-	// by datasetId. Unlike ListDatasets it leaves out hidden datasets, whose ID
-	// starts with an underscore, unless opts.All is set. An invalid filter or page
-	// token is InvalidArgument.
-	ListDatasetsPage(ctx context.Context, project string, opts DatasetListOptions) (*DatasetPage, error)
 	// PatchDataset merges the supplied fields of patch into the dataset (the
 	// datasets.patch / HTTP PATCH semantics: labels are merged, other supplied
 	// fields overwrite). It returns NotFound when the dataset is absent.
@@ -93,9 +88,6 @@ type BigQuery interface {
 	GetTableView(ctx context.Context, project, datasetID, tableID, view string) (*Table, error)
 	// ListTables returns every table in the dataset, ordered by tableId.
 	ListTables(ctx context.Context, project, datasetID string) ([]*Table, error)
-	// ListTablesPage returns one page of the dataset's tables, ordered by tableId.
-	// An invalid page token is InvalidArgument.
-	ListTablesPage(ctx context.Context, project, datasetID string, opts PageOptions) (*TablePage, error)
 	// PatchTable merges the supplied fields of patch into the table (labels are
 	// merged; a supplied schema/other field overwrites). NotFound when absent.
 	PatchTable(ctx context.Context, project, datasetID, tableID string, patch *TablePatch) (*Table, error)
@@ -103,35 +95,6 @@ type BigQuery interface {
 	UpdateTable(ctx context.Context, project, datasetID, tableID string, tbl *TablePatch) (*Table, error)
 	// DeleteTable removes the table, or NotFound.
 	DeleteTable(ctx context.Context, project, datasetID, tableID string) error
-}
-
-// PageOptions selects one page of a list.
-type PageOptions struct {
-	MaxResults uint32 // most items on the page; 0 means the default, 10000
-	PageToken  string // NextPageToken of the page before; empty for the first page
-}
-
-// DatasetListOptions selects the datasets of a list, and one page of them.
-type DatasetListOptions struct {
-	PageOptions
-
-	All bool // also list hidden datasets
-	// Filter keeps the datasets with the given labels: up to 10 expressions of the
-	// form labels.key[:value], separated by spaces. Empty keeps every dataset.
-	Filter string
-}
-
-// DatasetPage is one page of datasets.
-type DatasetPage struct {
-	Datasets      []*Dataset
-	NextPageToken string // empty on the last page
-}
-
-// TablePage is one page of a dataset's tables.
-type TablePage struct {
-	Tables        []*Table
-	NextPageToken string // empty on the last page
-	TotalItems    int    // number of tables in the dataset
 }
 
 // Dataset is BigQuery dataset metadata.

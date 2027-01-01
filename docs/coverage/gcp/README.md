@@ -8,7 +8,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [AlloyDB](./alloydb.md): 21 operations
 - [ArtifactRegistry](./artifactregistry.md): 15 operations
 - [BackupDR](./backupdr.md): 6 operations
-- [BigQuery](./bigquery.md): 16 operations
+- [BigQuery](./bigquery.md): 14 operations
 - [Bigtable](./bigtable.md): 38 operations
 - [BinaryAuthorization](./binaryauthorization.md): 10 operations
 - [CertificateManager](./certificatemanager.md): 21 operations

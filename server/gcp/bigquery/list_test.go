@@ -1,12 +1,19 @@
 package bigquery_test
 
 import (
+	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	provbq "github.com/stackshy/cloudemu/v2/providers/gcp/bigquery"
+	srvbq "github.com/stackshy/cloudemu/v2/server/gcp/bigquery"
+	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
 // listIDs returns the ids of one list page, and its next page token.
@@ -135,6 +142,10 @@ func TestDatasetLabelFilter(t *testing.T) {
 		tooMany[i] = "labels.k" + string(rune('a'+i))
 	}
 
+	// Ten expressions are the documented maximum.
+	ids, _ = list(strings.Join(tooMany[1:], " "), "")
+	wantIDs(t, ids)
+
 	for _, filter := range []string{
 		"dept:shipping", "labels.", "labels.:x", "labels.dept OR labels.loc", "AND labels.dept", "labels.dept AND",
 		"labels.dept:sales labels.dept:shipping", strings.Join(tooMany, " "),
@@ -163,4 +174,70 @@ func TestListHiddenDatasets(t *testing.T) {
 
 	wantInvalid(t, ts, http.MethodGet, datasetsPath()+"?all=maybe", "", "maybe")
 	mustDo(t, ts, http.MethodGet, datasetsPath()+"/_hidden", "")
+}
+
+// TestListPageWalk changes the project between two pages: the token names the
+// last item, so no dataset is repeated or skipped.
+func TestListPageWalk(t *testing.T) {
+	ts := newServer(t)
+
+	insert := func(id string) {
+		mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"`+id+`"}}`)
+	}
+
+	for _, id := range []string{"b", "c", "d", "e"} {
+		insert(id)
+	}
+
+	ids, next := listIDs(t, ts, datasetsPath()+"?maxResults=2", "datasets")
+	wantIDs(t, ids, "b", "c")
+
+	insert("a")
+
+	if status, body := do(t, ts, http.MethodDelete, datasetsPath()+"/c", ""); status != http.StatusNoContent {
+		t.Fatalf("delete = %d %v", status, body)
+	}
+
+	ids, next = listIDs(t, ts, datasetsPath()+"?maxResults=2&pageToken="+next, "datasets")
+	wantIDs(t, ids, "d", "e")
+
+	if next != "" {
+		t.Fatalf("nextPageToken = %q on the last page", next)
+	}
+
+	// A missing dataset comes before a page token that cannot be read.
+	if status, body := do(t, ts, http.MethodGet, datasetsPath()+"/absent/tables?pageToken=bogus", ""); status != http.StatusNotFound {
+		t.Fatalf("tables of an absent dataset = %d %v, want 404", status, body)
+	}
+}
+
+// TestListDefaultPageSize covers the page size of a list without maxResults,
+// https://cloud.google.com/bigquery/docs/paging-results.
+func TestListDefaultPageSize(t *testing.T) {
+	const pageSize = 10000
+
+	m := provbq.New(config.NewOptions())
+	ts := httptest.NewServer(srvbq.New(m))
+	t.Cleanup(ts.Close)
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"big"}}`)
+
+	for i := range pageSize + 1 {
+		_, err := m.InsertTable(context.Background(), wireProject, "big", &driver.Table{TableID: fmt.Sprintf("t%05d", i)})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids, next := listIDs(t, ts, datasetsPath()+"/big/tables", "tables")
+	if len(ids) != pageSize || next == "" {
+		t.Fatalf("first page = %d tables, token %q, want %d and a token", len(ids), next, pageSize)
+	}
+
+	ids, next = listIDs(t, ts, datasetsPath()+"/big/tables?pageToken="+next, "tables")
+	wantIDs(t, ids, "t10000")
+
+	if next != "" {
+		t.Fatalf("nextPageToken = %q on the last page", next)
+	}
 }

@@ -57,28 +57,33 @@ func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, rt route) {
 
 // listTables handles GET /datasets/{d}/tables.
 func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, rt route) {
-	opts, ok := pageOptions(w, r.URL.Query())
+	params, ok := decodePageParams(w, r.URL.Query())
 	if !ok {
 		return
 	}
 
-	page, err := h.bq.ListTablesPage(r.Context(), rt.project, rt.dataset, opts)
+	tables, err := h.bq.ListTables(r.Context(), rt.project, rt.dataset)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	items := make([]tableListEntry, 0, len(page.Tables))
-	for _, t := range page.Tables {
+	page, next, ok := pageOf(w, tables, func(t *driver.Table) string { return t.TableID }, params)
+	if !ok {
+		return
+	}
+
+	items := make([]tableListEntry, 0, len(page))
+	for _, t := range page {
 		items = append(items, tableListItem(t))
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, tableList{
 		Kind:          kindTableList,
 		Etag:          listEtag,
-		NextPageToken: page.NextPageToken,
+		NextPageToken: next,
 		Tables:        items,
-		TotalItems:    page.TotalItems,
+		TotalItems:    len(tables),
 	})
 }
 
