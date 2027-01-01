@@ -371,17 +371,6 @@ func (h *Handler) customRolesInScope(r *http.Request, parent string, full bool) 
 	return matched, nil
 }
 
-// customRolesOf is customRolesInScope for callers that cannot fail the request
-// over a driver error (the grantable-roles query).
-func (h *Handler) customRolesOf(r *http.Request, scope string, full bool) []role {
-	out, err := h.customRolesInScope(r, scope, full)
-	if err != nil {
-		return nil
-	}
-
-	return out
-}
-
 // deletedRolesOf lists the soft-deleted custom roles of parent, flagged deleted.
 func (h *Handler) deletedRolesOf(r *http.Request, parent string, full bool) []role {
 	s, ok := h.iam.(iamdriver.GCPExtras)
