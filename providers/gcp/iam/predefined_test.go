@@ -161,3 +161,24 @@ func TestSpannerDatabaseRoleUserIsGrantable(t *testing.T) {
 		}
 	}
 }
+
+// A caller that lists every project still gets the custom roles of the
+// resource's project only.
+func TestGrantableCustomRolesStayInTheResourceProject(t *testing.T) {
+	m := newTestMock()
+
+	for _, project := range []string{"demo", "other"} {
+		_, err := m.CreateRole(scope.WithProject(t.Context(), project), driver.RoleConfig{
+			Name: "reader", Path: project, AssumeRolePolicyDoc: `{"includedPermissions":["storage.objects.get"]}`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got, err := m.QueryGrantableRoles(scope.AllProjects(t.Context()),
+		"//cloudresourcemanager.googleapis.com/projects/demo")
+	if err != nil || len(got.Custom) != 1 {
+		t.Fatalf("custom roles = %+v, %v, want the one of demo", got, err)
+	}
+}

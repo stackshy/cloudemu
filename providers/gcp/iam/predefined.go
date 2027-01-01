@@ -57,7 +57,9 @@ func (m *Mock) QueryGrantableRoles(ctx context.Context, fullResourceName string)
 		return out, nil
 	}
 
-	custom, err := m.ListRoles(scope.WithProject(ctx, out.Scope))
+	// A fresh request drops a caller's scope.AllProjects, which would list the
+	// roles of other projects. Cancellation and deadline stay on ctx.
+	custom, err := m.ListRoles(scope.WithRequest(ctx, scope.Request{Project: out.Scope}))
 	if err != nil {
 		return nil, err
 	}
