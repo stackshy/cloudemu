@@ -526,6 +526,16 @@ func TestListKeysAndListActions(t *testing.T) {
 		t.Errorf("listAccountSas call = (%s, %v)", gotAction, gotBody)
 	}
 
+	gotList, err := s.c.evalValue("[list(resourceId('Microsoft.Web/sites/config','app','appsettings'),'2023-12-01').keys[0].value]")
+	if err != nil || gotList != "secret-k1" {
+		t.Fatalf("list = (%v, %v), want (secret-k1, nil)", gotList, err)
+	}
+
+	wantAppID := "/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Web/sites/app/config/appsettings"
+	if gotID != wantAppID || gotAction != "list" || gotVer != "2023-12-01" || gotBody != nil {
+		t.Errorf("list call = (%s, %s, %s, %v)", gotID, gotAction, gotVer, gotBody)
+	}
+
 	if _, err := s.c.evalValue("[listKeys('missing','2023-01-01')]"); err == nil {
 		t.Error("listKeys for unknown resource should fail")
 	}

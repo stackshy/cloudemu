@@ -1055,7 +1055,21 @@ func TestTemplateFunctionRegressionsSDK(t *testing.T) {
 	res, err := e.deploy(t, "fn-regressions", incremental(`{
 	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
 	  "contentVersion": "1.0.0.0",
-	  "resources": [],
+	  "resources": [
+	    {
+	      "type": "Microsoft.Web/sites",
+	      "apiVersion": "2023-12-01",
+	      "name": "app1",
+	      "location": "eastus",
+	      "kind": "functionapp",
+	      "properties": {
+	        "siteConfig": {
+	          "linuxFxVersion": "Node|20",
+	          "appSettings": [{"name": "ENV", "value": "prod"}]
+	        }
+	      }
+	    }
+	  ],
 	  "outputs": {
 	    "zonesWestUS2": {"type": "array", "value": "[pickZones('Microsoft.Compute','virtualMachines','westus2')]"},
 	    "zonesCdn": {"type": "array", "value": "[pickZones('Microsoft.Cdn','profiles','westus2')]"},
@@ -1063,7 +1077,8 @@ func TestTemplateFunctionRegressionsSDK(t *testing.T) {
 	    "uriScripts": {"type": "string", "value": "[uri('https://example.com/templates/','/scripts:v1.sh')]"},
 	    "uriDigits": {"type": "string", "value": "[uri('https://example.com/templates/','/2027:release.sh')]"},
 	    "flat": {"type": "array", "value": "[flatten(createArray(createArray(1,2),createArray(3,4)))]"},
-	    "intersectBig": {"type": "array", "value": "[intersection(createArray(9007199254740992),createArray(9007199254740993))]"}
+	    "intersectBig": {"type": "array", "value": "[intersection(createArray(9007199254740992),createArray(9007199254740993))]"},
+	    "appEnv": {"type": "string", "value": "[list(resourceId('Microsoft.Web/sites/config','app1','appsettings'),'2023-12-01').properties.ENV]"}
 	  }
 	}`, nil))
 	if err != nil {
@@ -1083,6 +1098,7 @@ func TestTemplateFunctionRegressionsSDK(t *testing.T) {
 		"uriDigits":    "https://example.com/templates/2027:release.sh",
 		"flat":         []any{float64(1), float64(2), float64(3), float64(4)},
 		"intersectBig": []any{},
+		"appEnv":       "prod",
 	} {
 		entry, hasKey := outs[name].(map[string]any)
 		if !hasKey {

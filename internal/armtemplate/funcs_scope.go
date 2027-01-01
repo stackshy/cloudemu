@@ -370,7 +370,7 @@ const (
 )
 
 func isListFunc(name string) bool {
-	return len(name) > len(listFuncPrefix) && strings.HasPrefix(strings.ToLower(name), listFuncPrefix)
+	return strings.HasPrefix(strings.ToLower(name), listFuncPrefix)
 }
 
 func evalListFunc(c *Context, actionName string, args []*node) (any, error) {
