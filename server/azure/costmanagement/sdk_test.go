@@ -226,7 +226,8 @@ func TestQueryUsage_GroupByServiceName(t *testing.T) {
 }
 
 // TestQueryUsage_GroupByTagKey proves a TagKey grouping reads the resource tag
-// value and names the result column after the tag key.
+// value and returns Azure's fixed TagKey and TagValue columns, with null for an
+// untagged resource.
 func TestQueryUsage_GroupByTagKey(t *testing.T) {
 	client := newTaggedCostClient(t)
 
@@ -246,25 +247,45 @@ func TestQueryUsage_GroupByTagKey(t *testing.T) {
 	cols := resp.Properties.Columns
 	rows := resp.Properties.Rows
 
+	names := make([]string, 0, len(cols))
+	for _, c := range cols {
+		require.NotNil(t, c.Name)
+		names = append(names, *c.Name)
+	}
+	assert.Equal(t, []string{"Cost", "TagKey", "TagValue", "Currency"}, names)
+
 	costIdx := columnIndex(cols, "Cost")
-	tagIdx := columnIndex(cols, "env")
+	tagKeyIdx := columnIndex(cols, "TagKey")
+	tagValueIdx := columnIndex(cols, "TagValue")
+	currencyIdx := columnIndex(cols, "Currency")
 	require.GreaterOrEqual(t, costIdx, 0)
-	require.GreaterOrEqual(t, tagIdx, 0, "grouping by tag key must add a column named after the key")
+	require.GreaterOrEqual(t, tagKeyIdx, 0, "grouping by tag key must add TagKey")
+	require.GreaterOrEqual(t, tagValueIdx, 0, "grouping by tag key must add TagValue")
+	require.GreaterOrEqual(t, currencyIdx, 0)
 
-	found := false
+	seenDev := false
+	seenUntagged := false
 	for _, row := range rows {
-		if row[tagIdx] != "dev" {
-			continue
-		}
-
-		found = true
+		require.Len(t, row, 4)
+		assert.Equal(t, "env", row[tagKeyIdx])
+		assert.Equal(t, "USD", row[currencyIdx])
 
 		c, ok := row[costIdx].(float64)
 		require.True(t, ok, "cost value is %T, want number", row[costIdx])
 		assert.Positive(t, c)
+
+		switch row[tagValueIdx] {
+		case "dev":
+			seenDev = true
+		case nil:
+			seenUntagged = true
+		default:
+			t.Errorf("unexpected TagValue %v", row[tagValueIdx])
+		}
 	}
 
-	assert.True(t, found, "expected a dev group from the tagged VMs")
+	assert.True(t, seenDev, "expected a dev group from the tagged VMs")
+	assert.True(t, seenUntagged, "expected an untagged group from the public IP")
 }
 
 // TestQueryUsage_GranularAndGrouped pins the exact column order for a query that

@@ -40,6 +40,9 @@ const keySep = "\x00"
 // column and the always-present Currency column.
 const trailingSlots = 2
 
+// tagKeyColumns is the number of columns a TagKey grouping expands to.
+const tagKeyColumns = 2
+
 // Granularity tokens the request may carry (lower-cased on read).
 const (
 	granularityDaily   = "daily"
@@ -172,15 +175,25 @@ func shape(def *driver.QueryDefinition, lines []cost.Line, now time.Time) (colum
 	return columns, rows
 }
 
-// buildColumns assembles the column descriptors in wire order.
+// buildColumns assembles the column descriptors in wire order. A TagKey
+// grouping expands to the fixed TagKey and TagValue columns.
 func buildColumns(costCols []string, dateCol driver.Column, hasDate bool, groups []grouping) []driver.Column {
-	columns := make([]driver.Column, 0, len(costCols)+len(groups)+trailingSlots)
+	columns := make([]driver.Column, 0, len(costCols)+tagKeyColumns*len(groups)+trailingSlots)
 
 	for _, name := range costCols {
 		columns = append(columns, driver.Column{Name: name, Type: typeNumber})
 	}
 
 	for _, g := range groups {
+		if isTagKeyGrouping(g) {
+			columns = append(columns,
+				driver.Column{Name: "TagKey", Type: typeString},
+				driver.Column{Name: "TagValue", Type: typeString},
+			)
+
+			continue
+		}
+
 		columns = append(columns, driver.Column{Name: g.name, Type: typeString})
 	}
 
@@ -243,19 +256,19 @@ func ungroupedRows(costCols []string, lines []cost.Line, dateVal any, hasDate bo
 // row per bucket, scaled to the bucket rate, sorted for deterministic output.
 func groupedRows(costCols []string, groups []grouping, lines []cost.Line, dateVal any, hasDate bool, scale float64) [][]any {
 	type bucket struct {
-		dims  []string
+		dims  []any
 		total float64
 	}
 
 	buckets := map[string]*bucket{}
 
 	for i := range lines {
-		dims := make([]string, len(groups))
-		for j, g := range groups {
-			dims[j] = groupValue(g, &lines[i])
+		dims := make([]any, 0, tagKeyColumns*len(groups))
+		for _, g := range groups {
+			dims = append(dims, groupValues(g, &lines[i])...)
 		}
 
-		key := strings.Join(dims, keySep)
+		key := groupingKey(dims)
 		if b := buckets[key]; b != nil {
 			b.total += lines[i].MonthlyUSD
 		} else {
@@ -283,16 +296,14 @@ func groupedRows(costCols []string, groups []grouping, lines []cost.Line, dateVa
 // buildRow lays out one row: the cost value repeated for each cost column, the
 // grouping dimension values, the date value (if the query is granular), and the
 // currency last, matching buildColumns.
-func buildRow(costCols []string, total, dateVal any, hasDate bool, dims []string) []any {
+func buildRow(costCols []string, total, dateVal any, hasDate bool, dims []any) []any {
 	row := make([]any, 0, len(costCols)+len(dims)+trailingSlots)
 
 	for range costCols {
 		row = append(row, total)
 	}
 
-	for _, d := range dims {
-		row = append(row, d)
-	}
+	row = append(row, dims...)
 
 	if hasDate {
 		row = append(row, dateVal)
@@ -444,17 +455,65 @@ func truncateDay(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// groupValue resolves one line's value for a grouping. A TagKey (or Tag)
-// grouping reads the named tag's value from the line; dimension groupings map
-// onto the discovery attributes the estimator carries. An unrecognized
-// dimension resolves to empty, as real Cost Management does when a resource has
-// no value for the requested dimension.
-func groupValue(g grouping, line *cost.Line) string {
-	switch strings.ToLower(g.kind) {
-	case "tagkey", "tag":
-		return line.Tags[g.name]
+// isTagKeyGrouping reports whether g groups by a tag key.
+func isTagKeyGrouping(g grouping) bool {
+	return strings.EqualFold(g.kind, "TagKey")
+}
+
+// groupValues resolves one line's values for a grouping. A TagKey grouping
+// produces the tag key name and its value (nil when the tag is absent), since
+// Azure returns fixed TagKey and TagValue columns; other groupings produce one
+// dimension value.
+func groupValues(g grouping, line *cost.Line) []any {
+	if isTagKeyGrouping(g) {
+		value, ok := tagValue(line.Tags, g.name)
+		if !ok {
+			return []any{g.name, nil}
+		}
+
+		return []any{g.name, value}
 	}
 
+	return []any{groupValue(g, line)}
+}
+
+// tagValue reads the named tag from tags, comparing tag names without regard to
+// case and returning the tag value unchanged.
+func tagValue(tags map[string]string, name string) (string, bool) {
+	if value, ok := tags[name]; ok {
+		return value, true
+	}
+
+	for key, value := range tags {
+		if strings.EqualFold(key, name) {
+			return value, true
+		}
+	}
+
+	return "", false
+}
+
+// groupingKey encodes grouping values into a map key that distinguishes a nil
+// tag value from an empty string.
+func groupingKey(dims []any) string {
+	parts := make([]string, len(dims))
+
+	for i, dim := range dims {
+		if value, ok := dim.(string); ok {
+			parts[i] = "1" + value
+		} else {
+			parts[i] = "0"
+		}
+	}
+
+	return strings.Join(parts, keySep)
+}
+
+// groupValue resolves one line's value for a non-tag grouping. Dimension
+// groupings map onto the discovery attributes the estimator carries. An
+// unrecognized dimension resolves to empty, as real Cost Management does when a
+// resource has no value for the requested dimension.
+func groupValue(g grouping, line *cost.Line) string {
 	switch strings.ToLower(g.name) {
 	case "servicename":
 		return serviceLabel(line.Service)
