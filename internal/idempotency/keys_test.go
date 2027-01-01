@@ -173,3 +173,25 @@ func TestHoldKeysConcurrently(t *testing.T) {
 		t.Fatalf("sum = %d, want 50", sum)
 	}
 }
+
+func TestTryKeys(t *testing.T) {
+	var k Keys
+	read := k.ShareKey(t.Context(), "a")
+	second := k.TryShareKey("a")
+	if second == nil || k.TryHoldKey("a") != nil {
+		t.Fatal("readers should exclude only writers")
+	}
+	read()
+	second()
+	second()
+
+	write := k.TryHoldKey("a")
+	if write == nil || k.TryShareKey("a") != nil || k.TryHoldKey("a") != nil {
+		t.Fatal("a writer should exclude both readers and writers")
+	}
+	write()
+	write()
+	if len(k.held) != 0 {
+		t.Fatalf("unreleased keys: %d", len(k.held))
+	}
+}
