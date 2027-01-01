@@ -21,6 +21,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/datafactory/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	subsdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
 
@@ -63,10 +64,16 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
-// key keys the store by (resourceGroup, name). ARM names are case-insensitive, so
-// the key is lower-cased; the stored body preserves the original casing.
-func key(rg, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(name)
+// key keys the store by (subscription, resourceGroup, name). ARM names are
+// case-insensitive, so the key is lower-cased; the stored body preserves the
+// original casing.
+func key(sub, rg, name string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
+// sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, name string) string {
+	return scope.SubscriptionHolding(ctx, m.factories, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
 }
 
 // CreateOrUpdateFactory stores a factory as a full replace and reports whether it
@@ -74,12 +81,17 @@ func key(rg, name string) string {
 // version, provisioningState, id) are preserved so they stay stable across reads.
 //
 //nolint:gocritic // hugeParam: cfg matches the driver interface signature; copied once on entry.
-func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig) (*driver.Factory, bool, error) {
+func (m *Mock) CreateOrUpdateFactory(ctx context.Context, cfg driver.FactoryConfig) (*driver.Factory, bool, error) {
 	if err := validateFactoryConfig(&cfg); err != nil {
 		return nil, false, err
 	}
 
-	k := key(cfg.ResourceGroup, cfg.Name)
+	sub := cfg.Subscription
+	if sub == "" {
+		sub = m.sub(ctx, cfg.ResourceGroup, cfg.Name)
+	}
+
+	k := key(sub, cfg.ResourceGroup, cfg.Name)
 
 	existing, existed := m.factories.Get(k)
 	if existed && cfg.Location != "" &&
@@ -117,7 +129,6 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 		f.Subscription = existing.Subscription
 		f.CreateTime = existing.CreateTime
 	} else {
-		sub := m.subOrDefault(cfg.Subscription)
 		f.Subscription = sub
 		f.ID = idgen.AzureID(sub, cfg.ResourceGroup, providerNamespace, factoriesType, cfg.Name)
 		f.CreateTime = m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05.0000000Z07:00")
@@ -129,8 +140,8 @@ func (m *Mock) CreateOrUpdateFactory(_ context.Context, cfg driver.FactoryConfig
 }
 
 // GetFactory returns a factory by resource group and name.
-func (m *Mock) GetFactory(_ context.Context, resourceGroup, name string) (*driver.Factory, error) {
-	f, ok := m.factories.Get(key(resourceGroup, name))
+func (m *Mock) GetFactory(ctx context.Context, resourceGroup, name string) (*driver.Factory, error) {
+	f, ok := m.factories.Get(key(m.sub(ctx, resourceGroup, name), resourceGroup, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
@@ -142,9 +153,9 @@ func (m *Mock) GetFactory(_ context.Context, resourceGroup, name string) (*drive
 // REPLACED wholesale (resource-level UpdateTags = replace, not merge). A nil
 // tags/identity leaves that field unchanged.
 func (m *Mock) UpdateFactory(
-	_ context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
+	ctx context.Context, resourceGroup, name string, tags map[string]string, identity *driver.ManagedIdentity,
 ) (*driver.Factory, error) {
-	k := key(resourceGroup, name)
+	k := key(m.sub(ctx, resourceGroup, name), resourceGroup, name)
 
 	f, ok := m.factories.Get(k)
 	if !ok {
@@ -172,7 +183,7 @@ func (m *Mock) UpdateFactory(
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
-	if !m.factories.Delete(key(resourceGroup, name)) {
+	if !m.factories.Delete(key(m.sub(ctx, resourceGroup, name), resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
 	}
 
@@ -180,12 +191,12 @@ func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (e
 }
 
 // ListFactoriesByResourceGroup lists factories in a resource group, ordered by ID.
-func (m *Mock) ListFactoriesByResourceGroup(_ context.Context, resourceGroup string) ([]driver.Factory, error) {
+func (m *Mock) ListFactoriesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Factory, error) {
 	all := m.factories.SortedValues()
 	out := make([]driver.Factory, 0, len(all))
 
 	for i := range all {
-		if strings.EqualFold(all[i].ResourceGroup, resourceGroup) {
+		if strings.EqualFold(all[i].ResourceGroup, resourceGroup) && scope.Lists(ctx, all[i].Subscription) {
 			out = append(out, *cloneFactory(all[i]))
 		}
 	}
@@ -194,23 +205,17 @@ func (m *Mock) ListFactoriesByResourceGroup(_ context.Context, resourceGroup str
 }
 
 // ListFactories lists every factory in the subscription, ordered by ID.
-func (m *Mock) ListFactories(_ context.Context) ([]driver.Factory, error) {
+func (m *Mock) ListFactories(ctx context.Context) ([]driver.Factory, error) {
 	all := m.factories.SortedValues()
 	out := make([]driver.Factory, 0, len(all))
 
 	for i := range all {
-		out = append(out, *cloneFactory(all[i]))
+		if scope.Lists(ctx, all[i].Subscription) {
+			out = append(out, *cloneFactory(all[i]))
+		}
 	}
 
 	return out, nil
-}
-
-func (m *Mock) subOrDefault(sub string) string {
-	if sub != "" {
-		return sub
-	}
-
-	return m.opts.AccountID
 }
 
 // defaultPublicNetworkAccess applies the Azure default (Enabled) when a request
