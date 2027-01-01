@@ -537,6 +537,15 @@ func (m *Mock) ListTargets(_ context.Context, eventBus, ruleName string) ([]driv
 
 // PutEvents publishes events to Event Grid topics.
 func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	size := 0
+	for i := range events {
+		size += len(events[i].Detail)
+	}
+
+	if err := m.CheckBatchSize(size); err != nil {
+		return nil, err
+	}
+
 	// A client that cancels its publish does not cancel the delivery; a reset or
 	// shutdown does. The re-entrant delivery depth goes along.
 	return m.publish(recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx)), events), nil

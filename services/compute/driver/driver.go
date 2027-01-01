@@ -332,6 +332,14 @@ type AutoScalingGroupConfig struct {
 	LaunchTemplateName      string
 	LaunchTemplateID        string
 	LaunchTemplateVersion   string
+	// InstanceID and MixedInstancesPolicy say that the request named one of
+	// these as its launch source (AWS).
+	InstanceID           string
+	MixedInstancesPolicy bool
+	// RequireLaunchSource refuses a group that names none of the launch sources
+	// above, as the AWS API does. A Go caller that gives InstanceConfig leaves
+	// it false.
+	RequireLaunchSource bool
 }
 
 // AutoScalingGroup describes an auto-scaling group.

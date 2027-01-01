@@ -7347,6 +7347,16 @@
         ]
       },
       {
+        "name": "AzureLocations",
+        "doc": "AzureLocations knows the region an Azure resource is in.",
+        "operations": [
+          {
+            "name": "ResourceLocation",
+            "doc": "ResourceLocation returns requested, or the default region when it is empty."
+          }
+        ]
+      },
+      {
         "name": "AzureNamedStorage",
         "doc": "AzureNamedStorage are the Azure calls that find a disk, snapshot or image by",
         "operations": [
@@ -7562,6 +7572,24 @@
         "operations": [
           {
             "name": "DeleteInstances"
+          }
+        ]
+      },
+      {
+        "name": "AzureVMDeployment",
+        "doc": "AzureVMDeployment are the rules of an ARM virtual machine call that a plain",
+        "operations": [
+          {
+            "name": "CaptureDisk",
+            "doc": "CaptureDisk fills in the VHD prefix and OS type of a capture template."
+          },
+          {
+            "name": "CheckVMBody",
+            "doc": "CheckVMBody refuses a body without a required property."
+          },
+          {
+            "name": "VMDiskConfig",
+            "doc": "VMDiskConfig is the volume to create for one disk of a VM. An Attach"
           }
         ]
       },
@@ -11424,6 +11452,16 @@
         ]
       },
       {
+        "name": "WorkspaceExportFormats",
+        "doc": "WorkspaceExportFormats knows the format a workspace export is in.",
+        "operations": [
+          {
+            "name": "ExportFormat",
+            "doc": "ExportFormat returns requested, or SOURCE when it is empty."
+          }
+        ]
+      },
+      {
         "name": "WorkspaceFiles",
         "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
         "operations": [
@@ -13422,6 +13460,16 @@
           {
             "name": "UpdateScopedSubscription",
             "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridBatches",
+        "doc": "EventGridBatches knows how large a batch of published events may be.",
+        "operations": [
+          {
+            "name": "CheckBatchSize",
+            "doc": "CheckBatchSize refuses a batch of size bytes that is over the limit."
           }
         ]
       },
@@ -16235,6 +16283,20 @@
           },
           {
             "name": "UserDisabled"
+          }
+        ]
+      },
+      {
+        "name": "GCPKeyMaker",
+        "doc": "GCPKeyMaker makes the RSA keys of GCP service accounts.",
+        "operations": [
+          {
+            "name": "CreatedServiceAccountKey",
+            "doc": "CreatedServiceAccountKey picks the key just stored out of the account's"
+          },
+          {
+            "name": "NewServiceAccountKeyMaterial",
+            "doc": "NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the"
           }
         ]
       },
@@ -20106,6 +20168,16 @@
           },
           {
             "name": "UpdateNamespace"
+          }
+        ]
+      },
+      {
+        "name": "AzureQueueAccounts",
+        "doc": "AzureQueueAccounts knows the storage account queues are in.",
+        "operations": [
+          {
+            "name": "AccountName",
+            "doc": "AccountName returns account, or the name of the default account when it"
           }
         ]
       },
@@ -26127,6 +26199,15 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "GroupRequirer",
+        "doc": "GroupRequirer refuses a request on a resource group that does not exist. Like",
+        "operations": [
+          {
+            "name": "RequireResourceGroup"
+          }
+        ]
+      },
       {
         "name": "Membership",
         "doc": "Membership is what the server reads on requests that are no resource group",

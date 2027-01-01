@@ -2,10 +2,8 @@ package iam
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"encoding/hex"
 	"encoding/pem"
 	"errors"
 
@@ -14,27 +12,12 @@ import (
 )
 
 const (
-	rsaKeyBits = 2048
-	keyIDBytes = 20 // 40 hex characters, like a Google key id
-
 	keyTypeUserManaged   = "USER_MANAGED"
 	keyTypeSystemManaged = "SYSTEM_MANAGED"
-
-	// keyTypeHeader is the PEM header that marks a Google-managed key. The
-	// portable driver has no key type field, and the header is persisted with
-	// the key.
-	keyTypeHeader = "Key-Type"
-	// keyAlgorithmHeader is the PEM header that records the keyAlgorithm a key
-	// was requested with. The portable driver has no field for it, and the
-	// header is persisted with the key.
-	keyAlgorithmHeader = "Key-Algorithm"
-
-	pemPrivateKey = "PRIVATE KEY"
 )
 
 var (
 	errNoKeyImporter = errors.New("the IAM driver cannot store service account key material")
-	errKeyVanished   = errors.New("created key not found")
 )
 
 // Option configures a Handler.
@@ -134,44 +117,35 @@ func parsePrivateKey(secret string) (*rsa.PrivateKey, error) {
 
 // keyTypeOf returns the keyType of a stored key.
 func keyTypeOf(secret string) string {
-	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyTypeHeader] == keyTypeSystemManaged {
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[iamdriver.GCPKeyTypeHeader] == keyTypeSystemManaged {
 		return keyTypeSystemManaged
 	}
 
 	return keyTypeUserManaged
 }
 
-// keyByID returns the key with that id, or nil.
-func keyByID(keys []iamdriver.AccessKeyInfo, keyID string) *iamdriver.AccessKeyInfo {
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			return &keys[i]
-		}
-	}
-
-	return nil
-}
-
 // keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
 // without the header are KEY_ALG_RSA_2048.
 func keyAlgorithmOf(secret string) string {
-	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyAlgorithmHeader] != "" {
-		return block.Headers[keyAlgorithmHeader]
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[iamdriver.GCPKeyAlgorithmHeader] != "" {
+		return block.Headers[iamdriver.GCPKeyAlgorithmHeader]
 	}
 
 	return iamdriver.GCPKeyAlgRSA2048
 }
 
-// mintKey generates a 2048-bit RSA key and stores it in the driver as the
-// service account's key, labeled with algorithm. It returns the driver record
-// and the PEM private key for the client, which carries no headers.
+// mintKey makes an RSA key and stores it in the driver as the service
+// account's key, labeled with algorithm. It returns the driver record and the
+// PEM private key for the client, which carries no headers.
 func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
-	if !ok {
+	maker, makes := h.iam.(iamdriver.GCPKeyMaker)
+
+	if !ok || !makes {
 		return nil, "", errNoKeyImporter
 	}
 
-	keyID, privPEM, stored, err := newKeyMaterial(algorithm, keyType)
+	keyID, privPEM, stored, err := maker.NewServiceAccountKeyMaterial(algorithm, keyType)
 	if err != nil {
 		return nil, "", err
 	}
@@ -185,35 +159,10 @@ func (h *Handler) mintKey(ctx context.Context, email, algorithm, keyType string)
 		return nil, "", err
 	}
 
-	if k := keyByID(keys, keyID); k != nil {
-		return k, privPEM, nil
-	}
-
-	return nil, "", errKeyVanished
-}
-
-// newKeyMaterial makes an RSA key: its id, its PKCS#8 PEM, and the PEM stored
-// in the driver, which also records the algorithm and key type.
-func newKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error) {
-	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	k, err := maker.CreatedServiceAccountKey(keys, keyID)
 	if err != nil {
-		return "", "", "", err
+		return nil, "", err
 	}
 
-	der, err := x509.MarshalPKCS8PrivateKey(priv)
-	if err != nil {
-		return "", "", "", err
-	}
-
-	idRaw := make([]byte, keyIDBytes)
-	if _, err = rand.Read(idRaw); err != nil {
-		return "", "", "", err
-	}
-
-	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: pemPrivateKey, Bytes: der}))
-	stored = string(pem.EncodeToMemory(&pem.Block{
-		Type: pemPrivateKey, Headers: map[string]string{keyAlgorithmHeader: algorithm, keyTypeHeader: keyType}, Bytes: der,
-	}))
-
-	return hex.EncodeToString(idRaw), privPEM, stored, nil
+	return k, privPEM, nil
 }
