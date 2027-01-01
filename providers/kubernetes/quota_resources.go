@@ -310,13 +310,15 @@ func quotaMissingResourcesStatus(resourcePlural, objName, quotaName string, miss
 	}
 }
 
-func quotaQuantityExceededStatus(quotaName, key string, requested, used, limit resource.Quantity) *metav1.Status {
-	return quotaQuantitiesExceededStatus(quotaName, []quotaExceededItem{{
+func quotaQuantityExceededStatus(
+	resourcePlural, objName, quotaName, key string, requested, used, limit resource.Quantity,
+) *metav1.Status {
+	return quotaQuantitiesExceededStatus(resourcePlural, objName, quotaName, []quotaExceededItem{{
 		key: key, requested: requested, used: used, limit: limit,
 	}})
 }
 
-func quotaQuantitiesExceededStatus(quotaName string, items []quotaExceededItem) *metav1.Status {
+func quotaQuantitiesExceededStatus(resourcePlural, objName, quotaName string, items []quotaExceededItem) *metav1.Status {
 	reqParts := make([]string, len(items))
 	usedParts := make([]string, len(items))
 	limParts := make([]string, len(items))
@@ -328,8 +330,8 @@ func quotaQuantitiesExceededStatus(quotaName string, items []quotaExceededItem) 
 		limParts[i] = it.key + "=" + it.limit.String()
 	}
 
-	msg := fmt.Sprintf("exceeded quota: %s, requested: %s, used: %s, limited: %s",
-		quotaName, strings.Join(reqParts, ","), strings.Join(usedParts, ","), strings.Join(limParts, ","))
+	msg := fmt.Sprintf("%s %q is forbidden: exceeded quota: %s, requested: %s, used: %s, limited: %s",
+		resourcePlural, objName, quotaName, strings.Join(reqParts, ","), strings.Join(usedParts, ","), strings.Join(limParts, ","))
 
 	return &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},

@@ -197,7 +197,7 @@ func (s *ClusterState) checkOnePVCResizeQuotaLocked(
 		after.Add(req)
 
 		if after.Cmp(limit) > 0 {
-			return quotaQuantityExceededStatus(quota.GetName(), k, req, used, limit)
+			return quotaQuantityExceededStatus(resourcePVCs, pvcName, quota.GetName(), k, req, used, limit)
 		}
 	}
 
@@ -300,7 +300,7 @@ func enforceOneQuota(resourcePlural, objName, quotaName string, matches []quotaM
 	}
 
 	if len(exceeded) > 0 {
-		return quotaQuantitiesExceededStatus(quotaName, exceeded)
+		return quotaQuantitiesExceededStatus(resourcePlural, objName, quotaName, exceeded)
 	}
 
 	return nil

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -452,14 +453,15 @@ func TestResourceQuota_MessageNamesExceededKey(t *testing.T) {
 	}
 
 	tests := []struct {
-		key  corev1.ResourceName
-		path string
-		obj  func(name string) any
+		key    corev1.ResourceName
+		plural string
+		path   string
+		obj    func(name string) any
 	}{
-		{"pods", podsPath, pod},
-		{"count/pods", podsPath, pod},
-		{"persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
-		{"count/persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+		{"pods", "pods", podsPath, pod},
+		{"count/pods", "pods", podsPath, pod},
+		{"persistentvolumeclaims", "persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
+		{"count/persistentvolumeclaims", "persistentvolumeclaims", "/api/v1/namespaces/default/persistentvolumeclaims", claim},
 	}
 
 	for _, tc := range tests {
@@ -470,7 +472,8 @@ func TestResourceQuota_MessageNamesExceededKey(t *testing.T) {
 			createObject(t, base+quotasPath, newQuota(corev1.ResourceList{tc.key: resource.MustParse("1")}))
 			createObject(t, base+tc.path, tc.obj("first"))
 
-			want := fmt.Sprintf("exceeded quota: q, requested: %[1]s=1, used: %[1]s=1, limited: %[1]s=1", tc.key)
+			want := fmt.Sprintf("%s %q is forbidden: exceeded quota: q, requested: %[3]s=1, used: %[3]s=1, limited: %[3]s=1",
+				tc.plural, "second", tc.key)
 			if got := wantForbidden(t, base+tc.path, tc.obj("second")); got != want {
 				t.Errorf("message: got %q, want %q", got, want)
 			}
@@ -1660,4 +1663,165 @@ func TestResourceQuota_PVCBetaAnnotationTransitions(t *testing.T) {
 	_, err = pvcs.Update(ctx, createdBoth, metav1.UpdateOptions{})
 	require.True(t, apierrors.IsInvalid(err))
 	assert.Contains(t, err.Error(), "storage class is immutable")
+}
+
+func TestResourceQuota_LimitRangeInitAndLimitDefaulting(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pods := f.cs.CoreV1().Pods("default")
+
+	_, err := f.cs.CoreV1().LimitRanges("default").Create(ctx, &corev1.LimitRange{
+		ObjectMeta: metav1.ObjectMeta{Name: "lr"},
+		Spec: corev1.LimitRangeSpec{Limits: []corev1.LimitRangeItem{{
+			Type:           corev1.LimitTypeContainer,
+			DefaultRequest: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")},
+			Default:        corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("500m")},
+			Max:            corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("4")},
+		}}},
+	}, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"requests.cpu": resource.MustParse("1"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	// Init container without resources receives LimitRange defaultRequest and satisfies quota.
+	initPod := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "init-defaulted"},
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{{Name: "init", Image: "busybox"}},
+			Containers:     []corev1.Container{{Name: "app", Image: "nginx"}},
+		},
+	}
+
+	created, err := pods.Create(ctx, initPod, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	initReq := created.Spec.InitContainers[0].Resources.Requests[corev1.ResourceCPU]
+	appReq := created.Spec.Containers[0].Resources.Requests[corev1.ResourceCPU]
+	appLim := created.Spec.Containers[0].Resources.Limits[corev1.ResourceCPU]
+	assert.Equal(t, "100m", initReq.String())
+	// LimitRange default limit (500m) must not be copied over defaultRequest (100m).
+	assert.Equal(t, "100m", appReq.String())
+	assert.Equal(t, "500m", appLim.String())
+
+	q, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedCPU := q.Status.Used[corev1.ResourceName("requests.cpu")]
+	assert.Equal(t, "100m", usedCPU.String())
+
+	// Init container violating LimitRange max is rejected with 403.
+	tooBigInit := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "init-too-big"},
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{{
+				Name: "init", Image: "busybox",
+				Resources: corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("5")},
+				},
+			}},
+			Containers: []corev1.Container{{Name: "app", Image: "nginx"}},
+		},
+	}
+
+	_, err = pods.Create(ctx, tooBigInit, metav1.CreateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "limitrange")
+
+	// App container with only limits.cpu=2 copies limit to request before LimitRange defaultRequest runs.
+	limitOnlyApp := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "limit-only-app"},
+		Spec: corev1.PodSpec{
+			Containers: []corev1.Container{{
+				Name: "app", Image: "nginx",
+				Resources: corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				},
+			}},
+		},
+	}
+
+	_, err = pods.Create(ctx, limitOnlyApp, metav1.CreateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), `pods "limit-only-app" is forbidden: exceeded quota: q, requested: requests.cpu=2`)
+
+	// Init container with only limits.cpu=2 also copies limit to request before LimitRange defaultRequest runs.
+	limitOnlyInit := &corev1.Pod{
+		ObjectMeta: metav1.ObjectMeta{Name: "limit-only-init"},
+		Spec: corev1.PodSpec{
+			InitContainers: []corev1.Container{{
+				Name: "init", Image: "busybox",
+				Resources: corev1.ResourceRequirements{
+					Limits: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("2")},
+				},
+			}},
+			Containers: []corev1.Container{{
+				Name: "app", Image: "nginx",
+				Resources: corev1.ResourceRequirements{
+					Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("100m")},
+				},
+			}},
+		},
+	}
+
+	_, err = pods.Create(ctx, limitOnlyInit, metav1.CreateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), `pods "limit-only-init" is forbidden: exceeded quota: q, requested: requests.cpu=2`)
+}
+
+func TestResourceQuota_ControllerPodSyncUpdatesUsed(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	deploys := f.cs.AppsV1().Deployments("default")
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"pods":         resource.MustParse("10"),
+		"requests.cpu": resource.MustParse("5"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	replicas := int32(2)
+	dep := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Name: "web"},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app": "web"}},
+			Template: corev1.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"app": "web"}},
+				Spec: corev1.PodSpec{
+					Containers: []corev1.Container{{
+						Name: "app", Image: "nginx",
+						Resources: corev1.ResourceRequirements{
+							Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m")},
+						},
+					}},
+				},
+			},
+		},
+	}
+
+	created, err := deploys.Create(ctx, dep, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	q, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedPods := q.Status.Used[corev1.ResourcePods]
+	usedCPU := q.Status.Used[corev1.ResourceName("requests.cpu")]
+	assert.Equal(t, "2", usedPods.String())
+	assert.Equal(t, "500m", usedCPU.String())
+
+	one := int32(1)
+	created.Spec.Replicas = &one
+	_, err = deploys.Update(ctx, created, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	q, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedPods = q.Status.Used[corev1.ResourcePods]
+	usedCPU = q.Status.Used[corev1.ResourceName("requests.cpu")]
+	assert.Equal(t, "1", usedPods.String())
+	assert.Equal(t, "250m", usedCPU.String())
 }
