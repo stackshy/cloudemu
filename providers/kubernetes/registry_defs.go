@@ -172,6 +172,7 @@ func coreRegistryDefs() []*resourceDef {
 		{
 			group: "", version: "v1", kind: "ResourceQuota", listKind: "ResourceQuotaList",
 			plural: "resourcequotas", namespaced: true, hasStatus: true,
+			reconcile: reconcileResourceQuota,
 		},
 		{
 			group: "", version: "v1", kind: "LimitRange", listKind: "LimitRangeList",

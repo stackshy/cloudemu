@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,17 +42,15 @@ func (s *ClusterState) checkAndReserveQuota(namespace, kind, resourcePlural stri
 		return nil
 	}
 
-	count, group := s.quotaTargetCountLocked(namespace, kind, resourcePlural)
-	keys := quotaHardKeys(resourcePlural, group)
+	group := s.quotaGroupLocked(kind, resourcePlural)
+	matches := s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group))
 
-	matches := matchingQuotas(store, namespace, keys)
-
-	if status := quotaEnforce(matches, count, resourcePlural, group); status != nil {
+	if status := quotaEnforce(matches, resourcePlural, group); status != nil {
 		return status
 	}
 
 	for _, m := range matches {
-		s.bumpQuotaUsedLocked(store, m.obj, m.key, count+1)
+		s.bumpQuotaUsedLocked(store, m.obj, m.key, m.used+1)
 	}
 
 	return nil
@@ -67,23 +66,23 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string) 
 		return nil
 	}
 
-	count, group := s.quotaTargetCountLocked(namespace, kind, resourcePlural)
-	keys := quotaHardKeys(resourcePlural, group)
+	group := s.quotaGroupLocked(kind, resourcePlural)
+	matches := s.matchingQuotasLocked(store, namespace, quotaHardKeys(resourcePlural, group))
 
-	return quotaEnforce(matchingQuotas(store, namespace, keys), count, resourcePlural, group)
+	return quotaEnforce(matches, resourcePlural, group)
 }
 
 // quotaEnforce returns the 403 Status when creating one more object would meet
 // or exceed any matching quota's hard limit, else nil.
-func quotaEnforce(matches []quotaMatch, count int, resourcePlural, group string) *metav1.Status {
+func quotaEnforce(matches []quotaMatch, resourcePlural, group string) *metav1.Status {
 	for _, m := range matches {
 		limit, err := resource.ParseQuantity(m.hardValue)
 		if err != nil {
 			continue
 		}
 
-		if int64(count) >= limit.Value() {
-			return quotaExceededStatus(m.obj.GetName(), resourcePlural, group, int64(count), limit.Value())
+		if int64(m.used) >= limit.Value() {
+			return quotaExceededStatus(m.obj.GetName(), resourcePlural, group, int64(m.used), limit.Value())
 		}
 	}
 
@@ -101,25 +100,48 @@ func (s *ClusterState) releaseQuotaLocked(namespace, kind, resourcePlural string
 		return
 	}
 
-	count, group := s.quotaTargetCountLocked(namespace, kind, resourcePlural)
-	keys := quotaHardKeys(resourcePlural, group)
+	keys := quotaHardKeys(resourcePlural, s.quotaGroupLocked(kind, resourcePlural))
 
-	for _, m := range matchingQuotas(store, namespace, keys) {
-		s.bumpQuotaUsedLocked(store, m.obj, m.key, count)
+	for _, m := range s.matchingQuotasLocked(store, namespace, keys) {
+		s.bumpQuotaUsedLocked(store, m.obj, m.key, m.used)
 	}
 }
 
+// reconcileResourceQuota fills a created or changed quota's status from the
+// objects already in its namespace: status.hard mirrors spec.hard, and
+// status.used has the live count of every hard key that counts objects. Compute
+// resources such as requests.cpu are not tracked, so they get no used entry.
+func reconcileResourceQuota(s *ClusterState, obj *unstructured.Unstructured) {
+	hard, _, err := unstructured.NestedStringMap(obj.Object, "spec", "hard")
+	if err != nil {
+		return
+	}
+
+	used := make(map[string]string, len(hard))
+
+	for key := range hard {
+		if count, ok := s.quotaUsedLocked(obj.GetNamespace(), key); ok {
+			used[key] = strconv.Itoa(count)
+		}
+	}
+
+	_ = unstructured.SetNestedStringMap(obj.Object, hard, "status", "hard")
+	_ = unstructured.SetNestedStringMap(obj.Object, used, "status", "used")
+}
+
 // quotaMatch is one ResourceQuota object whose hard map references the
-// resource being created, via hard key key with the raw configured value.
+// resource being created, via hard key key with the raw configured value. used
+// is the live count of the objects that key counts.
 type quotaMatch struct {
 	obj       *unstructured.Unstructured
 	key       string
 	hardValue string
+	used      int
 }
 
-// matchingQuotas finds every quota in namespace whose spec.hard sets one of
-// keys, returning at most one match per quota object.
-func matchingQuotas(store *registryStore, namespace string, keys []string) []quotaMatch {
+// matchingQuotasLocked finds every quota in namespace whose spec.hard sets one
+// of keys, returning one match per key set. Callers hold s.mu.
+func (s *ClusterState) matchingQuotasLocked(store *registryStore, namespace string, keys []string) []quotaMatch {
 	var matches []quotaMatch
 
 	for _, obj := range store.items {
@@ -133,11 +155,13 @@ func matchingQuotas(store *registryStore, namespace string, keys []string) []quo
 		}
 
 		for _, k := range keys {
-			if v, ok := hard[k]; ok {
-				matches = append(matches, quotaMatch{obj: obj, key: k, hardValue: v})
-
-				break
+			v, ok := hard[k]
+			if !ok {
+				continue
 			}
+
+			used, _ := s.quotaUsedLocked(namespace, k)
+			matches = append(matches, quotaMatch{obj: obj, key: k, hardValue: v, used: used})
 		}
 	}
 
@@ -149,7 +173,7 @@ func matchingQuotas(store *registryStore, namespace string, keys []string) []quo
 // grandfathered core kinds) plus the generic "count/<plural>[.<group>]" form.
 func quotaHardKeys(resourcePlural, group string) []string {
 	keys := []string{quotaCountKey(resourcePlural, group)}
-	if legacyQuotaResources[resourcePlural] {
+	if group == "" && legacyQuotaResources[resourcePlural] {
 		keys = append(keys, resourcePlural)
 	}
 
@@ -164,36 +188,83 @@ func quotaCountKey(resourcePlural, group string) string {
 	return quotaCountPrefix + resourcePlural + "." + group
 }
 
-// quotaTargetCountLocked returns the number of existing objects of kind in
-// namespace, plus the resource's API group ("" for core). Pods are typed and
-// counted from s.pods; everything else is looked up in the registry by
-// plural. Callers hold s.mu.
-func (s *ClusterState) quotaTargetCountLocked(namespace, kind, resourcePlural string) (count int, group string) {
+// quotaGroupLocked returns the API group of a kind ("" for core), which the
+// "count/<plural>.<group>" keys name. Callers hold s.mu.
+func (s *ClusterState) quotaGroupLocked(kind, resourcePlural string) string {
 	if kind == kindPod {
-		for _, p := range s.pods {
-			if p.Namespace == namespace {
-				count++
-			}
-		}
-
-		return count, ""
+		return ""
 	}
 
 	for _, st := range s.reg.stores {
-		if st.def.plural != resourcePlural {
-			continue
+		if st.def.plural == resourcePlural {
+			return st.def.group
 		}
+	}
 
-		for _, obj := range st.items {
-			if obj.GetNamespace() == namespace {
-				count++
+	switch resourcePlural {
+	case resourceDeployments:
+		return apiGroupApps
+	case resourcePDBs:
+		return apiGroupPolicy
+	default:
+		return ""
+	}
+}
+
+// quotaUsedLocked returns the number of live objects in namespace that the hard
+// key counts. ok is false for a key that counts no objects of a served kind,
+// such as requests.cpu. As upstream, "pods" leaves out finished Pods, while
+// "count/pods" counts every stored one. Callers hold s.mu.
+func (s *ClusterState) quotaUsedLocked(namespace, key string) (used int, ok bool) {
+	name, generic := strings.CutPrefix(key, quotaCountPrefix)
+	if !generic && !legacyQuotaResources[key] {
+		return 0, false
+	}
+
+	switch name {
+	case resourcePods:
+		for _, p := range s.pods {
+			if p.Namespace == namespace && (generic || !podTerminal(p)) {
+				used++
 			}
 		}
 
-		return count, st.def.group
+		return used, true
+	case resourceConfigMaps:
+		return countInNamespace(s.configMaps, namespace), true
+	case resourceSecrets:
+		return countInNamespace(s.secrets, namespace), true
+	case resourceServices:
+		return countInNamespace(s.services, namespace), true
+	case resourceServiceAccounts:
+		return countInNamespace(s.serviceAccounts, namespace), true
+	case resourceDeployments + "." + apiGroupApps:
+		return countInNamespace(s.deployments, namespace), true
+	case resourcePDBs + "." + apiGroupPolicy:
+		return countInNamespace(s.pdbs, namespace), true
 	}
 
-	return 0, ""
+	plural, group, _ := strings.Cut(name, ".")
+
+	for _, st := range s.reg.stores {
+		if st.def.plural == plural && st.def.group == group {
+			return countInNamespace(st.items, namespace), true
+		}
+	}
+
+	return 0, false
+}
+
+func countInNamespace[T metav1.Object](items map[string]T, namespace string) int {
+	count := 0
+
+	for _, obj := range items {
+		if obj.GetNamespace() == namespace {
+			count++
+		}
+	}
+
+	return count
 }
 
 // quotaExceededStatus builds the 403 Forbidden Status a real apiserver
