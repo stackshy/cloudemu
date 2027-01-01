@@ -33,6 +33,9 @@ const (
 var (
 	errUnsupportedEntityDescription = errors.New("unsupported entity description")
 	errUnsupportedAtomFeature       = errors.New("unsupported Service Bus Atom feature")
+	errUnexpectedAtomRoot           = errors.New("unexpected Atom root element")
+	errMissingXMLElement            = errors.New("missing XML element")
+	errMissingAtomContent           = errors.New("missing Atom content")
 )
 
 type atomFeed struct {
@@ -298,12 +301,6 @@ type atomRuleAction struct {
 	CompatibilityLevel int    `xml:"CompatibilityLevel,omitempty"`
 }
 
-type rawAtomEntry struct {
-	Content struct {
-		Inner []byte `xml:",innerxml"`
-	} `xml:"content"`
-}
-
 type decodedEntity struct {
 	kind  string
 	queue *mqdriver.AzureQueueSettings
@@ -311,69 +308,106 @@ type decodedEntity struct {
 }
 
 func readAtomEntity(r *http.Request) (*decodedEntity, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, atomMaxBodyBytes))
+	var out *decodedEntity
+
+	err := (atomDecoder{}).decodeEntryContent(r.Body, func(dec *xml.Decoder, se *xml.StartElement) error {
+		switch se.Name.Local {
+		case "QueueDescription":
+			var d atomQueueDescription
+			if err := dec.DecodeElement(&d, se); err != nil {
+				return err
+			}
+
+			out = &decodedEntity{kind: atomKindQueue, queue: queueSettingsFromAtom(&d)}
+
+			return nil
+		case "TopicDescription":
+			var d atomTopicDescription
+			if err := dec.DecodeElement(&d, se); err != nil {
+				return err
+			}
+
+			out = &decodedEntity{kind: atomKindTopic, topic: topicSettingsFromAtom(&d)}
+
+			return nil
+		default:
+			return fmt.Errorf("%w: %s", errUnsupportedEntityDescription, se.Name.Local)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	var entry rawAtomEntry
-	if err := xml.Unmarshal(body, &entry); err != nil {
-		return nil, err
-	}
-
-	return (atomDecoder{}).decodeEntity(entry.Content.Inner)
+	return out, nil
 }
 
 type atomDecoder struct{}
 
-func (atomDecoder) decodeEntity(inner []byte) (*decodedEntity, error) {
-	dec := xml.NewDecoder(strings.NewReader(string(inner)))
+func (dec atomDecoder) decodeEntryContent(r io.Reader, fn func(*xml.Decoder, *xml.StartElement) error) error {
+	xdec := xml.NewDecoder(io.LimitReader(r, atomMaxBodyBytes))
 
+	root, err := dec.firstChildStartElement(xdec)
+	if err != nil {
+		return err
+	}
+
+	if root.Name.Local != "entry" {
+		return fmt.Errorf("%w: %s", errUnexpectedAtomRoot, root.Name.Local)
+	}
+
+	child, err := dec.findAtomContentChild(xdec)
+	if err != nil {
+		return err
+	}
+
+	return fn(xdec, child)
+}
+
+func (atomDecoder) firstChildStartElement(dec *xml.Decoder) (*xml.StartElement, error) {
 	for {
 		tok, err := dec.Token()
 		if err != nil {
 			return nil, err
 		}
 
-		se, ok := tok.(xml.StartElement)
-		if !ok {
-			continue
+		switch t := tok.(type) {
+		case xml.StartElement:
+			return &t, nil
+		case xml.EndElement:
+			return nil, errMissingXMLElement
+		}
+	}
+}
+
+func (dec atomDecoder) findAtomContentChild(xdec *xml.Decoder) (*xml.StartElement, error) {
+	for {
+		tok, err := xdec.Token()
+		if err != nil {
+			return nil, err
 		}
 
-		switch se.Name.Local {
-		case "QueueDescription":
-			var d atomQueueDescription
-			if err := dec.DecodeElement(&d, &se); err != nil {
-				return nil, err
+		switch t := tok.(type) {
+		case xml.StartElement:
+			if t.Name.Local == "content" {
+				return dec.firstChildStartElement(xdec)
 			}
 
-			return &decodedEntity{kind: atomKindQueue, queue: queueSettingsFromAtom(&d)}, nil
-		case "TopicDescription":
-			var d atomTopicDescription
-			if err := dec.DecodeElement(&d, &se); err != nil {
+			if err := xdec.Skip(); err != nil {
 				return nil, err
 			}
-
-			return &decodedEntity{kind: atomKindTopic, topic: topicSettingsFromAtom(&d)}, nil
-		default:
-			return nil, fmt.Errorf("%w: %s", errUnsupportedEntityDescription, se.Name.Local)
+		case xml.EndElement:
+			return nil, errMissingAtomContent
 		}
 	}
 }
 
 func readAtomSubscription(r *http.Request) (*mqdriver.AzureSubscriptionSettings, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, atomMaxBodyBytes))
-	if err != nil {
-		return nil, err
-	}
-
-	var entry rawAtomEntry
-	if err := xml.Unmarshal(body, &entry); err != nil {
-		return nil, err
-	}
-
 	var d atomSubscriptionDescriptionIn
-	if err := xml.Unmarshal(entry.Content.Inner, &d); err != nil {
+
+	err := (atomDecoder{}).decodeEntryContent(r.Body, func(dec *xml.Decoder, se *xml.StartElement) error {
+		return dec.DecodeElement(&d, se)
+	})
+	if err != nil {
 		return nil, err
 	}
 
@@ -381,18 +415,12 @@ func readAtomSubscription(r *http.Request) (*mqdriver.AzureSubscriptionSettings,
 }
 
 func readAtomRule(r *http.Request) (*mqdriver.AzureRuleSettings, error) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, atomMaxBodyBytes))
-	if err != nil {
-		return nil, err
-	}
-
-	var entry rawAtomEntry
-	if err := xml.Unmarshal(body, &entry); err != nil {
-		return nil, err
-	}
-
 	var doc atomRuleDocumentIn
-	if err := xml.Unmarshal(entry.Content.Inner, &doc); err != nil {
+
+	err := (atomDecoder{}).decodeEntryContent(r.Body, func(dec *xml.Decoder, se *xml.StartElement) error {
+		return dec.DecodeElement(&doc, se)
+	})
+	if err != nil {
 		return nil, err
 	}
 

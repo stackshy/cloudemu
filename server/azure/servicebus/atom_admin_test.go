@@ -251,6 +251,27 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 	ruleBadRootResp, ruleBadRootBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/badroot", archiveQueueXML, nil, http.StatusBadRequest)
 	assertAtomXMLError(t, ruleBadRootResp, ruleBadRootBody, http.StatusBadRequest)
 
+	// Ancestor-declared namespaces on <entry> work for SubscriptionDescription and RuleDescription.
+	nsSubXML := `<entry xmlns="http://www.w3.org/2005/Atom" ` +
+		`xmlns:sb="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<content type="application/xml"><sb:SubscriptionDescription>` +
+		`<sb:MaxDeliveryCount>6</sb:MaxDeliveryCount></sb:SubscriptionDescription></content></entry>`
+	_, nsSubBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/nssub", nsSubXML, nil, http.StatusCreated)
+	if !strings.Contains(nsSubBody, "<MaxDeliveryCount>6</MaxDeliveryCount>") {
+		t.Fatalf("ancestor-ns subscription body = %s, want MaxDeliveryCount=6", nsSubBody)
+	}
+
+	nsRuleXML := `<entry xmlns="http://www.w3.org/2005/Atom" ` +
+		`xmlns:sb="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect" ` +
+		`xmlns:i="http://www.w3.org/2001/XMLSchema-instance">` +
+		`<content type="application/xml"><sb:RuleDescription>` +
+		`<sb:Filter i:type="SqlFilter"><sb:SqlExpression>env = 'stage'</sb:SqlExpression></sb:Filter>` +
+		`</sb:RuleDescription></content></entry>`
+	_, nsRuleBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/nssub/Rules/nsrule", nsRuleXML, nil, http.StatusCreated)
+	if !strings.Contains(nsRuleBody, "stage") {
+		t.Fatalf("ancestor-ns rule body = %s, want stage", nsRuleBody)
+	}
+
 	// Unsupported SQL parameters, non-string correlation properties, and unknown filter type return 501 Atom XML.
 	badSQLParams := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
 		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
