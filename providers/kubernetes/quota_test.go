@@ -355,6 +355,82 @@ func TestResourceQuota_StoredFinishedPodNotCounted(t *testing.T) {
 	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1", "count/pods": "2"})
 }
 
+// wantPodPhase checks the phase of the stored Pod name.
+func wantPodPhase(t *testing.T, base, name string, want corev1.PodPhase) {
+	t.Helper()
+
+	resp := do(t, http.MethodGet, base+podsPath+"/"+name, nil)
+	defer resp.Body.Close()
+
+	var got corev1.Pod
+	mustDecode(t, resp.Body, &got)
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET pod %s: got %d, want 200", name, resp.StatusCode)
+	}
+
+	if got.Status.Phase != want {
+		t.Fatalf("stored phase of pod %s: got %q, want %q", name, got.Status.Phase, want)
+	}
+}
+
+// TestResourceQuota_PatchToFinishedReleases pins that a PATCH that finishes a
+// running Pod drops it from the used count at once, and that a new Pod then
+// takes its place under pods=1.
+func TestResourceQuota_PatchToFinishedReleases(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}))
+	createObject(t, base+podsPath, newQuotaPod("web-1", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+
+	resp := mergePatch(t, base+podsPath+"/web-1", `{"status":{"phase":"Succeeded"}}`)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PATCH pod: got %d, want 200", resp.StatusCode)
+	}
+
+	wantPodPhase(t, base, "web-1", corev1.PodSucceeded)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0"})
+
+	createObject(t, base+podsPath, newQuotaPod("web-2", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+}
+
+// TestResourceQuota_PutToFinishedReleases pins that a PUT that finishes a
+// running Pod drops it from the used count at once.
+func TestResourceQuota_PutToFinishedReleases(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	hard := map[corev1.ResourceName]string{"pods": "1"}
+
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}))
+	createObject(t, base+podsPath, newQuotaPod("web-1", ""))
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "1"})
+
+	resp := do(t, http.MethodGet, base+podsPath+"/web-1", nil)
+
+	var pod corev1.Pod
+	mustDecode(t, resp.Body, &pod)
+
+	pod.Status.Phase = corev1.PodSucceeded
+
+	resp = do(t, http.MethodPut, base+podsPath+"/web-1", mustJSON(t, &pod))
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("PUT pod: got %d, want 200", resp.StatusCode)
+	}
+
+	wantPodPhase(t, base, "web-1", corev1.PodSucceeded)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{"pods": "0"})
+}
+
 // TestResourceQuota_MessageNamesExceededKey pins that a refusal names the hard
 // key as the quota spells it, in the bare and in the count/ form.
 func TestResourceQuota_MessageNamesExceededKey(t *testing.T) {
@@ -604,6 +680,37 @@ func TestResourceQuota_ClientGo(t *testing.T) {
 
 	_, err = pods.Create(ctx, newQuotaPod("web-2", ""), metav1.CreateOptions{})
 	require.True(t, apierrors.IsForbidden(err), "second running pod: got %v, want Forbidden", err)
+}
+
+// TestResourceQuota_ClientGoPodFinished pins that client-go reads the refreshed
+// used count right after it patches a running Pod to Succeeded.
+func TestResourceQuota_ClientGoPodFinished(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	pods := f.cs.CoreV1().Pods("default")
+
+	wantUsed := func(want int64) {
+		t.Helper()
+
+		got, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+		require.NoError(t, err)
+		assert.Equal(t, map[corev1.ResourceName]int64{"pods": 1}, quantityValues(got.Status.Hard), "status.hard")
+		assert.Equal(t, map[corev1.ResourceName]int64{"pods": want}, quantityValues(got.Status.Used), "status.used")
+	}
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{"pods": resource.MustParse("1")}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	_, err = pods.Create(ctx, newQuotaPod("web-1", ""), metav1.CreateOptions{})
+	require.NoError(t, err)
+	wantUsed(1)
+
+	patched, err := pods.Patch(ctx, "web-1", types.MergePatchType,
+		[]byte(`{"status":{"phase":"Succeeded"}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+	require.Equal(t, corev1.PodSucceeded, patched.Status.Phase)
+	wantUsed(0)
 }
 
 func quantityValues(list corev1.ResourceList) map[corev1.ResourceName]int64 {

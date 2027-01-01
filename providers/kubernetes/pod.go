@@ -227,6 +227,8 @@ func (s *ClusterState) updatePod(req *Request, namespace, name string) (*Result,
 	}
 
 	s.pods[key] = &pod
+	// A new phase or spec can change whether a quota counts this Pod.
+	s.releaseQuotaLocked(namespace, kindPod, resourcePods)
 	// Labels may have changed to (no longer) match a Service selector.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventModified, namespace, *pod.DeepCopy())
@@ -324,6 +326,8 @@ func (s *ClusterState) patchPod(req *Request, namespace, name string) (*Result, 
 	}
 
 	s.pods[key] = patched
+	// A new phase or spec can change whether a quota counts this Pod.
+	s.releaseQuotaLocked(namespace, kindPod, resourcePods)
 	// A patch may have changed labels that match a Service selector.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventModified, namespace, *patched.DeepCopy())
