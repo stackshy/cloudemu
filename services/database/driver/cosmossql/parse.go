@@ -48,6 +48,7 @@ func Parse(query string, params map[string]any) (*Statement, error) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "Identifier '%s' could not be resolved", rootAlias(use.path))
 		}
 	}
+
 	return stmt, nil
 }
 
@@ -408,6 +409,7 @@ func validateAndFinalize(stmt *Statement) error {
 		if len(stmt.OrderBy) > 0 {
 			return cerrors.New(cerrors.InvalidArgument, "GROUP BY cannot be combined with ORDER BY")
 		}
+
 		return validateGroupByProjection(stmt)
 	}
 
