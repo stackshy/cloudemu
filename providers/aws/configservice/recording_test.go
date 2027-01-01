@@ -704,7 +704,7 @@ func TestLatestEvaluationSupersedes(t *testing.T) {
 	ctx := context.Background()
 
 	if err := m.PutConfigRule(ctx, driver.ConfigRule{
-		ConfigRuleName: "c", Source: &driver.RuleSource{Owner: "CUSTOM_LAMBDA", SourceIdentifier: "arn"},
+		ConfigRuleName: "c", Source: &driver.RuleSource{Owner: "AWS", SourceIdentifier: processCheck},
 	}); err != nil {
 		t.Fatal(err)
 	}

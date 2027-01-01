@@ -681,16 +681,13 @@ func TestSDKPackDetailsLeaveOutNotApplicable(t *testing.T) {
 		ConformancePackName: aws.String("pack"),
 		TemplateBody: aws.String(`
 Resources:
-  Custom:
+  Check:
     Type: AWS::Config::ConfigRule
     Properties:
-      ConfigRuleName: custom
+      ConfigRuleName: check
       Source:
-        Owner: CUSTOM_LAMBDA
-        SourceIdentifier: arn:aws:lambda:us-east-1:123456789012:function:check
-        SourceDetails:
-          - EventSource: aws.config
-            MessageType: ConfigurationItemChangeNotification
+        Owner: AWS
+        SourceIdentifier: AWS_CONFIG_PROCESS_CHECK
 `),
 	}))(t)
 
@@ -713,4 +710,23 @@ Resources:
 	if len(det) != 1 || *det[0].EvaluationResultIdentifier.EvaluationResultQualifier.ResourceId != "b" {
 		t.Errorf("details: %+v", det)
 	}
+}
+
+func TestSDKExternalEvaluationNeedsAProcessCheck(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+	must(w.config.PutConfigRule(ctx, &cfgsdk.PutConfigRuleInput{ConfigRule: &cfgtypes.ConfigRule{
+		ConfigRuleName: aws.String("versioned"),
+		Source:         &cfgtypes.Source{Owner: cfgtypes.OwnerAws, SourceIdentifier: aws.String("S3_BUCKET_VERSIONING_ENABLED")},
+	}}))(t)
+
+	_, err := w.config.PutExternalEvaluation(ctx, &cfgsdk.PutExternalEvaluationInput{
+		ConfigRuleName: aws.String("versioned"),
+		ExternalEvaluation: &cfgtypes.ExternalEvaluation{
+			ComplianceResourceType: aws.String("AWS::S3::Bucket"), ComplianceResourceId: aws.String("cfg-logs"),
+			ComplianceType: cfgtypes.ComplianceTypeCompliant, OrderingTimestamp: aws.Time(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)),
+		},
+	})
+	wantCode(t, err, "NoSuchConfigRuleException")
 }

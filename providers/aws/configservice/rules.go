@@ -357,6 +357,9 @@ const (
 	paramCSV    = "CSV"
 )
 
+// processCheck is the managed rule whose results come from outside of Config.
+const processCheck = "AWS_CONFIG_PROCESS_CHECK"
+
 const anyIPv4, anyIPv6 = "0.0.0.0/0", "::/0"
 
 const (

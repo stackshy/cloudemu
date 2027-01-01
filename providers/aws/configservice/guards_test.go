@@ -267,10 +267,8 @@ func TestReportAfterADeletionSurvivesItsCleanup(t *testing.T) {
 	a.set(securityGroup("sg-1", nil))
 	startRecorder(t, m, "")
 
-	custom := driver.ConfigRule{ConfigRuleName: "c", Source: &driver.RuleSource{
-		Owner: "CUSTOM_LAMBDA", SourceIdentifier: "arn:aws:lambda:us-east-1:123456789012:function:f",
-	}}
-	if err := m.PutConfigRule(ctx, custom); err != nil {
+	check := driver.ConfigRule{ConfigRuleName: "c", Source: &driver.RuleSource{Owner: "AWS", SourceIdentifier: processCheck}}
+	if err := m.PutConfigRule(ctx, check); err != nil {
 		t.Fatal(err)
 	}
 
@@ -409,15 +407,22 @@ func TestRulesWaitForTheFirstStart(t *testing.T) {
 	}
 }
 
-// A custom rule may report NOT_APPLICABLE, which the details of a pack leave out.
+// A process check may report NOT_APPLICABLE, which the details of a pack leave out.
 func TestPackDetailsLeaveOutNotApplicable(t *testing.T) {
 	m, _, _ := newAccount(t)
 	ctx := context.Background()
 
 	startRecorder(t, m, "")
-	putPack(t, m, driver.ConformancePack{TemplateBody: packTemplate})
+	putPack(t, m, driver.ConformancePack{TemplateBody: `
+Resources:
+  Check:
+    Type: AWS::Config::ConfigRule
+    Properties:
+      ConfigRuleName: check
+      Source: {Owner: AWS, SourceIdentifier: AWS_CONFIG_PROCESS_CHECK}
+`})
 
-	rule := onePack(t, m).Rules["no-ssh"]
+	rule := onePack(t, m).Rules["check"]
 	for id, compliance := range map[string]string{"sg-1": driver.ComplianceNotApplicable, "sg-2": driver.ComplianceCompliant} {
 		if err := m.PutExternalEvaluation(ctx, rule, driver.Evaluation{
 			ComplianceResourceType: typeSecurityGroup, ComplianceResourceID: id, ComplianceType: compliance,
@@ -434,5 +439,31 @@ func TestPackDetailsLeaveOutNotApplicable(t *testing.T) {
 
 	if got, _, err = m.GetComplianceDetailsByConfigRule(ctx, rule, driver.Page{}); err != nil || len(got) != 2 {
 		t.Errorf("rule details: %+v %v", got, err)
+	}
+}
+
+func TestExternalEvaluationNeedsAProcessCheck(t *testing.T) {
+	m, _, _ := newAccount(t)
+	ctx := context.Background()
+
+	for name, src := range map[string]*driver.RuleSource{
+		"managed": {Owner: "AWS", SourceIdentifier: "INCOMING_SSH_DISABLED"},
+		"custom":  {Owner: "CUSTOM_LAMBDA", SourceIdentifier: "arn:aws:lambda:us-east-1:123456789012:function:f"},
+		"policy":  {Owner: "CUSTOM_POLICY", CustomPolicyRuntime: "guard-2.x.x", PolicyText: "rule r { true }"},
+	} {
+		if err := m.PutConfigRule(ctx, driver.ConfigRule{ConfigRuleName: name, Source: src}); err != nil {
+			t.Fatal(err)
+		}
+
+		err := m.PutExternalEvaluation(ctx, name, driver.Evaluation{
+			ComplianceResourceType: typeSecurityGroup, ComplianceResourceID: "sg-1", ComplianceType: driver.ComplianceCompliant,
+		})
+		if got := apiException(t, err); got != driver.ExNoSuchConfigRule {
+			t.Errorf("%s rule: %s", name, got)
+		}
+
+		if got := ruleCompliance(t, m, name); got != driver.ComplianceInsufficientData {
+			t.Errorf("%s rule is %s after a refused result", name, got)
+		}
 	}
 }

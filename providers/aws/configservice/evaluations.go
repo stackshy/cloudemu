@@ -404,7 +404,8 @@ func rollUpCompliance(evals []driver.Evaluation) string {
 	return driver.ComplianceInsufficientData
 }
 
-// PutExternalEvaluation records a single external evaluation against a rule.
+// PutExternalEvaluation records the result of a process check. Every other rule
+// reports through PutEvaluations.
 //
 //nolint:gocritic // eval is passed by value to match the driver.Config interface signature.
 func (m *Mock) PutExternalEvaluation(ctx context.Context, ruleName string, eval driver.Evaluation) error {
@@ -415,6 +416,10 @@ func (m *Mock) PutExternalEvaluation(ctx context.Context, ruleName string, eval 
 	rd, ok := m.rules.Get(ruleName)
 	if !ok {
 		return noSuchConfigRule(ruleName)
+	}
+
+	if src := rd.rule.Source; src == nil || src.Owner != ownerAWS || src.SourceIdentifier != processCheck {
+		return notAProcessCheck(ruleName)
 	}
 
 	m.publishComplianceChanges(ctx, m.reportEvaluations(rd, []driver.Evaluation{eval}))

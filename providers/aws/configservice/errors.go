@@ -27,6 +27,10 @@ func noSuchConfigRule(name string) error {
 	return tagged(driver.ExNoSuchConfigRule, errors.NotFound, "the Config rule %q does not exist", name)
 }
 
+func notAProcessCheck(name string) error {
+	return tagged(driver.ExNoSuchConfigRule, errors.NotFound, "the Config rule %q is not a process check rule", name)
+}
+
 func noSuchRecorder(name string) error {
 	return tagged(driver.ExNoSuchConfigurationRecorder, errors.NotFound,
 		"the configuration recorder %q does not exist", name)
