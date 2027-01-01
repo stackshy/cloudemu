@@ -157,7 +157,9 @@ func listGenerations[V any](
 		if !room(commonPrefixPosition + prefix) {
 			return false
 		}
+
 		res.CommonPrefixes = append(res.CommonPrefixes, prefix)
+
 		return true
 	}, func(n pagination.Name[V]) bool {
 		all := generations(n)
@@ -270,31 +272,50 @@ func walkFilteredNames[V any](names pagination.Ranger[V], f *listFilter, from st
 		sel.Delimiter = ""
 	}
 	lastPrefix := from
+
 	pagination.WalkNames(names, sel, func(n pagination.Name[V]) bool {
 		if o.EndOffset != "" && n.Key >= o.EndOffset {
 			return false
 		}
+
 		if n.CommonPrefix != "" {
 			if n.CommonPrefix > lastPrefix && !prefix(n.CommonPrefix) {
 				return false
 			}
+
 			return n.CommonPrefix != n.Key || !f.trailingIncluded(n.Key) || object(n)
 		}
-		if o.Delimiter != "" {
-			for i := len(o.Prefix); i < len(n.Key); i++ {
-				if p := n.Key[:i+1]; n.Key[i] == '/' && p > lastPrefix && f.globMatches(p) {
-					if !prefix(p) {
-						return false
-					}
-					lastPrefix = p
-				}
+
+		if o.Delimiter != "" && f.glob != nil {
+			if !f.walkPrefixes(n.Key, &lastPrefix, prefix) {
+				return false
 			}
+
 			if strings.HasSuffix(n.Key, o.Delimiter) && !f.trailingIncluded(n.Key) {
 				return true
 			}
 		}
+
 		return !f.globMatches(n.Key) || object(n)
 	})
+}
+
+// walkPrefixes emits each matching directory once, including nested matches.
+func (f *listFilter) walkPrefixes(key string, last *string, emit func(string) bool) bool {
+	for i := len(f.opts.Prefix); i < len(key); i++ {
+		p := key[:i+1]
+		if key[i] != '/' || p <= *last || !f.globMatches(p) {
+			continue
+		}
+
+		if !emit(p) {
+			return false
+		}
+
+		*last = p
+	}
+
+	return true
 }
 
 // trailingIncluded reports whether an object ending in the delimiter is listed

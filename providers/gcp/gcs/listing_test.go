@@ -143,3 +143,35 @@ func TestCompileGlob(t *testing.T) {
 		assert.True(t, cerrors.IsInvalidArgument(err), "%s: got %v", pattern, err)
 	}
 }
+
+func TestFilteredListingResumesAtTrailingDelimiter(t *testing.T) {
+	m := newTestMock()
+	ctx := t.Context()
+	require.NoError(t, m.CreateBucket(ctx, "filtered"))
+
+	for _, key := range []string{"a/", "a/b/", "a/b/c", "d"} {
+		require.NoError(t, m.PutObject(ctx, "filtered", key, nil, "", nil))
+	}
+
+	for _, list := range []func(context.Context, string, driver.ListOptions) (*driver.ListResult, error){
+		m.ListObjects, m.ListObjectGenerations,
+	} {
+		opts := driver.ListOptions{Delimiter: "/", MatchGlob: "**", IncludeTrailingDelimiter: true, MaxKeys: 1}
+		var got []string
+		for {
+			page, err := list(ctx, "filtered", opts)
+			require.NoError(t, err)
+			require.Equal(t, 1, len(page.Objects)+len(page.CommonPrefixes))
+			if len(page.Objects) != 0 {
+				got = append(got, page.Objects[0].Key)
+			} else {
+				got = append(got, "prefix "+page.CommonPrefixes[0])
+			}
+			if opts.PageToken = page.NextPageToken; opts.PageToken == "" {
+				break
+			}
+			require.Less(t, len(got), 6, "page token did not advance")
+		}
+		assert.Equal(t, []string{"prefix a/", "a/", "prefix a/b/", "a/b/", "a/b/c", "d"}, got)
+	}
+}
