@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -65,23 +66,48 @@ func (m *Mock) UpdateCacheInScope(ctx context.Context, cfg driver.CacheConfig) (
 // instead of keeping the stored one; a PATCH keeps merging through
 // UpdateCacheInScope. A cache's location is set at create and never changes.
 //
+// The resource group and the location are checked inside the same store write
+// that applies the replace, so a delete and create of the same name cannot slip
+// between the check and the write.
+//
 //nolint:gocritic // cfg by value, as in UpdateCache
 func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if err := checkClustering(&cfg); err != nil {
 		return nil, err
 	}
 
-	info, err := m.GetCache(ctx, cfg.Name)
-	if err != nil || !inResourceGroup(info, cfg.Scope) {
+	var result driver.CacheInfo
+
+	found, err := m.caches.Mutate(cfg.Name, func(cdp **cacheData) error {
+		cd := *cdp
+
+		if !inResourceGroup(&cd.info, cfg.Scope) {
+			return notInResourceGroup(cfg.Name, cfg.Scope)
+		}
+
+		if cfg.Location != "" &&
+			subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(cd.info.Location) {
+			return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "location can only be set at create")
+		}
+
+		// A new record is swapped in, never the shared one edited in place, as in
+		// UpdateCache: GetCache snapshots cd.info without a lock.
+		updated := *cd
+		replaceCacheConfig(&updated.info, &cfg)
+		result = cloneCacheInfo(&updated.info)
+		*cdp = &updated
+
+		return nil
+	})
+	if !found {
 		return nil, notInResourceGroup(cfg.Name, cfg.Scope)
 	}
 
-	if cfg.Location != "" && subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(info.Location) {
-		return nil, errors.NewReason(errors.InvalidArgument, "InvalidParameterValue",
-			"location can only be set at create")
+	if err != nil {
+		return nil, err
 	}
 
-	return m.replaceCache(&cfg)
+	return &result, nil
 }
 
 // CheckKeyRequest judges the rotation of a key of a cache of the resource group

@@ -339,40 +339,20 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	return &result, nil
 }
 
-// replaceCache writes cfg as the whole desired state of an existing cache, the
-// ARM create-or-replace semantics a PUT has. Fields only a create sets (the
-// location, endpoint, access keys and creation time) are preserved, and the data
-// plane store pointer is kept.
-func (m *Mock) replaceCache(cfg *driver.CacheConfig) (*driver.CacheInfo, error) {
-	var result driver.CacheInfo
-
-	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
-		updated := *cd
-		replaceCacheConfig(&updated.info, cfg)
-		result = cloneCacheInfo(withDefaults(updated.info))
-
-		return &updated
-	})
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
-	}
-
-	return &result, nil
-}
-
 // cloneCacheInfo copies the mutable fields of info, so a caller that edits what
 // it is given back cannot change the stored cache without a counted write.
-func cloneCacheInfo(info driver.CacheInfo) driver.CacheInfo {
-	info.Tags = maps.Clone(info.Tags)
-	info.Zones = slices.Clone(info.Zones)
-	info.RedisConfiguration = cloneStringMap(info.RedisConfiguration)
+func cloneCacheInfo(info *driver.CacheInfo) driver.CacheInfo {
+	out := *info
+	out.Tags = maps.Clone(info.Tags)
+	out.Zones = slices.Clone(info.Zones)
+	out.RedisConfiguration = cloneStringMap(info.RedisConfiguration)
 
 	if info.EnableNonSSLPort != nil {
 		v := *info.EnableNonSSLPort
-		info.EnableNonSSLPort = &v
+		out.EnableNonSSLPort = &v
 	}
 
-	return info
+	return out
 }
 
 // replaceCacheConfig writes every mutable field of info from cfg, so a setting
