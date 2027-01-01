@@ -45,19 +45,22 @@ type FirestoreCollectionSelector struct {
 
 // FirestoreQuery is a structured query. Parent is the path of the document it
 // runs below, "" for the root of the database. A nil Select returns whole
-// documents.
+// documents. Transaction and NewTransaction work as in FirestoreRead for
+// RunQuery and RunAggregationQuery; PartitionQuery does not use them.
 type FirestoreQuery struct {
-	Project  string
-	Database string
-	Parent   string
-	From     []FirestoreCollectionSelector
-	Where    *FirestoreFilter
-	OrderBy  []FirestoreOrder
-	StartAt  *FirestoreCursor
-	EndAt    *FirestoreCursor
-	Offset   int
-	Limit    int
-	Select   []string
+	Project        string
+	Database       string
+	Parent         string
+	From           []FirestoreCollectionSelector
+	Where          *FirestoreFilter
+	OrderBy        []FirestoreOrder
+	StartAt        *FirestoreCursor
+	EndAt          *FirestoreCursor
+	Offset         int
+	Limit          int
+	Select         []string
+	Transaction    string
+	NewTransaction *FirestoreTransactionOptions
 }
 
 // FirestoreFound is a document a query returned.
@@ -66,10 +69,12 @@ type FirestoreFound struct {
 	Item map[string]any
 }
 
-// FirestoreQueryResult is what a query returned, in order.
+// FirestoreQueryResult is what a query returned, in order. Transaction is the
+// token of the transaction the query opened, or "".
 type FirestoreQueryResult struct {
-	Documents []FirestoreFound
-	ReadTime  time.Time
+	Documents   []FirestoreFound
+	ReadTime    time.Time
+	Transaction string
 }
 
 // FirestoreAggregationKind is what an aggregation computes.
@@ -90,10 +95,12 @@ type FirestoreAggregation struct {
 	UpTo *int64
 }
 
-// FirestoreAggregationResult holds one value per aggregation.
+// FirestoreAggregationResult holds one value per aggregation. Transaction is
+// the token of the transaction the query opened, or "".
 type FirestoreAggregationResult struct {
-	Values   []any
-	ReadTime time.Time
+	Values      []any
+	ReadTime    time.Time
+	Transaction string
 }
 
 // FirestoreList asks for documents of one collection in the order of OrderBy,

@@ -9,6 +9,8 @@ import (
 )
 
 type runQueryRequest struct {
+	readSelector
+
 	StructuredQuery structuredQuery `json:"structuredQuery"`
 }
 
@@ -181,9 +183,12 @@ func (o *unaryOp) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
+// runQueryResponseEntry mirrors google.firestore.v1.RunQueryResponse. An entry
+// with a Transaction has no other field.
 type runQueryResponseEntry struct {
-	Document *document `json:"document,omitempty"`
-	ReadTime string    `json:"readTime"`
+	Transaction string    `json:"transaction,omitempty"`
+	Document    *document `json:"document,omitempty"`
+	ReadTime    string    `json:"readTime,omitempty"`
 }
 
 // runQuery handles POST .../documents:runQuery. Its base path is the parent the
@@ -195,13 +200,17 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	p, perr := parseFirestorePath(base)
 	if perr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", perr.Error())
 		return
 	}
 
-	res, err := h.docs.RunQuery(r.Context(), driverQuery(p, &req.StructuredQuery))
+	res, err := h.docs.RunQuery(r.Context(), req.query(p, &req.StructuredQuery))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -213,8 +222,18 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 
 	now := wireTime(res.ReadTime)
 
+	if res.Transaction != "" {
+		_ = json.NewEncoder(w).Encode(runQueryResponseEntry{Transaction: res.Transaction})
+
+		// The Node client builds a snapshot only when some entry has a readTime.
+		if len(res.Documents) == 0 {
+			w.Write([]byte(",")) //nolint:errcheck // best-effort
+			_ = json.NewEncoder(w).Encode(runQueryResponseEntry{ReadTime: now})
+		}
+	}
+
 	for i := range res.Documents {
-		if i > 0 {
+		if i > 0 || res.Transaction != "" {
 			w.Write([]byte(",")) //nolint:errcheck // best-effort
 		}
 

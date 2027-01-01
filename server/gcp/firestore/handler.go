@@ -298,17 +298,21 @@ func splitFieldPath(path string) []string {
 // endpoint (never the single-document GET verb), so it (not getDocument) is
 // the read path that must feed the transaction registry.
 type batchGetRequest struct {
-	Documents   []string `json:"documents"`
-	Transaction string   `json:"transaction,omitempty"`
-	Mask        *struct {
+	readSelector
+
+	Documents []string `json:"documents"`
+	Mask      *struct {
 		FieldPaths []string `json:"fieldPaths"`
 	} `json:"mask,omitempty"`
 }
 
+// batchGetResponseEntry mirrors google.firestore.v1.BatchGetDocumentsResponse.
+// Only the first entry carries the id of a transaction the read started.
 type batchGetResponseEntry struct {
-	Found    *document `json:"found,omitempty"`
-	Missing  string    `json:"missing,omitempty"`
-	ReadTime string    `json:"readTime"`
+	Found       *document `json:"found,omitempty"`
+	Missing     string    `json:"missing,omitempty"`
+	Transaction string    `json:"transaction,omitempty"`
+	ReadTime    string    `json:"readTime"`
 }
 
 func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) {
@@ -318,10 +322,15 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	scope := requestScope(base)
 
 	res, err := h.docs.ReadDocuments(r.Context(), dbdriver.FirestoreRead{
-		Project: scope.project, Database: scope.database, Transaction: req.Transaction, Names: req.Documents,
+		Project: scope.project, Database: scope.database, Transaction: req.Transaction,
+		NewTransaction: req.newTransaction(), Names: req.Documents,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -349,6 +358,14 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		}
 
 		entries = append(entries, batchGetResponseEntry{Found: &doc, ReadTime: now})
+	}
+
+	if res.Transaction != "" {
+		if len(entries) == 0 {
+			entries = append(entries, batchGetResponseEntry{ReadTime: now})
+		}
+
+		entries[0].Transaction = res.Transaction
 	}
 
 	writeJSON(w, http.StatusOK, entries)

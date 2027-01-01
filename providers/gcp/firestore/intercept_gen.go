@@ -70,6 +70,21 @@ func (a *API) BatchWrite(ctx context.Context, project string, database string, w
 		})
 }
 
+func (a *API) BeginReadOnlyTransaction(ctx context.Context, project string, database string) (string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.BeginReadOnlyTransaction(ctx, project, database)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "database", Native: a.native, Operation: "BeginReadOnlyTransaction", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "database": database} },
+		func(ctx context.Context) (string, error) {
+			return a.Mock.BeginReadOnlyTransaction(ctx, project, database)
+		})
+}
+
 func (a *API) BeginTransaction(ctx context.Context, project string, database string) (string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

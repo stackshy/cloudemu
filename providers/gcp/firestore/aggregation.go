@@ -37,6 +37,10 @@ func (m *Mock) RunAggregationQuery(
 		}
 	}
 
+	if res.Transaction, err = m.recordQuery(&query, docs); err != nil {
+		return nil, err
+	}
+
 	res.ReadTime = m.ReadTime()
 
 	return res, nil

@@ -1022,3 +1022,49 @@ func testGSIOperations(t *testing.T, ctx context.Context, d driver.Database) {
 		t.Errorf("expected NotFound for missing table, got %v", err)
 	}
 }
+
+// TestFirestoreReadStartsTransaction opens a transaction with a read through
+// the library and gets the same conflict check as the server.
+func TestFirestoreReadStartsTransaction(t *testing.T) {
+	ctx := context.Background()
+	p := cloudemu.NewGCP()
+	db := driver.FirestoreDefaultDatabase
+	doc := driver.FirestoreDocument{Collection: "cities", ID: "SF"}
+
+	commit := func(tx string) error {
+		_, err := p.Firestore.Commit(ctx, driver.FirestoreCommit{
+			Project: "p", Database: db, Transaction: tx,
+			Writes: []driver.FirestoreWrite{{FirestoreDocument: doc, Fields: map[string]any{"n": int64(1)}}},
+		})
+
+		return err
+	}
+
+	if err := commit(""); err != nil {
+		t.Fatal(err)
+	}
+
+	read, err := p.Firestore.ReadDocuments(ctx, driver.FirestoreRead{
+		Project: "p", Database: db, Documents: []driver.FirestoreDocument{doc},
+		NewTransaction: &driver.FirestoreTransactionOptions{},
+	})
+	if err != nil || read.Transaction == "" {
+		t.Fatalf("ReadDocuments opened no transaction: %+v, %v", read, err)
+	}
+
+	query, err := p.Firestore.RunQuery(ctx, driver.FirestoreQuery{
+		Project: "p", Database: db, From: []driver.FirestoreCollectionSelector{{CollectionID: "cities"}},
+		NewTransaction: &driver.FirestoreTransactionOptions{},
+	})
+	if err != nil || query.Transaction == "" {
+		t.Fatalf("RunQuery opened no transaction: %+v, %v", query, err)
+	}
+
+	if err := commit(read.Transaction); err != nil {
+		t.Fatalf("commit of the first transaction: %v", err)
+	}
+
+	if err := commit(query.Transaction); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Errorf("commit after a conflicting write = %v, want Aborted", err)
+	}
+}

@@ -12,6 +12,8 @@ import (
 // an underlying structured query plus a set of aggregations to compute over its
 // results.
 type runAggregationQueryRequest struct {
+	readSelector
+
 	StructuredAggregationQuery structuredAggregationQuery `json:"structuredAggregationQuery"`
 }
 
@@ -63,8 +65,9 @@ func (a *aggInt64) UnmarshalJSON(b []byte) error {
 // aggregationResponseEntry mirrors google.firestore.v1.RunAggregationQueryResponse.
 // Firestore aggregation has no GROUP BY, so exactly one entry is streamed.
 type aggregationResponseEntry struct {
-	Result   aggregationResultBody `json:"result"`
-	ReadTime string                `json:"readTime"`
+	Result      aggregationResultBody `json:"result"`
+	Transaction string                `json:"transaction,omitempty"`
+	ReadTime    string                `json:"readTime"`
 }
 
 type aggregationResultBody struct {
@@ -80,6 +83,10 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	saq := &req.StructuredAggregationQuery
 
 	p, perr := parseFirestorePath(base)
@@ -88,7 +95,8 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
-	res, err := h.docs.RunAggregationQuery(r.Context(), driverQuery(p, &saq.StructuredQuery), driverAggregations(saq.Aggregations))
+	res, err := h.docs.RunAggregationQuery(r.Context(),
+		req.query(p, &saq.StructuredQuery), driverAggregations(saq.Aggregations))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -100,8 +108,9 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 	}
 
 	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
-		Result:   aggregationResultBody{AggregateFields: fields},
-		ReadTime: wireTime(res.ReadTime),
+		Result:      aggregationResultBody{AggregateFields: fields},
+		Transaction: res.Transaction,
+		ReadTime:    wireTime(res.ReadTime),
 	}})
 }
 

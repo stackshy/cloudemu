@@ -94,23 +94,33 @@ type FirestoreCommitResult struct {
 	Results    []FirestoreWriteResult
 }
 
-// FirestoreRead asks for documents, inside Transaction when it is set. Names
-// are resource names, which have to belong to the database; without them the
-// read is for Documents.
+// FirestoreTransactionOptions says how a new transaction behaves. The zero
+// value is a read-write transaction. A read-only one records nothing it reads,
+// so writes of others never abort it, and its commit may not write.
+type FirestoreTransactionOptions struct {
+	ReadOnly bool
+}
+
+// FirestoreRead asks for documents, inside Transaction when it is set. With
+// NewTransaction the read opens a transaction of its own; setting both is
+// refused. Names are resource names, which have to belong to the database;
+// without them the read is for Documents.
 type FirestoreRead struct {
-	Project     string
-	Database    string
-	Transaction string
-	Documents   []FirestoreDocument
-	Names       []string
+	Project        string
+	Database       string
+	Transaction    string
+	NewTransaction *FirestoreTransactionOptions
+	Documents      []FirestoreDocument
+	Names          []string
 }
 
 // FirestoreReadResult holds one item per requested document, nil for a missing
-// one.
+// one. Transaction is the token of the transaction the read opened, or "".
 type FirestoreReadResult struct {
-	Documents []FirestoreDocument
-	Items     []map[string]any
-	ReadTime  time.Time
+	Documents   []FirestoreDocument
+	Items       []map[string]any
+	ReadTime    time.Time
+	Transaction string
 }
 
 // FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
@@ -120,6 +130,9 @@ type FirestoreReadResult struct {
 type FirestoreDocuments interface {
 	// BeginTransaction opens a transaction on a database and returns its token.
 	BeginTransaction(ctx context.Context, project, database string) (string, error)
+	// BeginReadOnlyTransaction opens a read-only transaction and returns its token.
+	// Such a transaction records nothing it reads.
+	BeginReadOnlyTransaction(ctx context.Context, project, database string) (string, error)
 	// RollbackTransaction drops an open transaction. An unknown token is ignored.
 	RollbackTransaction(ctx context.Context, transaction string) error
 	// ReadDocuments reads documents at one point in time. Inside a transaction
@@ -137,8 +150,10 @@ type FirestoreDocuments interface {
 	// calls above and below refuse such a database too.
 	CheckDatabase(project, database string) error
 	// RunQuery returns the documents a structured query matches.
+	// Inside a transaction it records them, for Commit to check.
 	RunQuery(ctx context.Context, query FirestoreQuery) (*FirestoreQueryResult, error)
 	// RunAggregationQuery computes values over the documents a query matches.
+	// Inside a transaction it records those documents, for Commit to check.
 	RunAggregationQuery(ctx context.Context, query FirestoreQuery, aggregations []FirestoreAggregation) (*FirestoreAggregationResult, error)
 	// PartitionQuery returns the resource names of up to count documents that
 	// split a collection group query into ranges of similar size.

@@ -10564,6 +10564,10 @@
             "doc": "BatchWrite applies each write on its own and reports each outcome."
           },
           {
+            "name": "BeginReadOnlyTransaction",
+            "doc": "BeginReadOnlyTransaction opens a read-only transaction and returns its token."
+          },
+          {
             "name": "BeginTransaction",
             "doc": "BeginTransaction opens a transaction on a database and returns its token."
           },

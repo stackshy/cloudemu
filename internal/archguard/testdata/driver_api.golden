@@ -2189,6 +2189,7 @@ services/database/driver.FirestoreAdmin.StartFirestoreTransfer(context.Context, 
 services/database/driver.FirestoreAdmin.UpdateFirestoreDatabase(context.Context, string, string, FirestoreDatabaseUpdate) (*FirestoreDatabase, error)
 services/database/driver.FirestoreAdmin.UpdateFirestoreField(context.Context, FirestoreFieldRef, FirestoreFieldUpdate) (*FirestoreField, error)
 services/database/driver.FirestoreDocuments.BatchWrite(context.Context, string, string, []FirestoreWrite) (*FirestoreCommitResult, error)
+services/database/driver.FirestoreDocuments.BeginReadOnlyTransaction(context.Context, string, string) (string, error)
 services/database/driver.FirestoreDocuments.BeginTransaction(context.Context, string, string) (string, error)
 services/database/driver.FirestoreDocuments.CheckDatabase(string, string) error
 services/database/driver.FirestoreDocuments.Commit(context.Context, FirestoreCommit) (*FirestoreCommitResult, error)

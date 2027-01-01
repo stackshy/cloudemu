@@ -111,12 +111,17 @@ func (m *Mock) RunQuery(ctx context.Context, query driver.FirestoreQuery) (*driv
 		return nil, err
 	}
 
-	res := &driver.FirestoreQueryResult{Documents: make([]driver.FirestoreFound, len(items)), ReadTime: m.ReadTime()}
+	started, err := m.recordQuery(&query, items)
+	if err != nil {
+		return nil, err
+	}
+
+	res := &driver.FirestoreQueryResult{
+		Documents: make([]driver.FirestoreFound, len(items)), ReadTime: m.ReadTime(), Transaction: started,
+	}
 
 	for i, item := range items {
-		doc := driver.FirestoreDocument{}
-		doc.Collection, _ = item[fieldCollPath].(string)
-		doc.ID, _ = item[firestorevalue.KeyID].(string)
+		doc := matchedDocument(item)
 
 		delete(item, fieldCollPath)
 		delete(item, fieldNameKey)
@@ -125,6 +130,15 @@ func (m *Mock) RunQuery(ctx context.Context, query driver.FirestoreQuery) (*driv
 	}
 
 	return res, nil
+}
+
+// matchedDocument names a document matches returned.
+func matchedDocument(item map[string]any) driver.FirestoreDocument {
+	doc := driver.FirestoreDocument{}
+	doc.Collection, _ = item[fieldCollPath].(string)
+	doc.ID, _ = item[firestorevalue.KeyID].(string)
+
+	return doc
 }
 
 // matches checks a query and returns copies of the documents it selects, each

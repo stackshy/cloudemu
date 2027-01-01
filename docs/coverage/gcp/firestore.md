@@ -58,6 +58,7 @@ FirestoreAdmin is the Firestore Admin API: databases, composite indexes and
 FirestoreDocuments is an OPTIONAL capability, discovered by type assertion
 
 - `BatchWrite`: BatchWrite applies each write on its own and reports each outcome.
+- `BeginReadOnlyTransaction`: BeginReadOnlyTransaction opens a read-only transaction and returns its token.
 - `BeginTransaction`: BeginTransaction opens a transaction on a database and returns its token.
 - `CheckDatabase`: CheckDatabase fails with NotFound when a database was never created. The
 - `Commit`: Commit applies every write or none. It fails with Aborted when a document
