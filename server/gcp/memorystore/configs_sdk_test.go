@@ -105,9 +105,10 @@ func TestSDKMemorystorePatchLabelsClearable(t *testing.T) {
 	}
 }
 
-// TestSDKMemorystorePatchNeedsUpdateMask guards that a PATCH without the
-// required updateMask is refused and changes nothing.
-func TestSDKMemorystorePatchNeedsUpdateMask(t *testing.T) {
+// TestSDKMemorystorePatchNoMaskPreservesMapFields guards that a PATCH without
+// updateMask is refused with 400 and labels, redisConfigs and displayName stay
+// unchanged.
+func TestSDKMemorystorePatchNoMaskPreservesMapFields(t *testing.T) {
 	svc := newRedisService(t)
 	ctx := context.Background()
 
