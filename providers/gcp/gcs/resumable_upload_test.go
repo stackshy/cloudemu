@@ -211,3 +211,31 @@ func TestResumableUploadConcurrent(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestResumableUploadChecksTargetAndRange(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+	target := resumableTarget()
+	id, err := m.StartResumableUpload(ctx, target)
+	if !cerrors.IsNotFound(err) || id != "" || len(m.resumables.sessions) != 0 {
+		t.Fatalf("missing bucket opened session %q, err %v", id, err)
+	}
+	requireNoError(t, m.CreateBucket(ctx, target.Bucket))
+	id = startResumable(t, m)
+	appendResumable(t, m, id, 0, "abc", 3)
+	for _, bad := range []driver.GCSUploadChunk{
+		{Start: 3, End: 6, Total: 7}, // short body
+		{Start: 3, End: 5, Total: 5}, // past the total
+		{Start: -1, End: 1, Total: 3},
+	} {
+		_, err = m.AppendResumableChunk(ctx, id, &bad, []byte("bad"))
+		requireCode(t, err, cerrors.InvalidArgument)
+	}
+	// Ignore the two bytes already held and append just the new suffix.
+	result, err := m.AppendResumableChunk(ctx, id, &driver.GCSUploadChunk{Start: 1, End: 4, Total: 5}, []byte("XXde"))
+	requireNoError(t, err)
+	if result.Target == nil || string(result.Data) != "abcde" {
+		t.Fatalf("completed upload = %+v", result)
+	}
+	wantNoSession(t, m, id)
+}

@@ -1130,7 +1130,7 @@ func TestSetBucketAttrsValidation(t *testing.T) {
 	assertEqual(t, "US-CENTRAL1-AI1A", attrs.Location)
 }
 
-func TestCheckBucketConditionGCS(t *testing.T) {
+func TestBucketConditionsAndMissingBucket(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
