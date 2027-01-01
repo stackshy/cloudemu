@@ -108,6 +108,21 @@ func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
 		func(ctx context.Context) ([]driver.Operation, error) { return a.Mock.ListOperations(ctx) })
 }
 
+func (a *API) PatchFactory(ctx context.Context, resourceGroup string, name string, upd driver.FactoryUpdate) (*driver.Factory, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchFactory(ctx, resourceGroup, name, upd)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "datafactory", Native: a.native, Operation: "PatchFactory", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name, "upd": upd} },
+		func(ctx context.Context) (*driver.Factory, error) {
+			return a.Mock.PatchFactory(ctx, resourceGroup, name, upd)
+		})
+}
+
 func (a *API) UpdateFactory(ctx context.Context, resourceGroup string, name string, tags map[string]string, identity *driver.ManagedIdentity) (*driver.Factory, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
