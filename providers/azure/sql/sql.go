@@ -236,7 +236,7 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 // user-assigned identities has no primary one.
 func setServerIdentity(cluster *rdsdriver.Cluster, identity *azureidentity.Identity, primary string) {
 	if identity != nil {
-		cluster.Identity = azureidentity.Resolve(identity,
+		cluster.Identity = azureidentity.Resolve(identity.Over(cluster.Identity),
 			idgen.AzureID(cluster.Scope.Subscription, cluster.Scope.ResourceGroup, armProvider, "servers", cluster.ID))
 	}
 

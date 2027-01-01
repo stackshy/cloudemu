@@ -260,7 +260,7 @@ func (m *Mock) UpdateDatabase(_ context.Context, cfg rdsdriver.DatabaseConfig) (
 		db.MaxSizeBytes = cfg.MaxSizeBytes
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
-		db.Identity = azureidentity.Resolve(cfg.Identity, db.ARN)
+		db.Identity = azureidentity.Resolve(cfg.Identity.Over(db.Identity), db.ARN)
 		updated = db
 
 		return db
@@ -310,13 +310,15 @@ func (m *Mock) ListDatabases(_ context.Context, server string) ([]rdsdriver.Data
 
 	vals := m.databases.SortedValues()
 	for i := range vals {
-		if vals[i].Server == server {
-			db := vals[i]
-			db.Tags = copyTags(db.Tags)
-			db.Identity = db.Identity.Clone()
-			db.Status = m.databaseStatus(server, db.Name)
-			out = append(out, db)
+		if vals[i].Server != server {
+			continue
 		}
+
+		db := vals[i]
+		db.Tags = copyTags(db.Tags)
+		db.Identity = db.Identity.Clone()
+		db.Status = m.databaseStatus(server, db.Name)
+		out = append(out, db)
 	}
 
 	return out, nil

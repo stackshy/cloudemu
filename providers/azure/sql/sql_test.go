@@ -869,7 +869,7 @@ func TestIdentityIsStored(t *testing.T) {
 	both := func() *azureidentity.Identity {
 		return &azureidentity.Identity{
 			Type:         "SystemAssigned,UserAssigned",
-			UserAssigned: map[string]azureidentity.UserAssigned{uai: {}},
+			UserAssigned: map[string]*azureidentity.UserAssigned{uai: {}},
 		}
 	}
 
@@ -892,7 +892,7 @@ func TestIdentityIsStored(t *testing.T) {
 	}
 
 	cluster, db := read(m)
-	delete(cluster.Identity.UserAssigned, uai)
+	cluster.Identity.UserAssigned[uai].ClientID = ""
 	delete(db.Identity.UserAssigned, uai)
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
@@ -904,11 +904,12 @@ func TestIdentityIsStored(t *testing.T) {
 	for name, mock := range map[string]*Mock{"original": m, "restored": restored} {
 		cluster, db = read(mock)
 
-		if cluster.Identity.PrincipalID == "" || cluster.Identity.UserAssigned[uai].ClientID == "" {
+		if cluster.Identity.PrincipalID == "" || cluster.Identity.UserAssigned[uai] == nil ||
+			cluster.Identity.UserAssigned[uai].ClientID == "" {
 			t.Errorf("%s: server identity = %+v, want all ids", name, cluster.Identity)
 		}
 
-		if db.Identity.UserAssigned[uai].ClientID == "" {
+		if db.Identity.UserAssigned[uai] == nil || db.Identity.UserAssigned[uai].ClientID == "" {
 			t.Errorf("%s: database identity = %+v, want all ids", name, db.Identity)
 		}
 
@@ -922,6 +923,72 @@ func TestIdentityIsStored(t *testing.T) {
 	assertEqual(t, cluster.Identity.PrincipalID, modified.Identity.PrincipalID)
 	assertEqual(t, 0, len(modified.Identity.UserAssigned))
 	assertEqual(t, "", modified.PrimaryUserAssignedIdentityID)
+}
+
+// TestIdentityRemovedWithNull covers a request that removes a user-assigned
+// identity of a server and a database: a nil value is the JSON null.
+func TestIdentityRemovedWithNull(t *testing.T) {
+	const prefix = "/subscriptions/s/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/"
+
+	attached, removed := &azureidentity.UserAssigned{}, (*azureidentity.UserAssigned)(nil)
+
+	tests := []struct {
+		name    string
+		kind    string
+		request map[string]*azureidentity.UserAssigned
+		want    []string
+	}{
+		{"one kept, one removed", "UserAssigned", map[string]*azureidentity.UserAssigned{"u1": attached, "u2": removed}, []string{"u1"}},
+		{"only the removed one named", "UserAssigned", map[string]*azureidentity.UserAssigned{"u1": removed}, []string{"u2"}},
+		{"named in another case", "UserAssigned", map[string]*azureidentity.UserAssigned{"U1": removed}, []string{"u2"}},
+		{
+			"one removed, one added", "SystemAssigned,UserAssigned",
+			map[string]*azureidentity.UserAssigned{"u1": removed, "u3": attached},
+			[]string{"u2", "u3"},
+		},
+		{"no null replaces the list", "UserAssigned", map[string]*azureidentity.UserAssigned{"u3": attached}, []string{"u3"}},
+		{"type without user-assigned", "SystemAssigned", map[string]*azureidentity.UserAssigned{"u1": removed}, nil},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestMock()
+			ctx := context.Background()
+
+			identity := func(kind string, ids map[string]*azureidentity.UserAssigned) *azureidentity.Identity {
+				out := &azureidentity.Identity{Type: kind, UserAssigned: map[string]*azureidentity.UserAssigned{}}
+				for id, value := range ids {
+					out.UserAssigned[prefix+id] = value
+				}
+
+				return out
+			}
+			two := map[string]*azureidentity.UserAssigned{"u1": attached, "u2": attached}
+
+			_, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Identity: identity("UserAssigned", two)})
+			requireNoError(t, err)
+
+			_, err = m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "db", Identity: identity("UserAssigned", two)})
+			requireNoError(t, err)
+
+			cluster, err := m.ModifyCluster(ctx, "srv", rdsdriver.ModifyInstanceInput{Identity: identity(tt.kind, tt.request)})
+			requireNoError(t, err)
+
+			db, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "srv", Name: "db", Identity: identity(tt.kind, tt.request)})
+			requireNoError(t, err)
+
+			for name, got := range map[string]*azureidentity.Identity{"server": cluster.Identity, "database": db.Identity} {
+				assertEqual(t, tt.kind, got.Type)
+				assertEqual(t, len(tt.want), len(got.UserAssigned))
+
+				for _, id := range tt.want {
+					if value := got.UserAssigned[prefix+id]; value == nil || value.PrincipalID == "" || value.ClientID == "" {
+						t.Errorf("%s: %s = %+v, want it attached with its ids", name, id, value)
+					}
+				}
+			}
+		})
+	}
 }
 
 func TestCreateDatabaseCopy(t *testing.T) {

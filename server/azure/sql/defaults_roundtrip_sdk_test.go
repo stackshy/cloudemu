@@ -360,6 +360,87 @@ func TestSDKAzureSQLDatabaseIdentityRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSDKAzureSQLIdentityRemovedWithNull removes one of two user-assigned
+// identities the way Microsoft's example for Databases, Update does: armsql
+// sends a nil value as null. A server may name only the one it removes.
+func TestSDKAzureSQLIdentityRemovedWithNull(t *testing.T) {
+	cf := newFactory(t)
+	ctx := context.Background()
+
+	const other = testUserIdentity + "-to-delete"
+
+	servers, dbs := cf.NewServersClient(), cf.NewDatabasesClient()
+
+	serverPoller, err := servers.BeginCreateOrUpdate(ctx, "rg-1", "srv1", armsql.Server{
+		Location: to.Ptr("eastus"),
+		Identity: &armsql.ResourceIdentity{
+			Type:                   to.Ptr(armsql.IdentityTypeUserAssigned),
+			UserAssignedIdentities: map[string]*armsql.UserIdentity{testUserIdentity: {}, other: {}},
+		},
+		Properties: &armsql.ServerProperties{
+			AdministratorLogin: to.Ptr("admin"), AdministratorLoginPassword: to.Ptr("Sup3rs3cret!"),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("server create: %v", err)
+	}
+	if _, err = serverPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server create poll: %v", err)
+	}
+
+	dbPoller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "appdb", armsql.Database{
+		Location: to.Ptr("eastus"),
+		Identity: &armsql.DatabaseIdentity{
+			Type:                   to.Ptr(armsql.DatabaseIdentityTypeUserAssigned),
+			UserAssignedIdentities: map[string]*armsql.DatabaseUserIdentity{testUserIdentity: {}, other: {}},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("db create: %v", err)
+	}
+	if _, err = dbPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("db create poll: %v", err)
+	}
+
+	serverPatch, err := servers.BeginUpdate(ctx, "rg-1", "srv1", armsql.ServerUpdate{Identity: &armsql.ResourceIdentity{
+		Type:                   to.Ptr(armsql.IdentityTypeUserAssigned),
+		UserAssignedIdentities: map[string]*armsql.UserIdentity{other: nil},
+	}}, nil)
+	if err != nil {
+		t.Fatalf("server patch: %v", err)
+	}
+	if _, err = serverPatch.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("server patch poll: %v", err)
+	}
+
+	dbPatch, err := dbs.BeginUpdate(ctx, "rg-1", "srv1", "appdb", armsql.DatabaseUpdate{Identity: &armsql.DatabaseIdentity{
+		Type:                   to.Ptr(armsql.DatabaseIdentityTypeUserAssigned),
+		UserAssignedIdentities: map[string]*armsql.DatabaseUserIdentity{testUserIdentity: {}, other: nil},
+	}}, nil)
+	if err != nil {
+		t.Fatalf("db patch: %v", err)
+	}
+	if _, err = dbPatch.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("db patch poll: %v", err)
+	}
+
+	srv, err := servers.Get(ctx, "rg-1", "srv1", nil)
+	if err != nil {
+		t.Fatalf("server get: %v", err)
+	}
+	if got := srv.Identity.UserAssignedIdentities; len(got) != 1 || got[testUserIdentity] == nil || got[testUserIdentity].ClientID == nil {
+		t.Errorf("server identities = %v, want only %s with its clientId", got, testUserIdentity)
+	}
+
+	db, err := dbs.Get(ctx, "rg-1", "srv1", "appdb", nil)
+	if err != nil {
+		t.Fatalf("db get: %v", err)
+	}
+	if got := db.Identity.UserAssignedIdentities; len(got) != 1 || got[testUserIdentity] == nil || got[testUserIdentity].ClientID == nil {
+		t.Errorf("database identities = %v, want only %s with its clientId", got, testUserIdentity)
+	}
+}
+
 func ptr(p *string) string {
 	if p == nil {
 		return "<nil>"
