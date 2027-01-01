@@ -150,7 +150,7 @@ func TestHandoverScript(t *testing.T) {
 		"who-looked":     {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", reviews: []string{arunesh + " CHANGES_REQUESTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
 		"who-commented":  {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", reviews: []string{arunesh + " COMMENTED"}}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
 		"who-took-over":  {prs: []rabbitPR{{number: 1, author: "ada", label: true, asked: gajendra, reviews: []string{nitin + " CHANGES_REQUESTED"}}, {number: 7, author: "ada"}}, want: []string{"#7 of ada goes to " + gajendra}, asks: true},
-		"long-ago":        {prs: []rabbitPR{{number: 7, author: "ada", label: true, long: true, reviews: []string{satyam + " CHANGES_REQUESTED"}}}},
+		"long-ago":       {prs: []rabbitPR{{number: 7, author: "ada", label: true, long: true, reviews: []string{satyam + " CHANGES_REQUESTED"}}}},
 		"after-review":   {prs: []rabbitPR{{number: 7, author: "ada", label: true, reviews: []string{satyam + " COMMENTED"}}}},
 		"who-approved":   {prs: []rabbitPR{{number: 7, author: "ada", reviews: []string{"bob APPROVED", satyam + " APPROVED"}}}, want: []string{"#7 of ada goes to " + satyam}},
 		"next-run":       {prs: []rabbitPR{busy(1, arunesh), {number: 7, author: "ada", asked: arunesh}}, want: []string{"#7 of ada goes to " + arunesh}, asks: true},
