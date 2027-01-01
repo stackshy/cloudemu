@@ -83,6 +83,12 @@ func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[st
 	if id == "" {
 		return fmt.Errorf("firestore seed item in collection %q has an empty partition key %q", table, partitionKey)
 	}
+	if err := firestorevalue.ValidateID(id); err != nil {
+		return fmt.Errorf(
+			"firestore seed item in collection %q has invalid partition key %q: %w",
+			table, partitionKey, err,
+		)
+	}
 
 	item = maps.Clone(item)
 	if item == nil {
@@ -90,9 +96,13 @@ func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[st
 	}
 
 	item[firestorevalue.KeyID] = id
-	now := time.Now().UTC()
-	item[firestorevalue.KeyCreateTime] = now
-	item[firestorevalue.KeyUpdateTime] = now
+	tableKey := d.tableKey(table)
+	existing, err := d.Database.GetItem(ctx, tableKey, map[string]any{firestorevalue.KeyID: id})
+	if err != nil && !cerrors.IsNotFound(err) {
+		return fmt.Errorf("firestore seed item in collection %q: read existing document %q: %w", table, id, err)
+	}
 
-	return d.Database.PutItem(ctx, d.tableKey(table), item)
+	firestorevalue.StampTimes(item, existing, time.Now().UTC())
+
+	return d.Database.PutItem(ctx, tableKey, item)
 }

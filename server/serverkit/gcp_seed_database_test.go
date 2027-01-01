@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	gcpfirestore "cloud.google.com/go/firestore"
 	"google.golang.org/api/option"
@@ -118,6 +119,104 @@ func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
 	item, err := cloud.Firestore.Mock.GetItem(ctx, collection, map[string]any{firestorevalue.KeyID: "u2"})
 	if err != nil || item["name"] != "Grace" {
 		t.Fatalf("GetItem after duplicate create = %#v, err %v", item, err)
+	}
+}
+
+func TestGCPSeedDatabasePreservesExistingCreateTime(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+	collection := seedFirestoreProject + "\x00(default)\x00users"
+
+	if err := database.CreateTable(ctx, dbdriver.TableConfig{
+		Name: "users", PartitionKey: "id",
+	}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	created := time.Date(2020, time.January, 2, 3, 4, 5, 0, time.UTC)
+	previousUpdate := created.Add(time.Hour)
+	if err := cloud.Firestore.Mock.PutItem(ctx, collection, map[string]any{
+		firestorevalue.KeyID:         "u1",
+		firestorevalue.KeyCreateTime: created,
+		firestorevalue.KeyUpdateTime: previousUpdate,
+		"name":                       "Old",
+	}); err != nil {
+		t.Fatalf("seed existing document: %v", err)
+	}
+
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		Items:        []map[string]any{{"id": "u1", "name": "Ada"}},
+	}}}
+	if err := seed.Apply(ctx, fixtures, seed.Target{Database: database}, seed.IgnoreExisting()); err != nil {
+		t.Fatalf("seed.Apply over existing document: %v", err)
+	}
+
+	item, err := cloud.Firestore.Mock.GetItem(ctx, collection, map[string]any{firestorevalue.KeyID: "u1"})
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if item["name"] != "Ada" {
+		t.Fatalf("name = %v, want Ada", item["name"])
+	}
+
+	gotCreated, ok := item[firestorevalue.KeyCreateTime].(time.Time)
+	if !ok || !gotCreated.Equal(created) {
+		t.Fatalf("createTime = %#v, want %v", item[firestorevalue.KeyCreateTime], created)
+	}
+
+	gotUpdated, ok := item[firestorevalue.KeyUpdateTime].(time.Time)
+	if !ok || !gotUpdated.After(previousUpdate) {
+		t.Fatalf("updateTime = %#v, want a time after %v", item[firestorevalue.KeyUpdateTime], previousUpdate)
+	}
+}
+
+func TestGCPSeedDatabaseRejectsInvalidDocumentIDs(t *testing.T) {
+	tests := []struct {
+		name            string
+		id              string
+		invalidArgument bool
+	}{
+		{name: "empty", id: ""},
+		{name: "slash", id: "a/b", invalidArgument: true},
+		{name: "single dot", id: ".", invalidArgument: true},
+		{name: "double dot", id: "..", invalidArgument: true},
+		{name: "invalid UTF-8", id: string([]byte{0xff}), invalidArgument: true},
+		{name: "reserved", id: "__reserved__", invalidArgument: true},
+		{name: "too long", id: strings.Repeat("x", firestorevalue.MaxResourceIDBytes+1), invalidArgument: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+			database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+			fixtures := seed.Fixtures{Tables: []seed.Table{{
+				Name:         "users",
+				PartitionKey: "id",
+				Items:        []map[string]any{{"id": tc.id, "name": "Ada"}},
+			}}}
+
+			err := seed.Apply(ctx, fixtures, seed.Target{Database: database})
+			if err == nil {
+				t.Fatal("seed.Apply succeeded, want invalid document ID rejection")
+			}
+			if tc.id == "" {
+				if !strings.Contains(err.Error(), "empty partition key") {
+					t.Fatalf("seed.Apply error = %v, want empty partition key rejection", err)
+				}
+			} else if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("seed.Apply error = %v, want InvalidArgument", err)
+			}
+
+			collection := seedFirestoreProject + "\x00(default)\x00users"
+			if _, getErr := cloud.Firestore.Mock.GetItem(ctx, collection,
+				map[string]any{firestorevalue.KeyID: tc.id}); !cerrors.IsNotFound(getErr) {
+				t.Fatalf("GetItem error = %v, want NotFound so the invalid ID was not stored", getErr)
+			}
+		})
 	}
 }
 
