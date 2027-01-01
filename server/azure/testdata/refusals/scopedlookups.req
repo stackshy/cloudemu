@@ -1,0 +1,42 @@
+# setup a storage account
+PUT rg:Microsoft.Storage/storageAccounts/first?api-version=2023-01-01
+{"location":"westus","sku":{"name":"Standard_LRS"},"kind":"StorageV2"}
+
+# an event subscription of a missing resource
+PUT rg:Microsoft.Storage/storageAccounts/ghost/providers/Microsoft.EventGrid/eventSubscriptions/e?api-version=2022-06-15
+{"properties":{"destination":{"endpointType":"WebHook","properties":{"endpointUrl":"https://127.0.0.1/x"}}}}
+
+# an event subscription
+PUT rg:Microsoft.Storage/storageAccounts/first/providers/Microsoft.EventGrid/eventSubscriptions/e?api-version=2022-06-15
+{"properties":{"destination":{"endpointType":"WebHook","properties":{"endpointUrl":"https://127.0.0.1/x"}}}}
+
+# the event subscriptions of a missing resource
+GET rg:Microsoft.Storage/storageAccounts/ghost/providers/Microsoft.EventGrid/eventSubscriptions?api-version=2022-06-15
+
+# a role assignment on a missing child
+PUT rg:Microsoft.Storage/storageAccounts/ghost/blobServices/default/providers/Microsoft.Authorization/roleAssignments/11111111-1111-1111-1111-111111111111?api-version=2022-04-01
+{"properties":{"roleDefinitionId":"/subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7","principalId":"22222222-2222-2222-2222-222222222222"}}
+
+# the resources of a group with their state
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/resources?$expand=provisioningState&api-version=2021-04-01
+
+# the resources of a missing group with a malformed filter
+GET https://management.azure.com/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/ghost/resources?$filter=((&api-version=2021-04-01
+
+# setup a queue
+PUT https://cloudemu.queue.core.windows.net/one-queue
+
+# setup another queue
+PUT https://cloudemu.queue.core.windows.net/two-queue
+
+# a page of queues
+GET https://cloudemu.queue.core.windows.net/?comp=list&maxresults=1
+
+# setup a queue of an account
+PUT https://first.queue.core.windows.net/one-queue
+
+# setup another queue of an account
+PUT https://first.queue.core.windows.net/two-queue
+
+# a page of queues of an account
+GET https://first.queue.core.windows.net/?comp=list&maxresults=1

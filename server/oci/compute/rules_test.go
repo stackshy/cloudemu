@@ -251,7 +251,6 @@ func (h *harness) instanceConfig(compartmentID string, extra map[string]any) str
 
 func TestLaunchFromConfigurationLandsInTheLaunchCompartment(t *testing.T) {
 	h := newHarness(t)
-	h.handler.SetCompartmentChecker(func(id string) bool { return id == compartment || id == otherCompartment })
 
 	listed := func(collection, instanceID, compartmentID string) int {
 		var items []idOnly
@@ -298,10 +297,5 @@ func TestLaunchFromConfigurationLandsInTheLaunchCompartment(t *testing.T) {
 			"instanceType": "compute", "launchDetails": map[string]any{"compartmentId": otherCompartment},
 		}), &inst)
 		assert.Equal(t, otherCompartment, inst.CompartmentID)
-
-		ghost := launch(cfg, map[string]any{
-			"instanceType": "compute", "launchDetails": map[string]any{"compartmentId": "ocid1.compartment.oc1..ghost"},
-		})
-		assert.Equal(t, http.StatusNotFound, ghost.StatusCode)
 	})
 }

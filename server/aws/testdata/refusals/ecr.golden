@@ -1,0 +1,44 @@
+== complete no digest
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"layerDigests must contain between 1 and 100 digests","__type":"InvalidParameterException"}
+== complete many digests
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"layerDigests must contain between 1 and 100 digests","__type":"InvalidParameterException"}
+== complete unknown upload
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: UploadNotFoundException
+{"Message":"upload \"<request id>\" not found in repository \"app\"","__type":"UploadNotFoundException"}
+== complete empty upload
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: EmptyUploadException
+{"Message":"The layer upload is empty: no layer parts were uploaded for upload <request id>","__type":"EmptyUploadException"}
+== complete known layer
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: LayerAlreadyExistsException
+{"Message":"The image layer already exists in the repository app","__type":"LayerAlreadyExistsException"}
+== check no digest
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"layerDigests must contain between 1 and 100 digests","__type":"InvalidParameterException"}
+== check many digests
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterException
+{"Message":"layerDigests must contain between 1 and 100 digests","__type":"InvalidParameterException"}
+== check no repository
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+{"Message":"repository \"none\" not found","__type":"RepositoryNotFoundException"}
+== describe digest
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+{"Message":"The image with imageId sha256:2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824 does not exist within the repository","__type":"ImageNotFoundException"}
+== describe tag
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: ImageNotFoundException
+{"Message":"The image with imageId v9 does not exist within the repository","__type":"ImageNotFoundException"}
+== describe no repository
+400 application/x-amz-json-1.0
+X-Amzn-Errortype: RepositoryNotFoundException
+{"Message":"repository \"none\" not found","__type":"RepositoryNotFoundException"}

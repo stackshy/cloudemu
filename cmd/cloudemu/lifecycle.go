@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
@@ -42,17 +44,10 @@ var (
 	errTimeout     = errors.New("timed out")
 	errNoEndpoints = errors.New("no endpoints to probe")
 	errUnknownCmd  = errors.New("unknown lifecycle command")
-	errServeExited = errors.New("serve exited during start")
-)
 
-// Provider names, as the endpoints file keys them and the --<name>-port flags
-// spell them.
-const (
-	provAWS        = "aws"
-	provAzure      = "azure"
-	provGCP        = "gcp"
-	provOCI        = "oci"
-	provKubernetes = "kubernetes"
+	errUnexpectedArg = errors.New("unexpected argument")
+	errHomeValue     = errors.New("--home needs a folder")
+	errServeExited   = errors.New("serve exited during start")
 )
 
 // endpointOrder is the canonical provider order for probing and printing.
@@ -334,6 +329,55 @@ func splitHomeFlag(args []string) (home string, rest []string) {
 	return home, rest
 }
 
+// homeWithoutValue reports a --home without a folder, such as --home "$UNSET". It
+// must not fall back to the default run dir, which delete would then remove.
+func homeWithoutValue(args []string) bool {
+	for i, a := range args {
+		switch a {
+		case "--home=", "-home=":
+			return true
+		case "--home", "-home":
+			if i+1 == len(args) || args[i+1] == "" {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// newVerbFlags starts the flag set of a verb that works on the run dir. The caller
+// adds the verb's own options and parses with parseVerbFlags.
+func newVerbFlags(verb, about string) (fs *flag.FlagSet, home *string) {
+	fs = flag.NewFlagSet(verb, flag.ContinueOnError)
+	home = fs.String("home", "", "run directory (default ~/.cloudemu)")
+
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Usage: cloudemu %s [flags]\n\n%s\n\nFlags:\n", verb, about)
+		fs.PrintDefaults()
+	}
+
+	return fs, home
+}
+
+// parseVerbFlags parses args and refuses what is not an option of the verb. It
+// returns flag.ErrHelp for --help, so the verb must stop on any error.
+func parseVerbFlags(fs *flag.FlagSet, args []string) error {
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	if homeWithoutValue(args) {
+		return errHomeValue
+	}
+
+	if fs.NArg() > 0 {
+		return fmt.Errorf("%w: %q (see: cloudemu %s --help)", errUnexpectedArg, fs.Arg(0), fs.Name())
+	}
+
+	return nil
+}
+
 // stripFlag removes every occurrence of a flag (both --flag / -flag forms) from
 // args. When takesValue is set, the following token is dropped too (unless the
 // flag used --flag=value form). Used to drop serve flags that `start` manages
@@ -433,7 +477,6 @@ func waitForEndpoints(path string, timeout time.Duration, exited <-chan struct{}
 }
 
 func printEndpoints(eps map[string]string) {
-	fmt.Println("cloudemu: running")
 	fmt.Println("─────────────────")
 
 	for _, k := range endpointOrder() {
@@ -513,6 +556,7 @@ func runStart(args []string) error {
 		return err
 	}
 
+	fmt.Println("cloudemu: running")
 	printEndpoints(eps)
 
 	return nil
@@ -592,13 +636,21 @@ func serveExitError(dir string, cmd *exec.Cmd) error {
 
 // runStop signals the running daemon to shut down and waits for it to exit.
 func runStop(args []string) error {
-	home, _ := splitHomeFlag(args)
+	fs, home := newVerbFlags(cmdStop, "Stop the background emulator.")
+	if err := parseVerbFlags(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
 
-	dir, err := runDir(home)
+	dir, err := runDir(*home)
 	if err != nil {
 		return err
 	}
 
+	return stopDaemon(dir)
+}
+
+// stopDaemon stops the daemon of the run dir, or cleans up a stale state.
+func stopDaemon(dir string) error {
 	s, err := readState(dir)
 	if errors.Is(err, os.ErrNotExist) {
 		fmt.Println("cloudemu is not running")
@@ -653,9 +705,12 @@ func waitExit(pid int, timeout time.Duration) error {
 
 // runStatus reports whether the daemon is running and its endpoints.
 func runStatus(args []string) error {
-	home, _ := splitHomeFlag(args)
+	fs, home := newVerbFlags(cmdStatus, "Show whether the background emulator is running and its endpoints.")
+	if err := parseVerbFlags(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
 
-	dir, err := runDir(home)
+	dir, err := runDir(*home)
 	if err != nil {
 		return err
 	}
@@ -683,20 +738,27 @@ func runStatus(args []string) error {
 	return nil
 }
 
-// runLogs prints the daemon log, optionally following new output with -f.
-func runLogs(args []string) error {
-	home, rest := splitHomeFlag(args)
-	follow := false
+// parseLogsFlags returns the run dir and whether to follow the log.
+func parseLogsFlags(args []string) (dir string, follow bool, err error) {
+	fs, home := newVerbFlags(cmdLogs, "Print the log of the background emulator.")
 
-	for _, a := range rest {
-		if a == "-f" || a == "--follow" {
-			follow = true
-		}
+	fs.BoolVar(&follow, "f", false, "keep printing new output")
+	fs.BoolVar(&follow, "follow", false, "same as -f")
+
+	if parseErr := parseVerbFlags(fs, args); parseErr != nil {
+		return "", false, parseErr
 	}
 
-	dir, err := runDir(home)
+	dir, err = runDir(*home)
+
+	return dir, follow, err
+}
+
+// runLogs prints the daemon log, optionally following new output with -f.
+func runLogs(args []string) error {
+	dir, follow, err := parseLogsFlags(args)
 	if err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
 	return tailLog(logPath(dir), follow)
@@ -705,14 +767,17 @@ func runLogs(args []string) error {
 // runDelete stops the daemon (if running) and removes only cloudemu's own files
 // from the run directory. Never a blanket RemoveAll of a user-supplied --home.
 func runDelete(args []string) error {
-	home, _ := splitHomeFlag(args)
+	fs, home := newVerbFlags(cmdDelete, "Stop the background emulator and remove its state and log. Saved snapshots stay.")
+	if err := parseVerbFlags(fs, args); err != nil {
+		return ignoreHelp(err)
+	}
 
-	if err := runStop(args); err != nil {
+	dir, err := runDir(*home)
+	if err != nil {
 		return err
 	}
 
-	dir, err := runDir(home)
-	if err != nil {
+	if err := stopDaemon(dir); err != nil {
 		return err
 	}
 
@@ -720,6 +785,10 @@ func runDelete(args []string) error {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}
+	}
+
+	if err := os.RemoveAll(persist.StateDataDir(persistPath(dir))); err != nil {
+		return err
 	}
 
 	// Remove the dir only if it's now empty (ignore "not empty" / "not exist").

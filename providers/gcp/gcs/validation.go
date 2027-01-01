@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"maps"
-	"net/http"
+
 	"regexp"
 	"slices"
 	"strings"
@@ -64,7 +64,7 @@ func validateStorageClass(class string) error {
 
 // ValidateStorageClassGCS checks the default storage class of a bucket request
 // before any of the request is applied.
-func (*Mock) ValidateStorageClassGCS(class string) error {
+func (*Mock) ValidateStorageClassGCS(_ context.Context, class string) error {
 	return validateStorageClass(class)
 }
 
@@ -269,31 +269,10 @@ func verifyChecksums(data []byte, wantMD5, wantCRC32C string) error {
 	return nil
 }
 
-// CheckUploadChunkGCS checks a resumable upload chunk against its Content-Range
-// and the bytes the upload already holds.
-func (*Mock) CheckUploadChunkGCS(_ context.Context, chunk *driver.GCSUploadChunk) error {
-	if want := chunk.End - chunk.Start + 1; chunk.Size != want {
-		return cerrors.Newf(cerrors.InvalidArgument, "Invalid request. There were %d byte(s) in the request body. "+
-			"There should have been %d byte(s) according to the Content-Range header %q.", chunk.Size, want, chunk.ContentRange)
-	}
-
-	if chunk.Total >= 0 && chunk.Held > chunk.Total {
-		if chunk.ContentRange == "" {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"Invalid request. The upload already holds %d byte(s), more than the %d byte(s) of the object in the request body.",
-				chunk.Held, chunk.Total)
-		}
-
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid request. The upload already holds %d byte(s), more than Content-Range %q declares.",
-			chunk.Held, chunk.ContentRange)
-	}
-
-	return nil
-}
-
 // VerifyCustomerKeyGCS checks the key hash supplied to read an object's data
 // against the one the object was written with.
+//
+//cloudemu:nointercept a check of a read; no Cloud Storage operation
 func (*Mock) VerifyCustomerKeyGCS(objectSHA256, suppliedSHA256 string) error {
 	var reason, message string
 
@@ -301,18 +280,15 @@ func (*Mock) VerifyCustomerKeyGCS(objectSHA256, suppliedSHA256 string) error {
 	case objectSHA256 == suppliedSHA256:
 		return nil
 	case suppliedSHA256 == "":
-		reason = "resourceIsEncryptedWithCustomerEncryptionKey"
+		reason = driver.GCSReasonEncryptedWithCustomerKey
 		message = "The target object is encrypted by a customer-supplied encryption key."
 	case objectSHA256 == "":
-		reason = "resourceNotEncryptedWithCustomerEncryptionKey"
+		reason = driver.GCSReasonNotEncryptedWithCustomerKey
 		message = "The target object is not encrypted by a customer-supplied encryption key."
 	default:
-		reason = "customerEncryptionKeyIsIncorrect"
+		reason = driver.GCSReasonCustomerKeyIncorrect
 		message = "The provided encryption key is incorrect."
 	}
 
-	return &driver.GCSAPIError{
-		Status: http.StatusBadRequest, Reason: reason, Message: message,
-		Cause: cerrors.New(cerrors.InvalidArgument, message),
-	}
+	return cerrors.NewReason(cerrors.InvalidArgument, reason, message)
 }

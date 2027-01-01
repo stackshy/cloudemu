@@ -9,6 +9,7 @@ import (
 	"github.com/databricks/databricks-sdk-go/common/environment"
 	"github.com/databricks/databricks-sdk-go/config"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/hostmeta"
 )
@@ -16,8 +17,7 @@ import (
 func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	srv := server.New()
-	srv.Register(hostmeta.New())
+	srv := server.MustNew(servetest.OpenGates("azure"), hostmeta.New(nil))
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -80,10 +80,10 @@ func TestSDKResolvesMetadata(t *testing.T) {
 }
 
 func TestNonGetDoesNotMatch(t *testing.T) {
-	h := hostmeta.New()
+	h := hostmeta.New(nil)
 
 	req := httptest.NewRequest(http.MethodPost, "/.well-known/databricks-config", nil)
-	if h.Matches(req) {
+	if servetest.Claims(h, req) {
 		t.Fatal("POST should not match the discovery endpoint")
 	}
 }

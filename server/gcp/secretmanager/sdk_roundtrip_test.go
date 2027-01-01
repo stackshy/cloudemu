@@ -3,6 +3,7 @@ package secretmanager_test
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"testing"
@@ -12,15 +13,18 @@ import (
 	sm "google.golang.org/api/secretmanager/v1"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stretchr/testify/require"
 )
 
 const testParent = "projects/demo"
 
-func newSMService(t *testing.T) *sm.Service {
+func newSMService(t *testing.T, opts ...config.Option) *sm.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	opts = append(opts, config.WithGCPProjects("demo", "p", "p-a", "p-b"))
+	cloud := cloudemu.NewGCP(opts...)
 	srv := gcpserver.New(gcpserver.Drivers{SecretManager: cloud.SecretManager})
 
 	ts := httptest.NewServer(srv)
@@ -188,4 +192,17 @@ func TestSDKSecretManagerErrors(t *testing.T) {
 	if !errors.As(err, &gerr) || gerr.Code != 404 {
 		t.Fatalf("Access(missing): got %v, want 404", err)
 	}
+}
+
+func requireSMError(t *testing.T, err error, code int, status, message string) {
+	t.Helper()
+	var apiErr *googleapi.Error
+	require.ErrorAs(t, err, &apiErr)
+	require.Equal(t, code, apiErr.Code)
+	var body struct {
+		Error struct{ Status string }
+	}
+	require.NoError(t, json.Unmarshal([]byte(apiErr.Body), &body))
+	require.Equal(t, status, body.Error.Status)
+	require.Contains(t, apiErr.Message, message)
 }

@@ -161,7 +161,11 @@ func (h *Handler) applyVerbatimSettings(
 		}
 	}
 
-	return h.settings.SetBucketExtrasGCS(ctx, name, patch, replace)
+	if replace {
+		return h.settings.ReplaceBucketExtrasGCS(ctx, name, patch)
+	}
+
+	return h.settings.SetBucketExtrasGCS(ctx, name, patch)
 }
 
 func (h *Handler) applySoftDelete(ctx context.Context, name string, p *softDeletePolicy) error {
@@ -210,31 +214,12 @@ func applyExplicitNulls(method string, raw []byte, body *bucketResource) {
 	}
 }
 
-// bucketReadPrecondition evaluates ifMetagenerationMatch/NotMatch on a
-// buckets.get.
-func (h *Handler) bucketReadPrecondition(r *http.Request, name string) (status int, short bool, err error) {
-	pre, err := bucketPrecondition(r.URL.Query())
-	if err != nil {
-		return 0, false, err
-	}
-
-	status, short = evalReadPrecondition(pre, 0, h.bucketMetageneration(r.Context(), name))
-
-	return status, short, nil
-}
-
 // bucketCreated returns the bucket's creation time.
 func (h *Handler) bucketCreated(ctx context.Context, name string) string {
-	buckets, err := h.bucket.ListBuckets(ctx)
+	b, err := h.ext.GetBucketGCS(ctx, name)
 	if err != nil {
 		return ""
 	}
 
-	for _, b := range buckets {
-		if b.Name == name {
-			return b.CreatedAt
-		}
-	}
-
-	return ""
+	return b.CreatedAt
 }

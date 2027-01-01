@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -56,6 +58,133 @@ func TestInsertGetDataset(t *testing.T) {
 
 	if got.FriendlyName != "friendly" || got.Labels["env"] != "test" {
 		t.Fatalf("round-trip mismatch: %+v", got)
+	}
+}
+
+func TestTableSchemaValidation(t *testing.T) {
+	baseFields := func() []driver.Field {
+		return []driver.Field{
+			{Name: "id", Type: "STRING", Mode: "REQUIRED"},
+			{Name: "name", Type: "STRING", Mode: "NULLABLE"},
+			{Name: "tags", Type: "STRING", Mode: "REPEATED"},
+			{Name: "meta", Type: "RECORD", Mode: "NULLABLE", Fields: []driver.Field{
+				{Name: "key", Type: "STRING", Mode: "NULLABLE"},
+				{Name: "val", Type: "STRING", Mode: "NULLABLE"},
+			}},
+		}
+	}
+	setup := func(t *testing.T) (context.Context, *Mock) {
+		t.Helper()
+
+		ctx := context.Background()
+		m := newMock(t)
+		_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+		requireNoError(t, err)
+		_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", Schema: baseFields()})
+		requireNoError(t, err)
+
+		return ctx, m
+	}
+
+	t.Run("create_unknown_field_type", func(t *testing.T) {
+		ctx := context.Background()
+		m := newMock(t)
+		_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+		requireNoError(t, err)
+
+		schema := append(baseFields(), driver.Field{Name: "bad", Type: "BOGUS", Mode: "NULLABLE"})
+		_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t_bad", Schema: schema})
+		if err == nil {
+			t.Fatal("expected error for unknown field type on create, got nil")
+		}
+	})
+
+	refused := []struct {
+		name  string
+		build func() []driver.Field
+	}{
+		{name: "missing_existing_column", build: func() []driver.Field {
+			f := baseFields()
+
+			return append(f[:1], f[2:]...)
+		}},
+		{name: "nested_missing_column", build: func() []driver.Field {
+			f := baseFields()
+			f[3].Fields = f[3].Fields[:1]
+
+			return f
+		}},
+		{name: "nullable_to_required", build: func() []driver.Field {
+			f := baseFields()
+			f[1].Mode = "REQUIRED"
+
+			return f
+		}},
+		{name: "nested_nullable_to_required", build: func() []driver.Field {
+			f := baseFields()
+			f[3].Fields[0].Mode = "REQUIRED"
+
+			return f
+		}},
+		{name: "repeated_to_nullable", build: func() []driver.Field {
+			f := baseFields()
+			f[2].Mode = "NULLABLE"
+
+			return f
+		}},
+		{name: "unknown_field_type", build: func() []driver.Field {
+			return append(baseFields(), driver.Field{Name: "bad", Type: "BOGUS", Mode: "NULLABLE"})
+		}},
+		{name: "add_required_column", build: func() []driver.Field {
+			return append(baseFields(), driver.Field{Name: "email", Type: "STRING", Mode: "REQUIRED"})
+		}},
+		{name: "change_column_type", build: func() []driver.Field {
+			f := baseFields()
+			f[1].Type = "INT64"
+
+			return f
+		}},
+	}
+	for _, tc := range refused {
+		t.Run("patch_"+tc.name, func(t *testing.T) {
+			ctx, m := setup(t)
+
+			_, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: tc.build()})
+			if err == nil {
+				t.Fatalf("expected error on patch for %s, got nil", tc.name)
+			}
+		})
+		t.Run("update_"+tc.name, func(t *testing.T) {
+			ctx, m := setup(t)
+
+			_, err := m.UpdateTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: tc.build()})
+			if err == nil {
+				t.Fatalf("expected error on update for %s, got nil", tc.name)
+			}
+		})
+	}
+
+	allowed := []struct {
+		name  string
+		build func() []driver.Field
+	}{
+		{name: "add_nullable_column", build: func() []driver.Field {
+			return append(baseFields(), driver.Field{Name: "email", Type: "STRING", Mode: "NULLABLE"})
+		}},
+		{name: "relax_required_to_nullable", build: func() []driver.Field {
+			f := baseFields()
+			f[0].Mode = "NULLABLE"
+
+			return f
+		}},
+	}
+	for _, tc := range allowed {
+		t.Run("patch_"+tc.name, func(t *testing.T) {
+			ctx, m := setup(t)
+
+			_, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: tc.build()})
+			requireNoError(t, err)
+		})
 	}
 }
 
@@ -150,9 +279,47 @@ func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
 	requireNoError(t, err)
 
-	_, err = m.PatchDataset(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
-	if !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition on etag mismatch, got %v", err)
+	for _, edit := range []func(context.Context, string, string, *driver.DatasetPatch) (*driver.Dataset, error){
+		m.PatchDataset, m.UpdateDataset,
+	} {
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		ds, err := edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", &driver.DatasetPatch{Etag: ds.Etag})
+		requireConditionNotMet(t, err)
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t"})
+	requireNoError(t, err)
+
+	for _, edit := range []func(context.Context, string, string, string, *driver.TablePatch) (*driver.Table, error){
+		m.PatchTable, m.UpdateTable,
+	} {
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "wrong"})
+		requireConditionNotMet(t, err)
+
+		tbl, err := edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: "*"})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireNoError(t, err)
+
+		_, err = edit(ctx, testProject, "ds1", "t", &driver.TablePatch{Etag: tbl.Etag})
+		requireConditionNotMet(t, err)
+	}
+}
+
+func requireConditionNotMet(t *testing.T, err error) {
+	t.Helper()
+
+	if cerrors.GetCode(err) != cerrors.FailedPrecondition || cerrors.ReasonOf(err) != driver.ReasonConditionNotMet {
+		t.Fatalf("stale etag: got %v (reason %q), want FailedPrecondition %q", err, cerrors.ReasonOf(err), driver.ReasonConditionNotMet)
 	}
 }
 
@@ -166,9 +333,9 @@ func TestDeleteDatasetContentsGuard(t *testing.T) {
 	_, err = m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"})
 	requireNoError(t, err)
 
-	// Non-empty without deleteContents -> FailedPrecondition.
-	if err := m.DeleteDataset(ctx, testProject, "ds1", false); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("want FailedPrecondition, got %v", err)
+	// Non-empty without deleteContents is resourceInUse.
+	if err := m.DeleteDataset(ctx, testProject, "ds1", false); cerrors.ReasonOf(err) != driver.ReasonDatasetInUse {
+		t.Fatalf("want %s, got %v", driver.ReasonDatasetInUse, err)
 	}
 
 	// deleteContents=true succeeds.
@@ -266,10 +433,10 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	})
 	requireNoError(t, err)
 
-	data, err := m.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	restored := New(&config.Options{})
+	restored := New(config.NewOptions())
 	requireNoError(t, restored.Restore(ctx, data))
 
 	ds, err := restored.GetDataset(ctx, testProject, "ds1")
@@ -284,5 +451,67 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if len(tbl.Schema) != 1 || tbl.Schema[0].Name != "c" {
 		t.Fatalf("table schema lost after restore: %+v", tbl)
+	}
+}
+
+// TestTableModeDefaults gives a field that names no mode NULLABLE, nested
+// fields too, on an insert and on a patch.
+func TestTableModeDefaults(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	schema := []driver.Field{{Name: "addr", Type: "RECORD", Mode: "REPEATED", Fields: []driver.Field{{Name: "zip", Type: "STRING"}}}}
+
+	created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1", Schema: schema})
+	requireNoError(t, err)
+
+	patched, err := m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+	requireNoError(t, err)
+
+	for name, tbl := range map[string]*driver.Table{"insert": created, "patch": patched} {
+		if f := tbl.Schema[0]; f.Mode != "REPEATED" || f.Fields[0].Mode != "NULLABLE" {
+			t.Errorf("%s: schema = %+v", name, tbl.Schema)
+		}
+	}
+
+	if schema[0].Fields[0].Mode != "" {
+		t.Error("the caller's schema changed")
+	}
+}
+
+func TestTableFirstSchemaAllowsRequired(t *testing.T) {
+	ctx := context.Background()
+	for _, update := range []bool{false, true} {
+		m := newMock(t)
+		if _, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: "t1"}); err != nil {
+			t.Fatal(err)
+		}
+		schema := []driver.Field{{Name: "id", Type: "STRING", Mode: "REQUIRED"}, {Name: "n", Type: "INT64"}}
+		var err error
+		if update {
+			_, err = m.UpdateTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+		} else {
+			_, err = m.PatchTable(ctx, testProject, "ds1", "t1", &driver.TablePatch{SchemaSet: true, Schema: schema})
+		}
+		if err != nil {
+			t.Fatalf("update=%v: first schema with REQUIRED rejected: %v", update, err)
+		}
+	}
+}
+
+func TestTableSchemaChangeRejectsMiddleInsertion(t *testing.T) {
+	old := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "b", Type: "STRING"}}
+	mid := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "x", Type: "STRING"}, {Name: "b", Type: "STRING"}}
+	if err := validateSchemaChange(old, mid); err == nil {
+		t.Fatal("middle insertion accepted")
+	}
+	appended := []driver.Field{{Name: "a", Type: "STRING"}, {Name: "b", Type: "STRING"}, {Name: "x", Type: "STRING"}}
+	if err := validateSchemaChange(old, appended); err != nil {
+		t.Fatalf("append rejected: %v", err)
 	}
 }

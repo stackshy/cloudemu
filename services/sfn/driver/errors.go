@@ -28,14 +28,3 @@ const (
 	// support the state machine's type, e.g. StartSyncExecution on STANDARD.
 	ExStateMachineTypeNotSupported = "StateMachineTypeNotSupported"
 )
-
-// APIError tags a canonical cloudemu error with the SFN exception name it
-// concerns, so the server can emit the right __type while GetCode still
-// resolves the HTTP status through Unwrap.
-type APIError struct {
-	Exception string
-	Err       error
-}
-
-func (e *APIError) Error() string { return e.Err.Error() }
-func (e *APIError) Unwrap() error { return e.Err }

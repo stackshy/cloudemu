@@ -158,7 +158,7 @@ func (m *Mock) ListViews(_ context.Context, project, location, bucket string) ([
 	return sorted(m.views, viewKey(project, location, bucket, ""), deref[driver.LogView]), nil
 }
 
-// UpdateView changes the description and filter named by mask.
+// UpdateView changes the description and filter named by mask, or both without one.
 func (m *Mock) UpdateView(
 	_ context.Context, project, location, bucket, name string, view *driver.LogView, mask []string,
 ) (*driver.LogView, error) {
@@ -167,7 +167,9 @@ func (m *Mock) UpdateView(
 		return nil, err
 	}
 
-	if slices.Contains(mask, "filter") {
+	named := func(field string) bool { return len(mask) == 0 || slices.Contains(mask, field) }
+
+	if named("filter") {
 		if isSystemView(bucket, name) {
 			return nil, errors.Newf(errors.FailedPrecondition, "The filter of view %s cannot be changed.", name)
 		}
@@ -179,7 +181,7 @@ func (m *Mock) UpdateView(
 		current.Filter = view.Filter
 	}
 
-	if slices.Contains(mask, "description") {
+	if named("description") {
 		current.Description = view.Description
 	}
 

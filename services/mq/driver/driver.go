@@ -167,6 +167,8 @@ type UpdateConfigurationInput struct {
 
 // MQ is the Amazon MQ control-plane surface: brokers, broker users,
 // configurations (with revisions) and resource tags.
+//
+//cloudemu:primary
 type MQ interface {
 	CreateBroker(ctx context.Context, in *CreateBrokerInput) (*Broker, error)
 	DescribeBroker(ctx context.Context, brokerID string) (*Broker, error)

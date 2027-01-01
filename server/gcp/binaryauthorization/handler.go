@@ -32,7 +32,10 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	badriver "github.com/stackshy/cloudemu/v2/services/binaryauthorization/driver"
 )
@@ -114,20 +117,23 @@ func classifyResource(rt route, parts []string) (route, bool) {
 	}
 }
 
-// Matches claims only /v1/projects/{p}/policy and /v1/projects/{p}/attestors[/…]
-// paths. It never claims operations or any sibling grammar, so registration
-// order is unconstrained relative to other resource-type-guarded handlers (but
-// it must register before Firestore's permissive /v1/projects/ prefix).
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts only /v1/projects/{p}/policy and
+// /v1/projects/{p}/attestors[/…] paths.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
+}
+
+// Routes declares the policy and the attestors.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.ProjectRoutes("binaryauthorization", h.claims, policySeg, attestorsSeg))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Binary Authorization path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Binary Authorization path"))
 		return
 	}
 
@@ -237,11 +243,6 @@ func (h *Handler) createAttestor(w http.ResponseWriter, r *http.Request, rt rout
 		id = lastSegment(body.Name)
 	}
 
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "attestorId is required")
-		return
-	}
-
 	name := "projects/" + rt.project + "/attestors/" + id
 
 	a, err := h.ba.CreateAttestor(r.Context(), rt.project, id, body.toAttestorConfig(name))
@@ -270,11 +271,11 @@ func (h *Handler) listAttestors(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	page, err := pagination.PaginateSorted(attestors,
-		func(a, b badriver.Attestor) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(attestors,
+		func(v badriver.Attestor) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -312,7 +313,7 @@ func (h *Handler) deleteAttestor(w http.ResponseWriter, r *http.Request, rt rout
 }
 
 func writeUnsupported(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusBadRequest, "badRequest", "unsupported Binary Authorization operation")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "unsupported Binary Authorization operation"))
 }
 
 // decodeBody reads a request body, normalizing integer enums to their canonical
@@ -321,7 +322,7 @@ func writeUnsupported(w http.ResponseWriter) {
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -330,7 +331,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), v); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 

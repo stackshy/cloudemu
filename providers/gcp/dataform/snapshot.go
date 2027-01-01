@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // dataformSnapshot is the full serialized state of the Dataform mock. The store
 // holds fully-exported driver value types keyed by their full GCP resource name,
@@ -19,9 +19,12 @@ type dataformSnapshot struct {
 	Repositories json.RawMessage `json:"repositories,omitempty"`
 }
 
-// Snapshot captures every repository as JSON. includeAssets is unused: Dataform
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures every repository as JSON. IncludeBodies is unused: Dataform
 // is control-plane only and holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -30,13 +33,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("dataform: snapshot store: %w", err)
 	}
 
-	return json.Marshal(dataformSnapshot{Repositories: b})
+	return snapshot.Encoded(dataformSnapshot{Repositories: b})
 }
 
 // Restore rebuilds every repository under its original resource name.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap dataformSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("dataform: parse snapshot: %w", err)
 	}
 

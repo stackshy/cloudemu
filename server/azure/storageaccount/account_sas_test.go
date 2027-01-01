@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -39,7 +40,7 @@ func newStorageFactory(t *testing.T, kind armstorage.Kind, sku armstorage.SKUNam
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	f, err := armstorage.NewClientFactory("sub-1", fakeCred{}, opts)
+	f, err := armstorage.NewClientFactory("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	poller, err := f.NewAccountsClient().BeginCreate(context.Background(), "rg-1", "stsas1", armstorage.AccountCreateParameters{

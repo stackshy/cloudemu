@@ -6,8 +6,9 @@ import (
 	"net/http"
 	"strings"
 
-	azfunctions "github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 const (
@@ -42,8 +43,7 @@ const (
 func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	store, ok := h.siteStore()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"function-app sub-resources not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "function-app sub-resources not supported by this backend"))
 
 		return
 	}
@@ -64,7 +64,7 @@ func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, r
 	case subResourcePublishingPolicies:
 		servePublishingPolicies(w, r, rp, store)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported sub-resource")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported sub-resource"))
 	}
 }
 
@@ -74,10 +74,10 @@ func (h *Handler) serveSiteSubResource(w http.ResponseWriter, r *http.Request, r
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (*Handler) serveSiteState(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps, state string,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps, state string,
 ) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "start/stop requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "start/stop requires POST"))
 		return
 	}
 
@@ -90,7 +90,7 @@ func (*Handler) serveSiteState(
 }
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	meta, err := store.GetSiteMeta(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -116,12 +116,12 @@ func listAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 // entire settings map (not a merge) and echoes it back in the response.
 //
 //nolint:gocritic // rp travels the dispatch chain once per request.
-func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps) {
+func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxControlBytes)
 
 	var req stringDictionary
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && err != io.EOF {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidRequestContent", err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
@@ -142,10 +142,10 @@ func updateAppSettings(w http.ResponseWriter, r *http.Request, rp azurearm.Resou
 
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (*Handler) serveHostKeys(
-	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store azureFunctionApps,
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store sdrv.FunctionApps,
 ) {
 	if rp.SubResourceName != hostNameDefault || rp.SubResourceAction != actionListKeys || r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "unsupported host route")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "unsupported host route"))
 		return
 	}
 
@@ -165,7 +165,7 @@ func (*Handler) serveHostKeys(
 //nolint:gocritic // rp travels the dispatch chain once per request.
 func (h *Handler) serveRestart(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "restart requires POST")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "restart requires POST"))
 		return
 	}
 
@@ -196,7 +196,7 @@ func nonNilMap(m map[string]string) map[string]string {
 // toFunctionEnvelope renders a deployed function as its ARM FunctionEnvelope.
 //
 //nolint:gocritic // rp is request-scoped.
-func toFunctionEnvelope(rp azurearm.ResourcePath, fn *azfunctions.SiteFunction) functionEnvelope {
+func toFunctionEnvelope(rp azurearm.ResourcePath, fn *sdrv.SiteFunction) functionEnvelope {
 	site := rp.ResourceName
 
 	return functionEnvelope{

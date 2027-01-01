@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"regexp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -13,17 +14,11 @@ import (
 // SetBucketDefaultHoldGCS sets defaultEventBasedHold: new objects get an
 // event-based hold.
 func (m *Mock) SetBucketDefaultHoldGCS(_ context.Context, bucket string, on bool) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.defaultEventBasedHold = on
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	bkt.defaultEventBasedHold = on
-
-	return nil
+		return nil
+	})
 }
 
 const (
@@ -42,7 +37,7 @@ var kmsKeyNamePattern = regexp.MustCompile(
 
 // ValidateEncryptionGCS checks the encryption settings of a bucket request
 // before any of the request is applied.
-func (*Mock) ValidateEncryptionGCS(encryption json.RawMessage) error {
+func (*Mock) ValidateEncryptionGCS(_ context.Context, encryption json.RawMessage) error {
 	if len(encryption) == 0 {
 		return nil
 	}
@@ -52,44 +47,41 @@ func (*Mock) ValidateEncryptionGCS(encryption json.RawMessage) error {
 	return err
 }
 
-// SetBucketExtrasGCS sets bucket settings stored as raw JSON (website, logging,
-// billing, ...); a JSON null removes one. With replace, settings absent from
-// patch are removed too.
-func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[string]json.RawMessage, replace bool) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+// SetBucketExtrasGCS merges bucket settings stored verbatim (website, logging,
+// billing, ...); a JSON null removes one.
+func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[string]json.RawMessage) error {
+	return m.updateExtras(bucket, patch, false)
+}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+// ReplaceBucketExtrasGCS replaces the settings, clearing omitted fields.
+func (m *Mock) ReplaceBucketExtrasGCS(_ context.Context, bucket string, settings map[string]json.RawMessage) error {
+	return m.updateExtras(bucket, settings, true)
+}
 
-	next := make(map[string]json.RawMessage)
-	if !replace {
-		maps.Copy(next, bkt.extras)
-	}
+func (m *Mock) updateExtras(bucket string, patch map[string]json.RawMessage, replace bool) error {
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if replace || s.extras == nil {
+			s.extras = make(map[string]json.RawMessage)
+		}
 
-	for k, v := range patch {
-		if k == extraEncryption {
-			merged, err := mergeEncryption(next[k], v)
-			if err != nil {
-				return err
+		for k, v := range patch {
+			if k == extraEncryption {
+				merged, err := mergeEncryption(s.extras[k], v)
+				if err != nil {
+					return err
+				}
+				v = merged
+			}
+			if string(v) == jsonNull {
+				delete(s.extras, k)
+				continue
 			}
 
-			v = merged
+			s.extras[k] = slices.Clone(v)
 		}
 
-		if string(v) == jsonNull {
-			delete(next, k)
-			continue
-		}
-
-		next[k] = v
-	}
-
-	bkt.extras = next
-
-	return nil
+		return nil
+	})
 }
 
 // parseEncryption reads the encryption settings of a request, nil for a JSON
@@ -181,15 +173,12 @@ func mergeEncryption(current, patch json.RawMessage) (json.RawMessage, error) {
 func (m *Mock) BucketSettingsGCS(
 	_ context.Context, bucket string,
 ) (defaultHold bool, extras map[string]json.RawMessage, err error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, nil, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	return bkt.defaultEventBasedHold, maps.Clone(bkt.extras), nil
+	return s.defaultEventBasedHold, maps.Clone(s.extras), nil
 }
 
 // requestedHold is the event-based hold of a new object: the one the write
@@ -203,8 +192,46 @@ func requestedHold(bkt *bucketMeta, requested *bool) bool {
 }
 
 func bucketDefaultHold(bkt *bucketMeta) bool {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	return bkt.settings.Load().defaultEventBasedHold
+}
 
-	return bkt.defaultEventBasedHold
+// What a bucket reads back as when neither was set at create.
+const (
+	defaultBucketLocation = "US"
+	defaultStorageClass   = "STANDARD"
+)
+
+// defaultContentType is the type of an object uploaded without one.
+const defaultContentType = "application/octet-stream"
+
+// GetBucketGCS implements driver.GCSExtensions.
+func (m *Mock) GetBucketGCS(_ context.Context, bucket string) (*driver.BucketInfo, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.New(cerrors.NotFound, "bucket "+bucket+" not found")
+	}
+
+	return &driver.BucketInfo{Name: bkt.Name, Region: bkt.Region, CreatedAt: bkt.CreatedAt}, nil
+}
+
+// CheckBucketConditionGCS checks existence before the supplied conditions.
+func (m *Mock) CheckBucketConditionGCS(_ context.Context, bucket string, pre driver.GCSPrecondition) error {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", bucket)
+	}
+	return checkBucketCondition(bkt.settings.Load(), pre)
+}
+
+func checkBucketCondition(s *bucketSettings, pre driver.GCSPrecondition) error {
+	metageneration := max(s.metageneration, 1)
+	if want := pre.IfMetagenerationMatch; want != nil && metageneration != *want {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
+	}
+
+	if other := pre.IfMetagenerationNotMatch; other != nil && metageneration == *other {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationNotMatch")
+	}
+
+	return nil
 }

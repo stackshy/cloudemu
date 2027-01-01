@@ -6,6 +6,8 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/fixcodec"
 	"github.com/stackshy/cloudemu/v2/services/gadgets/driver"
 )
@@ -123,3 +125,17 @@ func (refuser) Archive(context.Context, string) error {
 }
 
 func (h *Handler) archive(ctx context.Context, name string) error { return h.db.Archive(ctx, name) }
+
+// errorTable says how the errors of the service are written; its callers hand
+// it to a codec.
+func errorTable(notFound string) wire.Table[fixcodec.Entry] {
+	errs := fixcodec.Errors()
+	errs.Reasons["InUse"] = fixcodec.Entry{Status: http.StatusConflict, Code: "Conflict"}
+	errs.Codes[cerrors.NotFound] = fixcodec.Entry{Status: http.StatusNotFound, Code: notFound}
+
+	return errs
+}
+
+func routes() []server.Route {
+	return server.WithCodec(fixcodec.DataPlane(errorTable("GadgetNotFound")), nil)
+}

@@ -43,7 +43,6 @@ import subprocess
 
 import pytest
 
-
 @pytest.fixture(scope="session", autouse=True)
 def cloud():
     subprocess.run(["cloudemu", "start"], check=True)
@@ -53,12 +52,10 @@ def cloud():
 
 ## Endpoints
 
-| Cloud | Endpoint |
-|---|---|
-| AWS | `http://127.0.0.1:4566` |
-| Azure | `https://127.0.0.1:4568` (self-signed certificate) |
-| GCP | `http://127.0.0.1:4569` |
-| Kubernetes | `https://127.0.0.1:4570` |
+- AWS: `http://127.0.0.1:4566`
+- Azure: `https://127.0.0.1:4568` (self-signed certificate)
+- GCP: `http://127.0.0.1:4569`
+- Kubernetes: `https://127.0.0.1:4570`
 
 OCI is off by default. `cloudemu start --providers aws,azure,gcp,oci` adds it on port 4571.
 

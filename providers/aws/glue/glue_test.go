@@ -147,6 +147,52 @@ func TestCrawlerLifecycle(t *testing.T) {
 	}
 }
 
+// An Avro schema and a JSON schema are both written in JSON, so a definition
+// that is not JSON is invalid for either; Protobuf is not JSON and keeps its
+// non-empty definition accepted (#2280).
+func TestCheckSchemaVersionValidityFormats(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	const (
+		jsonSchema = `{"type":"record","name":"a","fields":[]}`
+		notJSON    = "{not json"
+	)
+
+	cases := []struct {
+		name, format, definition string
+		valid                    bool
+	}{
+		{"avro json", "AVRO", jsonSchema, true},
+		{"avro not json", "AVRO", notJSON, false},
+		{"json json", "JSON", jsonSchema, true},
+		{"json not json", "JSON", notJSON, false},
+		{"format in lower case", "avro", notJSON, false},
+		{"protobuf not json", "PROTOBUF", notJSON, true},
+		{"protobuf message", "PROTOBUF", "message A { optional string s = 1 }", true},
+		{"empty definition", "AVRO", "", false},
+		{"blank definition", "JSON", "   ", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			valid, reason := m.CheckSchemaVersionValidity(ctx, tc.format, tc.definition)
+
+			if valid != tc.valid {
+				t.Fatalf("valid = %v (%q), want %v", valid, reason, tc.valid)
+			}
+
+			if tc.valid && reason != "" {
+				t.Fatalf("accepted definition carries reason %q", reason)
+			}
+
+			if !tc.valid && reason == "" {
+				t.Fatal("refused definition carries no reason")
+			}
+		})
+	}
+}
+
 func TestSchemaRegistry(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
@@ -356,13 +402,13 @@ func TestDeleteSchemaVersionsReportsFailingVersion(t *testing.T) {
 }
 
 func isException(err error, want string) bool {
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if err == nil {
 		return false
 	}
 
 	for e := err; e != nil; {
-		if ae, ok := e.(*driver.APIError); ok {
+		if ae, ok := e.(*cerrors.Error); ok {
 			apiErr = ae
 
 			break
@@ -376,7 +422,7 @@ func isException(err error, want string) bool {
 		}
 	}
 
-	return apiErr != nil && apiErr.Exception == want
+	return apiErr != nil && apiErr.Reason == want
 }
 
 func s3Target() map[string]any {

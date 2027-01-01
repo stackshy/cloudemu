@@ -146,7 +146,6 @@ func (m *Mock) DeleteVpcLink(_ context.Context, id string) error {
 // vpcLinkInUse reports whether any live integration references the link.
 func (m *Mock) vpcLinkInUse(id string) bool {
 	for _, ad := range m.apis.All() {
-		ad.mu.RLock()
 		used := false
 
 		for _, res := range ad.resources {
@@ -156,8 +155,6 @@ func (m *Mock) vpcLinkInUse(id string) bool {
 				}
 			}
 		}
-
-		ad.mu.RUnlock()
 
 		if used {
 			return true

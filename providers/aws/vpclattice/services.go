@@ -19,7 +19,7 @@ func serviceNotFound(id string) error {
 }
 
 func (m *Mock) cloneService(s *driver.Service) driver.Service {
-	out := *s
+	out := *s.Clone()
 	out.Status = m.observe(s.ID, s.Status)
 
 	return out
@@ -101,24 +101,28 @@ func (m *Mock) UpdateService(_ context.Context, in *driver.UpdateServiceInput) (
 
 	id := idFromIdentifier(in.ID)
 
-	svc, ok := m.services.Get(id)
-	if !ok {
+	var svc *driver.Service
+
+	if found, _ := m.services.Mutate(id, func(p **driver.Service) error {
+		svc = *p
+		if in.AuthType != "" {
+			svc.AuthType = in.AuthType
+		}
+
+		if in.CertificateARN != "" {
+			svc.CertificateARN = in.CertificateARN
+		}
+
+		if in.IdleTimeoutSeconds != 0 {
+			svc.IdleTimeoutSeconds = in.IdleTimeoutSeconds
+		}
+
+		svc.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, serviceNotFound(id)
 	}
-
-	if in.AuthType != "" {
-		svc.AuthType = in.AuthType
-	}
-
-	if in.CertificateARN != "" {
-		svc.CertificateARN = in.CertificateARN
-	}
-
-	if in.IdleTimeoutSeconds != 0 {
-		svc.IdleTimeoutSeconds = in.IdleTimeoutSeconds
-	}
-
-	svc.LastUpdatedAt = m.now()
 
 	out := m.cloneService(svc)
 

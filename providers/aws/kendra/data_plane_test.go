@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kendra"
 	"github.com/stackshy/cloudemu/v2/services/kendra/driver"
 )
@@ -920,7 +922,7 @@ func TestExtendedStateSurvivesSnapshotRestore(t *testing.T) {
 	one := int32(2)
 	requireNoError(t, m.UpdateQuerySuggestionsConfig(bg, &driver.UpdateSuggestionsConfigInput{IndexID: idx.ID, MinimumQueryCount: &one}))
 
-	data, err := m.Snapshot(bg, false)
+	data, err := snapshottest.Take(bg, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	r := newMock()

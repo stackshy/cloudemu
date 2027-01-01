@@ -4,9 +4,9 @@ package costmanagement_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,18 +18,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const subscriptionScope = "subscriptions/123456789012"
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // newCostClient seeds an Azure estate (two VMs + a public IP, all of which
 // price on the always-on inventory) and returns a live armcostmanagement
@@ -49,10 +44,10 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 	require.NoError(t, err)
 
 	srv := azureserver.New(azureserver.Drivers{
-		VirtualMachines:   cloudP.VirtualMachines,
-		Network:           cloudP.VNet,
-		ResourceDiscovery: cloudP.ResourceDiscovery,
-		SubscriptionID:    "123456789012",
+		VirtualMachines: cloudP.VirtualMachines,
+		Network:         cloudP.VNet,
+		CostManagement:  cloudP.CostManagement,
+		SubscriptionID:  "123456789012",
 	})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -72,7 +67,7 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 		},
 	}
 
-	client, err := armcostmanagement.NewQueryClient(fakeCred{}, opts)
+	client, err := armcostmanagement.NewQueryClient(sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return client
@@ -260,5 +255,49 @@ func TestQueryUsage_GranularAndGrouped(t *testing.T) {
 		assert.True(t, ok, "col 2 (UsageDate) is %T, want number", row[2])
 
 		assert.Equal(t, "USD", row[3], "col 3 must be the currency")
+	}
+}
+
+// TestSDKQueryUsageValidation sends invalid queries through the real
+// armcostmanagement SDK and checks the 400 InvalidParameter response.
+func TestSDKQueryUsageValidation(t *testing.T) {
+	client := newCostClient(t)
+
+	for _, tc := range []struct {
+		name string
+		def  armcostmanagement.QueryDefinition
+	}{
+		{
+			"unknown type",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportType("Bogus")),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeTypeMonthToDate),
+				Dataset:   &armcostmanagement.QueryDataset{},
+			},
+		},
+		{
+			"unknown timeframe",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeType("Never")),
+				Dataset:   &armcostmanagement.QueryDataset{},
+			},
+		},
+		{
+			"missing dataset",
+			armcostmanagement.QueryDefinition{
+				Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
+				Timeframe: to.Ptr(armcostmanagement.TimeframeTypeMonthToDate),
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.Usage(context.Background(), subscriptionScope, tc.def, nil)
+
+			var responseErr *azcore.ResponseError
+			require.ErrorAs(t, err, &responseErr)
+			assert.Equal(t, http.StatusBadRequest, responseErr.StatusCode)
+			assert.Equal(t, "InvalidParameter", responseErr.ErrorCode)
+		})
 	}
 }

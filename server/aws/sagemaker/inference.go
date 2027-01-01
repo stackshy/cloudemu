@@ -27,13 +27,29 @@ func fromContainer(c driver.ContainerDefinition) wireContainer {
 	}
 }
 
+// wireVPCConfig is the JSON shape of a VpcConfig.
+type wireVPCConfig struct {
+	SecurityGroupIDs []string `json:"SecurityGroupIds"`
+	Subnets          []string `json:"Subnets"`
+}
+
+func toVPCConfig(v *wireVPCConfig) *driver.VPCConfig {
+	if v == nil {
+		return nil
+	}
+
+	return &driver.VPCConfig{SecurityGroupIDs: v.SecurityGroupIDs, Subnets: v.Subnets}
+}
+
 func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		ModelName        string          `json:"ModelName"`
-		ExecutionRoleArn string          `json:"ExecutionRoleArn"`
-		PrimaryContainer *wireContainer  `json:"PrimaryContainer"`
-		Containers       []wireContainer `json:"Containers"`
-		Tags             []wireTag       `json:"Tags"`
+		ModelName              string          `json:"ModelName"`
+		ExecutionRoleArn       string          `json:"ExecutionRoleArn"`
+		PrimaryContainer       *wireContainer  `json:"PrimaryContainer"`
+		Containers             []wireContainer `json:"Containers"`
+		EnableNetworkIsolation bool            `json:"EnableNetworkIsolation"`
+		VpcConfig              *wireVPCConfig  `json:"VpcConfig"`
+		Tags                   []wireTag       `json:"Tags"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -54,11 +70,13 @@ func (h *Handler) createModel(w http.ResponseWriter, r *http.Request) {
 	pipeline := req.PrimaryContainer == nil && len(req.Containers) > 0
 
 	model, err := h.svc.CreateModel(r.Context(), driver.ModelConfig{
-		ModelName:  req.ModelName,
-		RoleARN:    req.ExecutionRoleArn,
-		Containers: containers,
-		Pipeline:   pipeline,
-		Tags:       toTags(req.Tags),
+		ModelName:        req.ModelName,
+		RoleARN:          req.ExecutionRoleArn,
+		Containers:       containers,
+		Pipeline:         pipeline,
+		NetworkIsolation: req.EnableNetworkIsolation,
+		VPC:              toVPCConfig(req.VpcConfig),
+		Tags:             toTags(req.Tags),
 	})
 	if err != nil {
 		writeDriverError(w, err)
@@ -91,6 +109,12 @@ func (h *Handler) describeModel(w http.ResponseWriter, r *http.Request) {
 		"ExecutionRoleArn": model.RoleARN,
 		"CreationTime":     epoch(model.CreationTime),
 	}
+	resp["EnableNetworkIsolation"] = model.NetworkIsolation
+
+	if model.VPC != nil {
+		resp["VpcConfig"] = wireVPCConfig{SecurityGroupIDs: model.VPC.SecurityGroupIDs, Subnets: model.VPC.Subnets}
+	}
+
 	// Echo only the field the model was created with: a pipeline model reports
 	// Containers; a single-container model reports PrimaryContainer.
 	switch {
@@ -177,14 +201,18 @@ func (h *Handler) createEndpointConfig(w http.ResponseWriter, r *http.Request) {
 				S3OutputPath string `json:"S3OutputPath"`
 			} `json:"OutputConfig"`
 		} `json:"AsyncInferenceConfig"`
-		Tags []wireTag `json:"Tags"`
+		KmsKeyID          string           `json:"KmsKeyId"`
+		DataCaptureConfig *wireDataCapture `json:"DataCaptureConfig"`
+		Tags              []wireTag        `json:"Tags"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	spec := driver.EndpointConfigSpec{ConfigName: req.EndpointConfigName, Tags: toTags(req.Tags)}
+	spec := driver.EndpointConfigSpec{
+		ConfigName: req.EndpointConfigName, KMSKeyID: req.KmsKeyID, DataCapture: toDataCapture(req.DataCaptureConfig), Tags: toTags(req.Tags),
+	}
 	if req.AsyncInferenceConfig != nil {
 		spec.AsyncOutputS3URI = req.AsyncInferenceConfig.OutputConfig.S3OutputPath
 	}
@@ -239,6 +267,12 @@ func (h *Handler) describeEndpointConfig(w http.ResponseWriter, r *http.Request)
 	}
 	if ec.AsyncOutputS3URI != "" {
 		resp["AsyncInferenceConfig"] = map[string]any{"OutputConfig": map[string]any{"S3OutputPath": ec.AsyncOutputS3URI}}
+	}
+
+	setIf(resp, "KmsKeyId", ec.KMSKeyID)
+
+	if ec.DataCapture != nil {
+		resp["DataCaptureConfig"] = fromDataCapture(ec.DataCapture)
 	}
 
 	wire.WriteJSON(w, resp)

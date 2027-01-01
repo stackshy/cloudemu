@@ -24,6 +24,7 @@ import (
 // dropped vmSize/tags entirely.
 func TestSDKVMPatchUpdateAppliesVMSizeAndReplacesTags(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -64,7 +65,7 @@ func TestSDKVMPatchUpdateAppliesVMSizeAndReplacesTags(t *testing.T) {
 		armcompute.VirtualMachineUpdate{
 			Tags: map[string]*string{"team": to.Ptr("blue")},
 			Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
-				OSProfile:      &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+				OSProfile:      &armcompute.OSProfile{ComputerName: to.Ptr("vm-patch"), AdminUsername: to.Ptr("azureuser")},
 				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
 
 				HardwareProfile: &armcompute.HardwareProfile{

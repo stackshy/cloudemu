@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/server/serveflags"
 )
 
 // TestServeOutOfProcess runs the binary as a separate process and drives real
@@ -53,7 +54,7 @@ func TestServeOutOfProcess(t *testing.T) {
 		azureEndpoint := inst.URL[servetest.Azure]
 		opts := sdkconfig.AzureClientOptions(azureEndpoint, httpClient)
 
-		cf, err := armservicebus.NewClientFactory("000000000000", sdkconfig.AzureCredential(), opts)
+		cf, err := armservicebus.NewClientFactory(serveflags.DefaultAzureSubscription, sdkconfig.AzureCredential(), opts)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -61,7 +62,7 @@ func TestServeOutOfProcess(t *testing.T) {
 
 		// Real Azure rejects a resource operation scoped to a resource group that
 		// does not exist, so create the group first (as a real user would).
-		rgURL := azureEndpoint + "/subscriptions/000000000000/resourcegroups/rg-1?api-version=2021-04-01"
+		rgURL := azureEndpoint + "/subscriptions/" + serveflags.DefaultAzureSubscription + "/resourcegroups/rg-1?api-version=2021-04-01"
 		rgReq, err := http.NewRequestWithContext(ctx, http.MethodPut, rgURL, strings.NewReader(`{"location":"eastus"}`))
 		if err != nil {
 			t.Fatalf("new RG request: %v", err)

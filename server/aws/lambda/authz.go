@@ -1,11 +1,11 @@
 package lambda
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -31,12 +31,6 @@ const (
 // function URL is not authorized.
 const functionURLForbidden = "Forbidden. For troubleshooting Function URL authorization issues, see: " +
 	"https://docs.aws.amazon.com/lambda/latest/dg/urls-auth.html"
-
-// policyStatementLister reads the statements of a function's resource-based
-// policy (AWS-only, asserted like policyManager).
-type policyStatementLister interface {
-	PolicyStatements(ctx context.Context, functionName, qualifier string) (string, []sdrv.PermissionStatement, error)
-}
 
 // WithEnforceAuth tells the handler the server authenticates and authorizes
 // requests (EnforceAuth). The handler then also enforces the parts of Lambda
@@ -85,18 +79,25 @@ func createFunctionName(ref, accountID, region string) (name, invalid string) {
 // writeForeignRef answers a reference to a function in another account or
 // region, which does not exist on this server.
 func writeForeignRef(w http.ResponseWriter, ref string) {
-	writeError(w, http.StatusNotFound, "ResourceNotFoundException", "Function not found: "+ref)
+	writeErr(w, cerrors.New(cerrors.NotFound, "Function not found: "+ref))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
 func (*Handler) IAMService() string { return serviceName }
 
-// PublicRequest reports whether r is a call through a function URL whose
+// isLayerDownload reports whether r is a layer download.
+func isLayerDownload(r *http.Request) bool {
+	op, _ := classify(r)
+
+	return op == opDownloadLayerVersion
+}
+
+// isOpenFunctionURL reports whether r is a call through a function URL whose
 // AuthType is NONE. Lambda does not authenticate those calls (Lambda
 // Developer Guide, "Control access to Lambda function URLs"), so the gate lets
 // them through unsigned; the handler then requires the public grant.
-func (h *Handler) PublicRequest(r *http.Request) bool {
+func (h *Handler) isOpenFunctionURL(r *http.Request) bool {
 	if op, _ := classify(r); op != opInvokeFunctionURL {
 		return false
 	}
@@ -106,35 +107,18 @@ func (h *Handler) PublicRequest(r *http.Request) bool {
 	return ok && cfg.AuthType == urlAuthNone
 }
 
-// WriteAccessDenied writes the 403 Lambda returns when IAM denies a call:
-// AccessDeniedException with a {"Type":"User","Message":...} body, or the
-// function URL Forbidden response for a call through a function URL.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg string) {
-	if isFunctionURLHost(r.Host) {
-		writeFunctionURLForbidden(w)
-		return
-	}
-
-	writeAccessDenied(w, msg)
-}
-
-func writeAccessDenied(w http.ResponseWriter, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", "AccessDeniedException")
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(map[string]string{bodyType: "User", bodyMessage: msg})
-}
-
 func writeFunctionURLForbidden(w http.ResponseWriter) {
+	e := errorTable().Codes[cerrors.PermissionDenied]
+
 	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", "AccessDeniedException")
-	w.WriteHeader(http.StatusForbidden)
+	w.Header().Set("X-Amzn-Errortype", e.Type)
+	w.WriteHeader(e.Status)
 	_ = json.NewEncoder(w).Encode(map[string]string{bodyMessage: functionURLForbidden})
 }
 
 // resolveURL returns the function URL config r's host addresses.
 func (h *Handler) resolveURL(r *http.Request) (*sdrv.FunctionURLConfig, bool) {
-	resolver, ok := h.fn.(functionURLResolver)
+	resolver, ok := h.fn.(sdrv.LambdaFunctionURLResolver)
 	if !ok {
 		return nil, false
 	}
@@ -151,7 +135,7 @@ type functionPolicy struct {
 
 // policyStatements reads the resource-based policy of name for qualifier.
 func (h *Handler) policyStatements(r *http.Request, name, qualifier string) (functionPolicy, bool) {
-	lister, ok := h.fn.(policyStatementLister)
+	lister, ok := h.fn.(sdrv.LambdaPolicyStatements)
 	if !ok {
 		return functionPolicy{}, false
 	}

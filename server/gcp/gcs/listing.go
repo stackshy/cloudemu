@@ -3,16 +3,16 @@ package gcs
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// defaultMaxObjects is the objects.list page size when maxResults is unset.
 const defaultMaxObjects = 1000
 
-// listObjects serves objects.list.
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -20,7 +20,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 
 	maxResults, err := pageSize(q, defaultMaxObjects)
 	if err != nil {
-		writePreconditionOrErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -44,7 +44,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	// versions=true lists every generation (current + archived), not just the
 	// live objects. Real GCS retains prior generations on a versioned bucket.
 	listFn := h.bucket.ListObjects
-	if queryBool(q, "versions") && h.ext != nil {
+	if queryBool(q, "versions") {
 		listFn = h.ext.ListObjectGenerations
 	}
 

@@ -172,11 +172,6 @@ func writeAgentStream(w http.ResponseWriter, res *driver.InvokeAgentResult, with
 		events = splitChunks(events)
 	}
 
-	ct := res.ContentType
-	if ct == "" {
-		ct = contentTypeJSON
-	}
-
 	for i := range events {
 		if t, ok := events[i].payload.(tracePartJSON); ok && !withAgentIDs {
 			t.AgentID, t.AgentAliasID, t.AgentVersion = "", "", ""
@@ -185,7 +180,7 @@ func writeAgentStream(w http.ResponseWriter, res *driver.InvokeAgentResult, with
 	}
 
 	writeEventStream(w, map[string]string{
-		headerAgentSessionID: res.SessionID, headerAgentContentType: ct, headerAgentMemoryID: res.MemoryID,
+		headerAgentSessionID: res.SessionID, headerAgentContentType: res.ContentType, headerAgentMemoryID: res.MemoryID,
 	}, events)
 }
 

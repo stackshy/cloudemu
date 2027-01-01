@@ -2,6 +2,7 @@
 package gcs
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // GCS md5Hash is a content digest, not a security primitive
 	"crypto/sha256"
@@ -11,8 +12,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"maps"
-	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,11 +22,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	riamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
@@ -39,6 +42,7 @@ const (
 	gcsMaxPresignExpiry     = 7 * 24 * time.Hour
 	gcsDefaultMaxKeys       = 1000
 	gcsTimeFormat           = "2006-01-02T15:04:05Z"
+	dimBucketName           = "bucket_name"
 	gcsHoursPerDay          = 24
 	gcsDefaultStorageClass  = "STANDARD"
 )
@@ -52,7 +56,7 @@ var (
 
 type gcsObject struct {
 	Key                string
-	Data               []byte
+	Data               memstore.Body //clonegen:share
 	Size               int64
 	ContentType        string
 	LastModified       string
@@ -100,13 +104,18 @@ type gcsMultipartUpload struct {
 	id          string
 	key         string
 	contentType string
-	// mu guards parts: the SDK uploader sends parts concurrently (UploadPart
-	// writes) while ListParts/CompleteMultipartUpload read them.
-	mu        sync.Mutex
-	parts     map[int][]byte
+	// parts holds each part's bytes keyed by partKey: the SDK uploader sends
+	// parts concurrently while ListParts/CompleteMultipartUpload read them.
+	parts     *memstore.Store[[]byte] //clonegen:share
 	createdAt string
 }
 
+// bucketMeta is a stored bucket. Its own fields never change after create;
+// everything that does lives behind the stores and cells, which every clone
+// shares. A writer of an object holds it (Mock.objectOps), so a precondition
+// check and the write it guards are one step, and takes the bucket's record
+// lock (lockWrites) while it moves records between objects, versions and
+// softDeleted.
 type bucketMeta struct {
 	Name   string
 	Region string
@@ -114,32 +123,37 @@ type bucketMeta struct {
 	// store stays keyed by name and only buckets.list filters on the owner.
 	Project    string
 	CreatedAt  string
-	objects    *memstore.Store[*gcsObject]
-	lifecycle  *driver.LifecycleConfig
-	multiparts *memstore.Store[*gcsMultipartUpload]
+	objects    *memstore.Store[*gcsObject]          //clonegen:share
+	multiparts *memstore.Store[*gcsMultipartUpload] //clonegen:share
+	settings   *memstore.Cell[*bucketSettings]      //clonegen:share
+	// versions holds archived (non-current) object generations keyed by object
+	// key, oldest-first, populated on overwrite when versioning is enabled.
+	versions *memstore.Store[[]*gcsObject] //clonegen:share
+	// softDeleted holds the soft-deleted generations per key.
+	softDeleted *memstore.Store[[]*gcsObject] //clonegen:share
+	// softExpiry is the earliest hardDeleteTime in softDeleted, zero when there
+	// is none, so a write only sweeps once something has expired.
+	softExpiry *memstore.Cell[time.Time] //clonegen:share
+}
+
+// bucketSettings is everything a bucket patch changes. The configuration
+// documents are replaced, never edited in place, so clones share them.
+type bucketSettings struct {
 	versioning bool
 	// versioningSet records whether versioning has ever been explicitly
 	// configured, so the GCS wire layer can return {enabled:false} for a bucket
 	// that was disabled versus omitting the field for one never configured.
-	versioningSet bool
-	policy        *driver.BucketPolicy
-	corsConfig    *driver.CORSConfig
-	encryption    *driver.EncryptionConfig
-	tags          map[string]string
-
-	// writeMu serializes object writes so a precondition check and the write it
-	// guards are atomic. It is taken before mu, never after.
-	writeMu sync.Mutex
-
-	// mu guards the GCS-specific mutable fields below (location/storageClass,
-	// metageneration/updated, iamPolicy, lifecycle, and the archived version
-	// history).
-	mu             sync.Mutex
+	versioningSet  bool
+	lifecycle      *driver.LifecycleConfig  //clonegen:share
+	policy         *driver.BucketPolicy     //clonegen:share
+	corsConfig     *driver.CORSConfig       //clonegen:share
+	encryption     *driver.EncryptionConfig //clonegen:share
+	tags           map[string]string
 	location       string
 	storageClass   string
 	metageneration int64
 	updated        string
-	iamPolicy      []byte
+	iamPolicy      []byte //clonegen:share
 	// ublaEnabled / ublaLockedTime / publicAccessPrevention hold the bucket's
 	// iamConfiguration (Uniform Bucket-Level Access + Public Access Prevention).
 	// ublaLockedTime is stamped when UBLA is enabled and cleared when disabled,
@@ -159,25 +173,17 @@ type bucketMeta struct {
 	// GCS JSON ({"rule":[...]}), preserving every rule condition the wire layer
 	// received. It is the authoritative source for EvaluateLifecycle and
 	// ApplyLifecycleGCS; lifecycle (the portable subset) mirrors its age rules.
-	gcsLifecycleRaw []byte
-	// versions holds archived (non-current) object generations keyed by object
-	// key, oldest-first, populated on overwrite when versioning is enabled.
-	versions map[string][]*gcsObject
+	gcsLifecycleRaw []byte //clonegen:share
 	// notifications holds the bucket's Pub/Sub notification configs keyed by
 	// their minted numeric id, lazily created on first insert.
 	notifications map[string]driver.GCSNotificationConfig
 	// acl / defaultObjectACL are the bucket's legacy ACL and the default ACL
-	// stamped on new objects. nil means never materialized (a bucket restored
-	// from an older snapshot), which reads back as projectPrivate.
+	// stamped on new objects. A new bucket starts with projectPrivate.
 	acl              []aclEntry
 	defaultObjectACL []aclEntry
-	// softDeleteSeconds is the soft delete retention (0 disables it);
-	// softDeleted holds the soft-deleted generations per key, guarded by mu.
+	// softDeleteSeconds is the soft delete retention (0 disables it).
 	softDeleteSeconds   int64
 	softDeleteEffective string
-	softDeleted         map[string][]*gcsObject
-	// softExpiry orders the soft-deleted generations by hardDeleteTime.
-	softExpiry expiryQueue
 	// objectRetention reports whether objects may carry retention configs.
 	objectRetention       bool
 	defaultEventBasedHold bool
@@ -185,11 +191,23 @@ type bucketMeta struct {
 	extras map[string]json.RawMessage
 }
 
+// writeStripes is how many locks the buckets' writers share.
+const writeStripes = 64
+
 // Mock is an in-memory mock implementation of Google Cloud Storage.
 type Mock struct {
-	buckets    *memstore.Store[*bucketMeta]
+	buckets *memstore.Store[*bucketMeta]
+
+	// objectOps holds an object while it is written, copied or deleted, so its
+	// precondition check, its bytes in a storage engine and its record change as
+	// one step while other objects stay available.
+	objectOps idempotency.Keys
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+	// publisher and receivers get the object events; see notifications.go.
+	publisher EventPublisher
+	receivers []EventReceiver
 	// gen is the source of unique, monotonically increasing object generations.
 	gen atomic.Int64
 	// notifGen is the source of unique, monotonically increasing notification
@@ -198,6 +216,42 @@ type Mock struct {
 	// hmacKeys holds project-scoped service-account HMAC keys keyed by access id
 	// (Projects.hmacKeys). Lazily created in New so the store is always non-nil.
 	hmacKeys *memstore.Store[*hmacKeyRecord]
+	// resumables holds the open resumable upload sessions.
+	resumables resumableUploads
+	// writeMu serializes the changes to a bucket's live, noncurrent and
+	// soft-deleted records, so a generation moves between them in one step; a
+	// bucket always hashes to the same stripe. It is taken after objectOps, one
+	// stripe at a time, and never held during storage engine I/O.
+	writeMu [writeStripes]sync.Mutex
+}
+
+// lockWrites takes the bucket's record lock and returns its unlock.
+func (m *Mock) lockWrites(bucket string) (unlock func()) {
+	mu := &m.writeMu[crc32.ChecksumIEEE([]byte(bucket))%writeStripes]
+	mu.Lock()
+
+	return mu.Unlock
+}
+
+// editSettings changes a bucket's settings as one step. A failing fn leaves
+// them as they were.
+func (m *Mock) editSettings(bucket string, fn func(*bucketSettings) error) error {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	return bkt.settings.Mutate(func(p **bucketSettings) error { return fn(*p) })
+}
+
+// settingsOf returns a bucket's current settings, shared and read-only.
+func (m *Mock) settingsOf(bucket string) (*bucketSettings, error) {
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	return bkt.settings.Load(), nil
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -252,25 +306,32 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	m.buckets.Set(name, &bucketMeta{
-		Name:           name,
-		Region:         m.opts.Region,
-		Project:        projectctx.ProjectOr(ctx, m.opts.ProjectID),
-		CreatedAt:      now,
-		objects:        memstore.New[*gcsObject](),
-		multiparts:     memstore.New[*gcsMultipartUpload](),
-		metageneration: 1,
-		updated:        now,
-		versions:       make(map[string][]*gcsObject),
-
-		acl:              projectPrivateACL(),
-		defaultObjectACL: projectPrivateACL(),
-
+	bkt := newBucketMeta(&bucketSettings{
+		metageneration:      1,
+		updated:             now,
+		acl:                 projectPrivateACL(),
+		defaultObjectACL:    projectPrivateACL(),
 		softDeleteSeconds:   defaultSoftDeleteSeconds,
 		softDeleteEffective: now,
 	})
+	bkt.Name, bkt.Region, bkt.CreatedAt = name, m.opts.Region, now
+	bkt.Project = scope.ProjectOr(ctx, m.opts.ProjectID)
+
+	m.buckets.Set(name, bkt)
 
 	return nil
+}
+
+// newBucketMeta returns an unnamed bucket without objects.
+func newBucketMeta(settings *bucketSettings) *bucketMeta {
+	return &bucketMeta{
+		objects:     memstore.New[*gcsObject](),
+		multiparts:  memstore.New[*gcsMultipartUpload](),
+		settings:    memstore.NewCell(settings),
+		versions:    memstore.New[[]*gcsObject](),
+		softDeleted: memstore.New[[]*gcsObject](),
+		softExpiry:  memstore.NewCell(time.Time{}),
+	}
 }
 
 // objectETag derives GCS's opaque object etag: the base64 of a protobuf
@@ -312,18 +373,12 @@ func objectChecksums(data []byte, composite bool) (md5b64, crc32cb64 string) {
 	return md5b64, crc32cb64
 }
 
-// toInfo projects a stored object into the driver's ObjectInfo. When cloneMeta
-// is true the metadata map is deep-copied (callers that hand the info straight
-// to an external consumer); list paths pass false and clone only the page.
-func toInfo(o *gcsObject, cloneMeta bool) driver.ObjectInfo {
-	meta := o.Metadata
-	if cloneMeta {
-		meta = maps.Clone(o.Metadata)
-	}
-
+// toInfo projects a stored object into the driver's ObjectInfo, with its own
+// copy of the metadata.
+func toInfo(o *gcsObject) driver.ObjectInfo {
 	return driver.ObjectInfo{
 		Key: o.Key, Size: o.Size, ContentType: o.ContentType, ETag: objectETag(o.Generation, o.Metageneration),
-		LastModified: o.LastModified, Created: o.Created, Metadata: meta,
+		LastModified: o.LastModified, Created: o.Created, Metadata: maps.Clone(o.Metadata),
 		Generation: o.Generation, Metageneration: o.Metageneration,
 		MD5: o.MD5, CRC32C: o.CRC32C,
 		CacheControl: o.CacheControl, ContentEncoding: o.ContentEncoding,
@@ -337,35 +392,25 @@ func toInfo(o *gcsObject, cloneMeta bool) driver.ObjectInfo {
 	}
 }
 
-func (m *Mock) DeleteBucket(_ context.Context, name string) error {
+func (m *Mock) DeleteBucket(ctx context.Context, name string) error {
 	bkt, ok := m.buckets.Get(name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", name)
 	}
 
-	if bkt.objects.Len() > 0 || bucketHasNoncurrentVersions(bkt) {
-		return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q is not empty", name)
+	// Real GCS also refuses to delete a bucket that still holds noncurrent
+	// versions, with a 409 not-empty.
+	if bkt.objects.Len() > 0 || bkt.versions.Len() > 0 {
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonNotEmpty, "The bucket you tried to delete was not empty.")
 	}
 
 	m.buckets.Delete(name)
 
-	return nil
-}
-
-// bucketHasNoncurrentVersions reports whether any archived (noncurrent) object
-// generation is still retained. Real GCS refuses to delete a bucket that holds
-// noncurrent versions, not just live objects, with a 409 not-empty.
-func bucketHasNoncurrentVersions(bkt *bucketMeta) bool {
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	for _, versions := range bkt.versions {
-		if len(versions) > 0 {
-			return true
-		}
+	for _, chain := range bkt.softDeleted.All() {
+		storageengine.Retire(ctx, m.opts.StorageEngine, bodiesOf(chain)...)
 	}
 
-	return false
+	return nil
 }
 
 // BucketProject returns the project that owns bucket name.
@@ -402,6 +447,9 @@ func (m *Mock) ListBuckets(_ context.Context) ([]driver.BucketInfo, error) {
 	return result, nil
 }
 
+// objectOp is the objectOps key of an object; a bucket name has no slash.
+func objectOp(bucket, key string) string { return bucket + "/" + key }
+
 func (m *Mock) PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error {
 	_, err := m.putObject(ctx, bucket, key, data, contentType, metadata, nil, driver.GCSPrecondition{})
 
@@ -429,66 +477,83 @@ func (m *Mock) storeObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition, components int,
 ) (*driver.ObjectInfo, error) {
-	var oa driver.GCSObjectAttrs
-	if attrs != nil {
-		oa = *attrs
-	}
-
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if err := verifyChecksums(data, oa.ExpectedMD5, oa.ExpectedCRC32C); err != nil {
+	w := objectWrite{data: data, contentType: contentType, metadata: metadata, pre: pre, components: components}
+	if attrs != nil {
+		w.attrs = *attrs
+	}
+
+	if err := verifyChecksums(data, w.attrs.ExpectedMD5, w.attrs.ExpectedCRC32C); err != nil {
 		return nil, err
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
-
-	current, exists, err := m.checkWrite(bkt, key, pre, &oa)
+	info, changes, err := m.writeObject(ctx, bkt, key, &w)
 	if err != nil {
 		return nil, err
 	}
 
-	replaced, err := m.prepareReplace(ctx, bucket, bkt, current, exists)
+	m.emit(ctx, bucket, changes...)
+
+	dims := map[string]string{dimBucketName: bucket}
+	m.emitMetric(ctx, "api/request_count", 1, dims)
+	m.emitMetric(ctx, "network/received_bytes_count", float64(len(data)), dims)
+
+	return info, nil
+}
+
+// objectWrite is one object generation to be written.
+type objectWrite struct {
+	data        []byte
+	contentType string
+	metadata    map[string]string
+	attrs       driver.GCSObjectAttrs
+	pre         driver.GCSPrecondition
+	components  int
+}
+
+// writeObject stores a new generation of key while it holds the object.
+func (m *Mock) writeObject(
+	ctx context.Context, bkt *bucketMeta, key string, w *objectWrite,
+) (*driver.ObjectInfo, []objectChange, error) {
+	release := m.objectOps.HoldKeys(ctx, objectOp(bkt.Name, key))
+	defer release()
+
+	current, exists, err := m.checkWrite(bkt, key, w.pre, &w.attrs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	objACL, err := newObjectACL(bkt, attrs)
+	replaced, err := m.prepareReplace(bkt, current, exists)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
+	objACL, err := newObjectACL(bkt, &w.attrs)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	metaCopy := make(map[string]string, len(metadata))
-	maps.Copy(metaCopy, metadata)
+	metaCopy := make(map[string]string, len(w.metadata))
+	maps.Copy(metaCopy, w.metadata)
 
-	stored := dataCopy
-
-	if m.opts.StorageEngine != nil {
-		err := storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: bucket, Key: key, Data: dataCopy, ContentType: contentType, Metadata: metaCopy,
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		stored = nil
+	body, err := m.newBody(ctx, bkt, key, w.data, w.contentType, metaCopy)
+	if err != nil {
+		return nil, nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	md5b64, crc32cb64 := objectChecksums(data, components > 0)
+	md5b64, crc32cb64 := objectChecksums(w.data, w.components > 0)
 
 	obj := &gcsObject{
 		Key:                key,
-		Data:               stored,
-		Size:               int64(len(data)),
-		ContentType:        contentType,
+		Data:               body,
+		Size:               int64(len(w.data)),
+		ContentType:        w.contentType,
 		LastModified:       now,
 		Created:            now,
 		RetentionRef:       now,
@@ -497,38 +562,33 @@ func (m *Mock) storeObject(
 		Metageneration:     1,
 		MD5:                md5b64,
 		CRC32C:             crc32cb64,
-		CacheControl:       oa.CacheControl,
-		ContentEncoding:    oa.ContentEncoding,
-		ContentDisposition: oa.ContentDisposition,
-		ContentLanguage:    oa.ContentLanguage,
-		StorageClass:       defaultObjectStorageClass(bkt, oa.StorageClass),
+		CacheControl:       w.attrs.CacheControl,
+		ContentEncoding:    w.attrs.ContentEncoding,
+		ContentDisposition: w.attrs.ContentDisposition,
+		ContentLanguage:    w.attrs.ContentLanguage,
+		StorageClass:       defaultObjectStorageClass(bkt, w.attrs.StorageClass),
 		ACL:                objACL,
-		ComponentCount:     components,
-		CustomerKeySHA256:  oa.CustomerKeySHA256,
-		TemporaryHold:      oa.TemporaryHold,
-		EventBasedHold:     requestedHold(bkt, oa.EventBasedHold),
+		ComponentCount:     w.components,
+		CustomerKeySHA256:  w.attrs.CustomerKeySHA256,
+		TemporaryHold:      w.attrs.TemporaryHold,
+		EventBasedHold:     requestedHold(bkt, w.attrs.EventBasedHold),
 	}
 
-	if oa.Retention != nil {
-		obj.RetentionMode, obj.RetainUntil = oa.Retention.Mode, oa.Retention.RetainUntilTime
+	if r := w.attrs.Retention; r != nil {
+		obj.RetentionMode, obj.RetainUntil = r.Mode, r.RetainUntilTime
 	}
 
-	m.retire(bkt, key, replaced, now)
-	bkt.objects.Set(key, obj)
+	changes := m.replaceObject(ctx, bkt, obj, replaced, now)
 
-	dims := map[string]string{"bucket_name": bucket}
-	m.emitMetric(ctx, "api/request_count", 1, dims)
-	m.emitMetric(ctx, "network/received_bytes_count", float64(len(data)), dims)
-
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
-	return &info, nil
+	return &info, changes, nil
 }
 
 // checkWrite returns the live object under key after evaluating the write's
 // preconditions. A bad retention is rejected here, before any bytes reach the
-// storage engine. The caller holds bkt.writeMu.
+// storage engine. The caller holds the object's key.
 func (m *Mock) checkWrite(
 	bkt *bucketMeta, key string, pre driver.GCSPrecondition, attrs *driver.GCSObjectAttrs,
 ) (current *gcsObject, exists bool, err error) {
@@ -547,7 +607,7 @@ func (m *Mock) checkWrite(
 }
 
 // checkPrecondition evaluates GCS write preconditions against the object
-// currently stored under the key, returning a *driver.GCSPreconditionError when
+// currently stored under the key, returning driver.GCSReasonConditionNotMet when
 // a condition is not met.
 func checkPrecondition(pre driver.GCSPrecondition, current *gcsObject, exists bool) error {
 	var gen, metagen int64
@@ -572,7 +632,7 @@ func checkGenerationMatch(want *int64, gen int64, exists bool) error {
 	}
 
 	if (*want == 0 && exists) || (*want != 0 && (!exists || gen != *want)) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifGenerationMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifGenerationMatch")
 	}
 
 	return nil
@@ -584,7 +644,7 @@ func checkGenerationNotMatch(want *int64, gen int64, exists bool) error {
 	}
 
 	if (*want == 0 && !exists) || (exists && gen == *want) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifGenerationNotMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifGenerationNotMatch")
 	}
 
 	return nil
@@ -592,36 +652,36 @@ func checkGenerationNotMatch(want *int64, gen int64, exists bool) error {
 
 func checkMetagenerationConditions(pre driver.GCSPrecondition, metagen int64, exists bool) error {
 	if want := pre.IfMetagenerationMatch; want != nil && (!exists || metagen != *want) {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, "conditionNotMet: ifMetagenerationMatch")
 	}
 
 	if want := pre.IfMetagenerationNotMatch; want != nil && exists && metagen == *want {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
+		return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
+			"conditionNotMet: ifMetagenerationNotMatch")
 	}
 
 	return nil
 }
 
-// archiveVersion retains the current object generation when versioning is
-// enabled, so a versions=true listing can still surface it after an overwrite.
-// deletedAt stamps the generation's GCS timeDeleted (the instant it became
-// noncurrent), the same way real GCS reports when a version was superseded or
-// explicitly deleted.
-func archiveVersion(bkt *bucketMeta, key string, current *gcsObject, exists bool, deletedAt string) {
-	if !exists || !bkt.versioning {
-		return
+// archiveVersion keeps a replaced generation of a versioned bucket, so a
+// versions=true listing can still surface it. deletedAt stamps the generation's
+// GCS timeDeleted (the instant it became noncurrent), the same way real GCS
+// reports when a version was superseded or explicitly deleted. The caller holds
+// the record lock.
+func archiveVersion(bkt *bucketMeta, key string, replaced *gcsObject, deletedAt string) {
+	gone := replaced.Clone()
+	gone.Deleted = deletedAt
+
+	appendGeneration(bkt.versions, key, gone)
+}
+
+// appendGeneration adds obj to key's chain. A chain is append-only: a removal
+// builds a new one, so a reader's chain never changes under it. The caller
+// holds the record lock.
+func appendGeneration(chains *memstore.Store[[]*gcsObject], key string, obj *gcsObject) {
+	if !chains.Update(key, func(chain []*gcsObject) []*gcsObject { return append(chain, obj) }) {
+		chains.Set(key, []*gcsObject{obj})
 	}
-
-	current.Deleted = deletedAt
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.versions == nil {
-		bkt.versions = make(map[string][]*gcsObject)
-	}
-
-	bkt.versions[key] = append(bkt.versions[key], current)
 }
 
 // defaultObjectStorageClass resolves an object's storage class: the explicit
@@ -631,60 +691,73 @@ func defaultObjectStorageClass(bkt *bucketMeta, explicit string) string {
 		return strings.ToUpper(explicit)
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.storageClass != "" {
-		return bkt.storageClass
+	if class := bkt.settings.Load().storageClass; class != "" {
+		return class
 	}
 
 	return gcsDefaultStorageClass
 }
 
+// errNoSuchBucket is the error of an object read from a missing bucket.
+func errNoSuchBucket(bucket string) error {
+	return cerrors.NewReasonf(cerrors.NotFound, driver.GCSReasonNoSuchBucket, "bucket %q not found", bucket)
+}
+
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, errNoSuchBucket(bucket)
 	}
 
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	dataCopy, err := m.objectBytes(ctx, bucket, obj)
+	obj, dataCopy, err := m.readGeneration(ctx, bkt, key, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	dims := map[string]string{"bucket_name": bucket}
+	dims := map[string]string{dimBucketName: bucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
 	m.emitMetric(ctx, "network/sent_bytes_count", float64(obj.Size), dims)
 
 	return &driver.Object{
-		Info: toInfo(obj, true),
+		Info: toInfo(obj),
 		Data: dataCopy,
 	}, nil
 }
 
-// objectBytes returns a copy of an object's bytes, loading them from the
-// storage engine when one is wired and the in-memory copy was dropped.
-func (m *Mock) objectBytes(ctx context.Context, bucket string, obj *gcsObject) ([]byte, error) {
-	if m.opts.StorageEngine != nil && obj.Data == nil {
-		data, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: obj.Key})
-		if err != nil {
-			return nil, err
+// engineRef addresses the bytes of the bucket's object key in the storage
+// engine, under the project that owns the bucket.
+func (b *bucketMeta) engineRef(key string) config.StorageRef {
+	return config.StorageRef{Namespace: "gcp/gcs/" + b.Project, Bucket: b.Name, Key: key}
+}
+
+// newBody returns the body of a generation about to be stored, in the storage
+// engine when one is configured.
+func (m *Mock) newBody(
+	ctx context.Context, bkt *bucketMeta, key string, data []byte, contentType string, metadata map[string]string,
+) (memstore.Body, error) {
+	ref := bkt.engineRef(key)
+
+	return storageengine.Store(ctx, m.opts.StorageEngine, config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data, ContentType: contentType, Metadata: metadata,
+	})
+}
+
+// objectBytes returns a copy of the bytes of obj.
+func (m *Mock) objectBytes(ctx context.Context, obj *gcsObject) ([]byte, error) {
+	return storageengine.Load(ctx, m.opts.StorageEngine, obj.Data)
+}
+
+// readGeneration returns a generation of key, the live one when generation is
+// nil, and its bytes.
+func (m *Mock) readGeneration(ctx context.Context, bkt *bucketMeta, key string, generation *int64) (*gcsObject, []byte, error) {
+	return storageengine.Read(ctx, m.opts.StorageEngine, func() (*gcsObject, memstore.Body, error) {
+		obj, ok := findGeneration(bkt, key, generation)
+		if !ok {
+			return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
 		}
 
-		if ok {
-			return data, nil
-		}
-	}
-
-	dataCopy := make([]byte, len(obj.Data))
-	copy(dataCopy, obj.Data)
-
-	return dataCopy, nil
+		return obj, obj.Data, nil
+	})
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -702,59 +775,68 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
-
-	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
+	gone, err := m.removeObject(ctx, bkt, key, generation, pre)
+	if err != nil {
 		return err
 	}
 
+	m.emit(ctx, bucket, gone)
+
+	m.emitMetric(ctx, "api/request_count", 1, map[string]string{dimBucketName: bucket})
+
+	return nil
+}
+
+// removeObject is deleteObject while it holds the object. It
+// returns the event of the generation that went.
+func (m *Mock) removeObject(
+	ctx context.Context, bkt *bucketMeta, key string, generation *int64, pre driver.GCSPrecondition,
+) (objectChange, error) {
+	release := m.objectOps.HoldKeys(ctx, objectOp(bkt.Name, key))
+	defer release()
+
 	current, exists := bkt.objects.Get(key)
+	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
+		return objectChange{}, err
+	}
 
 	if generation != nil {
-		return m.deleteGeneration(ctx, bkt, bucket, key, *generation, current, exists)
+		gone, err := m.deleteGeneration(ctx, bkt, key, *generation, current, exists)
+		if err != nil {
+			return objectChange{}, err
+		}
+
+		return m.change(bkt, eventDelete, gone, nil), nil
 	}
 
 	if !exists {
-		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
+		return objectChange{}, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
 	}
+
+	versioning := bkt.settings.Load().versioning
 
 	// A retained-or-held live object cannot be deleted (WORM). On a versioned
 	// bucket a live delete only makes it noncurrent, which object retention
 	// allows.
-	if err := objectImmutable(m, bkt, current, bkt.versioning); err != nil {
-		return err
+	if err := m.objectImmutable(bkt, current, versioning); err != nil {
+		return objectChange{}, err
 	}
 
 	// Versioning-enabled live delete archives the current generation (it becomes
 	// noncurrent): real GCS retains it, listable via versions=true.
-	if bkt.versioning {
-		gone, err := m.detach(ctx, bucket, current)
-		if err != nil {
-			return err
-		}
+	if versioning {
+		unlock := m.lockWrites(bkt.Name)
+		defer unlock()
 
-		now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
-		archiveVersion(bkt, key, gone, true, now)
+		archiveVersion(bkt, key, current, m.opts.Clock.Now().UTC().Format(gcsTimeFormat))
 		bkt.objects.Delete(key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
-		return nil
+		return m.change(bkt, eventArchive, current, nil), nil
 	}
 
-	if err := m.softDeletePermanent(ctx, bucket, bkt, current); err != nil {
-		return err
-	}
+	m.deleteLive(ctx, bkt, current)
 
-	bkt.objects.Delete(key)
-
-	// Best-effort byte purge: the in-memory delete already succeeded, so a
-	// backing cleanup failure must not fail an idempotent object delete.
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
-
-	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
-
-	return nil
+	return m.change(bkt, eventDelete, current, nil), nil
 }
 
 // checkDeletePrecondition evaluates a delete's preconditions against the
@@ -792,74 +874,59 @@ func (m *Mock) DeleteObjectGCS(ctx context.Context, bucket, key string, generati
 }
 
 // deleteGeneration permanently removes one specific generation (live or
-// archived) of a key. Deletions addressed by generation are never archived.
+// archived) of a key. Deletions addressed by generation are never archived. The
+// caller holds the object. It returns the generation.
 func (m *Mock) deleteGeneration(
-	ctx context.Context, bkt *bucketMeta, bucket, key string, gen int64, current *gcsObject, liveExists bool,
-) error {
+	ctx context.Context, bkt *bucketMeta, key string, gen int64, current *gcsObject, liveExists bool,
+) (*gcsObject, error) {
 	if liveExists && current.Generation == gen {
-		if err := objectImmutable(m, bkt, current, false); err != nil {
-			return err
+		if err := m.objectImmutable(bkt, current, false); err != nil {
+			return nil, err
 		}
 
-		if err := m.softDeletePermanent(ctx, bucket, bkt, current); err != nil {
-			return err
-		}
+		m.deleteLive(ctx, bkt, current)
 
-		bkt.objects.Delete(key)
-		m.purgeIfGone(ctx, bkt, bucket, key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
-
-		return nil
+		return current, nil
 	}
 
-	bkt.mu.Lock()
+	gone, bodies, err := m.deleteVersion(bkt, key, gen)
+	storageengine.Retire(ctx, m.opts.StorageEngine, bodies...)
 
-	versions := bkt.versions[key]
-	for i, v := range versions {
-		if v.Generation != gen {
-			continue
-		}
-
-		if err := m.immutableLocked(bkt, v, false); err != nil {
-			bkt.mu.Unlock()
-			return err
-		}
-
-		m.softDeleteLocked(bkt, v)
-
-		bkt.versions[key] = append(versions[:i:i], versions[i+1:]...)
-		if len(bkt.versions[key]) == 0 {
-			delete(bkt.versions, key)
-		}
-
-		bkt.mu.Unlock()
-		m.purgeIfGone(ctx, bkt, bucket, key)
-		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
-
-		return nil
-	}
-
-	bkt.mu.Unlock()
-
-	return cerrors.Newf(cerrors.NotFound, "object %q generation %d not found in bucket %q", key, gen, bucket)
+	return gone, err
 }
 
-// purgeIfGone drops the storage-engine bytes for a key only once no live or
-// archived generation references it (the engine is keyed by bucket/key).
-func (m *Mock) purgeIfGone(ctx context.Context, bkt *bucketMeta, bucket, key string) {
-	if bkt.objects.Has(key) {
+// deleteVersion removes one noncurrent generation of key. It returns the
+// generation and the bodies nothing uses any more.
+func (m *Mock) deleteVersion(bkt *bucketMeta, key string, gen int64) (*gcsObject, []memstore.Body, error) {
+	unlock := m.lockWrites(bkt.Name)
+	defer unlock()
+
+	versions, _ := bkt.versions.Get(key)
+
+	i := slices.IndexFunc(versions, func(v *gcsObject) bool { return v.Generation == gen })
+	if i < 0 {
+		return nil, nil, cerrors.Newf(cerrors.NotFound, "object %q generation %d not found in bucket %q", key, gen, bkt.Name)
+	}
+
+	if err := m.objectImmutable(bkt, versions[i], false); err != nil {
+		return nil, nil, err
+	}
+
+	gone := versions[i]
+	bodies := m.softDelete(bkt, gone)
+	setChain(bkt.versions, key, slices.Concat(versions[:i], versions[i+1:]))
+
+	return gone, bodies, nil
+}
+
+// setChain replaces key's chain; an empty one is removed.
+func setChain(chains *memstore.Store[[]*gcsObject], key string, chain []*gcsObject) {
+	if len(chain) == 0 {
+		chains.Delete(key)
 		return
 	}
 
-	bkt.mu.Lock()
-	remaining := len(bkt.versions[key])
-	bkt.mu.Unlock()
-
-	if remaining > 0 {
-		return
-	}
-
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
+	chains.Set(key, chain)
 }
 
 // GetObjectGCS returns an object's bytes+info, selecting a specific generation
@@ -867,24 +934,19 @@ func (m *Mock) purgeIfGone(ctx context.Context, bkt *bucketMeta, bucket, key str
 func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation *int64) (*driver.Object, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, errNoSuchBucket(bucket)
 	}
 
-	obj, ok := findGeneration(bkt, key, generation)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	dataCopy, err := m.objectBytes(ctx, bucket, obj)
+	obj, dataCopy, err := m.readGeneration(ctx, bkt, key, generation)
 	if err != nil {
 		return nil, err
 	}
 
-	dims := map[string]string{"bucket_name": bucket}
+	dims := map[string]string{dimBucketName: bucket}
 	m.emitMetric(ctx, "api/request_count", 1, dims)
 	m.emitMetric(ctx, "network/sent_bytes_count", float64(obj.Size), dims)
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
 	return &driver.Object{Info: info, Data: dataCopy}, nil
@@ -895,7 +957,7 @@ func (m *Mock) GetObjectGCS(ctx context.Context, bucket, key string, generation 
 func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *int64) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, errNoSuchBucket(bucket)
 	}
 
 	obj, ok := findGeneration(bkt, key, generation)
@@ -903,7 +965,7 @@ func (m *Mock) HeadObjectGCS(_ context.Context, bucket, key string, generation *
 		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 	info.RetentionExpiration = retentionExpiration(bkt, obj)
 
 	return &info, nil
@@ -921,10 +983,9 @@ func findGeneration(bkt *bucketMeta, key string, generation *int64) (*gcsObject,
 		return current, true
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	versions, _ := bkt.versions.Get(key)
 
-	for _, v := range bkt.versions[key] {
+	for _, v := range versions {
 		if v.Generation == *generation {
 			return v, true
 		}
@@ -936,7 +997,7 @@ func findGeneration(bkt *bucketMeta, key string, generation *int64) (*gcsObject,
 func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, errNoSuchBucket(bucket)
 	}
 
 	obj, ok := bkt.objects.Get(key)
@@ -944,118 +1005,20 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
 
-	info := toInfo(obj, true)
+	info := toInfo(obj)
 
 	return &info, nil
-}
-
-func (m *Mock) ListObjects(ctx context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	filter, err := newListFilter(&opts)
-	if err != nil {
-		return nil, err
-	}
-
-	allKeys := bkt.objects.Keys()
-	sort.Strings(allKeys)
-
-	var matchedObjects []driver.ObjectInfo
-
-	commonPrefixSet := make(map[string]struct{})
-
-	for _, k := range allKeys {
-		if !filter.match(k, commonPrefixSet) {
-			continue
-		}
-
-		obj, objOk := bkt.objects.Get(k)
-		if !objOk {
-			continue
-		}
-
-		matchedObjects = append(matchedObjects, toInfo(obj, false))
-	}
-
-	entries := foldedListEntries(matchedObjects, commonPrefixSet)
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = gcsDefaultMaxKeys
-	}
-
-	page, err := pagination.Paginate(entries, opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects, prefixes := splitListPage(page.Items)
-
-	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: prefixes,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// gcsListEntry is one item in a folded delimiter listing (either a matched
-// object or a rolled-up common prefix) carrying the lexicographic sort key.
-type gcsListEntry struct {
-	name     string
-	isPrefix bool
-	obj      driver.ObjectInfo
-}
-
-// foldedListEntries merges the matched objects and rolled-up common prefixes
-// into a single lexicographically sorted stream, so a delimiter listing counts
-// each prefix toward maxResults and returns it on exactly one page (the page
-// position is carried in the offset token). Prefixes are already deduped by the
-// set, so each appears once.
-func foldedListEntries(objects []driver.ObjectInfo, prefixSet map[string]struct{}) []gcsListEntry {
-	entries := make([]gcsListEntry, 0, len(objects)+len(prefixSet))
-
-	for i := range objects {
-		entries = append(entries, gcsListEntry{name: objects[i].Key, obj: objects[i]})
-	}
-
-	for p := range prefixSet {
-		entries = append(entries, gcsListEntry{name: p, isPrefix: true})
-	}
-
-	sort.SliceStable(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
-
-	return entries
-}
-
-// splitListPage separates a folded page back into object infos and common
-// prefixes (order preserved). Object metadata is cloned only for the page
-// actually returned: cloning every match would make a paged scan O(bucket)
-// allocations per request.
-func splitListPage(items []gcsListEntry) (objects []driver.ObjectInfo, prefixes []string) {
-	for i := range items {
-		if items[i].isPrefix {
-			prefixes = append(prefixes, items[i].name)
-			continue
-		}
-
-		info := items[i].obj
-		info.Metadata = maps.Clone(info.Metadata)
-		objects = append(objects, info)
-	}
-
-	return objects, prefixes
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
 	if err := validateObjectName(dstKey); err != nil {
 		return err
 	}
+
+	// Both objects are held: the source's bytes must not change between reading
+	// its metadata and the storage engine copying them.
+	release := m.objectOps.HoldKeys(ctx, objectOp(dstBucket, dstKey), objectOp(src.Bucket, src.Key))
+	defer release()
 
 	srcBkt, ok := m.buckets.Get(src.Bucket)
 	if !ok {
@@ -1072,48 +1035,48 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return cerrors.Newf(cerrors.NotFound, "destination bucket %q not found", dstBucket)
 	}
 
-	dstBkt.writeMu.Lock()
-	defer dstBkt.writeMu.Unlock()
-
-	dstCurrent, dstExists := dstBkt.objects.Get(dstKey)
-
-	replaced, err := m.prepareReplace(ctx, dstBucket, dstBkt, dstCurrent, dstExists)
+	changes, err := m.writeCopy(ctx, dstBkt, dstKey, srcObj)
 	if err != nil {
 		return err
 	}
 
-	dataCopy := make([]byte, len(srcObj.Data))
-	copy(dataCopy, srcObj.Data)
+	release()
+
+	m.emit(ctx, dstBucket, changes...)
+
+	dims := map[string]string{dimBucketName: dstBucket}
+	m.emitMetric(ctx, "api/request_count", 1, dims)
+
+	return nil
+}
+
+// writeCopy stores a copy of srcObj as a new generation of dstKey. The caller
+// holds both objects.
+func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string, srcObj *gcsObject) ([]objectChange, error) {
+	dstCurrent, dstExists := dstBkt.objects.Get(dstKey)
+
+	replaced, err := m.prepareReplace(dstBkt, dstCurrent, dstExists)
+	if err != nil {
+		return nil, err
+	}
 
 	meta := make(map[string]string, len(srcObj.Metadata))
-	for k, v := range srcObj.Metadata {
-		meta[k] = v
-	}
-
-	stored := dataCopy
-
-	if m.opts.StorageEngine != nil {
-		err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			config.StorageRef{Bucket: dstBucket, Key: dstKey},
-			config.StorageRef{Bucket: src.Bucket, Key: src.Key})
-		if err != nil {
-			return err
-		}
-
-		stored = nil
-	}
+	maps.Copy(meta, srcObj.Metadata)
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	dstACL, err := newObjectACL(dstBkt, nil)
+	dstACL, err := newObjectACL(dstBkt, &driver.GCSObjectAttrs{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	m.retire(dstBkt, dstKey, replaced, copyNow)
+	body, err := storageengine.Copy(ctx, m.opts.StorageEngine, dstBkt.engineRef(dstKey), srcObj.Data)
+	if err != nil {
+		return nil, err
+	}
 
-	dstBkt.objects.Set(dstKey, &gcsObject{
-		Key: dstKey, Data: stored, Size: srcObj.Size, ContentType: srcObj.ContentType,
+	return m.replaceObject(ctx, dstBkt, &gcsObject{
+		Key: dstKey, Data: body, Size: srcObj.Size, ContentType: srcObj.ContentType,
 		LastModified: copyNow, Created: copyNow, RetentionRef: copyNow,
 		Metadata: meta, Generation: m.gen.Add(1), Metageneration: 1,
 		MD5: srcObj.MD5, CRC32C: srcObj.CRC32C,
@@ -1124,18 +1087,13 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		ComponentCount:    srcObj.ComponentCount,
 		CustomerKeySHA256: srcObj.CustomerKeySHA256,
 		EventBasedHold:    bucketDefaultHold(dstBkt),
-	})
-
-	dims := map[string]string{"bucket_name": dstBucket}
-	m.emitMetric(ctx, "api/request_count", 1, dims)
-
-	return nil
+	}, replaced, copyNow), nil
 }
 
 // GeneratePresignedURL generates a mock presigned URL.
 // Note: expiry is tracked in the URL but not enforced on use, a mock limitation.
 func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRequest) (*driver.PresignedURL, error) {
-	if req.Method != http.MethodGet && req.Method != http.MethodPut {
+	if req.Method != driver.PresignedMethodGet && req.Method != driver.PresignedMethodPut {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "method must be GET or PUT, got %q", req.Method)
 	}
 
@@ -1184,7 +1142,7 @@ func (m *Mock) CreateMultipartUpload(
 		id:          uploadID,
 		key:         key,
 		contentType: contentType,
-		parts:       make(map[int][]byte),
+		parts:       memstore.New[[]byte](),
 		createdAt:   now,
 	})
 
@@ -1221,9 +1179,7 @@ func (m *Mock) UploadPart(
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
-	mp.mu.Lock()
-	mp.parts[partNumber] = dataCopy
-	mp.mu.Unlock()
+	mp.parts.Set(partKey(partNumber), dataCopy)
 
 	etag := fmt.Sprintf("%x", sha256.Sum256(data))
 
@@ -1245,18 +1201,11 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 		return nil, err
 	}
 
-	mp.mu.Lock()
-	defer mp.mu.Unlock()
+	parts := mp.parts.All()
+	out := make([]driver.UploadPart, 0, len(parts))
 
-	nums := make([]int, 0, len(mp.parts))
-	for n := range mp.parts {
-		nums = append(nums, n)
-	}
-	sort.Ints(nums)
-
-	out := make([]driver.UploadPart, 0, len(nums))
-	for _, n := range nums {
-		data := mp.parts[n]
+	for k, data := range parts {
+		n, _ := strconv.Atoi(k)
 		out = append(out, driver.UploadPart{
 			PartNumber: n,
 			ETag:       fmt.Sprintf("%x", sha256.Sum256(data)),
@@ -1264,7 +1213,14 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 		})
 	}
 
+	sort.Slice(out, func(i, j int) bool { return out[i].PartNumber < out[j].PartNumber })
+
 	return out, nil
+}
+
+// partKey is the key of a part in an upload's parts store.
+func partKey(partNumber int) string {
+	return strconv.Itoa(partNumber)
 }
 
 func (m *Mock) CompleteMultipartUpload(
@@ -1280,53 +1236,62 @@ func (m *Mock) CompleteMultipartUpload(
 		return err
 	}
 
-	mp.mu.Lock()
-	for _, p := range parts {
-		if _, exists := mp.parts[p.PartNumber]; !exists {
-			mp.mu.Unlock()
-			return cerrors.Newf(cerrors.InvalidArgument, "part %d not found in upload %q", p.PartNumber, uploadID)
-		}
-	}
-	data := assembleGCSPartsInOrder(mp.parts, parts)
-	mp.mu.Unlock()
-
-	md5b64, crc32cb64 := checksums(data)
-
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
-
-	current, exists := bkt.objects.Get(key)
-
-	replaced, err := m.prepareReplace(ctx, bucket, bkt, current, exists)
+	data, err := assembleParts(mp, parts)
 	if err != nil {
 		return err
 	}
 
-	stored := data
+	changes, err := m.writeMultipart(ctx, bkt, key, mp, data)
+	if err != nil {
+		return err
+	}
 
-	if m.opts.StorageEngine != nil {
-		err = storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-			Bucket: bucket, Key: key, Data: data, ContentType: mp.contentType,
-		})
-		if err != nil {
-			return err
-		}
+	m.emit(ctx, bucket, changes...)
 
-		stored = nil
+	dims := map[string]string{dimBucketName: bucket}
+	m.emitMetric(ctx, "api/request_count", 1, dims)
+	m.emitMetric(ctx, "network/received_bytes_count", float64(len(data)), dims)
+
+	return nil
+}
+
+// writeMultipart stores the assembled parts of mp as a new generation of key
+// and ends the upload.
+func (m *Mock) writeMultipart(
+	ctx context.Context, bkt *bucketMeta, key string, mp *gcsMultipartUpload, data []byte,
+) ([]objectChange, error) {
+	release := m.objectOps.HoldKeys(ctx, objectOp(bkt.Name, key))
+	defer release()
+
+	// Another call may have completed or aborted the upload meanwhile.
+	if !bkt.multiparts.Has(mp.id) {
+		return nil, cerrors.Newf(cerrors.NotFound, "upload %q not found", mp.id)
+	}
+
+	current, exists := bkt.objects.Get(key)
+
+	replaced, err := m.prepareReplace(bkt, current, exists)
+	if err != nil {
+		return nil, err
 	}
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	mpACL, err := newObjectACL(bkt, nil)
+	mpACL, err := newObjectACL(bkt, &driver.GCSObjectAttrs{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	m.retire(bkt, key, replaced, completeNow)
+	body, err := m.newBody(ctx, bkt, key, data, mp.contentType, nil)
+	if err != nil {
+		return nil, err
+	}
 
-	bkt.objects.Set(key, &gcsObject{
+	md5b64, crc32cb64 := checksums(data)
+
+	changes := m.replaceObject(ctx, bkt, &gcsObject{
 		Key:            key,
-		Data:           stored,
+		Data:           body,
 		Size:           int64(len(data)),
 		ContentType:    mp.contentType,
 		LastModified:   completeNow,
@@ -1340,24 +1305,27 @@ func (m *Mock) CompleteMultipartUpload(
 		StorageClass:   defaultObjectStorageClass(bkt, ""),
 		ACL:            mpACL,
 		EventBasedHold: bucketDefaultHold(bkt),
-	})
+	}, replaced, completeNow)
 
-	bkt.multiparts.Delete(uploadID)
+	bkt.multiparts.Delete(mp.id)
 
-	dims := map[string]string{"bucket_name": bucket}
-	m.emitMetric(ctx, "api/request_count", 1, dims)
-	m.emitMetric(ctx, "network/received_bytes_count", float64(len(data)), dims)
-
-	return nil
+	return changes, nil
 }
 
-func assembleGCSPartsInOrder(allParts map[int][]byte, parts []driver.UploadPart) []byte {
+// assembleParts joins the listed parts in the order given.
+func assembleParts(mp *gcsMultipartUpload, parts []driver.UploadPart) ([]byte, error) {
 	var data []byte
+
 	for _, p := range parts {
-		data = append(data, allParts[p.PartNumber]...)
+		part, ok := mp.parts.Get(partKey(p.PartNumber))
+		if !ok {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "part %d not found in upload %q", p.PartNumber, mp.id)
+		}
+
+		data = append(data, part...)
 	}
 
-	return data
+	return data, nil
 }
 
 func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID string) error {
@@ -1370,7 +1338,9 @@ func (m *Mock) AbortMultipartUpload(_ context.Context, bucket, key, uploadID str
 		return err
 	}
 
-	bkt.multiparts.Delete(uploadID)
+	if !bkt.multiparts.Delete(uploadID) {
+		return cerrors.Newf(cerrors.NotFound, "upload %q not found", uploadID)
+	}
 
 	return nil
 }
@@ -1403,149 +1373,135 @@ func (m *Mock) ListMultipartUploads(_ context.Context, bucket string) ([]driver.
 // SetBucketVersioning enables or disables versioning on a bucket.
 // Note: this sets the flag but does not maintain object version history, a mock limitation.
 func (m *Mock) SetBucketVersioning(_ context.Context, bucket string, enabled bool) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.versioning, s.versioningSet = enabled, true
 
-	bkt.versioning = enabled
-	bkt.versioningSet = true
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, err
 	}
 
-	return bkt.versioning, nil
+	return s.versioning, nil
 }
 
 func (m *Mock) PutBucketPolicy(_ context.Context, bucket string, policy driver.BucketPolicy) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.policy = &policy
 
-	p := policy
-	bkt.policy = &p
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) GetBucketPolicy(_ context.Context, bucket string) (*driver.BucketPolicy, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	if bkt.policy == nil {
+	if s.policy == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no policy set for bucket %q", bucket)
 	}
 
-	p := *bkt.policy
+	out := *s.policy
 
-	return &p, nil
+	return &out, nil
 }
 
 func (m *Mock) DeleteBucketPolicy(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.policy = nil
 
-	bkt.policy = nil
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) PutCORSConfig(_ context.Context, bucket string, cfg driver.CORSConfig) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.corsConfig = &cfg
 
-	c := cfg
-	bkt.corsConfig = &c
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) GetCORSConfig(_ context.Context, bucket string) (*driver.CORSConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	if bkt.corsConfig == nil {
+	if s.corsConfig == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no CORS config set for bucket %q", bucket)
 	}
 
-	c := *bkt.corsConfig
+	out := *s.corsConfig
 
-	return &c, nil
+	return &out, nil
 }
 
 func (m *Mock) DeleteCORSConfig(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.corsConfig = nil
 
-	bkt.corsConfig = nil
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.EncryptionConfig) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.encryption = &cfg
 
-	e := cfg
-	bkt.encryption = &e
-
-	return nil
+		return nil
+	})
 }
 
 func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.EncryptionConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	if bkt.encryption == nil {
+	if s.encryption == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no encryption config set for bucket %q", bucket)
 	}
 
-	e := *bkt.encryption
+	out := *s.encryption
 
-	return &e, nil
+	return &out, nil
 }
 
 // PutObjectTagging sets labels on an object.
-func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
+func (m *Mock) PutObjectTagging(ctx context.Context, bucket, key string, tags map[string]string) error {
+	copied := make(map[string]string, len(tags))
+	maps.Copy(copied, tags)
+
+	return m.setObjectTags(ctx, bucket, key, copied)
+}
+
+// setObjectTags replaces the labels of a live object.
+func (m *Mock) setObjectTags(ctx context.Context, bucket, key string, tags map[string]string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
+
+	found, err := bkt.objects.Mutate(key, func(p **gcsObject) error {
+		(*p).Tags = tags
+
+		return nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
 
-	copied := make(map[string]string, len(tags))
-	for k, v := range tags {
-		copied[k] = v
-	}
-
-	obj.Tags = copied
-
-	return nil
+	return err
 }
 
 // GetObjectTagging returns labels for an object.
@@ -1573,72 +1529,44 @@ func (m *Mock) GetObjectTagging(_ context.Context, bucket, key string) (map[stri
 }
 
 // DeleteObjectTagging removes all labels from an object.
-func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	obj.Tags = nil
-
-	return nil
+func (m *Mock) DeleteObjectTagging(ctx context.Context, bucket, key string) error {
+	return m.setObjectTags(ctx, bucket, key, nil)
 }
 
 // PutBucketTagging replaces the labels on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if err := validateLabels(tags); err != nil {
+			return err
+		}
 
-	if err := validateLabels(tags); err != nil {
-		return err
-	}
+		s.tags = make(map[string]string, len(tags))
+		maps.Copy(s.tags, tags)
 
-	copied := make(map[string]string, len(tags))
-	for k, v := range tags {
-		copied[k] = v
-	}
-
-	bkt.tags = copied
-
-	return nil
+		return nil
+	})
 }
 
 // GetBucketTagging returns labels for a bucket.
 func (m *Mock) GetBucketTagging(_ context.Context, bucket string) (map[string]string, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	if bkt.tags == nil {
-		return map[string]string{}, nil
-	}
+	tags := make(map[string]string, len(s.tags))
+	maps.Copy(tags, s.tags)
 
-	copied := make(map[string]string, len(bkt.tags))
-	for k, v := range bkt.tags {
-		copied[k] = v
-	}
-
-	return copied, nil
+	return tags, nil
 }
 
 // DeleteBucketTagging removes all labels from a bucket.
 func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.tags = nil
 
-	bkt.tags = nil
-
-	return nil
+		return nil
+	})
 }
 
 // PutObjectGCS writes an object honoring GCS write preconditions and returns the
@@ -1647,22 +1575,24 @@ func (m *Mock) PutObjectGCS(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
-	return m.putObject(ctx, bucket, key, data, contentType, metadata, attrs, pre)
+	return m.putObject(ctx, bucket, key, data, cmp.Or(contentType, defaultContentType), metadata, attrs, pre)
 }
 
 // UpdateObjectGCS mutates an existing object's system properties and/or custom
 // metadata without touching its data, bumping metageneration. A failed pre
-// returns a *driver.GCSPreconditionError.
+// returns driver.GCSReasonConditionNotMet.
+//
+//nolint:gocritic // upd is passed by value to match the driver interface contract.
 func (m *Mock) UpdateObjectGCS(
-	_ context.Context, bucket, key string, upd driver.GCSObjectUpdate, pre driver.GCSPrecondition,
+	ctx context.Context, bucket, key string, upd driver.GCSObjectUpdate, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.writeMu.Lock()
-	defer bkt.writeMu.Unlock()
+	release := m.objectOps.HoldKeys(ctx, objectOp(bucket, key))
+	defer release()
 
 	cur, ok := bkt.objects.Get(key)
 	if !ok {
@@ -1673,8 +1603,8 @@ func (m *Mock) UpdateObjectGCS(
 		return nil, err
 	}
 
-	next := *cur
-	if err := m.updateRetention(bkt, cur, &next, &upd); err != nil {
+	next := cur.Clone()
+	if err := m.updateRetention(bkt, cur, next, &upd); err != nil {
 		return nil, err
 	}
 
@@ -1684,7 +1614,7 @@ func (m *Mock) UpdateObjectGCS(
 	next.LastModified = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
 	if upd.Replace {
-		clearMutableProperties(&next)
+		clearMutableProperties(next)
 		next.Metadata = mergeMetadata(nil, upd.Metadata)
 	} else {
 		next.Metadata = mergeMetadata(cur.Metadata, upd.Metadata)
@@ -1711,10 +1641,15 @@ func (m *Mock) UpdateObjectGCS(
 		next.EventBasedHold = *upd.EventBasedHold
 	}
 
-	bkt.objects.Set(key, &next)
+	bkt.objects.Set(key, next)
+	updated := m.change(bkt, eventMetadataUpdate, next, nil)
 
-	info := toInfo(&next, true)
-	info.RetentionExpiration = retentionExpiration(bkt, &next)
+	release()
+
+	m.emit(ctx, bucket, updated)
+
+	info := toInfo(next)
+	info.RetentionExpiration = retentionExpiration(bkt, next)
 
 	return &info, nil
 }
@@ -1753,231 +1688,95 @@ func mergeMetadata(cur map[string]string, patch map[string]*string) map[string]s
 	return out
 }
 
-// ListObjectGenerations returns every generation (current + archived) of the
-// objects matching opts, for a versions=true listing.
-func (m *Mock) ListObjectGenerations(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return listEntries(collectAllVersions(bkt), &opts)
-}
-
-// listEntries filters, folds, sorts and pages a generation listing.
-func listEntries(all []*gcsObject, opts *driver.ListOptions) (*driver.ListResult, error) {
-	filter, err := newListFilter(opts)
-	if err != nil {
-		return nil, err
-	}
-
-	var matched []driver.ObjectInfo
-
-	prefixes := make(map[string]struct{})
-
-	for _, o := range all {
-		if !filter.match(o.Key, prefixes) {
-			continue
-		}
-
-		matched = append(matched, toInfo(o, false))
-	}
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = gcsDefaultMaxKeys
-	}
-
-	page, err := pagination.Paginate(foldedListEntries(matched, prefixes), opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects, common := splitListPage(page.Items)
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: common,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// collectAllVersions returns archived-then-current generations for every key
-// (including keys whose live generation was deleted but whose noncurrent
-// generations are retained), sorted by (key, generation) so a versioned listing
-// is deterministic.
-func collectAllVersions(bkt *bucketMeta) []*gcsObject {
-	liveKeys := bkt.objects.Keys()
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	seen := make(map[string]struct{}, len(liveKeys))
-
-	var all []*gcsObject
-
-	for _, k := range liveKeys {
-		seen[k] = struct{}{}
-
-		if archived := bkt.versions[k]; len(archived) > 0 {
-			all = append(all, archived...)
-		}
-
-		if cur, ok := bkt.objects.Get(k); ok {
-			all = append(all, cur)
-		}
-	}
-
-	// Keys whose live generation was deleted keep their noncurrent generations
-	// on a versioned bucket: real GCS still lists these under versions=true.
-	for k, archived := range bkt.versions {
-		if _, live := seen[k]; live {
-			continue
-		}
-
-		all = append(all, archived...)
-	}
-
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].Key != all[j].Key {
-			return all[i].Key < all[j].Key
-		}
-
-		return all[i].Generation < all[j].Generation
-	})
-
-	return all
-}
-
 // SetBucketAttrsGCS records the bucket's location and default storage class;
 // empty values leave the current value unchanged.
 func (m *Mock) SetBucketAttrsGCS(_ context.Context, bucket, location, storageClass string) error {
-	// Real GCS normalizes and returns bucket locations in upper case
-	// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
-	location = strings.ToUpper(location)
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if location != "" {
+			// Real GCS normalizes and returns bucket locations in upper case
+			// (e.g. "US-CENTRAL1", "EU"), regardless of the case supplied at create.
+			s.location = strings.ToUpper(location)
+			if err := validateLocation(s.location); err != nil {
+				return err
+			}
+		}
 
-	if err := validateLocation(location); err != nil {
-		return err
-	}
+		if storageClass != "" {
+			if err := validateStorageClass(storageClass); err != nil {
+				return err
+			}
+			s.storageClass = strings.ToUpper(storageClass)
+		}
 
-	if err := validateStorageClass(storageClass); err != nil {
-		return err
-	}
-
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if location != "" {
-		bkt.location = location
-	}
-
-	if storageClass != "" {
-		bkt.storageClass = strings.ToUpper(storageClass)
-	}
-
-	return nil
+		return nil
+	})
 }
 
-// BucketAttrsGCS returns the bucket's GCS-specific attributes.
+// BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
+// defaults of those that were never set.
 func (m *Mock) BucketAttrsGCS(_ context.Context, bucket string) (driver.GCSBucketMeta, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return driver.GCSBucketMeta{}, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return driver.GCSBucketMeta{}, err
 	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
 
 	return driver.GCSBucketMeta{
-		Location:       bkt.location,
-		StorageClass:   bkt.storageClass,
-		Metageneration: bkt.metageneration,
-		Updated:        bkt.updated,
-		Versioning:     bkt.versioning,
-		VersioningSet:  bkt.versioningSet,
+		Location:       cmp.Or(s.location, defaultBucketLocation),
+		StorageClass:   cmp.Or(s.storageClass, defaultStorageClass),
+		Metageneration: max(s.metageneration, 1),
+		Updated:        s.updated,
+		Versioning:     s.versioning,
+		VersioningSet:  s.versioningSet,
 	}, nil
-}
-
-// CheckBucketGCS checks that the bucket exists and meets the metageneration
-// conditions of pre.
-func (m *Mock) CheckBucketGCS(_ context.Context, bucket string, pre driver.GCSPrecondition) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %s not found", bucket)
-	}
-
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if want := pre.IfMetagenerationMatch; want != nil && bkt.metageneration != *want {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationMatch"}
-	}
-
-	if want := pre.IfMetagenerationNotMatch; want != nil && bkt.metageneration == *want {
-		return &driver.GCSPreconditionError{Message: "conditionNotMet: ifMetagenerationNotMatch"}
-	}
-
-	return nil
 }
 
 // TouchBucket bumps the bucket's metageneration and updated timestamp.
 func (m *Mock) TouchBucket(_ context.Context, bucket string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		s.metageneration++
+		s.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	bkt.metageneration++
-	bkt.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
-
-	return nil
+		return nil
+	})
 }
 
 // CompareAndSetBucketIAMPolicy atomically checks expectedEtag against the
 // bucket's current stored IAM policy etag and, only on a match (or an empty
 // expectedEtag, an unconditional write), replaces the policy. See
 // driver.GCSExtensions for why the check and the write must share one lock.
-func (m *Mock) CompareAndSetBucketIAMPolicy(ctx context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
+func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedEtag string, policyJSON []byte) ([]byte, error) {
+	var out []byte
 
-	policyJSON, err := m.PrepareBucketIAMPolicyGCS(ctx, policyJSON)
+	err := m.editSettings(bucket, func(s *bucketSettings) error {
+		prepared, err := prepareBucketIAMPolicy(policyJSON)
+		if err != nil {
+			return err
+		}
+		currentEtag := bucketIAMPolicyEtag(s.iamPolicy)
+		if expectedEtag != "" && expectedEtag != currentEtag {
+			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet,
+				"conditionNotMet: bucket IAM policy etag mismatch")
+		}
+
+		if err := publicPolicyBlocked(s, policyJSON); err != nil {
+			return err
+		}
+
+		stamped, err := withIAMEtag(prepared, riamdriver.NextEtag(currentEtag))
+		if err != nil {
+			return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+		}
+
+		s.iamPolicy = stamped
+		out = append([]byte(nil), stamped...)
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	currentEtag := bucketIAMPolicyEtag(bkt.iamPolicy)
-	if expectedEtag != "" && expectedEtag != currentEtag {
-		return nil, &driver.GCSPreconditionError{Message: "conditionNotMet: bucket IAM policy etag mismatch"}
-	}
-
-	err = publicPolicyBlocked(bkt, policyJSON)
-	if err != nil {
-		return nil, err
-	}
-
-	stamped, err := withIAMEtag(policyJSON, nextIAMEtag(currentEtag))
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
-	}
-
-	bkt.iamPolicy = stamped
-
-	return append([]byte(nil), bkt.iamPolicy...), nil
+	return out, nil
 }
 
 // BucketIAMPolicy returns the bucket's IAM policy document. A bucket whose
@@ -1989,14 +1788,12 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if bkt.iamPolicy == nil {
+	policy := bkt.settings.Load().iamPolicy
+	if policy == nil {
 		return defaultBucketIAMPolicy(bucket, bkt.Project)
 	}
 
-	return append([]byte(nil), bkt.iamPolicy...), nil
+	return append([]byte(nil), policy...), nil
 }
 
 // BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document when the
@@ -2023,9 +1820,9 @@ func (m *Mock) BucketIAMPolicyAtVersionGCS(ctx context.Context, bucket string, r
 	return raw, nil
 }
 
-// PrepareBucketIAMPolicyGCS checks a new IAM policy document and fills in its
+// prepareBucketIAMPolicy checks a new IAM policy document and fills in its
 // version, keeping every other field.
-func (*Mock) PrepareBucketIAMPolicyGCS(_ context.Context, policyJSON []byte) ([]byte, error) {
+func prepareBucketIAMPolicy(policyJSON []byte) ([]byte, error) {
 	version, err := validateIAMPolicy(policyJSON)
 	if err != nil {
 		return nil, err
@@ -2045,64 +1842,62 @@ func (*Mock) PrepareBucketIAMPolicyGCS(_ context.Context, policyJSON []byte) ([]
 
 // CreateNotificationConfig registers a Pub/Sub notification config on the
 // bucket, minting a numeric id (also used as the etag) and returning the stored
-// config.
+// config. The payload format defaults to the object resource as JSON.
 func (m *Mock) CreateNotificationConfig(
 	_ context.Context, bucket string, cfg *driver.GCSNotificationConfig,
 ) (driver.GCSNotificationConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return driver.GCSNotificationConfig{}, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	if cfg.Topic == "" {
+		return driver.GCSNotificationConfig{}, cerrors.New(cerrors.InvalidArgument, "topic required")
 	}
 
-	stored := *cfg
-	id := fmt.Sprintf("%d", m.notifGen.Add(1))
-	stored.ID = id
-	stored.Etag = id
+	stored := cfg.Clone()
+	stored.PayloadFormat = cmp.Or(stored.PayloadFormat, driver.GCSPayloadFormatJSON)
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	err := m.editSettings(bucket, func(s *bucketSettings) error {
+		id := strconv.FormatInt(m.notifGen.Add(1), 10)
+		stored.ID, stored.Etag = id, id
 
-	if bkt.notifications == nil {
-		bkt.notifications = make(map[string]driver.GCSNotificationConfig)
+		if s.notifications == nil {
+			s.notifications = make(map[string]driver.GCSNotificationConfig)
+		}
+
+		s.notifications[id] = stored
+
+		return nil
+	})
+	if err != nil {
+		return driver.GCSNotificationConfig{}, err
 	}
 
-	bkt.notifications[id] = stored
-
-	return stored, nil
+	return stored.Clone(), nil
 }
 
 // GetNotificationConfig returns a bucket's notification config by id.
 func (m *Mock) GetNotificationConfig(_ context.Context, bucket, id string) (driver.GCSNotificationConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return driver.GCSNotificationConfig{}, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return driver.GCSNotificationConfig{}, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	cfg, ok := bkt.notifications[id]
+	cfg, ok := s.notifications[id]
 	if !ok {
 		return driver.GCSNotificationConfig{}, cerrors.Newf(cerrors.NotFound, "notification %q not found", id)
 	}
 
-	return cfg, nil
+	return cfg.Clone(), nil
 }
 
 // ListNotificationConfigs returns every notification config on a bucket, sorted
 // by id for a stable listing.
 func (m *Mock) ListNotificationConfigs(_ context.Context, bucket string) ([]driver.GCSNotificationConfig, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return nil, err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	out := make([]driver.GCSNotificationConfig, 0, len(bkt.notifications))
-	for _, cfg := range bkt.notifications {
-		out = append(out, cfg)
+	out := make([]driver.GCSNotificationConfig, 0, len(s.notifications))
+	for _, cfg := range s.notifications {
+		out = append(out, cfg.Clone())
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
@@ -2112,19 +1907,53 @@ func (m *Mock) ListNotificationConfigs(_ context.Context, bucket string) ([]driv
 
 // DeleteNotificationConfig removes a bucket's notification config by id.
 func (m *Mock) DeleteNotificationConfig(_ context.Context, bucket, id string) error {
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if _, ok := s.notifications[id]; !ok {
+			return cerrors.Newf(cerrors.NotFound, "notification %q not found", id)
+		}
+
+		delete(s.notifications, id)
+
+		return nil
+	})
+}
+
+// StoredBytes returns the bytes of the objects in bucket per storage class,
+// with the noncurrent and soft-deleted generations it still keeps.
+func (m *Mock) StoredBytes(_ context.Context, bucket string) (map[string]int64, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	out := map[string]int64{}
+	add := func(o *gcsObject) { out[storageClassOrStandard(o.StorageClass)] += o.Size }
 
-	if _, ok := bkt.notifications[id]; !ok {
-		return cerrors.Newf(cerrors.NotFound, "notification %q not found", id)
+	for _, o := range bkt.objects.All() {
+		add(o)
 	}
 
-	delete(bkt.notifications, id)
+	for _, chain := range bkt.versions.All() {
+		for _, o := range chain {
+			add(o)
+		}
+	}
 
-	return nil
+	now := m.opts.Clock.Now()
+
+	for _, chain := range bkt.softDeleted.All() {
+		for _, o := range unexpired(chain, now) {
+			add(o)
+		}
+	}
+
+	return out, nil
+}
+
+func storageClassOrStandard(class string) string {
+	if class == "" {
+		return gcsDefaultStorageClass
+	}
+
+	return class
 }

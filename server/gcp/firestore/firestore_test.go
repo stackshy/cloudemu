@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -19,7 +20,7 @@ const testProject = "p1"
 // TestSDKFirestoreRoundTrip drives Firestore document operations with the
 // real cloud.google.com/go/firestore client (REST mode) against our handler.
 func TestSDKFirestoreRoundTrip(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
 	// Create the table the handler writes into. Firestore's logical model
 	// has dynamic collection names, but our underlying driver wants tables

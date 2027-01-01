@@ -8,10 +8,12 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// ACL scopes and modes understood by the backing aclStore.
+// ACL scopes and modes understood by the backing storagedriver.GCSACLs.
 const (
 	aclScopeBucket        = "bucket"
 	aclScopeDefaultObject = "defaultObject"
@@ -33,25 +35,6 @@ const (
 	// rawObjectACLCollection is the segment count of {object}/acl.
 	rawObjectACLCollection = 2
 )
-
-// aclStore is the optional capability that persists bucket ACLs, default object
-// ACLs and object ACLs (the legacy, non-IAM access model). Entries cross the
-// boundary as JSON so the wire layer stays decoupled from the driver's record
-// type; each call returns NotFound for a missing bucket, object or entity and
-// InvalidArgument for a malformed entity/role or while uniform bucket-level
-// access is enabled.
-type aclStore interface {
-	ListACLGCS(ctx context.Context, bucket, scope, object string) ([]byte, error)
-	// ListObjectACLGCS lists the ACL of one generation of an object: live,
-	// noncurrent or soft-deleted.
-	ListObjectACLGCS(ctx context.Context, bucket, object string, generation int64) ([]byte, error)
-	GetACLGCS(ctx context.Context, bucket, scope, object, entity string) ([]byte, error)
-	SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error)
-	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
-	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
-	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
-	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
-}
 
 // aclResource is a storage#bucketAccessControl / storage#objectAccessControl.
 type aclResource struct {
@@ -140,7 +123,7 @@ func (h *Handler) decodeACL(raw []byte, r *http.Request, t aclTarget) (aclResour
 // aclCollection serves GET (list) and POST (insert) on an ACL collection.
 func (h *Handler) aclCollection(w http.ResponseWriter, r *http.Request, t aclTarget) {
 	if h.acl == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "ACLs not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ACLs not supported"))
 		return
 	}
 
@@ -150,14 +133,14 @@ func (h *Handler) aclCollection(w http.ResponseWriter, r *http.Request, t aclTar
 	case http.MethodPost:
 		h.writeACLEntry(w, r, t, "", aclModeInsert)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 // aclEntity serves GET, PUT, PATCH and DELETE on one ACL entry.
 func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget, entity string) {
 	if h.acl == nil {
-		writeError(w, http.StatusNotImplemented, "notImplemented", "ACLs not supported")
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "ACLs not supported"))
 		return
 	}
 
@@ -182,14 +165,14 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) writeACLRaw(w http.ResponseWriter, r *http.Request, t aclTarget, raw []byte) {
 	e, err := h.decodeACL(raw, r, t)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internalError", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -205,7 +188,7 @@ func (h *Handler) listACL(w http.ResponseWriter, r *http.Request, t aclTarget) {
 
 	items, err := h.decodeACLList(raw, r, t)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internalError", err.Error())
+		writeErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
@@ -245,7 +228,7 @@ func (h *Handler) writeACLEntry(w http.ResponseWriter, r *http.Request, t aclTar
 
 	in, err := json.Marshal(body)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "invalid", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 

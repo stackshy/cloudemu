@@ -87,7 +87,7 @@ func TestCreateGetListDeleteJob(t *testing.T) {
 		t.Fatalf("duplicate create err = %v, want AlreadyExists", err)
 	}
 
-	got, err := m.GetJob(ctx, "projects/p/locations/l/jobs/batch")
+	got, err := m.GetJob(ctx, "projects/p/locations/us-central1/jobs/batch")
 	if err != nil || got.Name != "batch" {
 		t.Fatalf("GetJob by full name: got=%+v err=%v", got, err)
 	}

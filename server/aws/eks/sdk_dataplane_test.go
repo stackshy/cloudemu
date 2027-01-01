@@ -13,8 +13,6 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	corev1 "k8s.io/api/core/v1"
@@ -24,6 +22,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
@@ -155,13 +154,7 @@ func TestSDKEKSDataPlane_NamespaceAndConfigMap(t *testing.T) {
 func newEKSClient(t *testing.T, baseURL string) *awseks.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")),
-	)
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "k", "s", "")
 
 	return awseks.NewFromConfig(cfg, func(o *awseks.Options) {
 		o.BaseEndpoint = aws.String(baseURL)

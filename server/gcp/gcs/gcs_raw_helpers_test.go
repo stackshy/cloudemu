@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -26,7 +27,7 @@ type rawGCS struct {
 func newRawGCS(t *testing.T) *rawGCS {
 	t.Helper()
 
-	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudemu.NewGCP().GCS})
+	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudemu.NewGCP(config.WithGCPProjects("p1", "p", "p-a", "p-b", e2eProject)).GCS})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

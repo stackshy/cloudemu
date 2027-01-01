@@ -1,11 +1,8 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	vcnprovider "github.com/stackshy/cloudemu/v2/providers/oci/vcn"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -41,74 +38,18 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	lifetime, privateIPID, ok := resolvePublicIPLifetime(w, r, &req)
-	if !ok {
-		return
-	}
-
-	info, err := h.net.AllocateAddress(r.Context(), netdriver.ElasticIPConfig{
-		AllocationMethod: lifetime,
-		Tags:             withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
+	info, err := h.extras.CreatePublicIP(r.Context(), netdriver.OCIPublicIPSpec{
+		CompartmentID: req.CompartmentID,
+		Lifetime:      req.Lifetime,
+		PrivateIPID:   derefString(req.PrivateIPID),
+		Tags:          withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.place(info.AllocationID, req.CompartmentID)
-
-	// OCI assigns at create; the portable driver splits allocate from
-	// associate, so an associate that fails has to release the address the
-	// first half already allocated.
-	if privateIPID != "" {
-		if err := h.assign(r.Context(), info.AllocationID, privateIPID); err != nil {
-			_ = h.net.ReleaseAddress(r.Context(), info.AllocationID)
-
-			ocirest.WriteDriverError(w, r, err)
-
-			return
-		}
-
-		info.AssociationID = privateIPID
-	}
-
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toPublicIPResponse(info))
-}
-
-// resolvePublicIPLifetime applies the reserved default and enforces that an
-// ephemeral address names a private IP, as OCI does. It returns the resolved
-// lifetime and private-IP OCID, or false after writing the error.
-func resolvePublicIPLifetime(
-	w http.ResponseWriter, r *http.Request, req *publicIPRequest,
-) (lifetime, privateIPID string, ok bool) {
-	lifetime = req.Lifetime
-	if lifetime == "" {
-		lifetime = vcnprovider.LifetimeReserved
-	}
-
-	if req.PrivateIPID != nil {
-		privateIPID = *req.PrivateIPID
-	}
-
-	// An ephemeral address exists only as an attachment, so OCI refuses to
-	// create one that names no private IP.
-	if lifetime == vcnprovider.LifetimeEphemeral && privateIPID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"privateIpId is required for an ephemeral public IP")
-
-		return "", "", false
-	}
-
-	return lifetime, privateIPID, true
 }
 
 func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request) {
@@ -147,7 +88,7 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getPublicIP(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findPublicIP(r.Context(), id)
+	info, err := h.extras.GetPublicIP(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -159,7 +100,7 @@ func (h *Handler) getPublicIP(w http.ResponseWriter, r *http.Request, id string)
 // updatePublicIP assigns or unassigns the address, which is what OCI's
 // UpdatePublicIp does with privateIpId.
 func (h *Handler) updatePublicIP(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findPublicIP(r.Context(), id)
+	info, err := h.extras.GetPublicIP(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -174,10 +115,12 @@ func (h *Handler) updatePublicIP(w http.ResponseWriter, r *http.Request, id stri
 	// An omitted privateIpId leaves the assignment alone; an empty one asks
 	// for the address to be unassigned.
 	if req.PrivateIPID != nil {
-		if err := h.moveAssignment(r.Context(), info, *req.PrivateIPID); err != nil {
+		if err := h.extras.AssignPublicIP(r.Context(), id, *req.PrivateIPID); err != nil {
 			ocirest.WriteDriverError(w, r, err)
 			return
 		}
+
+		info.AssociationID = *req.PrivateIPID
 	}
 
 	tags := updatedTags(info.Tags, req.FreeformTags, tagDisplayName, req.DisplayName)
@@ -192,144 +135,13 @@ func (h *Handler) updatePublicIP(w http.ResponseWriter, r *http.Request, id stri
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toPublicIPResponse(info))
 }
 
-// moveAssignment applies an update's privateIpId. An ephemeral address is
-// pinned to the private IP it was created on for its whole life, so OCI
-// refuses to move or unassign one and deleting it is the only way to let go.
-func (h *Handler) moveAssignment(ctx context.Context, info *netdriver.ElasticIP, privateIPID string) error {
-	if info.AllocationMethod == vcnprovider.LifetimeEphemeral && privateIPID != info.AssociationID {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"ephemeral public IP %s cannot be reassigned or unassigned; delete it instead", info.AllocationID)
-	}
-
-	if err := h.reassign(ctx, info, privateIPID); err != nil {
-		return err
-	}
-
-	info.AssociationID = privateIPID
-
-	return nil
-}
-
-// reassign moves a public IP onto the named private IP, detaching first when
-// it is already assigned elsewhere.
-//
-// AssociateAddress refuses a private IP that already holds one, so the detach
-// has to be undone when the move fails. Otherwise a rejected reassign leaves
-// the address bound to nothing.
-func (h *Handler) reassign(ctx context.Context, info *netdriver.ElasticIP, privateIPID string) error {
-	if info.AssociationID == privateIPID {
-		return nil
-	}
-
-	previous := info.AssociationID
-
-	if previous != "" {
-		if err := h.net.DisassociateAddress(ctx, previous); err != nil {
-			return err
-		}
-	}
-
-	if privateIPID == "" {
-		return nil
-	}
-
-	if err := h.assign(ctx, info.AllocationID, privateIPID); err != nil {
-		if previous != "" {
-			// The original target was free a moment ago, so this restores the
-			// binding; nothing better is available if it does not.
-			_, _ = h.net.AssociateAddress(ctx, info.AllocationID, netdriver.AssociateAddressInput{InstanceID: previous})
-		}
-
-		return err
-	}
-
-	return nil
-}
-
-// assign binds a public IP to a private IP, refusing one that sits in a subnet
-// created with prohibitPublicIpOnVnic.
-func (h *Handler) assign(ctx context.Context, allocationID, privateIPID string) error {
-	if err := h.publicIPAllowed(ctx, privateIPID); err != nil {
-		return err
-	}
-
-	_, err := h.net.AssociateAddress(ctx, allocationID, netdriver.AssociateAddressInput{InstanceID: privateIPID})
-
-	return err
-}
-
-// publicIPAllowed reports OCI's refusal to put a public IP on a VNIC in a
-// subnet that prohibits them. An unknown private IP passes; AssociateAddress
-// is the one that reports it as not found.
-func (h *Handler) publicIPAllowed(ctx context.Context, privateIPID string) error {
-	ips, err := h.extras.DescribePrivateIPs(ctx, []string{privateIPID})
-	if err != nil || len(ips) == 0 {
-		return err
-	}
-
-	subnets, err := h.net.DescribeSubnets(ctx, []string{ips[0].SubnetID})
-	if err != nil || len(subnets) == 0 {
-		return err
-	}
-
-	if boolTag(subnets[0].Tags, tagProhibitPublicIP) {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"subnet %s prohibits public IPs on its VNICs", subnets[0].ID)
-	}
-
-	return nil
-}
-
 func (h *Handler) deletePublicIP(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findPublicIP(r.Context(), id)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	if err := h.release(r.Context(), info); err != nil {
+	if err := h.extras.DeletePublicIP(r.Context(), id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// release unassigns an assigned address before deleting it, which is what
-// OCI's DeletePublicIp does and the only way an ephemeral can be let go. The
-// portable driver keeps EC2's refusal to release an assigned address, so the
-// unassign happens here and is undone when the release is refused.
-func (h *Handler) release(ctx context.Context, info *netdriver.ElasticIP) error {
-	if info.AssociationID == "" {
-		return h.net.ReleaseAddress(ctx, info.AllocationID)
-	}
-
-	if err := h.net.DisassociateAddress(ctx, info.AssociationID); err != nil {
-		return err
-	}
-
-	if err := h.net.ReleaseAddress(ctx, info.AllocationID); err != nil {
-		// The private IP was this address's a moment ago, so this restores the
-		// binding; nothing better is available if it does not.
-		_, _ = h.net.AssociateAddress(ctx, info.AllocationID, netdriver.AssociateAddressInput{InstanceID: info.AssociationID})
-
-		return err
-	}
-
-	return nil
-}
-
-func (h *Handler) findPublicIP(ctx context.Context, id string) (*netdriver.ElasticIP, error) {
-	infos, err := h.net.DescribeAddresses(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "publicIp %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toPublicIPResponse(info *netdriver.ElasticIP) publicIPResponse {
@@ -357,7 +169,7 @@ func (h *Handler) toPublicIPResponse(info *netdriver.ElasticIP) publicIPResponse
 
 // publicIPScope reports the scope an address of the given lifetime lives at.
 func publicIPScope(lifetime string) string {
-	if lifetime == vcnprovider.LifetimeEphemeral {
+	if lifetime == netdriver.OCILifetimeEphemeral {
 		return publicIPScopeAD
 	}
 

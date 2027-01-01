@@ -2,79 +2,250 @@ package kubernetes
 
 import (
 	"context"
-	"encoding/json"
+	"errors"
 	"fmt"
-	"net/http"
 	"strconv"
 	"sync"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-// serveWatch is the shared body of every typed watch handler: subscribe and
-// snapshot under one RLock (the ordering streamWatch's contract requires), then
-// stream selector-filtered events. collect runs under the held RLock. apiVersion
-// and kind identify the resource so a post-sync BOOKMARK can carry the current
-// list-level resourceVersion (client-go WatchList resume insurance).
-func serveWatch[T any](
-	s *ClusterState, w http.ResponseWriter, r *http.Request,
-	b *broadcaster, namespace, apiVersion, kind string, collect func() []T,
-) {
-	sel, err := s.parseSelection(r)
-	if err != nil {
-		writeBadRequest(w, err.Error())
+// ErrNotWatched reports a request that asks for a watch on something its kind
+// does not serve one for.
+var ErrNotWatched = errors.New("not a watch")
 
-		return
+// Watch is an open watch on a collection: the current state unless the client
+// resumes, then every change to it.
+type Watch interface {
+	// Kind is the kind of the watched objects.
+	Kind() schema.GroupKind
+	// Next waits for the next event. It returns false once the watch is over:
+	// its context ended, it timed out, or it sent an ERROR event.
+	Next() (Event, bool)
+	// Close releases the watch. Call it once, after the last Next.
+	Close()
+}
+
+// Event is one event of a watch. Object is shared with other watchers, so the
+// receiver must not change it.
+type Event struct {
+	Type   string
+	Object any
+	// At is the cluster's time of the event, which the ages in a Table are
+	// relative to.
+	At time.Time
+}
+
+// watch opens the watch a request asks for: a typed kind's on its
+// broadcaster, a registry-backed kind's on its store's. A watch the kind's
+// handler would refuse (wrong group or version, missing namespace) is not
+// opened, so the caller gets that handler's answer.
+func (s *ClusterState) watch(ctx context.Context, req *Request) (Watch, error) {
+	if s.typedDo(req.Resource) != nil {
+		return s.watchTypedKind(ctx, req)
 	}
 
-	initial := watchSendInitialEvents(r)
-	resume := watchResume(r) && !initial
+	st := s.reg.getStore(req.Group, req.Version, req.Resource)
+	if st == nil || req.Name != "" {
+		return nil, ErrNotWatched
+	}
 
-	s.mu.RLock()
-	sub := b.subscribe(namespace)
-	items := collect()
-	rv := s.clusterRVLocked()
-	expired := s.watchExpiredLocked(r, resume)
-	s.mu.RUnlock()
+	if st.def.namespaced && req.Namespace != "" && !s.namespaceExists(req.Namespace) {
+		return nil, objectNotFound("", resourceNamespaces, req.Namespace)
+	}
 
-	ctx, cancel := watchContext(r)
-	defer cancel()
-
-	streamWatch(ctx, w, sub, items, selectionFilter[T](sel), watchOpts{
-		resume:      resume,
-		bookmarks:   watchBookmarksEnabled(r) || initial,
-		bookmarkObj: typedBookmark(apiVersion, kind, rv, initial),
-		table:       newWatchTable(s, r, kind, nil),
-		expired:     expired,
+	return openWatch(ctx, s, req, &watchSource[unstructured.Unstructured]{
+		kind:       st.def.groupKind(),
+		apiVersion: st.def.apiVersion(),
+		namespace:  req.Namespace,
+		from:       st.watch,
+		collect:    st.snapshotLocked,
+		bookmark: func(rv string) any {
+			return registryBookmark(st, rv, req.Options.SendInitialEvents)
+		},
 	})
 }
 
-// watchContext bounds a watch by its timeoutSeconds parameter, which client-go
-// reflectors always send: the stream then ends cleanly after that many
-// seconds and the client re-establishes it. Without the parameter (or with a
-// non-positive or malformed value) the watch lasts as long as the request.
-func watchContext(r *http.Request) (context.Context, context.CancelFunc) {
-	secs, err := strconv.ParseInt(r.URL.Query().Get("timeoutSeconds"), 10, 64)
-	if err != nil || secs <= 0 {
-		return context.WithCancel(r.Context())
+// watchTypedKind opens a watch on a typed kind.
+func (s *ClusterState) watchTypedKind(ctx context.Context, req *Request) (Watch, error) {
+	group, open := s.typedWatch(req.Resource)
+	if open == nil || req.Group != group || req.Version != apiVersionV1 {
+		return nil, ErrNotWatched
 	}
 
-	return context.WithTimeout(r.Context(), time.Duration(secs)*time.Second)
+	namespace, ok := s.typedWatchNamespace(req)
+	if !ok {
+		return nil, ErrNotWatched
+	}
+
+	return open(ctx, req, namespace)
+}
+
+// typedWatchNamespace is the namespace a typed watch covers, "" for all. It
+// is not ok when the kind's handler would answer the request otherwise.
+func (s *ClusterState) typedWatchNamespace(req *Request) (string, bool) {
+	switch {
+	case req.Resource == namespacesSegment:
+		// Namespaces are cluster-scoped: a namespace in their path is ignored,
+		// and a name makes the request a get.
+		return "", req.Name == ""
+	case req.Namespace == "":
+		// A cluster-wide request lists, whatever name it carries.
+		return "", true
+	default:
+		return req.Namespace, req.Name == "" && s.namespaceExists(req.Namespace)
+	}
+}
+
+// typedOpen opens a watch on a typed kind in one namespace, or "" for all.
+type typedOpen func(ctx context.Context, req *Request, namespace string) (Watch, error)
+
+// typedWatch is the group and watch of a typed kind, or a nil watch for a
+// kind with none.
+func (s *ClusterState) typedWatch(resource string) (group string, open typedOpen) {
+	switch resource {
+	case namespacesSegment:
+		return "", watchTyped(s, s.wNamespaces, "", kindNamespace,
+			func(string) []corev1.Namespace { return s.collectNamespacesLocked() })
+	case resourceConfigMaps:
+		return "", watchTyped(s, s.wConfigMaps, "", kindConfigMap, s.collectConfigMapsLocked)
+	case resourcePods:
+		return "", watchTyped(s, s.wPods, "", kindPod, s.collectPodsLocked)
+	case resourceSecrets:
+		return "", watchTyped(s, s.wSecrets, "", kindSecret, s.collectSecretsLocked)
+	case resourceServiceAccounts:
+		return "", watchTyped(s, s.wServiceAccounts, "", kindServiceAccount, s.collectServiceAccountsLocked)
+	case resourceServices:
+		return "", watchTyped(s, s.wServices, "", kindService, s.collectServicesLocked)
+	case resourceDeployments:
+		return apiGroupApps, watchTyped(s, s.wDeployments, apiGroupApps, hpaTargetKindDeployment, s.collectDeploymentsLocked)
+	case resourceEndpoints:
+		return "", watchTyped(s, s.wEndpoints, "", kindEndpoints, s.collectEndpointsLocked)
+	default:
+		return "", nil
+	}
+}
+
+// watchTyped is the watch of a typed kind served at v1. collect lists its
+// objects with s.mu held.
+func watchTyped[T any](s *ClusterState, from *broadcaster, group, kind string, collect func(namespace string) []T) typedOpen {
+	return func(ctx context.Context, req *Request, namespace string) (Watch, error) {
+		return openWatch(ctx, s, req, &watchSource[T]{
+			kind:      schema.GroupKind{Group: group, Kind: kind},
+			namespace: namespace,
+			from:      from,
+			collect:   collect,
+			bookmark: func(rv string) any {
+				apiVersion := schema.GroupVersion{Group: group, Version: apiVersionV1}.String()
+
+				return typedBookmark(apiVersion, kind, rv, req.Options.SendInitialEvents)
+			},
+		})
+	}
+}
+
+// watchSource is where the events of a watch come from.
+type watchSource[T any] struct {
+	kind schema.GroupKind
+	// apiVersion, when set, is the served version events carry. The versions of
+	// a custom resource share one broadcaster.
+	apiVersion string
+	namespace  string
+	from       *broadcaster
+	// collect lists the current objects. Callers hold s.mu.
+	collect func(namespace string) []T
+	// bookmark is the object of the BOOKMARK event at resourceVersion rv.
+	bookmark func(rv string) any
+}
+
+// openWatch subscribes to src and takes the snapshot the watch starts from.
+//
+// The subscription comes before the snapshot, both under one s.mu.RLock. A
+// write in flight waits for the RLock and publishes to the subscriber; one
+// that completed before is in the snapshot. In any other order, a write
+// between the two would reach neither.
+func openWatch[T any](ctx context.Context, s *ClusterState, req *Request, src *watchSource[T]) (Watch, error) {
+	sel, err := s.selectionFor(req)
+	if err != nil {
+		return nil, err
+	}
+
+	resume := req.resumesWatch()
+
+	s.mu.RLock()
+	sub := src.from.subscribe(src.namespace)
+	items := src.collect(src.namespace)
+	rv := s.clusterRVLocked()
+	expired := s.watchExpiredLocked(req, resume)
+	s.mu.RUnlock()
+
+	// A watch only reads and stays open as long as the client wants, so the
+	// request's write scope stays parked to the end.
+	_ = snapshot.Park(ctx)
+
+	ctx, cancel := watchContext(ctx, req.Options.TimeoutSeconds)
+
+	w := &watchStream[T]{
+		kind: src.kind, apiVersion: src.apiVersion, clock: s.clock,
+		sub: sub, done: ctx.Done(), cancel: cancel,
+		view: newWatchView(selectionFilter[T](sel), items), expired: expired,
+	}
+
+	// A resuming client already holds the current state, so the replay is
+	// skipped. There is no watch cache: events between the client's
+	// resourceVersion and now are not backfilled, and a client that needs a
+	// guarantee relists.
+	if !resume {
+		w.replay = items
+	}
+
+	if req.Options.AllowWatchBookmarks || req.Options.SendInitialEvents {
+		w.bookmark = src.bookmark(rv)
+	}
+
+	return w, nil
+}
+
+// resumesWatch reports whether a watch resumes from a known resourceVersion
+// (anything other than absent or "0"). A WatchList request
+// (sendInitialEvents) always replays: kubectl 1.30+ and client-go informers
+// use it and wait for the bookmark that ends the replay.
+func (r *Request) resumesWatch() bool {
+	rv := r.Options.ResourceVersion
+
+	return rv != "" && rv != "0" && !r.Options.SendInitialEvents
+}
+
+// watchContext bounds a watch by its timeoutSeconds, which client-go
+// reflectors always send: the watch then ends cleanly after that many seconds
+// and the client opens it again. Without one the watch lasts as long as ctx.
+func watchContext(ctx context.Context, seconds int64) (context.Context, context.CancelFunc) {
+	if seconds <= 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return context.WithTimeout(ctx, time.Duration(seconds)*time.Second)
 }
 
 // watchExpiredLocked returns the 410 Expired Status for a resuming watch whose
-// resourceVersion predates the watch history (watchFloor), as kube-apiserver
+// resourceVersion is below the watch history (watchFloor), as kube-apiserver
 // does for an RV older than its watch cache. Nil when the watch can proceed,
 // including for a non-numeric RV. Callers hold s.mu.
-func (s *ClusterState) watchExpiredLocked(r *http.Request, resume bool) *metav1.Status {
+func (s *ClusterState) watchExpiredLocked(req *Request, resume bool) *metav1.Status {
 	if !resume {
 		return nil
 	}
 
-	rv, err := strconv.ParseUint(r.URL.Query().Get("resourceVersion"), 10, 64)
+	rv, err := strconv.ParseUint(req.Options.ResourceVersion, 10, 64)
 	if err != nil || rv >= s.watchFloor {
 		return nil
 	}
@@ -97,118 +268,16 @@ func typedBookmark(apiVersion, kind, rv string, initialEvents bool) *metav1.Part
 		ObjectMeta: metav1.ObjectMeta{ResourceVersion: rv},
 	}
 	if initialEvents {
-		bm.Annotations = map[string]string{metav1.InitialEventsAnnotationKey: watchQueryValue}
+		bm.Annotations = map[string]string{metav1.InitialEventsAnnotationKey: initialEventsEnd}
 	}
 
 	return bm
 }
 
-// watchOpts carries the per-request watch behaviors parsed from the query.
-type watchOpts struct {
-	apiVersion string
-	// resume is true when the client passed resourceVersion>0: it already has
-	// the current state, so the initial full-snapshot replay is skipped and only
-	// subsequent events are streamed. (There is no watch-cache history, so events
-	// strictly between the client's RV and watch establishment are not backfilled;
-	// a documented emulation simplification. A client that needs a guarantee
-	// relists.)
-	resume bool
-	// bookmarks is true when the client passed allowWatchBookmarks=true.
-	bookmarks bool
-	// bookmarkObj, when non-nil and bookmarks is set, is emitted once after the
-	// initial sync as a BOOKMARK event carrying the current resourceVersion, so
-	// the client can resume from it without a relist. For a WatchList request
-	// (sendInitialEvents=true) it also carries the k8s.io/initial-events-end
-	// annotation marking the end of the initial-state replay.
-	bookmarkObj any
-	// table, when non-nil, renders every object event as a one-row Table
-	// (`kubectl get -w` asks for Table watch events).
-	table *watchTable
-	// expired, when non-nil, is sent as the only event (ERROR) before the stream
-	// ends: the requested resourceVersion is older than the watch history.
-	expired *metav1.Status
-}
+// initialEventsEnd is the value of the annotation that ends a WatchList replay.
+const initialEventsEnd = "true"
 
-// watchTable converts watch event objects into meta.k8s.io/v1 Tables the way
-// kube-apiserver does for an Accept of as=Table: one row per event, with the
-// column definitions sent only on the first event. Status objects (ERROR
-// events) pass through untouched. Used by a single streaming goroutine.
-type watchTable struct {
-	s           *ClusterState
-	proj        *tableProjector
-	mode        string
-	sentHeaders bool
-}
-
-// newWatchTable returns the Table presenter for a watch request, or nil when
-// the client did not ask for Table output.
-func newWatchTable(s *ClusterState, r *http.Request, kind string, override *tableProjector) *watchTable {
-	if !wantsTable(r) {
-		return nil
-	}
-
-	return &watchTable{s: s, proj: resolveProjector(kind, override), mode: includeObjectMode(r)}
-}
-
-// present returns ev ready for the wire: unchanged without a Table request or
-// for an ERROR event, else with its object replaced by a one-row Table.
-func (wt *watchTable) present(ev watchEvent) watchEvent {
-	if wt == nil || ev.Type == EventError {
-		return ev
-	}
-
-	u, err := asUnstructured(ev.Object)
-	if err != nil {
-		return ev
-	}
-
-	// The apiserver embeds only metadata for the initial-events-end bookmark.
-	mode := wt.mode
-	if _, ok := u.GetAnnotations()[metav1.InitialEventsAnnotationKey]; ok {
-		mode = includeObjectMetadata
-	}
-
-	table := &metav1.Table{
-		TypeMeta: metav1.TypeMeta{Kind: "Table", APIVersion: tableAPIVersion},
-		ListMeta: metav1.ListMeta{ResourceVersion: u.GetResourceVersion()},
-		Rows:     []metav1.TableRow{wt.s.tableRow(u, wt.proj, mode)},
-	}
-
-	if !wt.sentHeaders {
-		table.ColumnDefinitions = wt.proj.columns
-		wt.sentHeaders = true
-	}
-
-	return watchEvent{Type: ev.Type, Object: table}
-}
-
-// watchResume reports whether the request is resuming from a known
-// resourceVersion (anything other than absent or "0").
-func watchResume(r *http.Request) bool {
-	rv := r.URL.Query().Get("resourceVersion")
-
-	return rv != "" && rv != "0"
-}
-
-// watchBookmarksEnabled reports whether the client opted into BOOKMARK events.
-func watchBookmarksEnabled(r *http.Request) bool {
-	return r.URL.Query().Get("allowWatchBookmarks") == watchQueryValue
-}
-
-// watchSendInitialEvents reports whether the request is a WatchList
-// streaming-list (`sendInitialEvents=true`): the current state is streamed as
-// ADDED events, then a terminal BOOKMARK carrying the initial-events-end
-// annotation is emitted. kubectl 1.30+ (rollout status / get -w / wait) and
-// modern client-go informers default to this protocol and block until they see
-// that annotated bookmark. resourceVersionMatch=NotOlderThan with an empty/"0"
-// resourceVersion means "current state then stream", so the initial replay is
-// always performed (resume is forced off by the caller).
-func watchSendInitialEvents(r *http.Request) bool {
-	return r.URL.Query().Get("sendInitialEvents") == watchQueryValue
-}
-
-// Watch event types per the Kubernetes API contract. Wire format is
-// {"type":"<EventType>","object":{...}} sent as one JSON object per chunk.
+// Watch event types per the Kubernetes API contract.
 const (
 	EventAdded    = "ADDED"
 	EventModified = "MODIFIED"
@@ -228,7 +297,7 @@ func expiredWatchStatus() *metav1.Status {
 	return &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
 		Status:   metav1.StatusFailure,
-		Code:     http.StatusGone,
+		Code:     statusGone,
 		Reason:   metav1.StatusReasonExpired,
 		Message:  "watch events were dropped for a slow client; relist required",
 	}
@@ -245,58 +314,31 @@ const watchSubscriberBuffer = 64
 // cloudemu queues up to this bound so bulk changes reach every watcher.
 const watchWindow = 100 * 1024
 
-// watchEvent is one event on a watch stream. Object holds the published value
-// as-is (a typed struct or an unstructured.Unstructured) so selector filters can
-// type-assert it; MarshalJSON renders the wire shape.
-type watchEvent struct {
-	Type   string
-	Object any
-}
-
-// MarshalJSON renders the kube-apiserver wire shape
-// {"type":"<TYPE>","object":{<the resource JSON>}}. Registry kinds publish
-// unstructured.Unstructured by value, and its MarshalJSON has a pointer
-// receiver, so encoding the bare value emits the Go field instead
-// ({"Object":{...}}), which client-go rejects with "Object 'Kind' is missing".
-func (ev watchEvent) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Type   string `json:"type"`
-		Object any    `json:"object"`
-	}{Type: ev.Type, Object: wireObject(ev.Object)})
-}
-
-// wireObject returns the value to JSON-encode for a watch event object:
-// the content map of an unstructured.Unstructured value, else obj unchanged.
-func wireObject(obj any) any {
-	if u, ok := obj.(unstructured.Unstructured); ok {
-		return u.UnstructuredContent()
-	}
-
-	return obj
-}
-
 // subscriber is one connected client waiting for events on a single resource
 // kind+namespace tuple. Caller closes done to unsubscribe; the publisher
 // pushes events toward ch and stops once done is closed.
 type subscriber struct {
 	namespace string // "" matches every namespace
-	ch        chan watchEvent
+	ch        chan Event
 	done      chan struct{}
 	// overflow is signaled (once) when the backlog outgrew watchWindow and was
-	// discarded. streamWatch turns that into a 410 Gone so the client relists
+	// discarded. The watch turns that into a 410 Gone so the client relists
 	// rather than running with a silently-divergent cache.
 	overflow chan struct{}
+
+	// pumps runs the goroutine that moves the backlog into ch.
+	pumps *lifecycle.Group
 
 	// mu guards the fields below. backlog holds, in order, the events ch had no
 	// room for; pumping is set while a goroutine is moving them into ch.
 	mu      sync.Mutex
-	backlog []watchEvent
+	backlog []Event
 	pumping bool
 	expired bool
 }
 
 // push queues ev for the subscriber without ever blocking the publisher.
-func (sub *subscriber) push(ev watchEvent) {
+func (sub *subscriber) push(ev Event) {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 
@@ -322,9 +364,7 @@ func (sub *subscriber) push(ev watchEvent) {
 	sub.backlog = append(sub.backlog, ev)
 
 	if !sub.pumping {
-		sub.pumping = true
-
-		go sub.pump()
+		sub.pumping = sub.pumps.Start(func(context.Context) { sub.pump() })
 	}
 }
 
@@ -357,14 +397,14 @@ func (sub *subscriber) dropBacklog() {
 }
 
 // head returns the oldest queued event. Without one it marks the pump stopped.
-func (sub *subscriber) head() (watchEvent, bool) {
+func (sub *subscriber) head() (Event, bool) {
 	sub.mu.Lock()
 	defer sub.mu.Unlock()
 
 	if len(sub.backlog) == 0 {
 		sub.backlog, sub.pumping = nil, false
 
-		return watchEvent{}, false
+		return Event{}, false
 	}
 
 	return sub.backlog[0], true
@@ -377,7 +417,7 @@ func (sub *subscriber) pop() {
 
 	if len(sub.backlog) > 0 {
 		// Release the object before the slice is reallocated.
-		sub.backlog[0] = watchEvent{}
+		sub.backlog[0] = Event{}
 		sub.backlog = sub.backlog[1:]
 	}
 }
@@ -406,9 +446,10 @@ func newBroadcaster() *broadcaster {
 func (b *broadcaster) subscribe(namespace string) *subscriber {
 	sub := &subscriber{
 		namespace: namespace,
-		ch:        make(chan watchEvent, watchSubscriberBuffer),
+		ch:        make(chan Event, watchSubscriberBuffer),
 		done:      make(chan struct{}),
 		overflow:  make(chan struct{}, 1),
+		pumps:     lifecycle.NewGroup(),
 	}
 
 	b.mu.Lock()
@@ -445,7 +486,7 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 			continue
 		}
 
-		sub.push(watchEvent{Type: eventType, Object: obj})
+		sub.push(Event{Type: eventType, Object: obj})
 
 		keep = append(keep, sub)
 	}
@@ -454,125 +495,96 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 	b.subs = keep
 }
 
-// streamWatch handles ?watch=true requests for a given resource kind. It
-// emits an initial ADDED event for every item in initial (so client-go
-// Reflectors see the full state), then streams events from sub until the
-// client disconnects.
-//
-// CALLER MUST SUBSCRIBE BEFORE TAKING THE SNAPSHOT, BOTH UNDER THE SAME
-// state.mu LOCK. That ordering is what closes the otherwise-present race
-// between snapshot-and-subscribe: without it, a mutation landing between
-// snapshot-release and subscribe-register would be invisible to the
-// subscriber (event published with no subscriber yet, state change not in
-// snapshot). The handler pattern is:
-//
-//	s.mu.RLock()
-//	sub := broadcaster.subscribe(namespace)   // visible to subsequent publishers
-//	initial := <collect snapshot under RLock>
-//	s.mu.RUnlock()
-//	streamWatch(r.Context(), w, sub, initial)
-//
-// Any mutation in flight while we hold RLock waits for RUnlock and then
-// publishes; the subscriber picks it up from sub.ch. Any mutation that
-// completed before our RLock is already in the snapshot.
-//
-// streamWatch closes sub.done on return so broadcaster.publish can prune
-// the subscriber slice on the next publish.
-// keep, when non-nil, filters both the initial snapshot and streamed events to
-// the objects a client's labelSelector/fieldSelector matches, and an object
-// that moves into or out of the selection is reported as ADDED or DELETED, as
-// a real apiserver does. Without it a
-// selective watch (`kubectl get pods -l app=x -w`, or any informer built with a
-// selector) would receive non-matching objects, polluting reflector caches and
-// firing spurious reconciles, which the reconcile engine amplifies.
-//
-//nolint:gocyclo // snapshot + stream loop with selector filtering; splitting further would hide the subscribe/snapshot ordering contract.
-func streamWatch[T any](
-	ctx context.Context,
-	w http.ResponseWriter,
-	sub *subscriber,
-	initial []T,
-	keep func(T) bool,
-	opts watchOpts,
-) {
-	defer close(sub.done)
+// watchStream is the Watch of a kind whose objects are published as T.
+type watchStream[T any] struct {
+	kind       schema.GroupKind
+	apiVersion string
+	clock      config.Clock
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeStatus(w, http.StatusInternalServerError, metav1.StatusReasonInternalError,
-			"k8s api: watch requires a flushable ResponseWriter")
+	sub *subscriber
+	// done closes when the watch's context ends; cancel releases it.
+	done   <-chan struct{}
+	cancel context.CancelFunc
+	view   watchView[T]
 
-		return
+	// replay holds the objects of the snapshot still to be sent.
+	replay []T
+	// bookmark, when set, is sent once after the replay, so the client learns
+	// the resourceVersion to resume from.
+	bookmark any
+	// expired, when set, is the only event of the watch: the requested
+	// resourceVersion is older than the watch history.
+	expired *metav1.Status
+	ended   bool
+}
+
+func (w *watchStream[T]) Kind() schema.GroupKind { return w.kind }
+
+// Close lets the broadcaster drop the subscriber on its next publish.
+func (w *watchStream[T]) Close() {
+	w.cancel()
+	close(w.sub.done)
+	_ = w.sub.pumps.Close()
+}
+
+func (w *watchStream[T]) Next() (Event, bool) {
+	ev, ok := w.next()
+	ev.At = w.clock.Now()
+
+	return ev, ok
+}
+
+func (w *watchStream[T]) next() (Event, bool) {
+	if w.ended {
+		return Event{}, false
 	}
 
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("Transfer-Encoding", "chunked")
-	w.WriteHeader(http.StatusOK)
-	// Send the headers now, as kube-apiserver does. Otherwise a watch with
-	// nothing to replay (a resume, or an empty collection) leaves the client
-	// blocked in its request until the first event happens to arrive.
-	flusher.Flush()
-
-	enc := json.NewEncoder(w)
-	view := newWatchView(keep, initial)
-
-	if opts.expired != nil {
-		encodeWatchEvent(enc, flusher, nil, watchEvent{Type: EventError, Object: opts.expired})
-
-		return
+	if w.expired != nil {
+		return w.fail(w.expired), true
 	}
 
-	// A resuming watch (resourceVersion>0) already holds the current state, so
-	// the full ADDED replay is skipped; only subsequent events are streamed.
-	if !opts.resume {
-		for _, item := range initial {
-			if keep != nil && !keep(item) {
-				continue
-			}
+	for len(w.replay) > 0 {
+		item := w.replay[0]
+		w.replay = w.replay[1:]
 
-			if !encodeWatchEvent(enc, flusher, opts.table, watchEvent{Type: EventAdded, Object: item}) {
-				return
-			}
+		if w.view.keep == nil || w.view.keep(item) {
+			return Event{Type: EventAdded, Object: item}, true
 		}
 	}
 
-	// Emit a single post-sync BOOKMARK so an opted-in client learns the current
-	// resourceVersion to resume from. Bypasses keep (a bookmark is not a T).
-	if opts.bookmarks && opts.bookmarkObj != nil {
-		if !encodeWatchEvent(enc, flusher, opts.table, watchEvent{Type: EventBookmark, Object: opts.bookmarkObj}) {
-			return
-		}
+	if bookmark := w.bookmark; bookmark != nil {
+		w.bookmark = nil
+
+		return Event{Type: EventBookmark, Object: bookmark}, true
 	}
 
+	return w.live()
+}
+
+// live waits for the next change the client's selection covers.
+func (w *watchStream[T]) live() (Event, bool) {
 	for {
 		select {
-		case <-ctx.Done():
-			return
-		case <-sub.overflow:
-			// This slow watcher fell out of the window and lost events. Send a 410
-			// Gone (Expired) like a real apiserver so the client-go reflector
-			// relists rather than running with a permanently-stale cache, then
-			// end the stream.
-			encodeWatchEvent(enc, flusher, opts.table, watchEvent{Type: EventError, Object: expiredWatchStatus()})
-
-			return
-		case ev, ok := <-sub.ch:
-			if !ok {
-				return
-			}
-
-			ev, ok = view.apply(ev)
-			if !ok {
-				continue
-			}
-
-			ev = presentWatchEvent(ev, opts.apiVersion)
-
-			if !encodeWatchEvent(enc, flusher, opts.table, ev) {
-				return
+		case <-w.done:
+			return Event{}, false
+		case <-w.sub.overflow:
+			// This slow watcher fell out of the window and lost events. The 410
+			// Gone (Expired) makes client-go relist rather than run with a stale
+			// cache, as a real apiserver does.
+			return w.fail(expiredWatchStatus()), true
+		case ev := <-w.sub.ch:
+			if seen, ok := w.view.apply(ev); ok {
+				return atVersion(seen, w.apiVersion), true
 			}
 		}
 	}
+}
+
+// fail ends the watch with an ERROR event.
+func (w *watchStream[T]) fail(st *metav1.Status) Event {
+	w.ended = true
+
+	return Event{Type: EventError, Object: st}
 }
 
 // watchView tracks the last matching state of each object a selective watcher
@@ -601,7 +613,7 @@ func newWatchView[T any](keep func(T) bool, initial []T) watchView[T] {
 // apply rewrites ev for this watcher, returning false when it must not be sent.
 // Streamed objects are published as the same concrete type as initial; a type
 // mismatch (never expected) passes through rather than silently dropping.
-func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
+func (v *watchView[T]) apply(ev Event) (Event, bool) {
 	obj, typed := ev.Object.(T)
 	if !typed || v.keep == nil {
 		return ev, true
@@ -636,8 +648,8 @@ func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
 // leftSelection is the DELETED event for an object that stopped matching. As a
 // real apiserver does, it carries the last matching state at the resourceVersion
 // of the change. old is copied first: published objects are shared by watchers.
-func leftSelection[T any](old, cur *T) watchEvent {
-	ev := watchEvent{Type: EventDeleted, Object: *old}
+func leftSelection[T any](old, cur *T) Event {
+	ev := Event{Type: EventDeleted, Object: *old}
 
 	src, ok := any(old).(runtime.Object)
 	if !ok {
@@ -660,7 +672,8 @@ func leftSelection[T any](old, cur *T) watchEvent {
 	return ev
 }
 
-func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {
+// atVersion is ev with its object at apiVersion, when that is set.
+func atVersion(ev Event, apiVersion string) Event {
 	if apiVersion == "" {
 		return ev
 	}
@@ -672,18 +685,4 @@ func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {
 	}
 
 	return ev
-}
-
-// encodeWatchEvent writes one watch event (as a Table when table is set) and
-// flushes it, returning false if the write failed (client gone) so the caller
-// stops streaming. json.Encoder ends each event with a newline, the framing the
-// apiserver's JSON watch stream uses.
-func encodeWatchEvent(enc *json.Encoder, flusher http.Flusher, table *watchTable, ev watchEvent) bool {
-	if err := enc.Encode(table.present(ev)); err != nil {
-		return false
-	}
-
-	flusher.Flush()
-
-	return true
 }

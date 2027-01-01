@@ -4,6 +4,10 @@
 // lists by it, so scoped list endpoints (ListByResourceGroup, per-project
 // lists, compartmentId queries) return only what the caller's scope actually
 // contains.
+//
+// Request is the one carrier of what a call addressed (container, account,
+// region, project, cluster) on the request context; Key and Split shape the
+// keys of project-scoped stores.
 package scope
 
 import "strings"
@@ -76,6 +80,20 @@ func IDInResourceGroup(id, subscription, resourceGroup string) bool {
 	want := strings.ToLower("subscriptions/" + subscription + "/resourcegroups/" + resourceGroup)
 
 	return got == want || strings.HasPrefix(got, want+"/")
+}
+
+// IDAtOrBelow reports whether the ARM scope or resource id is ancestor or
+// lies under it. Leading and trailing slashes are ignored, the prefix compares
+// case-insensitively and stops at a segment boundary. The root "/" contains
+// every id.
+func IDAtOrBelow(id, ancestor string) bool {
+	if strings.Trim(ancestor, "/") == "" {
+		return true
+	}
+
+	_, ok := MovedID(id, ancestor, ancestor)
+
+	return ok
 }
 
 // Move describes one ARM resource moving to another resource group or

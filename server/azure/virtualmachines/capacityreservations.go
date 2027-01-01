@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -189,9 +190,6 @@ func putReservationGroup(
 		return
 	case r.Method == http.MethodPatch:
 		g = *cur
-	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
-		return
 	default:
 		g = computedriver.AzureCapacityReservationGroup{
 			Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
@@ -314,8 +312,7 @@ func serveReservation(
 		withView := strings.EqualFold(r.URL.Query().Get(expandParam), expandInstanceView)
 		azurearm.WriteJSON(w, http.StatusOK, toReservationResponse(res, withView))
 	case r.Method == http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription,
-			store.DeleteCapacityReservation(ctx, rp.Subscription, rp.ResourceGroup, group, name), codeOperationNotAllowed)
+		writeAsyncDelete(w, r, store.DeleteCapacityReservation(ctx, rp.Subscription, rp.ResourceGroup, group, name), codeOperationNotAllowed)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -345,12 +342,9 @@ func putReservation(
 		return
 	case r.Method == http.MethodPatch:
 		res = *cur
-	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
-		return
-	case req.SKU == nil || req.SKU.Capacity == nil:
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidParameter,
-			"Required parameter 'sku' is missing a value: sku.name and sku.capacity are required.")
+	case req.Location != "" && (req.SKU == nil || req.SKU.Capacity == nil):
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument,
+			"Required parameter 'sku' is missing a value: sku.name and sku.capacity are required."))
 
 		return
 	default:
@@ -368,7 +362,7 @@ func putReservation(
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toReservationResponse(stored, false))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toReservationResponse(stored, false))
 }
 
 func (req *reservationRequest) mergeInto(res *computedriver.AzureCapacityReservation, replace bool) {

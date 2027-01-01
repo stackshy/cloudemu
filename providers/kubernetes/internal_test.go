@@ -1,15 +1,11 @@
-// Internal tests for unexported helpers: route parsing, JSON-merge-patch
-// semantics, resource-version bumping, and the wire-level status helpers
-// that don't get hit by the external HTTP tests.
+// Internal tests for unexported helpers: JSON-merge-patch semantics and resource-version bumping that don't get hit by the external
+// HTTP tests.
 
 package kubernetes
 
 import (
+	"context"
 	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strings"
@@ -18,105 +14,12 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
-
-func TestParseRoute(t *testing.T) {
-	tests := []struct {
-		name string
-		path string
-		want *Route
-	}{
-		{
-			name: "core_collection",
-			path: "/api/v1/namespaces",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "namespaces"},
-		},
-		{
-			name: "core_item",
-			path: "/api/v1/namespaces/demo",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "namespaces", Name: "demo"},
-		},
-		{
-			name: "core_namespaced_collection",
-			path: "/api/v1/namespaces/demo/configmaps",
-			want: &Route{APIGroup: "", APIVersion: "v1", Namespace: "demo", Resource: "configmaps"},
-		},
-		{
-			name: "core_namespaced_item",
-			path: "/api/v1/namespaces/demo/configmaps/settings",
-			want: &Route{APIGroup: "", APIVersion: "v1", Namespace: "demo", Resource: "configmaps", Name: "settings"},
-		},
-		{
-			name: "group_collection",
-			path: "/apis/apps/v1/deployments",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Resource: "deployments"},
-		},
-		{
-			name: "group_namespaced_item",
-			path: "/apis/apps/v1/namespaces/demo/deployments/web",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Namespace: "demo", Resource: "deployments", Name: "web"},
-		},
-		{name: "empty", path: "/", want: nil},
-		{name: "unknown_prefix", path: "/foo/v1/bar", want: nil},
-		{name: "too_short_core", path: "/api", want: nil},
-		{name: "too_short_group", path: "/apis/apps", want: nil},
-		// Reaches parseCoreRoute() but parts after the "api" segment is just
-		// the version, too short for fillResourceRoute, so parseCoreRoute
-		// returns nil from its own early-return.
-		{name: "core_version_only", path: "/api/v1", want: nil},
-		// Reaches parseGroupRoute() but only carries group+version, no resource.
-		{name: "group_version_only", path: "/apis/apps/v1", want: nil},
-		{
-			// A 3-segment cluster path is a subresource request in real k8s
-			// (e.g. /api/v1/nodes/node-1/status); it parses to a subresource
-			// route and the dispatcher 404s an unknown resource.
-			name: "cluster_scoped_subresource",
-			path: "/api/v1/nodes/node-1/status",
-			want: &Route{APIGroup: "", APIVersion: "v1", Resource: "nodes", Name: "node-1", Subresource: "status"},
-		},
-		{
-			name: "cluster_scoped_scale_subresource",
-			path: "/apis/apps/v1/namespaces/demo/deployments/web/scale",
-			want: &Route{APIGroup: "apps", APIVersion: "v1", Namespace: "demo", Resource: "deployments", Name: "web", Subresource: "scale"},
-		},
-		{
-			name: "namespaced_item_missing_namespaces_segment",
-			path: "/api/v1/notnamespaces/x/configmaps/y",
-			want: nil,
-		},
-		{name: "trailing_garbage", path: "/api/v1/a/b/c/d/e", want: nil},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := parseRoute(tt.path)
-			if !reflect.DeepEqual(got, tt.want) {
-				t.Fatalf("parseRoute(%q) = %+v, want %+v", tt.path, got, tt.want)
-			}
-		})
-	}
-}
-
-func TestSplitPath(t *testing.T) {
-	cases := map[string][]string{
-		"":               nil,
-		"/":              nil,
-		"a":              {"a"},
-		"/a/b/c":         {"a", "b", "c"},
-		"a/b/c/":         {"a", "b", "c"},
-		"///foo///bar//": {"foo", "", "", "bar"}, // Trim() strips outer slashes; inner repeated slashes survive as empty segments.
-	}
-
-	for in, want := range cases {
-		t.Run(in, func(t *testing.T) {
-			got := splitPath(in)
-			if !reflect.DeepEqual(got, want) {
-				t.Fatalf("splitPath(%q) = %v, want %v", in, got, want)
-			}
-		})
-	}
-}
 
 func TestMergeRFC7396(t *testing.T) {
 	tests := []struct {
@@ -185,113 +88,12 @@ func TestMergePatch_BadJSONReturnsError(t *testing.T) {
 	}
 }
 
-// brokenReader always errors on Read; used to drive applyJSONPatch's
-// io.ReadAll failure branch.
-type brokenReader struct{}
+func TestPatchTyped_BadContentType(t *testing.T) {
+	req := &Request{Verb: VerbPatch, PatchType: "application/xml", Body: []byte(`{}`)}
 
-func (*brokenReader) Read([]byte) (int, error) {
-	return 0, errors.New("simulated body read failure")
-}
-
-func (*brokenReader) Close() error { return nil }
-
-func TestApplyJSONPatch_BodyReadError(t *testing.T) {
-	req := httptest.NewRequest("PATCH", "/", &brokenReader{})
-	req.Header.Set("Content-Type", "application/merge-patch+json")
-	w := httptest.NewRecorder()
-
-	cur := &corev1.ConfigMap{}
-	if _, ok := applyJSONPatch(w, req, cur); ok {
-		t.Fatal("expected !ok on broken body")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
-	}
-}
-
-func TestReadJSON_BodyReadError(t *testing.T) {
-	req := httptest.NewRequest("POST", "/", &brokenReader{})
-	w := httptest.NewRecorder()
-
-	var dst struct{}
-	if readJSON(w, req, &dst) {
-		t.Fatal("expected false on broken body")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
-	}
-}
-
-func TestApplyJSONPatch_BadContentType(t *testing.T) {
-	req := httptest.NewRequest("PATCH", "/", io.NopCloser(io.LimitReader(nil, 0)))
-	req.Header.Set("Content-Type", "application/xml")
-	w := httptest.NewRecorder()
-
-	cur := &corev1.ConfigMap{}
-	if _, ok := applyJSONPatch(w, req, cur); ok {
-		t.Fatal("expected !ok on bad content-type")
-	}
-
-	if w.Code != 400 {
-		t.Fatalf("status: got %d, want 400", w.Code)
-	}
-}
-
-func TestWriteHelpers_StatusShapes(t *testing.T) {
-	tests := []struct {
-		name string
-		fn   func() (int, string)
-	}{
-		{
-			"AlreadyExists",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeAlreadyExists(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-		{
-			"BadRequest",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeBadRequest(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-		{
-			"MethodNotAllowed",
-			func() (int, string) {
-				w := httptest.NewRecorder()
-				writeMethodNotAllowed(w, "msg")
-
-				return w.Code, w.Body.String()
-			},
-		},
-	}
-
-	wantCode := map[string]int{"AlreadyExists": 409, "BadRequest": 400, "MethodNotAllowed": 405}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			code, body := tt.fn()
-
-			if code != wantCode[tt.name] {
-				t.Fatalf("status code: got %d, want %d", code, wantCode[tt.name])
-			}
-
-			var decoded map[string]any
-			if err := json.Unmarshal([]byte(body), &decoded); err != nil {
-				t.Fatalf("body not JSON: %v", err)
-			}
-
-			if decoded["kind"] != "Status" || decoded["status"] != "Failure" {
-				t.Fatalf("body missing Status envelope: %s", body)
-			}
-		})
+	_, err := patchTyped(req, &corev1.ConfigMap{})
+	if cerrors.ReasonOf(err) != string(metav1.StatusReasonBadRequest) {
+		t.Fatalf("bad content-type: got %v, want a BadRequest", err)
 	}
 }
 
@@ -300,31 +102,25 @@ func TestWriteHelpers_StatusShapes(t *testing.T) {
 // MODIFIED event (it already sees the new Build's ADDED).
 func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 	api := NewAPIServer()
-	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+	uid, cs := api.RegisterClusterWithFlavor(k8sdriver.FlavorOpenShift)
 
-	ts := httptest.NewServer(api)
-	t.Cleanup(ts.Close)
-
-	base := ts.URL + "/k8s/" + uid + "/apis/build.openshift.io/v1/namespaces/default"
-
-	post := func(path, body string) {
-		t.Helper()
-
-		resp, err := http.Post(base+path, "application/json", strings.NewReader(body)) //nolint:noctx // test.
-		if err != nil {
-			t.Fatalf("POST %s: %v", path, err)
-		}
-
-		resp.Body.Close()
+	if _, err := api.Do(context.Background(), uid, Request{
+		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",
+		Body: []byte(`{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`),
+	}); err != nil {
+		t.Fatalf("create buildconfig: %v", err)
 	}
-
-	post("/buildconfigs", `{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`)
 
 	sub := cs.reg.getStore(apiGroupOSBuild, "v1", "buildconfigs").watch.subscribe("default")
 
 	defer close(sub.done)
 
-	post("/buildconfigs/api/instantiate", `{}`)
+	if _, err := api.Do(context.Background(), uid, Request{
+		Verb: VerbCreate, Group: apiGroupOSBuild, Version: "v1", Resource: "buildconfigs", Namespace: "default",
+		Name: "api", Subresource: "instantiate", Body: []byte(`{}`),
+	}); err != nil {
+		t.Fatalf("instantiate: %v", err)
+	}
 
 	select {
 	case ev := <-sub.ch:

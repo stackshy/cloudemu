@@ -117,8 +117,7 @@ func TestDeleteGenerationPreconditionsUseTarget(t *testing.T) {
 			_, headErr := m.HeadObjectGCS(ctx, "bucket1", "k1", &gen)
 
 			if tt.wantErr {
-				var preErr *driver.GCSPreconditionError
-				require.ErrorAs(t, err, &preErr)
+				require.Equal(t, driver.GCSReasonConditionNotMet, cerrors.ReasonOf(err))
 				require.NoError(t, headErr, "a failed precondition must keep the generation")
 			} else {
 				require.NoError(t, err)

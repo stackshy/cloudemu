@@ -8,6 +8,7 @@ import (
 
 	sp "google.golang.org/api/spanner/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -57,11 +58,6 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
-	if body.InstanceId == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instanceId is required")
-		return
-	}
-
 	cfg := spdriver.CreateInstanceConfig{Name: instanceName(project, body.InstanceId)}
 
 	if body.Instance != nil {
@@ -87,7 +83,7 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, project 
 		return
 	}
 
-	page, next, ok := paginate(w, r, mapWire(instances, toWireInstance))
+	page, next, ok := paginate(w, r, mapWire(instances, toWireInstance), func(i *sp.Instance) string { return i.Name })
 	if !ok {
 		return
 	}
@@ -144,7 +140,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, name st
 	}
 
 	// Drops the instance policy and every database policy below it.
-	h.iam.Delete(name)
+	gcpiam.DeletePolicies(r.Context(), h.iam, name)
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

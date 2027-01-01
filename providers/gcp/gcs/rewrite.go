@@ -40,7 +40,7 @@ func (m *Mock) RewriteObjectGCS(ctx context.Context, req *driver.GCSRewriteReque
 		return res, nil
 	}
 
-	info, err := m.finishRewrite(ctx, src, req)
+	info, err := m.finishRewrite(ctx, srcBkt, src, req)
 	if err != nil {
 		return nil, err
 	}
@@ -84,18 +84,13 @@ func (m *Mock) rewriteTargets(req *driver.GCSRewriteRequest) (srcBkt, dstBkt *bu
 // rewriteNeedsData reports whether the copy moves bytes (another location or
 // storage class) instead of being a metadata-only operation.
 func rewriteNeedsData(srcBkt, dstBkt *bucketMeta, src *gcsObject, class string) bool {
-	location := func(b *bucketMeta) string {
-		b.mu.Lock()
-		defer b.mu.Unlock()
-
-		return b.location
-	}
-
-	return location(srcBkt) != location(dstBkt) || (class != "" && !strings.EqualFold(class, src.StorageClass))
+	return srcBkt.settings.Load().location != dstBkt.settings.Load().location || (class != "" && !strings.EqualFold(class, src.StorageClass))
 }
 
-func (m *Mock) finishRewrite(ctx context.Context, src *gcsObject, req *driver.GCSRewriteRequest) (*driver.ObjectInfo, error) {
-	data, err := m.objectBytes(ctx, req.SrcBucket, src)
+func (m *Mock) finishRewrite(
+	ctx context.Context, srcBkt *bucketMeta, src *gcsObject, req *driver.GCSRewriteRequest,
+) (*driver.ObjectInfo, error) {
+	data, err := m.objectBytes(ctx, src)
 	if err != nil {
 		return nil, err
 	}

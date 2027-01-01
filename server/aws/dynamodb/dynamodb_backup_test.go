@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/aws/smithy-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -50,6 +51,13 @@ func TestDDBBackupLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list.BackupSummaries, 1)
 	assert.Equal(t, arn, aws.ToString(list.BackupSummaries[0].BackupArn))
+
+	_, err = client.ListBackups(ctx, &dynamodb.ListBackupsInput{BackupType: "OTHER"})
+
+	var apiErr smithy.APIError
+
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, "ValidationException", apiErr.ErrorCode())
 
 	_, err = client.RestoreTableFromBackup(ctx, &dynamodb.RestoreTableFromBackupInput{
 		BackupArn:       aws.String(arn),

@@ -3,8 +3,8 @@ package objectstorage
 import (
 	"net/http"
 
-	osprovider "github.com/stackshy/cloudemu/v2/providers/oci/objectstorage"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // getNamespace serves GET /n. Real OCI returns the namespace as a bare JSON
@@ -40,21 +40,7 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.Name == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "name is required")
-		return
-	}
-
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	bkt, err := h.extras.CreateBucketWith(r.Context(), osprovider.BucketSpec{
+	bkt, err := h.extras.CreateBucketWith(r.Context(), driver.OCIBucketSpec{
 		Name:                req.Name,
 		CompartmentID:       req.CompartmentID,
 		PublicAccessType:    req.PublicAccessType,
@@ -104,7 +90,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
-	writePage(w, r, out)
+	writePage(w, r, out, func(b bucketSummaryBody) string { return b.Name })
 }
 
 // serveBucketItem serves GET/HEAD/POST/DELETE on one bucket.
@@ -152,18 +138,8 @@ func (h *Handler) updateBucket(w http.ResponseWriter, r *http.Request, bucket st
 		return
 	}
 
-	if req.Namespace != "" && req.Namespace != h.extras.Namespace() {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"moving a bucket to another namespace is not emulated; namespace must be "+h.extras.Namespace())
-
-		return
-	}
-
-	if req.CompartmentID != nil && !h.requireCompartment(w, r, *req.CompartmentID) {
-		return
-	}
-
-	bkt, err := h.extras.UpdateBucket(r.Context(), bucket, osprovider.BucketUpdate{
+	bkt, err := h.extras.UpdateBucket(r.Context(), bucket, driver.OCIBucketUpdate{
+		Namespace:           req.Namespace,
 		Name:                req.Name,
 		IfMatch:             r.Header.Get("If-Match"),
 		CompartmentID:       req.CompartmentID,
@@ -194,7 +170,7 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket st
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
-func toBucketBody(b *osprovider.Bucket) bucketBody {
+func toBucketBody(b *driver.OCIBucket) bucketBody {
 	return bucketBody{
 		ID:                  b.ID,
 		Namespace:           b.Namespace,

@@ -43,7 +43,14 @@ type sdkClients struct {
 func newSDKClients(t *testing.T) sdkClients {
 	t.Helper()
 
-	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(ociprovider.New())))
+	return sdkClientsFor(t, ociprovider.New())
+}
+
+// sdkClientsFor serves cloud and returns its clients.
+func sdkClientsFor(t *testing.T, cloud *ociprovider.Provider) sdkClients {
+	t.Helper()
+
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
 	cp := sdkConfig(t)
@@ -63,8 +70,10 @@ func newSDKClients(t *testing.T) sdkClients {
 	return sdkClients{compute: compute, storage: storage, network: network}
 }
 
-func TestComputeSDKRoundTrip(t *testing.T) {
-	c := newSDKClients(t)
+// launch launches an instance into a new subnet.
+func (c sdkClients) launch(t *testing.T) core.Instance {
+	t.Helper()
+
 	ctx := context.Background()
 	compartment := common.String(config.DefaultTenancyOCID)
 
@@ -96,6 +105,38 @@ func TestComputeSDKRoundTrip(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
+
+	return launched.Instance
+}
+
+// attachISCSI creates a volume and attaches it to instance over iSCSI.
+func (c sdkClients) attachISCSI(t *testing.T, instance core.Instance) core.IScsiVolumeAttachment {
+	t.Helper()
+
+	ctx := context.Background()
+
+	vol, err := c.storage.CreateVolume(ctx, core.CreateVolumeRequest{CreateVolumeDetails: core.CreateVolumeDetails{
+		CompartmentId: instance.CompartmentId, AvailabilityDomain: instance.AvailabilityDomain, SizeInGBs: common.Int64(100),
+	}})
+	require.NoError(t, err)
+
+	attached, err := c.compute.AttachVolume(ctx, core.AttachVolumeRequest{
+		AttachVolumeDetails: core.AttachIScsiVolumeDetails{InstanceId: instance.Id, VolumeId: vol.Id},
+	})
+	require.NoError(t, err)
+
+	iscsi, ok := attached.VolumeAttachment.(core.IScsiVolumeAttachment)
+	require.True(t, ok, "got %T", attached.VolumeAttachment)
+	require.NotNil(t, iscsi.Ipv4)
+
+	return iscsi
+}
+
+func TestComputeSDKRoundTrip(t *testing.T) {
+	c := newSDKClients(t)
+	ctx := context.Background()
+
+	launched := c.launch(t)
 	assert.Equal(t, core.InstanceLifecycleStateRunning, launched.LifecycleState)
 
 	id := launched.Id
@@ -117,19 +158,7 @@ func TestComputeSDKRoundTrip(t *testing.T) {
 		assert.Equal(t, step.want, resp.LifecycleState, step.action)
 	}
 
-	vol, err := c.storage.CreateVolume(ctx, core.CreateVolumeRequest{CreateVolumeDetails: core.CreateVolumeDetails{
-		CompartmentId: compartment, AvailabilityDomain: got.AvailabilityDomain, SizeInGBs: common.Int64(100),
-	}})
-	require.NoError(t, err)
-
-	attached, err := c.compute.AttachVolume(ctx, core.AttachVolumeRequest{
-		AttachVolumeDetails: core.AttachIScsiVolumeDetails{InstanceId: id, VolumeId: vol.Id},
-	})
-	require.NoError(t, err)
-
-	iscsi, ok := attached.VolumeAttachment.(core.IScsiVolumeAttachment)
-	require.True(t, ok, "got %T", attached.VolumeAttachment)
-	require.NotNil(t, iscsi.Ipv4)
+	iscsi := c.attachISCSI(t, got.Instance)
 	require.NotNil(t, iscsi.Iqn)
 	require.NotNil(t, iscsi.Port)
 	assert.Equal(t, 3260, *iscsi.Port)
@@ -137,7 +166,7 @@ func TestComputeSDKRoundTrip(t *testing.T) {
 	_, err = c.compute.DetachVolume(ctx, core.DetachVolumeRequest{VolumeAttachmentId: iscsi.Id})
 	require.NoError(t, err)
 
-	freed, err := c.storage.GetVolume(ctx, core.GetVolumeRequest{VolumeId: vol.Id})
+	freed, err := c.storage.GetVolume(ctx, core.GetVolumeRequest{VolumeId: iscsi.VolumeId})
 	require.NoError(t, err)
 	assert.Equal(t, core.VolumeLifecycleStateAvailable, freed.LifecycleState)
 
@@ -149,4 +178,58 @@ func TestComputeSDKRoundTrip(t *testing.T) {
 	svcErr, ok := common.IsServiceError(err)
 	require.True(t, ok, "got %v", err)
 	assert.Equal(t, 404, svcErr.GetHTTPStatusCode())
+}
+
+func TestBootVolumeSDKRoundTrip(t *testing.T) {
+	c := newSDKClients(t)
+	ctx := context.Background()
+	compartment := common.String(config.DefaultTenancyOCID)
+
+	launched := c.launch(t)
+
+	listed, err := c.storage.ListBootVolumes(ctx, core.ListBootVolumesRequest{CompartmentId: launched.CompartmentId})
+	require.NoError(t, err)
+	require.NotEmpty(t, listed.Items)
+	source := listed.Items[0]
+	require.NotNil(t, source.SizeInMBs)
+	assert.Equal(t, int64(50*1024), *source.SizeInMBs)
+
+	created, err := c.storage.CreateBootVolume(ctx, core.CreateBootVolumeRequest{CreateBootVolumeDetails: core.CreateBootVolumeDetails{
+		CompartmentId: compartment,
+		DisplayName:   common.String("sdk-clone"),
+		SizeInGBs:     common.Int64(60),
+		SourceDetails: core.BootVolumeSourceFromBootVolumeDetails{Id: source.Id},
+	}})
+	require.NoError(t, err)
+	require.NotNil(t, created.SizeInMBs)
+	assert.Equal(t, int64(60*1024), *created.SizeInMBs)
+
+	got, err := c.storage.GetBootVolume(ctx, core.GetBootVolumeRequest{BootVolumeId: created.Id})
+	require.NoError(t, err)
+	require.NotNil(t, got.SizeInMBs)
+	assert.Equal(t, int64(60*1024), *got.SizeInMBs)
+
+	updated, err := c.storage.UpdateBootVolume(ctx, core.UpdateBootVolumeRequest{
+		BootVolumeId: created.Id,
+		UpdateBootVolumeDetails: core.UpdateBootVolumeDetails{
+			DisplayName: common.String("sdk-renamed"),
+			SizeInGBs:   common.Int64(100),
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, updated.SizeInMBs)
+	assert.Equal(t, int64(100*1024), *updated.SizeInMBs)
+
+	listed, err = c.storage.ListBootVolumes(ctx, core.ListBootVolumesRequest{CompartmentId: compartment})
+	require.NoError(t, err)
+	byID := map[string]core.BootVolume{}
+	for _, bv := range listed.Items {
+		byID[*bv.Id] = bv
+	}
+	require.Contains(t, byID, *source.Id)
+	require.NotNil(t, byID[*source.Id].SizeInMBs)
+	assert.Equal(t, int64(50*1024), *byID[*source.Id].SizeInMBs)
+	require.Contains(t, byID, *created.Id)
+	require.NotNil(t, byID[*created.Id].SizeInMBs)
+	assert.Equal(t, int64(100*1024), *byID[*created.Id].SizeInMBs)
 }

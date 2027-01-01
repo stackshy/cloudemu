@@ -29,10 +29,10 @@ func newWrappedHandler(t *testing.T) (http.Handler, *chaos.Engine) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	backend := cloudemu.NewGCP().GCS
+	backend := cloudemu.NewGCP(config.WithInterceptors(engine)).GCS
 	require.NoError(t, backend.CreateBucket(context.Background(), "wrapped"))
 
-	return gcs.New(chaos.WrapBucket(backend, engine)), engine
+	return gcs.New(backend), engine
 }
 
 func serveWrapped(h http.Handler, method, target, body, contentRange string) *httptest.ResponseRecorder {
@@ -48,8 +48,6 @@ func serveWrapped(h http.Handler, method, target, body, contentRange string) *ht
 }
 
 func TestWrappedBackendChecksBucket(t *testing.T) {
-	h, _ := newWrappedHandler(t)
-
 	for name, tc := range map[string]struct {
 		method, target string
 		status         int
@@ -77,6 +75,7 @@ func TestWrappedBackendChecksBucket(t *testing.T) {
 		"resumable start": {http.MethodPost, "/upload/storage/v1/b/wrapped/o?uploadType=resumable&name=x", http.StatusOK, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
+			h, _ := newWrappedHandler(t)
 			w := serveWrapped(h, tc.method, tc.target, "{}", "")
 			assert.Equal(t, tc.status, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), tc.want)
@@ -99,8 +98,6 @@ func TestWrappedBackendChecksIAMPolicy(t *testing.T) {
 	const conditional = `"bindings":[{"role":"roles/storage.objectViewer","members":["user:a@example.com"],` +
 		`"condition":{"title":"t","expression":"true"}}]}`
 
-	h, _ := newWrappedHandler(t)
-
 	for name, tc := range map[string]struct {
 		body   string
 		status int
@@ -111,10 +108,11 @@ func TestWrappedBackendChecksIAMPolicy(t *testing.T) {
 			"The policy version is 1, but bindings with a condition need version 3 or greater.",
 		},
 		"condition with version 3": {`{"version":3,` + conditional, http.StatusOK, `"version":3`},
-		"default version":          {`{"etag":"CAE=","bindings":[]}`, http.StatusOK, `"version":1`},
-		"etag is kept":             {`{"etag":"CAE=","bindings":[]}`, http.StatusOK, `"etag":"CAE="`},
+		"default version":          {`{"bindings":[]}`, http.StatusOK, `"version":1`},
+		"etag is minted":           {`{"bindings":[]}`, http.StatusOK, `"etag":`},
 	} {
 		t.Run(name, func(t *testing.T) {
+			h, _ := newWrappedHandler(t)
 			w := serveWrapped(h, http.MethodPut, "/storage/v1/b/wrapped/iam", tc.body, "")
 			assert.Equal(t, tc.status, w.Code, w.Body.String())
 			assert.Contains(t, w.Body.String(), tc.want)
@@ -123,7 +121,7 @@ func TestWrappedBackendChecksIAMPolicy(t *testing.T) {
 }
 
 // TestWrappedBackendChecksLifecycle covers the lifecycle checks behind the chaos
-// wrapper, and the decoding on a backend without any checks.
+// wrapper, and the capability gate on a plain backend.
 func TestWrappedBackendChecksLifecycle(t *testing.T) {
 	const rule = `{"lifecycle":{"rule":[{"action":{"type":"Delete"},"condition":`
 
@@ -142,8 +140,8 @@ func TestWrappedBackendChecksLifecycle(t *testing.T) {
 	}{
 		"wrapped, unknown condition": {wrapped, `{"bogusCond":1}`, http.StatusBadRequest, "bogusCond"},
 		"wrapped, valid":             {wrapped, `{"age":30}`, http.StatusOK, `"condition":{"age":30}`},
-		"plain, wrong type":          {plain, `{"age":"old"}`, http.StatusBadRequest, "age"},
-		"plain, valid":               {plain, `{"age":30}`, http.StatusOK, `"condition":{"age":30}`},
+		"plain, wrong type":          {plain, `{"age":"old"}`, http.StatusNotImplemented, "does not serve Cloud Storage"},
+		"plain, valid":               {plain, `{"age":30}`, http.StatusNotImplemented, "does not serve Cloud Storage"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			w := serveWrapped(tc.h, http.MethodPatch, "/storage/v1/b/wrapped", rule+tc.condition+`}]}}`, "")
@@ -221,68 +219,43 @@ func TestWrappedBackendKeepsFaults(t *testing.T) {
 	assert.NotContains(t, w.Body.String(), "during")
 }
 
-// TestPlainBackendMissingBucket covers a backend with none of the optional
-// capabilities: a missing bucket is still a 404.
+// TestPlainBackendMissingBucket checks the GCS capability gate even for missing buckets.
 func TestPlainBackendMissingBucket(t *testing.T) {
-	backend := cloudemu.NewGCP().GCS
-	require.NoError(t, backend.CreateBucket(context.Background(), "plain"))
-
-	h := gcs.New(plainBucket{backend})
-
-	for bucket, status := range map[string]int{"nope": http.StatusNotFound, "plain": http.StatusOK} {
-		w := serveWrapped(h, http.MethodPost, "/upload/storage/v1/b/"+bucket+"/o?uploadType=resumable&name=x", "{}", "")
-		assert.Equal(t, status, w.Code, w.Body.String())
-
-		w = serveWrapped(h, http.MethodPatch, "/storage/v1/b/"+bucket, "{}", "")
-		assert.Equal(t, status, w.Code, w.Body.String())
+	h := gcs.New(plainBucket{cloudemu.NewGCP().GCS})
+	for _, path := range []string{"/upload/storage/v1/b/nope/o?uploadType=resumable&name=x", "/storage/v1/b/nope"} {
+		w := serveWrapped(h, http.MethodPost, path, "{}", "")
+		assert.Equal(t, http.StatusNotImplemented, w.Code, w.Body.String())
 	}
 }
 
-// TestPlainBackendResumableUpload uploads to a backend that checks no chunks: a
-// range past the held bytes stores nothing, and a request without a
-// Content-Range completes the object.
-func TestPlainBackendResumableUpload(t *testing.T) {
-	backend := cloudemu.NewGCP().GCS
-	require.NoError(t, backend.CreateBucket(context.Background(), "plain"))
-
-	h := gcs.New(plainBucket{backend})
-
-	w := serveWrapped(h, http.MethodPost, "/upload/storage/v1/b/plain/o?uploadType=resumable&name=obj", "{}", "")
+// A gap must not close a session. A request without Content-Range completes it.
+func TestWrappedBackendResumableUpload(t *testing.T) {
+	h, _ := newWrappedHandler(t)
+	w := serveWrapped(h, http.MethodPost, "/upload/storage/v1/b/wrapped/o?uploadType=resumable&name=obj", "{}", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
 	session := w.Header().Get("Location")
-
-	w = serveWrapped(h, http.MethodPut, session, "", "bytes 5-9/10")
+	w = serveWrapped(h, http.MethodPut, session, "world", "bytes 5-9/10")
 	require.Equal(t, http.StatusPermanentRedirect, w.Code, w.Body.String())
 	assert.Empty(t, w.Header().Get("Range"))
-
 	w = serveWrapped(h, http.MethodPut, session, "hello", "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-
-	w = serveWrapped(h, http.MethodGet, "/storage/v1/b/plain/o/obj?alt=media", "", "")
+	w = serveWrapped(h, http.MethodGet, "/storage/v1/b/wrapped/o/obj?alt=media", "", "")
 	assert.Equal(t, "hello", w.Body.String())
 }
 
 // vanishingBucket is a GCS backend whose buckets are deleted right after they
-// are listed, as by a second client.
+// are read, as by a second client.
 type vanishingBucket struct {
 	storagedriver.Bucket
 	storagedriver.GCSExtensions
 }
 
-func (b vanishingBucket) ListBuckets(ctx context.Context) ([]storagedriver.BucketInfo, error) {
-	buckets, err := b.Bucket.ListBuckets(ctx)
+func (b vanishingBucket) GetBucketGCS(ctx context.Context, name string) (*storagedriver.BucketInfo, error) {
+	info, err := b.GCSExtensions.GetBucketGCS(ctx, name)
 	if err != nil {
 		return nil, err
 	}
-
-	for _, bucket := range buckets {
-		if err := b.DeleteBucket(ctx, bucket.Name); err != nil {
-			return nil, err
-		}
-	}
-
-	return buckets, nil
+	return info, b.DeleteBucket(ctx, name)
 }
 
 // TestGetIAMPolicyBucketDeletedDuringRequest covers a bucket that is deleted

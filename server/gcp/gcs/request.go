@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -21,9 +22,6 @@ const (
 	paramIfGenerationNotMatch     = "ifGenerationNotMatch"
 	paramGeneration               = "generation"
 	paramMaxResults               = "maxResults"
-
-	// reasonInvalidParameter is the GCS error reason for a bad URL parameter.
-	reasonInvalidParameter = "invalidParameter"
 )
 
 // invalidParameterError reports an integer query parameter or header with
@@ -37,6 +35,10 @@ type invalidParameterError struct {
 
 func (e *invalidParameterError) Error() string {
 	return "Invalid value '" + e.value + "' for " + e.name + ": must be " + e.want + "."
+}
+
+func (e *invalidParameterError) Unwrap() error {
+	return cerrors.NewReason(cerrors.InvalidArgument, storagedriver.GCSReasonInvalidParameter, e.Error())
 }
 
 // queryInt64 reads an optional integer query parameter, nil when absent.

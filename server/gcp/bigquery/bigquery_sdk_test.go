@@ -9,6 +9,7 @@ import (
 	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -21,7 +22,7 @@ const sdkProject = "demo-project"
 func newSDK(t *testing.T) *bq.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(sdkProject))
 	srv := gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

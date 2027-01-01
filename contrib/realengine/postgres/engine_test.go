@@ -14,15 +14,15 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/rds"
 	rdstypes "github.com/aws/aws-sdk-go-v2/service/rds/types"
 	_ "github.com/lib/pq"
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"google.golang.org/api/option"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 
-	cloudemu "github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
-	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestPostgresProvisionRoundTrip provisions a database through the engine,
@@ -90,7 +90,7 @@ func TestGCPCloudSQLCloneIsIsolated(t *testing.T) {
 	eng := postgres.New(0)
 	t.Cleanup(func() { _ = eng.Close() })
 
-	cloud := cloudemu.NewGCP(config.WithDatabaseEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("my-project"), config.WithDatabaseEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudSQL: cloud.CloudSQL}))
 	t.Cleanup(ts.Close)
 
@@ -371,4 +371,24 @@ func openDSN(t *testing.T, dsn string) *sql.DB {
 	db.SetConnMaxLifetime(time.Minute)
 
 	return db
+}
+
+// TestPostgresOnAllAddresses: a server open to other hosts listens on every
+// address. The endpoint stays on loopback, where a container's published port is.
+func TestPostgresOnAllAddresses(t *testing.T) {
+	eng := postgres.NewOn("0.0.0.0", rtest.FreePort(t))
+	t.Cleanup(func() { _ = eng.Close() })
+
+	res := provision(t, eng, config.ProvisionRequest{InstanceID: "db1", DBName: "app", Username: "admin", Password: "secret"})
+	if res.Host != "127.0.0.1" {
+		t.Errorf("endpoint host = %q, want 127.0.0.1", res.Host)
+	}
+
+	db := openDSN(t, dsnOf(res.Host, res.Port, "admin", "secret", "app"))
+	defer db.Close()
+
+	var listen string
+	if err := db.QueryRowContext(t.Context(), "SHOW listen_addresses").Scan(&listen); err != nil || listen != "*" {
+		t.Errorf("listen_addresses = %q, %v, want *", listen, err)
+	}
 }

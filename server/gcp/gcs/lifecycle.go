@@ -9,25 +9,14 @@ import (
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// lifecycleRawStore is the optional capability that persists a bucket's
-// lifecycle configuration verbatim as GCS JSON, preserving every rule condition
-// (numNewerVersions, isLive, createdBefore, matchesStorageClass, …) rather than
-// the age-only subset the portable driver.LifecycleConfig can express.
-type lifecycleRawStore interface {
-	SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error
-	GetLifecycleGCS(ctx context.Context, bucket string) ([]byte, bool, error)
-}
-
-// checkLifecycle has the driver check the lifecycle configuration of a bucket
-// request, so a bad one is refused before any of the request is applied. A
-// driver without GCSRequestChecks only needs one that decodes.
+// checkLifecycle checks the configuration before applying any settings.
 func (h *Handler) checkLifecycle(ctx context.Context, doc json.RawMessage) error {
 	if len(doc) == 0 {
 		return nil
 	}
 
-	if h.checks != nil {
-		return h.checks.ValidateLifecycleGCS(ctx, doc)
+	if h.lifecycle != nil {
+		return h.lifecycle.ValidateLifecycleGCS(ctx, doc)
 	}
 
 	_, err := decodeLifecycle(doc)

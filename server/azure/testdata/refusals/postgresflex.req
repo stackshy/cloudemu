@@ -1,0 +1,73 @@
+# unknown HA mode on a create
+PUT rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!","highAvailability":{"mode":"Bogus"}}}
+
+# create without an HA mode
+PUT rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!"}}
+
+# get the default HA mode
+GET rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+
+# create with a name of another resource group
+PUT rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"location":"eastus","properties":{"administratorLogin":"adm","administratorLoginPassword":"Passw0rd!"}}
+
+# unknown HA mode with a name of another resource group
+PUT rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"location":"eastus","properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# unknown HA mode on an update
+PATCH rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# unknown HA mode on an update of a missing server
+PATCH rg:Microsoft.DBforPostgreSQL/flexibleServers/ghost?api-version=2024-08-01
+{"properties":{"highAvailability":{"mode":"Bogus"}}}
+
+# update a missing server
+PATCH rg:Microsoft.DBforPostgreSQL/flexibleServers/ghost?api-version=2024-08-01
+{"tags":{"a":"b"}}
+
+# update from another resource group
+PATCH rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"tags":{"a":"b"}}
+
+# put the server again
+PUT rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"location":"eastus","tags":{"a":"b"},"properties":{"highAvailability":{"mode":"SameZone"}}}
+
+# disable HA
+PATCH rg:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+{"properties":{"highAvailability":{"mode":"Disabled"}}}
+
+# get a missing server
+GET rg:Microsoft.DBforPostgreSQL/flexibleServers/ghost?api-version=2024-08-01
+
+# get from another resource group
+GET rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv?api-version=2024-08-01
+
+# start from another resource group
+POST rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv/start?api-version=2024-08-01
+
+# stop a missing server
+POST rg:Microsoft.DBforPostgreSQL/flexibleServers/ghost/stop?api-version=2024-08-01
+
+# restart from another resource group
+POST rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv/restart?api-version=2024-08-01
+
+# databases of another resource group
+GET rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv/databases?api-version=2024-08-01
+
+# firewall rules of another resource group
+GET rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv/firewallRules?api-version=2024-08-01
+
+# configurations of another resource group
+GET rg2:Microsoft.DBforPostgreSQL/flexibleServers/srv/configurations?api-version=2024-08-01
+
+# list
+GET rg:Microsoft.DBforPostgreSQL/flexibleServers?api-version=2024-08-01
+
+# unknown HA mode on a restore
+PUT rg:Microsoft.DBforPostgreSQL/flexibleServers/new?api-version=2024-08-01
+{"location":"eastus","properties":{"createMode":"PointInTimeRestore","sourceServerResourceId":"none","highAvailability":{"mode":"Bogus"}}}

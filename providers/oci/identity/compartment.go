@@ -2,10 +2,13 @@ package identity
 
 import (
 	"context"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ocitags"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
@@ -17,25 +20,6 @@ const rootName = "root"
 // them in a policy location ("compartment parent:child").
 const pathSeparator = ":"
 
-// CompartmentSpec describes a compartment to create.
-type CompartmentSpec struct {
-	ParentID     string
-	Name         string
-	Description  string
-	FreeformTags map[string]string
-}
-
-// CompartmentInfo describes a compartment and its place in the tree.
-type CompartmentInfo struct {
-	ID             string
-	ParentID       string
-	Name           string
-	Description    string
-	TimeCreated    string
-	LifecycleState string
-	FreeformTags   map[string]string
-}
-
 // compartment is a node of the compartment tree. Its scope names its parent,
 // which is the tenancy for a top-level compartment.
 type compartment struct {
@@ -43,12 +27,20 @@ type compartment struct {
 	Name         string
 	Description  string
 	TimeCreated  string
+	State        scope.State
 	Scope        scope.Scope
 	FreeformTags map[string]string
+	DefinedTags  map[string]map[string]string
 }
 
 // CreateCompartment creates a compartment under an existing parent.
-func (m *Mock) CreateCompartment(_ context.Context, spec CompartmentSpec) (*CompartmentInfo, error) {
+//
+//cloudemu:operation workrequest
+func (m *Mock) CreateCompartment(_ context.Context, spec driver.OCICompartmentSpec) (*driver.OCICompartmentInfo, error) {
+	if err := checkCompartmentSpec(&spec); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -56,7 +48,7 @@ func (m *Mock) CreateCompartment(_ context.Context, spec CompartmentSpec) (*Comp
 		return nil, err
 	}
 
-	parentID := m.compartmentOr(spec.ParentID)
+	parentID := spec.ParentID
 	if !m.compartmentExists(parentID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "parent compartment %q not found", parentID)
 	}
@@ -71,8 +63,10 @@ func (m *Mock) CreateCompartment(_ context.Context, spec CompartmentSpec) (*Comp
 		Name:         spec.Name,
 		Description:  spec.Description,
 		TimeCreated:  m.now(),
+		State:        scope.StateActive,
 		Scope:        scope.Scope{Compartment: parentID},
 		FreeformTags: copyTags(spec.FreeformTags),
+		DefinedTags:  ocitags.CloneDefined(spec.DefinedTags),
 	}
 	m.compartments.Set(c.ID, c)
 
@@ -81,7 +75,7 @@ func (m *Mock) CreateCompartment(_ context.Context, spec CompartmentSpec) (*Comp
 
 // GetCompartment returns a compartment by OCID. The tenancy is the root
 // compartment and is returned even though nothing created it.
-func (m *Mock) GetCompartment(_ context.Context, id string) (*CompartmentInfo, error) {
+func (m *Mock) GetCompartment(_ context.Context, id string) (*driver.OCICompartmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -99,7 +93,7 @@ func (m *Mock) GetCompartment(_ context.Context, id string) (*CompartmentInfo, e
 
 // ListCompartments returns the direct children of parentID, or every
 // descendant when inSubtree is set.
-func (m *Mock) ListCompartments(_ context.Context, parentID string, inSubtree bool) ([]CompartmentInfo, error) {
+func (m *Mock) ListCompartments(_ context.Context, parentID string, inSubtree bool) ([]driver.OCICompartmentInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -108,7 +102,7 @@ func (m *Mock) ListCompartments(_ context.Context, parentID string, inSubtree bo
 	}
 
 	all := m.compartments.SortedValues()
-	out := make([]CompartmentInfo, 0, len(all))
+	out := make([]driver.OCICompartmentInfo, 0, len(all))
 
 	for _, c := range all {
 		// covers() is true for the parent itself, which a list never returns.
@@ -121,16 +115,37 @@ func (m *Mock) ListCompartments(_ context.Context, parentID string, inSubtree bo
 	return out, nil
 }
 
+// FindCompartments implements driver.OCICompartmentFinder.
+func (m *Mock) FindCompartments(ctx context.Context, filter driver.OCICompartmentFilter) ([]driver.OCICompartmentInfo, error) {
+	infos, err := m.ListCompartments(ctx, filter.ParentID, filter.InSubtree)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := checkCompartmentState(filter.LifecycleState); err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(infos, func(c driver.OCICompartmentInfo) bool {
+		return (filter.Name != "" && c.Name != filter.Name) ||
+			(filter.LifecycleState != "" && !strings.EqualFold(c.LifecycleState, filter.LifecycleState))
+	}), nil
+}
+
 // UpdateCompartment applies the mutable fields of a compartment.
 func (m *Mock) UpdateCompartment(
-	_ context.Context, id string, upd Update,
-) (*CompartmentInfo, error) {
+	_ context.Context, id string, upd driver.OCIUpdate,
+) (*driver.OCICompartmentInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	c, ok := m.compartments.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
+	}
+
+	if c.State != scope.StateActive {
+		return nil, compartmentState(c)
 	}
 
 	if upd.Name != "" && upd.Name != c.Name {
@@ -142,90 +157,78 @@ func (m *Mock) UpdateCompartment(
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"compartment %q already exists in %q", upd.Name, c.Scope.Compartment)
 		}
-
-		c.Name = upd.Name
 	}
 
-	if upd.Description != "" {
-		c.Description = upd.Description
-	}
+	var out *driver.OCICompartmentInfo
 
-	if upd.FreeformTags != nil {
-		c.FreeformTags = copyTags(upd.FreeformTags)
-	}
+	m.compartments.Update(id, func(edit *compartment) *compartment {
+		if upd.Name != "" {
+			edit.Name = upd.Name
+		}
 
-	m.compartments.Set(id, c)
+		if upd.Description != "" {
+			edit.Description = upd.Description
+		}
 
-	return toCompartmentInfo(c), nil
+		if upd.FreeformTags != nil {
+			edit.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		if upd.DefinedTags != nil {
+			edit.DefinedTags = ocitags.CloneDefined(upd.DefinedTags)
+		}
+
+		out = toCompartmentInfo(edit)
+
+		return edit
+	})
+
+	return out, nil
 }
 
-// DeleteCompartment deletes an empty compartment. Real OCI refuses while
-// anything still lives in it.
-func (m *Mock) DeleteCompartment(_ context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// DeleteCompartment starts the work request that deletes a compartment. OCI
+// deletes only an empty one: while the compartment holds something the work
+// request fails, DeleteFailure of the result says why, and the compartment is
+// ACTIVE again. A deleted compartment stays readable as DELETED.
+//
+//cloudemu:operation workrequest
+func (m *Mock) DeleteCompartment(ctx context.Context, id string) (*driver.OCICompartmentInfo, error) {
+	accepted := false
+	failed := m.holders.Delete(ctx, scope.Scope{Compartment: id}, func(st scope.State) error {
+		err := m.markCompartment(id, st)
+		accepted = accepted || err == nil
 
-	if !m.compartments.Has(id) {
-		return cerrors.Newf(cerrors.NotFound, "compartment %q not found", id)
+		return err
+	})
+
+	if !accepted {
+		return nil, failed
 	}
 
-	if occupant := m.occupantOf(id); occupant != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"compartment %q still contains %s", id, occupant)
+	out, err := m.GetCompartment(ctx, id)
+	if err != nil {
+		return nil, err
 	}
 
-	m.compartments.Delete(id)
+	if failed != nil {
+		out.DeleteFailure = cerrors.Message(failed)
+	}
 
-	return nil
+	return out, nil
 }
 
-// occupantOf names the first resource still living in a compartment, or "" if
-// it is empty.
-func (m *Mock) occupantOf(id string) string {
-	filter := scope.Scope{Compartment: id}
+// AddHolder makes the resources of h keep their compartment from being deleted.
+func (m *Mock) AddHolder(h scope.Holder) { m.holders.Register(h) }
 
-	for _, c := range m.compartments.SortedValues() {
-		if c.Scope.Matches(filter) {
-			return "compartment " + c.Name
-		}
-	}
-
-	for _, p := range m.policies.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "policy " + p.Name
-		}
-	}
-
-	return m.principalOccupant(filter)
-}
-
-// principalOccupant names the first user, group or dynamic group still in the
-// compartment.
-func (m *Mock) principalOccupant(filter scope.Scope) string {
-	for _, p := range m.users.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "user " + p.Name
-		}
-	}
-
-	for _, p := range m.groups.SortedValues() {
-		if p.Scope.Matches(filter) {
-			return "group " + p.Name
-		}
-	}
-
-	for _, dg := range m.dynamicGroups.SortedValues() {
-		if dg.Scope.Matches(filter) {
-			return "dynamic group " + dg.Name
-		}
-	}
-
-	return ""
-}
-
-// compartmentExists reports whether id names a compartment or the tenancy.
+// compartmentExists reports whether id names an ACTIVE compartment.
 func (m *Mock) compartmentExists(id string) bool {
-	return id == m.opts.TenancyOCID || m.compartments.Has(id)
+	if m.builtIn(id) {
+		return true
+	}
+
+	c, ok := m.compartments.Get(id)
+
+	return ok && c.State == scope.StateActive
 }
 
 // childNamed returns the child compartment of parentID with the given name.
@@ -288,8 +291,8 @@ func (m *Mock) resolvePath(base, path string) (string, bool) {
 }
 
 // rootInfo describes the tenancy as OCI's root compartment.
-func (m *Mock) rootInfo() *CompartmentInfo {
-	return &CompartmentInfo{
+func (m *Mock) rootInfo() *driver.OCICompartmentInfo {
+	return &driver.OCICompartmentInfo{
 		ID:             m.opts.TenancyOCID,
 		Name:           rootName,
 		Description:    "root compartment",
@@ -298,14 +301,15 @@ func (m *Mock) rootInfo() *CompartmentInfo {
 	}
 }
 
-func toCompartmentInfo(c *compartment) *CompartmentInfo {
-	return &CompartmentInfo{
+func toCompartmentInfo(c *compartment) *driver.OCICompartmentInfo {
+	return &driver.OCICompartmentInfo{
 		ID:             c.ID,
 		ParentID:       c.Scope.Compartment,
 		Name:           c.Name,
 		Description:    c.Description,
 		TimeCreated:    c.TimeCreated,
-		LifecycleState: lifecycleActive,
+		LifecycleState: string(c.State),
 		FreeformTags:   copyTags(c.FreeformTags),
+		DefinedTags:    ocitags.CloneDefined(c.DefinedTags),
 	}
 }

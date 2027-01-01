@@ -2,35 +2,28 @@ package kubernetes
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"testing"
 	"time"
 
-	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 func getServerVersion(t *testing.T, api *APIServer, uid string) version.Info {
 	t.Helper()
 
-	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /version: status %d: %s", rec.Code, rec.Body.String())
+	d, err := api.Discovery(context.Background(), uid)
+	if err != nil {
+		t.Fatalf("Discovery: %v", err)
 	}
 
-	var info version.Info
-	if err := json.Unmarshal(rec.Body.Bytes(), &info); err != nil {
-		t.Fatalf("decode /version: %v", err)
-	}
-
-	return info
+	return d.Version
 }
 
 func assertFullVersionInfo(t *testing.T, info version.Info) {
@@ -79,19 +72,19 @@ func TestServerVersion_DefaultForUnparentedCluster(t *testing.T) {
 func TestServerVersion_PerDistribution(t *testing.T) {
 	tests := []struct {
 		name      string
-		dist      Distribution
+		dist      k8sdriver.Distribution
 		in        string
 		wantMinor string
 		wantGit   string // exact match when set
 		wantRE    string // regexp match when set
 	}{
-		{name: "eks minor only", dist: DistributionEKS, in: "1.31", wantMinor: "31+", wantRE: `^v1\.31\.0-eks-[0-9a-f]{7}$`},
-		{name: "aks full", dist: DistributionAKS, in: "1.30.2", wantMinor: "30", wantGit: "v1.30.2"},
-		{name: "aks minor only", dist: DistributionAKS, in: "1.31", wantMinor: "31", wantGit: "v1.31.0"},
-		{name: "gke full", dist: DistributionGKE, in: "1.31.4-gke.1256000", wantMinor: "31+", wantGit: "v1.31.4-gke.1256000"},
-		{name: "gke minor only", dist: DistributionGKE, in: "1.32", wantMinor: "32+", wantRE: `^v1\.32\.0-gke\.\d+$`},
-		{name: "upstream", dist: DistributionUpstream, in: "1.33.1", wantMinor: "33", wantGit: "v1.33.1"},
-		{name: "leading v accepted", dist: DistributionAKS, in: "v1.29.7", wantMinor: "29", wantGit: "v1.29.7"},
+		{name: "eks minor only", dist: k8sdriver.DistributionEKS, in: "1.31", wantMinor: "31+", wantRE: `^v1\.31\.0-eks-[0-9a-f]{7}$`},
+		{name: "aks full", dist: k8sdriver.DistributionAKS, in: "1.30.2", wantMinor: "30", wantGit: "v1.30.2"},
+		{name: "aks minor only", dist: k8sdriver.DistributionAKS, in: "1.31", wantMinor: "31", wantGit: "v1.31.0"},
+		{name: "gke full", dist: k8sdriver.DistributionGKE, in: "1.31.4-gke.1256000", wantMinor: "31+", wantGit: "v1.31.4-gke.1256000"},
+		{name: "gke minor only", dist: k8sdriver.DistributionGKE, in: "1.32", wantMinor: "32+", wantRE: `^v1\.32\.0-gke\.\d+$`},
+		{name: "upstream", dist: k8sdriver.DistributionUpstream, in: "1.33.1", wantMinor: "33", wantGit: "v1.33.1"},
+		{name: "leading v accepted", dist: k8sdriver.DistributionAKS, in: "v1.29.7", wantMinor: "29", wantGit: "v1.29.7"},
 	}
 
 	for _, tc := range tests {
@@ -124,7 +117,7 @@ func TestServerVersion_PerDistribution(t *testing.T) {
 func TestServerVersion_EKSHashMatchesGitCommit(t *testing.T) {
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionEKS, "1.31")
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.31")
 
 	info := getServerVersion(t, api, uid)
 
@@ -137,10 +130,10 @@ func TestServerVersion_EKSHashMatchesGitCommit(t *testing.T) {
 func TestServerVersion_UnparseableKeepsCurrent(t *testing.T) {
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionGKE, "1.31.4-gke.100")
+	api.SetClusterVersion(uid, k8sdriver.DistributionGKE, "1.31.4-gke.100")
 
 	for _, bad := range []string{"", "latest", "-", "1", "1.x", "2.31", "1.31.4-eks.1"} {
-		if api.SetClusterVersion(uid, DistributionGKE, bad) {
+		if api.SetClusterVersion(uid, k8sdriver.DistributionGKE, bad) {
 			t.Errorf("SetClusterVersion(%q) accepted, want rejected", bad)
 		}
 	}
@@ -149,7 +142,7 @@ func TestServerVersion_UnparseableKeepsCurrent(t *testing.T) {
 		t.Errorf("gitVersion changed to %q after rejected updates", got)
 	}
 
-	if api.SetClusterVersion("no-such-uid", DistributionGKE, "1.31") {
+	if api.SetClusterVersion("no-such-uid", k8sdriver.DistributionGKE, "1.31") {
 		t.Error("SetClusterVersion on unknown uid reported success")
 	}
 }
@@ -159,8 +152,8 @@ func TestServerVersion_ClustersAreIndependent(t *testing.T) {
 	a, _ := api.RegisterCluster()
 	b, _ := api.RegisterCluster()
 
-	api.SetClusterVersion(a, DistributionAKS, "1.30.2")
-	api.SetClusterVersion(b, DistributionAKS, "1.31.1")
+	api.SetClusterVersion(a, k8sdriver.DistributionAKS, "1.30.2")
+	api.SetClusterVersion(b, k8sdriver.DistributionAKS, "1.31.1")
 
 	if got := getServerVersion(t, api, a).GitVersion; got != "v1.30.2" {
 		t.Errorf("cluster a gitVersion = %q", got)
@@ -176,10 +169,10 @@ func TestServerVersion_SnapshotRoundTrip(t *testing.T) {
 
 	src := NewAPIServer()
 	uid, _ := src.RegisterCluster()
-	src.SetClusterVersion(uid, DistributionEKS, "1.32")
+	src.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.32")
 	want := getServerVersion(t, src, uid)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -203,9 +196,9 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 
 	api := NewAPIServer()
 	uid, _ := api.RegisterCluster()
-	api.SetClusterVersion(uid, DistributionEKS, "1.31.4")
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.31.4")
 
-	if !api.SetClusterVersionAt(uid, DistributionEKS, "1.32.1", fc, fc.Now().Add(time.Second)) {
+	if !api.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, "1.32.1", fc, fc.Now().Add(time.Second)) {
 		t.Fatal("SetClusterVersionAt reported false for a known cluster")
 	}
 
@@ -213,7 +206,7 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 		t.Fatalf("before switch minor = %q, want 31+", got)
 	}
 
-	data, err := api.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, api, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -234,8 +227,8 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 	}
 
 	// A later immediate set drops the pending switch.
-	api.SetClusterVersionAt(uid, DistributionEKS, "1.33.0", fc, fc.Now().Add(time.Second))
-	api.SetClusterVersion(uid, DistributionEKS, "1.32.1")
+	api.SetClusterVersionAt(uid, k8sdriver.DistributionEKS, "1.33.0", fc, fc.Now().Add(time.Second))
+	api.SetClusterVersion(uid, k8sdriver.DistributionEKS, "1.32.1")
 	fc.Advance(time.Second)
 
 	if got := getServerVersion(t, api, uid).Minor; got != "32+" {
@@ -247,29 +240,26 @@ func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	api := NewAPIServer()
 
-	srv := httptest.NewServer(api)
-	defer srv.Close()
-
 	uid, _ := api.RegisterCluster()
-	if !api.SetClusterVersion(uid, DistributionAKS, "1.30") ||
-		!api.SetClusterVersionAt(uid, DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
+	if !api.SetClusterVersion(uid, k8sdriver.DistributionAKS, "1.30") ||
+		!api.SetClusterVersionAt(uid, k8sdriver.DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
 		t.Fatal("SetClusterVersion failed")
 	}
 
 	kubelet := func() string {
-		resp, err := http.Get(srv.URL + "/k8s/" + uid + "/api/v1/nodes") //nolint:noctx // loopback test server
+		res, err := api.Do(context.Background(), uid, Request{Verb: VerbList, Version: "v1", Resource: "nodes"})
 		if err != nil {
 			t.Fatalf("list nodes: %v", err)
 		}
 
-		defer resp.Body.Close()
-
-		var list corev1.NodeList
-		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 1 {
-			t.Fatalf("nodes = %d, err %v", len(list.Items), err)
+		list, _ := res.Object.(*unstructured.UnstructuredList)
+		if list == nil || len(list.Items) != 1 {
+			t.Fatalf("nodes = %v", res.Object)
 		}
 
-		return list.Items[0].Status.NodeInfo.KubeletVersion
+		v, _, _ := unstructured.NestedString(list.Items[0].Object, "status", "nodeInfo", "kubeletVersion")
+
+		return v
 	}
 
 	if got := kubelet(); got != "v1.30.0" {

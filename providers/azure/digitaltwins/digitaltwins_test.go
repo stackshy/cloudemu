@@ -9,21 +9,23 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/digitaltwins"
+	"github.com/stackshy/cloudemu/v2/services/digitaltwins/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *digitaltwins.Mock {
 	return digitaltwins.New(config.NewOptions())
 }
 
-func sysAssigned() *digitaltwins.Identity {
-	return &digitaltwins.Identity{Type: "SystemAssigned"}
+func sysAssigned() *driver.Identity {
+	return &driver.Identity{Type: "SystemAssigned"}
 }
 
 func TestCreateComputesStableFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	in := digitaltwins.Input{
+	in := driver.Input{
 		Location: "East US",
 		Tags:     map[string]string{"env": "dev"},
 		Identity: sysAssigned(),
@@ -55,7 +57,7 @@ func TestCreateComputesStableFields(t *testing.T) {
 	}
 
 	// Update (change tags) must preserve every computed field.
-	upd := digitaltwins.Input{
+	upd := driver.Input{
 		Location: "West US", // immutable: must be ignored
 		Tags:     map[string]string{"env": "prod"},
 		Identity: sysAssigned(),
@@ -93,7 +95,7 @@ func TestGetReturnsStableComputedFields(t *testing.T) {
 	m := newMock()
 
 	created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1",
-		digitaltwins.Input{Location: "eastus", Identity: sysAssigned()})
+		driver.Input{Location: "eastus", Identity: sysAssigned()})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -123,7 +125,7 @@ func TestDeterministicClockTimestamps(t *testing.T) {
 	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	m := digitaltwins.New(config.NewOptions(config.WithClock(config.NewFakeClock(at))))
 
-	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1", digitaltwins.Input{Location: "eastus"})
+	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1", driver.Input{Location: "eastus"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -138,7 +140,7 @@ func TestReturnedCopiesAreIsolated(t *testing.T) {
 	m := newMock()
 
 	created, _, _ := m.CreateOrUpdate(ctx, "sub", "rg", "dt1",
-		digitaltwins.Input{Location: "eastus", Tags: map[string]string{"a": "1"}})
+		driver.Input{Location: "eastus", Tags: map[string]string{"a": "1"}})
 
 	created.Tags["a"] = "mutated"
 
@@ -153,7 +155,7 @@ func TestNoIdentityStaysNil(t *testing.T) {
 	m := newMock()
 
 	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1",
-		digitaltwins.Input{Location: "eastus", Identity: &digitaltwins.Identity{Type: "None"}})
+		driver.Input{Location: "eastus", Identity: &driver.Identity{Type: "None"}})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -168,11 +170,11 @@ func TestUserAssignedIdentityMintsIDs(t *testing.T) {
 	m := newMock()
 
 	uaID := "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/uai1"
-	in := digitaltwins.Input{
+	in := driver.Input{
 		Location: "eastus",
-		Identity: &digitaltwins.Identity{
+		Identity: &driver.Identity{
 			Type:         "UserAssigned",
-			UserAssigned: map[string]digitaltwins.UserAssignedValue{uaID: {}},
+			UserAssigned: map[string]driver.UserAssignedValue{uaID: {}},
 		},
 	}
 
@@ -197,7 +199,7 @@ func TestPublicNetworkAccessRoundTrips(t *testing.T) {
 	m := newMock()
 
 	got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1",
-		digitaltwins.Input{Location: "eastus", PublicNetworkAccess: "Disabled"})
+		driver.Input{Location: "eastus", PublicNetworkAccess: "Disabled"})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -211,9 +213,9 @@ func TestListAndDelete(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", digitaltwins.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "b", digitaltwins.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "c", digitaltwins.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "b", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "c", driver.Input{Location: "eastus"})
 
 	byRG, _ := m.ListByResourceGroup(ctx, "sub", "rg")
 	if len(byRG) != 2 || byRG[0].Name != "a" || byRG[1].Name != "b" {
@@ -250,7 +252,7 @@ func TestValidation(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1", digitaltwins.Input{})
+	_, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "dt1", driver.Input{})
 	if !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("missing location err = %v, want InvalidArgument", err)
 	}
@@ -260,10 +262,10 @@ func TestPurgeResourceGroup(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", digitaltwins.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", digitaltwins.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", driver.Input{Location: "eastus"})
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -277,8 +279,8 @@ func TestDiscoverInstances(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", digitaltwins.Input{Location: "eastus"})
-	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", digitaltwins.Input{Location: "westus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg", "a", driver.Input{Location: "eastus"})
+	_, _, _ = m.CreateOrUpdate(ctx, "sub", "rg2", "b", driver.Input{Location: "westus"})
 
 	all, err := m.DiscoverInstances(ctx)
 	if err != nil {

@@ -162,3 +162,44 @@ func TestSDKPubSubAvroSchemaPublish(t *testing.T) {
 		requireStatus(t, err, http.StatusBadRequest, "publish with deleted schema")
 	}
 }
+
+// TestValidatePublishLimits publishes at and over the limits of one request.
+func TestValidatePublishLimits(t *testing.T) {
+	const (
+		maxMessages = 1000
+		maxBytes    = 10 << 20
+	)
+
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+
+	many := make([]*pubsubv1.PubsubMessage, maxMessages+1)
+	for i := range many {
+		many[i] = &pubsubv1.PubsubMessage{Data: "aGk="}
+	}
+
+	big := base64.StdEncoding.EncodeToString([]byte(strings.Repeat("a", maxBytes+1)))
+
+	for _, tc := range []struct {
+		name string
+		msgs []*pubsubv1.PubsubMessage
+		want int
+	}{
+		{"one message", many[:1], http.StatusOK},
+		{"max count", many[:maxMessages], http.StatusOK},
+		{"over count", many, http.StatusBadRequest},
+		{"over bytes", []*pubsubv1.PubsubMessage{{Data: big}}, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := svc.Projects.Topics.Publish(retTopic, &pubsubv1.PublishRequest{Messages: tc.msgs}).Do()
+			if tc.want != http.StatusOK {
+				requireStatus(t, err, tc.want, tc.name)
+				return
+			}
+
+			if err != nil || len(out.MessageIds) != len(tc.msgs) {
+				t.Fatalf("publish of %d messages: %+v, %v", len(tc.msgs), out, err)
+			}
+		})
+	}
+}

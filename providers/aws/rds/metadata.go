@@ -121,7 +121,7 @@ func (*Mock) DescribeOrderableDBInstanceOptions(
 				Engine:          engine,
 				EngineVersion:   v,
 				DBInstanceClass: class,
-				StorageType:     "gp3",
+				StorageType:     storageTypeGP3,
 				MultiAZCapable:  true,
 			})
 		}

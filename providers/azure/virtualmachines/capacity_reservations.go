@@ -41,6 +41,10 @@ func cloneReservation(in *driver.AzureCapacityReservation) driver.AzureCapacityR
 func (m *Mock) PutCapacityReservationGroup(
 	_ context.Context, group driver.AzureCapacityReservationGroup,
 ) (*driver.AzureCapacityReservationGroup, error) {
+	if err := requireLocation(group.Location); err != nil {
+		return nil, err
+	}
+
 	key := scopedKey(group.Subscription, group.ResourceGroup, group.Name)
 
 	m.treeMu.Lock()
@@ -85,7 +89,9 @@ func (m *Mock) ListCapacityReservationGroups(
 }
 
 // DeleteCapacityReservationGroup removes a group that holds no reservations.
-func (m *Mock) DeleteCapacityReservationGroup(_ context.Context, subscription, resourceGroup, name string) error {
+func (m *Mock) DeleteCapacityReservationGroup(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/capacityReservationGroups", name)
+
 	key := scopedKey(subscription, resourceGroup, name)
 
 	m.treeMu.Lock()
@@ -116,10 +122,15 @@ func (m *Mock) reservationsOf(subscription, resourceGroup, group string) []drive
 // group. The reservation sits in the group's location and, for a zonal group,
 // in exactly one of its zones. The SKU and zone are fixed at creation.
 //
+//cloudemu:operation arm
 //nolint:gocritic // res mirrors the interface's by-value request payload.
 func (m *Mock) PutCapacityReservation(
 	_ context.Context, res driver.AzureCapacityReservation,
 ) (*driver.AzureCapacityReservation, error) {
+	if err := requireLocation(res.Location); err != nil {
+		return nil, err
+	}
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 
@@ -232,7 +243,12 @@ func (m *Mock) ListCapacityReservations(
 }
 
 // DeleteCapacityReservation removes a reservation.
-func (m *Mock) DeleteCapacityReservation(_ context.Context, subscription, resourceGroup, group, name string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteCapacityReservation(ctx context.Context, subscription, resourceGroup, group, name string) (err error) {
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.Compute/capacityReservationGroups/capacityReservations",
+		group, name)
+
 	m.treeMu.Lock()
 	defer m.treeMu.Unlock()
 

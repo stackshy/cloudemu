@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -66,7 +67,7 @@ func newCosmosStack(t *testing.T) *cosmosStack {
 		},
 	}
 
-	armc, err := armcosmos.NewDatabaseAccountsClient("sub-1", fakeCred{}, opts)
+	armc, err := armcosmos.NewDatabaseAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return &cosmosStack{arm: armc, ts: ts}

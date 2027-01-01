@@ -129,8 +129,11 @@ func listFilter(r *http.Request, kind string) string {
 	return filter
 }
 
-// pageOf cuts the requested page out of items. A zero pageSize returns all.
-func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T, next string, ok bool) {
+// pageOf cuts the requested page out of items, in the order of the positions
+// pos returns. A zero pageSize returns all.
+func pageOf[T any](
+	w http.ResponseWriter, r *http.Request, items []T, pos func(T) []string,
+) (page []T, next string, ok bool) {
 	q := r.URL.Query()
 	size := 0
 
@@ -144,17 +147,13 @@ func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T,
 		size = n
 	}
 
-	if size == 0 {
-		size = max(len(items), 1)
-	}
-
-	p, err := pagination.Paginate(items, q.Get("pageToken"), size)
+	page, next, err := pagination.SortedPage(items, pos, pagination.Ascending, q.Get("pageToken"), size)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, statusInvalid, "Field page_token had an invalid value.")
 		return nil, "", false
 	}
 
-	return p.Items, p.NextPageToken, true
+	return page, next, true
 }
 
 func listResources(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMonitoring, rt route) {
@@ -164,7 +163,17 @@ func listResources(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMoni
 		return
 	}
 
-	page, next, ok := pageOf(w, r, items)
+	order, err := gcp.GCPListOrder(r.Context(), rt.kind, rt.parent)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	page, next, ok := pageOf(w, r, items, func(doc map[string]any) []string {
+		name, _ := doc["name"].(string)
+
+		return []string{pagination.IntPosition(int64(order[name])), name} //nolint:gosec // a counter, far below the limit
+	})
 	if !ok {
 		return
 	}

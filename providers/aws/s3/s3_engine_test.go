@@ -2,6 +2,7 @@ package s3
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/enginetest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -69,13 +71,20 @@ func (f *fakeStorageEngine) Copy(ctx context.Context, dst, src config.StorageRef
 	return f.Put(ctx, config.StorageObject{Bucket: dst.Bucket, Key: dst.Key, Version: dst.Version, Data: obj.Data})
 }
 
-func (f *fakeStorageEngine) has(ref config.StorageRef) bool {
+// count returns how many writes of an object the engine holds.
+func (f *fakeStorageEngine) count(bucket, key string) int {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	_, ok := f.data[f.refKey(ref)]
+	n := 0
 
-	return ok
+	for k := range f.data {
+		if strings.HasPrefix(k, f.refKey(config.StorageRef{Bucket: bucket, Key: key})) {
+			n++
+		}
+	}
+
+	return n
 }
 
 func newEngineMock(eng config.StorageEngine) *Mock {
@@ -94,11 +103,12 @@ func TestS3StorageEnginePutGetRoundTrip(t *testing.T) {
 	require.NoError(t, m.PutObject(ctx, "b1", "k1", body, "text/plain", map[string]string{"x": "y"}))
 
 	// Bytes live in the engine (unversioned → version ""); the in-memory object drops its copy.
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k1"}))
+	require.Equal(t, 1, eng.count("b1", "k1"))
 	bkt, _ := m.buckets.Get("b1")
 	obj, ok := bkt.objects.Get("k1")
 	require.True(t, ok)
-	assert.Nil(t, obj.Data)
+	_, stored := obj.Data.Stored()
+	assert.True(t, stored)
 	assert.Equal(t, int64(len(body)), obj.Size)
 
 	got, err := m.GetObject(ctx, "b1", "k1")
@@ -127,13 +137,13 @@ func TestS3StorageEngineHeadListCopyDelete(t *testing.T) {
 	assert.Equal(t, int64(len(body)), list.Objects[0].Size)
 
 	require.NoError(t, m.CopyObject(ctx, "b1", "k2", driver.CopySource{Bucket: "b1", Key: "k1"}))
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k2"}))
+	require.Equal(t, 1, eng.count("b1", "k2"))
 	cp, err := m.GetObject(ctx, "b1", "k2")
 	require.NoError(t, err)
 	assert.Equal(t, body, cp.Data)
 
 	require.NoError(t, m.DeleteObject(ctx, "b1", "k1"))
-	assert.False(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k1"}))
+	assert.Zero(t, eng.count("b1", "k1"))
 }
 
 func TestS3StorageEngineMultipartRoutesBytes(t *testing.T) {
@@ -152,14 +162,14 @@ func TestS3StorageEngineMultipartRoutesBytes(t *testing.T) {
 		[]driver.UploadPart{{PartNumber: 1, ETag: p1.ETag}, {PartNumber: 2, ETag: p2.ETag}}))
 
 	want := []byte("part-one-part-two")
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "big"}))
+	require.Equal(t, 1, eng.count("b1", "big"))
 	got, err := m.GetObject(ctx, "b1", "big")
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Data)
 }
 
 // TestS3StorageEngineVersionedRoundTrip exercises the highest-complexity paths:
-// each version's bytes live in the engine under its version id, GetObjectVersion
+// each version has its own bytes in the engine, GetObjectVersion
 // loads the right ones, and a top-level delete only stamps a marker (prior
 // versions keep their bytes).
 func TestS3StorageEngineVersionedRoundTrip(t *testing.T) {
@@ -176,11 +186,12 @@ func TestS3StorageEngineVersionedRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, vers.Versions, 2)
 
-	// Each version's bytes resolve through the engine under its own version id.
+	// Each version has bytes of its own in the engine.
+	require.Equal(t, 2, eng.count("b1", "k"))
+
 	for _, v := range vers.Versions {
 		got, gErr := m.GetObjectVersion(ctx, "b1", "k", v.VersionID)
 		require.NoError(t, gErr)
-		require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k", Version: v.VersionID}))
 		assert.Contains(t, [][]byte{[]byte("v1"), []byte("v2")}, got.Data)
 	}
 
@@ -193,9 +204,7 @@ func TestS3StorageEngineVersionedRoundTrip(t *testing.T) {
 	require.NoError(t, m.DeleteObject(ctx, "b1", "k"))
 	_, err = m.GetObject(ctx, "b1", "k")
 	require.Error(t, err, "current read after delete marker is a 404")
-	for _, v := range vers.Versions {
-		require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k", Version: v.VersionID}), "prior version bytes retained")
-	}
+	require.Equal(t, 2, eng.count("b1", "k"), "prior version bytes retained")
 }
 
 // TestS3StorageEngineSuspendedDeletePurgesNullBytes proves a suspended-bucket
@@ -208,8 +217,41 @@ func TestS3StorageEngineSuspendedDeletePurgesNullBytes(t *testing.T) {
 	require.NoError(t, m.CreateBucket(ctx, "b1"))
 	require.NoError(t, m.SetVersioningStatus(ctx, "b1", "Suspended"))
 	require.NoError(t, m.PutObject(ctx, "b1", "k", []byte("nullbytes"), "text/plain", nil))
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k", Version: "null"}))
+	require.Equal(t, 1, eng.count("b1", "k"))
 
 	require.NoError(t, m.DeleteObject(ctx, "b1", "k"))
-	assert.False(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k", Version: "null"}), "suspended delete purges the null bytes")
+	assert.Zero(t, eng.count("b1", "k"), "suspended delete purges the null bytes")
+}
+
+// TestStorageRefNamespaceNamesTheAccount puts one bucket name in two accounts
+// on one engine: each account keeps its own bytes through a copy and a delete.
+func TestStorageRefNamespaceNamesTheAccount(t *testing.T) {
+	ctx := t.Context()
+	eng := new(enginetest.Recorder).Storage()
+
+	account := func(id string) *Mock {
+		m := New(config.NewOptions(config.WithAccountID(id), config.WithStorageEngine(eng)))
+		require.NoError(t, m.CreateBucket(ctx, "shared"))
+		require.NoError(t, m.PutObject(ctx, "shared", "k", []byte(id), "text/plain", nil))
+		require.NoError(t, m.CopyObject(ctx, "shared", "copy", driver.CopySource{Bucket: "shared", Key: "k"}))
+
+		return m
+	}
+
+	a, b := account("111111111111"), account("222222222222")
+
+	assert.ElementsMatch(t, []config.StorageRef{
+		{Namespace: "aws/s3/111111111111", Bucket: "shared", Key: "k"},
+		{Namespace: "aws/s3/111111111111", Bucket: "shared", Key: "copy"},
+		{Namespace: "aws/s3/222222222222", Bucket: "shared", Key: "k"},
+		{Namespace: "aws/s3/222222222222", Bucket: "shared", Key: "copy"},
+	}, eng.Objects())
+
+	require.NoError(t, b.DeleteObject(ctx, "shared", "k"))
+
+	for _, key := range []string{"k", "copy"} {
+		obj, err := a.GetObject(ctx, "shared", key)
+		require.NoError(t, err)
+		assert.Equal(t, "111111111111", string(obj.Data))
+	}
 }
