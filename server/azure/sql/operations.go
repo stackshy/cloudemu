@@ -8,7 +8,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ---- Server (logical) ops ----
@@ -34,7 +33,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		}),
 		EngineVersion:                 reqVersion,
 		Tags:                          body.Tags,
-		Scope:                         scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
+		Scope:                         requestScope(rp),
 		MinimalTLSVersion:             reqTLS,
 		PublicNetworkAccess:           reqPNA,
 		RestrictOutboundNetworkAccess: reqRONA,
@@ -55,7 +54,7 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 		// rather than returning the stale record. Use the raw request version so
 		// a PUT that omits version preserves the existing one (ModifyCluster
 		// guards empty).
-		cluster, err = h.db.ModifyCluster(r.Context(), rp.ResourceName, rdsdriver.ModifyInstanceInput{
+		cluster, err = h.modifyServer(r, rp, rdsdriver.ModifyInstanceInput{
 			EngineVersion:                 reqVersion,
 			Tags:                          body.Tags,
 			MinimalTLSVersion:             reqTLS,
@@ -87,7 +86,7 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		RestrictOutboundNetworkAccess: stringFrom(body.Properties, serverRestrictOutbound),
 	}
 
-	cluster, err := h.db.ModifyCluster(r.Context(), rp.ResourceName, input)
+	cluster, err := h.modifyServer(r, rp, input)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -96,25 +95,38 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 	azurearm.WriteJSON(w, http.StatusOK, toARMServer(cluster, rp.Subscription, rp.ResourceGroup))
 }
 
+// modifyServer updates the server rp names, atomically with the check that it
+// belongs to the request's resource group when the driver supports that.
+//
+//nolint:gocritic // input matches the driver interface signature.
+func (h *Handler) modifyServer(
+	r *http.Request, rp *azurearm.ResourcePath, input rdsdriver.ModifyInstanceInput,
+) (*rdsdriver.Cluster, error) {
+	if sc, ok := h.db.(rdsdriver.ScopedClusters); ok {
+		return sc.ModifyClusterInScope(r.Context(), rp.ResourceName, requestScope(rp), input)
+	}
+
+	return h.db.ModifyCluster(r.Context(), rp.ResourceName, input)
+}
+
 func (h *Handler) getServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
+	cluster, err := h.findServer(r, rp)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMServer(&clusters[0], rp.Subscription, rp.ResourceGroup))
+	azurearm.WriteJSON(w, http.StatusOK, toARMServer(cluster, rp.Subscription, rp.ResourceGroup))
 }
 
+// deleteServer answers 204 for a server that is not in the resource group.
 func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	// ARM DELETE is idempotent: deleting an absent server is a success, not a
-	// 404 (Servers-Delete documents 204 = "does not exist").
-	if err := h.db.DeleteCluster(r.Context(), rp.ResourceName); err != nil && !cerrors.IsNotFound(err) {
-		azurearm.WriteCErr(w, err)
+	if sc, ok := h.db.(rdsdriver.ScopedClusters); ok {
+		writeDeleted(w, sc.DeleteClusterInScope(r.Context(), rp.ResourceName, requestScope(rp)))
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeDeleted(w, h.db.DeleteCluster(r.Context(), rp.ResourceName))
 }
 
 func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -124,24 +136,18 @@ func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	filter := scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
-
 	out := make([]armServer, 0, len(clusters))
 
 	for i := range clusters {
-		if !clusters[i].Scope.Matches(filter) {
+		if !clusters[i].Scope.VisibleIn(requestScope(rp)) {
 			continue
 		}
 
-		// Render the id from the server's own group, not the request path's
-		// (empty on a subscription-scoped list), so the id carries its true
-		// resourceGroups/{rg} segment.
-		rg := clusters[i].Scope.ResourceGroup
-		if rg == "" {
-			rg = rp.ResourceGroup
-		}
+		// The id carries the server's own group, not the request path's, which
+		// is empty on a subscription list.
+		own := ownPath(rp, clusters[i].Scope, clusters[i].ID)
 
-		out = append(out, toARMServer(&clusters[i], rp.Subscription, rg))
+		out = append(out, toARMServer(&clusters[i], own.Subscription, own.ResourceGroup))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armServer]{Value: out})
@@ -410,14 +416,7 @@ func (h *Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurea
 func (*Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
-	// ARM DELETE is idempotent: deleting an absent database is a success, not a
-	// 404 (Databases-Delete documents 204 = "does not exist").
-	if err := db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil && !cerrors.IsNotFound(err) {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
+	writeDeleted(w, db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName))
 }
 
 func (h *Handler) listDatabases(

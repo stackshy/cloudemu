@@ -1,0 +1,96 @@
+package sql
+
+import (
+	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+const resourceCheckName = "checkNameAvailability"
+
+func requestScope(rp *azurearm.ResourcePath) scope.Scope {
+	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
+}
+
+// ownPath returns rp naming the item itself, for a list entry: a list path has
+// no resource name, and on a subscription list no resource group.
+func ownPath(rp *azurearm.ResourcePath, owner scope.Scope, name string) *azurearm.ResourcePath {
+	own := *rp
+	own.ResourceName = name
+
+	if owner.ResourceGroup != "" {
+		own.ResourceGroup = owner.ResourceGroup
+	}
+
+	return &own
+}
+
+// findServer returns the server rp names, or a NotFound error when there is
+// none in the request's resource group.
+func (h *Handler) findServer(r *http.Request, rp *azurearm.ResourcePath) (*rdsdriver.Cluster, error) {
+	if sc, ok := h.db.(rdsdriver.ScopedClusters); ok {
+		return sc.GetClusterInScope(r.Context(), rp.ResourceName, requestScope(rp))
+	}
+
+	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
+	if err != nil {
+		return nil, err
+	}
+
+	return &clusters[0], nil
+}
+
+// writeDeleted answers a DELETE: 200, or 204 when there was nothing to delete.
+func writeDeleted(w http.ResponseWriter, err error) {
+	switch {
+	case err == nil:
+		w.WriteHeader(http.StatusOK)
+	case cerrors.IsNotFound(err):
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		azurearm.WriteCErr(w, err)
+	}
+}
+
+type nameCheckRequest struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
+}
+
+type nameCheckResponse struct {
+	Name      string `json:"name"`
+	Available bool   `json:"available"`
+	Reason    string `json:"reason,omitempty"`
+	Message   string `json:"message,omitempty"`
+}
+
+// serveCheckName answers POST /subscriptions/{s}/providers/Microsoft.Sql/
+// checkNameAvailability.
+func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
+	checker, ok := h.db.(rdsdriver.ServerNameChecker)
+	if !ok {
+		writeUnsupported(w, resourceCheckName)
+		return
+	}
+
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	var body nameCheckRequest
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	res, err := checker.CheckServerName(r.Context(), body.Name, body.Type)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, nameCheckResponse(*res))
+}

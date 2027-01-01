@@ -950,7 +950,12 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	if d.CosmosPostgreSQL != nil {
-		hs = append(hs, cosmospostgresql.New(d.CosmosPostgreSQL))
+		var flexible http.Handler
+		if d.PostgresFlex != nil {
+			flexible = postgresflex.New(d.PostgresFlex)
+		}
+
+		hs = append(hs, cosmospostgresql.New(d.CosmosPostgreSQL, flexible))
 	}
 
 	if vnetHandler != nil {
@@ -1050,7 +1055,12 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 	}
 
 	if d.PostgresFlex != nil {
-		hs = append(hs, postgresflex.New(d.PostgresFlex))
+		var opts []postgresflex.Option
+		if d.CosmosPostgreSQL != nil {
+			opts = append(opts, postgresflex.NameCheckForwarded())
+		}
+
+		hs = append(hs, postgresflex.New(d.PostgresFlex, opts...))
 	}
 
 	if d.MySQLFlex != nil {

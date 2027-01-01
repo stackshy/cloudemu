@@ -30,7 +30,7 @@
 {"error":{"code":"NotImplemented","message":"cloudemu does not implement Microsoft.Sql/servers/sqlVulnerabilityAssessments"}}
 == vulnerability assessment of a missing server
 404 application/json
-{"error":{"code":"ResourceNotFound","message":"server ghost not found"}}
+{"error":{"code":"ParentResourceNotFound","message":"Azure SQL server \"ghost\" not found"}}
 == unknown database child
 404 application/json
 {"error":{"code":"InvalidResourceType","message":"The resource type 'servers/databases/nothings' could not be found in the namespace 'Microsoft.Sql' for api version '2023-08-01'."}}

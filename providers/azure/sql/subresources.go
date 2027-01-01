@@ -93,11 +93,13 @@ func (m *Mock) CreateFirewallRule(
 	}
 
 	if !validIPv4(cfg.StartIPAddress) || !validIPv4(cfg.EndIPAddress) {
-		return nil, cerrors.New(cerrors.InvalidArgument, "startIpAddress and endIpAddress must be valid IPv4 addresses")
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonFirewallRuleNotIPv4,
+			"startIpAddress and endIpAddress must be valid IPv4 addresses")
 	}
 
 	if !ipv4LessOrEqual(cfg.StartIPAddress, cfg.EndIPAddress) {
-		return nil, cerrors.New(cerrors.InvalidArgument, "startIpAddress must be less than or equal to endIpAddress")
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonFirewallRuleInvalidRange,
+			"startIpAddress must be less than or equal to endIpAddress")
 	}
 
 	m.mu.Lock()

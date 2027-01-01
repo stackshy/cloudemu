@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Azure SQL Managed Instance is a distinct Microsoft.Sql resource type from the
@@ -50,7 +51,11 @@ func (m *Mock) CreateManagedInstance(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.managedInstances.Get(cfg.Name); ok {
+	if existing, ok := m.managedInstances.Get(cfg.Name); ok {
+		if !existing.Scope.VisibleIn(cfg.Scope) {
+			return nil, nameTaken(cfg.Name + managedInstanceDomain)
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "managed instance %q already exists", cfg.Name)
 	}
 
@@ -68,7 +73,7 @@ func (m *Mock) CreateManagedInstance(
 		// GeoRedundant when the request omits it.
 		StorageAccountType: orDefault(cfg.StorageAccountType, "GeoRedundant"),
 		State:              miStateReady,
-		FQDN:               cfg.Name + ".managed.database.windows.net",
+		FQDN:               cfg.Name + managedInstanceDomain,
 		ARN:                m.miARN(cfg.Name),
 		Tags:               copyTags(cfg.Tags),
 		Scope:              cfg.Scope,
@@ -107,7 +112,8 @@ func (m *Mock) emitManagedInstanceMetrics(ctx context.Context, name string) {
 }
 
 // UpdateManagedInstance applies the non-zero fields of cfg to an existing
-// managed instance (PATCH merge semantics).
+// managed instance (PATCH merge semantics). An instance of another resource
+// group than cfg.Scope is reported as NotFound.
 //
 //nolint:gocritic // cfg matches the ManagedInstances capability interface signature.
 func (m *Mock) UpdateManagedInstance(
@@ -117,7 +123,7 @@ func (m *Mock) UpdateManagedInstance(
 	defer m.mu.Unlock()
 
 	mi, ok := m.managedInstances.Get(cfg.Name)
-	if !ok {
+	if !ok || !mi.Scope.VisibleIn(cfg.Scope) {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", cfg.Name)
 	}
 
@@ -185,17 +191,27 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 
 // DeleteManagedInstance removes a managed instance and cascades to its managed
 // databases.
-func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) (err error) {
+func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) error {
+	return m.DeleteManagedInstanceInScope(ctx, name, scope.Scope{})
+}
+
+// DeleteManagedInstanceInScope is DeleteManagedInstance for an instance that
+// must belong to filter; one of another resource group is reported as NotFound.
+//
+//cloudemu:name DeleteManagedInstance
+func (m *Mock) DeleteManagedInstanceInScope(ctx context.Context, name string, filter scope.Scope) (err error) {
 	at := m.managedInstanceScope(name)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/managedInstances", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.managedInstances.Delete(name) {
+	mi, ok := m.managedInstances.Get(name)
+	if !ok || !mi.Scope.VisibleIn(filter) {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
 
+	m.managedInstances.Delete(name)
 	deleteByPrefix(m.managedDatabases, name+"/")
 
 	return nil

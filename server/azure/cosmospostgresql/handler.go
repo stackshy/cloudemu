@@ -23,11 +23,14 @@ import (
 // Handler serves Microsoft.DBforPostgreSQL/serverGroupsv2 ARM requests.
 type Handler struct {
 	db cpgdriver.CosmosPostgreSQL
+	// flexible answers checkNameAvailability for flexible server names, which
+	// share this path. It is nil without that service.
+	flexible http.Handler
 }
 
 // New returns a Cosmos DB for PostgreSQL handler backed by db.
-func New(db cpgdriver.CosmosPostgreSQL) *Handler {
-	return &Handler{db: db}
+func New(db cpgdriver.CosmosPostgreSQL, flexible http.Handler) *Handler {
+	return &Handler{db: db, flexible: flexible}
 }
 
 // claims accepts ARM Microsoft.DBforPostgreSQL/serverGroupsv2 paths and the

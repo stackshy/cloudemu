@@ -1,6 +1,7 @@
 package postgresflex
 
 import (
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -49,7 +50,7 @@ func TestServerOfAnotherResourceGroup(t *testing.T) {
 	}
 
 	_, err := m.CreateInstance(t.Context(), rdsdriver.InstanceConfig{ID: "srv", Scope: other})
-	if !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) != rdsdriver.ReasonServerNameInUse {
+	if !cerrors.IsFailedPrecondition(err) || cerrors.ReasonOf(err) != rdsdriver.ReasonServerNameAlreadyExists {
 		t.Errorf("create = %v, want the name in use", err)
 	}
 
@@ -79,7 +80,7 @@ func TestDefaultHAMode(t *testing.T) {
 		rdsdriver.HAModeZoneRedundant: {MultiAZ: true},
 		rdsdriver.HAModeSameZone:      {MultiAZ: true, HighAvailabilityMode: rdsdriver.HAModeSameZone},
 	} {
-		cfg.ID = id
+		cfg.ID = strings.ToLower(id)
 		if inst, err := m.CreateInstance(t.Context(), cfg); err != nil || inst.HighAvailabilityMode != id {
 			t.Errorf("mode = %+v, %v; want %s", inst, err, id)
 		}
@@ -87,7 +88,7 @@ func TestDefaultHAMode(t *testing.T) {
 
 	off := false
 
-	inst, err := m.ModifyInstance(t.Context(), rdsdriver.HAModeZoneRedundant, rdsdriver.ModifyInstanceInput{MultiAZ: &off})
+	inst, err := m.ModifyInstance(t.Context(), strings.ToLower(rdsdriver.HAModeZoneRedundant), rdsdriver.ModifyInstanceInput{MultiAZ: &off})
 	if err != nil || inst.HighAvailabilityMode != rdsdriver.HAModeDisabled {
 		t.Errorf("mode without a second zone = %+v, %v; want Disabled", inst, err)
 	}

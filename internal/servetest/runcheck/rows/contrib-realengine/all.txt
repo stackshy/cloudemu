@@ -27,6 +27,7 @@ contrib/realengine/postgres:TestAlloyDBPostgresE2E
 contrib/realengine/postgres:TestAuroraPostgresE2E
 contrib/realengine/postgres:TestAzureCosmosPostgresE2E
 contrib/realengine/postgres:TestAzurePostgresFlexE2E
+contrib/realengine/postgres:TestAzurePostgresFlexReplicaE2E
 contrib/realengine/postgres:TestGCPCloudSQLCloneIsIsolated
 contrib/realengine/postgres:TestGCPCloudSQLPostgresE2E
 contrib/realengine/postgres:TestPostgresLoginFromElsewhere

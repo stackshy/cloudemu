@@ -81,7 +81,8 @@ providers/azure/mysqlflex nameInUse | FailedPrecondition | Conflict | 409 Confli
 providers/azure/mysqlflex transitionInstance | FailedPrecondition |  | 409 Conflict | MySQL Flexible Server %q is in state %q; %s requires %q
 providers/azure/notificationhubs checkRegion | FailedPrecondition |  | table of server/azure/notificationhubs | The resource '%s' already exists in location '%s' in resource group '%s'. A resource with the same name cannot be created in location '%s'. Please select a new resource name.
 providers/azure/postgresflex RebootInstance | FailedPrecondition |  | 409 Conflict | Postgres Flex server %q is in state %q; restart requires %q
-providers/azure/postgresflex nameInUse | FailedPrecondition | Conflict | 409 Conflict | server name ... is already in use
+providers/azure/postgresflex nameInUse | FailedPrecondition | ServerNameAlreadyExists | 409 ServerNameAlreadyExists | Specified server name is already used.
+providers/azure/postgresflex removeServer | FailedPrecondition |  | 409 Conflict | server %q has read replicas (%s): delete them first
 providers/azure/postgresflex transitionInstance | FailedPrecondition |  | 409 Conflict | Postgres Flex server %q is in state %q; %s requires %q
 providers/azure/predefinedtags DeleteTagName | FailedPrecondition |  | 409 Conflict | The tag name '%s' cannot be deleted because it is in use as a tag name for a resource.
 providers/azure/predefinedtags DeleteTagName | FailedPrecondition |  | 409 Conflict | The tag name '%s' cannot be deleted because it still has predefined values. Delete the values first.
@@ -102,6 +103,7 @@ providers/azure/sql DeleteElasticPool | FailedPrecondition |  | 409 Conflict | e
 providers/azure/sql FailoverFailoverGroup | FailedPrecondition |  | 409 Conflict | failover group %q has no partner server to fail over to
 providers/azure/sql FailoverManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; failover requires %q
 providers/azure/sql RebootInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; reboot requires %q
+providers/azure/sql nameTaken | FailedPrecondition | NameAlreadyExists | 400 NameAlreadyExists | The name '...' already exists. Choose a different name.
 providers/azure/sql transitionInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; %s requires %q
 providers/azure/sql transitionManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; %s requires %q
 providers/azure/streamanalytics ScaleJob | FailedPrecondition |  | 409 Conflict | streaming job %q cannot be scaled from state %q

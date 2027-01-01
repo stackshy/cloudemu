@@ -21,19 +21,19 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 		op         func(m *Mock) error
 	}{
 		{"rotate password", "database.Provision", func(m *Mock) error {
-			_, err := m.ModifyInstance(ctx, "db", rdsdriver.ModifyInstanceInput{MasterUserPassword: "new-secret"})
+			_, err := m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{MasterUserPassword: "new-secret"})
 
 			return err
 		}},
 		{"delete", "database.Deprovision", func(m *Mock) error {
-			return m.DeleteInstance(ctx, "db")
+			return m.DeleteInstance(ctx, "db1")
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := &enginetest.Recorder{}
 			m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
 
-			if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db", MasterUsername: "dbadmin", MasterUserPassword: "secret"}); err != nil {
+			if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", MasterUsername: "dbadmin", MasterUserPassword: "secret"}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -53,13 +53,13 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 	rec := &enginetest.Recorder{}
 	m := New(config.NewOptions(config.WithDatabaseEngine(rec.Database())))
 
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db", MasterUsername: "dbadmin", MasterUserPassword: "secret"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", MasterUsername: "dbadmin", MasterUserPassword: "secret"}); err != nil {
 		t.Fatal(err)
 	}
 
 	servetest.Expect(t, nil, "delete despite an engine failure", func() error {
-		return rec.DeleteDespiteFailure(t, func() error { return m.DeleteInstance(ctx, "db") }, func() bool {
-			_, err := m.DescribeInstances(ctx, []string{"db"})
+		return rec.DeleteDespiteFailure(t, func() error { return m.DeleteInstance(ctx, "db1") }, func() bool {
+			_, err := m.DescribeInstances(ctx, []string{"db1"})
 
 			return err == nil
 		})

@@ -98,3 +98,34 @@ func (m *Mock) setConfigurationOperation(
 ) (opdriver.Start, bool) {
 	return m.operation(ctx, "update", out.ARN)
 }
+
+func (m *Mock) promoteReplicaOperation(ctx context.Context, id string) (opdriver.Start, bool) {
+	return m.operation(ctx, "update", m.serverID(id))
+}
+
+//nolint:gocritic // hugeParam: a describe function takes the parameters of its method.
+func (m *Mock) setServerAdministratorOperation(
+	ctx context.Context, _ rdsdriver.ServerAdministratorConfig, out *rdsdriver.ServerAdministrator,
+) (opdriver.Start, bool) {
+	return m.operation(ctx, "update", out.ARN)
+}
+
+func (m *Mock) deleteServerAdministratorOperation(ctx context.Context, server, objectID string) (opdriver.Start, bool) {
+	return m.operation(ctx, "delete", m.serverID(server)+"/administrators/"+objectID)
+}
+
+func (m *Mock) setVirtualEndpointOperation(
+	ctx context.Context, _ rdsdriver.VirtualEndpointConfig, out *rdsdriver.VirtualEndpoint,
+) (opdriver.Start, bool) {
+	return m.operation(ctx, "create", out.ARN)
+}
+
+func (m *Mock) updateVirtualEndpointOperation(
+	ctx context.Context, _ rdsdriver.VirtualEndpointConfig, out *rdsdriver.VirtualEndpoint,
+) (opdriver.Start, bool) {
+	return m.operation(ctx, "update", out.ARN)
+}
+
+func (m *Mock) deleteVirtualEndpointOperation(ctx context.Context, server, name string) (opdriver.Start, bool) {
+	return m.operation(ctx, "delete", m.serverID(server)+"/virtualEndpoints/"+name)
+}

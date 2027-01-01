@@ -66,6 +66,11 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 		cfg.EngineVersion = body.Properties.Version
 		cfg.AvailabilityZone = body.Properties.AvailabilityZone
 
+		if n := body.Properties.Network; n != nil {
+			cfg.PublicNetworkAccess = n.PublicNetworkAccess
+			cfg.SubnetGroupName = n.DelegatedSubnetResourceID
+		}
+
 		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
 			cfg.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}
@@ -90,13 +95,15 @@ func (h *Handler) createOrUpdateServer(w http.ResponseWriter, r *http.Request, r
 	}
 
 	// Restore path: createMode=PointInTimeRestore + sourceServerResourceId.
-	if body.Properties != nil && body.Properties.CreateMode == "PointInTimeRestore" {
+	if body.Properties != nil && text(body.Properties.CreateMode) == "PointInTimeRestore" {
 		h.restoreServer(w, r, rp, &body)
 		return
 	}
 
 	cfg := instanceFromBody(&body, rp)
 	cfg.ID = rp.ResourceName
+
+	readReplicaSource(&body, &cfg)
 
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
@@ -123,7 +130,10 @@ func (h *Handler) modify(
 		return nil, false
 	}
 
-	inst, err := db.ModifyInstanceInScope(r.Context(), rp.ResourceName, modifyInputFromBody(body), requestScope(rp))
+	input := modifyInputFromBody(body)
+	input.PromoteReplica = promotes(body)
+
+	inst, err := db.ModifyInstanceInScope(r.Context(), rp.ResourceName, input, requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return nil, false
@@ -144,6 +154,11 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 
 	if body.Properties != nil {
 		input.EngineVersion = body.Properties.Version
+		input.MasterUserPassword = body.Properties.AdministratorLoginPassword
+
+		if n := body.Properties.Network; n != nil {
+			input.PublicNetworkAccess = n.PublicNetworkAccess
+		}
 
 		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
 			input.AllocatedStorage = body.Properties.Storage.StorageSizeGB
@@ -165,7 +180,7 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 func (h *Handler) restoreServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *armServer) {
 	input := rdsdriver.RestoreInstanceInput{
 		NewInstanceID: rp.ResourceName,
-		SnapshotID:    body.Properties.SourceServerResourceID,
+		SnapshotID:    text(body.Properties.SourceServerResourceID),
 		Tags:          body.Tags,
 	}
 
@@ -228,12 +243,7 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 		err = h.db.DeleteInstance(r.Context(), rp.ResourceName)
 	}
 
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, nil)
+	writeDeleted(w, r, err)
 }
 
 // listServers handles GET on the collection (Servers.ListByResourceGroup /
@@ -252,7 +262,7 @@ func (h *Handler) listServers(w http.ResponseWriter, r *http.Request, rp *azurea
 	out := make([]armServer, 0, len(insts))
 
 	for i := range insts {
-		if !insts[i].Scope.Matches(filter) {
+		if !insts[i].Scope.VisibleIn(filter) {
 			continue
 		}
 

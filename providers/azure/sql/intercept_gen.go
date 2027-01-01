@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -24,6 +25,21 @@ type API struct {
 // the label of the factory field m backs, such as "s3" or "queuestorage".
 func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
+}
+
+func (a *API) CheckServerName(ctx context.Context, name string, resourceType string) (*rdsdriver.NameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckServerName(ctx, name, resourceType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "CheckServerName", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "resourceType": resourceType} },
+		func(ctx context.Context) (*rdsdriver.NameAvailability, error) {
+			return a.Mock.CheckServerName(ctx, name, resourceType)
+		})
 }
 
 func (a *API) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
@@ -203,6 +219,19 @@ func (a *API) DeleteCluster(ctx context.Context, id string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteCluster(ctx, id) })
 }
 
+func (a *API) DeleteClusterInScope(ctx context.Context, id string, filter scope.Scope) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteClusterInScope(ctx, id, filter)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "DeleteCluster", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) error { return a.Mock.DeleteClusterInScope(ctx, id, filter) })
+}
+
 func (a *API) DeleteClusterSnapshot(ctx context.Context, arg1 string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -305,6 +334,19 @@ func (a *API) DeleteManagedInstance(ctx context.Context, name string) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "DeleteManagedInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteManagedInstance(ctx, name) })
+}
+
+func (a *API) DeleteManagedInstanceInScope(ctx context.Context, name string, filter scope.Scope) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteManagedInstanceInScope(ctx, name, filter)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "DeleteManagedInstance", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "filter": filter} },
+		func(ctx context.Context) error { return a.Mock.DeleteManagedInstanceInScope(ctx, name, filter) })
 }
 
 func (a *API) DeleteSnapshot(ctx context.Context, id string) error {
@@ -430,6 +472,21 @@ func (a *API) GetAADAdmin(ctx context.Context, server string, arg2 string) (*rds
 		func(ctx context.Context) (*rdsdriver.AADAdmin, error) { return a.Mock.GetAADAdmin(ctx, server, arg2) })
 }
 
+func (a *API) GetClusterInScope(ctx context.Context, id string, filter scope.Scope) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetClusterInScope(ctx, id, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "DescribeClusters", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.Cluster, error) {
+			return a.Mock.GetClusterInScope(ctx, id, filter)
+		})
+}
+
 func (a *API) GetConnectionPolicy(ctx context.Context, server string) (string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -543,6 +600,21 @@ func (a *API) GetManagedInstance(ctx context.Context, name string) (*rdsdriver.M
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) (*rdsdriver.ManagedInstance, error) {
 			return a.Mock.GetManagedInstance(ctx, name)
+		})
+}
+
+func (a *API) GetManagedInstanceInScope(ctx context.Context, name string, filter scope.Scope) (*rdsdriver.ManagedInstance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetManagedInstanceInScope(ctx, name, filter)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "GetManagedInstance", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "filter": filter} },
+		func(ctx context.Context) (*rdsdriver.ManagedInstance, error) {
+			return a.Mock.GetManagedInstanceInScope(ctx, name, filter)
 		})
 }
 
@@ -746,6 +818,21 @@ func (a *API) ModifyCluster(ctx context.Context, id string, input rdsdriver.Modi
 		func(ctx context.Context) (*rdsdriver.Cluster, error) { return a.Mock.ModifyCluster(ctx, id, input) })
 }
 
+func (a *API) ModifyClusterInScope(ctx context.Context, id string, filter scope.Scope, input rdsdriver.ModifyInstanceInput) (*rdsdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyClusterInScope(ctx, id, filter, input)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "ModifyCluster", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "filter": filter, "input": input} },
+		func(ctx context.Context) (*rdsdriver.Cluster, error) {
+			return a.Mock.ModifyClusterInScope(ctx, id, filter, input)
+		})
+}
+
 func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.ModifyInstanceInput) (*rdsdriver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -757,6 +844,36 @@ func (a *API) ModifyInstance(ctx context.Context, id string, input rdsdriver.Mod
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "ModifyInstance", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "input": input} },
 		func(ctx context.Context) (*rdsdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, id, input) })
+}
+
+func (a *API) PatchLongTermRetention(ctx context.Context, in *rdsdriver.LongTermRetentionPolicy) (*rdsdriver.LongTermRetentionPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchLongTermRetention(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "SetLongTermRetention", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*rdsdriver.LongTermRetentionPolicy, error) {
+			return a.Mock.PatchLongTermRetention(ctx, in)
+		})
+}
+
+func (a *API) PatchShortTermRetention(ctx context.Context, in *rdsdriver.ShortTermRetentionPolicy) (*rdsdriver.ShortTermRetentionPolicy, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchShortTermRetention(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "sql", Native: a.native, Operation: "SetShortTermRetention", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*rdsdriver.ShortTermRetentionPolicy, error) {
+			return a.Mock.PatchShortTermRetention(ctx, in)
+		})
 }
 
 func (a *API) RebootInstance(ctx context.Context, id string) error {

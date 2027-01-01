@@ -517,51 +517,51 @@ POST Microsoft.DBforPostgreSQL/serverGroupsv2/citus/start
   Retry-After: 0
 DELETE Microsoft.DBforPostgreSQL/serverGroupsv2/citus
   204
-PUT Microsoft.DBforPostgreSQL/flexibleServers/pg
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pgs
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-PUT Microsoft.DBforPostgreSQL/flexibleServers/pg
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pgs
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-PATCH Microsoft.DBforPostgreSQL/flexibleServers/pg
+PATCH Microsoft.DBforPostgreSQL/flexibleServers/pgs
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-POST Microsoft.DBforPostgreSQL/flexibleServers/pg/restart
+POST Microsoft.DBforPostgreSQL/flexibleServers/pgs/restart
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/databases/db
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pgs/databases/db
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg/databases/db
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pgs/databases/db
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/firewallRules/fw
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pgs/firewallRules/fw
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg/firewallRules/fw
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pgs/firewallRules/fw
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-PUT Microsoft.DBforPostgreSQL/flexibleServers/pg/configurations/max_connections
+PUT Microsoft.DBforPostgreSQL/flexibleServers/pgs/configurations/max_connections
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-POST Microsoft.DBforPostgreSQL/flexibleServers/pg/stop
+POST Microsoft.DBforPostgreSQL/flexibleServers/pgs/stop
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-POST Microsoft.DBforPostgreSQL/flexibleServers/pg/start
+POST Microsoft.DBforPostgreSQL/flexibleServers/pgs/start
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0
-DELETE Microsoft.DBforPostgreSQL/flexibleServers/pg
+DELETE Microsoft.DBforPostgreSQL/flexibleServers/pgs
   202
   Azure-AsyncOperation: /subscriptions/00000000-0000-0000-0000-000000000000/providers/Microsoft.DBforPostgreSQL/locations/eastus/azureAsyncOperation/{id}
   Retry-After: 0

@@ -1,9 +1,13 @@
 package cosmospostgresql
 
 import (
+	"bytes"
 	"context"
+	"io"
 	"net/http"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 )
@@ -180,8 +184,23 @@ func (h *Handler) checkNameAvailability(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidParameterValue, err.Error()))
+		return
+	}
+
+	r.Body = io.NopCloser(bytes.NewReader(raw))
+
 	var body nameAvailabilityRequest
 	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	if h.flexible != nil && strings.EqualFold(body.Type, providerName+"/flexibleServers") {
+		r.Body = io.NopCloser(bytes.NewReader(raw))
+		h.flexible.ServeHTTP(w, r)
+
 		return
 	}
 

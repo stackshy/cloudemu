@@ -22,6 +22,8 @@ const (
 	ReasonDeploymentNotFound                                 = "DeploymentNotFound"
 	ReasonDeploymentOperationNotFound                        = "DeploymentOperationNotFound"
 	ReasonFirewallPolicyInUse                                = "FirewallPolicyInUse"
+	ReasonFirewallRuleInvalidRange                           = "FirewallRuleInvalidRange"
+	ReasonFirewallRuleNotIPv4Address                         = "FirewallRuleNotIPv4Address"
 	ReasonForbidden                                          = "Forbidden"
 	ReasonInUseLoadBalancerCannotBeDeleted                   = "InUseLoadBalancerCannotBeDeleted"
 	ReasonInUseNatGatewayCannotBeDeleted                     = "InUseNatGatewayCannotBeDeleted"
@@ -30,7 +32,9 @@ const (
 	ReasonInUseSubnetCannotBeDeleted                         = "InUseSubnetCannotBeDeleted"
 	ReasonInternalServerError                                = "InternalServerError"
 	ReasonInvalidAction                                      = "InvalidAction"
+	ReasonInvalidBackupRetentionPeriod                       = "InvalidBackupRetentionPeriod"
 	ReasonInvalidCIDRNotation                                = "InvalidCIDRNotation"
+	ReasonInvalidDiffBackupIntervalHours                     = "InvalidDiffBackupIntervalHours"
 	ReasonInvalidFilterInQueryString                         = "InvalidFilterInQueryString"
 	ReasonInvalidManagementPolicyRule                        = "InvalidManagementPolicyRule"
 	ReasonInvalidOperation                                   = "InvalidOperation"
@@ -46,6 +50,7 @@ const (
 	ReasonInvalidResourceNamespace                           = "InvalidResourceNamespace"
 	ReasonInvalidResourceReference                           = "InvalidResourceReference"
 	ReasonInvalidResourceType                                = "InvalidResourceType"
+	ReasonInvalidServerName                                  = "InvalidServerName"
 	ReasonInvalidSkuName                                     = "InvalidSkuName"
 	ReasonInvalidValuesForRequestParameters                  = "InvalidValuesForRequestParameters"
 	ReasonJobExecutionNotFound                               = "JobExecutionNotFound"
@@ -53,12 +58,15 @@ const (
 	ReasonLocationNotAvailableForResourceGroup               = "LocationNotAvailableForResourceGroup"
 	ReasonLocationNotAvailableForResourceType                = "LocationNotAvailableForResourceType"
 	ReasonLocationRequired                                   = "LocationRequired"
+	ReasonLongTermRetentionMissingWeekOfYear                 = "LongTermRetentionMissingWeekOfYear"
+	ReasonLongTermRetentionPolicyInvalid                     = "LongTermRetentionPolicyInvalid"
 	ReasonManagedEnvironmentHasContainerApps                 = "ManagedEnvironmentHasContainerApps"
 	ReasonManagedEnvironmentNotFound                         = "ManagedEnvironmentNotFound"
 	ReasonManagementPolicyNotFound                           = "ManagementPolicyNotFound"
 	ReasonMethodNotAllowed                                   = "MethodNotAllowed"
 	ReasonMethodNotAllowedInPricingTier                      = "MethodNotAllowedInPricingTier"
 	ReasonMissingRequiredParameter                           = "MissingRequiredParameter"
+	ReasonNameAlreadyExists                                  = "NameAlreadyExists"
 	ReasonNetcfgSubnetRangeOutsideVnet                       = "NetcfgSubnetRangeOutsideVnet"
 	ReasonNetcfgSubnetRangesOverlap                          = "NetcfgSubnetRangesOverlap"
 	ReasonNetworkInterfaceNotFound                           = "NetworkInterfaceNotFound"
@@ -80,6 +88,7 @@ const (
 	ReasonRequestEntityTooLarge                              = "RequestEntityTooLarge"
 	ReasonSecurityRuleConflict                               = "SecurityRuleConflict"
 	ReasonSecurityRuleInvalidPriority                        = "SecurityRuleInvalidPriority"
+	ReasonServerNameAlreadyExists                            = "ServerNameAlreadyExists"
 	ReasonServiceAlreadyExists                               = "ServiceAlreadyExists"
 	ReasonServiceAlreadyExistsInSoftDeletedState             = "ServiceAlreadyExistsInSoftDeletedState"
 	ReasonSourceDatabaseNotFound                             = "SourceDatabaseNotFound"
@@ -89,6 +98,7 @@ const (
 	ReasonTableNotFound                                      = "TableNotFound"
 	ReasonTargetElasticPoolDoesNotExist                      = "TargetElasticPoolDoesNotExist"
 	ReasonUnauthorized                                       = "Unauthorized"
+	ReasonUnknownNameType                                    = "UnknownNameType"
 	ReasonValidationError                                    = "ValidationError"
 	ReasonVaultNameNotValid                                  = "VaultNameNotValid"
 	ReasonVnetAddressSpacesOverlap                           = "VnetAddressSpacesOverlap"
@@ -102,13 +112,17 @@ func providerReasons() wire.Table[Entry] {
 			ReasonBadRequest,
 			ReasonContainerOperationFailure,
 			ReasonFirewallPolicyInUse,
+			ReasonFirewallRuleInvalidRange,
+			ReasonFirewallRuleNotIPv4Address,
 			ReasonInUseLoadBalancerCannotBeDeleted,
 			ReasonInUseNatGatewayCannotBeDeleted,
 			ReasonInUseNetworkSecurityGroupCannotBeDeleted,
 			ReasonInUseRouteTableCannotBeDeleted,
 			ReasonInUseSubnetCannotBeDeleted,
 			ReasonInvalidAction,
+			ReasonInvalidBackupRetentionPeriod,
 			ReasonInvalidCIDRNotation,
+			ReasonInvalidDiffBackupIntervalHours,
 			ReasonInvalidFilterInQueryString,
 			ReasonInvalidManagementPolicyRule,
 			ReasonInvalidOperation,
@@ -120,13 +134,17 @@ func providerReasons() wire.Table[Entry] {
 			ReasonInvalidRequestContent,
 			ReasonInvalidResourceGroupName,
 			ReasonInvalidResourceReference,
+			ReasonInvalidServerName,
 			ReasonInvalidSkuName,
 			ReasonInvalidValuesForRequestParameters,
 			ReasonLocationNotAvailableForResourceGroup,
 			ReasonLocationNotAvailableForResourceType,
 			ReasonLocationRequired,
+			ReasonLongTermRetentionMissingWeekOfYear,
+			ReasonLongTermRetentionPolicyInvalid,
 			ReasonMethodNotAllowedInPricingTier,
 			ReasonMissingRequiredParameter,
+			ReasonNameAlreadyExists,
 			ReasonNetcfgSubnetRangeOutsideVnet,
 			ReasonNetcfgSubnetRangesOverlap,
 			ReasonNetworkInterfaceNotFound,
@@ -143,6 +161,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonSecurityRuleInvalidPriority,
 			ReasonStandardSkuPublicIPAddressesCannotBeDynamic,
 			ReasonTargetElasticPoolDoesNotExist,
+			ReasonUnknownNameType,
 			ReasonValidationError,
 			ReasonVaultNameNotValid,
 			ReasonVnetAddressSpacesOverlap,
@@ -183,6 +202,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonManagedEnvironmentHasContainerApps,
 			ReasonOperationNotAllowed,
 			ReasonPropertyChangeNotAllowed,
+			ReasonServerNameAlreadyExists,
 			ReasonServiceAlreadyExists,
 			ReasonServiceAlreadyExistsInSoftDeletedState,
 			ReasonStorageAccountAlreadyTaken,

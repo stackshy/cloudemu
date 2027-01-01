@@ -6,7 +6,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ---- ARM JSON shapes ----
@@ -67,6 +66,19 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if rp.SubResource != "" {
+		if _, err := findManagedInstance(r, rp, mi); err != nil {
+			if cerrors.IsNotFound(err) {
+				azurearm.WriteParentNotFound(w, err)
+				return
+			}
+
+			azurearm.WriteCErr(w, err)
+
+			return
+		}
+	}
+
 	switch {
 	case rp.SubResource == subResourceDatabases:
 		h.serveManagedDatabase(w, r, rp, mi)
@@ -81,6 +93,26 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// findManagedInstance returns the instance rp names, or a NotFound error when
+// there is none in the request's resource group.
+func findManagedInstance(
+	r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
+) (*rdsdriver.ManagedInstance, error) {
+	if sc, ok := mi.(rdsdriver.ScopedManagedInstances); ok {
+		return sc.GetManagedInstanceInScope(r.Context(), rp.ResourceName, requestScope(rp))
+	}
+
+	return mi.GetManagedInstance(r.Context(), rp.ResourceName)
+}
+
+func deleteManagedInstance(r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances) error {
+	if sc, ok := mi.(rdsdriver.ScopedManagedInstances); ok {
+		return sc.DeleteManagedInstanceInScope(r.Context(), rp.ResourceName, requestScope(rp))
+	}
+
+	return mi.DeleteManagedInstance(r.Context(), rp.ResourceName)
+}
+
 func (h *Handler) serveManagedInstance(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
 ) {
@@ -92,12 +124,7 @@ func (h *Handler) serveManagedInstance(
 	case http.MethodGet:
 		h.getManagedInstance(w, r, rp, mi)
 	case http.MethodDelete:
-		if err := mi.DeleteManagedInstance(r.Context(), rp.ResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, deleteManagedInstance(r, rp, mi))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -106,7 +133,7 @@ func (h *Handler) serveManagedInstance(
 func miCfgFromBody(body *armManagedInstance, rp *azurearm.ResourcePath) rdsdriver.ManagedInstanceConfig {
 	cfg := rdsdriver.ManagedInstanceConfig{
 		Name: rp.ResourceName, Location: body.Location, Tags: body.Tags,
-		Scope: scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
+		Scope: requestScope(rp),
 	}
 	if body.SKU != nil {
 		cfg.SKUName = body.SKU.Name
@@ -221,7 +248,7 @@ func (*Handler) patchManagedInstance(
 func (*Handler) getManagedInstance(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
 ) {
-	out, err := mi.GetManagedInstance(r.Context(), rp.ResourceName)
+	out, err := findManagedInstance(r, rp, mi)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -246,7 +273,9 @@ func (*Handler) listManagedInstances(
 
 	out := make([]armManagedInstance, 0, len(items))
 	for i := range items {
-		out = append(out, toARMManagedInstance(&items[i], rp))
+		if items[i].Scope.VisibleIn(requestScope(rp)) {
+			out = append(out, toARMManagedInstance(&items[i], ownPath(rp, items[i].Scope, items[i].Name)))
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, armList[armManagedInstance]{Value: out})
@@ -342,12 +371,7 @@ func (h *Handler) serveManagedDatabase(
 
 		azurearm.WriteJSON(w, http.StatusOK, toARMManagedDatabase(out, rp))
 	case http.MethodDelete:
-		if err := mi.DeleteManagedDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, mi.DeleteManagedDatabase(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}

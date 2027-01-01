@@ -22,6 +22,7 @@ package postgresflex
 
 import (
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
@@ -40,6 +41,10 @@ const (
 	subDatabases      = "databases"
 	subFirewallRules  = "firewallRules"
 	subConfigurations = "configurations"
+	subAdministrators = "administrators"
+	// The path segment ignores case: the REST reference spells it
+	// virtualendpoints, resource ids virtualEndpoints.
+	subVirtualEndpoints = "virtualEndpoints"
 
 	// childMaxDepth is the deepest child route: flexibleServers/{s}/{child}/{name}.
 	childMaxDepth = 3
@@ -48,12 +53,27 @@ const (
 // Handler serves Microsoft.DBforPostgreSQL ARM requests against a
 // relationaldb driver.
 type Handler struct {
-	db rdsdriver.RelationalDB
+	db                 rdsdriver.RelationalDB
+	nameCheckForwarded bool
 }
 
 // New returns a Postgres Flex handler backed by db.
-func New(db rdsdriver.RelationalDB) *Handler {
-	return &Handler{db: db}
+func New(db rdsdriver.RelationalDB, opts ...Option) *Handler {
+	h := &Handler{db: db}
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
+}
+
+// Option changes which routes a Handler declares.
+type Option func(*Handler)
+
+// NameCheckForwarded leaves the checkNameAvailability route of the namespace to
+// Cosmos DB for PostgreSQL, which forwards flexible server names here.
+func NameCheckForwarded() Option {
+	return func(h *Handler) { h.nameCheckForwarded = true }
 }
 
 // claims returns true for ARM Microsoft.DBforPostgreSQL/flexibleServers paths.
@@ -63,12 +83,17 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == providerName && rp.ResourceType == resourceFlexibleServers
+	return rp.Provider == providerName && (rp.ResourceType == resourceFlexibleServers || isNameCheck(&rp))
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceFlexibleServers)
+	types := []string{resourceFlexibleServers, resourceTypeLocations}
+	if !h.nameCheckForwarded {
+		types = append(types, resourceCheckName)
+	}
+
+	return server.ARMRoutes(providerName, h.claims, types...)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -79,25 +104,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isNameCheck(&rp) {
+		h.serveCheckName(w, r)
+		return
+	}
+
 	// Child resources and lifecycle actions live under a server name.
 	if rp.SubResource != "" {
-		if azurearm.TooDeep(w, r, &rp, childMaxDepth) {
-			return
-		}
-
-		switch rp.SubResource {
-		case subDatabases:
-			h.serveDatabase(w, r, &rp)
-		case subFirewallRules:
-			h.serveFirewallRule(w, r, &rp)
-		case subConfigurations:
-			h.serveConfiguration(w, r, &rp)
-		case subResourceStart, subResourceStop, subResourceRestart:
-			h.serveLifecycleAction(w, r, &rp)
-		default:
-			azurearm.WriteUnknownType(w, r, &rp)
-		}
-
+		h.serveChild(w, r, &rp)
 		return
 	}
 
@@ -108,6 +122,33 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	h.serveServer(w, r, &rp)
+}
+
+// serveChild dispatches .../flexibleServers/{s}/{type}[/{name}].
+func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, childMaxDepth) {
+		return
+	}
+
+	switch rp.SubResource {
+	case subDatabases:
+		h.serveDatabase(w, r, rp)
+	case subFirewallRules:
+		h.serveFirewallRule(w, r, rp)
+	case subConfigurations:
+		h.serveConfiguration(w, r, rp)
+	case subAdministrators:
+		h.serveAdministrator(w, r, rp)
+	case subResourceStart, subResourceStop, subResourceRestart:
+		h.serveLifecycleAction(w, r, rp)
+	default:
+		if strings.EqualFold(rp.SubResource, subVirtualEndpoints) {
+			h.serveVirtualEndpoint(w, r, rp)
+			return
+		}
+
+		azurearm.WriteUnknownType(w, r, rp)
+	}
 }
 
 func (h *Handler) serveServer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -25,6 +27,9 @@ type pgFlexSnapshot struct {
 	FirewallRules  json.RawMessage `json:"firewallRules,omitempty"`
 	Configurations json.RawMessage `json:"configurations,omitempty"`
 	AdminPasswords json.RawMessage `json:"adminPasswords,omitempty"`
+
+	Administrators   json.RawMessage `json:"administrators,omitempty"`
+	VirtualEndpoints json.RawMessage `json:"virtualEndpoints,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -52,6 +57,8 @@ func (m *Mock) snapshotStores(snap *pgFlexSnapshot) error {
 		{&snap.FirewallRules, m.firewallRules.Snapshot},
 		{&snap.Configurations, m.configurations.Snapshot},
 		{&snap.AdminPasswords, m.adminPasswords.Snapshot},
+		{&snap.Administrators, m.administrators.Snapshot},
+		{&snap.VirtualEndpoints, m.virtualEndpoints.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -84,6 +91,8 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		{snap.FirewallRules, m.firewallRules.LoadSnapshot},
 		{snap.Configurations, m.configurations.LoadSnapshot},
 		{snap.AdminPasswords, m.adminPasswords.LoadSnapshot},
+		{snap.Administrators, m.administrators.LoadSnapshot},
+		{snap.VirtualEndpoints, m.virtualEndpoints.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -109,30 +118,50 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 }
 
 // ReconcileEngines gives every server that had a real database an empty one. A
-// server made from a backup never had one.
+// server made from a backup never had one. Read replicas share the database of
+// their source, so each database is made once.
 func (m *Mock) ReconcileEngines(ctx context.Context) error {
 	if m.opts.DatabaseEngine == nil {
 		return nil
 	}
 
-	return reconcile.Each("server", m.instances.Keys(), func(id string) error {
-		release := m.engineOps.HoldKeys(ctx, id)
+	users := map[string][]string{}
+
+	for _, id := range m.instances.Keys() {
+		if inst, ok := m.instances.Get(id); ok {
+			database := engineDatabase(&inst)
+			users[database] = append(users[database], id)
+		}
+	}
+
+	return reconcile.Each("server", slices.Sorted(maps.Keys(users)), func(database string) error {
+		release := m.engineOps.HoldKeys(ctx, append([]string{database}, users[database]...)...)
 		defer release()
 
-		inst, ok := m.instances.Get(id)
-		password, backed := m.adminPasswords.Get(id)
-
-		// Without a password, the endpoint tells whether an engine backed it.
-		if !ok || (!backed && inst.Endpoint == flexibleServerEndpoint(id)) {
-			return nil
-		}
-
-		if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
-			return err
-		}
-
-		m.finalizeInstance(id, inst)
-
-		return nil
+		return m.reprovision(ctx, database, users[database])
 	})
+}
+
+// reprovision makes one database again and gives its address to every server
+// that uses it.
+func (m *Mock) reprovision(ctx context.Context, database string, servers []string) error {
+	inst, ok := m.instances.Get(servers[0])
+	password, backed := m.adminPasswords.Get(database)
+
+	// Without a password, the endpoint tells whether an engine backed it.
+	if !ok || (!backed && inst.Endpoint == flexibleServerEndpoint(inst.ID)) {
+		return nil
+	}
+
+	inst.ID = database
+
+	if err := dbengine.Reprovision(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return err
+	}
+
+	for _, id := range servers {
+		m.finalizeInstance(id, inst)
+	}
+
+	return nil
 }

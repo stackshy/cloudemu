@@ -34,21 +34,6 @@ type armFirewallRuleCfg struct {
 	EndIPAddress   string `json:"endIpAddress,omitempty"`
 }
 
-type armConfiguration struct {
-	ID         string        `json:"id,omitempty"`
-	Name       string        `json:"name,omitempty"`
-	Type       string        `json:"type,omitempty"`
-	Properties *armConfigCfg `json:"properties,omitempty"`
-}
-
-type armConfigCfg struct {
-	Value         string `json:"value,omitempty"`
-	Source        string `json:"source,omitempty"`
-	DataType      string `json:"dataType,omitempty"`
-	DefaultValue  string `json:"defaultValue,omitempty"`
-	AllowedValues string `json:"allowedValues,omitempty"`
-}
-
 func childResourceID(rp *azurearm.ResourcePath, subType, name string) string {
 	base := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceFlexibleServers, rp.ResourceName)
 	return base + "/" + subType + "/" + name
@@ -152,12 +137,7 @@ func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 func (*Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
-	if err := db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, nil)
+	writeDeleted(w, r, db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName))
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -262,12 +242,7 @@ func (*Handler) getFirewallRule(
 func (*Handler) deleteFirewallRule(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, fw rdsdriver.FirewallRules,
 ) {
-	if err := fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, nil)
+	writeDeleted(w, r, fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName))
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -296,107 +271,6 @@ func toARMFirewallRule(fw *rdsdriver.FirewallRule, rp *azurearm.ResourcePath) ar
 		Properties: &armFirewallRuleCfg{
 			StartIPAddress: fw.StartIPAddress,
 			EndIPAddress:   fw.EndIPAddress,
-		},
-	}
-}
-
-// ---- Configurations ----
-
-func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	cf, ok := h.configurations()
-	if !ok {
-		writeUnsupported(w, "configurations")
-		return
-	}
-
-	if _, ok := h.lookupInScope(w, r, rp); !ok {
-		return
-	}
-
-	if rp.SubResourceName == "" {
-		if r.Method != http.MethodGet {
-			writeMethodNotAllowed(w)
-			return
-		}
-
-		h.listConfigurations(w, r, rp, cf)
-
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPut, http.MethodPatch:
-		h.putConfiguration(w, r, rp, cf)
-	case http.MethodGet:
-		h.getConfiguration(w, r, rp, cf)
-	default:
-		writeMethodNotAllowed(w)
-	}
-}
-
-func (*Handler) putConfiguration(
-	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, cf rdsdriver.Configurations,
-) {
-	var body armConfiguration
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	cfg := rdsdriver.ConfigurationConfig{Server: rp.ResourceName, Name: rp.SubResourceName}
-	if body.Properties != nil {
-		cfg.Value = body.Properties.Value
-	}
-
-	out, err := cf.SetConfiguration(r.Context(), cfg)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, toARMConfiguration(out, rp))
-}
-
-func (*Handler) getConfiguration(
-	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, cf rdsdriver.Configurations,
-) {
-	out, err := cf.GetConfiguration(r.Context(), rp.ResourceName, rp.SubResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toARMConfiguration(out, rp))
-}
-
-//nolint:dupl // mirrors the sibling list handler by design.
-func (*Handler) listConfigurations(
-	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, cf rdsdriver.Configurations,
-) {
-	items, err := cf.ListConfigurations(r.Context(), rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	out := make([]armConfiguration, 0, len(items))
-	for i := range items {
-		out = append(out, toARMConfiguration(&items[i], rp))
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, armList[armConfiguration]{Value: out})
-}
-
-func toARMConfiguration(c *rdsdriver.Configuration, rp *azurearm.ResourcePath) armConfiguration {
-	return armConfiguration{
-		ID:   childResourceID(rp, subConfigurations, c.Name),
-		Name: c.Name,
-		Type: providerName + "/" + resourceFlexibleServers + "/" + subConfigurations,
-		Properties: &armConfigCfg{
-			Value:         c.Value,
-			Source:        c.Source,
-			DataType:      c.DataType,
-			DefaultValue:  c.DefaultValue,
-			AllowedValues: c.AllowedValues,
 		},
 	}
 }

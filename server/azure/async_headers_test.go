@@ -217,7 +217,7 @@ func platformAsyncCalls() []asyncCall {
 		app       = "Microsoft.App/"
 		cassandra = "Microsoft.DocumentDB/cassandraClusters/cas"
 		citus     = "Microsoft.DBforPostgreSQL/serverGroupsv2/citus"
-		flex      = "Microsoft.DBforPostgreSQL/flexibleServers/pg"
+		flex      = "Microsoft.DBforPostgreSQL/flexibleServers/pgs"
 		vault     = "Microsoft.KeyVault/vaults/golden-kv"
 		appEnv    = goldenRP + app + "managedEnvironments/env"
 		flexBody  = `{"location":"westus2","sku":{"name":"Standard_B1ms","tier":"Burstable"},` +
