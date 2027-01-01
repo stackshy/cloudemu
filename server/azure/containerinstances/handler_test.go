@@ -214,6 +214,9 @@ func TestNilEngineStaysSynthetic(t *testing.T) {
 	if logs.Content != "" {
 		t.Fatalf("synthetic logs = %q, want empty", logs.Content)
 	}
+
+	// A container that is not in the group is not found.
+	doReq(t, srv.URL, http.MethodGet, groupURL("cg2")+"/containers/nope/logs"+apiVer, nil, http.StatusNotFound)
 }
 
 // wireGroup is the subset of the ARM container-group response the tests assert

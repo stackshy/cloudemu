@@ -287,6 +287,33 @@ func TestContainerLogsReturnEngineOutput(t *testing.T) {
 	}
 }
 
+func TestContainerLogsOfUnknownContainer(t *testing.T) {
+	eng := &recordingEngine{
+		handle:   "h1",
+		statuses: []config.ContainerStatus{{Name: "app", State: "exited"}},
+		logs:     "line1",
+	}
+
+	for name, m := range map[string]*Mock{
+		"synthetic": New(config.NewOptions()),
+		"engine":    New(config.NewOptions(config.WithContainerEngine(eng))),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := m.CreateContainerGroup(context.Background(), sampleConfig()); err != nil {
+				t.Fatalf("create: %v", err)
+			}
+
+			if _, err := m.ContainerLogs(context.Background(), testSub, testRG, "cg1", "nope", 0); !cerrors.IsNotFound(err) {
+				t.Fatalf("logs of an unknown container: got %v, want NotFound", err)
+			}
+		})
+	}
+
+	if eng.logCalls != 0 {
+		t.Fatalf("engine Logs called %d times, want 0", eng.logCalls)
+	}
+}
+
 func TestDeleteStopsEngineWorkload(t *testing.T) {
 	eng := &recordingEngine{
 		handle:   "h1",
