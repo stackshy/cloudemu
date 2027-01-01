@@ -29754,19 +29754,27 @@
     "operations": [
       {
         "name": "Connect",
-        "doc": "Connect peers a network with a service, replacing the network's"
+        "doc": "Connect peers a network with a service. Reconnecting may not change ranges."
       },
       {
         "name": "DeleteConnection",
-        "doc": "DeleteConnection removes the connection of a network. A network without"
+        "doc": "DeleteConnection removes a network's sole connection, if any."
+      },
+      {
+        "name": "DeleteServiceConnection",
+        "doc": "DeleteServiceConnection removes the named connection of a service."
       },
       {
         "name": "ListConnections",
-        "doc": "ListConnections returns the connection of a network, or every connection"
+        "doc": "ListConnections lists all services on a network, or on AllNetworks."
+      },
+      {
+        "name": "ListServiceConnections",
+        "doc": "ListServiceConnections filters by service and network, sorted by network then service."
       },
       {
         "name": "UpdateConnection",
-        "doc": "UpdateConnection sets the allocated ranges of a connection. It creates"
+        "doc": "UpdateConnection changes an existing connection according to its update mask."
       }
     ],
     "providers": {

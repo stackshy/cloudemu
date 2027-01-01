@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
@@ -30,8 +32,13 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 
 	m.connections.Clear()
 
-	for network, c := range snap.Connections {
-		m.connections.Set(network, c)
+	for _, k := range slices.Sorted(maps.Keys(snap.Connections)) {
+		c := snap.Connections[k]
+		if name, err := networkName(c.Network); err == nil {
+			c.Network = name
+		}
+
+		m.connections.Set(connectionKey(c.Network, c.Service), c)
 	}
 
 	return nil
