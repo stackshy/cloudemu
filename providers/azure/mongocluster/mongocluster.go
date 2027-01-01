@@ -104,15 +104,19 @@ func (m *Mock) CreateOrUpdateCluster(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	// A PointInTimeRestore copies an existing cluster, so a source that is not
-	// here is a NotFound and nothing is created (#2564).
-	if err := m.requireRestoreSource(sub, in); err != nil {
-		return driver.Cluster{}, false, err
-	}
-
 	k := clusterKey(sub, rg, name)
 
 	existing, existed := m.clusters.Get(k)
+
+	// A PointInTimeRestore copies an existing cluster, so a source that is not
+	// here is a NotFound and nothing is created (#2564). An existing target is
+	// left alone: repeating a successful request must keep working, even after
+	// the source has been deleted.
+	if !existed {
+		if err := m.requireRestoreSource(sub, in); err != nil {
+			return driver.Cluster{}, false, err
+		}
+	}
 	created := !existed
 
 	var c driver.Cluster
