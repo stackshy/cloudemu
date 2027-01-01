@@ -166,6 +166,8 @@ type atomRuleDescription struct {
 }
 
 type atomSubscriptionDescriptionIn struct {
+	XMLName xml.Name `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect SubscriptionDescription"`
+
 	LockDuration          string                 `xml:"LockDuration,omitempty"`
 	RequiresSession       bool                   `xml:"RequiresSession"`
 	DefaultMsgTTL         string                 `xml:"DefaultMessageTimeToLive,omitempty"`
@@ -184,6 +186,13 @@ type atomSubscriptionDescriptionIn struct {
 	AccessedAt            string                 `xml:"AccessedAt,omitempty"`
 	CountDetails          *atomCountDetails      `xml:"CountDetails,omitempty"`
 	DefaultRule           *atomRuleDescriptionIn `xml:"DefaultRuleDescription,omitempty"`
+}
+
+type atomRuleDocumentIn struct {
+	XMLName xml.Name          `xml:"http://schemas.microsoft.com/netservices/2010/10/servicebus/connect RuleDescription"`
+	Filter  *atomRuleFilterIn `xml:"Filter,omitempty"`
+	Action  *atomRuleActionIn `xml:"Action,omitempty"`
+	Name    string            `xml:"Name,omitempty"`
 }
 
 type atomRuleDescriptionIn struct {
@@ -382,12 +391,16 @@ func readAtomRule(r *http.Request) (*mqdriver.AzureRuleSettings, error) {
 		return nil, err
 	}
 
-	var d atomRuleDescriptionIn
-	if err := xml.Unmarshal(entry.Content.Inner, &d); err != nil {
+	var doc atomRuleDocumentIn
+	if err := xml.Unmarshal(entry.Content.Inner, &doc); err != nil {
 		return nil, err
 	}
 
-	return (atomDecoder{}).decodeRuleSettings(&d)
+	return (atomDecoder{}).decodeRuleSettings(&atomRuleDescriptionIn{
+		Filter: doc.Filter,
+		Action: doc.Action,
+		Name:   doc.Name,
+	})
 }
 
 func queueSettingsFromAtom(d *atomQueueDescription) *mqdriver.AzureQueueSettings {

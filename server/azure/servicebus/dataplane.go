@@ -81,6 +81,14 @@ func (t *dataPlaneTarget) messagesBase() string {
 }
 
 func parseDataPlanePath(p string) (dataPlaneTarget, bool) {
+	return parseDataPlanePathMode(p, false)
+}
+
+func parseHostDataPlanePath(p string) (dataPlaneTarget, bool) {
+	return parseDataPlanePathMode(p, true)
+}
+
+func parseDataPlanePathMode(p string, hostScoped bool) (dataPlaneTarget, bool) {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
 
 	mi := -1
@@ -96,7 +104,12 @@ func parseDataPlanePath(p string) (dataPlaneTarget, bool) {
 		return dataPlaneTarget{}, false
 	}
 
-	tgt := parseEntityScope(segs, mi)
+	var tgt dataPlaneTarget
+	if hostScoped {
+		tgt = parseHostEntityScope(segs, mi)
+	} else {
+		tgt = parseEntityScope(segs, mi)
+	}
 
 	switch after := segs[mi+1:]; {
 	case len(after) == 0:
@@ -155,42 +168,7 @@ func parseEntityScope(segs []string, mi int) dataPlaneTarget {
 	return tgt
 }
 
-func parseDataPlanePathForHost(p, hostNS string) (dataPlaneTarget, bool) {
-	if hostNS == "" {
-		return parseDataPlanePath(p)
-	}
-
-	segs := strings.Split(strings.Trim(p, "/"), "/")
-	mi := -1
-
-	for i, s := range segs {
-		if s == segMessages {
-			mi = i
-			break
-		}
-	}
-
-	if mi < 1 {
-		return dataPlaneTarget{}, false
-	}
-
-	tgt := parseHostEntityScope(segs, mi, hostNS)
-
-	switch after := segs[mi+1:]; {
-	case len(after) == 0:
-	case len(after) == 1 && after[0] == "head":
-		tgt.head = true
-	case len(after) >= lockTokenParts:
-		last := len(after) - 1
-		tgt.lock = []string{strings.Join(after[:last], "/"), after[last]}
-	default:
-		return dataPlaneTarget{}, false
-	}
-
-	return tgt, true
-}
-
-func parseHostEntityScope(segs []string, mi int, hostNS string) dataPlaneTarget {
+func parseHostEntityScope(segs []string, mi int) dataPlaneTarget {
 	end := mi
 	dlq := mi >= 1 && isDLQSegment(segs[mi-1])
 
@@ -199,12 +177,11 @@ func parseHostEntityScope(segs []string, mi int, hostNS string) dataPlaneTarget 
 	}
 
 	if end < 1 {
-		return dataPlaneTarget{namespace: hostNS, hostScoped: true, dlq: dlq}
+		return dataPlaneTarget{hostScoped: true, dlq: dlq}
 	}
 
 	if end > subPathTail && strings.EqualFold(segs[end-subPathTail], segSubs) {
 		return dataPlaneTarget{
-			namespace:  hostNS,
 			hostScoped: true,
 			entity:     strings.Join(segs[:end-subPathTail], "/"),
 			sub:        segs[end-1],
@@ -213,7 +190,6 @@ func parseHostEntityScope(segs []string, mi int, hostNS string) dataPlaneTarget 
 	}
 
 	return dataPlaneTarget{
-		namespace:  hostNS,
 		hostScoped: true,
 		entity:     strings.Join(segs[:end], "/"),
 		dlq:        dlq,
@@ -221,20 +197,38 @@ func parseHostEntityScope(segs []string, mi int, hostNS string) dataPlaneTarget 
 }
 
 func (h *Handler) serveDataPlane(w http.ResponseWriter, r *http.Request) {
-	req, _ := scope.FromContext(r.Context())
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		h.serveHostDataPlane(w, r, req.DataPlane.Key)
+		return
+	}
 
-	tgt, ok := parseDataPlanePathForHost(r.URL.Path, req.DataPlane.Key)
+	tgt, ok := parseDataPlanePath(r.URL.Path)
 	if !ok || tgt.entity == "" {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed data-plane path"))
 		return
 	}
 
-	if tgt.sub != "" {
-		h.serveSubscriptionData(w, r, &tgt)
+	h.dispatchDataPlaneTarget(w, r, &tgt)
+}
+
+func (h *Handler) serveHostDataPlane(w http.ResponseWriter, r *http.Request, hostNS string) {
+	tgt, ok := parseHostDataPlanePath(r.URL.Path)
+	if !ok || tgt.entity == "" {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed data-plane path"))
 		return
 	}
 
-	h.serveEntityData(w, r, &tgt)
+	tgt.namespace = hostNS
+	h.dispatchDataPlaneTarget(w, r, &tgt)
+}
+
+func (h *Handler) dispatchDataPlaneTarget(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget) {
+	if tgt.sub != "" {
+		h.serveSubscriptionData(w, r, tgt)
+		return
+	}
+
+	h.serveEntityData(w, r, tgt)
 }
 
 // serveEntityData routes a flat "/{entity}/messages" request. The entity is a

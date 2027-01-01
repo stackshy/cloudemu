@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -203,10 +204,21 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 	}
 
 	// Queue names containing "messages" or "sessions" substrings stay on Atom admin.
-	atomDo(t, ts, atomHost, http.MethodPut, "/messages-archive?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
-	atomDo(t, ts, atomHost, http.MethodGet, "/messages-archive?api-version=2021-05", "", nil, http.StatusOK)
-	atomDo(t, ts, atomHost, http.MethodPut, "/sessions-archive?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
-	atomDo(t, ts, atomHost, http.MethodGet, "/sessions-archive?api-version=2021-05", "", nil, http.StatusOK)
+	const archiveQueueXML = `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<QueueDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<MaxDeliveryCount>7</MaxDeliveryCount></QueueDescription></content></entry>`
+
+	for _, path := range []string{"/messages-archive?api-version=2021-05", "/sessions-archive?api-version=2021-05"} {
+		_, putBody := atomDo(t, ts, atomHost, http.MethodPut, path, archiveQueueXML, nil, http.StatusCreated)
+		if !strings.Contains(putBody, "<QueueDescription") || !strings.Contains(putBody, "<MaxDeliveryCount>7</MaxDeliveryCount>") {
+			t.Fatalf("PUT %s did not return Atom QueueDescription with MaxDeliveryCount=7: %s", path, putBody)
+		}
+
+		_, getBody := atomDo(t, ts, atomHost, http.MethodGet, path, "", nil, http.StatusOK)
+		if !strings.Contains(getBody, "<QueueDescription") || !strings.Contains(getBody, "<MaxDeliveryCount>7</MaxDeliveryCount>") {
+			t.Fatalf("GET %s did not return Atom QueueDescription with MaxDeliveryCount=7: %s", path, getBody)
+		}
+	}
 
 	// Topic, subscription and rule CRUD.
 	atomDo(t, ts, atomHost, http.MethodPut, "/events?api-version=2021-05", topicEntryXML, nil, http.StatusCreated)
@@ -233,26 +245,63 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 	notFoundResp, notFoundBody := atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusNotFound)
 	assertAtomXMLError(t, notFoundResp, notFoundBody, http.StatusNotFound)
 
-	// Unsupported SQL parameters, non-string correlation properties, and unknown filter type return 501.
+	// Unsupported root element descriptions are rejected on subscription and rule PUT.
+	subBadRootResp, subBadRootBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/badroot", archiveQueueXML, nil, http.StatusBadRequest)
+	assertAtomXMLError(t, subBadRootResp, subBadRootBody, http.StatusBadRequest)
+	ruleBadRootResp, ruleBadRootBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/badroot", archiveQueueXML, nil, http.StatusBadRequest)
+	assertAtomXMLError(t, ruleBadRootResp, ruleBadRootBody, http.StatusBadRequest)
+
+	// Unsupported SQL parameters, non-string correlation properties, and unknown filter type return 501 Atom XML.
 	badSQLParams := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
 		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
 		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="SqlFilter">` +
 		`<SqlExpression>env = @e</SqlExpression><Parameters><KeyValueOfstringanyType><Key>@e</Key><Value>prod</Value></KeyValueOfstringanyType></Parameters>` +
 		`</Filter></RuleDescription></content></entry>`
-	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/sqlparams", badSQLParams, nil, http.StatusNotImplemented)
+	sqlParamsResp, sqlParamsBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/sqlparams", badSQLParams, nil, http.StatusNotImplemented)
+	assertAtomXMLError(t, sqlParamsResp, sqlParamsBody, http.StatusNotImplemented)
 
 	badCorrType := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
 		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
 		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="CorrelationFilter">` +
 		`<Properties><KeyValueOfstringanyType><Key>n</Key><Value xmlns:d5p1="http://www.w3.org/2001/XMLSchema" i:type="d5p1:int">7</Value></KeyValueOfstringanyType></Properties>` +
 		`</Filter></RuleDescription></content></entry>`
-	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/corrint", badCorrType, nil, http.StatusNotImplemented)
+	corrResp, corrBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/corrint", badCorrType, nil, http.StatusNotImplemented)
+	assertAtomXMLError(t, corrResp, corrBody, http.StatusNotImplemented)
 
 	badFilterType := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
 		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
 		`<Filter xmlns:i="http://www.w3.org/2001/XMLSchema-instance" i:type="UnsupportedFilter"/>` +
 		`</RuleDescription></content></entry>`
-	atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/badtype", badFilterType, nil, http.StatusNotImplemented)
+	filterResp, filterBody := atomDo(t, ts, atomHost, http.MethodPut, "/events/Subscriptions/sub1/Rules/badtype", badFilterType, nil, http.StatusNotImplemented)
+	assertAtomXMLError(t, filterResp, filterBody, http.StatusNotImplemented)
+}
+
+func TestAtomHostSessionSettlementLocation(t *testing.T) {
+	ts := newAtomServer(t)
+
+	sessQueueXML := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+		`<QueueDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
+		`<RequiresSession>true</RequiresSession></QueueDescription></content></entry>`
+	atomDo(t, ts, atomHost, http.MethodPut, "/sq?api-version=2021-05", sessQueueXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodPost, "/sq/messages", "hello-session",
+		map[string]string{"BrokerProperties": `{"SessionId":"s1"}`}, http.StatusCreated)
+
+	recvResp, _ := atomDo(t, ts, atomHost, http.MethodPost, "/sq/sessions/head", "", nil, http.StatusCreated)
+	loc := recvResp.Header.Get("Location")
+	if loc == "" {
+		t.Fatal("missing Location header on session peek-lock receive")
+	}
+
+	parsed, err := url.Parse(loc)
+	if err != nil {
+		t.Fatalf("parse Location %q: %v", loc, err)
+	}
+
+	if !strings.HasPrefix(parsed.Path, "/sq/messages/") {
+		t.Fatalf("session Location path = %q, want prefix /sq/messages/", parsed.Path)
+	}
+
+	atomDo(t, ts, atomHost, http.MethodDelete, parsed.Path, "", nil, http.StatusOK)
 }
 
 func assertAtomXMLError(t *testing.T, resp *http.Response, body string, wantCode int) {

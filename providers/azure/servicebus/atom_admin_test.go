@@ -246,3 +246,29 @@ func TestAtomUpdateAtomicityAndTopicDupWindowPropagation(t *testing.T) {
 		t.Fatalf("CreateRule(UnsupportedFilter) err = %v, want Unimplemented", err)
 	}
 }
+
+func TestPropagateTopicDupWindowRollback(t *testing.T) {
+	ctx := context.Background()
+	windows := map[string]int{"sub-a": 600, "sub-b": 600}
+	prevs := []subWindowPrev{
+		{url: "sub-a", windowSecs: 600},
+		{url: "sub-b", windowSecs: 600},
+	}
+
+	err := applyDupWindows(ctx, prevs, 1200, func(_ context.Context, url string, attrs map[string]int) error {
+		if url == "sub-b" && attrs[attrDupDetectionWindow] == 1200 {
+			return cerrors.Newf(cerrors.NotFound, "queue %q not found", url)
+		}
+
+		windows[url] = attrs[attrDupDetectionWindow]
+
+		return nil
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("applyDupWindows err = %v, want NotFound", err)
+	}
+
+	if windows["sub-a"] != 600 || windows["sub-b"] != 600 {
+		t.Fatalf("windows after rollback = %v, want sub-a=600 sub-b=600", windows)
+	}
+}

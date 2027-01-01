@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -485,6 +484,5 @@ func writeAtomDecodeErr(w http.ResponseWriter, err error) {
 }
 
 func writeAtomErr(w http.ResponseWriter, err error) {
-	e := azurearm.Errors().Resolve(err)
-	writeDataPlaneError(w, e.Status, cerrors.Message(err))
+	azurearm.WriteServiceBusXMLCErr(w, err)
 }

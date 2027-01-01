@@ -219,30 +219,16 @@ func (h *Handler) claims(r *http.Request) bool {
 func (h *Handler) Routes() []server.Route {
 	return server.WithCodec(azurearm.ARM, append(server.ARMRoutes(providerName, claimsARM, resourceType, checkNamePath),
 		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
-			Codec: serviceBusHostCodec{},
+			Codec: server.PickCodec(func(r *http.Request) server.Codec {
+				if isAtomAdminPath(r) {
+					return azurearm.ServiceBusXML
+				}
+
+				return azurearm.ARM
+			}),
 			Match: server.Match{Hosts: []string{"*" + sbHost}}, Owns: isServiceBusHostPath},
 		server.Route{Service: providerName, DataPlane: scope.DataPlaneServiceBus,
 			Group: dataPlaneGroup, Owns: isEntityPath, Probe: h.claims}))
-}
-
-type serviceBusHostCodec struct{}
-
-func (serviceBusHostCodec) WriteError(w http.ResponseWriter, r *http.Request, err error) {
-	if isAtomAdminPath(r) {
-		if cerrors.GetCode(err) == cerrors.Unauthenticated {
-			w.Header().Set("WWW-Authenticate", azurearm.Challenge)
-		}
-
-		writeAtomErr(w, err)
-
-		return
-	}
-
-	azurearm.ARM.WriteError(w, r, err)
-}
-
-func (c serviceBusHostCodec) WriteNotImplemented(w http.ResponseWriter, r *http.Request) {
-	c.WriteError(w, r, wire.NotImplementedError(r))
 }
 
 func isServiceBusHostPath(r *http.Request) bool {

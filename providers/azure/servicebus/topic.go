@@ -85,26 +85,50 @@ func (m *Mock) PutTopic(
 	return out, err
 }
 
+type subWindowPrev struct {
+	url        string
+	windowSecs int
+}
+
 func (m *Mock) propagateTopicDupWindow(ctx context.Context, rec *topicRecord, windowISO string) error {
 	windowSecs := int(dupDetectionWindow(windowISO) / time.Second)
 	if windowSecs <= 0 {
 		return nil
 	}
 
-	urls := make([]string, 0, len(rec.Subs))
+	prevs := make([]subWindowPrev, 0, len(rec.Subs))
 
 	for _, sub := range rec.Subs {
-		if _, ok := m.queues.Get(sub.URL); !ok {
+		qd, ok := m.queues.Get(sub.URL)
+		if !ok {
 			return cerrors.Newf(cerrors.NotFound, "queue %q not found", sub.URL)
 		}
 
-		urls = append(urls, sub.URL)
+		prevs = append(prevs, subWindowPrev{
+			url:        sub.URL,
+			windowSecs: int(qd.dupDetectionWindow / time.Second),
+		})
 	}
 
-	for _, u := range urls {
-		if err := m.SetQueueAttributes(ctx, u, map[string]int{attrDupDetectionWindow: windowSecs}); err != nil {
+	return applyDupWindows(ctx, prevs, windowSecs, m.SetQueueAttributes)
+}
+
+func applyDupWindows(
+	ctx context.Context, prevs []subWindowPrev, windowSecs int,
+	set func(context.Context, string, map[string]int) error,
+) error {
+	updated := make([]subWindowPrev, 0, len(prevs))
+
+	for _, prev := range prevs {
+		if err := set(ctx, prev.url, map[string]int{attrDupDetectionWindow: windowSecs}); err != nil {
+			for _, u := range updated {
+				_ = set(ctx, u.url, map[string]int{attrDupDetectionWindow: u.windowSecs})
+			}
+
 			return err
 		}
+
+		updated = append(updated, prev)
 	}
 
 	return nil
