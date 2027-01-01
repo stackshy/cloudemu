@@ -66,6 +66,10 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 		cfg.EngineVersion = body.Properties.Version
 		cfg.AvailabilityZone = body.Properties.AvailabilityZone
 
+		if body.Properties.CreateMode == "Replica" {
+			cfg.MasterInstanceName = body.Properties.SourceServerResourceID
+		}
+
 		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
 			cfg.AllocatedStorage = body.Properties.Storage.StorageSizeGB
 		}

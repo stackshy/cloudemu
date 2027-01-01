@@ -1,85 +1,279 @@
 package postgresflex_test
 
 import (
-	"io"
+	"context"
+	"errors"
 	"net/http"
-	"net/http/httptest"
-	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2"
-	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
 )
 
+func requireInvalidParameterValue(t *testing.T, err error) {
+	t.Helper()
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		t.Fatalf("expected *azcore.ResponseError, got %T: %v", err, err)
+	}
+
+	if respErr.StatusCode != http.StatusBadRequest || respErr.ErrorCode != "InvalidParameterValue" {
+		t.Fatalf("got %d %s, want 400 InvalidParameterValue", respErr.StatusCode, respErr.ErrorCode)
+	}
+}
+
 // TestServerRefusesInvalidCreateAndUpdate follows the repro in issue #2779:
-// invalid creates and an update that lowers the version and shrinks storage
-// answer 400 and leave no state behind.
+// invalid creates and updates that lower the version or shrink storage answer
+// 400 InvalidParameterValue and leave no state behind.
 func TestServerRefusesInvalidCreateAndUpdate(t *testing.T) {
-	cloudP := cloudemu.NewAzure()
-	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{PostgresFlex: cloudP.PostgresFlex}))
-	t.Cleanup(ts.Close)
-	ensureRG(t, ts, subID, "rg-1")
+	servers := newSDKClient(t)
+	ctx := context.Background()
 
-	const base = "/subscriptions/" + subID + "/resourceGroups/rg-1/providers/Microsoft.DBforPostgreSQL/flexibleServers"
+	pg1 := armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"),
+			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			Version:                    to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+		},
+	}
 
-	pg1 := `{"location":"eastus","properties":{"administratorLogin":"pgadm",` +
-		`"administratorLoginPassword":"P@ssw0rd1234","version":"16"}}`
+	poller, err := servers.BeginCreate(ctx, "rg-1", "pg1", pg1, nil)
+	if err != nil {
+		t.Fatalf("create pg1: %v", err)
+	}
 
-	resp := doReq(t, ts, http.MethodPut, ts.URL+base+"/pg1?api-version=2024-08-01", pg1)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusAccepted {
-		t.Fatalf("create pg1: status %d, want 202", resp.StatusCode)
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create pg1 PollUntilDone: %v", err)
 	}
 
 	invalid := []struct {
-		name, server, body string
+		name, server string
+		body         armpostgresqlflexibleservers.Server
 	}{
-		{"unknown version tier storage and backup retention", "odd",
-			`{"location":"eastus","sku":{"name":"nope","tier":"Nope"},"properties":{"version":"99",` +
-				`"storage":{"storageSizeGB":7},"backup":{"backupRetentionDays":500}}}`},
-		{"zone redundant HA on Burstable", "burst",
-			`{"location":"eastus","sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{` +
-				`"administratorLogin":"a","administratorLoginPassword":"P@ssw0rd1234","highAvailability":{` +
-				`"mode":"ZoneRedundant"}}}`},
-		{"missing administrator", "nologin", `{"location":"eastus","properties":{}}`},
+		{"unknown version tier storage and backup retention", "odd", armpostgresqlflexibleservers.Server{
+			Location: to.Ptr("eastus"),
+			SKU: &armpostgresqlflexibleservers.SKU{
+				Name: to.Ptr("nope"),
+				Tier: to.Ptr(armpostgresqlflexibleservers.SKUTier("Nope")),
+			},
+			Properties: &armpostgresqlflexibleservers.ServerProperties{
+				Version: to.Ptr(armpostgresqlflexibleservers.ServerVersion("99")),
+				Storage: &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(7))},
+				Backup:  &armpostgresqlflexibleservers.Backup{BackupRetentionDays: to.Ptr(int32(500))},
+			},
+		}},
+		{"zone redundant HA on Burstable", "burst", armpostgresqlflexibleservers.Server{
+			Location: to.Ptr("eastus"),
+			SKU: &armpostgresqlflexibleservers.SKU{
+				Name: to.Ptr("Standard_B1ms"),
+				Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierBurstable),
+			},
+			Properties: &armpostgresqlflexibleservers.ServerProperties{
+				AdministratorLogin:         to.Ptr("a"),
+				AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+				HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
+					Mode: to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant),
+				},
+			},
+		}},
+		{"missing administrator", "nologin", armpostgresqlflexibleservers.Server{
+			Location:   to.Ptr("eastus"),
+			Properties: &armpostgresqlflexibleservers.ServerProperties{},
+		}},
 	}
 
 	for _, tc := range invalid {
 		t.Run(tc.name, func(t *testing.T) {
-			resp := doReq(t, ts, http.MethodPut, ts.URL+base+"/"+tc.server+"?api-version=2024-08-01", tc.body)
-			resp.Body.Close()
-			if resp.StatusCode != http.StatusBadRequest {
-				t.Fatalf("create %s: status %d, want 400", tc.server, resp.StatusCode)
+			poller, err := servers.BeginCreate(ctx, "rg-1", tc.server, tc.body, nil)
+			if err == nil {
+				_, err = poller.PollUntilDone(ctx, nil)
 			}
 
-			get := doReq(t, ts, http.MethodGet, ts.URL+base+"/"+tc.server+"?api-version=2024-08-01", "")
-			get.Body.Close()
-			if get.StatusCode != http.StatusNotFound {
-				t.Fatalf("refused create left %s behind: GET status %d, want 404", tc.server, get.StatusCode)
+			requireInvalidParameterValue(t, err)
+
+			if _, err := servers.Get(ctx, "rg-1", tc.server, nil); err == nil {
+				t.Fatalf("refused create left %s behind", tc.server)
+			} else if statusOf(t, err) != http.StatusNotFound {
+				t.Fatalf("GET refused create %s: %v, want 404", tc.server, err)
 			}
 		})
 	}
 
-	resp = doReq(t, ts, http.MethodPatch, ts.URL+base+"/pg1?api-version=2024-08-01",
-		`{"properties":{"version":"11","storage":{"storageSizeGB":1}}}`)
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusBadRequest {
-		t.Fatalf("invalid update: status %d, want 400", resp.StatusCode)
-	}
+	t.Run("shrinking storage", func(t *testing.T) {
+		poller, err := servers.BeginUpdate(ctx, "rg-1", "pg1", armpostgresqlflexibleservers.ServerForUpdate{
+			Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{
+				Storage: &armpostgresqlflexibleservers.Storage{StorageSizeGB: to.Ptr(int32(1))},
+			},
+		}, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
 
-	resp = doReq(t, ts, http.MethodGet, ts.URL+base+"/pg1?api-version=2024-08-01", "")
-	gotBytes, err := io.ReadAll(resp.Body)
-	resp.Body.Close()
+		requireInvalidParameterValue(t, err)
+	})
+
+	t.Run("lowering version", func(t *testing.T) {
+		poller, err := servers.BeginCreate(ctx, "rg-1", "pg1", armpostgresqlflexibleservers.Server{
+			Location: to.Ptr("eastus"),
+			Properties: &armpostgresqlflexibleservers.ServerProperties{
+				Version: to.Ptr(armpostgresqlflexibleservers.ServerVersionEleven),
+			},
+		}, nil)
+		if err == nil {
+			_, err = poller.PollUntilDone(ctx, nil)
+		}
+
+		requireInvalidParameterValue(t, err)
+	})
+
+	got, err := servers.Get(ctx, "rg-1", "pg1", nil)
 	if err != nil {
-		t.Fatalf("read get pg1: %v", err)
+		t.Fatalf("get pg1: %v", err)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("get pg1: status %d, want 200", resp.StatusCode)
+	if got.Server.Properties == nil || got.Server.Properties.Version == nil ||
+		*got.Server.Properties.Version != armpostgresqlflexibleservers.ServerVersion("16") {
+		t.Fatalf("refused update changed pg1 version: %+v", got.Server.Properties)
 	}
 
-	got := string(gotBytes)
-	if !strings.Contains(got, `"version":"16"`) || !strings.Contains(got, `"storageSizeGB":32`) {
-		t.Fatalf("refused update changed pg1: %s", got)
+	if got.Server.Properties.Storage == nil || got.Server.Properties.Storage.StorageSizeGB == nil ||
+		*got.Server.Properties.Storage.StorageSizeGB != 32 {
+		t.Fatalf("refused update changed pg1 storage: %+v", got.Server.Properties)
+	}
+
+	if got.Server.SKU == nil || got.Server.SKU.Tier == nil ||
+		*got.Server.SKU.Tier != armpostgresqlflexibleservers.SKUTierGeneralPurpose {
+		t.Fatalf("refused update changed pg1 tier: %+v", got.Server.SKU)
+	}
+}
+
+// TestServerRePutUsesUpdateValidation checks that a PUT against an existing
+// server validates against its stored tier instead of create defaults.
+func TestServerRePutUsesUpdateValidation(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	poller, err := servers.BeginCreate(ctx, "rg-1", "haupdate", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"),
+			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			Version:                    to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create haupdate: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create haupdate PollUntilDone: %v", err)
+	}
+
+	poller, err = servers.BeginCreate(ctx, "rg-1", "haupdate", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
+				Mode: to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("re-PUT haupdate: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("re-PUT haupdate PollUntilDone: %v", err)
+	}
+
+	got, err := servers.Get(ctx, "rg-1", "haupdate", nil)
+	if err != nil {
+		t.Fatalf("get haupdate: %v", err)
+	}
+
+	if got.Server.Properties == nil || got.Server.Properties.HighAvailability == nil ||
+		got.Server.Properties.HighAvailability.Mode == nil ||
+		*got.Server.Properties.HighAvailability.Mode != armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant {
+		t.Fatalf("re-PUT did not enable ZoneRedundant HA: %+v", got.Server.Properties)
+	}
+
+	if got.Server.SKU == nil || got.Server.SKU.Tier == nil ||
+		*got.Server.SKU.Tier != armpostgresqlflexibleservers.SKUTierGeneralPurpose {
+		t.Fatalf("re-PUT changed stored tier: %+v", got.Server.SKU)
+	}
+}
+
+// TestServerReplicaWithoutAdministrator checks that the HTTP create path maps
+// createMode Replica to the driver replica field so administratorLogin is not
+// required.
+func TestServerReplicaWithoutAdministrator(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	sourceID := "/subscriptions/" + subID +
+		"/resourceGroups/rg-1/providers/Microsoft.DBforPostgreSQL/flexibleServers/primary"
+
+	poller, err := servers.BeginCreate(ctx, "rg-1", "primary", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"),
+			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+			Version:                    to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create primary: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create primary PollUntilDone: %v", err)
+	}
+
+	poller, err = servers.BeginCreate(ctx, "rg-1", "replica", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"),
+			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			CreateMode:             to.Ptr(armpostgresqlflexibleservers.CreateMode("Replica")),
+			SourceServerResourceID: to.Ptr(sourceID),
+			Version:                to.Ptr(armpostgresqlflexibleservers.ServerVersion("16")),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create replica: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("create replica PollUntilDone: %v", err)
+	}
+
+	got, err := servers.Get(ctx, "rg-1", "replica", nil)
+	if err != nil {
+		t.Fatalf("get replica: %v", err)
+	}
+
+	if got.Server.Properties == nil || got.Server.Properties.State == nil ||
+		*got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
+		t.Fatalf("replica state = %+v, want Ready", got.Server.Properties)
 	}
 }
