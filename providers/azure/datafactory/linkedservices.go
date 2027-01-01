@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -21,6 +22,7 @@ const (
 	minLinkedServiceNameLen = 1
 	maxLinkedServiceNameLen = 260
 	invalidLinkedServiceChr = "<>*#.%&:\\+?/"
+	secureStringMask        = "**********"
 )
 
 func linkedServiceKey(rg, factoryName, name string) string {
@@ -56,14 +58,57 @@ func stripWeakPrefix(tag string) string {
 	return tag
 }
 
+// splitETagList splits a comma-separated entity-tag header only outside quoted
+// strings so commas inside quoted tags (e.g. "a,*,b") stay intact.
+func splitETagList(header string) []string {
+	var (
+		parts    []string
+		start    int
+		inQuotes bool
+		escaped  bool
+	)
+
+	for i := range len(header) {
+		ch := header[i]
+
+		if escaped {
+			escaped = false
+			continue
+		}
+
+		if inQuotes && ch == '\\' {
+			escaped = true
+			continue
+		}
+
+		if ch == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+
+		if ch == ',' && !inQuotes {
+			if tok := strings.TrimSpace(header[start:i]); tok != "" {
+				parts = append(parts, tok)
+			}
+
+			start = i + 1
+		}
+	}
+
+	if tok := strings.TrimSpace(header[start:]); tok != "" {
+		parts = append(parts, tok)
+	}
+
+	return parts
+}
+
 func etagMatchesStrong(stored, header string) bool {
 	header = strings.TrimSpace(header)
 	if header == "" {
 		return true
 	}
 
-	for _, part := range strings.Split(header, ",") {
-		cand := strings.TrimSpace(part)
+	for _, cand := range splitETagList(header) {
 		if cand == "*" {
 			return stored != ""
 		}
@@ -88,8 +133,7 @@ func etagMatchesWeak(stored, header string) bool {
 
 	storedOpaque := stripWeakPrefix(stored)
 
-	for _, part := range strings.Split(header, ",") {
-		cand := strings.TrimSpace(part)
+	for _, cand := range splitETagList(header) {
 		if cand == "*" {
 			return true
 		}
@@ -130,7 +174,8 @@ func validateLinkedServiceConfig(cfg *driver.LinkedServiceConfig) error {
 // validateLinkedServiceName enforces the Azure Data Factory 2018-06-01 name
 // pattern ^[A-Za-z0-9_][^<>*#.%&:\\+?/]*$ with length 1..260.
 func validateLinkedServiceName(name string) error {
-	if len(name) < minLinkedServiceNameLen || len(name) > maxLinkedServiceNameLen {
+	n := utf8.RuneCountInString(name)
+	if n < minLinkedServiceNameLen || n > maxLinkedServiceNameLen {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"linked service name %q must be between 1 and 260 characters", name)
 	}
@@ -154,6 +199,42 @@ func cloneLinkedService(ls *driver.LinkedService) *driver.LinkedService {
 	out.Properties = cloneAnyMap(ls.Properties)
 
 	return &out
+}
+
+func cloneMaskedLinkedService(ls *driver.LinkedService) *driver.LinkedService {
+	out := cloneLinkedService(ls)
+	maskSecureStrings(out.Properties)
+
+	return out
+}
+
+func maskSecureStrings(v any) {
+	switch t := v.(type) {
+	case map[string]any:
+		maskSecureStringAnyMap(t)
+	case map[string]string:
+		if strings.EqualFold(t["type"], "SecureString") {
+			if _, hasVal := t["value"]; hasVal {
+				t["value"] = secureStringMask
+			}
+		}
+	case []any:
+		for _, elem := range t {
+			maskSecureStrings(elem)
+		}
+	}
+}
+
+func maskSecureStringAnyMap(m map[string]any) {
+	if typ, ok := m["type"].(string); ok && strings.EqualFold(typ, "SecureString") {
+		if _, hasVal := m["value"].(string); hasVal {
+			m["value"] = secureStringMask
+		}
+	}
+
+	for _, child := range m {
+		maskSecureStrings(child)
+	}
 }
 
 func (m *Mock) requireFactoryLocked(rg, factoryName string) (driver.Factory, error) {
@@ -226,7 +307,7 @@ func (m *Mock) GetLinkedService(
 		return nil, false, cerrors.Newf(cerrors.NotFound, "linked service %q not found", name)
 	}
 
-	return cloneLinkedService(&ls), etagMatchesWeak(ls.ETag, ifNoneMatch), nil
+	return cloneMaskedLinkedService(&ls), etagMatchesWeak(ls.ETag, ifNoneMatch), nil
 }
 
 // DeleteLinkedService removes a linked service and reports whether it existed.
@@ -257,7 +338,7 @@ func (m *Mock) ListLinkedServicesByFactory(_ context.Context, resourceGroup, fac
 
 	for i := range all {
 		if strings.EqualFold(all[i].ResourceGroup, resourceGroup) && strings.EqualFold(all[i].FactoryName, factoryName) {
-			out = append(out, *cloneLinkedService(&all[i]))
+			out = append(out, *cloneMaskedLinkedService(&all[i]))
 		}
 	}
 

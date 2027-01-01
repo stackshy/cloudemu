@@ -68,10 +68,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		if err := m.linkedServices.LoadSnapshot(snap.LinkedServices); err != nil {
 			return fmt.Errorf("azure data factory: restore linked services: %w", err)
 		}
-	} else {
-		for _, k := range m.linkedServices.Keys() {
-			m.linkedServices.Delete(k)
-		}
 	}
 
 	_ = m.linkedServiceETagSeq.Mutate(func(v *uint64) error {

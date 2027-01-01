@@ -13,6 +13,7 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"reflect"
 	"strings"
 	"sync"
 
@@ -404,7 +405,7 @@ func cloneAnyMap(in map[string]any) map[string]any {
 	return out
 }
 
-// cloneAnyValue recursively deep-copies a decoded JSON value.
+// cloneAnyValue recursively deep-copies a decoded JSON value or typed Go map/slice.
 func cloneAnyValue(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
@@ -417,8 +418,77 @@ func cloneAnyValue(v any) any {
 
 		return out
 	default:
+		return cloneReflectValue(v)
+	}
+}
+
+func cloneReflectValue(v any) any {
+	if v == nil {
+		return nil
+	}
+
+	rv := reflect.ValueOf(v)
+
+	switch rv.Kind() { //nolint:exhaustive // only maps and slices can alias mutable heap storage here
+	case reflect.Map:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeMapWithSize(rv.Type(), rv.Len())
+		iter := rv.MapRange()
+
+		for iter.Next() {
+			setClonedMapEntry(out, iter.Key(), iter.Value(), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	case reflect.Slice:
+		if rv.IsNil() {
+			return v
+		}
+
+		out := reflect.MakeSlice(rv.Type(), rv.Len(), rv.Len())
+		for i := range rv.Len() {
+			setClonedSliceElem(out, i, rv.Index(i), rv.Type().Elem())
+		}
+
+		return out.Interface()
+	default:
 		return v
 	}
+}
+
+func setClonedMapEntry(dst, key, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.SetMapIndex(key, reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.SetMapIndex(key, cv)
+		return
+	}
+
+	dst.SetMapIndex(key, val)
+}
+
+func setClonedSliceElem(dst reflect.Value, idx int, val reflect.Value, elemType reflect.Type) {
+	cloned := cloneAnyValue(val.Interface())
+	if cloned == nil {
+		dst.Index(idx).Set(reflect.Zero(elemType))
+		return
+	}
+
+	cv := reflect.ValueOf(cloned)
+	if cv.Type().AssignableTo(elemType) {
+		dst.Index(idx).Set(cv)
+		return
+	}
+
+	dst.Index(idx).Set(val)
 }
 
 // guidNodeMask isolates the low 48 bits used as a GUID's final node segment.

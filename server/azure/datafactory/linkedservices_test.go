@@ -208,3 +208,94 @@ func TestLinkedServicesHTTPRoundTrip(t *testing.T) {
 		t.Fatalf("expected cascaded empty list, got %#v", list["value"])
 	}
 }
+
+func TestLinkedServicesSecureStringAndRepeatedHeaders(t *testing.T) {
+	ts := newServer(t)
+	do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "eastus"})
+
+	created, status, _ := doLS(t, ts, http.MethodPut, linkedServiceURL(ts, "rg1", "adf1", "ls-sec"), map[string]any{
+		"properties": map[string]any{
+			"type": "AzureBlobStorage",
+			"typeProperties": map[string]any{
+				"connectionString": map[string]any{"type": "SecureString", "value": "my-secret"},
+			},
+		},
+	}, nil)
+	if status != http.StatusOK {
+		t.Fatalf("PUT status = %d body=%v, want 200", status, created)
+	}
+
+	etag1, _ := created["etag"].(string)
+
+	// GET masks SecureString value.
+	got, status, _ := doLS(t, ts, http.MethodGet, linkedServiceURL(ts, "rg1", "adf1", "ls-sec"), nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", status)
+	}
+
+	tp, _ := props(t, got)["typeProperties"].(map[string]any)
+	cs, _ := tp["connectionString"].(map[string]any)
+	if cs["value"] != "**********" {
+		t.Fatalf("GET exposed unmasked SecureString: %#v", cs)
+	}
+
+	// LIST masks SecureString value.
+	list, status, _ := doLS(t, ts, http.MethodGet, linkedServiceURL(ts, "rg1", "adf1", ""), nil, nil)
+	if status != http.StatusOK {
+		t.Fatalf("LIST status = %d, want 200", status)
+	}
+
+	vals, _ := list["value"].([]any)
+	if len(vals) != 1 {
+		t.Fatalf("LIST len = %d, want 1", len(vals))
+	}
+
+	item, _ := vals[0].(map[string]any)
+	listTP, _ := props(t, item)["typeProperties"].(map[string]any)
+	listCS, _ := listTP["connectionString"].(map[string]any)
+	if listCS["value"] != "**********" {
+		t.Fatalf("LIST exposed unmasked SecureString: %#v", listCS)
+	}
+
+	// Repeated If-None-Match header lines combine per RFC 9110 §5.2.
+	reqGet, err := http.NewRequestWithContext(context.Background(), http.MethodGet, linkedServiceURL(ts, "rg1", "adf1", "ls-sec"), nil)
+	if err != nil {
+		t.Fatalf("new GET: %v", err)
+	}
+
+	reqGet.Header.Add("If-None-Match", `"stale"`)
+	reqGet.Header.Add("If-None-Match", etag1)
+
+	respGet, err := ts.Client().Do(reqGet)
+	if err != nil {
+		t.Fatalf("GET repeated If-None-Match: %v", err)
+	}
+	_ = respGet.Body.Close()
+
+	if respGet.StatusCode != http.StatusNotModified {
+		t.Fatalf("GET repeated If-None-Match status = %d, want 304", respGet.StatusCode)
+	}
+
+	// Repeated If-Match header lines combine per RFC 9110 §5.2.
+	payload := []byte(`{"properties":{"type":"AzureSqlDatabase"}}`)
+	reqPut, err := http.NewRequestWithContext(
+		context.Background(), http.MethodPut, linkedServiceURL(ts, "rg1", "adf1", "ls-sec"), bytes.NewReader(payload),
+	)
+	if err != nil {
+		t.Fatalf("new PUT: %v", err)
+	}
+
+	reqPut.Header.Set("Content-Type", "application/json")
+	reqPut.Header.Add("If-Match", `"stale"`)
+	reqPut.Header.Add("If-Match", etag1)
+
+	respPut, err := ts.Client().Do(reqPut)
+	if err != nil {
+		t.Fatalf("PUT repeated If-Match: %v", err)
+	}
+	_ = respPut.Body.Close()
+
+	if respPut.StatusCode != http.StatusOK {
+		t.Fatalf("PUT repeated If-Match status = %d, want 200", respPut.StatusCode)
+	}
+}

@@ -2,6 +2,7 @@ package datafactory
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
@@ -63,7 +64,7 @@ func (h *Handler) putLinkedService(w http.ResponseWriter, r *http.Request, rp *a
 		ResourceGroup: rp.ResourceGroup,
 		FactoryName:   rp.ResourceName,
 		Name:          rp.SubResourceName,
-		IfMatch:       r.Header.Get("If-Match"),
+		IfMatch:       strings.Join(r.Header.Values("If-Match"), ", "),
 		Properties:    body.Properties,
 	})
 	if err != nil {
@@ -77,7 +78,8 @@ func (h *Handler) putLinkedService(w http.ResponseWriter, r *http.Request, rp *a
 
 func (h *Handler) getLinkedService(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	stored, notModified, err := h.df.GetLinkedService(
-		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName, r.Header.Get("If-None-Match"),
+		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResourceName,
+		strings.Join(r.Header.Values("If-None-Match"), ", "),
 	)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
