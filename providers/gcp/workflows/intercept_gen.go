@@ -84,6 +84,21 @@ func (a *API) GetWorkflow(ctx context.Context, project string, location string, 
 		})
 }
 
+func (a *API) ListWorkflowRevisions(ctx context.Context, project string, location string, id string) ([]wdriver.Resource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListWorkflowRevisions(ctx, project, location, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "workflows", Native: a.native, Operation: "ListWorkflowRevisions", CanFail: true},
+		func() map[string]any { return map[string]any{"project": project, "location": location, "id": id} },
+		func(ctx context.Context) ([]wdriver.Resource, error) {
+			return a.Mock.ListWorkflowRevisions(ctx, project, location, id)
+		})
+}
+
 func (a *API) ListWorkflows(ctx context.Context, project string, location string) ([]wdriver.Resource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

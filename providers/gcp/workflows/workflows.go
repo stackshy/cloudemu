@@ -54,12 +54,7 @@ type workflowRecord struct {
 type Mock struct {
 	mu sync.RWMutex
 
-<<<<<<< HEAD
-	items      *memstore.Store[workflowRecord]
-	operations *memstore.Store[wdriver.Operation]
-=======
-	items *memstore.Store[wdriver.Resource]
->>>>>>> upstream/development
+	items *memstore.Store[workflowRecord]
 
 	opts *config.Options
 	// ops holds the operations the mutating calls return.
@@ -75,16 +70,10 @@ func New(opts *config.Options, ops opdriver.Store) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-<<<<<<< HEAD
-		items:      memstore.New[workflowRecord](),
-		operations: memstore.New[wdriver.Operation](),
-		opts:       opts,
-=======
 		writes: writes,
-		items:  memstore.New[wdriver.Resource](counted),
+		items:  memstore.New[workflowRecord](counted),
 		opts:   opts,
 		ops:    ops,
->>>>>>> upstream/development
 	}
 }
 
@@ -149,11 +138,7 @@ func (m *Mock) CreateWorkflow(_ context.Context, cfg *wdriver.Config) (*wdriver.
 		Fields:             cfg.Fields,
 	}
 	res.RevisionID = mintRevisionID(res.Revision, revisionSignature(res.Fields))
-<<<<<<< HEAD
-	m.items.Set(key, workflowRecord{Resource: res})
-=======
-	m.items.Set(key, res.Clone())
->>>>>>> upstream/development
+	m.items.Set(key, workflowRecord{Resource: res.Clone()})
 
 	out := res.Clone()
 
@@ -175,11 +160,7 @@ func (m *Mock) GetWorkflow(_ context.Context, project, location, id string) (*wd
 		return nil, notFoundErr(project, location, id)
 	}
 
-<<<<<<< HEAD
-	out := cloneResource(&r.Resource)
-=======
-	out := r.Clone()
->>>>>>> upstream/development
+	out := r.Resource.Clone()
 
 	return &out, nil
 }
@@ -196,11 +177,7 @@ func (m *Mock) ListWorkflows(_ context.Context, project, location string) ([]wdr
 	for i := range all {
 		key := resourceName(all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-<<<<<<< HEAD
-			out = append(out, cloneResource(&all[i].Resource))
-=======
-			out = append(out, all[i].Clone())
->>>>>>> upstream/development
+			out = append(out, all[i].Resource.Clone())
 		}
 	}
 
@@ -224,14 +201,9 @@ func (m *Mock) PatchWorkflow(_ context.Context, cfg *wdriver.Config, mask []stri
 		return nil, nil, notFoundErr(cfg.Project, cfg.Location, cfg.ID)
 	}
 
-	r := rec.Resource
-	prev := cloneResource(&r) // snapshot of the revision being replaced
+	r := rec.Resource.Clone()
+	prev := rec.Resource.Clone() // snapshot of the revision being replaced
 	oldSig := revisionSignature(r.Fields)
-<<<<<<< HEAD
-
-=======
-	r = r.Clone()
->>>>>>> upstream/development
 	applyMask(&r, cfg.Fields, mask)
 
 	now := m.opts.Clock.Now().UTC()
@@ -272,47 +244,35 @@ func (m *Mock) DeleteWorkflow(_ context.Context, project, location, id string) (
 	return m.newOp(project, location, "delete", key, nil)
 }
 
-<<<<<<< HEAD
+// ListWorkflowRevisions returns the workflow's revisions, current first and
+// then superseded revisions newest-first, each cloned.
 func (m *Mock) ListWorkflowRevisions(_ context.Context, project, location, id string) ([]wdriver.Resource, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	key := resourceName(project, location, id)
-	rec, ok := m.items.Get(key)
 
+	rec, ok := m.items.Get(key)
 	if !ok {
 		return nil, notFoundErr(project, location, id)
 	}
 
 	out := make([]wdriver.Resource, 0, len(rec.History)+1)
-	current := cloneResource(&rec.Resource)
-	out = append(out, current)
+	out = append(out, rec.Resource.Clone())
 
 	for i := len(rec.History) - 1; i >= 0; i-- {
-		out = append(out, cloneResource(&rec.History[i]))
+		out = append(out, rec.History[i].Clone())
 	}
 
 	return out, nil
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*wdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &wdriver.Operation{Name: name, Done: true}, nil
-=======
 // GetOperation returns an operation of this service by name, or a NotFound
 // error.
 func (m *Mock) GetOperation(ctx context.Context, name string) (*wdriver.Operation, error) {
 	rec, err := operations.Owned(ctx, m.ops, wdriver.OperationService, name)
 	if err != nil {
 		return nil, err
->>>>>>> upstream/development
 	}
 
 	return toOperation(rec), nil

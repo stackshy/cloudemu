@@ -106,7 +106,7 @@ func (h *Handler) listWorkflowRevisions(w http.ResponseWriter, r *http.Request, 
 
 	page, err := pagination.Paginate(all, r.URL.Query().Get("pageToken"), revisionPageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -115,7 +115,7 @@ func (h *Handler) listWorkflowRevisions(w http.ResponseWriter, r *http.Request, 
 	for i := range page.Items {
 		raw, mErr := toResourceJSON(&page.Items[i])
 		if mErr != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, mErr.Error()))
 			return
 		}
 

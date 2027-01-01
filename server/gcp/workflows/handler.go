@@ -59,8 +59,8 @@ func New(db wdriver.Workflows) *Handler { return &Handler{db: db} }
 type route struct {
 	project  string
 	location string
-	resource string // "workflows"
 	name     string // resource id; empty for the collection
+	verb     string // colon custom method on a workflow, e.g. listRevisions
 }
 
 // parseRoute extracts the components of a Cloud Workflows v1 path. It
@@ -80,28 +80,17 @@ func parseRoute(urlPath string) (route, bool) {
 		return route{}, false
 	}
 
-	return buildRoute(parts[1], parts[3], rest)
-}
+	rt := route{project: parts[1], location: parts[3]}
 
-// buildRoute turns the validated trailing path segments into a route. rest is
-// either the collection ([resource]) or one item ([resource, name]). An item
-// segment may carry a colon custom method (for example wf:listRevisions), which
-// parseItemSegment validates.
-func buildRoute(project, location string, rest []string) (route, bool) {
-	rt := route{project: project, location: location, operations: rest[0] == operationsSeg}
+	if len(rest) == itemParts {
+		name, verb, ok := parseItemSegment(rest[0], rest[1])
+		if !ok {
+			return route{}, false
+		}
 
-	if len(rest) == 1 {
-		return rt, true
+		rt.name = name
+		rt.verb = verb
 	}
-
-	name, verb, ok := parseItemSegment(rest[0], rest[1])
-
-	if !ok {
-		return route{}, false
-	}
-
-	rt.name = name
-	rt.verb = verb
 
 	return rt, true
 }
@@ -109,8 +98,6 @@ func buildRoute(project, location string, rest []string) (route, bool) {
 // parseItemSegment splits an item path segment into its resource id and optional
 // colon verb. Only workflow items may carry a verb, and listRevisions is the
 // only verb this handler recognizes; unknown verbs and empty ids are rejected.
-// Operations segments are returned unchanged because the workflow verb syntax
-// does not apply to them.
 func parseItemSegment(resource, segment string) (id, verb string, ok bool) {
 	if resource != workflowsColl {
 		return segment, "", true

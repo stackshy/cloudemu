@@ -443,7 +443,7 @@ func TestSnapshotRoundTripPreservesRevisions(t *testing.T) {
 		t.Fatalf("pre-snapshot revisions = %d, want 2", len(before))
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
