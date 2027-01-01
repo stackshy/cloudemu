@@ -35,16 +35,16 @@ func (m *Mock) currentAdminKeys(resourceGroup, name string) *driver.AdminKeys {
 	}
 }
 
-func (m *Mock) ListAdminKeys(_ context.Context, resourceGroup, name string) (*driver.AdminKeys, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) ListAdminKeys(ctx context.Context, resourceGroup, name string) (*driver.AdminKeys, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
 	return m.currentAdminKeys(resourceGroup, name), nil
 }
 
-func (m *Mock) RegenerateAdminKey(_ context.Context, resourceGroup, name, which string) (*driver.AdminKeys, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) RegenerateAdminKey(ctx context.Context, resourceGroup, name, which string) (*driver.AdminKeys, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -77,8 +77,8 @@ func (m *Mock) RegenerateAdminKey(_ context.Context, resourceGroup, name, which 
 	return &out, nil
 }
 
-func (m *Mock) ListQueryKeys(_ context.Context, resourceGroup, name string) ([]driver.QueryKey, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) ListQueryKeys(ctx context.Context, resourceGroup, name string) ([]driver.QueryKey, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -94,8 +94,8 @@ func (m *Mock) ListQueryKeys(_ context.Context, resourceGroup, name string) ([]d
 	return out, nil
 }
 
-func (m *Mock) CreateQueryKey(_ context.Context, resourceGroup, name, keyName string) (*driver.QueryKey, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) CreateQueryKey(ctx context.Context, resourceGroup, name, keyName string) (*driver.QueryKey, error) {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -107,8 +107,8 @@ func (m *Mock) CreateQueryKey(_ context.Context, resourceGroup, name, keyName st
 	return &out, nil
 }
 
-func (m *Mock) DeleteQueryKey(_ context.Context, resourceGroup, name, queryKey string) error {
-	if err := m.requireService(resourceGroup, name); err != nil {
+func (m *Mock) DeleteQueryKey(ctx context.Context, resourceGroup, name, queryKey string) error {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return err
 	}
 
@@ -122,9 +122,9 @@ func (m *Mock) DeleteQueryKey(_ context.Context, resourceGroup, name, queryKey s
 // --- Shared private links ---
 
 func (m *Mock) PutSharedPrivateLink(
-	_ context.Context, resourceGroup, name, linkName, groupID, privateLinkID string,
+	ctx context.Context, resourceGroup, name, linkName, groupID, privateLinkID string,
 ) (*driver.SharedPrivateLink, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
@@ -181,9 +181,9 @@ func (m *Mock) ListSharedPrivateLinks(_ context.Context, resourceGroup, name str
 // --- Private endpoint connections ---
 
 func (m *Mock) PutPrivateEndpointConnection(
-	_ context.Context, resourceGroup, name, connName, status string,
+	ctx context.Context, resourceGroup, name, connName, status string,
 ) (*driver.PrivateEndpointConnection, error) {
-	if err := m.requireService(resourceGroup, name); err != nil {
+	if err := m.requireService(ctx, resourceGroup, name); err != nil {
 		return nil, err
 	}
 
