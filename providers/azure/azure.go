@@ -675,6 +675,7 @@ func (d sqlDiscovery) DiscoverDatabases(
 				Attrs: resourcediscovery.Attributes{
 					SKU:     db.SKUName,
 					SKUTier: db.SKUTier,
+					Kind:    db.Kind,
 					Properties: nonEmptyProps(map[string]any{
 						"zoneRedundant": db.ZoneRedundant,
 						"currentSku":    map[string]any{"name": db.SKUName, "tier": db.SKUTier},

@@ -16,6 +16,13 @@ const (
 	dbStatusScaling  = "Scaling"
 	dbStatusOnline   = "Online"
 
+	masterDatabaseName             = "master"
+	masterDatabaseKind             = "v12.0,system"
+	masterDatabaseSKUName          = "System0"
+	masterDatabaseSKUTier          = "System"
+	masterDatabaseMaxSizeBytes     = int64(32212254720) // 30 GiB
+	masterDatabaseBackupRedundancy = "Local"
+
 	// createModeCopy / createModePITR are the Azure SQL createMode values that
 	// provision a new database from an existing source database. Point-in-time
 	// restore is modeled as a copy of the source's current state: in-memory
@@ -31,6 +38,25 @@ const (
 	defaultBackupRedundancy = "Geo"
 	defaultReadScale        = "Disabled"
 )
+
+// masterDatabase is the system database every Azure SQL logical server owns.
+// It lives in the logical database store so reads, listings, server-delete
+// cascades and snapshots follow the same paths as user databases.
+func masterDatabase(server, location, region string) rdsdriver.Database {
+	return rdsdriver.Database{
+		Server:                  server,
+		Name:                    masterDatabaseName,
+		ARN:                     serverDatabaseResourceID(region, server, masterDatabaseName),
+		Kind:                    masterDatabaseKind,
+		Location:                location,
+		SKUName:                 masterDatabaseSKUName,
+		SKUTier:                 masterDatabaseSKUTier,
+		Collation:               defaultCollation,
+		MaxSizeBytes:            masterDatabaseMaxSizeBytes,
+		BackupStorageRedundancy: masterDatabaseBackupRedundancy,
+		ReadScale:               defaultReadScale,
+	}
+}
 
 // isSourceCopyMode reports whether a createMode provisions a database from an
 // existing source database (properties.sourceDatabaseId).
@@ -263,6 +289,8 @@ func (m *Mock) UpdateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		db.MaxSizeBytes = cfg.MaxSizeBytes
 		db.BackupStorageRedundancy = cfg.BackupStorageRedundancy
 		db.ReadScale = cfg.ReadScale
+		// Kind is server-managed metadata (including master's "v12.0,system")
+		// and is not part of DatabaseConfig, so updates leave it intact.
 		updated = db
 
 		return db

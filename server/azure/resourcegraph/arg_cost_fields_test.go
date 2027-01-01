@@ -50,9 +50,9 @@ func argCostClient(t *testing.T, cloudP *azureprovider.Provider) *armresourcegra
 	return newResourceGraphClient(t, ts)
 }
 
-// queryOne runs a `Resources | where type =~ '<typ>'` query through the real
-// client and requires exactly one decoded row, which it returns.
-func queryOne(t *testing.T, client *armresourcegraph.Client, typ string) map[string]any {
+// queryAll runs a `Resources | where type =~ '<typ>'` query through the real
+// client and returns every decoded row.
+func queryAll(t *testing.T, client *armresourcegraph.Client, typ string) []map[string]any {
 	t.Helper()
 
 	out, err := client.Resources(context.Background(), armresourcegraph.QueryRequest{
@@ -63,12 +63,25 @@ func queryOne(t *testing.T, client *armresourcegraph.Client, typ string) map[str
 
 	data, ok := out.Data.([]any)
 	require.True(t, ok, "expected []any data, got %T", out.Data)
-	require.Len(t, data, 1, "expected exactly one %s row", typ)
 
-	row, ok := data[0].(map[string]any)
-	require.True(t, ok, "expected map row, got %T", data[0])
+	rows := make([]map[string]any, 0, len(data))
+	for i := range data {
+		row, rowOK := data[i].(map[string]any)
+		require.True(t, rowOK, "expected map row, got %T", data[i])
+		rows = append(rows, row)
+	}
 
-	return row
+	return rows
+}
+
+// queryOne runs queryAll and requires exactly one decoded row.
+func queryOne(t *testing.T, client *armresourcegraph.Client, typ string) map[string]any {
+	t.Helper()
+
+	rows := queryAll(t, client, typ)
+	require.Len(t, rows, 1, "expected exactly one %s row", typ)
+
+	return rows[0]
 }
 
 // rowObj asserts the value at key is a JSON object and returns it.
@@ -438,9 +451,10 @@ func TestARGCostFields_Databricks(t *testing.T) {
 
 // TestARGCostFields_SQLDatabase proves a logical SQL database created on a SQL
 // server surfaces through Resource Graph with the cost-relevant SKU and
-// zone-redundancy fields. The sqlDiscovery adapter enumerates databases per
-// server by calling ListDatabases(server) where server == the SQL server's ID,
-// so the database's Server must match the seeded server's ID to be discovered.
+// zone-redundancy fields. A server also owns its master system database, so
+// the query returns both rows. The sqlDiscovery adapter enumerates databases
+// per server by calling ListDatabases(server) where server == the SQL server's
+// ID, so both databases' Server must match the seeded server's ID.
 func TestARGCostFields_SQLDatabase(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
@@ -463,7 +477,18 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 
 	client := argCostClient(t, cloudP)
 
-	row := queryOne(t, client, "microsoft.sql/servers/databases")
+	rows := queryAll(t, client, "microsoft.sql/servers/databases")
+	require.Len(t, rows, 2)
+
+	byName := make(map[string]map[string]any, len(rows))
+	for _, row := range rows {
+		name, ok := row["name"].(string)
+		require.True(t, ok, "database name is %T, want string", row["name"])
+		byName[name] = row
+	}
+
+	row, ok := byName["appdb"]
+	require.True(t, ok, "appdb missing from Resource Graph rows")
 	assert.Equal(t, "appdb", row["name"])
 
 	sku := rowSKU(t, row)
@@ -477,6 +502,19 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	currentSku := rowObj(t, props, "currentSku")
 	assert.Equal(t, "GP_Gen5_4", currentSku["name"])
 	assert.Equal(t, "GeneralPurpose", currentSku["tier"])
+
+	master, ok := byName["master"]
+	require.True(t, ok, "master missing from Resource Graph rows")
+	assert.Equal(t, "v12.0,system", master["kind"])
+
+	masterSKU := rowSKU(t, master)
+	assert.Equal(t, "System0", masterSKU["name"])
+	assert.Equal(t, "System", masterSKU["tier"])
+
+	masterProps := rowProps(t, master)
+	masterCurrentSKU := rowObj(t, masterProps, "currentSku")
+	assert.Equal(t, "System0", masterCurrentSKU["name"])
+	assert.Equal(t, "System", masterCurrentSKU["tier"])
 }
 
 // TestARGCostFields_SQLServer proves the SQL logical server itself (not just

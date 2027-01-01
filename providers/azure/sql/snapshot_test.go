@@ -54,4 +54,51 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 	tde, err := dst.GetTransparentDataEncryption(ctx, "srv1", "appdb")
 	requireNoError(t, err)
 	assertEqual(t, rdsdriver.TDEStateEnabled, tde.State)
+
+	master, err := dst.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, masterDatabaseKind, master.Kind)
+}
+
+func TestSnapshotRestoreMaterializesMissingMasterDatabase(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	if _, err := src.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID:       "srv1",
+		Location: "westus2",
+	}); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	if !src.databases.Delete(dbKey("srv1", masterDatabaseName)) {
+		t.Fatal("expected created server to have a removable master record")
+	}
+
+	if _, err := src.GetDatabase(ctx, "srv1", masterDatabaseName); err == nil {
+		t.Fatal("master unexpectedly present before snapshot")
+	}
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	master, err := dst.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, "srv1", master.Server)
+	assertEqual(t, masterDatabaseName, master.Name)
+	assertEqual(t, masterDatabaseKind, master.Kind)
+	assertEqual(t, masterDatabaseSKUName, master.SKUName)
+	assertEqual(t, masterDatabaseSKUTier, master.SKUTier)
+	assertEqual(t, "westus2", master.Location)
+	assertEqual(t, masterDatabaseMaxSizeBytes, master.MaxSizeBytes)
+	assertEqual(t, masterDatabaseBackupRedundancy, master.BackupStorageRedundancy)
+	assertEqual(t, defaultReadScale, master.ReadScale)
+
+	list, err := dst.ListDatabases(ctx, "srv1")
+	requireNoError(t, err)
+	assertEqual(t, 1, len(list))
+	assertEqual(t, masterDatabaseName, list[0].Name)
 }

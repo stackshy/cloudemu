@@ -610,6 +610,8 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	}
 
 	m.clusters.Set(cfg.ID, cluster)
+	m.databases.Set(dbKey(cfg.ID, masterDatabaseName),
+		masterDatabase(cfg.ID, cluster.Location, m.opts.Region))
 
 	out := cloneCluster(cluster)
 

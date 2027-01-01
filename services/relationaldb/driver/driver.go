@@ -1045,6 +1045,10 @@ type Database struct {
 	Charset   string
 	Collation string
 	ARN       string
+	// Kind is Azure SQL's top-level database kind (for example
+	// "v12.0,system" for the built-in master database). Empty for other
+	// providers and ordinary user databases.
+	Kind string `json:",omitempty"`
 	// Location is the Azure region the database lives in (ARM top-level
 	// "location"); Tags are the ARM resource tags. Both echoed on read.
 	Location string

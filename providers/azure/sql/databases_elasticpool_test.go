@@ -50,8 +50,22 @@ func TestCreateDatabaseValidatesElasticPoolCapability(t *testing.T) {
 	}
 
 	list, err := m.ListDatabases(ctx, "srv")
-	if err != nil || len(list) != 1 || list[0].ElasticPoolID != "pool1" {
+	if err != nil || len(list) != 2 {
 		t.Fatalf("ElasticPoolID not echoed on List: %+v, err=%v", list, err)
+	}
+
+	found := false
+	for i := range list {
+		if list[i].Name == "db1" {
+			found = true
+			if list[i].ElasticPoolID != "pool1" {
+				t.Fatalf("ElasticPoolID not echoed on List: %+v", list[i])
+			}
+		}
+	}
+
+	if !found {
+		t.Fatalf("db1 missing from ListDatabases: %+v", list)
 	}
 }
 
