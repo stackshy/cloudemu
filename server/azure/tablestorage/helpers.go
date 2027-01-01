@@ -194,35 +194,36 @@ func decodeEntityJSON(data []byte) (map[string]any, error) {
 			continue
 		}
 
-		if err := validateNestedJSONNumbers(v); err != nil {
-			return nil, fmt.Errorf("property %q: %w", k, err)
+		path, err := validateNestedJSONNumbers(v, nil)
+		if err != nil {
+			return nil, fmt.Errorf("property %q: %s: %w", k, strings.Join(path, "."), err)
 		}
 	}
 
 	return ent, nil
 }
 
-func validateNestedJSONNumbers(v any) error {
+func validateNestedJSONNumbers(v any, path []string) ([]string, error) {
 	switch value := v.(type) {
 	case json.Number:
 		_, err := strconv.ParseFloat(value.String(), 64)
 
-		return err
+		return path, err
 	case map[string]any:
 		for k, child := range value {
-			if err := validateNestedJSONNumbers(child); err != nil {
-				return fmt.Errorf("property %q: %w", k, err)
+			if invalid, err := validateNestedJSONNumbers(child, append(path, k)); err != nil {
+				return invalid, err
 			}
 		}
 	case []any:
 		for i, child := range value {
-			if err := validateNestedJSONNumbers(child); err != nil {
-				return fmt.Errorf("item %d: %w", i, err)
+			if invalid, err := validateNestedJSONNumbers(child, append(path, "["+strconv.Itoa(i)+"]")); err != nil {
+				return invalid, err
 			}
 		}
 	}
 
-	return nil
+	return nil, nil
 }
 
 func normalizeJSONNumber(n json.Number, edmType string) (any, error) {
