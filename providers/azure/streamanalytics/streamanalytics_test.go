@@ -286,10 +286,11 @@ func TestUpdateChildMergesProperties(t *testing.T) {
 				`"serialization":{"type":"Avro"}}`,
 		},
 		{
-			name: "null removes a field", kind: driver.KindInputs, stored: input,
-			patch: `{"datasource":{"properties":{"sharedAccessPolicyKey":null}},"compression":{"type":"GZip","level":null}}`,
+			name: "null keeps a field", kind: driver.KindInputs, stored: input,
+			patch: `{"datasource":{"properties":{"eventHubName":"hub2","sharedAccessPolicyKey":null}},` +
+				`"serialization":null,"compression":{"type":"GZip","level":null}}`,
 			want: `{"type":"Stream","datasource":{"type":"Microsoft.ServiceBus/EventHub","properties":` +
-				`{"eventHubName":"hub","serviceBusNamespace":"ns"}},` +
+				`{"eventHubName":"hub2","serviceBusNamespace":"ns","sharedAccessPolicyKey":"SECRET"}},` +
 				`"serialization":{"type":"Json","properties":{"encoding":"UTF8","format":"Array"}},` +
 				`"compression":{"type":"GZip"}}`,
 		},

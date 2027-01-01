@@ -74,8 +74,8 @@ type StreamAnalytics interface {
 		ctx context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
 	) (Child, bool, error)
 	// UpdateChild changes the properties the caller names and keeps the others, at every depth.
-	// A nested object merges, null removes a field and a list is replaced as a
-	// whole. An object that changes its type loses the properties of the old
+	// A nested object merges, a list is replaced as a whole and a null changes
+	// nothing. An object that changes its type loses the properties of the old
 	// type. The etag stays. A missing child is a NotFound error.
 	UpdateChild(
 		ctx context.Context, sub, rg, job, kind, name string, properties json.RawMessage,

@@ -87,8 +87,18 @@ func (h *Handler) createChild(w http.ResponseWriter, r *http.Request, rp *azurea
 // updateChild applies an ARM PATCH to a child, preserving everything the body
 // did not name. A PATCH on a missing child is a 404.
 func (h *Handler) updateChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
+	exists := func() bool {
+		_, err := h.store.GetChild(
+			r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, kind, rp.SubResourceName)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+		}
+
+		return err == nil
+	}
+
 	var req childBody
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !azurearm.DecodeJSONFor(w, r, &req, exists) {
 		return
 	}
 

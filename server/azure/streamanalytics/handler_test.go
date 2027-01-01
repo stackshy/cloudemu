@@ -278,16 +278,33 @@ func TestPatchChildErrors(t *testing.T) {
 	createJob(t, srv)
 
 	path := jobBase + "job1/inputs/i1" + apiVer
-	if code, raw := do(t, srv, http.MethodPatch, path, `{"properties":{}}`); code != http.StatusNotFound {
-		t.Errorf("patch of a missing input = %d, %s, want 404", code, raw)
+
+	refused := func(body string, wantStatus int, wantCode string) {
+		t.Helper()
+
+		status, raw := do(t, srv, http.MethodPatch, path, body)
+		envelope, _ := decode(t, raw)["error"].(map[string]any)
+
+		if status != wantStatus || envelope["code"] != wantCode || envelope["message"] == "" {
+			t.Errorf("PATCH %s = %d %s, want %d %s with a message", body, status, raw, wantStatus, wantCode)
+		}
 	}
 
-	if code, raw := do(t, srv, http.MethodPut, path, `{"properties":{"type":"Stream"}}`); code != http.StatusCreated {
+	refused(`{"properties":{}}`, http.StatusNotFound, "ResourceNotFound")
+	refused(`{"properties":`, http.StatusNotFound, "ResourceNotFound")
+
+	input := `{"properties":{"type":"Stream","serialization":{"type":"Json","properties":{"encoding":"UTF8"}}}}`
+	if code, raw := do(t, srv, http.MethodPut, path, input); code != http.StatusCreated {
 		t.Fatalf("create input = %d, %s", code, raw)
 	}
 
-	if code, raw := do(t, srv, http.MethodPatch, path, `{"properties":"x"}`); code != http.StatusBadRequest {
-		t.Errorf("patch with a string for properties = %d, %s, want 400", code, raw)
+	_, before := do(t, srv, http.MethodGet, path, "")
+
+	refused(`{"properties":"x"}`, http.StatusBadRequest, "InvalidParameter")
+	refused(`{"properties":`, http.StatusBadRequest, "InvalidRequestContent")
+
+	if _, after := do(t, srv, http.MethodGet, path, ""); !bytes.Equal(before, after) {
+		t.Errorf("a refused PATCH changed the input from %s to %s", before, after)
 	}
 }
 

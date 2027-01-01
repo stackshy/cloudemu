@@ -17,85 +17,71 @@ const (
 )
 
 // mergeProperties returns stored with the fields of patch laid over it at every
-// depth. An object merges, null removes a field and any other value, a list
-// included, replaces the stored one. A patch that is not an object is an
-// InvalidArgument error.
+// depth. A patch that is not an object is an InvalidArgument error.
 func mergeProperties(stored, patch json.RawMessage) (json.RawMessage, error) {
-	over, ok := jsonObject(patch)
+	over, ok := decodeObject(patch)
 	if !ok {
 		return nil, cerrors.New(cerrors.InvalidArgument, "properties must be a JSON object")
 	}
 
-	base, _ := jsonObject(stored)
+	merged, ok := decodeObject(stored)
+	if !ok {
+		merged = map[string]any{}
+	}
 
-	return mergeObjects(base, over)
+	mergeObject(merged, over)
+
+	return json.Marshal(merged)
 }
 
-// mergeObjects lays over on base. The stored settings of a type say nothing
-// about another type, so an object that changes its type starts with new ones:
-// a Json serialization that becomes Avro does not keep its encoding.
-func mergeObjects(base, over map[string]json.RawMessage) (json.RawMessage, error) {
-	out := make(map[string]json.RawMessage, len(base)+len(over))
-	for k, v := range base {
-		out[k] = v
+// mergeObject lays patch over dst. An object merges and any other value, a list
+// included, replaces the stored one. A null changes nothing: Azure keeps the
+// stored property then.
+//
+// The stored settings of a type say nothing about another type, so an object
+// that changes its type starts with new ones: a Json serialization that becomes
+// Avro does not keep its encoding.
+func mergeObject(dst, patch map[string]any) {
+	if changesType(dst, patch) {
+		delete(dst, propertiesField)
 	}
 
-	if changesType(base, over) {
-		delete(out, propertiesField)
+	for k, v := range patch {
+		switch v := v.(type) {
+		case nil:
+		case map[string]any:
+			child, ok := dst[k].(map[string]any)
+			if !ok {
+				child = map[string]any{}
+				dst[k] = child
+			}
+
+			mergeObject(child, v)
+		default:
+			dst[k] = v
+		}
 	}
-
-	for k, v := range over {
-		if isNull(v) {
-			delete(out, k)
-			continue
-		}
-
-		child, ok := jsonObject(v)
-		if !ok {
-			out[k] = v
-			continue
-		}
-
-		// Merging into nothing still drops the nulls of the patch.
-		stored, _ := jsonObject(out[k])
-
-		merged, err := mergeObjects(stored, child)
-		if err != nil {
-			return nil, err
-		}
-
-		out[k] = merged
-	}
-
-	return json.Marshal(out)
 }
 
-// changesType reports whether over names another type than base has.
-func changesType(base, over map[string]json.RawMessage) bool {
-	from, to := jsonString(base[typeField]), jsonString(over[typeField])
+// changesType reports whether patch names another type than dst has.
+func changesType(dst, patch map[string]any) bool {
+	from, _ := dst[typeField].(string)
+	to, _ := patch[typeField].(string)
 
 	return from != "" && to != "" && !strings.EqualFold(from, to)
 }
 
-// jsonObject decodes raw when it is a JSON object. The values stay raw, so a
-// number keeps every digit.
-func jsonObject(raw json.RawMessage) (map[string]json.RawMessage, bool) {
-	var obj map[string]json.RawMessage
-	if len(raw) == 0 || json.Unmarshal(raw, &obj) != nil {
+// decodeObject decodes raw when it is a JSON object. A number keeps every digit.
+func decodeObject(raw json.RawMessage) (map[string]any, bool) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	var obj map[string]any
+	if dec.Decode(&obj) != nil {
 		return nil, false
 	}
 
 	return obj, obj != nil
-}
-
-// jsonString decodes raw when it is a JSON string, and returns "" otherwise.
-func jsonString(raw json.RawMessage) string {
-	var s string
-	if len(raw) == 0 || json.Unmarshal(raw, &s) != nil {
-		return ""
-	}
-
-	return s
 }
 
 // isNull reports whether raw is the JSON null.
