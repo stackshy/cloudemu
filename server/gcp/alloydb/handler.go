@@ -106,7 +106,9 @@ func (h *Handler) claims(r *http.Request) bool {
 
 // Routes declares the backups and, shared, the clusters with their verbs.
 func (h *Handler) Routes() []server.Route {
-	return server.WithCodec(gcprest.OnePlatform, append(sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups, collectionFlags),
+	collections := sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups, collectionFlags)
+
+	return server.WithCodec(gcprest.OnePlatform, append(collections,
 		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
 		sharedpath.LocationOperations().Choose(sharedpath.AlloyDB, h.claims),

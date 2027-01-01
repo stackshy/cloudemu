@@ -181,8 +181,8 @@ func (h *Handler) Routes() []server.Route {
 
 // ServeHTTP dispatches on method and path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if project, location, setting, ok := settingsRoute(r.URL.Path); ok {
-		h.serveSettings(w, r, project, location, setting)
+	if path, ok := settingsRoute(r.URL.Path); ok {
+		h.serveSettings(w, r, path)
 		return
 	}
 

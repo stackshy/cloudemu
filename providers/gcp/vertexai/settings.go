@@ -8,6 +8,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
+// ragTierBasic is the tier of a location that has chosen none.
+const ragTierBasic = "basic"
+
 func cacheConfigName(project string) string { return "projects/" + project + "/cacheConfig" }
 
 func ragConfigName(project, location string) string {
@@ -42,7 +45,7 @@ func (m *Mock) GetRAGEngineConfig(_ context.Context, project, location string) (
 	cfg, ok := m.ragConfigs.Get(ragConfigName(project, location))
 	if !ok {
 		cfg = driver.RAGEngineConfig{
-			Project: project, Location: location, ManagedDB: map[string]any{"basic": map[string]any{}},
+			Project: project, Location: location, ManagedDB: map[string]any{ragTierBasic: map[string]any{}},
 		}
 	}
 
@@ -53,7 +56,7 @@ func (m *Mock) GetRAGEngineConfig(_ context.Context, project, location string) (
 func (m *Mock) UpdateRAGEngineConfig(
 	_ context.Context, in *driver.RAGEngineConfig,
 ) (*driver.RAGEngineConfig, *driver.Operation, error) {
-	tiers := []string{"basic", "scaled", "unprovisioned", "serverless", "spanner"}
+	tiers := []string{ragTierBasic, "scaled", "unprovisioned", "serverless", "spanner"}
 
 	named := 0
 

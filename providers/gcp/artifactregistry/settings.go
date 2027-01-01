@@ -10,6 +10,9 @@ import (
 
 var _ driver.GCPSettings = (*Mock)(nil)
 
+// severityCritical is the platform log level of the same name.
+const severityCritical = "CRITICAL"
+
 func settingsName(project, location string) string {
 	return "projects/" + project + "/locations/" + location
 }
@@ -72,7 +75,7 @@ func (m *Mock) UpdateProjectConfig(
 
 	levels := []string{
 		"", "SEVERITY_LEVEL_UNSPECIFIED", "DEBUG", "INFO", "NOTICE",
-		"WARNING", "ERROR", "CRITICAL", "ALERT", "EMERGENCY",
+		"WARNING", "ERROR", severityCritical, "ALERT", "EMERGENCY",
 	}
 	if !slices.Contains(levels, in.SeverityLevel) {
 		return nil, errors.Newf(errors.InvalidArgument, "Invalid severity_level %q", in.SeverityLevel)

@@ -11,6 +11,10 @@ import (
 const (
 	autokeySeg           = "autokeyConfig"
 	effectiveAutokeyVerb = "showEffectiveAutokeyConfig"
+
+	// The segment counts of the two Autokey paths.
+	effectiveParts = 3
+	autokeyParts   = 4
 )
 
 type autokeyConfigWire struct {
@@ -29,17 +33,17 @@ type effectiveAutokeyWire struct {
 // "/v1/{projects|folders}/{id}:showEffectiveAutokeyConfig".
 func autokeyParent(urlPath string) (parent string, effective, ok bool) {
 	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
-	if len(parts) < 3 || parts[0] != "v1" || (parts[1] != projectsSeg && parts[1] != "folders") {
+	if len(parts) < effectiveParts || parts[0] != "v1" || (parts[1] != projectsSeg && parts[1] != "folders") {
 		return "", false, false
 	}
 
-	if len(parts) == 3 {
+	if len(parts) == effectiveParts {
 		id, found := strings.CutSuffix(parts[2], ":"+effectiveAutokeyVerb)
 
 		return parts[1] + "/" + id, true, found && id != ""
 	}
 
-	return parts[1] + "/" + parts[2], false, len(parts) == 4 && parts[3] == autokeySeg
+	return parts[1] + "/" + parts[2], false, len(parts) == autokeyParts && parts[3] == autokeySeg
 }
 
 func claimsAutokey(r *http.Request) bool {
@@ -52,6 +56,7 @@ func (h *Handler) serveAutokey(w http.ResponseWriter, r *http.Request, parent st
 	var (
 		cfg kmsdriver.GCPAutokeyConfig
 		err error
+		ok  bool
 	)
 
 	switch {
@@ -60,19 +65,9 @@ func (h *Handler) serveAutokey(w http.ResponseWriter, r *http.Request, parent st
 	case !effective && r.Method == http.MethodGet:
 		cfg, err = h.kms.GetAutokeyConfig(r.Context(), parent)
 	case !effective && r.Method == http.MethodPatch:
-		var body autokeyConfigWire
-		if !gcprest.DecodeJSON(w, r, &body) {
+		if cfg, ok, err = h.patchAutokey(w, r, parent); !ok {
 			return
 		}
-
-		var mask []string
-		if raw := r.URL.Query().Get("updateMask"); raw != "" {
-			mask = strings.Split(raw, ",")
-		}
-
-		cfg, err = h.kms.UpdateAutokeyConfig(r.Context(), &kmsdriver.GCPAutokeyConfig{
-			Parent: parent, KeyProject: body.KeyProject, ResolutionMode: body.KeyProjectResolutionMode,
-		}, mask)
 	default:
 		writeUnsupported(w)
 		return
@@ -94,4 +89,25 @@ func (h *Handler) serveAutokey(w http.ResponseWriter, r *http.Request, parent st
 		Name: cfg.Parent + "/" + autokeySeg, KeyProject: cfg.KeyProject,
 		KeyProjectResolutionMode: cfg.ResolutionMode, State: cfg.State,
 	})
+}
+
+// patchAutokey applies a PATCH; ok is false when its body was refused.
+func (h *Handler) patchAutokey(
+	w http.ResponseWriter, r *http.Request, parent string,
+) (cfg kmsdriver.GCPAutokeyConfig, ok bool, err error) {
+	var body autokeyConfigWire
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return cfg, false, nil
+	}
+
+	var mask []string
+	if raw := r.URL.Query().Get("updateMask"); raw != "" {
+		mask = strings.Split(raw, ",")
+	}
+
+	cfg, err = h.kms.UpdateAutokeyConfig(r.Context(), &kmsdriver.GCPAutokeyConfig{
+		Parent: parent, KeyProject: body.KeyProject, ResolutionMode: body.KeyProjectResolutionMode,
+	}, mask)
+
+	return cfg, true, err
 }

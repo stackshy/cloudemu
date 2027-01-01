@@ -59,17 +59,8 @@ func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAut
 func (m *Mock) UpdateAutokeyConfig(
 	_ context.Context, in *driver.GCPAutokeyConfig, mask []string,
 ) (driver.GCPAutokeyConfig, error) {
-	if len(mask) == 0 {
-		return driver.GCPAutokeyConfig{}, invalid("update_mask is required")
-	}
-
-	if in.KeyProject != "" && !strings.HasPrefix(in.KeyProject, "projects/") {
-		return driver.GCPAutokeyConfig{}, invalid("key_project must be in the form projects/{project}")
-	}
-
-	modes := []string{"", "DEDICATED_KEY_PROJECT", autokeyResourceProject, "DISABLED"}
-	if !slices.Contains(modes, in.ResolutionMode) {
-		return driver.GCPAutokeyConfig{}, invalid("invalid key_project_resolution_mode %q", in.ResolutionMode)
+	if err := checkAutokeyUpdate(in, mask); err != nil {
+		return driver.GCPAutokeyConfig{}, err
 	}
 
 	m.mu.Lock()
@@ -78,15 +69,8 @@ func (m *Mock) UpdateAutokeyConfig(
 	cfg, _ := m.autokeys.Get(autokeyName(in.Parent))
 	cfg.Parent = in.Parent
 
-	for _, field := range mask {
-		switch field {
-		case "keyProject", "key_project":
-			cfg.KeyProject = in.KeyProject
-		case "keyProjectResolutionMode", "key_project_resolution_mode":
-			cfg.ResolutionMode = in.ResolutionMode
-		default:
-			return driver.GCPAutokeyConfig{}, invalid("invalid update_mask field %q", field)
-		}
+	if err := applyAutokeyMask(&cfg, in, mask); err != nil {
+		return driver.GCPAutokeyConfig{}, err
 	}
 
 	if cfg.ResolutionMode == autokeyResourceProject && cfg.KeyProject != "" {
@@ -108,6 +92,40 @@ func (m *Mock) UpdateAutokeyConfig(
 	m.autokeys.Set(autokeyName(in.Parent), cfg)
 
 	return cfg, nil
+}
+
+// checkAutokeyUpdate checks the request itself, before the stored config.
+func checkAutokeyUpdate(in *driver.GCPAutokeyConfig, mask []string) error {
+	if len(mask) == 0 {
+		return invalid("update_mask is required")
+	}
+
+	if in.KeyProject != "" && !strings.HasPrefix(in.KeyProject, "projects/") {
+		return invalid("key_project must be in the form projects/{project}")
+	}
+
+	modes := []string{"", "DEDICATED_KEY_PROJECT", autokeyResourceProject, "DISABLED"}
+	if !slices.Contains(modes, in.ResolutionMode) {
+		return invalid("invalid key_project_resolution_mode %q", in.ResolutionMode)
+	}
+
+	return nil
+}
+
+// applyAutokeyMask copies the fields mask names from in to cfg.
+func applyAutokeyMask(cfg, in *driver.GCPAutokeyConfig, mask []string) error {
+	for _, field := range mask {
+		switch field {
+		case "keyProject", "key_project":
+			cfg.KeyProject = in.KeyProject
+		case "keyProjectResolutionMode", "key_project_resolution_mode":
+			cfg.ResolutionMode = in.ResolutionMode
+		default:
+			return invalid("invalid update_mask field %q", field)
+		}
+	}
+
+	return nil
 }
 
 // EffectiveAutokeyConfig returns the settings of parent, else those of the

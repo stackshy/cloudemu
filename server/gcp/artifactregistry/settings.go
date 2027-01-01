@@ -29,38 +29,35 @@ type projectConfigWire struct {
 	PlatformLogs *platformLogsWire `json:"platformLogsConfig,omitempty"`
 }
 
+const projectsSeg = "projects"
+
+type settingsPath struct{ project, location, setting string }
+
 // settingsRoute reads "/v1/projects/{p}/locations/{l}/{vpcscConfig|projectConfig}".
-func settingsRoute(urlPath string) (project, location, setting string, ok bool) {
+func settingsRoute(urlPath string) (settingsPath, bool) {
 	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
 
 	// [v1, projects, {p}, locations, {l}, setting]
 	const length = 6
-	if len(parts) != length || parts[0] != "v1" || parts[1] != "projects" || parts[3] != locationsSeg ||
+	if len(parts) != length || parts[0] != "v1" || parts[1] != projectsSeg || parts[3] != locationsSeg ||
 		(parts[5] != vpcscConfigSeg && parts[5] != projectConfigSeg) {
-		return "", "", "", false
+		return settingsPath{}, false
 	}
 
-	return parts[2], parts[4], parts[5], true
+	return settingsPath{project: parts[2], location: parts[4], setting: parts[5]}, true
 }
 
 func claimsSettings(r *http.Request) bool {
-	_, _, _, ok := settingsRoute(r.URL.Path)
+	_, ok := settingsRoute(r.URL.Path)
 
 	return ok
 }
 
-func (h *Handler) serveSettings(w http.ResponseWriter, r *http.Request, project, location, setting string) {
+func (h *Handler) serveSettings(w http.ResponseWriter, r *http.Request, path settingsPath) {
 	store, ok := h.registry.(crdriver.GCPSettings)
 	if !ok || (r.Method != http.MethodGet && r.Method != http.MethodPatch) {
 		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
-	}
-
-	in := &crdriver.GCPLocationSettings{Project: project, Location: location}
-
-	var mask []string
-	if raw := r.URL.Query().Get("updateMask"); raw != "" {
-		mask = strings.Split(raw, ",")
 	}
 
 	var (
@@ -68,28 +65,10 @@ func (h *Handler) serveSettings(w http.ResponseWriter, r *http.Request, project,
 		err error
 	)
 
-	switch {
-	case r.Method == http.MethodGet:
-		out, err = store.LocationSettings(r.Context(), project, location)
-	case setting == vpcscConfigSeg:
-		var body vpcscConfigWire
-		if !gcprest.DecodeJSON(w, r, &body) {
-			return
-		}
-
-		in.VPCSCPolicy = body.VPCSCPolicy
-		out, err = store.UpdateVPCSCConfig(r.Context(), in, mask)
-	default:
-		var body projectConfigWire
-		if !gcprest.DecodeJSON(w, r, &body) {
-			return
-		}
-
-		if body.PlatformLogs != nil {
-			in.LoggingState, in.SeverityLevel = body.PlatformLogs.LoggingState, body.PlatformLogs.SeverityLevel
-		}
-
-		out, err = store.UpdateProjectConfig(r.Context(), in, mask)
+	if r.Method == http.MethodGet {
+		out, err = store.LocationSettings(r.Context(), path.project, path.location)
+	} else if out, ok, err = updateSettings(w, r, store, path); !ok {
+		return
 	}
 
 	if err != nil {
@@ -97,7 +76,44 @@ func (h *Handler) serveSettings(w http.ResponseWriter, r *http.Request, project,
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, settingsWire(out, setting))
+	gcprest.WriteJSON(w, http.StatusOK, settingsWire(out, path.setting))
+}
+
+// updateSettings applies a PATCH; ok is false when its body was refused.
+func updateSettings(
+	w http.ResponseWriter, r *http.Request, store crdriver.GCPSettings, path settingsPath,
+) (out *crdriver.GCPLocationSettings, ok bool, err error) {
+	in := &crdriver.GCPLocationSettings{Project: path.project, Location: path.location}
+
+	var mask []string
+	if raw := r.URL.Query().Get("updateMask"); raw != "" {
+		mask = strings.Split(raw, ",")
+	}
+
+	if path.setting == vpcscConfigSeg {
+		var body vpcscConfigWire
+		if !gcprest.DecodeJSON(w, r, &body) {
+			return nil, false, nil
+		}
+
+		in.VPCSCPolicy = body.VPCSCPolicy
+		out, err = store.UpdateVPCSCConfig(r.Context(), in, mask)
+
+		return out, true, err
+	}
+
+	var body projectConfigWire
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return nil, false, nil
+	}
+
+	if body.PlatformLogs != nil {
+		in.LoggingState, in.SeverityLevel = body.PlatformLogs.LoggingState, body.PlatformLogs.SeverityLevel
+	}
+
+	out, err = store.UpdateProjectConfig(r.Context(), in, mask)
+
+	return out, true, err
 }
 
 func settingsWire(s *crdriver.GCPLocationSettings, setting string) any {

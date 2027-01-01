@@ -10,10 +10,16 @@ import (
 const (
 	cacheConfigSeg     = "cacheConfig"
 	ragEngineConfigSeg = "ragEngineConfig"
+
+	nameField = "name"
+
+	// The segment counts of the two settings paths.
+	cacheConfigParts     = 4
+	ragEngineConfigParts = 6
 )
 
 func cacheConfigJSON(c *driver.CacheConfig) map[string]any {
-	out := map[string]any{"name": "projects/" + c.Project + "/" + cacheConfigSeg}
+	out := map[string]any{nameField: "projects/" + c.Project + "/" + cacheConfigSeg}
 	if c.DisableCache {
 		out["disableCache"] = true
 	}
@@ -23,7 +29,7 @@ func cacheConfigJSON(c *driver.CacheConfig) map[string]any {
 
 func ragEngineConfigJSON(c *driver.RAGEngineConfig) map[string]any {
 	return map[string]any{
-		"name":               "projects/" + c.Project + "/locations/" + c.Location + "/" + ragEngineConfigSeg,
+		nameField:            "projects/" + c.Project + "/locations/" + c.Location + "/" + ragEngineConfigSeg,
 		"ragManagedDbConfig": c.ManagedDB,
 	}
 }
@@ -32,17 +38,17 @@ func ragEngineConfigJSON(c *driver.RAGEngineConfig) map[string]any {
 // ".../projects/{p}/locations/{l}/ragEngineConfig", whose location it returns.
 func settingsRoute(urlPath string) (project, location string, ok bool) {
 	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
-	if len(parts) < 4 || (parts[0] != "v1" && parts[0] != "v1beta1") || parts[1] != "projects" {
+	if len(parts) < cacheConfigParts || (parts[0] != "v1" && parts[0] != "v1beta1") || parts[1] != "projects" {
 		return "", "", false
 	}
 
 	// [version, projects, {p}, cacheConfig]
-	if len(parts) == 4 {
+	if len(parts) == cacheConfigParts {
 		return parts[2], "", parts[3] == cacheConfigSeg
 	}
 
 	// [version, projects, {p}, locations, {l}, ragEngineConfig]
-	if len(parts) == 6 && parts[3] == locationsSeg && parts[5] == ragEngineConfigSeg {
+	if len(parts) == ragEngineConfigParts && parts[3] == locationsSeg && parts[5] == ragEngineConfigSeg {
 		return parts[2], parts[4], true
 	}
 
