@@ -52,6 +52,9 @@ type AzureFirewall struct {
 	IPConfigurations []AzureFirewallIPConfig
 	OtherProps       map[string]any
 	ETag             string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // FirewallPolicy is the natively-stored ARM Firewall Policy. SKUTier and
@@ -67,6 +70,9 @@ type FirewallPolicy struct {
 	ThreatIntelMode string
 	OtherProps      map[string]any
 	ETag            string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // ReasonPolicyInUse is the ARM code that refuses the delete of a policy a

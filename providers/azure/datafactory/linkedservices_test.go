@@ -227,7 +227,7 @@ func TestLinkedServiceCascadeAndSnapshot(t *testing.T) {
 	}
 
 	// Verify the unmasked secret persisted in the store across snapshot/restore.
-	stored, ok := restored.linkedServices.Get(linkedServiceKey("rg1", "adf1", "ls1"))
+	stored, ok := restored.linkedServices.Get(linkedServiceKey(m.opts.AccountID, "rg1", "adf1", "ls1"))
 	if !ok {
 		t.Fatal("missing linked service in restored store")
 	}
@@ -386,7 +386,7 @@ func TestLinkedServiceSecureStringMaskingAndEdgeCases(t *testing.T) {
 	}
 
 	// Store must still hold the unmasked secret values.
-	raw, ok := m.linkedServices.Get(linkedServiceKey("rg1", "adf1", "ls-sec"))
+	raw, ok := m.linkedServices.Get(linkedServiceKey(m.opts.AccountID, "rg1", "adf1", "ls-sec"))
 	if !ok {
 		t.Fatal("ls-sec missing from store")
 	}

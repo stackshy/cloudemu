@@ -16,13 +16,15 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 const (
-	testRG  = "rg-1"
-	testSub = "sub-1"
+	testRG   = "rg-1"
+	testSub  = "sub-1"
+	otherSub = "sub-2"
 )
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
@@ -76,7 +78,7 @@ type lbServer struct {
 func newLBServer(t *testing.T) lbServer {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(config.WithAzureSubscriptions(testSub, otherSub))
 	srv := azureserver.New(azureserver.Drivers{
 		LB: cloudP.LB,
 		// Wire the network handler too so we prove the loadBalancers resource

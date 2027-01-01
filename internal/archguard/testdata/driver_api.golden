@@ -4387,6 +4387,7 @@ services/networking/driver.AzureNetworkLookup.FindAzurePublicIP(context.Context,
 services/networking/driver.AzureNetworkLookup.FindAzureRouteTable(context.Context, string, string) (*RouteTable, error)
 services/networking/driver.AzureNetworkLookup.FindAzureSubnet(context.Context, string, string) (*SubnetInfo, error)
 services/networking/driver.AzureNetworkLookup.FindAzureVNet(context.Context, string, string) (*VPCInfo, error)
+services/networking/driver.AzureNetworkLookup.FindAzureVNetByID(context.Context, string) (*VPCInfo, error)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGMetadata(context.Context, string)
 services/networking/driver.AzureNetworkMetadata.DeleteAzureNSGRule(context.Context, string, string) error
 services/networking/driver.AzureNetworkMetadata.DeleteAzureRoute(context.Context, string, string) error

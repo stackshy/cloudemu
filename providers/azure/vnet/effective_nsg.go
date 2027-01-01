@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 var (
@@ -74,7 +75,8 @@ func (m *Mock) nsgByID(id string) (*sgData, bool) {
 	}
 
 	for _, g := range m.securityGroups.SortedValues() {
-		if strings.EqualFold(g.Tags[tagNSGName], ref.Name) && strings.EqualFold(g.Tags[tagNSGGroup], ref.ResourceGroup) {
+		if strings.EqualFold(g.Tags[tagNSGName], ref.Name) && strings.EqualFold(g.Tags[tagNSGGroup], ref.ResourceGroup) &&
+			m.reaches(ref.Subscription, g.Subscription) {
 			return g, true
 		}
 	}
@@ -124,7 +126,7 @@ func (m *Mock) attachedNIC(ctx context.Context, ids []string) (*driver.AzureNIC,
 			continue
 		}
 
-		if nic, err := m.GetNetworkInterface(ctx, ref.ResourceGroup, ref.Name); err == nil {
+		if nic, err := m.GetNetworkInterface(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name); err == nil {
 			return nic, true
 		}
 	}
@@ -146,7 +148,8 @@ func (m *Mock) vnetByID(id string) (*vpcData, bool) {
 	}
 
 	for _, v := range m.vpcs.SortedValues() {
-		if v.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(v.Tags[armVNetRGTag], ref.ResourceGroup) {
+		if v.Tags[armVNetNameTag] == ref.Name && strings.EqualFold(v.Tags[armVNetRGTag], ref.ResourceGroup) &&
+			m.reaches(ref.Subscription, v.Subscription) {
 			return v, true
 		}
 	}
@@ -174,7 +177,7 @@ func (m *Mock) PacketRules(ctx context.Context, a *driver.Attachment) ([]driver.
 		return nil, nil
 	}
 
-	groups, err := m.ListAzureEffectiveNSGs(ctx, nic.ResourceGroup, nic.Name)
+	groups, err := m.ListAzureEffectiveNSGs(scope.WithSubscription(ctx, nic.Subscription), nic.ResourceGroup, nic.Name)
 	if err != nil {
 		return nil, err
 	}

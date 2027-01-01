@@ -519,6 +519,9 @@ type AzureNIC struct {
 	ProvisioningState      string
 	ETag                   string
 	VirtualMachineID       string // set while attached to a VM
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureNICHolder is the detail of an AzureReasonNICInUse error: a network

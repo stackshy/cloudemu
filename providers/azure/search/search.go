@@ -262,14 +262,39 @@ func validateReplicasAndPartitions(replicas, partitions int) error {
 	}
 }
 
-func (m *Mock) checkGlobalNameUnique(resourceGroup, name string) error {
+// checkGlobalNameUnique refuses a name that a service of another resource group
+// or subscription has: it is the host name of the service.
+func (m *Mock) checkGlobalNameUnique(ctx context.Context, resourceGroup, name string) error {
 	for _, existingSvc := range m.services.All() {
-		if strings.EqualFold(existingSvc.Name, name) && !strings.EqualFold(existingSvc.ResourceGroup, resourceGroup) {
+		if strings.EqualFold(existingSvc.Name, name) &&
+			(!strings.EqualFold(existingSvc.ResourceGroup, resourceGroup) || !scope.Lists(ctx, existingSvc.Subscription)) {
 			return errors.Newf(errors.AlreadyExists, "search service name %q is already in use", name)
 		}
 	}
 
 	return nil
+}
+
+// service returns the service of (resourceGroup, name) in the subscription of
+// the call.
+func (m *Mock) service(ctx context.Context, resourceGroup, name string) (*driver.Service, bool) {
+	s, ok := m.services.Get(key(resourceGroup, name))
+	if !ok || !scope.Lists(ctx, s.Subscription) {
+		return nil, false
+	}
+
+	return s, true
+}
+
+// serviceSub returns the subscription of a service, or "" when the call reaches
+// none.
+func (m *Mock) serviceSub(ctx context.Context, resourceGroup, name string) string {
+	s, ok := m.service(ctx, resourceGroup, name)
+	if !ok {
+		return ""
+	}
+
+	return s.Subscription
 }
 
 func updateExistingService(existing *driver.Service, cfg *driver.ServiceConfig, replicas, partitions int) (*driver.Service, error) {
@@ -304,7 +329,7 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 		return nil, err
 	}
 
-	svc, created, err := m.upsertService(&cfg)
+	svc, created, err := m.upsertService(ctx, &cfg)
 	if err != nil {
 		return nil, err
 	}
@@ -316,11 +341,11 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 	return svc, nil
 }
 
-func (m *Mock) upsertService(cfg *driver.ServiceConfig) (*driver.Service, bool, error) {
+func (m *Mock) upsertService(ctx context.Context, cfg *driver.ServiceConfig) (*driver.Service, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.checkGlobalNameUnique(cfg.ResourceGroup, cfg.Name); err != nil {
+	if err := m.checkGlobalNameUnique(ctx, cfg.ResourceGroup, cfg.Name); err != nil {
 		return nil, false, err
 	}
 
@@ -344,11 +369,13 @@ func (m *Mock) upsertService(cfg *driver.ServiceConfig) (*driver.Service, bool, 
 		hosting = defaultHostingMode
 	}
 
-	id := idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, searchProvider, "searchServices", cfg.Name)
+	sub := scope.SubscriptionOr(ctx, m.opts.AccountID)
+	id := idgen.AzureID(sub, cfg.ResourceGroup, searchProvider, "searchServices", cfg.Name)
 	svc := &driver.Service{
 		ID:                id,
 		Name:              cfg.Name,
 		ResourceGroup:     cfg.ResourceGroup,
+		Subscription:      sub,
 		Location:          cfg.Location,
 		SKUName:           skuOrDefault(cfg.SKUName),
 		ReplicaCount:      replicas,
@@ -368,8 +395,8 @@ func (m *Mock) upsertService(cfg *driver.ServiceConfig) (*driver.Service, bool, 
 	return cloneService(svc), true, nil
 }
 
-func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*driver.Service, error) {
-	s, ok := m.services.Get(key(resourceGroup, name))
+func (m *Mock) GetService(ctx context.Context, resourceGroup, name string) (*driver.Service, error) {
+	s, ok := m.service(ctx, resourceGroup, name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
@@ -382,12 +409,12 @@ func (m *Mock) GetService(_ context.Context, resourceGroup, name string) (*drive
 // (indexes, documents, indexers, data sources, skillsets, synonym maps and
 // aliases), so a same-name recreate starts empty.
 func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Search/searchServices", name)
+	defer m.Extensions().Deleted(ctx, &err, m.serviceSub(ctx, resourceGroup, name), resourceGroup, "Microsoft.Search/searchServices", name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.services.Has(key(resourceGroup, name)) {
+	if _, ok := m.service(ctx, resourceGroup, name); !ok {
 		return errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
 
@@ -397,14 +424,13 @@ func (m *Mock) DeleteService(ctx context.Context, resourceGroup, name string) (e
 }
 
 // Purge deletes every search service in the resource group, with
-// everything under it. It backs the ARM resource-group delete cascade. Services
-// record only their resource group (single estate).
+// everything under it. It backs the ARM resource-group delete cascade.
 func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, s := range m.services.All() {
-		if s.ResourceGroup != "" && strings.EqualFold(s.ResourceGroup, in.ResourceGroup) {
+		if (scope.Scope{Subscription: s.Subscription, ResourceGroup: s.ResourceGroup}).InResourceGroup(in.Subscription, in.ResourceGroup) {
 			m.dropService(s.ResourceGroup, s.Name)
 		}
 	}
@@ -463,7 +489,7 @@ func (m *Mock) UpdateService(
 //
 //cloudemu:name UpdateService
 func (m *Mock) PatchService(
-	_ context.Context, resourceGroup, name string, upd driver.ServiceUpdate,
+	ctx context.Context, resourceGroup, name string, upd driver.ServiceUpdate,
 ) (*driver.Service, error) {
 	if err := validateReplicasAndPartitions(upd.ReplicaCount, upd.PartitionCount); err != nil {
 		return nil, err
@@ -474,7 +500,7 @@ func (m *Mock) PatchService(
 
 	k := key(resourceGroup, name)
 
-	s, ok := m.services.Get(k)
+	s, ok := m.service(ctx, resourceGroup, name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
@@ -505,11 +531,11 @@ func (m *Mock) PatchService(
 	return cloneService(&updated), nil
 }
 
-func (m *Mock) ListServicesByResourceGroup(_ context.Context, resourceGroup string) ([]driver.Service, error) {
+func (m *Mock) ListServicesByResourceGroup(ctx context.Context, resourceGroup string) ([]driver.Service, error) {
 	out := make([]driver.Service, 0)
 
 	for _, s := range m.services.All() {
-		if strings.EqualFold(s.ResourceGroup, resourceGroup) {
+		if strings.EqualFold(s.ResourceGroup, resourceGroup) && scope.Lists(ctx, s.Subscription) {
 			out = append(out, *cloneService(s))
 		}
 	}
@@ -517,19 +543,23 @@ func (m *Mock) ListServicesByResourceGroup(_ context.Context, resourceGroup stri
 	return out, nil
 }
 
-func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
+func (m *Mock) ListServices(ctx context.Context) ([]driver.Service, error) {
 	all := m.services.All()
 	out := make([]driver.Service, 0, len(all))
 
 	for _, s := range all {
+		if !scope.Lists(ctx, s.Subscription) {
+			continue
+		}
+
 		out = append(out, *cloneService(s))
 	}
 
 	return out, nil
 }
 
-func (m *Mock) requireService(resourceGroup, name string) error {
-	if !m.services.Has(key(resourceGroup, name)) {
+func (m *Mock) requireService(ctx context.Context, resourceGroup, name string) error {
+	if _, ok := m.service(ctx, resourceGroup, name); !ok {
 		return errors.Newf(errors.NotFound, "search service %q not found", name)
 	}
 

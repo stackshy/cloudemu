@@ -138,6 +138,7 @@ AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by
 - `FindAzureRouteTable`
 - `FindAzureSubnet`: FindAzureSubnet takes the driver id of the network and the subnet's name.
 - `FindAzureVNet`
+- `FindAzureVNetByID`: FindAzureVNetByID finds the network an ARM id refers to, which can be in
 
 ### AzureNetworkMetadata
 
