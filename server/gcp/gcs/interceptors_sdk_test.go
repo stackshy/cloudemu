@@ -64,8 +64,8 @@ func TestSDKInterceptorsOnProvider(t *testing.T) {
 	}
 }
 
-// TestGCSValidationInterceptors checks the operations that used to be
-// declared only by the HTTP handler.
+// TestGCSValidationInterceptors checks that validation, object ACL and
+// retention lock operations are recorded and can have failures injected.
 func TestGCSValidationInterceptors(t *testing.T) {
 	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
 	backend := cloudemu.NewGCP(config.WithInterceptors(rec, inj)).GCS
@@ -78,6 +78,18 @@ func TestGCSValidationInterceptors(t *testing.T) {
 		"ListObjectACLGCS": func() error {
 			_, err := backend.ListObjectACLGCS(ctx, "bucket", "obj", 1)
 			return err
+		},
+		"GetObjectACLGCS": func() error {
+			_, err := backend.GetObjectACLGCS(ctx, "bucket", "obj", "allUsers", 1)
+			return err
+		},
+		"SetObjectACLGCS": func() error {
+			_, err := backend.SetObjectACLGCS(ctx, "bucket", "obj", "insert", 1, nil)
+			return err
+		},
+		"DeleteObjectACLGCS": func() error { return backend.DeleteObjectACLGCS(ctx, "bucket", "obj", "allUsers", 1) },
+		"LockBucketRetentionPolicyIfGCS": func() error {
+			return backend.LockBucketRetentionPolicyIfGCS(ctx, "bucket", nil)
 		},
 	} {
 		inj.Set(inject.Rule{Native: "gcs", Operation: name}, injected, inject.NewCountdown(1))

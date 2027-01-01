@@ -57,10 +57,14 @@ GCSACLs is the access control lists of buckets and objects. Entries are JSON. A
 
 - `ApplyPredefinedACLGCS`
 - `DeleteACLGCS`
+- `DeleteObjectACLGCS`
 - `GetACLGCS`
+- `GetObjectACLGCS`: Object ACL methods target a specific generation.
 - `ListACLGCS`
+- `ListObjectACLGCS`
 - `ReplaceACLGCS`
 - `SetACLGCS`
+- `SetObjectACLGCS`
 - `ValidatePredefinedACLGCS`
 
 ### GCSBucketOwner
@@ -76,8 +80,11 @@ GCSBucketSettings is object retention, the default event-based hold and the
 - `BucketSettingsGCS`
 - `EnableObjectRetentionGCS`
 - `ObjectRetentionEnabledGCS`
+- `ReplaceBucketExtrasGCS`
 - `SetBucketDefaultHoldGCS`
 - `SetBucketExtrasGCS`
+- `ValidateEncryptionGCS`
+- `ValidateStorageClassGCS`
 
 ### GCSComposer
 
@@ -91,6 +98,7 @@ GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 
 - `BucketAttrsGCS`: BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
 - `BucketIAMPolicy`: BucketIAMPolicy returns the bucket's IAM policy document verbatim
+- `BucketIAMPolicyAtVersionGCS`: BucketIAMPolicyAtVersionGCS returns the bucket's IAM policy document for a
 - `CheckBucketConditionGCS`: CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the
 - `CompareAndSetBucketIAMPolicy`: CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write
 - `ComposeObjectGCS`: ComposeObjectGCS concatenates the source objects' bytes (in order) into
@@ -138,6 +146,7 @@ GCSLifecycle keeps the lifecycle configuration of a bucket as JSON, with the
 
 - `GetLifecycleGCS`
 - `SetLifecycleGCS`
+- `ValidateLifecycleGCS`
 
 ### GCSRetention
 
@@ -145,6 +154,7 @@ GCSRetention is the retention policy of a bucket.
 
 - `BucketRetentionPolicyGCS`
 - `LockBucketRetentionPolicyGCS`
+- `LockBucketRetentionPolicyIfGCS`: LockBucketRetentionPolicyIfGCS requires the current bucket metageneration.
 - `SetBucketRetentionPolicyGCS`
 
 ### GCSRewriter
@@ -173,6 +183,7 @@ GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring
 
 ResumableUploads holds objects sent in several requests over a session.
 
+- `AppendResumableChunk`: AppendResumableChunk validates the declared range before storing new bytes.
 - `AppendResumableUpload`: AppendResumableUpload adds data and returns how many bytes the session holds.
 - `CancelResumableUpload`: CancelResumableUpload closes the session and drops its bytes.
 - `StartResumableUpload`: StartResumableUpload opens a session and returns its ID.
