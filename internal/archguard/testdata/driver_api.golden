@@ -3092,7 +3092,7 @@ services/iam/driver.GCPExtras.UpdateUser(context.Context, string, map[string]str
 services/iam/driver.GCPExtras.UploadAccessKey(context.Context, string, []byte) (*UploadedKey, error)
 services/iam/driver.GCPExtras.UserByUniqueID(string) (string, bool)
 services/iam/driver.GCPExtras.UserDisabled(string) bool
-services/iam/driver.GCPExtras.ValidateTokenScopes(string) error
+services/iam/driver.GCPExtras.ValidateTokenRequest(context.Context, string, string) error
 services/iam/driver.GCPSigningKeys.SigningKeys(context.Context, string) (SigningKeys, bool)
 services/iam/driver.GroupMemberLister.ListGroupMembers(context.Context, string) ([]UserInfo, error)
 services/iam/driver.GroupPolicies.AttachGroupPolicy(context.Context, string, string) error
