@@ -649,7 +649,7 @@ func TestDeleteRoutedGateway(t *testing.T) {
 			f := newFixture(t)
 			vcnID := f.newVCN()
 
-			create := func(collection string, body map[string]any) string {
+			create := func(collection, vcnID string, body map[string]any) string {
 				req := map[string]any{"compartmentId": compartment, "vcnId": vcnID}
 				maps.Copy(req, body)
 
@@ -661,9 +661,10 @@ func TestDeleteRoutedGateway(t *testing.T) {
 				return id
 			}
 
-			gateway := "/20160918/" + tc.collection + "/" + create(tc.collection, tc.extra)
-			unused := "/20160918/" + tc.collection + "/" + create(tc.collection, tc.extra)
-			table := "/20160918/routeTables/" + create("routeTables", map[string]any{
+			gateway := "/20160918/" + tc.collection + "/" + create(tc.collection, vcnID, tc.extra)
+			// In its own VCN, because a VCN has at most one internet gateway.
+			unused := "/20160918/" + tc.collection + "/" + create(tc.collection, f.newVCN(), tc.extra)
+			table := "/20160918/routeTables/" + create("routeTables", vcnID, map[string]any{
 				"routeRules": []map[string]any{
 					{"destination": "0.0.0.0/0", "destinationType": "CIDR_BLOCK", "networkEntityId": path.Base(gateway)},
 				},

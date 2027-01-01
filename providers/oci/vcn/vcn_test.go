@@ -941,6 +941,43 @@ func TestInternetGatewayAttachment(t *testing.T) {
 	require.NoError(t, m.DeleteInternetGateway(ctx, igw.ID))
 }
 
+func TestPublicIPAssignment(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	parent := newVCN(t, m, vcnCIDR)
+
+	subnet, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: parent.ID, CIDRBlock: subnetCIDR})
+	require.NoError(t, err)
+
+	vnic, err := m.CreateNetworkInterface(ctx, subnet.ID, "primary", nil, nil)
+	require.NoError(t, err)
+
+	privateIPs, err := m.DescribePrivateIPs(ctx, nil)
+	require.NoError(t, err)
+	require.Len(t, privateIPs, 1)
+	assert.Equal(t, "10.0.1.2", privateIPs[0].Address, "OCI reserves the first two addresses")
+	assert.True(t, privateIPs[0].IsPrimary)
+
+	ip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+	require.NoError(t, err)
+	assert.Equal(t, driver.OCILifetimeReserved, ip.AllocationMethod)
+
+	_, err = m.AssociateAddress(ctx, ip.AllocationID, driver.AssociateAddressInput{InstanceID: privateIPs[0].ID})
+	require.NoError(t, err)
+
+	err = m.ReleaseAddress(ctx, ip.AllocationID)
+	require.Error(t, err)
+	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
+
+	vnics, err := m.DescribeVNICs(ctx, []string{vnic.ID})
+	require.NoError(t, err)
+	require.Len(t, vnics, 1)
+	assert.Equal(t, ip.PublicIP, vnics[0].PublicIP)
+
+	require.NoError(t, m.DisassociateAddress(ctx, privateIPs[0].ID))
+	require.NoError(t, m.ReleaseAddress(ctx, ip.AllocationID))
+}
+
 // TestRoutedGatewayStays: no gateway that a route rule targets can be detached
 // or deleted, until the rule is gone.
 func TestRoutedGatewayStays(t *testing.T) {
@@ -982,43 +1019,6 @@ func TestRoutedGatewayStays(t *testing.T) {
 			require.NoError(t, tc.remove())
 		})
 	}
-}
-
-func TestPublicIPAssignment(t *testing.T) {
-	m := newMock(t)
-	ctx := context.Background()
-	parent := newVCN(t, m, vcnCIDR)
-
-	subnet, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: parent.ID, CIDRBlock: subnetCIDR})
-	require.NoError(t, err)
-
-	vnic, err := m.CreateNetworkInterface(ctx, subnet.ID, "primary", nil, nil)
-	require.NoError(t, err)
-
-	privateIPs, err := m.DescribePrivateIPs(ctx, nil)
-	require.NoError(t, err)
-	require.Len(t, privateIPs, 1)
-	assert.Equal(t, "10.0.1.2", privateIPs[0].Address, "OCI reserves the first two addresses")
-	assert.True(t, privateIPs[0].IsPrimary)
-
-	ip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
-	require.NoError(t, err)
-	assert.Equal(t, driver.OCILifetimeReserved, ip.AllocationMethod)
-
-	_, err = m.AssociateAddress(ctx, ip.AllocationID, driver.AssociateAddressInput{InstanceID: privateIPs[0].ID})
-	require.NoError(t, err)
-
-	err = m.ReleaseAddress(ctx, ip.AllocationID)
-	require.Error(t, err)
-	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
-
-	vnics, err := m.DescribeVNICs(ctx, []string{vnic.ID})
-	require.NoError(t, err)
-	require.Len(t, vnics, 1)
-	assert.Equal(t, ip.PublicIP, vnics[0].PublicIP)
-
-	require.NoError(t, m.DisassociateAddress(ctx, privateIPs[0].ID))
-	require.NoError(t, m.ReleaseAddress(ctx, ip.AllocationID))
 }
 
 func TestPrivateIPs(t *testing.T) {
