@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -32,6 +33,15 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 		t.Fatalf("create database: %v", err)
 	}
 
+	// Give the server-managed master record non-default tags so the round-trip
+	// proves the stored record is preserved, not merely re-synthesized.
+	src.databases.Update(dbKey("srv1", masterDatabaseName), func(db rdsdriver.Database) rdsdriver.Database {
+		db.Tags = map[string]string{"snapshot-test": "preserved"}
+		return db
+	})
+	masterBefore, err := src.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+
 	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
@@ -57,7 +67,9 @@ func TestSnapshotRoundTripSQL(t *testing.T) {
 
 	master, err := dst.GetDatabase(ctx, "srv1", masterDatabaseName)
 	requireNoError(t, err)
-	assertEqual(t, masterDatabaseKind, master.Kind)
+	if !reflect.DeepEqual(*masterBefore, *master) {
+		t.Errorf("restored master differs from snapshot:\nbefore: %+v\n after: %+v", *masterBefore, *master)
+	}
 }
 
 func TestSnapshotRestoreMaterializesMissingMasterDatabase(t *testing.T) {

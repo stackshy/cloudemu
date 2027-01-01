@@ -13,6 +13,7 @@ const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
 	ReasonBadRequest                                         = "BadRequest"
 	ReasonCannotDeleteResource                               = "CannotDeleteResource"
+	ReasonCannotUseReservedDatabaseName                      = "CannotUseReservedDatabaseName"
 	ReasonConflict                                           = "Conflict"
 	ReasonConflictError                                      = "ConflictError"
 	ReasonConflictingUserInput                               = "ConflictingUserInput"
@@ -78,6 +79,7 @@ const (
 	ReasonQueueNameInvalid                                   = "QueueNameInvalid"
 	ReasonQueueNotFound                                      = "QueueNotFound"
 	ReasonRequestEntityTooLarge                              = "RequestEntityTooLarge"
+	ReasonRestoreNotSupportedForSystemDb                     = "RestoreNotSupportedForSystemDb"
 	ReasonSecurityRuleConflict                               = "SecurityRuleConflict"
 	ReasonSecurityRuleInvalidPriority                        = "SecurityRuleInvalidPriority"
 	ReasonServiceAlreadyExists                               = "ServiceAlreadyExists"
@@ -100,6 +102,7 @@ func providerReasons() wire.Table[Entry] {
 		http.StatusBadRequest: {
 			ReasonAccountNameInvalid,
 			ReasonBadRequest,
+			ReasonCannotUseReservedDatabaseName,
 			ReasonContainerOperationFailure,
 			ReasonFirewallPolicyInUse,
 			ReasonInUseLoadBalancerCannotBeDeleted,
@@ -139,6 +142,7 @@ func providerReasons() wire.Table[Entry] {
 			ReasonPublicIPAddressCannotBeDeleted,
 			ReasonPublicIPAddressInUse,
 			ReasonQueueNameInvalid,
+			ReasonRestoreNotSupportedForSystemDb,
 			ReasonSecurityRuleConflict,
 			ReasonSecurityRuleInvalidPriority,
 			ReasonStandardSkuPublicIPAddressesCannotBeDynamic,

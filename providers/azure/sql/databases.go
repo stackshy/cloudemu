@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -62,6 +63,10 @@ func masterDatabase(server, location, region string) rdsdriver.Database {
 // existing source database (properties.sourceDatabaseId).
 func isSourceCopyMode(mode string) bool {
 	return mode == createModeCopy || mode == createModePITR
+}
+
+func isMasterDatabaseName(name string) bool {
+	return strings.EqualFold(name, masterDatabaseName)
 }
 
 // dbKey is the storage key for a logical database: "server/name".
@@ -224,6 +229,15 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 		return cerrors.Newf(cerrors.NotFound, "source database %q not found on server %q", srcName, srcServer)
 	}
 
+	if cfg.CreateMode == createModePITR &&
+		(isMasterDatabaseName(srcName) || src.Kind == masterDatabaseKind) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDb,
+			"point-in-time restore is not supported for system database "+srcName,
+		)
+	}
+
 	if cfg.Collation == "" {
 		cfg.Collation = src.Collation
 	}
@@ -366,6 +380,13 @@ func (m *Mock) ListDatabases(ctx context.Context, server string) ([]rdsdriver.Da
 func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err error) {
 	if gate := m.otherSubscription(ctx, server); gate != nil {
 		return gate
+	}
+	if isMasterDatabaseName(name) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot delete reserved database name "+name,
+		)
 	}
 
 	at := m.serverScope(server)
