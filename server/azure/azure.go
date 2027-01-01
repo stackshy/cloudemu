@@ -1120,7 +1120,7 @@ func handlers(d Drivers) ([]server.Handler, wiring) {
 		// real 404 ResourceGroupNotFound (the central RG gate cannot see this path;
 		// it has no /providers/ segment).
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
-		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
+		resourcesHandler.SetResourceGroupChecker(rgHandler.Require)
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
 		hs = append(hs, resourcesHandler)

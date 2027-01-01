@@ -277,6 +277,12 @@ UnityCatalogs manages the catalogs, schemas and tables of the metastore that
 - `UpdateCatalog`
 - `UpdateSchema`
 
+### WorkspaceExportFormats
+
+WorkspaceExportFormats knows the format a workspace export is in.
+
+- `ExportFormat`: ExportFormat returns requested, or SOURCE when it is empty.
+
 ### WorkspaceFiles
 
 WorkspaceFiles is the tree of notebooks, files and directories of a

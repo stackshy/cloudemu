@@ -22,9 +22,8 @@ const (
 )
 
 var (
-	errValueType   = errors.New("a Value must set exactly one known value type")
-	errNestedArray = errors.New("an array value cannot directly contain another array value")
-	errValueText   = errors.New("invalid scalar value")
+	errValueType = errors.New("a Value must set exactly one known value type")
+	errValueText = errors.New("invalid scalar value")
 )
 
 //nolint:gochecknoglobals // static set of the Value oneof members
@@ -88,7 +87,7 @@ func singleMember(b []byte) (string, json.RawMessage, error) {
 	return "", nil, errValueType
 }
 
-// checkContents rejects scalar text that does not parse and nested arrays.
+// checkContents rejects scalar text that does not parse.
 func (v *value) checkContents() error {
 	var err error
 
@@ -99,12 +98,6 @@ func (v *value) checkContents() error {
 		_, err = time.Parse(time.RFC3339Nano, *v.TimestampValue)
 	case v.BytesValue != nil:
 		_, err = decodeBytes(*v.BytesValue)
-	case v.ArrayValue != nil:
-		for i := range v.ArrayValue.Values {
-			if v.ArrayValue.Values[i].ArrayValue != nil {
-				return errNestedArray
-			}
-		}
 	}
 
 	if err != nil {

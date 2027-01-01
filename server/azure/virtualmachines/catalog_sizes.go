@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // vmSizeSpec is one entry of the static VM size catalog. Values follow the
@@ -32,14 +33,13 @@ const (
 	famESv3 = "standardESv3Family"
 	famFSv2 = "standardFSv2Family"
 
-	osDiskSizeMB  = 1047552
-	mbPerGB       = 1024
-	skuNameParts  = 2
-	tierStandard  = "Standard"
-	tierBasic     = "Basic"
-	resTypeVM     = "virtualMachines"
-	resTypeDisks  = "disks"
-	defaultRegion = "eastus"
+	osDiskSizeMB = 1047552
+	mbPerGB      = 1024
+	skuNameParts = 2
+	tierStandard = "Standard"
+	tierBasic    = "Basic"
+	resTypeVM    = "virtualMachines"
+	resTypeDisks = "disks"
 )
 
 // vmSizeCatalog is the set of sizes served by the vmSizes and skus APIs.
@@ -155,15 +155,15 @@ var skuZones = []string{"1", "2", "3"}
 // serveSKUs answers GET /subscriptions/{s}/providers/Microsoft.Compute/skus.
 // An optional $filter=location eq '<region>' narrows the listing to one region
 // (the only filter real Azure documents for this API).
-func serveSKUs(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) serveSKUs(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
 	loc := filterLocation(r.URL.Query().Get("$filter"))
-	if loc == "" {
-		loc = defaultRegion
+	if regions, ok := h.compute.(computedriver.AzureLocations); ok {
+		loc = regions.ResourceLocation(loc)
 	}
 
 	out := make([]resourceSKU, 0, len(vmSizeCatalog)+len(diskSKUNames))

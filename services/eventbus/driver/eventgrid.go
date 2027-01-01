@@ -14,3 +14,9 @@ type EventGrid interface {
 	EventGridNamespaceQueues
 	EventGridResourceEvents
 }
+
+// EventGridBatches knows how large a batch of published events may be.
+type EventGridBatches interface {
+	// CheckBatchSize refuses a batch of size bytes that is over the limit.
+	CheckBatchSize(size int) error
+}

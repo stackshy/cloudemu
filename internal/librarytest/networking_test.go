@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -443,9 +444,24 @@ func TestElasticIPAWS(t *testing.T) {
 		t.Error("expected allocation ID")
 	}
 
+	// An instance that does not exist is refused.
+	_, err = p.VPC.AssociateAddress(
+		ctx, eip.AllocationID, netdriver.AssociateAddressInput{InstanceID: "i-12345"},
+	)
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("associate with an unknown instance: %v, want NotFound", err)
+	}
+
+	instances, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-test", InstanceType: "t2.micro"}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	instanceID := instances[0].ID
+
 	// Associate with instance.
 	assocID, err := p.VPC.AssociateAddress(
-		ctx, eip.AllocationID, netdriver.AssociateAddressInput{InstanceID: "i-12345"},
+		ctx, eip.AllocationID, netdriver.AssociateAddressInput{InstanceID: instanceID},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -467,8 +483,8 @@ func TestElasticIPAWS(t *testing.T) {
 		t.Fatalf("expected 1 eip, got %d", len(eips))
 	}
 
-	if eips[0].InstanceID != "i-12345" {
-		t.Errorf("expected i-12345, got %s", eips[0].InstanceID)
+	if eips[0].InstanceID != instanceID {
+		t.Errorf("expected %s, got %s", instanceID, eips[0].InstanceID)
 	}
 
 	// Cannot release while associated.
