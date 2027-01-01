@@ -71,7 +71,7 @@ func (m *Mock) UpdateCacheInScope(ctx context.Context, cfg driver.CacheConfig) (
 // between the check and the write.
 //
 //nolint:gocritic // cfg by value, as in UpdateCache
-func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) ReplaceCacheInScope(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if err := checkClustering(&cfg); err != nil {
 		return nil, err
 	}
@@ -82,11 +82,8 @@ func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) 
 		cd := *cdp
 
 		// A new record is swapped in, never the shared one edited in place, as in
-		// UpdateCache: GetCache snapshots cd.info without a lock. An older snapshot
-		// can hold no location at all, and GetCache reports the default for it, so
-		// the defaults are filled in before the location is compared.
+		// UpdateCache: GetCache snapshots cd.info without a lock.
 		updated := *cd
-		updated.info = withDefaults(updated.info)
 
 		if !inResourceGroup(&updated.info, cfg.Scope) {
 			return notInResourceGroup(cfg.Name, cfg.Scope)
