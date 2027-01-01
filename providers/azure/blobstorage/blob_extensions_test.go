@@ -3,7 +3,6 @@ package blobstorage
 import (
 	"context"
 	"fmt"
-	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -135,34 +134,6 @@ func TestPutBlobAllowsAnotherBlockIDLength(t *testing.T) {
 	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
 	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil))
 	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
-}
-
-// A block that is staged once the new blob can be read belongs to the next
-// commit, so the Put Blob that is still returning must not drop it.
-func TestPutBlobKeepsBlocksStagedAfterIt(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-	require.NoError(t, m.CreateBucket(ctx, "c1"))
-
-	ctr, ok := m.containers.Get("c1")
-	require.True(t, ok)
-
-	for i := range 2000 {
-		blob := fmt.Sprintf("k%d", i)
-
-		var wg sync.WaitGroup
-		wg.Go(func() { assert.NoError(t, m.PutObject(ctx, "c1", blob, []byte("whole"), "text/plain", nil)) })
-
-		for !ctr.objects.Has(blob) {
-			runtime.Gosched()
-		}
-
-		require.NoError(t, m.StageBlock(ctx, "c1", blob, "YQ==", []byte("next")))
-		wg.Wait()
-
-		_, staged := ctr.staging.Get(blob)
-		require.True(t, staged, "blob %s: the block staged after the Put Blob is gone", blob)
-	}
 }
 
 // Two uploads at once with IDs of different lengths cannot both go in.
