@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
@@ -70,9 +69,4 @@ func WriteRecorded(w http.ResponseWriter, r *http.Request, response json.RawMess
 	}
 
 	WriteJSON(w, http.StatusOK, LongRunning(&op, response, metadata(&op)))
-}
-
-// WriteOperationMethodNotFound answers a method absent from a service's API.
-func WriteOperationMethodNotFound(w http.ResponseWriter) {
-	WriteCErr(w, cerrors.New(cerrors.NotFound, "Method not found."))
 }

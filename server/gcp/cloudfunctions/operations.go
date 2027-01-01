@@ -81,12 +81,24 @@ func (h *OperationsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, "/v2/") && (r.Method == http.MethodDelete ||
 		(r.Method == http.MethodPost && strings.HasSuffix(name, ":cancel"))) {
 		opName := strings.TrimSuffix(name, ":cancel")
-		if _, err := opdriver.ServiceOperation(r.Context(), h.ops, sdrv.FunctionOperationService, opName); err != nil {
+		ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{
+			Owner:       sdrv.FunctionOperationService,
+			Unsupported: []string{sdrv.FunctionOperationService},
+		})
+
+		var err error
+		if r.Method == http.MethodDelete {
+			err = h.ops.DeleteOperation(ctx, opName)
+		} else {
+			_, err = h.ops.CancelOperation(ctx, opName)
+		}
+
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
 
-		gcprest.WriteOperationMethodNotFound(w)
+		writeJSON(w, http.StatusOK, map[string]any{})
 		return
 	}
 

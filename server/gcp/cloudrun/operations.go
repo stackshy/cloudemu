@@ -74,12 +74,17 @@ func (h *OperationsHandler) delete(w http.ResponseWriter, r *http.Request, p *cr
 
 func (h *OperationsHandler) cancelNotFound(w http.ResponseWriter, r *http.Request, p *crPath) {
 	name := p.parent() + "/operations/" + p.name
-	if _, err := opdriver.ServiceOperation(r.Context(), h.ops, driver.OperationService, name); err != nil {
+	ctx := opdriver.WithMutationScope(r.Context(), opdriver.MutationScope{
+		Owner:       driver.OperationService,
+		Unsupported: []string{driver.OperationService},
+	})
+
+	if _, err := h.ops.CancelOperation(ctx, name); err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	gcprest.WriteOperationMethodNotFound(w)
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *OperationsHandler) get(w http.ResponseWriter, r *http.Request, p *crPath) {
