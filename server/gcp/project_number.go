@@ -2,6 +2,7 @@ package gcp
 
 import (
 	"bytes"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/url"
@@ -140,10 +141,16 @@ func byProjectID(numbers projectNumbers, path string) (string, bool) {
 	return strings.Join(segs, "/"), true
 }
 
-// computeReference matches a JSON string that starts as a reference to a
-// Compute Engine resource of a project named by number. Another value, such as
-// the name of a secret in the metadata of an instance, does not match.
-var computeReference = regexp.MustCompile(`("(?:https?://[^"/]+/compute/(?:v1|beta)/)?projects/)([0-9]+)(/(?:global|regions|zones)/)`)
+// computeReference matches a string that starts as a reference to a Compute
+// Engine resource of a project named by number. Another value, such as the name
+// of a secret, does not match.
+var computeReference = regexp.MustCompile(`^((?:https?://[^/]+/compute/(?:v1|beta)/)?projects/)([0-9]+)(/(?:global|regions|zones)/)`)
+
+// isFreeForm reports whether the field of a Compute body holds the caller's own
+// text, which is never a reference: metadata, its item values and the like.
+func isFreeForm(field string) bool {
+	return slices.Contains([]string{"description", "labels", "metadata", "value"}, field)
+}
 
 // computeBodyByProjectID returns the JSON body of a Compute Engine write with
 // the project numbers in its references replaced by IDs. A reference there can
@@ -162,25 +169,55 @@ func computeBodyByProjectID(numbers projectNumbers, r *http.Request) ([]byte, bo
 		return nil, false
 	}
 
+	var doc any
+
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
+
+	if dec.Decode(&doc) != nil {
+		return nil, false
+	}
+
 	changed := false
-	out := computeReference.ReplaceAllFunc(body, func(match []byte) []byte {
-		parts := computeReference.FindSubmatch(match)
 
-		id, ok := idOfNumber(numbers, string(parts[2]))
-		if !ok {
-			return match
-		}
-
-		changed = true
-
-		return slices.Concat(parts[1], []byte(id), parts[3])
-	})
-
+	doc = referencesByProjectID(numbers, doc, &changed)
 	if !changed {
 		return nil, false
 	}
 
-	return out, true
+	out, err := json.Marshal(doc)
+
+	return out, err == nil
+}
+
+// referencesByProjectID replaces the numbers in the references under v and
+// sets changed when it did.
+func referencesByProjectID(numbers projectNumbers, v any, changed *bool) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for field, e := range t {
+			if !isFreeForm(field) {
+				t[field] = referencesByProjectID(numbers, e, changed)
+			}
+		}
+	case []any:
+		for i := range t {
+			t[i] = referencesByProjectID(numbers, t[i], changed)
+		}
+	case string:
+		parts := computeReference.FindStringSubmatch(t)
+		if parts == nil {
+			break
+		}
+
+		if id, ok := idOfNumber(numbers, parts[2]); ok {
+			*changed = true
+
+			return parts[1] + id + parts[3] + t[len(parts[0]):]
+		}
+	}
+
+	return v
 }
 
 // hasComputeBody reports whether r writes a Compute Engine body worth reading.

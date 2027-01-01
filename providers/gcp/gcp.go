@@ -296,7 +296,12 @@ func New(opts ...config.Option) *Provider {
 	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.GCS.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.KMS.SetAncestry(p.ResourceManager.Mock.GetAncestry)
-	p.KMS.SetProjects(func(ref string) bool { return p.ResourceManager.Mock.NumberForID(ref) != "" })
+	// State does not find a project that was purged, NumberForID still does.
+	p.KMS.SetProjects(func(ref string) bool {
+		_, ok := p.ResourceManager.Mock.State(context.Background(), scope.Scope{Project: ref})
+		return ok
+	})
+	p.GCE.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.PubSub.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.Eventarc.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.CloudRun.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)

@@ -30,10 +30,11 @@ func TestProjectNumberInUserData(t *testing.T) {
 	}
 
 	secret := "projects/" + cloud.ResourceManager.NumberForID("demo") + "/secrets/token"
+	disk := "projects/" + cloud.ResourceManager.NumberForID("demo") + "/zones/us-central1-a/disks/x"
 
 	if _, err := svc.Instances.Insert("demo", "us-central1-a", &compute.Instance{
 		Name: "vm1", MachineType: "zones/us-central1-a/machineTypes/e2-micro",
-		Metadata: &compute.Metadata{Items: []*compute.MetadataItems{{Key: "secret", Value: &secret}}},
+		Metadata: &compute.Metadata{Items: []*compute.MetadataItems{{Key: "secret", Value: &secret}, {Key: "disk", Value: &disk}}},
 	}).Do(); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +44,8 @@ func TestProjectNumberInUserData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got.Metadata == nil || len(got.Metadata.Items) != 1 || *got.Metadata.Items[0].Value != secret {
+	if got.Metadata == nil || len(got.Metadata.Items) != 2 || *got.Metadata.Items[0].Value != secret ||
+		*got.Metadata.Items[1].Value != disk {
 		t.Errorf("metadata = %+v, want the secret name %q unchanged", got.Metadata, secret)
 	}
 }
@@ -72,6 +74,10 @@ func TestProjectNumberInReferences(t *testing.T) {
 		Name: "fw1", Network: p + "/global/networks/net1", Allowed: []*compute.FirewallAllowed{{IPProtocol: "tcp"}},
 	}).Do(); err != nil {
 		t.Errorf("firewall: %v", err)
+	}
+
+	if fw, err := svc.Firewalls.Get("demo", "fw1").Do(); err != nil || !strings.HasSuffix(fw.Network, "/projects/demo/global/networks/net1") {
+		t.Errorf("firewall network = %+v, %v; want net1", fw, err)
 	}
 
 	if _, err := svc.Disks.Insert(number, "us-central1-a", &compute.Disk{Name: "disk1", SizeGb: 10}).Do(); err != nil {
