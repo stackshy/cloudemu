@@ -1,6 +1,7 @@
 package tablestorage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -558,5 +559,61 @@ func TestMergeNativeInt64RetainsEDMAnnotation(t *testing.T) {
 
 	if got["Amount@odata.type"] != "Edm.Int64" {
 		t.Errorf("Amount@odata.type = %#v, want Edm.Int64", got["Amount@odata.type"])
+	}
+}
+
+func TestMergeNativeDateTimeAndBinaryRetainEDMAnnotations(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "typed2"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	initialTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	updatedTime := time.Date(2027, 6, 7, 8, 9, 10, 0, time.UTC)
+	updatedBytes := []byte("new-bytes")
+
+	seed(t, m, "typed2", "p", "r", driver.Entity{
+		"When":             initialTime.Format(time.RFC3339Nano),
+		"When@odata.type":  "Edm.DateTime",
+		"Blob":             "b2xk",
+		"Blob@odata.type":  "Edm.Binary",
+		"Plain":            "5",
+		"Plain@odata.type": edmInt64,
+	})
+
+	if _, err := m.UpdateEntity(ctx, "typed2", "p", "r", driver.Entity{
+		"When":  updatedTime,
+		"Blob":  updatedBytes,
+		"Plain": "five",
+	}, driver.UpdateModeMerge, "*"); err != nil {
+		t.Fatalf("UpdateEntity merge: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "typed2", "p", "r")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if got["When@odata.type"] != "Edm.DateTime" {
+		t.Errorf("When@odata.type = %#v, want Edm.DateTime", got["When@odata.type"])
+	}
+	if wt, ok := got["When"].(time.Time); !ok || !wt.Equal(updatedTime) {
+		t.Errorf("When = %#v (%T), want %v", got["When"], got["When"], updatedTime)
+	}
+
+	if got["Blob@odata.type"] != "Edm.Binary" {
+		t.Errorf("Blob@odata.type = %#v, want Edm.Binary", got["Blob@odata.type"])
+	}
+	if bb, ok := got["Blob"].([]byte); !ok || !bytes.Equal(bb, updatedBytes) {
+		t.Errorf("Blob = %#v (%T), want %q", got["Blob"], got["Blob"], updatedBytes)
+	}
+
+	if _, exists := got["Plain@odata.type"]; exists {
+		t.Errorf("Plain@odata.type should be dropped for plain string merge, got %#v", got["Plain@odata.type"])
+	}
+	if got["Plain"] != "five" {
+		t.Errorf("Plain = %#v, want \"five\"", got["Plain"])
 	}
 }

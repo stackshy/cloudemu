@@ -269,9 +269,14 @@ func (m *Mock) updateLocked(
 
 			if !strings.HasSuffix(k, odataTypeSuffix) {
 				if _, hasType := incoming[k+odataTypeSuffix]; !hasType {
-					if _, isInt64 := v.(int64); isInt64 {
+					switch v.(type) {
+					case int64:
 						existing.props[k+odataTypeSuffix] = edmInt64
-					} else {
+					case time.Time:
+						existing.props[k+odataTypeSuffix] = "Edm.DateTime"
+					case []byte:
+						existing.props[k+odataTypeSuffix] = "Edm.Binary"
+					default:
 						delete(existing.props, k+odataTypeSuffix)
 					}
 				}
