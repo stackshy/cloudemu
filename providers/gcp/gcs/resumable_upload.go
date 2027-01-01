@@ -149,17 +149,26 @@ func (m *Mock) StartResumableUpload(ctx context.Context, up *driver.ResumableUpl
 	return id, nil
 }
 
-// AppendResumableUpload is the offset-only API. The total stays unknown
-// until the caller takes the upload.
-func (m *Mock) AppendResumableUpload(ctx context.Context, id string, offset int64, data []byte) (int64, error) {
-	chunk := &driver.GCSUploadChunk{Start: offset, End: offset + int64(len(data)) - 1, Total: -1}
+// AppendResumableUpload is the offset-only API: data whose offset is not the
+// end of what the session holds is dropped.
+func (m *Mock) AppendResumableUpload(_ context.Context, id string, offset int64, data []byte) (int64, error) {
+	m.resumables.mu.Lock()
+	defer m.resumables.mu.Unlock()
 
-	progress, err := m.AppendResumableChunk(ctx, id, chunk, data)
+	u, err := m.resumables.getLocked(id, m.opts.Clock.Now())
 	if err != nil {
 		return 0, err
 	}
 
-	return progress.Stored, nil
+	if offset == u.body.Len() && len(data) > 0 {
+		if u.sealed {
+			return 0, noResumableSession()
+		}
+
+		u.body = u.body.Append(data)
+	}
+
+	return u.body.Len(), nil
 }
 
 // AppendResumableChunk checks the range against the actual session and

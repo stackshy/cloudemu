@@ -500,8 +500,14 @@ func (c *globCompiler) class() error {
 
 			return nil
 		case r == '\\' && c.pos < len(c.in):
+			if c.in[c.pos] == '/' && c.depth > 0 {
+				return errSlashInBraces()
+			}
+
 			c.pos++
 			c.out.WriteString(classLiteral(c.in[c.pos-1]))
+		case r == '/' && c.depth > 0:
+			return errSlashInBraces()
 		case r == '-':
 			c.out.WriteString("-")
 		default:

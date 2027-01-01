@@ -70,6 +70,7 @@ func TestResumableUploadParts(t *testing.T) {
 
 	appendResumable(t, m, id, 0, "abc", 3)
 	appendResumable(t, m, id, 0, "abc", 3)  // sent again
+	appendResumable(t, m, id, 1, "XYZ", 3)  // overlapping
 	appendResumable(t, m, id, 10, "zzz", 3) // after a gap
 	appendResumable(t, m, id, 0, "", 3)     // asks for the status
 	appendResumable(t, m, id, 3, "def", 6)

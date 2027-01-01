@@ -175,3 +175,23 @@ func TestFilteredListingResumesAtTrailingDelimiter(t *testing.T) {
 		assert.Equal(t, []string{"prefix a/", "a/", "prefix a/b/", "a/b/", "a/b/c", "d"}, got)
 	}
 }
+
+// TestGlobSlashInBracketInsideBraces: a bracket expression cannot bring '/'
+// into a brace expansion, and outside braces it still matches it.
+func TestGlobSlashInBracketInsideBraces(t *testing.T) {
+	m, _ := newClockMock(t)
+	ctx := context.Background()
+	_, err := m.PutObjectGCS(ctx, "bkt", "a/b", []byte("x"), "", nil, nil, driver.GCSPrecondition{})
+	require.NoError(t, err)
+
+	for _, glob := range []string{"{a[/]b,c}", `{a[\/]b,c}`, "{a[x/]b,c}"} {
+		_, err := m.ListObjects(ctx, "bkt", driver.ListOptions{MatchGlob: glob})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: got %v", glob, err)
+	}
+
+	for _, glob := range []string{"a[/]b", "a[/]{b,c}"} {
+		res, err := m.ListObjects(ctx, "bkt", driver.ListOptions{MatchGlob: glob})
+		require.NoError(t, err, glob)
+		assert.Len(t, res.Objects, 1, glob)
+	}
+}
