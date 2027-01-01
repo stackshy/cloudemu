@@ -27,11 +27,6 @@ func TestSnapshotRoundTripCloudRun(t *testing.T) {
 		t.Fatalf("create service: %v", err)
 	}
 
-	// A snapshot written before revisions stored these carries none.
-	for _, rev := range src.revisions.All() {
-		rev.LogURI, rev.ObservedGeneration = "", 0
-	}
-
 	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)

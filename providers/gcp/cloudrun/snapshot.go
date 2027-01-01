@@ -95,27 +95,6 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 		}
 	}
 
-	// A snapshot written before tasks stored their uid, or executions their etag
-	// and update status, carries none.
-	for _, exec := range m.executions.All() {
-		nameTasks(exec)
-
-		if exec.Etag == "" {
-			exec.Etag = executionEtag(exec)
-		}
-
-		if exec.UpdateTime.IsZero() {
-			exec.UpdateTime = exec.CompletionTime
-			exec.ObservedGeneration = exec.Generation
-			exec.Parallelism = exec.TaskCount
-		}
-	}
-
-	// Nor does one written before revisions stored these carry them.
-	for _, rev := range m.revisions.All() {
-		observeRevision(rev)
-	}
-
 	return nil
 }
 

@@ -262,9 +262,9 @@ func TestExecutionEtagPreconditions(t *testing.T) {
 	}
 }
 
-// A snapshot written before executions stored their etag must not make every
-// precondition fail against an empty one.
-func TestRestoreFillsExecutionEtag(t *testing.T) {
+// The etag and the update status of an execution survive a restore, so a
+// precondition read before it still holds.
+func TestRestoreKeepsExecutionStatus(t *testing.T) {
 	m := newMockWithJob(t)
 	ctx := context.Background()
 
@@ -272,11 +272,6 @@ func TestRestoreFillsExecutionEtag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	m.mu.Lock()
-	stored, _ := m.executions.Get(executionKey(exec))
-	stored.Etag, stored.UpdateTime, stored.ObservedGeneration, stored.Parallelism = "", time.Time{}, 0, 0
-	m.mu.Unlock()
 
 	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
@@ -294,7 +289,7 @@ func TestRestoreFillsExecutionEtag(t *testing.T) {
 	}
 
 	if !got.UpdateTime.Equal(exec.CompletionTime) || got.ObservedGeneration != 1 || got.Parallelism != exec.TaskCount {
-		t.Fatalf("restored execution = %+v, want the update time, observed generation and parallelism filled in", got)
+		t.Fatalf("restored execution = %+v, want the update time, observed generation and parallelism kept", got)
 	}
 }
 
