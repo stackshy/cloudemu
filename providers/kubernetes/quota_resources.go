@@ -205,11 +205,7 @@ func pvcStorageRequest(obj *unstructured.Unstructured) (qty resource.Quantity, s
 	return q, true
 }
 
-func pvcStorageClass(obj *unstructured.Unstructured) (class string, specified bool) {
-	if sc, found := obj.GetAnnotations()[corev1.BetaStorageClassAnnotation]; found {
-		return sc, true
-	}
-
+func pvcSpecStorageClass(obj *unstructured.Unstructured) (class string, set bool) {
 	val, found, err := unstructured.NestedFieldNoCopy(obj.Object, "spec", "storageClassName")
 	if err != nil || !found || val == nil {
 		return "", false
@@ -221,7 +217,12 @@ func pvcStorageClass(obj *unstructured.Unstructured) (class string, specified bo
 }
 
 func pvcStorageClassName(obj *unstructured.Unstructured) string {
-	sc, _ := pvcStorageClass(obj)
+	if sc, found := obj.GetAnnotations()[corev1.BetaStorageClassAnnotation]; found {
+		return sc
+	}
+
+	sc, _ := pvcSpecStorageClass(obj)
+
 	return sc
 }
 

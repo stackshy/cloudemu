@@ -1568,4 +1568,18 @@ func TestResourceQuota_PVCNilToClassAssignment(t *testing.T) {
 		[]byte(`{"spec":{"storageClassName":"fast"}}`), metav1.PatchOptions{})
 	require.True(t, apierrors.IsInvalid(err))
 	assert.Contains(t, err.Error(), "storage class is immutable")
+
+	// Removing an empty beta storage-class annotation when spec.storageClassName is unset succeeds.
+	betaEmpty := newPVC("beta-empty", "", "1Gi")
+	betaEmpty.Spec.StorageClassName = nil
+	betaEmpty.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: ""}
+	createdBeta, err := pvcs.Create(ctx, betaEmpty, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	delete(createdBeta.Annotations, corev1.BetaStorageClassAnnotation)
+	updatedBeta, err := pvcs.Update(ctx, createdBeta, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	_, stillAnnotated := updatedBeta.Annotations[corev1.BetaStorageClassAnnotation]
+	assert.False(t, stillAnnotated)
+	assert.Nil(t, updatedBeta.Spec.StorageClassName)
 }
