@@ -273,6 +273,42 @@ func TestUpdateDatasetReplacesLabels(t *testing.T) {
 	}
 }
 
+func TestDatasetAccessPresence(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	owners := []driver.AccessEntry{{Role: "OWNER", UserByEmail: "owner@example.com"}}
+	readers := []driver.AccessEntry{{Role: "READER", SpecialGroup: "projectReaders"}}
+
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		patch   driver.DatasetPatch
+		want    []driver.AccessEntry
+	}{
+		{"update", true, driver.DatasetPatch{Access: owners}, owners},
+		{"patch", false, driver.DatasetPatch{Access: readers}, readers},
+		{"omitted", true, driver.DatasetPatch{}, readers},
+		{"clear", false, driver.DatasetPatch{AccessSet: true}, nil},
+	} {
+		edit := m.PatchDataset
+		if tc.replace {
+			edit = m.UpdateDataset
+		}
+
+		_, err := edit(ctx, testProject, "ds1", &tc.patch)
+		requireNoError(t, err)
+
+		got, err := m.GetDataset(ctx, testProject, "ds1")
+		requireNoError(t, err)
+
+		if !reflect.DeepEqual(got.Access, tc.want) {
+			t.Errorf("%s: access = %+v, want %+v", tc.name, got.Access, tc.want)
+		}
+	}
+}
+
 func TestPatchDatasetEtagPrecondition(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -525,7 +561,10 @@ func TestGetDatasetView(t *testing.T) {
 	metadata := *full
 	metadata.Access = nil
 
-	acl := driver.Dataset{ProjectID: testProject, DatasetID: "ds1", Etag: full.Etag, Access: full.Access}
+	acl := driver.Dataset{
+		ProjectID: testProject, DatasetID: "ds1", Etag: full.Etag, Access: full.Access,
+		CreationTime: full.CreationTime, LastModifiedTime: full.LastModifiedTime,
+	}
 
 	for view, want := range map[string]*driver.Dataset{
 		"":                             full,

@@ -244,3 +244,25 @@ func TestSDKGetOperationNames(t *testing.T) {
 		})
 	}
 }
+
+func TestSDKDatasetACLView(t *testing.T) {
+	svc := newSDK(t)
+	full, err := svc.Datasets.Insert(sdkProject, &bq.Dataset{
+		DatasetReference: &bq.DatasetReference{DatasetId: "ds"},
+		Description:      "metadata",
+	}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	acl, err := svc.Datasets.Get(sdkProject, "ds").DatasetView("ACL").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if acl.CreationTime == 0 || acl.CreationTime != full.CreationTime ||
+		acl.LastModifiedTime == 0 || acl.LastModifiedTime != full.LastModifiedTime ||
+		len(acl.Access) == 0 || acl.Description != "" {
+		t.Fatalf("unexpected ACL projection: %+v", acl)
+	}
+}

@@ -537,7 +537,7 @@ func TestGetViews(t *testing.T) {
 		{ds + "?datasetView=BASIC_REPLICA_METADATA_VIEW", full, nil},
 		{ds + "?datasetView=METADATA", full, []string{"access"}},
 		{ds + "?datasetView=ACL", full, []string{
-			"friendlyName", "description", "labels", "defaultTableExpirationMs", "location", "creationTime", "lastModifiedTime",
+			"friendlyName", "description", "labels", "defaultTableExpirationMs", "location",
 		}},
 		{tbl, stats, nil},
 		{tbl + "?view=TABLE_METADATA_VIEW_UNSPECIFIED", stats, nil},

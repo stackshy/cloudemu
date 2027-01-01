@@ -60,7 +60,7 @@ type BigQuery interface {
 	GetDataset(ctx context.Context, project, datasetID string) (*Dataset, error)
 	// GetDatasetView is GetDataset limited to a view: DatasetViewMetadata leaves
 	// out the access list, DatasetViewACL leaves out everything but the access
-	// list, the etag, and the reference. An unknown view is InvalidArgument.
+	// list, reference, etag and timestamps. An unknown view is InvalidArgument.
 	GetDatasetView(ctx context.Context, project, datasetID, view string) (*Dataset, error)
 	// ListDatasets returns every dataset in project, ordered by datasetId.
 	ListDatasets(ctx context.Context, project string) ([]*Dataset, error)
@@ -138,7 +138,7 @@ type DatasetPatch struct {
 	LabelsSet                    bool     // true when the request supplied labels; with nil Labels and LabelsRemoved it removes them all
 	LabelsRemoved                []string // label keys a patch deletes (sent with a null value)
 	Access                       []AccessEntry
-	AccessSet                    bool // true when the request supplied an access array
+	AccessSet                    bool // set to clear access with nil Access; a non-nil list always replaces it
 	// Etag, when neither empty nor "*", must be the dataset's current etag;
 	// otherwise the request fails with ReasonConditionNotMet.
 	Etag string

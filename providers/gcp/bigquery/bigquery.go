@@ -158,7 +158,10 @@ func (m *Mock) GetDatasetView(ctx context.Context, project, datasetID, view stri
 	case driver.DatasetViewMetadata:
 		ds.Access = nil
 	case driver.DatasetViewACL:
-		ds = &driver.Dataset{ProjectID: ds.ProjectID, DatasetID: ds.DatasetID, Etag: ds.Etag, Access: ds.Access}
+		ds = &driver.Dataset{
+			ProjectID: ds.ProjectID, DatasetID: ds.DatasetID, Etag: ds.Etag, Access: ds.Access,
+			CreationTime: ds.CreationTime, LastModifiedTime: ds.LastModifiedTime,
+		}
 	default:
 		return nil, invalidValue("datasetView", view)
 	}
@@ -274,7 +277,7 @@ func applyDatasetFields(info *driver.Dataset, patch *driver.DatasetPatch, replac
 
 	info.Labels = mergeLabels(info.Labels, labelsPatch{patch.Labels, patch.LabelsRemoved, patch.LabelsSet}, replace)
 
-	if patch.AccessSet {
+	if patch.AccessSet || patch.Access != nil {
 		info.Access = (&driver.Dataset{Access: patch.Access}).Clone().Access
 	}
 }
