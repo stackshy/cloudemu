@@ -35,6 +35,8 @@ func TestClassify(t *testing.T) {
 		{method: "GET", target: "/2013-04-01/change//change/C1", op: opGetChange, id: "C1"},
 		{method: "POST", target: "/2013-04-01/change/C1", op: opUnknown, id: "C1", fail: failMethod},
 
+		{method: "GET", target: "/2013-04-01/healthcheckcount", op: opGetHealthCheckCount},
+		{method: "POST", target: "/2013-04-01/healthcheckcount", op: opUnknown, fail: failMethod},
 		{method: "GET", target: "/2013-04-01/hostedzonecount", op: opGetHostedZoneCount},
 		{method: "POST", target: "/2013-04-01/hostedzonecount", op: opUnknown, fail: failMethod},
 		{method: "GET", target: "/2013-04-01/hostedzonesbyname", op: opListHostedZonesByName},
