@@ -7,11 +7,13 @@ package tagsatscope
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
 	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/tagsatscope/driver"
@@ -159,6 +161,10 @@ func (m *Mock) ApplyToResource(
 	}
 
 	next := Patch(current, op, tags)
+	if err := Validate(next); err != nil {
+		return nil, err
+	}
+
 	if err := res.SetTags(ctx, maps.Clone(next)); err != nil {
 		return nil, err
 	}
@@ -206,6 +212,59 @@ func (m *Mock) endTurn(id string, mine chan struct{}) {
 
 	delete(m.turns, id)
 	close(mine)
+}
+
+const (
+	maxTags      = 50
+	maxNameLen   = 512
+	maxValueLen  = 256
+	invalidChars = "<>%&\\?/"
+)
+
+// Validate checks a tag set against Azure's tag rules: at most 50 tags,
+// names of 1 to 512 characters without < > % & \\ ? /, values up to 256
+// characters, and no two names that differ only in case.
+func Validate(tags map[string]string) error {
+	if len(tags) > maxTags {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"too many tags: %d given, at most %d allowed", len(tags), maxTags)
+	}
+
+	seen := make(map[string]string, len(tags))
+
+	for _, name := range slices.Sorted(maps.Keys(tags)) {
+		if err := ValidateName(name); err != nil {
+			return err
+		}
+
+		if len(tags[name]) > maxValueLen {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"the value of tag '%s' is too long: at most %d characters", name, maxValueLen)
+		}
+
+		if other, ok := seen[strings.ToLower(name)]; ok {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"tag names '%s' and '%s' differ only in case; tag names are case-insensitive", other, name)
+		}
+
+		seen[strings.ToLower(name)] = name
+	}
+
+	return nil
+}
+
+// ValidateName checks one tag name against Azure's rules.
+func ValidateName(name string) error {
+	switch {
+	case name == "" || len(name) > maxNameLen:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"the tag name '%s' is invalid: 1 to %d characters", name, maxNameLen)
+	case strings.ContainsAny(name, invalidChars):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"the tag name '%s' is invalid: it cannot contain %s", name, fmt.Sprintf("%q", invalidChars))
+	default:
+		return nil
+	}
 }
 
 // Patch returns current changed by op as a new set that aliases neither

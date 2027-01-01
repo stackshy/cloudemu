@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -100,7 +101,7 @@ func TestApplyConcurrent(t *testing.T) {
 	ctx := context.Background()
 	m := New()
 
-	const writers = 64
+	const writers = 40 // under Azure's 50-tag limit
 
 	var wg sync.WaitGroup
 
@@ -217,7 +218,7 @@ func TestApplyToResourceConcurrent(t *testing.T) {
 	res := &fakeResource{}
 	ids := []string{"subscriptions/s/resourceGroups/rg", "/Subscriptions/S/resourcegroups/RG/"}
 
-	const writers = 64
+	const writers = 40 // under Azure's 50-tag limit
 
 	var wg sync.WaitGroup
 
@@ -307,5 +308,33 @@ func TestPurgeTree(t *testing.T) {
 		if got := m.Get("subscriptions/s/resourceGroups/rg1/providers/P/t/" + id); len(got) != want {
 			t.Errorf("tags of %s = %v, want %d", id, got, want)
 		}
+	}
+}
+
+// Azure refuses over 50 tags, long names and values, invalid characters in
+// names, and names that differ only in case.
+func TestValidate(t *testing.T) {
+	many := make(map[string]string, 51)
+	for i := range 51 {
+		many["k"+strconv.Itoa(i)] = "v"
+	}
+
+	bad := []map[string]string{
+		many,
+		{"a<b": "v"},
+		{"a/b": "v"},
+		{"": "v"},
+		{strings.Repeat("n", 513): "v"},
+		{"k": strings.Repeat("v", 257)},
+		{"A": "1", "a": "2"},
+	}
+	for _, tags := range bad {
+		if err := Validate(tags); err == nil {
+			t.Errorf("Validate(%v) = nil, want an error", tags)
+		}
+	}
+
+	if err := Validate(map[string]string{"env": "dev", "team-name": "core"}); err != nil {
+		t.Errorf("valid tags: %v", err)
 	}
 }

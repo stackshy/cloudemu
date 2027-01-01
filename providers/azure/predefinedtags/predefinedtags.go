@@ -55,6 +55,11 @@ func ValidateName(name string) error {
 			name, maxNameLen)
 	}
 
+	if strings.ContainsAny(name, "<>%&\\?/") {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"The tag name '%s' is invalid. A tag name cannot contain <, >, %%, &, \\, ? or /.", name)
+	}
+
 	lower := strings.ToLower(name)
 	for _, p := range reservedPrefixes() {
 		if strings.HasPrefix(lower, p) {

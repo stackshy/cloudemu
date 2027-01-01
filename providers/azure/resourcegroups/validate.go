@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/services/resourcegroups/driver"
 	subdriver "github.com/stackshy/cloudemu/v2/services/subscriptions/driver"
 )
@@ -53,6 +54,17 @@ func checkGroup(name string, body map[string]any) (location string, err error) {
 		return "", cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLocationNotAvailable,
 			"The provided location '%s' is not available for resource group. "+
 				"List of available regions can be found at the locations API.", location)
+	}
+
+	if raw, ok := body["tags"].(map[string]any); ok {
+		tags := make(map[string]string, len(raw))
+		for k, v := range raw {
+			tags[k], _ = v.(string)
+		}
+
+		if err := tagsatscope.Validate(tags); err != nil {
+			return "", err
+		}
 	}
 
 	return subdriver.CanonicalLocation(location), nil
