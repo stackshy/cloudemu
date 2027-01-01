@@ -163,6 +163,7 @@ providers/gcp/vpc DeleteGCPNetResource | FailedPrecondition | resourceInUseByAno
 providers/gcp/vpc DeleteInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is still attached
 providers/gcp/vpc DeleteNetworkACL | FailedPrecondition |  | 400 failedPrecondition | cannot delete default firewall policy %q
 providers/gcp/vpc DeleteSubnet | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The subnetwork resource '%s' is already being used by '%s'
+providers/gcp/vpc DeleteSubnet | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The subnetwork resource '%s' is already being used by '%s'
 providers/gcp/vpc DetachInternetGateway | FailedPrecondition |  | 400 failedPrecondition | internet gateway %q is not attached to VPC %q
 providers/gcp/vpc ReleaseAddress | FailedPrecondition |  | 400 failedPrecondition | address %q is still associated
 providers/gcp/vpc SetGCPAddressLabels | FailedPrecondition | conditionNotMet | 412 conditionNotMet | Labels fingerprint either invalid or resource labels have changed
