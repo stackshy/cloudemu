@@ -34,11 +34,14 @@ cmd/cloudemu:TestEnginesHintSharedBetweenServeAndDoctor
 cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestMetadataOnlyKeepsSavedBodies
 cmd/cloudemu:TestMetadataOnlyRestoreIsConsistent
 cmd/cloudemu:TestParseSnapshotFlags
@@ -175,6 +178,8 @@ cmd/cloudemu:TestServeWorkers/serve/workers-full-queue-counts-drops
 cmd/cloudemu:TestServeWorkers/serve/workers-stop-on-repeated-reset
 cmd/cloudemu:TestServeWorkers/serve/workers-stop-on-reset
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd
