@@ -53,6 +53,7 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 		Location: body.Location,
 		Tags:     body.Tags,
 		Scope:    requestScope(rp),
+		Identity: body.Identity,
 	}
 
 	if body.SKU != nil {
@@ -135,7 +136,7 @@ func (h *Handler) modify(
 // modifyInputFromBody maps a Postgres Flex server body to the portable modify
 // input. Shared by PATCH (updateServer) and the re-PUT upsert path.
 func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
-	input := rdsdriver.ModifyInstanceInput{Tags: body.Tags}
+	input := rdsdriver.ModifyInstanceInput{Tags: body.Tags, Identity: body.Identity}
 
 	if body.SKU != nil {
 		input.InstanceClass = body.SKU.Name

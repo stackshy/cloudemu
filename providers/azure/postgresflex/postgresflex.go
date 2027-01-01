@@ -28,6 +28,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -318,6 +319,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		CreatedAt:               m.opts.Clock.Now().UTC(),
 		Tags:                    copyTags(cfg.Tags),
 		Scope:                   cfg.Scope,
+		Identity:                azureidentity.Resolve(cfg.Identity, flexibleServerResourceID(region, cfg.ID)),
 	}
 }
 
@@ -511,6 +513,10 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)
+	}
+
+	if input.Identity != nil {
+		inst.Identity = azureidentity.Resolve(input.Identity, inst.ARN)
 	}
 }
 
