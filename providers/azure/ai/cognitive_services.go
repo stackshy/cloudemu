@@ -378,6 +378,10 @@ func (m *Mock) PutPrivateEndpointConnection(
 	return m.PutPrivateEndpointConnectionWithDescription(ctx, resourceGroup, account, name, status, "")
 }
 
+// PutPrivateEndpointConnectionWithDescription stores the description of a
+// private endpoint connection together with its status.
+//
+//cloudemu:name PutPrivateEndpointConnection
 func (m *Mock) PutPrivateEndpointConnectionWithDescription(
 	_ context.Context, resourceGroup, account, name, status, description string,
 ) (*driver.PrivateEndpointConnection, error) {

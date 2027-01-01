@@ -142,6 +142,52 @@ func TestSDKDeploymentRaiPolicyRoundTrip(t *testing.T) {
 	assert.Equal(t, upgrade, *got.Deployment.Properties.VersionUpgradeOption)
 }
 
+// TestSDKPrivateEndpointConnectionDescriptionRoundTrip verifies the
+// privateLinkServiceConnectionState description survives PUT and GET.
+func TestSDKPrivateEndpointConnectionDescriptionRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	ts := newCSTLSServer(t)
+
+	accClient := newCSAccountsClientOn(t, ts)
+	createPoller, err := accClient.BeginCreate(ctx, rg, acct, armcognitiveservices.Account{
+		Location: to.Ptr("eastus"), Kind: to.Ptr("OpenAI"),
+	}, nil)
+	require.NoError(t, err)
+	_, err = createPoller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+
+	pecClient, err := armcognitiveservices.NewPrivateEndpointConnectionsClient(
+		sub, sdkconfig.AzureCredential(), armClientOptions(ts),
+	)
+	require.NoError(t, err)
+
+	desc := "approved for the analytics workspace"
+	poller, err := pecClient.BeginCreateOrUpdate(ctx, rg, acct, "pec-1",
+		armcognitiveservices.PrivateEndpointConnection{
+			Properties: &armcognitiveservices.PrivateEndpointConnectionProperties{
+				PrivateLinkServiceConnectionState: &armcognitiveservices.PrivateLinkServiceConnectionState{
+					Status:      to.Ptr(armcognitiveservices.PrivateEndpointServiceConnectionStatusApproved),
+					Description: to.Ptr(desc),
+				},
+			},
+		}, nil)
+	require.NoError(t, err)
+
+	created, err := poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+	require.NotNil(t, created.Properties)
+	require.NotNil(t, created.Properties.PrivateLinkServiceConnectionState)
+	require.NotNil(t, created.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *created.Properties.PrivateLinkServiceConnectionState.Description)
+
+	got, err := pecClient.Get(ctx, rg, acct, "pec-1", nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Properties)
+	require.NotNil(t, got.Properties.PrivateLinkServiceConnectionState)
+	require.NotNil(t, got.Properties.PrivateLinkServiceConnectionState.Description)
+	assert.Equal(t, desc, *got.Properties.PrivateLinkServiceConnectionState.Description)
+}
+
 // TestDeploymentVersionUpgradeOptionDefault verifies the default is applied when
 // the request omits versionUpgradeOption.
 func TestDeploymentVersionUpgradeOptionDefault(t *testing.T) {

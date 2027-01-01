@@ -2511,6 +2511,9 @@
         "doc": "Private-endpoint connections (accounts/privateEndpointConnections)."
       },
       {
+        "name": "PutPrivateEndpointConnectionWithDescription"
+      },
+      {
         "name": "RegenerateAccountKey"
       },
       {
@@ -2702,6 +2705,9 @@
           {
             "name": "PutPrivateEndpointConnection",
             "doc": "Private-endpoint connections (accounts/privateEndpointConnections)."
+          },
+          {
+            "name": "PutPrivateEndpointConnectionWithDescription"
           },
           {
             "name": "RegenerateAccountKey"

@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface `driver.AzureAI` of the `azureai` service. See also [all Azure services](./README.md).
 
-## Operations (115)
+## Operations (116)
 
 - `BatchAddRaiBlocklistItems`
 - `BatchDeleteRaiBlocklistItems`
@@ -111,6 +111,7 @@ This page lists what CloudEmu can do for AI on Azure. In Go, it is the interface
 - `ListRegistries`
 - `PurgeDeletedAccount`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
+- `PutPrivateEndpointConnectionWithDescription`
 - `RegenerateAccountKey`
 - `RestartCompute`
 - `ScoreOnlineEndpoint`: AML online-endpoint scoring.
@@ -179,6 +180,7 @@ CognitiveServices is the Microsoft.CognitiveServices control-plane surface.
 - `ListRaiPolicies`
 - `PurgeDeletedAccount`
 - `PutPrivateEndpointConnection`: Private-endpoint connections (accounts/privateEndpointConnections).
+- `PutPrivateEndpointConnectionWithDescription`
 - `RegenerateAccountKey`
 - `UpdateAccount`
 - `UpdateAccountConnection`

@@ -4,7 +4,7 @@
 These are the Azure services CloudEmu has. Follow a link to see the operations. The [list of all clouds](../README.md) shows what the others have.
 
 - [ACR](./acr.md): 15 operations
-- [AI](./ai.md): 115 operations
+- [AI](./ai.md): 116 operations
 - [AKS](./aks.md): 18 operations
 - [APIManagement](./apimanagement.md): 23 operations
 - [ARMDeployments](./armdeployments.md): 7 operations
