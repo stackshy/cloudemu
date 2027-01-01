@@ -123,6 +123,8 @@ type PrivateDNS interface {
 	// it did not previously exist (created==true → HTTP 201, else 200). On create
 	// a default SOA record set (@) is seeded, so numberOfRecordSets starts at 1.
 	CreateOrUpdatePrivateZone(ctx context.Context, rg, name string, zone PrivateZone) (stored *PrivateZone, created bool, err error)
+	// CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists.
+	CreatePrivateZoneIfAbsent(ctx context.Context, rg, name string, zone PrivateZone) (*PrivateZone, error)
 	// GetPrivateZone returns the zone with its computed counts, or NotFound.
 	GetPrivateZone(ctx context.Context, rg, name string) (*PrivateZone, error)
 	// DeletePrivateZone removes the zone and cascades to its records, or

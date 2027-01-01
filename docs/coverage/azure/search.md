@@ -3,9 +3,10 @@
 
 This page lists what CloudEmu can do for Search on Azure. In Go, it is the interface `driver.AzureSearch` of the `azuresearch` service. See also [all Azure services](./README.md).
 
-## Operations (54)
+## Operations (62)
 
 - `AutocompleteDocuments`
+- `CheckNameAvailability`
 - `CountDocuments`
 - `CreateOrUpdateAlias`: Aliases.
 - `CreateOrUpdateDataSource`: Data sources.
@@ -31,34 +32,41 @@ This page lists what CloudEmu can do for Search on Azure. In Go, it is the inter
 - `GetIndex`
 - `GetIndexer`
 - `GetIndexerStatus`
+- `GetNSPConfiguration`
 - `GetPrivateEndpointConnection`
 - `GetService`
 - `GetServiceStatistics`: Service statistics.
 - `GetSharedPrivateLink`
 - `GetSkillset`
 - `GetSynonymMap`
+- `GetUsageBySubscriptionSKU`
 - `IndexDocuments`: Documents.
 - `ListAdminKeys`
 - `ListAliases`
 - `ListDataSources`
 - `ListIndexers`
 - `ListIndexes`
+- `ListNSPConfigurations`
 - `ListPrivateEndpointConnections`
+- `ListPrivateLinkResources`
 - `ListQueryKeys`
 - `ListServices`
 - `ListServicesByResourceGroup`
 - `ListSharedPrivateLinks`
 - `ListSkillsets`
 - `ListSynonymMaps`
+- `ListUsagesBySubscription`
 - `PatchService`
 - `PutPrivateEndpointConnection`
 - `PutSharedPrivateLink`
+- `ReconcileNSPConfiguration`
 - `RegenerateAdminKey`
 - `ResetIndexer`
 - `RunIndexer`
 - `SearchDocuments`
 - `SuggestDocuments`
 - `UpdateService`
+- `UpgradeService`
 
 ## Optional capabilities
 
@@ -68,26 +76,34 @@ Not every cloud has these. In Go, each one is an interface of its own, which you
 
 SearchControl is the Microsoft.Search ARM control-plane surface.
 
+- `CheckNameAvailability`
 - `CreateQueryKey`
 - `CreateService`
 - `DeletePrivateEndpointConnection`
 - `DeleteQueryKey`
 - `DeleteService`
 - `DeleteSharedPrivateLink`
+- `GetNSPConfiguration`
 - `GetPrivateEndpointConnection`
 - `GetService`
 - `GetSharedPrivateLink`
+- `GetUsageBySubscriptionSKU`
 - `ListAdminKeys`
+- `ListNSPConfigurations`
 - `ListPrivateEndpointConnections`
+- `ListPrivateLinkResources`
 - `ListQueryKeys`
 - `ListServices`
 - `ListServicesByResourceGroup`
 - `ListSharedPrivateLinks`
+- `ListUsagesBySubscription`
 - `PatchService`
 - `PutPrivateEndpointConnection`
 - `PutSharedPrivateLink`
+- `ReconcileNSPConfiguration`
 - `RegenerateAdminKey`
 - `UpdateService`
+- `UpgradeService`
 
 ### SearchDataPlane
 

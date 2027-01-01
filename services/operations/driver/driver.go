@@ -123,7 +123,8 @@ type Operations interface {
 	// ListOperations returns the records of parent in creation order.
 	ListOperations(ctx context.Context, parent string, f Filter) ([]Operation, error)
 	// FirstOperation returns the first record of the request the client gave
-	// requestID, or a NotFound error. A target that ends in "/" is a collection
+	// requestID, or a NotFound error. A requestID that is no UUID, or the zero
+	// one, is an InvalidArgument error. A target that ends in "/" is a collection
 	// and matches every resource in it: a create may not name its resource.
 	FirstOperation(ctx context.Context, requestID, opType, target string) (*Operation, error)
 	// CancelOperation marks the record canceled, or returns a NotFound error.
