@@ -33,8 +33,10 @@ type Aggregation struct {
 	Function string
 }
 
-// Grouping is one dimension a query groups by, such as ServiceName,
-// ResourceType, ResourceGroupName or ResourceLocation.
+// Grouping is one dimension or tag a query groups by. Type is Dimension (the
+// default when empty) or TagKey (also accepted as Tag); Name is the dimension
+// name, such as ServiceName, ResourceType, ResourceGroupName or
+// ResourceLocation, or the tag key for a tag grouping.
 type Grouping struct {
 	Type string
 	Name string

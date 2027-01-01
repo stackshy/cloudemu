@@ -26,9 +26,10 @@ import (
 
 const subscriptionScope = "subscriptions/123456789012"
 
-// newCostClient seeds an Azure estate (two VMs + a public IP, all of which
-// price on the always-on inventory) and returns a live armcostmanagement
-// QueryClient pointed at an in-process cloudemu server over that estate.
+// newCostClient seeds an Azure estate (two VMs tagged env=dev + a public IP,
+// all of which price on the always-on inventory) and returns a live
+// armcostmanagement QueryClient pointed at an in-process cloudemu server over
+// that estate.
 func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 	t.Helper()
 
@@ -36,7 +37,7 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 	cloudP := cloudemu.NewAzure()
 
 	_, err := cloudP.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
-		InstanceType: "Standard_D2s_v3", OSType: "Linux",
+		InstanceType: "Standard_D2s_v3", OSType: "Linux", Tags: map[string]string{"env": "dev"},
 	}, 2)
 	require.NoError(t, err)
 
@@ -205,6 +206,48 @@ func TestQueryUsage_GroupByServiceName(t *testing.T) {
 
 	assert.True(t, labels["Virtual Machines"], "expected a Virtual Machines service group, got %v", labels)
 	assert.GreaterOrEqual(t, len(labels), 2, "VM + public IP span two service groups")
+}
+
+// TestQueryUsage_GroupByTagKey proves a TagKey grouping reads the resource tag
+// value and names the result column after the tag key.
+func TestQueryUsage_GroupByTagKey(t *testing.T) {
+	client := newCostClient(t)
+
+	resp, err := client.Usage(context.Background(), subscriptionScope, armcostmanagement.QueryDefinition{
+		Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
+		Timeframe: to.Ptr(armcostmanagement.TimeframeTypeMonthToDate),
+		Dataset: &armcostmanagement.QueryDataset{
+			Aggregation: sumAggregation(),
+			Grouping: []*armcostmanagement.QueryGrouping{
+				{Type: to.Ptr(armcostmanagement.QueryColumnType("TagKey")), Name: to.Ptr("env")},
+			},
+		},
+	}, nil)
+	require.NoError(t, err)
+	require.NotNil(t, resp.Properties)
+
+	cols := resp.Properties.Columns
+	rows := resp.Properties.Rows
+
+	costIdx := columnIndex(cols, "Cost")
+	tagIdx := columnIndex(cols, "env")
+	require.GreaterOrEqual(t, costIdx, 0)
+	require.GreaterOrEqual(t, tagIdx, 0, "grouping by tag key must add a column named after the key")
+
+	found := false
+	for _, row := range rows {
+		if row[tagIdx] != "dev" {
+			continue
+		}
+
+		found = true
+
+		c, ok := row[costIdx].(float64)
+		require.True(t, ok, "cost value is %T, want number", row[costIdx])
+		assert.Positive(t, c)
+	}
+
+	assert.True(t, found, "expected a dev group from the tagged VMs")
 }
 
 // TestQueryUsage_GranularAndGrouped pins the exact column order for a query that
