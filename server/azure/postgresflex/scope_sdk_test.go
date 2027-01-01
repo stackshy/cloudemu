@@ -16,6 +16,10 @@ func mustCreateServerInRG(t *testing.T, servers *armpostgresqlflexibleservers.Se
 
 	poller, err := servers.BeginCreate(ctx, rg, name, armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("BeginCreate %s/%s: %v", rg, name, err)
@@ -162,6 +166,10 @@ func TestSDKPostgresFlexCrossGroupCreateConflict(t *testing.T) {
 	poller, err := servers.BeginCreate(ctx, "rg-team-a", "srv1", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
 		SKU:      &armpostgresqlflexibleservers.SKU{Name: to.Ptr("Standard_B1ms")},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("BeginCreate rg-team-a: %v", err)
@@ -174,6 +182,10 @@ func TestSDKPostgresFlexCrossGroupCreateConflict(t *testing.T) {
 	poller2, err := servers.BeginCreate(ctx, "rg-team-b", "srv1", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("westus"),
 		SKU:      &armpostgresqlflexibleservers.SKU{Name: to.Ptr("Standard_D8s_v3")},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err == nil {
 		_, err = poller2.PollUntilDone(ctx, nil)

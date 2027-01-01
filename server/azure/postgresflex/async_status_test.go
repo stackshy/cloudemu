@@ -24,7 +24,8 @@ func TestPostgresFlexMutationsReturnAcceptedWithAsyncOperation(t *testing.T) {
 
 	const base = "/subscriptions/" + subID + "/resourceGroups/rg-1/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv1"
 
-	server := `{"location":"eastus","sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"version":"16"}}`
+	server := `{"location":"eastus","sku":{"name":"Standard_B1ms","tier":"Burstable"},` +
+		`"properties":{"administratorLogin":"pgadm","administratorLoginPassword":"P@ssw0rd1234","version":"16"}}`
 
 	steps := []struct {
 		name, method, path, body string

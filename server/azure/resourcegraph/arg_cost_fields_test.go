@@ -334,10 +334,12 @@ func TestARGCostFields_PostgresFlex(t *testing.T) {
 
 	_, err := cloudP.PostgresFlex.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID:               "postgres-cost",
-		InstanceClass:    "Standard_B1ms",
+		InstanceClass:    "Standard_D2s_v3",
+		SKUTier:          "GeneralPurpose",
 		EngineVersion:    "14",
 		AllocatedStorage: 32,
 		MultiAZ:          true,
+		MasterUsername:   "pgadm",
 	})
 	require.NoError(t, err)
 
@@ -346,8 +348,8 @@ func TestARGCostFields_PostgresFlex(t *testing.T) {
 	row := queryOne(t, client, "microsoft.dbforpostgresql/flexibleservers")
 
 	sku := rowSKU(t, row)
-	assert.Equal(t, "Standard_B1ms", sku["name"])
-	assert.Equal(t, "Burstable", sku["tier"], "tier is derived from the SKU family prefix")
+	assert.Equal(t, "Standard_D2s_v3", sku["name"])
+	assert.Equal(t, "GeneralPurpose", sku["tier"], "tier is derived from the SKU family prefix")
 
 	props := rowProps(t, row)
 	assert.Equal(t, "14", props["version"])

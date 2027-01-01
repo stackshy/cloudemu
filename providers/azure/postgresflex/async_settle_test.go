@@ -32,7 +32,7 @@ func TestAsyncSettleCreateModify(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
 
-	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv1"})
+	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv1", MasterUsername: "pgadm"})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
@@ -79,7 +79,7 @@ func TestAsyncSettleCreateModify(t *testing.T) {
 	}
 
 	// A stop transition clears the create window immediately.
-	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv2"}); err != nil {
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv2", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("CreateInstance srv2: %v", err)
 	}
 
@@ -100,7 +100,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 	m := newTestMock() // no WithAsyncSettle
 	ctx := context.Background()
 
-	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv1"})
+	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv1", MasterUsername: "pgadm"})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}

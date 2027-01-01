@@ -190,6 +190,10 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
+	if err := checkCreateConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	// Resolve the engine up front: Azure PostgreSQL Flex is always Postgres, and
 	// dbengine matches the family off cfg.Engine (which may arrive empty).
 	if cfg.Engine == "" {
@@ -240,6 +244,10 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 		}
 
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Postgres Flex server %q already exists", cfg.ID)
+	}
+
+	if err := checkAdministrator(&cfg); err != nil {
+		return rdsdriver.Instance{}, err
 	}
 
 	inst := m.newInstance(cfg)
@@ -424,8 +432,8 @@ func (m *Mock) ModifyInstanceInScope(
 	release := m.engineOps.HoldKeys(ctx, id)
 	defer release()
 
-	if inst, ok := m.instances.Get(id); ok && !inst.Scope.Matches(filter) {
-		return nil, outOfScope(id)
+	if err := m.checkModifyTarget(id, &input, filter); err != nil {
+		return nil, err
 	}
 
 	if err := m.rotatePassword(ctx, id, input.MasterUserPassword); err != nil {
@@ -438,6 +446,10 @@ func (m *Mock) ModifyInstanceInScope(
 	inst, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+	}
+
+	if err := checkModifyConfig(&inst, &input); err != nil {
+		return nil, err
 	}
 
 	applyModify(&inst, &input)
@@ -453,6 +465,27 @@ func (m *Mock) ModifyInstanceInScope(
 	out.State = m.settleState(id, out.State)
 
 	return &out, nil
+}
+
+// checkModifyTarget checks that id exists in filter and that input is valid
+// against the stored server. The caller holds the server's engine key and not
+// mu, so the engine is not touched for a refused request.
+func (m *Mock) checkModifyTarget(
+	id string, input *rdsdriver.ModifyInstanceInput, filter scope.Scope,
+) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+	}
+
+	if !inst.Scope.Matches(filter) {
+		return outOfScope(id)
+	}
+
+	return checkModifyConfig(&inst, input)
 }
 
 // rotatePassword sets a new administrator password on the real database backing

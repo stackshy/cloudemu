@@ -192,6 +192,10 @@ func TestSDKPostgresFlexUpdateAndLifecycle(t *testing.T) {
 	createPoller, err := servers.BeginCreate(ctx, "rg-1", "srv2", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
 		SKU:      &armpostgresqlflexibleservers.SKU{Name: to.Ptr("Standard_B1ms")},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("BeginCreate: %v", err)
@@ -297,6 +301,8 @@ func TestSDKPostgresFlexSkuAndBackupRoundTrip(t *testing.T) {
 			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
 		},
 		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
 			Backup: &armpostgresqlflexibleservers.Backup{
 				BackupRetentionDays: to.Ptr(int32(21)),
 			},
@@ -332,7 +338,12 @@ func TestSDKPostgresFlexHighAvailability(t *testing.T) {
 
 	createPoller, err := servers.BeginCreate(ctx, "rg-1", "ha1", armpostgresqlflexibleservers.Server{
 		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"), Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
 		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
 			HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
 				Mode:                    to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant),
 				StandbyAvailabilityZone: to.Ptr("2"),
@@ -375,8 +386,14 @@ func TestSDKPostgresFlexHighAvailabilityUpdate(t *testing.T) {
 	ctx := context.Background()
 
 	createPoller, err := servers.BeginCreate(ctx, "rg-1", "haupd", armpostgresqlflexibleservers.Server{
-		Location:   to.Ptr("eastus"),
-		Properties: &armpostgresqlflexibleservers.ServerProperties{},
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"), Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			AdministratorLogin:         to.Ptr("pgadm"),
+			AdministratorLoginPassword: to.Ptr("P@ssw0rd1234"),
+		},
 	}, nil)
 	if err != nil {
 		t.Fatalf("BeginCreate: %v", err)

@@ -19,7 +19,7 @@ func TestUnlockEffects(t *testing.T) {
 		call func(ctx context.Context) error
 	}{
 		{"create", func(ctx context.Context) error {
-			_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1"})
+			_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", MasterUsername: "pgadm"})
 			return err
 		}},
 		{"reboot", func(ctx context.Context) error { return m.RebootInstance(ctx, "db1") }},

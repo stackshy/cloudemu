@@ -76,7 +76,7 @@ func TestPutServerCreateErrorNotMasked(t *testing.T) {
 // the 2025-08-01 API lists for a server PUT.
 func TestPutServerAlreadyExistsUpserts(t *testing.T) {
 	db := newFailingDB(cerrors.New(cerrors.AlreadyExists, "server already exists"))
-	if _, err := db.Mock.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "srv1"}); err != nil {
+	if _, err := db.Mock.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "srv1", MasterUsername: "pgadm"}); err != nil {
 		t.Fatalf("seed CreateInstance: %v", err)
 	}
 

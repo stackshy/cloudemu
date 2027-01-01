@@ -313,11 +313,12 @@ func TestEchoDoesNotLeakSQLServerPassword(t *testing.T) {
 // round-trips through the handler.
 func TestEchoDoesNotLeakFlexServerPassword(t *testing.T) {
 	cases := []struct {
-		name string
-		path string
+		name    string
+		path    string
+		version string
 	}{
-		{"mysql", "/providers/Microsoft.DBforMySQL/flexibleServers/pwflex1"},
-		{"postgres", "/providers/Microsoft.DBforPostgreSQL/flexibleServers/pwflex1"},
+		{"mysql", "/providers/Microsoft.DBforMySQL/flexibleServers/pwflex1", "8.0.21"},
+		{"postgres", "/providers/Microsoft.DBforPostgreSQL/flexibleServers/pwflex1", "16"},
 	}
 
 	for _, tc := range cases {
@@ -330,7 +331,7 @@ func TestEchoDoesNotLeakFlexServerPassword(t *testing.T) {
 				"properties": map[string]any{
 					"administratorLogin":         "adm",
 					"administratorLoginPassword": "Fl3x-P@ssw0rd!",
-					"version":                    "8.0.21",
+					"version":                    tc.version,
 				},
 			})
 
