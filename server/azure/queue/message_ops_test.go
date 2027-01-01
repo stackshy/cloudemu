@@ -4,19 +4,27 @@ import (
 	"context"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 func newQueueClient(t *testing.T, name string) *azqueue.QueueClient {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
+	return newQueueClientWith(t, name)
+}
+
+func newQueueClientWith(t *testing.T, name string, providerOpts ...config.Option) *azqueue.QueueClient {
+	t.Helper()
+
+	cloudP := cloudemu.NewAzure(providerOpts...)
 	srv := azureserver.New(azureserver.Drivers{QueueStorage: cloudP.QueueStorage})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -113,7 +121,8 @@ func TestQueueUpdateMessage(t *testing.T) {
 // after the message's TTL is rejected with 400 InvalidQueryParameterValue.
 func TestQueueUpdateMessageVisibilityPastExpiry(t *testing.T) {
 	ctx := context.Background()
-	qc := newQueueClient(t, "ttlupd")
+	fc := config.NewFakeClock(time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC))
+	qc := newQueueClientWith(t, "ttlupd", config.WithClock(fc))
 
 	ttl := int32(60)
 	if _, err := qc.EnqueueMessage(ctx, "expires", &azqueue.EnqueueMessageOptions{TimeToLive: &ttl}); err != nil {
