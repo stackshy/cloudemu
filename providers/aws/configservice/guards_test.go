@@ -368,3 +368,43 @@ func TestNotificationsStayOffSameNameTopics(t *testing.T) {
 		}
 	}
 }
+
+// A rule is evaluated from the first start of the recorder on, also when the
+// account has nothing to evaluate and after the recorder stopped.
+func TestRulesWaitForTheFirstStart(t *testing.T) {
+	m, _, _ := newAccount(t)
+	m.SetInventory(func(context.Context) ([]driver.ConfigurationItem, error) { return nil, nil })
+	putRecorder(t, m, "default")
+
+	ctx := context.Background()
+	evaluated := func(name string) bool {
+		rd, ok := m.rules.Get(name)
+		return ok && !rd.rule.LastSuccessfulEval.IsZero()
+	}
+
+	if err := m.PutConfigRule(ctx, managed("before", "REQUIRED_TAGS", `{"tag1Key":"a"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if evaluated("before") {
+		t.Error("the rule was evaluated before the recorder started")
+	}
+
+	startRecorder(t, m, "")
+
+	if !evaluated("before") {
+		t.Error("the rule was not evaluated when the recorder started")
+	}
+
+	if err := m.StopConfigurationRecorder(ctx, "default"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.PutConfigRule(ctx, managed("after", "REQUIRED_TAGS", `{"tag1Key":"a"}`)); err != nil {
+		t.Fatal(err)
+	}
+
+	if !evaluated("after") {
+		t.Error("the rule was not evaluated after the recorder stopped")
+	}
+}

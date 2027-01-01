@@ -244,6 +244,7 @@ func (m *Mock) StartConfigurationRecorder(ctx context.Context, name string) erro
 	})
 
 	m.syncResources(ctx)
+	m.evaluateRules(ctx, nil, false)
 
 	return nil
 }

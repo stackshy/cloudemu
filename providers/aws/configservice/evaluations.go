@@ -156,6 +156,10 @@ func (m *Mock) evaluateRules(ctx context.Context, names []string, refresh bool) 
 	m.evalMu.Lock()
 
 	items := m.evaluatedItems()
+	if len(items) == 0 && !m.recorderStarted() {
+		m.evalMu.Unlock()
+		return // nothing has been recorded yet, so no rule has been evaluated
+	}
 
 	var changes []complianceChange
 
@@ -167,6 +171,13 @@ func (m *Mock) evaluateRules(ctx context.Context, names []string, refresh bool) 
 
 	m.evalMu.Unlock()
 	m.publishComplianceChanges(ctx, changes)
+}
+
+// recorderStarted reports whether a recorder records or ever did.
+func (m *Mock) recorderStarted() bool {
+	return slices.ContainsFunc(m.allRecorders(), func(r driver.ConfigurationRecorder) bool {
+		return r.Recording || !r.LastStartTime.IsZero()
+	})
 }
 
 // evaluateRule runs one rule over items. The caller holds evalMu.

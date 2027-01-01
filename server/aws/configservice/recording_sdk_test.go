@@ -646,3 +646,29 @@ func location(region string) *s3types.CreateBucketConfiguration {
 
 	return &s3types.CreateBucketConfiguration{LocationConstraint: s3types.BucketLocationConstraint(region)}
 }
+
+func TestSDKRulesWaitForTheFirstStart(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	must(w.config.PutConfigurationRecorder(ctx, &cfgsdk.PutConfigurationRecorderInput{
+		ConfigurationRecorder: &cfgtypes.ConfigurationRecorder{
+			Name: aws.String("default"), RoleARN: aws.String("arn:aws:iam::123456789012:role/config"),
+		},
+	}))(t)
+	must(w.config.PutConfigRule(ctx, managedRule("r", "S3_BUCKET_VERSIONING_ENABLED")))(t)
+
+	started := func() bool {
+		out := must(w.config.DescribeConfigRuleEvaluationStatus(ctx, &cfgsdk.DescribeConfigRuleEvaluationStatusInput{}))(t)
+		return len(out.ConfigRulesEvaluationStatus) == 1 && out.ConfigRulesEvaluationStatus[0].FirstEvaluationStarted
+	}
+
+	if started() {
+		t.Error("the rule was evaluated before the recorder started")
+	}
+
+	w.record(t, nil)
+
+	if !started() {
+		t.Error("the rule was not evaluated when the recorder started")
+	}
+}
