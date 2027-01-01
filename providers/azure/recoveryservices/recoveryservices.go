@@ -341,11 +341,34 @@ func validateVault(sub, rg, name, location string) error {
 		return cerrors.New(cerrors.InvalidArgument, "resource group is required")
 	case name == "":
 		return cerrors.New(cerrors.InvalidArgument, "vault name is required")
+	case !validVaultName(name):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"vault name %q is not valid: 2 to 50 alphanumerics and hyphens, starting with a letter", name)
 	case location == "":
 		return cerrors.New(cerrors.InvalidArgument, "location is required")
 	default:
 		return nil
 	}
+}
+
+// validVaultName reports whether name follows the Azure resource-name rule
+// for a Recovery Services vault: 2 to 50 alphanumerics and hyphens, starting
+// with a letter.
+func validVaultName(name string) bool {
+	if len(name) < 2 || len(name) > 50 {
+		return false
+	}
+
+	for i, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z':
+		case i > 0 && (r >= '0' && r <= '9' || r == '-'):
+		default:
+			return false
+		}
+	}
+
+	return true
 }
 
 // cloneVault deep-copies a stored vault so callers never alias the backing store.

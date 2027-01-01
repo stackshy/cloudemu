@@ -298,7 +298,8 @@ func TestPurgeResourceGroup(t *testing.T) {
 	createVault(t, m)
 
 	if _, _, err := m.CreateOrUpdatePolicy(
-		context.Background(), "sub", "rg", "vault1", "pol1", json.RawMessage(`{}`)); err != nil {
+		context.Background(), "sub", "rg", "vault1", "pol1",
+		json.RawMessage(`{"backupManagementType":"AzureIaasVM"}`)); err != nil {
 		t.Fatalf("create policy: %v", err)
 	}
 
@@ -361,5 +362,37 @@ func TestSnapshotRoundTrip(t *testing.T) {
 	sc, err := restored.GetStorageConfig(context.Background(), "sub", "rg", "vault1")
 	if err != nil || !strings.Contains(string(sc.Properties), "ZoneRedundant") {
 		t.Errorf("restored storage config wrong: err=%v props=%s", err, sc.Properties)
+	}
+}
+
+// Vault names follow the Azure rule (2 to 50 alphanumerics and hyphens,
+// starting with a letter), and a backup policy needs its
+// backupManagementType: bad values are refused, good ones still work.
+func TestVaultNameAndPolicyValidation(t *testing.T) {
+	m := newMock()
+
+	for _, name := range []string{"v", "1_bad!", "1vault", "-vault", strings.Repeat("a", 51)} {
+		if _, _, err := m.CreateOrUpdateVault(
+			context.Background(), "sub", "rg", name, "eastus", standardVault(),
+		); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("vault %q: want InvalidArgument, got %v", name, err)
+		}
+	}
+
+	createVault(t, m)
+
+	for _, props := range []string{`{}`, `{"schedulePolicy":{}}`, ``} {
+		if _, _, err := m.CreateOrUpdatePolicy(
+			context.Background(), "sub", "rg", "vault1", "pol1", json.RawMessage(props),
+		); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("policy props %q: want InvalidArgument, got %v", props, err)
+		}
+	}
+
+	if _, _, err := m.CreateOrUpdatePolicy(
+		context.Background(), "sub", "rg", "vault1", "pol1",
+		json.RawMessage(`{"backupManagementType":"AzureIaasVM"}`),
+	); err != nil {
+		t.Errorf("valid policy: %v", err)
 	}
 }
