@@ -11465,12 +11465,24 @@
         "doc": "CreateOrUpdateFactory stores the factory as a full replace and reports"
       },
       {
+        "name": "CreateOrUpdateLinkedService",
+        "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+      },
+      {
         "name": "DeleteFactory",
         "doc": "DeleteFactory removes the factory, returning NotFound if it does not exist."
       },
       {
+        "name": "DeleteLinkedService",
+        "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+      },
+      {
         "name": "GetFactory",
         "doc": "GetFactory returns the factory identified by (resourceGroup, name), or"
+      },
+      {
+        "name": "GetLinkedService",
+        "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
       },
       {
         "name": "ListFactories",
@@ -11481,12 +11493,40 @@
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
       },
       {
+        "name": "ListLinkedServicesByFactory",
+        "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+      },
+      {
         "name": "ListOperations",
         "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
       },
       {
         "name": "UpdateFactory",
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "LinkedServices",
+        "doc": "LinkedServices manages the linked services of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateLinkedService",
+            "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+          },
+          {
+            "name": "DeleteLinkedService",
+            "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+          },
+          {
+            "name": "GetLinkedService",
+            "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListLinkedServicesByFactory",
+            "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+          }
+        ]
       }
     ],
     "providers": {

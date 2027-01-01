@@ -302,7 +302,7 @@ func TestSubResourceDeferred(t *testing.T) {
 	do(t, ts, http.MethodPut, factoryURL(ts, "rg1", "adf1"), map[string]any{"location": "East US"})
 
 	childURL := ts.URL + "/subscriptions/" + subID + "/resourceGroups/rg1" +
-		"/providers/Microsoft.DataFactory/factories/adf1/linkedservices/ls1" + apiVer
+		"/providers/Microsoft.DataFactory/factories/adf1/dataflows/df1" + apiVer
 
 	_, status := do(t, ts, http.MethodGet, childURL, nil)
 	if status != http.StatusNotFound {

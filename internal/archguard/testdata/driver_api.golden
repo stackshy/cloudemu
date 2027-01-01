@@ -2389,6 +2389,7 @@ services/datacatalog/driver.DataCatalog.PatchEntryGroup(context.Context, *EntryG
 services/datacatalog/driver.DataCatalog.PatchTag(context.Context, *TagConfig, []string) (*Tag, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplate(context.Context, *TagTemplateConfig, []string) (*TagTemplate, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplateField(context.Context, *TagTemplateFieldConfig, []string) (*TagTemplate, error)
+services/datafactory/driver.Factories embeds LinkedServices
 services/datafactory/driver.Factories.CreateOrUpdateFactory(context.Context, FactoryConfig) (*Factory, bool, error)
 services/datafactory/driver.Factories.DeleteFactory(context.Context, string, string) error
 services/datafactory/driver.Factories.GetFactory(context.Context, string, string) (*Factory, error)
@@ -2396,6 +2397,10 @@ services/datafactory/driver.Factories.ListFactories(context.Context) ([]Factory,
 services/datafactory/driver.Factories.ListFactoriesByResourceGroup(context.Context, string) ([]Factory, error)
 services/datafactory/driver.Factories.ListOperations(context.Context) ([]Operation, error)
 services/datafactory/driver.Factories.UpdateFactory(context.Context, string, string, map[string]string, *ManagedIdentity) (*Factory, error)
+services/datafactory/driver.LinkedServices.CreateOrUpdateLinkedService(context.Context, LinkedServiceConfig) (*LinkedService, error)
+services/datafactory/driver.LinkedServices.DeleteLinkedService(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.LinkedServices.GetLinkedService(context.Context, string, string, string, string) (*LinkedService, bool, error)
+services/datafactory/driver.LinkedServices.ListLinkedServicesByFactory(context.Context, string, string) ([]LinkedService, error)
 services/dataform/driver.Dataform.CreateRepository(context.Context, *RepositoryConfig) (*Repository, error)
 services/dataform/driver.Dataform.DeleteRepository(context.Context, string, string, string) error
 services/dataform/driver.Dataform.GetRepository(context.Context, string, string, string) (*Repository, error)

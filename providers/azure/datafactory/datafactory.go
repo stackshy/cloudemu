@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -45,8 +46,11 @@ const (
 type Mock struct {
 	containers.Reporter
 
-	factories *memstore.Store[driver.Factory]
-	opts      *config.Options
+	lsMu                 sync.Mutex
+	factories            *memstore.Store[driver.Factory]
+	linkedServices       *memstore.Store[driver.LinkedService]
+	linkedServiceETagSeq *memstore.Cell[uint64]
+	opts                 *config.Options
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -57,9 +61,11 @@ func New(opts *config.Options) *Mock {
 	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		writes:    writes,
-		factories: memstore.New[driver.Factory](counted),
-		opts:      opts,
+		writes:               writes,
+		factories:            memstore.New[driver.Factory](counted),
+		linkedServices:       memstore.New[driver.LinkedService](counted),
+		linkedServiceETagSeq: memstore.NewCell[uint64](0, counted),
+		opts:                 opts,
 	}
 }
 
@@ -168,12 +174,30 @@ func (m *Mock) UpdateFactory(
 	return cloneFactory(f), nil
 }
 
-// DeleteFactory deletes a factory.
+// DeleteFactory deletes a factory and cascades to its child linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
-	if !m.factories.Delete(key(resourceGroup, name)) {
+	m.lsMu.Lock()
+
+	k := key(resourceGroup, name)
+
+	factory, existed := m.factories.Get(k)
+	if !existed {
+		m.lsMu.Unlock()
+
 		return cerrors.Newf(cerrors.NotFound, "factory %q not found", name)
+	}
+
+	m.factories.Delete(k)
+	cascaded := m.deleteLinkedServicesLocked(resourceGroup, name)
+
+	m.lsMu.Unlock()
+
+	var nilErr error
+	for _, lsName := range cascaded {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			linkedServicesFullType, factory.Name, lsName)
 	}
 
 	return nil
