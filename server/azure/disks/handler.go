@@ -293,9 +293,7 @@ func (h *Handler) updateExistingDisk(
 func (h *Handler) writeDiskCreateResponse(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req diskRequest, vol *computedriver.VolumeInfo,
 ) {
-	location := computedriver.ResourceLocationOf(h.compute, req.Location)
-
-	body := h.toDiskResponse(r.Context(), vol, rp, location)
+	body := h.toDiskResponse(r.Context(), vol, rp, req.Location)
 	if req.SKU != nil {
 		// Echo the sku the way ARM stores it: the name in canonical case.
 		body.SKU = &diskSKU{Name: vol.VolumeType, Tier: req.SKU.Tier}
