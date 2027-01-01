@@ -284,8 +284,9 @@ func TestPatchChildErrors(t *testing.T) {
 
 		status, raw := do(t, srv, http.MethodPatch, path, body)
 		envelope, _ := decode(t, raw)["error"].(map[string]any)
+		message, _ := envelope["message"].(string)
 
-		if status != wantStatus || envelope["code"] != wantCode || envelope["message"] == "" {
+		if status != wantStatus || envelope["code"] != wantCode || message == "" {
 			t.Errorf("PATCH %s = %d %s, want %d %s with a message", body, status, raw, wantStatus, wantCode)
 		}
 	}

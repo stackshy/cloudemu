@@ -348,7 +348,7 @@ func TestUpdateChildRefusals(t *testing.T) {
 	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindTransformations, "t1", json.RawMessage(stored))
 	requireNoErr(t, err)
 
-	for _, patch := range []string{`"x"`, `[1]`, `3`} {
+	for _, patch := range []string{`"x"`, `[1]`, `3`, `{"query":"q2"`, `{"query":"q2"}garbage`, `{"query":"q2"}{"query":"q3"}`} {
 		if _, err = m.UpdateChild(
 			ctx, "sub", "rg", "job1", driver.KindTransformations, "t1", json.RawMessage(patch)); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("properties %s: err = %v, want InvalidArgument", patch, err)

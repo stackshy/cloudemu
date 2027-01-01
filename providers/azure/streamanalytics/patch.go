@@ -71,8 +71,13 @@ func changesType(dst, patch map[string]any) bool {
 	return from != "" && to != "" && !strings.EqualFold(from, to)
 }
 
-// decodeObject decodes raw when it is a JSON object. A number keeps every digit.
+// decodeObject decodes raw when it is one JSON object and nothing else. A number
+// keeps every digit.
 func decodeObject(raw json.RawMessage) (map[string]any, bool) {
+	if !json.Valid(raw) { // Decode would stop after the first value
+		return nil, false
+	}
+
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 
