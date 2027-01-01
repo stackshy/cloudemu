@@ -63,3 +63,31 @@ func TestSDKInterceptorsOnProvider(t *testing.T) {
 		t.Fatalf("recorded DeleteObjectGCS calls = %+v, want the injected error, then a success", calls)
 	}
 }
+
+// TestGCSValidationInterceptors checks the operations that used to be
+// declared only by the HTTP handler.
+func TestGCSValidationInterceptors(t *testing.T) {
+	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
+	backend := cloudemu.NewGCP(config.WithInterceptors(rec, inj)).GCS
+	ctx := t.Context()
+	injected := cerrors.New(cerrors.Unavailable, "injected")
+
+	for name, call := range map[string]func() error{
+		"ValidateStorageClassGCS": func() error { return backend.ValidateStorageClassGCS(ctx, "STANDARD") },
+		"ValidateEncryptionGCS":   func() error { return backend.ValidateEncryptionGCS(ctx, nil) },
+		"ListObjectACLGCS": func() error {
+			_, err := backend.ListObjectACLGCS(ctx, "bucket", "obj", 1)
+			return err
+		},
+	} {
+		inj.Set(inject.Rule{Native: "gcs", Operation: name}, injected, inject.NewCountdown(1))
+		if err := call(); !errors.Is(err, injected) {
+			t.Errorf("%s returned %v, want injected failure", name, err)
+		}
+
+		calls := rec.CallsFor("storage", name)
+		if len(calls) != 1 || !errors.Is(calls[0].Error, injected) {
+			t.Errorf("recorded %s calls = %+v", name, calls)
+		}
+	}
+}

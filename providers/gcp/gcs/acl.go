@@ -59,18 +59,7 @@ type aclProjectTeam struct {
 	Team          string `json:"team"`
 }
 
-// Compile-checks the Mock keeps the exact signatures the GCS wire handler
-// type-asserts for.
-var _ interface {
-	ListACLGCS(ctx context.Context, bucket, scope, object string) ([]byte, error)
-	ListObjectACLGCS(ctx context.Context, bucket, object string, generation int64) ([]byte, error)
-	GetACLGCS(ctx context.Context, bucket, scope, object, entity string) ([]byte, error)
-	SetACLGCS(ctx context.Context, bucket, scope, object, mode string, entry []byte) ([]byte, error)
-	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
-	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
-	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
-	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
-} = (*Mock)(nil)
+var _ driver.GCSACLs = (*Mock)(nil)
 
 func projectEntity(team string) string {
 	return "project-" + team + "-" + aclProjectNumber

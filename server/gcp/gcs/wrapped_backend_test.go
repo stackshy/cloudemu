@@ -21,12 +21,12 @@ import (
 // plainBucket hides every optional capability of the backend it wraps.
 type plainBucket struct{ storagedriver.Bucket }
 
-// newWrappedHandler serves a GCS backend behind the chaos wrapper, with one
+// newWrappedHandler serves a GCS backend behind the chaos interceptor, with one
 // bucket named "wrapped".
 func newWrappedHandler(t *testing.T) (http.Handler, *chaos.Engine) {
 	t.Helper()
 
-	engine := chaos.New(config.RealClock{})
+	engine := chaos.New(config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)))
 	t.Cleanup(engine.Stop)
 
 	backend := cloudemu.NewGCP(config.WithInterceptors(engine)).GCS
@@ -204,7 +204,7 @@ func TestWrappedBackendKeepsFaults(t *testing.T) {
 		{http.MethodPatch, bucket, `{"labels":{"during":"yes"}}`},
 	} {
 		w = serveWrapped(h, req[0], req[1], req[2], "")
-		assert.Equal(t, http.StatusInternalServerError, w.Code, "%s %s: %s", req[0], req[1], w.Body.String())
+		assert.Equal(t, http.StatusServiceUnavailable, w.Code, "%s %s: %s", req[0], req[1], w.Body.String())
 		assert.Contains(t, w.Body.String(), "service unavailable (chaos)", "%s %s", req[0], req[1])
 	}
 

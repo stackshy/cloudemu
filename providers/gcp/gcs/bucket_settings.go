@@ -11,6 +11,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
+var _ driver.GCSBucketSettings = (*Mock)(nil)
+
 // SetBucketDefaultHoldGCS sets defaultEventBasedHold: new objects get an
 // event-based hold.
 func (m *Mock) SetBucketDefaultHoldGCS(_ context.Context, bucket string, on bool) error {

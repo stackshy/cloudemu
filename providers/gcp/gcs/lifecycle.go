@@ -17,13 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
 )
 
-// lifecycleRawStore mirrors the server-side capability the GCS wire handler
-// type-asserts for; declaring it here gives a compile-time guarantee the Mock
-// keeps the exact signatures the handler needs.
-var _ interface {
-	SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error
-	GetLifecycleGCS(ctx context.Context, bucket string) ([]byte, bool, error)
-} = (*Mock)(nil)
+var _ driver.GCSLifecycle = (*Mock)(nil)
 
 const (
 	actionDelete         = "Delete"
