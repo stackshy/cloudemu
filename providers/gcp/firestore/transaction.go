@@ -232,9 +232,9 @@ func (m *Mock) readDocuments(read *driver.FirestoreRead) (res *driver.FirestoreR
 	return res, found, nil
 }
 
-// endTransaction ends a commit's transaction and checks that every document it
-// read is as it was: otherwise the commit would apply writes computed from
-// stale data. Caller must hold m.mu.
+// endTransaction ends a commit's transaction. It refuses writes in a read-only
+// one and checks that every document it read is as it was: otherwise the commit
+// would apply writes computed from stale data. Caller must hold m.mu.
 func (m *Mock) endTransaction(commit *driver.FirestoreCommit, database string) error {
 	tx, err := m.openTransaction(commit.Transaction, database)
 	if tx == nil {
@@ -243,6 +243,10 @@ func (m *Mock) endTransaction(commit *driver.FirestoreCommit, database string) e
 
 	// A client retries a failed commit in a new transaction.
 	delete(m.transactions, commit.Transaction)
+
+	if tx.readOnly && len(commit.Writes) > 0 {
+		return cerrors.New(cerrors.InvalidArgument, "Cannot modify entities in a read-only transaction.")
+	}
 
 	for doc, seen := range tx.reads {
 		item := m.document(firestorevalue.CollectionKey(commit.Project, commit.Database, doc.Collection), doc.ID)

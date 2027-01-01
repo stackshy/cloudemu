@@ -8,13 +8,29 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// transactionOptions mirrors google.firestore.v1.TransactionOptions. Without
-// readOnly the transaction is read-write.
+// transactionOptions mirrors google.firestore.v1.TransactionOptions. When it
+// selects no mode, :beginTransaction opens a read-write transaction and the
+// newTransaction of a read opens a read-only one.
 type transactionOptions struct {
-	ReadOnly *struct{} `json:"readOnly"`
+	ReadOnly *struct {
+		ReadTime *string `json:"readTime"`
+	} `json:"readOnly"`
+	ReadWrite *struct{} `json:"readWrite"`
 }
 
 func (o *transactionOptions) readOnly() bool { return o != nil && o.ReadOnly != nil }
+
+// supported refuses a read-only transaction at a past time: only the current
+// documents are kept. It writes the error response and returns false then.
+func (o *transactionOptions) supported(w http.ResponseWriter) bool {
+	if !o.readOnly() || o.ReadOnly.ReadTime == nil {
+		return true
+	}
+
+	writeError(w, http.StatusNotImplemented, statusUnimplemented, "readOnly.readTime is not supported")
+
+	return false
+}
 
 // readSelector is the transaction part of the consistency selector of
 // batchGet, runQuery and runAggregationQuery. The Node client starts its
@@ -24,12 +40,16 @@ type readSelector struct {
 	NewTransaction *transactionOptions `json:"newTransaction,omitempty"`
 }
 
+// newTransaction is the transaction the read opens, or nil. It is read-only
+// unless the request selects readWrite.
 func (s readSelector) newTransaction() *dbdriver.FirestoreTransactionOptions {
 	if s.NewTransaction == nil {
 		return nil
 	}
 
-	return &dbdriver.FirestoreTransactionOptions{ReadOnly: s.NewTransaction.readOnly()}
+	return &dbdriver.FirestoreTransactionOptions{
+		ReadOnly: s.NewTransaction.readOnly() || s.NewTransaction.ReadWrite == nil,
+	}
 }
 
 // query decodes a structured query that runs inside the selected transaction.
@@ -57,6 +77,10 @@ func (h *Handler) beginTransaction(w http.ResponseWriter, r *http.Request, base 
 	var req beginTransactionRequest
 
 	if r.ContentLength != 0 && !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if !req.Options.supported(w) {
 		return
 	}
 

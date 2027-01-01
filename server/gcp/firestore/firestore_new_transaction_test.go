@@ -318,6 +318,102 @@ func TestReadOnlyTransactionIsNotAborted(t *testing.T) {
 	expectAborted(t, "read-write transaction", code, out)
 }
 
+// expectWriteRefused commits a write in a read-only transaction and checks that
+// it is refused and leaves acct/a at n=1.
+func expectWriteRefused(t *testing.T, ts *httptest.Server, what, txn string) {
+	t.Helper()
+
+	code, out := commitN(t, ts, txn, "acct/a", 9)
+	if code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") ||
+		!strings.Contains(out, "Cannot modify entities in a read-only transaction.") {
+		t.Errorf("%s: commit of a write = %d %s, want 400 INVALID_ARGUMENT", what, code, out)
+	}
+
+	expectREST(t, ts, http.MethodGet, parityDocs+"/acct/a", "", http.StatusOK, `"integerValue":"1"`)
+}
+
+func TestReadOnlyTransactionRefusesWrites(t *testing.T) {
+	ts := newParityServer(t)
+	setN(t, ts, "acct/a", 1)
+
+	begin := `{"options":{"readOnly":{}}}`
+	expectWriteRefused(t, ts, "beginTransaction", beginTxn(t, ts, begin))
+	expectREST(t, ts, http.MethodPost, parityDocs+":commit", "{"+inTxn(beginTxn(t, ts, begin))+"}",
+		http.StatusOK, "commitTime")
+
+	for action, body := range readsOfAcct(newReadOnly) {
+		expectWriteRefused(t, ts, action, startedTxn(t, action, readEntries(t, ts, action, body)))
+	}
+}
+
+// TestEmptyNewTransactionIsReadOnly starts a transaction with a newTransaction
+// that selects no mode: another client's write does not abort it, and it may
+// not write.
+func TestEmptyNewTransactionIsReadOnly(t *testing.T) {
+	for action, body := range readsOfAcct(`"newTransaction":{}`) {
+		t.Run(action, func(t *testing.T) {
+			ts := newParityServer(t)
+			setN(t, ts, "acct/a", 0)
+
+			empty := startedTxn(t, action, readEntries(t, ts, action, body))
+			writing := startedTxn(t, action, readEntries(t, ts, action, body))
+
+			setN(t, ts, "acct/a", 1)
+			expectREST(t, ts, http.MethodPost, parityDocs+":commit", "{"+inTxn(empty)+"}", http.StatusOK, "commitTime")
+			expectWriteRefused(t, ts, action, writing)
+		})
+	}
+}
+
+func TestReadWriteNewTransactionAborts(t *testing.T) {
+	for action, body := range readsOfAcct(newReadWrite) {
+		t.Run(action, func(t *testing.T) {
+			ts := newParityServer(t)
+			setN(t, ts, "acct/a", 1)
+
+			txn := startedTxn(t, action, readEntries(t, ts, action, body))
+			setN(t, ts, "acct/a", 2)
+
+			code, out := commitN(t, ts, txn, "acct/a", 3)
+			expectAborted(t, action, code, out)
+		})
+	}
+}
+
+// TestBeginTransactionDefaultsToReadWrite checks that, unlike newTransaction,
+// :beginTransaction without a mode opens a read-write transaction.
+func TestBeginTransactionDefaultsToReadWrite(t *testing.T) {
+	for _, body := range []string{``, `{}`, `{"options":{}}`} {
+		ts := newParityServer(t)
+		setN(t, ts, "acct/a", 1)
+
+		if code, out := commitN(t, ts, beginTxn(t, ts, body), "acct/a", 2); code != http.StatusOK {
+			t.Errorf("begun with %q: commit of a write = %d %s, want 200", body, code, out)
+		}
+
+		txn := beginTxn(t, ts, body)
+		readEntries(t, ts, "batchGet", readsOfAcct(inTxn(txn))["batchGet"])
+		setN(t, ts, "acct/a", 3)
+
+		code, out := commitN(t, ts, txn, "acct/a", 4)
+		expectAborted(t, fmt.Sprintf("begun with %q", body), code, out)
+	}
+}
+
+func TestReadOnlyReadTimeIsUnimplemented(t *testing.T) {
+	ts := newParityServer(t)
+	setN(t, ts, "acct/a", 1)
+
+	const readOnlyAt = `{"readOnly":{"readTime":"2020-01-01T00:00:00Z"}}`
+
+	bodies := readsOfAcct(`"newTransaction":` + readOnlyAt)
+	bodies["beginTransaction"] = `{"options":` + readOnlyAt + `}`
+
+	for action, body := range bodies {
+		expectREST(t, ts, http.MethodPost, parityDocs+":"+action, body, http.StatusNotImplemented, "UNIMPLEMENTED")
+	}
+}
+
 // TestFirestoreReadOnlyTransaction runs the Go client's read-only transaction,
 // which begins with :beginTransaction and ends with an empty :commit.
 func TestFirestoreReadOnlyTransaction(t *testing.T) {

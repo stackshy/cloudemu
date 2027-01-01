@@ -322,6 +322,10 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	scope := requestScope(base)
 
 	res, err := h.docs.ReadDocuments(r.Context(), dbdriver.FirestoreRead{

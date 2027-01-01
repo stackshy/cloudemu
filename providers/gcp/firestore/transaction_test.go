@@ -179,6 +179,8 @@ func TestTransactionKeepsFirstRead(t *testing.T) {
 	}
 }
 
+// TestReadOnlyTransactionRecordsNothing also checks that a read-only
+// transaction commits without writes and is refused with them.
 func TestReadOnlyTransactionRecordsNothing(t *testing.T) {
 	ctx := context.Background()
 
@@ -187,27 +189,40 @@ func TestReadOnlyTransactionRecordsNothing(t *testing.T) {
 			m := newTestMock()
 			touch(t, m)
 
-			begun, err := m.BeginReadOnlyTransaction(ctx, "p", driver.FirestoreDefaultDatabase)
-			require.NoError(t, err)
+			open := func() []string {
+				begun, err := m.BeginReadOnlyTransaction(ctx, "p", driver.FirestoreDefaultDatabase)
+				require.NoError(t, err)
 
-			_, err = read(m, begun, nil)
-			require.NoError(t, err)
+				started, err := read(m, "", &driver.FirestoreTransactionOptions{ReadOnly: true})
+				require.NoError(t, err)
+				require.NotEmpty(t, started)
 
-			started, err := read(m, "", &driver.FirestoreTransactionOptions{ReadOnly: true})
-			require.NoError(t, err)
-			require.NotEmpty(t, started)
+				for _, tx := range []string{begun, started} {
+					_, err = read(m, tx, nil)
+					require.NoError(t, err)
+					assert.Empty(t, m.transactions[tx].reads)
+				}
 
-			_, err = read(m, started, nil)
-			require.NoError(t, err)
+				return []string{begun, started}
+			}
+
+			empty, writing := open(), open()
 
 			touch(t, m)
 
-			for _, tx := range []string{begun, started} {
-				assert.Empty(t, m.transactions[tx].reads)
-
-				_, err = commitWrites(m, tx)
+			for _, tx := range empty {
+				_, err := commitWrites(m, tx)
 				assert.NoError(t, err)
 			}
+
+			before := readDocs(t, m, "", testDoc).Items
+
+			for _, tx := range writing {
+				_, err := commitWrites(m, tx, set(testDoc, map[string]any{"n": int64(9)}))
+				requireRefusal(t, err, cerrors.InvalidArgument, "Cannot modify entities in a read-only transaction.")
+			}
+
+			assert.Equal(t, before, readDocs(t, m, "", testDoc).Items, "a refused commit changed the document")
 		})
 	}
 }

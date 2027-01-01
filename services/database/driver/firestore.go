@@ -96,7 +96,7 @@ type FirestoreCommitResult struct {
 
 // FirestoreTransactionOptions says how a new transaction behaves. The zero
 // value is a read-write transaction. A read-only one records nothing it reads,
-// so writes of others never abort it.
+// so writes of others never abort it, and its commit may not write.
 type FirestoreTransactionOptions struct {
 	ReadOnly bool
 }

@@ -83,6 +83,10 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	saq := &req.StructuredAggregationQuery
 
 	p, perr := parseFirestorePath(base)

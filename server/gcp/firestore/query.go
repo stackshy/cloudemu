@@ -200,6 +200,10 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
+	if !req.NewTransaction.supported(w) {
+		return
+	}
+
 	p, perr := parseFirestorePath(base)
 	if perr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", perr.Error())
