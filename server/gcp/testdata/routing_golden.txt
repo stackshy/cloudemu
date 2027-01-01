@@ -271,7 +271,7 @@ GET - /v2/projects/demo/locations/us-central1/operations/cf2-nope -> *cloudfunct
 GET - /v3/projects/demo -> *resourcemanager.Handler
 GET - /v3/projects/demo/timeSeries -> *monitoring.Handler
 GET - /bigquery/v2/projects/demo/datasets -> *bigquery.Handler
-GET - /$discovery/rest?version=v2 -> *bigquery.Handler
+GET - /$discovery/rest?version=v2 -> *bigquery.Handler public `Google serves Discovery documents without credentials`
 GET - /sql/v1beta4/projects/demo/instances -> *cloudsql.Handler
 GET - /storage/v1/b?project=demo -> *gcs.Handler
 GET - /storage/v1/b/bkt/o -> *gcs.Handler
