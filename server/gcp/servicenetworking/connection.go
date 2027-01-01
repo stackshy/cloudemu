@@ -12,12 +12,38 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
-// splitPath splits /v1/services/{service}/connections[/{peering}] into the
-// service and the peering, "" for the collection.
-func splitPath(path string) (service, peering string) {
-	service, peering, _ = strings.Cut(strings.TrimPrefix(path, basePrefix), connectionsSegment)
+// collectionParts counts the segments of {service}/connections.
+const collectionParts = 2
 
-	return service, strings.TrimSuffix(strings.TrimPrefix(peering, "/"), deleteVerb)
+// splitPath reads /v1/services/{service}/connections[/{peering}], with peering
+// "" for the collection. deleteAlias reports the deleteVerb suffix on a single
+// connection. ok is false for a path of any other shape.
+func splitPath(path string) (service, peering string, deleteAlias, ok bool) {
+	parts := strings.Split(strings.TrimPrefix(path, basePrefix), "/")
+	if len(parts) < collectionParts || parts[0] == "" || "/"+parts[1] != connectionsSegment {
+		return "", "", false, false
+	}
+
+	switch len(parts) {
+	case collectionParts:
+		return parts[0], "", false, true
+	case collectionParts + 1:
+		peering, deleteAlias = strings.CutSuffix(parts[2], deleteVerb)
+
+		return parts[0], peering, deleteAlias, peering != ""
+	default:
+		return "", "", false, false
+	}
+}
+
+// supported reports whether method is served on a path. There is no get of a
+// single connection, and the deleteVerb alias only deletes.
+func supported(method, peering string, deleteAlias bool) bool {
+	if deleteAlias {
+		return method == http.MethodPost || method == http.MethodDelete
+	}
+
+	return method != http.MethodGet || peering == ""
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, service string) {

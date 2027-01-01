@@ -235,3 +235,61 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 		})
 	}
 }
+
+// TestUnsupportedPathsAreRejected: only the collection and one connection under
+// it are served. Any other shape is 501 and changes nothing; without the slash
+// a POST used to delete the connection.
+func TestUnsupportedPathsAreRejected(t *testing.T) {
+	t.Parallel()
+
+	const (
+		network = "projects/123/global/networks/n3"
+		body    = `{"consumerNetwork":"` + network + `"}`
+		created = `{"network":"` + network + `"}`
+	)
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "no slash before the peering", method: http.MethodPost, path: connPath + peeringName, body: body},
+		{name: "no slash, delete", method: http.MethodDelete, path: connPath + peeringName + "?network=" + network},
+		{name: "no slash, patch", method: http.MethodPatch, path: connPath + peeringName, body: created},
+		{name: "no slash, list", method: http.MethodGet, path: connPath + peeringName},
+		{name: "verb on the collection", method: http.MethodPost, path: connPath + ":deleteConnection", body: created},
+		{name: "verb without a peering", method: http.MethodPost, path: connPath + "/:deleteConnection", body: created},
+		{name: "trailing slash", method: http.MethodPost, path: connPath + "/", body: created},
+		{name: "extra segment", method: http.MethodPost, path: connPath + "/" + peeringName + "/x", body: body},
+		{name: "two service segments", method: http.MethodPost, path: "/v1/services/a/b/connections", body: created},
+		{name: "get of one connection", method: http.MethodGet, path: connPath + "/" + peeringName},
+		{name: "patch with the delete verb", method: http.MethodPatch,
+			path: connPath + "/" + peeringName + ":deleteConnection", body: created},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := New(snprov.New(config.NewOptions()))
+			serve := func(method, path, body string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+				return rec
+			}
+
+			serve(http.MethodPost, connPath, created)
+
+			rec := serve(tt.method, tt.path, tt.body)
+			if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "UNIMPLEMENTED") {
+				t.Errorf("%s %s = %d %s, want 501 UNIMPLEMENTED", tt.method, tt.path, rec.Code, rec.Body)
+			}
+
+			if got := connectionCount(t, h); got != 1 {
+				t.Errorf("got %d connections, want 1", got)
+			}
+		})
+	}
+}

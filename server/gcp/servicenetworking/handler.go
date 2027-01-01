@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -54,7 +55,11 @@ func (h *Handler) Routes() []server.Route {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	service, peering := splitPath(r.URL.Path)
+	service, peering, deleteAlias, ok := splitPath(r.URL.Path)
+	if !ok || !supported(r.Method, peering, deleteAlias) {
+		gcprest.WriteCErr(w, cerrors.Newf(cerrors.Unimplemented, "%s %s is not implemented", r.Method, r.URL.Path))
+		return
+	}
 
 	switch r.Method {
 	case http.MethodGet:
