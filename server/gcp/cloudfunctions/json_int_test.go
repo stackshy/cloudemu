@@ -142,3 +142,17 @@ func TestIntegersKeepEveryDigit(t *testing.T) {
 		}
 	}
 }
+
+// TestOversizedIntegerRefused: a number longer than any 64-bit integer is
+// refused before it is parsed, though its value is integral.
+func TestOversizedIntegerRefused(t *testing.T) {
+	ts, _, _ := newUploadCloud(t)
+	value := `"1.` + strings.Repeat("0", 100) + `"`
+
+	code, body := send(t, http.MethodPost, ts.URL+v2Functions+"?functionId=big",
+		`{"buildConfig":{"runtime":"nodejs22"},"serviceConfig":{"timeoutSeconds":`+value+`}}`)
+	if code != http.StatusBadRequest || !strings.Contains(body, "INVALID_ARGUMENT") ||
+		!strings.Contains(body, "timeout_seconds") && !strings.Contains(body, "timeoutSeconds") {
+		t.Errorf("create = %d %s", code, body)
+	}
+}

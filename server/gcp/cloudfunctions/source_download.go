@@ -89,18 +89,7 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 		return
 	}
 
-	// No patch runs between the version check and the read.
-	release := h.gcp.HoldGen1Function(r.Context(), p.fullName())
-	defer release()
-
-	if version := r.URL.Query().Get(paramVersionID); version != "" {
-		if err := h.checkRevision(r.Context(), p.fullName(), version); err != nil {
-			writeErr(w, err)
-			return
-		}
-	}
-
-	archive, err := h.sourceArchive(r.Context(), p)
+	archive, err := h.versionedArchive(r.Context(), p, r.URL.Query().Get(paramVersionID))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -108,6 +97,22 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 
 	w.Header().Set("Content-Type", contentTypeZip)
 	_, _ = w.Write(archive)
+}
+
+// versionedArchive reads the source at version, or the current one for "". The
+// function is held only for the read, not while the response is written.
+func (h *Handler) versionedArchive(ctx context.Context, p v2Path, version string) ([]byte, error) {
+	// No patch runs between the version check and the read.
+	release := h.gcp.HoldGen1Function(ctx, p.fullName())
+	defer release()
+
+	if version != "" {
+		if err := h.checkRevision(ctx, p.fullName(), version); err != nil {
+			return nil, err
+		}
+	}
+
+	return h.sourceArchive(ctx, p)
 }
 
 // sourceArchive returns the archive the backend keeps with the function: the

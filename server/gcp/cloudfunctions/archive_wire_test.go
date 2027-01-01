@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
 
@@ -415,5 +416,55 @@ func TestDownloadURLKeepsItsVersion(t *testing.T) {
 
 	if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusNotFound {
 		t.Errorf("old URL = %d %q, want 404", code, body)
+	}
+}
+
+// holdingWriter tries to hold the function while the response body is written.
+type holdingWriter struct {
+	*httptest.ResponseRecorder
+	hold func() bool
+	free bool
+}
+
+func (w *holdingWriter) Write(b []byte) (int, error) {
+	w.free = w.hold()
+
+	return w.ResponseRecorder.Write(b)
+}
+
+// TestDownloadDoesNotHoldTheFunctionWhileWriting: a slow download does not keep
+// a patch of the function waiting.
+func TestDownloadDoesNotHoldTheFunctionWhileWriting(t *testing.T) {
+	ts, _, cloud := newArchiveServer(t)
+	if err := cloud.GCS.CreateBucket(context.Background(), "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	putSource(t, cloud, "zip")
+
+	if code := createFromArchive(t, ts, "gen1", "hello", "gs://src/fn.zip"); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	w := &holdingWriter{ResponseRecorder: httptest.NewRecorder(), hold: func() bool {
+		held := make(chan struct{})
+
+		go func() {
+			cloud.CloudFunctions.HoldGen1Function(context.Background(), "projects/p1/locations/us-central1/functions/gen1")()
+			close(held)
+		}()
+
+		select {
+		case <-held:
+			return true
+		case <-time.After(time.Second):
+			return false
+		}
+	}}
+
+	ts.Config.Handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, functionsPath+"/gen1:downloadSource", nil))
+
+	if w.Code != http.StatusOK || w.Body.String() != "zip" || !w.free {
+		t.Errorf("download = %d %q, function free while writing = %v", w.Code, w.Body.String(), w.free)
 	}
 }

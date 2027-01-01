@@ -5,6 +5,7 @@ import (
 	"math/big"
 	"reflect"
 	"strconv"
+	"strings"
 )
 
 // int32Field and int64Field decode the integers of a request body. The protobuf
@@ -49,6 +50,25 @@ func (n int64Field) MarshalJSON() ([]byte, error) {
 	return []byte(strconv.Quote(strconv.FormatInt(int64(n), 10))), nil
 }
 
+// maxNumberSize bounds the length and the exponent of a number. No 64-bit
+// integer needs more.
+const maxNumberSize = 64
+
+func boundedNumber(s string) bool {
+	if len(s) > maxNumberSize {
+		return false
+	}
+
+	i := strings.IndexAny(s, "eE")
+	if i < 0 {
+		return true
+	}
+
+	exp, err := strconv.Atoi(s[i+1:])
+
+	return err == nil && exp >= -maxNumberSize && exp <= maxNumberSize
+}
+
 // parseJSONInt reads an integer of the given size from a JSON number or string.
 // Like the protobuf mapping it takes any notation of an integral value, such as
 // 5.0 or 1e3, and reads null as the zero value. The error carries the Go type
@@ -72,6 +92,11 @@ func parseJSONInt(b []byte, bits int, typ reflect.Type) (int64, error) {
 
 	// A big.Rat holds every decimal and exponent form exactly; a float64 would
 	// round before the checks.
+	// The size is bounded first: parsing a huge number or exponent is expensive.
+	if !boundedNumber(n.String()) {
+		return 0, invalid
+	}
+
 	r, ok := new(big.Rat).SetString(n.String())
 	if !ok || !r.IsInt() || !r.Num().IsInt64() {
 		return 0, invalid
