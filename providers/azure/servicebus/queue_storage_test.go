@@ -79,3 +79,38 @@ func TestStorageQueueAgain(t *testing.T) {
 	_, err = m.StorageQueueURL("ghost")
 	assert.True(t, cerrors.IsNotFound(err))
 }
+
+func TestDeleteStorageMessageNeedsIDAndReceipt(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	info, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "orders"})
+	require.NoError(t, err)
+
+	for _, body := range []string{"A", "B"} {
+		_, err = m.SendMessage(ctx, driver.SendMessageInput{QueueURL: info.URL, Body: body})
+		require.NoError(t, err)
+	}
+
+	msgs, err := m.DequeueMessages(ctx, info.URL, 2, 30)
+	require.NoError(t, err)
+	require.Len(t, msgs, 2)
+
+	a, b := msgs[0], msgs[1]
+
+	left := func() int {
+		meta, err := m.GetQueueMetadata(ctx, info.URL)
+		require.NoError(t, err)
+
+		return meta.ApproximateMessageCount
+	}
+
+	assert.True(t, cerrors.IsNotFound(m.DeleteStorageMessage(ctx, info.URL, a.MessageID, b.ReceiptHandle)))
+	assert.True(t, cerrors.IsNotFound(m.DeleteStorageMessage(ctx, info.URL, "ghost", b.ReceiptHandle)))
+	assert.True(t, cerrors.IsNotFound(m.DeleteStorageMessage(ctx, "ghost", b.MessageID, b.ReceiptHandle)))
+	assert.True(t, cerrors.IsInvalidArgument(m.DeleteStorageMessage(ctx, info.URL, b.MessageID, "")))
+	assert.Equal(t, 2, left())
+
+	require.NoError(t, m.DeleteStorageMessage(ctx, info.URL, b.MessageID, b.ReceiptHandle))
+	assert.Equal(t, 1, left())
+}

@@ -8,6 +8,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
+	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue/queueerror"
 
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -122,6 +123,57 @@ func TestQueueUpdateMessageBadReceipt(t *testing.T) {
 	_, err = qc.UpdateMessage(ctx, *enq.Messages[0].MessageID, "not-a-real-receipt", "y", nil)
 	if err == nil {
 		t.Fatal("UpdateMessage with a bogus pop receipt succeeded, want an error")
+	}
+}
+
+// TestQueueDeleteMessageChecksID: the id of one message with the pop receipt of
+// another is a 404 MessageNotFound, and both messages stay.
+func TestQueueDeleteMessageChecksID(t *testing.T) {
+	ctx := context.Background()
+	qc := newQueueClient(t, "delid")
+
+	for _, body := range []string{"A", "B"} {
+		if _, err := qc.EnqueueMessage(ctx, body, nil); err != nil {
+			t.Fatalf("EnqueueMessage: %v", err)
+		}
+	}
+
+	deq, err := qc.DequeueMessages(ctx, &azqueue.DequeueMessagesOptions{NumberOfMessages: to.Ptr(int32(2))})
+	if err != nil || len(deq.Messages) != 2 {
+		t.Fatalf("DequeueMessages: %d messages, %v", len(deq.Messages), err)
+	}
+
+	a, b := deq.Messages[0], deq.Messages[1]
+
+	count := func() int32 {
+		t.Helper()
+
+		props, err := qc.GetProperties(ctx, nil)
+		if err != nil {
+			t.Fatalf("GetProperties: %v", err)
+		}
+
+		return *props.ApproximateMessagesCount
+	}
+
+	if _, err = qc.DeleteMessage(ctx, *a.MessageID, *b.PopReceipt, nil); !queueerror.HasCode(err, queueerror.MessageNotFound) {
+		t.Errorf("delete A with the receipt of B: %v, want MessageNotFound", err)
+	}
+
+	if got := count(); got != 2 {
+		t.Errorf("messages after the refused delete = %d, want 2", got)
+	}
+
+	if _, err = qc.DeleteMessage(ctx, *b.MessageID, *b.PopReceipt, nil); err != nil {
+		t.Errorf("delete B with its own receipt: %v", err)
+	}
+
+	if got := count(); got != 1 {
+		t.Errorf("messages after the delete = %d, want 1", got)
+	}
+
+	if _, err = qc.DeleteMessage(ctx, *b.MessageID, *b.PopReceipt, nil); !queueerror.HasCode(err, queueerror.MessageNotFound) {
+		t.Errorf("delete B again: %v, want MessageNotFound", err)
 	}
 }
 

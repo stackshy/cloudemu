@@ -544,7 +544,7 @@ func (h *Handler) clearQueue(w http.ResponseWriter, r *http.Request, queue strin
 func (h *Handler) messageIDOp(w http.ResponseWriter, r *http.Request, queue, msgID string) {
 	switch r.Method {
 	case http.MethodDelete:
-		h.deleteMessage(w, r, queue)
+		h.deleteMessage(w, r, queue, msgID)
 	case http.MethodPut:
 		h.updateMessage(w, r, queue, msgID)
 	default:
@@ -553,7 +553,7 @@ func (h *Handler) messageIDOp(w http.ResponseWriter, r *http.Request, queue, msg
 }
 
 // deleteMessage handles DELETE /{queue}/messages/{messageid}?popreceipt=….
-func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue string) {
+func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue, msgID string) {
 	queueURL, err := h.resolveQueueURL(queue)
 	if err != nil {
 		writeErr(w, err)
@@ -571,8 +571,9 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue st
 		return
 	}
 
-	if err := h.mq.DeleteMessage(r.Context(), queueURL, decodePopReceipt(popReceipt)); err != nil {
-		// The queue was already resolved, so a NotFound here means the message or
+	if err := svc.DeleteStorageMessage(r.Context(), queueURL, msgID, decodePopReceipt(popReceipt)); err != nil {
+		// The queue was already resolved, so a NotFound here means the message
+		// or its pop receipt did not match.
 		if cerrors.IsNotFound(err) {
 			writeErr(w, wire.WithReason(err, azurestorage.ReasonMessageNotFound))
 			return

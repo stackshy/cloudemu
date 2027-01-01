@@ -80,6 +80,7 @@ AzureQueueStorage is the Azure-specific Queue Storage data-plane surface,
 - `CheckPopReceipt`: CheckPopReceipt refuses a message request without a pop receipt.
 - `CheckStorageQueueAgain`: CheckStorageQueueAgain judges a create of a queue that exists: it is
 - `CheckStorageQueueName`: CheckStorageQueueName refuses a name Queue Storage does not allow.
+- `DeleteStorageMessage`: DeleteStorageMessage deletes the message with this id and pop receipt.
 - `DequeueMessages`: DequeueMessages retrieves up to maxMessages visible messages, hiding them
 - `GetQueueMetadata`: GetQueueMetadata reports the approximate message count and user metadata.
 - `PeekMessages`: PeekMessages returns up to maxMessages visible messages without altering

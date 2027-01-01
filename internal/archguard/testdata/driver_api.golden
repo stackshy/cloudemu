@@ -4069,6 +4069,7 @@ services/messagequeue/driver.AzureQueueAccounts.AccountName(string) string
 services/messagequeue/driver.AzureQueueStorage.CheckPopReceipt(string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueAgain(string, map[string]string) error
 services/messagequeue/driver.AzureQueueStorage.CheckStorageQueueName(string) error
+services/messagequeue/driver.AzureQueueStorage.DeleteStorageMessage(context.Context, string, string, string) error
 services/messagequeue/driver.AzureQueueStorage.DequeueMessages(context.Context, string, int, int) ([]Message, error)
 services/messagequeue/driver.AzureQueueStorage.GetQueueMetadata(context.Context, string) (AzureQueueMetadata, error)
 services/messagequeue/driver.AzureQueueStorage.PeekMessages(context.Context, string, int) ([]AzureQueueMessage, error)

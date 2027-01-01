@@ -20198,6 +20198,10 @@
             "doc": "CheckStorageQueueName refuses a name Queue Storage does not allow."
           },
           {
+            "name": "DeleteStorageMessage",
+            "doc": "DeleteStorageMessage deletes the message with this id and pop receipt."
+          },
+          {
             "name": "DequeueMessages",
             "doc": "DequeueMessages retrieves up to maxMessages visible messages, hiding them"
           },
