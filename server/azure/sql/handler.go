@@ -130,6 +130,13 @@ func (h *Handler) serveServerChild(w http.ResponseWriter, r *http.Request, rp *a
 		return
 	}
 
+	// A server of another subscription is no parent here. One delete of it
+	// would remove the other's child.
+	if _, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName}); cerrors.IsNotFound(err) {
+		azurearm.WriteParentNotFound(w, err)
+		return
+	}
+
 	switch rp.SubResource {
 	case subResourceDatabases:
 		h.serveDatabaseRoute(w, r, rp)

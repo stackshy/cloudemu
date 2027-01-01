@@ -521,10 +521,38 @@ func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu,
 	return nil
 }
 
+// visible reports whether the subscription of the call sees a server or managed
+// instance recorded at at. One without a subscription is seen by every call.
+func visible(ctx context.Context, at scope.Scope) bool {
+	return at.Subscription == "" || scope.Lists(ctx, at.Subscription)
+}
+
+// server returns the logical server id in the subscription of the call. The
+// caller holds a lock.
+func (m *Mock) server(ctx context.Context, id string) (rdsdriver.Cluster, bool) {
+	c, ok := m.clusters.Get(id)
+	if !ok || !visible(ctx, c.Scope) {
+		return rdsdriver.Cluster{}, false
+	}
+
+	return c, true
+}
+
+// nameTaken refuses a create of a name that another resource group or
+// subscription holds: it is a host name, so it is taken for everyone.
+func nameTaken(have, want scope.Scope, name string) error {
+	if want.IsZero() || (strings.EqualFold(have.Subscription, want.Subscription) &&
+		strings.EqualFold(have.ResourceGroup, want.ResourceGroup)) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.FailedPrecondition, "The name '%s' already exists. Choose a different name.", name)
+}
+
 // CreateCluster creates an Azure SQL logical server.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
+func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server name is required")
 	}
@@ -532,7 +560,11 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.clusters.Get(cfg.ID); ok {
+	if existing, ok := m.clusters.Get(cfg.ID); ok {
+		if err := nameTaken(existing.Scope, cfg.Scope, cfg.ID); err != nil {
+			return nil, err
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Azure SQL server %q already exists", cfg.ID)
 	}
 
@@ -562,7 +594,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 }
 
 // DescribeClusters returns servers (or all if ids empty).
-func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cluster, error) {
+func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]rdsdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -572,7 +604,9 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 
 		//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 		for _, v := range all {
-			out = append(out, cloneCluster(v))
+			if visible(ctx, v.Scope) {
+				out = append(out, cloneCluster(v))
+			}
 		}
 
 		return out, nil
@@ -581,7 +615,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 	out := make([]rdsdriver.Cluster, 0, len(ids))
 
 	for _, id := range ids {
-		cluster, ok := m.clusters.Get(id)
+		cluster, ok := m.server(ctx, id)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 		}
@@ -596,12 +630,12 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyCluster(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
+	cluster, ok := m.server(ctx, id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
@@ -637,12 +671,16 @@ func (m *Mock) ModifyCluster(
 // the mock matches that behavior so tests don't have to manually clean up.
 func (m *Mock) DeleteCluster(ctx context.Context, id string) (err error) {
 	at := m.serverScope(id)
+	if !visible(ctx, at) {
+		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
+	}
+
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers", id)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
+	cluster, ok := m.server(ctx, id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
