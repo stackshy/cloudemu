@@ -9,8 +9,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/acr"
 	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 func newDataPlane(t *testing.T) *ecr.DataPlane {
@@ -80,8 +82,8 @@ func TestDataPlaneMatches(t *testing.T) {
 			req.Header.Set("X-Amz-Target", tc.target)
 		}
 
-		if got := dp.Matches(req); got != tc.want {
-			t.Errorf("Matches(%s %s, target %q) = %v, want %v", tc.method, tc.path, tc.target, got, tc.want)
+		if got := servetest.Claims(dp, req); got != tc.want {
+			t.Errorf("claims(%s %s, target %q) = %v, want %v", tc.method, tc.path, tc.target, got, tc.want)
 		}
 	}
 }
@@ -140,8 +142,8 @@ func TestDataPlaneDeclinesOtherServices(t *testing.T) {
 			req.Header.Set("Authorization", tc.auth)
 		}
 
-		if got := dp.Matches(req); got != tc.want {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.want)
+		if got := servetest.Claims(dp, req); got != tc.want {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
@@ -175,7 +177,7 @@ func TestRegistryHostRegion(t *testing.T) {
 }
 
 // TestStarportBucketRegionAndPublicRequest checks starport bucket routing and
-// PublicRequest boundaries under --enforce-auth.
+// which of its requests are public under --enforce-auth.
 func TestStarportBucketRegionAndPublicRequest(t *testing.T) {
 	dp := newDataPlane(t)
 
@@ -210,12 +212,12 @@ func TestStarportBucketRegionAndPublicRequest(t *testing.T) {
 		req := httptest.NewRequest(tc.method, tc.target, nil)
 		req.Host = tc.host
 
-		if got := dp.Matches(req); got != tc.wantMatch {
-			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.wantMatch)
+		if got := servetest.Claims(dp, req); got != tc.wantMatch {
+			t.Errorf("%s: claims = %v, want %v", tc.name, got, tc.wantMatch)
 		}
 
-		if got := dp.PublicRequest(req); got != tc.wantPublic {
-			t.Errorf("%s: PublicRequest = %v, want %v", tc.name, got, tc.wantPublic)
+		if got := servetest.Public(dp, req); got != tc.wantPublic {
+			t.Errorf("%s: public = %v, want %v", tc.name, got, tc.wantPublic)
 		}
 	}
 }
@@ -262,11 +264,10 @@ func TestDataPlaneAuthErrors(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/v2/", nil)
 	req.Host = "123456789012.dkr.ecr.us-east-1.amazonaws.com"
 
-	rec := httptest.NewRecorder()
-	dp.WriteAuthError(rec, req, http.StatusForbidden, "MissingAuthenticationToken", "Request is missing Authentication Token")
+	rec := servetest.Refuse(dp, req, sigv4.ErrMissingToken())
 
 	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("WriteAuthError status = %d, want 401", rec.Code)
+		t.Fatalf("missing token: status = %d, want 401", rec.Code)
 	}
 
 	want := `Basic realm="https://123456789012.dkr.ecr.us-east-1.amazonaws.com/",service="ecr.amazonaws.com"`
@@ -276,14 +277,20 @@ func TestDataPlaneAuthErrors(t *testing.T) {
 
 	assertOCICode(t, rec, "UNAUTHORIZED")
 
-	rec = httptest.NewRecorder()
-	dp.WriteAccessDenied(rec, req, "not authorized to perform: ecr:BatchGetImage")
+	rec = servetest.Deny(dp, req, "not authorized to perform: ecr:BatchGetImage")
 
 	if rec.Code != http.StatusForbidden {
-		t.Fatalf("WriteAccessDenied status = %d, want 403", rec.Code)
+		t.Fatalf("denial: status = %d, want 403", rec.Code)
 	}
 
 	assertOCICode(t, rec, "DENIED")
+
+	layer := httptest.NewRequest(http.MethodGet, "/prod-us-east-1-starport-layer-bucket/000000000000/app/blobs/sha256:abc", nil)
+
+	rec = servetest.Refuse(dp, layer, sigv4.ErrMissingToken())
+	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "<Error><Code>AccessDenied</Code>") {
+		t.Fatalf("layer download: %d %s, want S3's 403 AccessDenied", rec.Code, rec.Body)
+	}
 }
 
 // TestDataPlaneUnsupportedMethods checks methods a resource does not take.

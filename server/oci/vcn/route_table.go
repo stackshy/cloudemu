@@ -1,12 +1,11 @@
 package vcn
 
 import (
-	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func (h *Handler) routeTableOps() crud {
@@ -26,16 +25,8 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if req.CompartmentID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return
-	}
-
-	if !h.requireCompartment(w, r, req.CompartmentID) {
-		return
-	}
-
-	info, err := h.net.CreateRouteTable(r.Context(), netdriver.RouteTableConfig{
+	ctx := scope.WithNamedCompartment(r.Context(), req.CompartmentID)
+	info, err := h.net.CreateRouteTable(ctx, netdriver.RouteTableConfig{
 		VPCID: req.VCNID,
 		Tags:  withInternal(req.FreeformTags, tagDisplayName, req.DisplayName),
 	})
@@ -43,8 +34,6 @@ func (h *Handler) createRouteTable(w http.ResponseWriter, r *http.Request) {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
-
-	h.place(info.ID, req.CompartmentID)
 
 	if req.RouteRules != nil {
 		info.Routes = toDriverRoutes(req.RouteRules)
@@ -76,7 +65,7 @@ func (h *Handler) listRouteTables(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getRouteTable(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findRouteTable(r.Context(), id)
+	info, err := h.extras.GetVCNRouteTable(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -87,7 +76,7 @@ func (h *Handler) getRouteTable(w http.ResponseWriter, r *http.Request, id strin
 
 // updateRouteTable replaces the whole rule set, as OCI's update does.
 func (h *Handler) updateRouteTable(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.findRouteTable(r.Context(), id)
+	info, err := h.extras.GetVCNRouteTable(r.Context(), id)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -127,21 +116,6 @@ func (h *Handler) deleteRouteTable(w http.ResponseWriter, r *http.Request, id st
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// findRouteTable reads one route table, reporting OCI's not-found for an
-// unknown OCID.
-func (h *Handler) findRouteTable(ctx context.Context, id string) (*netdriver.RouteTable, error) {
-	infos, err := h.net.DescribeRouteTables(ctx, []string{id})
-	if err != nil {
-		return nil, err
-	}
-
-	if len(infos) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "routeTable %s not found", id)
-	}
-
-	return &infos[0], nil
 }
 
 func (h *Handler) toRouteTableResponse(info *netdriver.RouteTable) routeTableResponse {

@@ -64,9 +64,6 @@ func (m *Mock) GetParametersForImport(
 		return nil, err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
 	if kd.meta.Origin != driver.OriginExternal {
 		return nil, errors.New(errors.InvalidArgument, "GetParametersForImport requires an EXTERNAL-origin key")
 	}
@@ -82,14 +79,28 @@ func (m *Mock) GetParametersForImport(
 	}
 
 	token := []byte("import-token-" + idgen.GenerateID(""))
-	kd.importWrappingKey = wrapKey
-	kd.importToken = token
+
+	validTo := m.now().Add(importParamsValidHours * time.Hour)
+
+	var keyID string
+
+	err = m.mutateKey(in.KeyID, func(kd *keyData) error {
+		kd.importWrappingKey = wrapKey
+		kd.importToken = token
+		kd.importExpiresAt = validTo
+		keyID = kd.meta.KeyID
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &driver.GetParametersForImportOutput{
-		KeyID:             kd.meta.KeyID,
+		KeyID:             keyID,
 		ImportToken:       token,
 		PublicKey:         pubDER,
-		ParametersValidTo: m.now().Add(importParamsValidHours * time.Hour),
+		ParametersValidTo: validTo,
 	}, nil
 }
 
@@ -97,39 +108,41 @@ func (m *Mock) GetParametersForImport(
 //
 //nolint:gocritic // in is the public input, taken by value to match the driver API
 func (m *Mock) ImportKeyMaterial(_ context.Context, in driver.ImportKeyMaterialInput) error {
-	kd, err := m.getKey(in.KeyID)
-	if err != nil {
-		return err
-	}
+	return m.mutateKey(in.KeyID, func(kd *keyData) error {
+		if kd.importWrappingKey == nil || string(kd.importToken) != string(in.ImportToken) {
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidImportToken,
+				"the import token is invalid or belongs to a different KMS key; call GetParametersForImport first")
+		}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
+		if !m.now().Before(kd.importExpiresAt) {
+			return errors.NewReasonf(errors.InvalidArgument, driver.ExExpiredImportToken,
+				"the import token expired; call GetParametersForImport again")
+		}
 
-	if kd.importWrappingKey == nil || string(kd.importToken) != string(in.ImportToken) {
-		return errors.New(errors.InvalidArgument, "invalid or expired import token; call GetParametersForImport first")
-	}
+		// The wrapping algorithm is inferred from what the material decrypts
+		// under; default OAEP-SHA-256. KMS carries it in
+		// GetParametersForImport, but the import request itself doesn't, so
+		// try OAEP then PKCS1v15.
+		material, err := m.unwrapMaterial(kd.importWrappingKey, in.EncryptedKeyMaterial)
+		if err != nil {
+			return err
+		}
 
-	// The wrapping algorithm is inferred from what the material decrypts under;
-	// default OAEP-SHA-256. KMS carries it in GetParametersForImport, but the
-	// import request itself doesn't, so try OAEP then PKCS1v15.
-	material, err := m.unwrapMaterial(kd.importWrappingKey, in.EncryptedKeyMaterial)
-	if err != nil {
-		return err
-	}
+		kd.materials = [][]byte{material}
+		kd.meta.Enabled = true
+		kd.meta.KeyState = driver.StateEnabled
+		kd.importWrappingKey = nil
+		kd.importToken = nil
+		kd.importExpiresAt = time.Time{}
 
-	kd.materials = [][]byte{material}
-	kd.meta.Enabled = true
-	kd.meta.KeyState = driver.StateEnabled
-	kd.importWrappingKey = nil
-	kd.importToken = nil
+		if in.ExpirationModel == driver.ExpirationKeyMaterialExpires {
+			kd.meta.ValidTo = in.ValidTo
+		} else {
+			kd.meta.ValidTo = time.Time{}
+		}
 
-	if in.ExpirationModel == driver.ExpirationKeyMaterialExpires {
-		kd.meta.ValidTo = in.ValidTo
-	} else {
-		kd.meta.ValidTo = time.Time{}
-	}
-
-	return nil
+		return nil
+	})
 }
 
 func (*Mock) unwrapMaterial(wrapKey *rsa.PrivateKey, wrapped []byte) ([]byte, error) {
@@ -180,32 +193,32 @@ func (m *Mock) ReplicateKey(_ context.Context, in driver.ReplicateKeyInput) (*dr
 		return nil, err
 	}
 
-	kd, err := m.getKey(in.KeyID)
+	var replica driver.KeyMetadata
+
+	err := m.mutateKey(in.KeyID, func(kd *keyData) error {
+		if !kd.meta.MultiRegion {
+			return errors.New(errors.InvalidArgument, "only multi-region keys can be replicated")
+		}
+
+		kd.meta.ReplicaRegions = appendUnique(kd.meta.ReplicaRegions, in.ReplicaRegion)
+		if kd.meta.PrimaryRegion == "" {
+			kd.meta.PrimaryRegion = arnRegion(kd.meta.ARN, m.opts.Region)
+		}
+
+		replica = kd.meta
+
+		return nil
+	})
 	if err != nil {
 		return nil, err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
-
-	if !kd.meta.MultiRegion {
-		return nil, errors.New(errors.InvalidArgument, "only multi-region keys can be replicated")
+	if in.Description != "" {
+		replica.Description = in.Description
 	}
 
-	kd.meta.ReplicaRegions = appendUnique(kd.meta.ReplicaRegions, in.ReplicaRegion)
-	if kd.meta.PrimaryRegion == "" {
-		kd.meta.PrimaryRegion = arnRegion(kd.meta.ARN, m.opts.Region)
-	}
-
-	desc := in.Description
-	if desc == "" {
-		desc = kd.meta.Description
-	}
-
-	replica := kd.meta
-	replica.Description = desc
 	replica.MultiRegionKeyType = "REPLICA"
-	replica.ARN = idgen.AWSARN("kms", in.ReplicaRegion, m.opts.AccountID, "key/"+kd.meta.KeyID)
+	replica.ARN = idgen.AWSARN("kms", in.ReplicaRegion, m.opts.AccountID, "key/"+replica.KeyID)
 	replica.ReplicaRegions = nil
 
 	policy := defaultKeyPolicy(in.Policy, m.opts.AccountID)

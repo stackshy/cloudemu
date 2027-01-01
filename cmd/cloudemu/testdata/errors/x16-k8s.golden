@@ -1,0 +1,13 @@
+# https://kubernetes.io/docs/reference/kubernetes-api/common-definitions/status/
+status: 429
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 429,
+  "kind": "Status",
+  "message": "injected x16",
+  "metadata": {},
+  "reason": "TooManyRequests",
+  "status": "Failure"
+}

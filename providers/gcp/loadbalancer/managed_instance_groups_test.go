@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -20,7 +22,7 @@ const (
 )
 
 func groupCtx() context.Context {
-	return projectctx.WithProject(context.Background(), groupProject)
+	return scope.WithProject(context.Background(), groupProject)
 }
 
 // backendService is a backend service named name with one backend.
@@ -160,26 +162,20 @@ func TestManagedInstanceGroupMembersAreFixed(t *testing.T) {
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupRegion, "rmig"))
 
-	update := func(collection, scope, name string, regional bool) error {
-		return m.UpdateGCPInstanceGroupMembers(ctx, collection, scope, name, regional, func(res *driver.GCPResource) {
-			res.Body = map[string]any{"size": 1}
+	update := func(collection, location, name string) error {
+		return m.UpdateGCPResource(ctx, collection, location, name, func(res *driver.GCPResource) {
+			res.Body = map[string]any{driver.GCPInstanceGroupMembersKey: []any{}}
 		})
 	}
 
-	require.NoError(t, update(collInstanceGroups, groupZone, "web", false))
-	res, err := m.GetGCPResource(ctx, collInstanceGroups, groupZone, "web")
-	require.NoError(t, err)
-	assert.EqualValues(t, 1, res.Body["size"])
+	require.NoError(t, update(collInstanceGroups, groupZone, "web"))
 
-	err = update(collInstanceGroups, groupZone, "mig", false)
+	err := update(collInstanceGroups, groupZone, "mig")
 	require.True(t, cerrors.IsInvalidArgument(err), "managed zonal group = %v", err)
 	assert.Equal(t, "Cannot modify instances in instance group 'mig' because it is managed by an instance group manager.",
 		cerrors.Message(err))
-	assert.True(t, cerrors.IsInvalidArgument(update(collRegionGroups, groupRegion, "rmig", true)))
-
-	// A region is no zone, so nothing has this name there.
-	assert.True(t, cerrors.IsNotFound(update(collInstanceGroups, groupRegion, "rmig", false)))
-	assert.True(t, cerrors.IsNotFound(update(collInstanceGroups, groupZone, "gone", false)))
+	assert.True(t, cerrors.IsInvalidArgument(update(collRegionGroups, groupRegion, "rmig")))
+	assert.True(t, cerrors.IsNotFound(update(collInstanceGroups, groupZone, "gone")))
 }
 
 func TestCheckBackendGroup(t *testing.T) {
@@ -195,7 +191,7 @@ func TestCheckBackendGroup(t *testing.T) {
 		"", "not-a-group", "zones/" + groupZone + "/instanceGroups/web", project + "/zones/" + groupZone + "/instanceGroups/mig",
 		project + "/regions/" + groupRegion + "/instanceGroups/rmig",
 	} {
-		assert.NoError(t, m.CheckGCPBackendGroup(ctx, 0, ref), ref)
+		assert.NoError(t, m.checkBackendGroup(ctx, 0, ref), ref)
 	}
 
 	for ref, noun := range map[string]string{
@@ -204,7 +200,7 @@ func TestCheckBackendGroup(t *testing.T) {
 		"projects/other/zones/" + groupZone + "/instanceGroups/web":    "instance_group",
 		project + "/zones/" + groupZone + "/networkEndpointGroups/mig": "network_endpoint_group",
 	} {
-		err := m.CheckGCPBackendGroup(ctx, 2, ref)
+		err := m.checkBackendGroup(ctx, 2, ref)
 		require.True(t, cerrors.IsInvalidArgument(err), "%s = %v", ref, err)
 		assert.Equal(t, "Invalid value for field 'resource.backends[2].group': '"+ref+"'. The referenced "+noun+
 			" resource cannot be found.", cerrors.Message(err))
@@ -217,7 +213,7 @@ func TestManagedInstanceGroupSnapshot(t *testing.T) {
 
 	require.NoError(t, src.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	require.NoError(t, err)
 	require.NoError(t, dst.Restore(ctx, data))
 

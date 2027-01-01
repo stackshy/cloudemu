@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -21,8 +20,6 @@ const (
 	machineTypeF1Micro  = "f1-micro"
 	machineTypeG1Small  = "g1-small"
 )
-
-var _ driver.GCPMachineTypeCatalog = (*Mock)(nil)
 
 const (
 	mbPerGB = 1024
@@ -342,21 +339,6 @@ func KnownMachineType(name string) bool {
 	return ok
 }
 
-// LookupMachineTypeGCP is LookupMachineType for the wire layer.
-func (*Mock) LookupMachineTypeGCP(name string) (driver.GCPMachineType, error) {
-	mt, ok := LookupMachineType(name)
-	if !ok {
-		return driver.GCPMachineType{}, cerrors.New(cerrors.NotFound, "unknown machine type: "+name)
-	}
-
-	return mt, nil
-}
-
-// PredefinedMachineTypesGCP is PredefinedMachineTypes for the wire layer.
-func (*Mock) PredefinedMachineTypesGCP() []driver.GCPMachineType {
-	return PredefinedMachineTypes()
-}
-
 // vCPURange is the vCPU counts from first to last, step apart.
 type vCPURange struct{ first, last, step int64 }
 
@@ -520,4 +502,19 @@ func (s *customSeries) memory(vCPUs int64, extended bool) (memoryRange, bool) {
 	}
 
 	return memoryRange{}, false
+}
+
+// computeEngineMachineName reports whether name has the form of a Compute Engine
+// machine type: a custom one, or one of a series that has predefined types. The
+// portable API also launches with names of its own, such as "small".
+func computeEngineMachineName(name string) bool {
+	if customNameRe.MatchString(name) {
+		return true
+	}
+
+	series, _, found := strings.Cut(name, "-")
+
+	return found && slices.ContainsFunc(PredefinedMachineTypes(), func(mt MachineType) bool {
+		return strings.HasPrefix(mt.Name, series+"-")
+	})
 }

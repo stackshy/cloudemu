@@ -36,14 +36,8 @@ func Paginate[T any](items []T, pageToken string, maxResults int) (Page[T], erro
 		return Page[T]{Items: nil, HasMore: false}, nil
 	}
 
-	end := offset + maxResults
-	hasMore := false
-
-	if end >= len(items) {
-		end = len(items)
-	} else {
-		hasMore = true
-	}
+	end := End(offset, maxResults, len(items))
+	hasMore := end < len(items)
 
 	page := Page[T]{
 		Items:   items[offset:end],

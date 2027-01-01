@@ -18,7 +18,15 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
+)
+
+// Dimensions of the metrics this package emits.
+const (
+	dimLocation = "location"
+	dimEndpoint = "endpoint"
+	dimModel    = "model"
 )
 
 // Compile-time check that Mock implements the full Vertex AI surface.
@@ -61,41 +69,54 @@ type Mock struct {
 	nbTemplates    *memstore.Store[*driver.NotebookRuntimeTemplate]
 	nbRuntimes     *memstore.Store[*driver.NotebookRuntime]
 
-	operations *memstore.Store[*driver.Operation]
+	cacheConfigs *memstore.Store[driver.CacheConfig]     // set ones, by name
+	ragConfigs   *memstore.Store[driver.RAGEngineConfig] // set ones, by name
+
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
 
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
-// New creates a new Vertex AI mock.
-func New(opts *config.Options) *Mock {
+// New creates a new Vertex AI mock. The operations it returns are recorded in
+// ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
+		writes:         writes,
 		opts:           opts,
-		datasets:       memstore.New[*driver.Dataset](),
-		models:         memstore.New[*driver.Model](),
-		evaluations:    memstore.New[*driver.ModelEvaluation](),
-		endpoints:      memstore.New[*driver.Endpoint](),
-		customJobs:     memstore.New[*driver.CustomJob](),
-		batchJobs:      memstore.New[*driver.BatchPredictionJob](),
-		hpoJobs:        memstore.New[*driver.HyperparameterTuningJob](),
-		trainPipes:     memstore.New[*driver.TrainingPipeline](),
-		pipelineJobs:   memstore.New[*driver.PipelineJob](),
-		tuningJobs:     memstore.New[*driver.TuningJob](),
-		cachedContent:  memstore.New[*driver.CachedContent](),
-		featurestores:  memstore.New[*driver.Featurestore](),
-		entityTypes:    memstore.New[*driver.EntityType](),
-		entityRecords:  memstore.New[[]driver.FeatureNameValue](),
-		featureGroups:  memstore.New[*driver.FeatureGroup](),
-		features:       memstore.New[*driver.Feature](),
-		onlineStores:   memstore.New[*driver.FeatureOnlineStore](),
-		featureViews:   memstore.New[*driver.FeatureView](),
-		indexes:        memstore.New[*driver.Index](),
-		indexEndpoints: memstore.New[*driver.IndexEndpoint](),
-		metadataStores: memstore.New[*driver.MetadataStore](),
-		tensorboards:   memstore.New[*driver.Tensorboard](),
-		schedules:      memstore.New[*driver.Schedule](),
-		nbTemplates:    memstore.New[*driver.NotebookRuntimeTemplate](),
-		nbRuntimes:     memstore.New[*driver.NotebookRuntime](),
-		operations:     memstore.New[*driver.Operation](),
+		datasets:       memstore.New[*driver.Dataset](counted),
+		cacheConfigs:   memstore.New[driver.CacheConfig](counted),
+		ragConfigs:     memstore.New[driver.RAGEngineConfig](counted),
+		models:         memstore.New[*driver.Model](counted),
+		evaluations:    memstore.New[*driver.ModelEvaluation](counted),
+		endpoints:      memstore.New[*driver.Endpoint](counted),
+		customJobs:     memstore.New[*driver.CustomJob](counted),
+		batchJobs:      memstore.New[*driver.BatchPredictionJob](counted),
+		hpoJobs:        memstore.New[*driver.HyperparameterTuningJob](counted),
+		trainPipes:     memstore.New[*driver.TrainingPipeline](counted),
+		pipelineJobs:   memstore.New[*driver.PipelineJob](counted),
+		tuningJobs:     memstore.New[*driver.TuningJob](counted),
+		cachedContent:  memstore.New[*driver.CachedContent](counted),
+		featurestores:  memstore.New[*driver.Featurestore](counted),
+		entityTypes:    memstore.New[*driver.EntityType](counted),
+		entityRecords:  memstore.New[[]driver.FeatureNameValue](counted),
+		featureGroups:  memstore.New[*driver.FeatureGroup](counted),
+		features:       memstore.New[*driver.Feature](counted),
+		onlineStores:   memstore.New[*driver.FeatureOnlineStore](counted),
+		featureViews:   memstore.New[*driver.FeatureView](counted),
+		indexes:        memstore.New[*driver.Index](counted),
+		indexEndpoints: memstore.New[*driver.IndexEndpoint](counted),
+		metadataStores: memstore.New[*driver.MetadataStore](counted),
+		tensorboards:   memstore.New[*driver.Tensorboard](counted),
+		schedules:      memstore.New[*driver.Schedule](counted),
+		nbTemplates:    memstore.New[*driver.NotebookRuntimeTemplate](counted),
+		nbRuntimes:     memstore.New[*driver.NotebookRuntime](counted),
+		ops:            ops,
 	}
 }
 
@@ -146,31 +167,14 @@ func (*Mock) newEtag() string {
 	return idgen.GenerateID("")
 }
 
-// doneOp records and returns an already-complete operation for the given
-// location, carrying the response resource name in its metadata. The operation
-// lives under the resource's own project so a caller polls it at its path.
-func (m *Mock) doneOp(location, resourceName string) *driver.Operation {
-	name := "projects/" + m.projectOr(projectOf(resourceName)) + "/locations/" + orLocation(location) +
-		"/operations/" + m.newID()
-	op := &driver.Operation{
-		Name:     name,
-		Done:     true,
-		Metadata: map[string]any{"target": resourceName},
-		Response: map[string]any{"name": resourceName},
-	}
-	m.operations.Set(name, op)
-
-	return op
-}
-
 // emitMetric pushes an auto-metric to the wired monitoring backend (no-op when
 // monitoring is not set). Failures never affect the control plane.
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
+func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64, dims map[string]string) {
 	if m.monitoring == nil {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
+	_ = m.monitoring.PutMetricData(ctx, []mondriver.MetricDatum{{
 		Namespace: "aiplatform.googleapis.com", MetricName: metricName, Value: value,
 		Unit: "1", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})

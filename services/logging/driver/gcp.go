@@ -55,6 +55,9 @@ type ExclusionUpdate struct {
 // LogBasedMetric is a Cloud Logging log-based metric (logging.projects.metrics):
 // a counter/distribution metric whose value is derived from matching log entries.
 type LogBasedMetric struct {
+	// UpdateID is the target metric ID when supplied separately from Name.
+	// It is an input to UpdateLogMetric only.
+	UpdateID       string `json:"-"`
 	Name           string
 	Description    string
 	Filter         string
@@ -108,6 +111,13 @@ type ExponentialBuckets struct {
 type ExplicitBuckets struct {
 	Bounds []float64
 }
+
+// BucketOperationService identifies the operation records of async log bucket calls.
+// The prefix distinguishes them from Cloud Run and Cloud Functions on shared paths.
+const (
+	BucketOperationService = "logging"
+	BucketOperationPrefix  = "logging-"
+)
 
 // LogBucket is a Cloud Logging bucket (logging.projects.locations.buckets): a
 // retention container that log entries are stored in, either directly or via a
@@ -173,6 +183,9 @@ type SinkUpdate struct {
 	SetExclusions      bool
 	UsePartitioned     bool
 	SetUsePartitioned  bool
+	// Unmasked is an update without an updateMask. It sets the destination, the
+	// filter and includeChildren, whatever their Set flags say.
+	Unmasked bool
 	// WriterIdentity, when non-empty, requests a new writer identity:
 	// UniqueWriterIdentity or a custom service account. Empty leaves the stored
 	// identity unchanged.
@@ -218,6 +231,7 @@ type GCPLogEntry struct {
 	InsertID         string
 	Labels           map[string]string
 	TextPayload      string
+	TextPayloadSet   bool // distinguishes explicit empty text from an unset payload
 	JSONPayload      map[string]any
 	ProtoPayload     map[string]any
 	HTTPRequest      map[string]any
@@ -251,18 +265,18 @@ type ListEntriesRequest struct {
 	PageToken     string
 }
 
-// EntryErrors is returned by WriteEntries for a partialSuccess request whose
-// invalid entries were rejected. Err is one of the entry errors; Entries is
-// keyed by the entry's index in the request.
-type EntryErrors struct {
-	Err     error
+// EntryFailures is the detail of the error WriteEntries returns for a
+// partialSuccess request whose invalid entries were rejected. The error is one
+// of the entry errors; Entries is keyed by the entry's index in the request.
+type EntryFailures struct {
 	Entries map[int]error
 }
 
-func (e *EntryErrors) Error() string { return e.Err.Error() }
-
-// Unwrap exposes the representative error so callers can read its code.
-func (e *EntryErrors) Unwrap() error { return e.Err }
+// GCPAuditSink is the Cloud Logging backend as the server reports requests to
+// it. An audit entry is no call of the user, so it is not intercepted.
+type GCPAuditSink interface {
+	RecordAuditEntry(ctx context.Context, e *GCPLogEntry) error
+}
 
 // GCPLogging is an optional interface implemented by the GCP logging backend for
 // Cloud Logging surfaces (entries, sinks, exclusions, log-based metrics,
@@ -297,14 +311,17 @@ type GCPLogging interface {
 	DeleteLogMetric(ctx context.Context, project, name string) error
 
 	CreateBucket(ctx context.Context, project, location string, bucket *LogBucket) (*LogBucket, error)
+	CreateBucketAsync(ctx context.Context, project, location string, bucket *LogBucket) (*LogBucket, error)
 	GetBucket(ctx context.Context, project, location, name string) (*LogBucket, error)
 	ListBuckets(ctx context.Context, project, location string) ([]LogBucket, error)
 	UpdateBucket(ctx context.Context, project, location, name string, update *BucketUpdate) (*LogBucket, error)
+	UpdateBucketAsync(ctx context.Context, project, location, name string, update *BucketUpdate) (*LogBucket, error)
 	DeleteBucket(ctx context.Context, project, location, name string) error
 
 	CreateView(ctx context.Context, project, location, bucket string, view *LogView) (*LogView, error)
 	GetView(ctx context.Context, project, location, bucket, name string) (*LogView, error)
 	ListViews(ctx context.Context, project, location, bucket string) ([]LogView, error)
+	// UpdateView changes the fields in mask, or every field when it is empty.
 	UpdateView(ctx context.Context, project, location, bucket, name string, view *LogView, mask []string) (*LogView, error)
 	DeleteView(ctx context.Context, project, location, bucket, name string) error
 }

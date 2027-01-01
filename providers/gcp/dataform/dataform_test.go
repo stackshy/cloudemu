@@ -7,6 +7,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/dataform"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
@@ -165,7 +167,7 @@ func TestSnapshotRestore(t *testing.T) {
 	_, err := m.CreateRepository(ctx, baseConfig())
 	requireNoError(t, err)
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newMock()
@@ -198,4 +200,29 @@ func TestReadsAreIsolated(t *testing.T) {
 
 	assertEqual(t, string(fresh.GitRemoteSettings), string(baseConfig().GitRemoteSettings))
 	assertEqual(t, fresh.Labels["env"], "dev")
+}
+
+func TestConfigDefaultKeyAndWildcardMask(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	cfg := &dfdriver.Config{Project: "proj", Location: "us-central1", DefaultKMSKeyName: "projects/proj/keys/default"}
+
+	if _, err := m.UpdateConfig(ctx, cfg, []string{"*"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("wildcard mask = %v, want InvalidArgument", err)
+	}
+
+	_, err := m.UpdateConfig(ctx, cfg, nil)
+	requireNoError(t, err)
+
+	repo, err := m.CreateRepository(ctx, baseConfig())
+	requireNoError(t, err)
+
+	assertEqual(t, repo.KmsKeyName, cfg.DefaultKMSKeyName)
+
+	own := baseConfig()
+	own.ID, own.KmsKeyName = "repo2", "projects/proj/keys/own"
+
+	repo, err = m.CreateRepository(ctx, own)
+	requireNoError(t, err)
+	assertEqual(t, repo.KmsKeyName, own.KmsKeyName)
 }

@@ -15,15 +15,16 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newBatchTestServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	d := gcpserver.DriversFrom(cloudemu.NewGCP())
+	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("cloudemu", "demo")))
 	ts := httptest.NewServer(gcpserver.New(d))
 	t.Cleanup(ts.Close)
 
@@ -254,7 +255,7 @@ func TestComputeBatchCallWithoutVersion(t *testing.T) {
 // TestComputeBatchAuditsEachCall checks that a batched write gets its own audit
 // entry and the batch request around it gets none.
 func TestComputeBatchAuditsEachCall(t *testing.T) {
-	p := cloudemu.NewGCP()
+	p := cloudemu.NewGCP(config.WithGCPProjects("cloudemu", "demo"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
 	t.Cleanup(ts.Close)
 
@@ -266,7 +267,7 @@ func TestComputeBatchAuditsEachCall(t *testing.T) {
 		t.Fatalf("batched insert: %+v", parts)
 	}
 
-	events, err := p.CloudLogging.GetLogEvents(projectctx.WithProject(t.Context(), "demo"),
+	events, err := p.CloudLogging.GetLogEvents(scope.WithProject(t.Context(), "demo"),
 		&logdriver.LogQueryInput{LogGroup: auditLogName})
 	if err != nil || len(events) != 1 || !strings.Contains(events[0].Message, "disks") {
 		t.Fatalf("project audit log = %+v, %v, want the one insert", events, err)
@@ -282,7 +283,7 @@ func TestComputeBatchAuditsEachCall(t *testing.T) {
 // TestComputeBatchAuth checks that the credentials of the batch request apply
 // to its calls.
 func TestComputeBatchAuth(t *testing.T) {
-	d := gcpserver.DriversFrom(cloudemu.NewGCP())
+	d := gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("cloudemu", "demo")))
 	d.EnforceAuth, d.AdminToken = true, "batch-admin"
 	ts := httptest.NewServer(gcpserver.New(d))
 	t.Cleanup(ts.Close)

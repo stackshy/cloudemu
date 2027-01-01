@@ -4,45 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/servicenetworking/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
-
 type serviceNetworkingSnapshot struct {
-	Connections map[string]json.RawMessage `json:"connections,omitempty"`
+	Connections map[string]driver.Connection `json:"connections,omitempty"`
 }
 
-// Snapshot captures every connection. includeAssets is unused.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
 
-	snap := serviceNetworkingSnapshot{Connections: make(map[string]json.RawMessage, len(m.connections))}
-	for n, c := range m.connections {
-		snap.Connections[n] = slices.Clone(c)
-	}
-
-	return json.Marshal(snap)
+// Snapshot captures every connection. IncludeBodies is unused.
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	return snapshot.Encoded(serviceNetworkingSnapshot{Connections: m.connections.All()})
 }
 
 // Restore replaces the connections with the snapshot's.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap serviceNetworkingSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("servicenetworking: parse snapshot: %w", err)
 	}
 
-	conns := make(map[string]json.RawMessage, len(snap.Connections))
-	for n, c := range snap.Connections {
-		conns[n] = slices.Clone(c)
-	}
+	m.connections.Clear()
 
-	m.mu.Lock()
-	m.connections = conns
-	m.mu.Unlock()
+	for network, c := range snap.Connections {
+		m.connections.Set(network, c)
+	}
 
 	return nil
 }

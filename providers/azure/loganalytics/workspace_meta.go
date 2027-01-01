@@ -1,15 +1,21 @@
 package loganalytics
 
 import (
+	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"maps"
-	"sort"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
+
+var _ driver.AzureLogging = (*Mock)(nil)
 
 // Workspace retention bounds (Configure data retention): 30 to 730 days, and a
 // fixed 7 days on the legacy Free tier.
@@ -19,89 +25,20 @@ const (
 	freeRetentionDays = 7
 	skuFree           = "free"
 	defaultSKUName    = "PerGB2018"
-	accessEnabled     = "Enabled"
-	noDailyQuota      = -1
 )
 
-// WorkspaceMeta holds the Azure-only ARM attributes of a workspace that the
-// portable log group has no field for: the location supplied on create, the
-// workspace GUID (customerId) Azure assigns, the pricing SKU and the writable
-// settings azurerm reads back.
-type WorkspaceMeta struct {
-	Location   string            `json:"location,omitempty"`
-	CustomerID string            `json:"customerId"`
-	SKU        string            `json:"sku"`
-	Settings   WorkspaceSettings `json:"settings"`
-}
-
-// WorkspaceSettings are the writable workspace properties: features, public
-// network access, the CMK-for-query flag and the daily cap. Empty fields read
-// back as the real defaults.
-type WorkspaceSettings struct {
-	Features        map[string]any `json:"features,omitempty"`
-	IngestionAccess string         `json:"ingestionAccess,omitempty"`
-	QueryAccess     string         `json:"queryAccess,omitempty"`
-	ForceCmk        *bool          `json:"forceCmk,omitempty"`
-	DailyQuotaGb    *float64       `json:"dailyQuotaGb,omitempty"`
-}
-
-// EffectiveFeatures returns properties.features: what the caller sent over the
-// real defaults. azurerm polls a new workspace until
-// enableLogAccessUsingOnlyResourcePermissions is present.
-func (s *WorkspaceSettings) EffectiveFeatures() map[string]any {
-	out := map[string]any{
-		"enableLogAccessUsingOnlyResourcePermissions": true,
-		"legacy":        0,
-		"searchVersion": 1,
-	}
-
-	maps.Copy(out, s.Features)
-
-	return out
-}
-
-// DailyQuota returns the daily cap in GB, -1 when uncapped.
-func (s *WorkspaceSettings) DailyQuota() float64 {
-	if s.DailyQuotaGb != nil {
-		return *s.DailyQuotaGb
-	}
-
-	return noDailyQuota
-}
-
-// Access returns v, or Enabled when unset.
-func Access(v string) string {
-	if v == "" {
-		return accessEnabled
-	}
-
-	return v
-}
-
-// ChildResource is a stored workspace child (savedSearch, table, dataExport).
-type ChildResource struct {
-	Workspace  string         `json:"workspace"`
-	Kind       string         `json:"kind"`
-	Name       string         `json:"name"`
-	Etag       string         `json:"etag,omitempty"`
-	Properties map[string]any `json:"properties,omitempty"`
-}
-
 // ARMState holds the workspace ARM metadata and child resources, keyed by the
-// workspace key the wire layer builds (subscription/resourceGroup/name).
+// workspace's group key (subscription/resourceGroup/name).
 type ARMState struct {
-	meta     *memstore.Store[*WorkspaceMeta]
-	children *memstore.Store[*ChildResource]
+	meta     *memstore.Store[*driver.WorkspaceMeta]
+	children *memstore.Store[*driver.ChildResource]
+	// writeMu keeps the read and the write of a workspace's settings together.
+	writeMu sync.Mutex
 }
 
 // NewARMState returns empty ARM state.
-func NewARMState() *ARMState {
-	return &ARMState{meta: memstore.New[*WorkspaceMeta](), children: memstore.New[*ChildResource]()}
-}
-
-// ARM returns the mock's persisted ARM state.
-func (m *Mock) ARM() *ARMState {
-	return m.arm
+func NewARMState(opts ...memstore.Option) *ARMState {
+	return &ARMState{meta: memstore.New[*driver.WorkspaceMeta](opts...), children: memstore.New[*driver.ChildResource](opts...)}
 }
 
 // ValidateWorkspace checks a workspace's retention against its SKU. retention 0
@@ -130,14 +67,151 @@ func ValidateWorkspace(sku string, retention int) error {
 	return nil
 }
 
+// CreateOrUpdateWorkspace creates a workspace or updates the one of that name
+// in the scope. The settings are replaced, as a PUT does; an empty location,
+// SKU or tag map and a zero retention keep the stored value.
+func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	key := m.groupKey(cfg.Scope, cfg.Name)
+
+	sku := cfg.SKU
+	if sku == "" {
+		sku = m.arm.SKU(key)
+	}
+
+	if err := ValidateWorkspace(sku, cfg.RetentionDays); err != nil {
+		return nil, false, err
+	}
+
+	created := !m.groups.Has(key)
+
+	write := m.UpdateLogGroup
+	if created {
+		write = m.CreateLogGroup
+	}
+
+	info, err := write(ctx, cfg.LogGroupConfig)
+	if err != nil {
+		return nil, false, err
+	}
+
+	meta := m.arm.UpsertMeta(key, info.ResourceID, cfg.Location, cfg.SKU, cfg.Settings)
+
+	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, created, nil
+}
+
+// UpdateWorkspace changes an existing workspace, or returns NotFound. Only the
+// fields cfg sets are changed. A workspace never moves, so a location is ignored.
+func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	cur, err := m.GetWorkspace(ctx, cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg.SKU != "" || cfg.RetentionDays != 0 {
+		err = ValidateWorkspace(cmp.Or(cfg.SKU, cur.Meta.SKU), cmp.Or(cfg.RetentionDays, cur.RetentionDays))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	info, err := m.UpdateLogGroup(ctx, cfg.LogGroupConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	key := m.groupKey(cfg.Scope, cfg.Name)
+	settings := mergeSettings(&cur.Meta.Settings, &cfg.Settings)
+	meta := m.arm.UpsertMeta(key, info.ResourceID, "", cfg.SKU, settings)
+
+	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, nil
+}
+
+// mergeSettings lays the settings set in patch over old. Features are merged
+// key by key.
+func mergeSettings(old, patch *driver.WorkspaceSettings) driver.WorkspaceSettings {
+	out := *old
+
+	if len(patch.Features) > 0 {
+		features := maps.Clone(old.Features)
+		if features == nil {
+			features = map[string]any{}
+		}
+
+		maps.Copy(features, patch.Features)
+		out.Features = features
+	}
+
+	out.IngestionAccess = cmp.Or(patch.IngestionAccess, old.IngestionAccess)
+	out.QueryAccess = cmp.Or(patch.QueryAccess, old.QueryAccess)
+	out.ForceCmk = cmp.Or(patch.ForceCmk, old.ForceCmk)
+	out.DailyQuotaGb = cmp.Or(patch.DailyQuotaGb, old.DailyQuotaGb)
+
+	return out
+}
+
+// GetWorkspace returns the workspace of that name in the resource group, or
+// NotFound.
+func (m *Mock) GetWorkspace(ctx context.Context, subscription, resourceGroup, name string) (*driver.Workspace, error) {
+	info, err := m.GetLogGroupScoped(ctx, subscription, resourceGroup, name)
+	if err != nil {
+		return nil, err
+	}
+
+	return m.withMeta(info), nil
+}
+
+// ListWorkspaces returns the workspaces in the scope, ordered by scope and name.
+func (m *Mock) ListWorkspaces(ctx context.Context, filter scope.Scope) ([]driver.Workspace, error) {
+	infos, err := m.ListLogGroups(ctx, filter)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]driver.Workspace, len(infos))
+	for i := range infos {
+		out[i] = *m.withMeta(&infos[i])
+	}
+
+	return out, nil
+}
+
+// withMeta joins a log group with the ARM metadata of its workspace.
+func (m *Mock) withMeta(info *driver.LogGroupInfo) *driver.Workspace {
+	return &driver.Workspace{LogGroupInfo: *info, Meta: *m.arm.Meta(m.groupKey(info.Scope, info.Name), info.ResourceID)}
+}
+
+// DeleteWorkspace deletes a workspace with its metadata and child resources,
+// or returns NotFound.
+func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	// Deferred before the lock, so it runs after the unlock.
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.OperationalInsights/workspaces", name)
+
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	key := m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name)
+	if !m.groups.Delete(key) {
+		return cerrors.Newf(cerrors.NotFound, "log group %q not found", name)
+	}
+
+	m.arm.DeleteWorkspace(key)
+
+	return nil
+}
+
 // UpsertMeta records a workspace's metadata on create/update. The customerId
 // GUID is assigned once and kept across updates.
-func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings WorkspaceSettings) *WorkspaceMeta {
-	meta := &WorkspaceMeta{CustomerID: workspaceGUID(resourceID)}
+func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings driver.WorkspaceSettings) *driver.WorkspaceMeta {
+	meta := &driver.WorkspaceMeta{CustomerID: workspaceGUID(resourceID)}
 
 	if old, ok := s.meta.Get(key); ok {
-		clone := *old
-		meta = &clone
+		meta = cloneMeta(old)
 	}
 
 	if location != "" {
@@ -151,24 +225,40 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings Wo
 	}
 
 	meta.Settings = settings
-	s.meta.Set(key, meta)
+	s.meta.Set(key, cloneMeta(meta))
 
-	clone := *meta
+	return meta
+}
 
-	return &clone
+// cloneMeta returns a copy that shares no map or pointer with meta.
+func cloneMeta(meta *driver.WorkspaceMeta) *driver.WorkspaceMeta {
+	out := *meta
+	out.Settings.Features, _ = memstore.CloneTree(meta.Settings.Features).(map[string]any)
+	out.Settings.ForceCmk = clonePtr(meta.Settings.ForceCmk)
+	out.Settings.DailyQuotaGb = clonePtr(meta.Settings.DailyQuotaGb)
+
+	return &out
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+
+	v := *p
+
+	return &v
 }
 
 // Meta returns a workspace's metadata, synthesizing defaults for one created
 // through the portable logging API: a deterministic customerId, the default
 // SKU, and no location.
-func (s *ARMState) Meta(key, resourceID string) *WorkspaceMeta {
+func (s *ARMState) Meta(key, resourceID string) *driver.WorkspaceMeta {
 	if meta, ok := s.meta.Get(key); ok {
-		clone := *meta
-
-		return &clone
+		return cloneMeta(meta)
 	}
 
-	return &WorkspaceMeta{CustomerID: workspaceGUID(resourceID), SKU: defaultSKUName}
+	return &driver.WorkspaceMeta{CustomerID: workspaceGUID(resourceID), SKU: defaultSKUName}
 }
 
 // SKU returns the stored SKU of a workspace, or "".
@@ -191,42 +281,6 @@ func (s *ARMState) DeleteWorkspace(key string) {
 			s.children.Delete(k)
 		}
 	}
-}
-
-func childKey(workspace, kind, name string) string {
-	return workspace + "|" + kind + "|" + name
-}
-
-// SetChild stores a workspace child.
-func (s *ARMState) SetChild(res *ChildResource) {
-	s.children.Set(childKey(res.Workspace, res.Kind, res.Name), res)
-}
-
-// Child returns a workspace child.
-func (s *ARMState) Child(workspace, kind, name string) (*ChildResource, bool) {
-	return s.children.Get(childKey(workspace, kind, name))
-}
-
-// DeleteChild removes a workspace child, reporting whether it existed.
-func (s *ARMState) DeleteChild(workspace, kind, name string) bool {
-	return s.children.Delete(childKey(workspace, kind, name))
-}
-
-// Children returns a workspace's children of one kind sorted by name.
-func (s *ARMState) Children(workspace, kind string) []*ChildResource {
-	prefix := workspace + "|" + kind + "|"
-
-	var out []*ChildResource
-
-	for k, c := range s.children.All() {
-		if strings.HasPrefix(k, prefix) {
-			out = append(out, c)
-		}
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-
-	return out
 }
 
 // workspaceGUID derives a stable RFC-4122-shaped GUID from the workspace's ARM

@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,7 +27,7 @@ func TestACLSnapshotRestoreKeepsBucketDefaultAndObjectACLs(t *testing.T) {
 	require.NoError(t, src.CreateBucket(ctx, "empty"))
 	require.NoError(t, src.ReplaceACLGCS(ctx, "empty", aclScopeBucket, "", []byte(`[]`)))
 
-	snap, err := src.Snapshot(ctx, true)
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	require.NoError(t, err)
 
 	dst := newTestMock()
@@ -64,4 +66,23 @@ func TestACLRejectedWhileUBLAEnabled(t *testing.T) {
 
 	// A plain write on a UBLA bucket works and carries no legacy ACL.
 	require.NoError(t, m.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
+}
+
+func TestACLProjectEntityByID(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	m.SetProjectNumbers(func(id string) string { return map[string]string{"demo-123": "555"}[id] })
+	require.NoError(t, m.CreateBucket(ctx, "bucket"))
+
+	raw, err := m.SetACLGCS(ctx, "bucket", aclScopeBucket, "", aclModeInsert,
+		[]byte(`{"entity":"project-viewers-demo-123","role":"READER"}`))
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"projectNumber":"555"`)
+
+	require.NoError(t, m.ReplaceACLGCS(ctx, "bucket", aclScopeDefaultObject, "",
+		[]byte(`[{"entity":"project-editors-demo-123","role":"READER"}]`)))
+
+	raw, err = m.ListACLGCS(ctx, "bucket", aclScopeDefaultObject, "")
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), `"projectNumber":"555"`)
 }

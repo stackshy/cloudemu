@@ -1,0 +1,26 @@
+package driver
+
+import "context"
+
+// GCPCatalog is what Google Cloud offers, which no caller can change. A name it
+// does not have is a NotFound.
+type GCPCatalog interface {
+	GetRegionGCP(ctx context.Context, name string) (*GCPRegion, error)
+	GetZoneGCP(ctx context.Context, name string) (*GCPZone, error)
+	// GetMachineTypeGCP returns a predefined or custom machine type.
+	GetMachineTypeGCP(ctx context.Context, name string) (*GCPMachineType, error)
+	// ListMachineTypesGCP returns the predefined machine types, by name.
+	ListMachineTypesGCP(ctx context.Context) ([]GCPMachineType, error)
+	// ListDiskTypesGCP returns the disk types of a zone or, for the scope
+	// "regions", of a region. No other scope has any.
+	ListDiskTypesGCP(ctx context.Context, scope, location string) ([]GCPDiskType, error)
+	// GetPublicImageGCP returns an image of a public image project.
+	GetPublicImageGCP(ctx context.Context, project, name string) (*GCPPublicImage, error)
+	PublicImageFromFamilyGCP(ctx context.Context, project, family string) (*GCPPublicImage, error)
+}
+
+// GCPZone is one Google Cloud zone.
+type GCPZone struct {
+	Name   string
+	Region string
+}

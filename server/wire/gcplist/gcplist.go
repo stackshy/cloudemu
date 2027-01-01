@@ -7,14 +7,11 @@ package gcplist
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"net/url"
 	"sort"
 	"strconv"
 	"strings"
-	"time"
 )
 
 // ComputeMaxResults is the Compute Engine default and maximum for maxResults
@@ -28,40 +25,24 @@ var (
 	ErrInvalidMaxResults = errors.New("invalid value for field 'maxResults': must be between 0 and 500")
 	// ErrInvalidPageToken reports a pageToken this server did not issue.
 	ErrInvalidPageToken = errors.New("invalid value for field 'pageToken': invalid page token")
-	// ErrInvalidOrderBy reports an orderBy that lists cannot be sorted by.
-	ErrInvalidOrderBy = errors.New("invalid value for field 'orderBy'")
-)
-
-const (
-	orderByName    = "name"
-	orderByCreated = "creationTimestamp"
-	orderAsc       = "asc"
-	orderDesc      = "desc"
-
-	// sortableTime is RFC 3339 in UTC with a fixed width, so that times sort
-	// as strings.
-	sortableTime = "2006-01-02T15:04:05.000000000Z"
 )
 
 // Params is one parsed page request.
 type Params struct {
 	Size  int
 	Token string
-	// ByCreated orders by creation time instead of name.
-	ByCreated bool
-	// Desc reverses the order.
-	Desc bool
+	Order Order
 }
 
 // Compute reads the Compute Engine maxResults, pageToken and orderBy query
-// parameters. An absent or zero maxResults means the default of 500, and an
-// absent orderBy means by name.
+// parameters. An absent or zero maxResults means the default of 500.
 func Compute(q url.Values) (Params, error) {
-	p := Params{Size: ComputeMaxResults, Token: q.Get("pageToken")}
-
-	if err := p.setOrder(q.Get("orderBy")); err != nil {
+	order, err := parseOrder(q.Get("orderBy"))
+	if err != nil {
 		return Params{}, err
 	}
+
+	p := Params{Size: ComputeMaxResults, Token: q.Get("pageToken"), Order: order}
 
 	raw := q.Get("maxResults")
 	if raw == "" {
@@ -80,99 +61,64 @@ func Compute(q url.Values) (Params, error) {
 	return p, nil
 }
 
-// setOrder reads an orderBy value: a field, optionally followed by a direction.
-func (p *Params) setOrder(orderBy string) error {
-	if orderBy == "" {
-		return nil
-	}
-
-	field, direction, _ := strings.Cut(strings.TrimSpace(orderBy), " ")
-	direction = strings.ToLower(strings.TrimSpace(direction))
-
-	if (field != orderByName && field != orderByCreated) ||
-		(direction != "" && direction != orderAsc && direction != orderDesc) {
-		return fmt.Errorf("%w: '%s'. Lists can be ordered by 'name' or 'creationTimestamp', optionally followed by 'asc' or 'desc'",
-			ErrInvalidOrderBy, orderBy)
-	}
-
-	p.ByCreated = field == orderByCreated
-	p.Desc = direction == orderDesc
-
-	return nil
-}
-
-// created is the creation time of a list item as a string that sorts by time,
-// or "" when the item has none. An operation has an insertTime instead.
-func created(item any) string {
-	raw, err := json.Marshal(item)
-	if err != nil {
-		return ""
-	}
-
-	var times struct {
-		CreationTimestamp string `json:"creationTimestamp"`
-		InsertTime        string `json:"insertTime"`
-	}
-
-	err = json.Unmarshal(raw, &times)
-	if err != nil {
-		return ""
-	}
-
-	if times.CreationTimestamp == "" {
-		times.CreationTimestamp = times.InsertTime
-	}
-
-	at, err := time.Parse(time.RFC3339, times.CreationTimestamp)
-	if err != nil {
-		return ""
-	}
-
-	return at.UTC().Format(sortableTime)
-}
-
-// Page sorts items by key (keys must be unique), descending when p says so, and
-// returns the page p selects plus the token for the next page, which is empty on the last page.
-// The page is never nil, so an empty list encodes as []. Only a token that
-// does not decode is rejected.
+// Page sorts items by p.Order, or by key (keys must be unique) when it is
+// unset, and returns the page p selects plus the token for the next page, which
+// is empty on the last page. The page is never nil, so an empty list encodes as
+// []. A token is rejected when it does not decode or was issued for another
+// order.
 func Page[T any](items []T, key func(T) string, p Params) (page []T, next string, err error) {
+	sorted := make([]keyed[T], len(items))
+	for i, it := range items {
+		sorted[i] = keyed[T]{key: p.Order.sortKey(it, key(it)), item: it}
+	}
+
 	before := func(a, b string) bool { return a < b }
-	if p.Desc {
+	if p.Order.descending() {
 		before = func(a, b string) bool { return a > b }
 	}
 
-	sort.SliceStable(items, func(i, j int) bool { return before(key(items[i]), key(items[j])) })
+	sort.SliceStable(sorted, func(i, j int) bool { return before(sorted[i].key, sorted[j].key) })
 
 	start := 0
 
 	if p.Token != "" {
-		after, ok := decodeToken(p.Token)
+		after, ok := decodeToken(p.Token, p.Order)
 		if !ok {
 			return nil, "", ErrInvalidPageToken
 		}
 
-		start = sort.Search(len(items), func(i int) bool { return before(after, key(items[i])) })
+		start = sort.Search(len(sorted), func(i int) bool { return before(after, sorted[i].key) })
 	}
 
-	end := min(start+p.Size, len(items))
+	end := min(start+p.Size, len(sorted))
 
 	page = make([]T, 0, end-start)
-	page = append(page, items[start:end]...)
+	for _, k := range sorted[start:end] {
+		page = append(page, k.item)
+	}
 
-	if end < len(items) && end > start {
-		next = base64.RawURLEncoding.EncodeToString([]byte(tokenPrefix + key(items[end-1])))
+	if end < len(sorted) && end > start {
+		next = encodeToken(sorted[end-1].key, p.Order)
 	}
 
 	return page, next, nil
 }
 
-func decodeToken(token string) (string, bool) {
+// keyed is an item with the key it sorts by.
+type keyed[T any] struct {
+	key  string
+	item T
+}
+
+func encodeToken(after string, order Order) string {
+	return base64.RawURLEncoding.EncodeToString([]byte(string(order) + tokenPrefix + after))
+}
+
+func decodeToken(token string, order Order) (string, bool) {
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil {
 		return "", false
 	}
 
-	after, ok := strings.CutPrefix(string(raw), tokenPrefix)
-
-	return after, ok
+	return strings.CutPrefix(string(raw), string(order)+tokenPrefix)
 }

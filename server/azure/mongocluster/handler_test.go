@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
 	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
 )
@@ -337,14 +338,29 @@ func TestMatchesDistinctFromCosmosDB(t *testing.T) {
 
 	mongo, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		clusterBase+"mongo1"+apiVer, nil)
-	if !h.Matches(mongo) {
+	if !servetest.Claims(h, mongo) {
 		t.Error("handler should match a mongoClusters path")
 	}
 
 	// The Cosmos DB core resource type must NOT be captured by this handler.
 	accounts, _ := http.NewRequestWithContext(context.Background(), http.MethodGet,
 		"/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/acct1"+apiVer, nil)
-	if h.Matches(accounts) {
+	if servetest.Claims(h, accounts) {
 		t.Error("handler must NOT match Microsoft.DocumentDB/databaseAccounts")
+	}
+}
+
+func TestPutRestoreFromMissingSourceIsNotFound(t *testing.T) {
+	srv := newServer(t)
+
+	body := `{"location":"West US 2","properties":{"createMode":"PointInTimeRestore","restoreParameters":{"sourceResourceId":"/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.DocumentDB/mongoClusters/missing","pointInTimeUTC":"2020-01-01T00:00:00Z"}}}`
+
+	code, raw := do(t, srv, http.MethodPut, clusterBase+"rs1"+apiVer, body)
+	if code != http.StatusNotFound {
+		t.Fatalf("PUT a restore from a missing source: status %d, body %s, want %d", code, raw, http.StatusNotFound)
+	}
+
+	if code, _ := do(t, srv, http.MethodGet, clusterBase+"rs1"+apiVer, ""); code != http.StatusNotFound {
+		t.Fatalf("a refused restore must not create the cluster, GET answered %d", code)
 	}
 }

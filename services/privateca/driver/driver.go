@@ -80,6 +80,8 @@ type Operation struct {
 // resource collections share the same CRUD/LRO shapes; certificateAuthorities add
 // the CA lifecycle verbs and certificates add revoke (and complete synchronously,
 // returning the resource rather than an operation).
+//
+//cloudemu:primary
 type PrivateCA interface {
 	CreateCaPool(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetCaPool(ctx context.Context, project, location, id string) (*Resource, error)

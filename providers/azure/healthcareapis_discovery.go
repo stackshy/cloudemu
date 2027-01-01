@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
+	"github.com/stackshy/cloudemu/v2/services/healthcareapis/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -24,7 +25,7 @@ func (d healthcareApisDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(w *healthcareapis.Workspace) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(w *driver.Workspace) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if w.ProvisioningState != "" {
 			props["provisioningState"] = w.ProvisioningState

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -108,7 +109,7 @@ func (h *Handler) endpointAction(w http.ResponseWriter, r *http.Request, p *vPat
 		// requests aren't collapsed to non-streaming.
 		h.runGenAI(w, r, p.name, p.action)
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown endpoint action: "+p.action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown endpoint action: "+p.action))
 	}
 }
 
@@ -257,7 +258,7 @@ func (h *Handler) deployModel(w http.ResponseWriter, r *http.Request, endpoint s
 		deployed = deployedModelJSON(&ep.DeployedModels[n-1])
 	}
 
-	writeResourceOp(w, op, map[string]any{"deployedModel": deployed}, "DeployModelResponse")
+	writeResourceOp(w, op, map[string]any{deployedModelField: deployed}, "DeployModelResponse")
 }
 
 func (h *Handler) undeployModel(w http.ResponseWriter, r *http.Request, endpoint string) {
@@ -293,15 +294,6 @@ func (h *Handler) predict(w http.ResponseWriter, r *http.Request, endpoint strin
 		Endpoint: endpoint, Instances: req.Instances, Parameters: req.Parameters,
 	})
 	if err != nil {
-		// Real Vertex AI returns HTTP 400 FAILED_PRECONDITION when the endpoint
-		// has no deployed models; the shared codec maps FailedPrecondition to 409,
-		// so surface the 400 here to match the wire contract.
-		if cerrors.IsFailedPrecondition(err) {
-			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
-
-			return
-		}
-
 		writeCErr(w, err)
 
 		return
@@ -318,7 +310,7 @@ func (h *Handler) predict(w http.ResponseWriter, r *http.Request, endpoint strin
 func (h *Handler) rawPredict(w http.ResponseWriter, r *http.Request, endpoint string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxBodyBytes))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "badRequest", "failed to read body")
+		writeCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, "failed to read body"))
 
 		return
 	}

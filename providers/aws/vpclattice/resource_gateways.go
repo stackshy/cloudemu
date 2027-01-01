@@ -13,10 +13,8 @@ func resourceGatewayNotFound(id string) error {
 }
 
 func (m *Mock) cloneResourceGateway(g *driver.ResourceGateway) driver.ResourceGateway {
-	out := *g
+	out := *g.Clone()
 	out.Status = m.observe(g.ID, g.Status)
-	out.SecurityGroupIDs = append([]string(nil), g.SecurityGroupIDs...)
-	out.SubnetIDs = append([]string(nil), g.SubnetIDs...)
 
 	return out
 }
@@ -79,16 +77,20 @@ func (m *Mock) UpdateResourceGateway(
 
 	id := idFromIdentifier(identifier)
 
-	g, ok := m.resourceGws.Get(id)
-	if !ok {
+	var g *driver.ResourceGateway
+
+	if found, _ := m.resourceGws.Mutate(id, func(p **driver.ResourceGateway) error {
+		g = *p
+		if securityGroupIDs != nil {
+			g.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
+		}
+
+		g.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, resourceGatewayNotFound(id)
 	}
-
-	if securityGroupIDs != nil {
-		g.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
-	}
-
-	g.LastUpdatedAt = m.now()
 
 	out := m.cloneResourceGateway(g)
 

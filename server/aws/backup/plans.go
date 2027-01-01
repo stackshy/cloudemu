@@ -108,8 +108,8 @@ func (h *Handler) getPlan(w http.ResponseWriter, r *http.Request, id string) {
 
 	body := planCreateResponse(p)
 	body["BackupPlan"] = toPlanBody(&v.Body)
-	body["CreationDate"] = epochSeconds(v.CreationDate)
-	body["VersionId"] = v.VersionID
+	body[fieldCreationDate] = epochSeconds(v.CreationDate)
+	body[fieldVersionID] = v.VersionID
 
 	putString(body, "CreatorRequestId", p.CreatorRequestID)
 
@@ -151,9 +151,9 @@ func (h *Handler) deletePlan(w http.ResponseWriter, r *http.Request, id string) 
 	}
 
 	writeJSON(w, map[string]any{
-		"BackupPlanId":  p.BackupPlanID,
-		"BackupPlanArn": p.BackupPlanArn,
-		"VersionId":     p.Current().VersionID,
+		fieldBackupPlanID:  p.BackupPlanID,
+		fieldBackupPlanArn: p.BackupPlanArn,
+		fieldVersionID:     p.Current().VersionID,
 	})
 }
 
@@ -201,10 +201,10 @@ func (h *Handler) listPlanVersions(w http.ResponseWriter, r *http.Request, id st
 func planCreateResponse(p *driver.Plan) map[string]any {
 	cur := p.Current()
 	body := map[string]any{
-		"BackupPlanArn": p.BackupPlanArn,
-		"BackupPlanId":  p.BackupPlanID,
-		"CreationDate":  epochSeconds(cur.CreationDate),
-		"VersionId":     cur.VersionID,
+		fieldBackupPlanArn: p.BackupPlanArn,
+		fieldBackupPlanID:  p.BackupPlanID,
+		fieldCreationDate:  epochSeconds(cur.CreationDate),
+		fieldVersionID:     cur.VersionID,
 	}
 
 	if adv := toAdvanced(cur.Body.AdvancedBackupSettings); adv != nil {

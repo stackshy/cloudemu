@@ -14,8 +14,7 @@ import (
 func (h *Handler) requireAz(w http.ResponseWriter) (notifdriver.AzureNotificationHubs, bool) {
 	az, ok := h.az()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"authorization rules are not supported by this notification driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "authorization rules are not supported by this notification driver"))
 
 		return nil, false
 	}

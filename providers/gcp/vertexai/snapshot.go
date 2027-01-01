@@ -8,7 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // vertexaiSnapshot is the full serialized state of the Vertex AI mock. Every
 // store's value type is fully exported (driver.*), so each round-trips through
@@ -40,18 +40,22 @@ type vertexaiSnapshot struct {
 	Schedules      json.RawMessage `json:"schedules,omitempty"`
 	NBTemplates    json.RawMessage `json:"nbTemplates,omitempty"`
 	NBRuntimes     json.RawMessage `json:"nbRuntimes,omitempty"`
-	Operations     json.RawMessage `json:"operations,omitempty"`
+	CacheConfigs   json.RawMessage `json:"cacheConfigs,omitempty"`
+	RAGConfigs     json.RawMessage `json:"ragEngineConfigs,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Vertex AI holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap vertexaiSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *vertexaiSnapshot) error {
@@ -84,7 +88,8 @@ func (m *Mock) snapshotStores(snap *vertexaiSnapshot) error {
 		{&snap.Schedules, m.schedules.Snapshot},
 		{&snap.NBTemplates, m.nbTemplates.Snapshot},
 		{&snap.NBRuntimes, m.nbRuntimes.Snapshot},
-		{&snap.Operations, m.operations.Snapshot},
+		{&snap.CacheConfigs, m.cacheConfigs.Snapshot},
+		{&snap.RAGConfigs, m.ragConfigs.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -101,9 +106,9 @@ func (m *Mock) snapshotStores(snap *vertexaiSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every
 // resource name (self-link) is preserved so cross-references still resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap vertexaiSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("vertexai: parse snapshot: %w", err)
 	}
 
@@ -140,7 +145,8 @@ func (m *Mock) restoreStores(snap *vertexaiSnapshot) error {
 		{snap.Schedules, m.schedules.LoadSnapshot},
 		{snap.NBTemplates, m.nbTemplates.LoadSnapshot},
 		{snap.NBRuntimes, m.nbRuntimes.LoadSnapshot},
-		{snap.Operations, m.operations.LoadSnapshot},
+		{snap.CacheConfigs, m.cacheConfigs.LoadSnapshot},
+		{snap.RAGConfigs, m.ragConfigs.LoadSnapshot},
 	}
 
 	for _, l := range loads {

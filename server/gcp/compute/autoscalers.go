@@ -30,11 +30,11 @@ func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, 
 
 	switch rp.Scope {
 	case gcprest.ScopeZones:
-		if !h.checkZone(w, rp.Project, rp.ScopeName) {
+		if !h.checkZone(w, r, rp.ScopeName) {
 			return
 		}
 	case gcprest.ScopeRegions:
-		if !h.checkRegion(w, rp.Project, rp.ScopeName) {
+		if !h.checkRegion(w, r, rp.ScopeName) {
 			return
 		}
 
@@ -56,4 +56,24 @@ func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, 
 		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName, resourceAutoscalers, ""),
 	})
+}
+
+// checkZone writes the driver's error when zone is not a zone.
+func (h *Handler) checkZone(w http.ResponseWriter, r *http.Request, zone string) bool {
+	if _, err := h.gce.GetZoneGCP(r.Context(), zone); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
+// checkRegion writes the driver's error when region is not a region.
+func (h *Handler) checkRegion(w http.ResponseWriter, r *http.Request, region string) bool {
+	if _, err := h.gce.GetRegionGCP(r.Context(), region); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
 }

@@ -116,71 +116,124 @@ func TestPageSurvivesChangesBetweenPages(t *testing.T) {
 	}
 }
 
-func TestComputeOrderBy(t *testing.T) {
-	for query, want := range map[string]Params{
-		"":                        {},
-		"name":                    {},
-		"name asc":                {},
-		"name desc":               {Desc: true},
-		"creationTimestamp desc":  {ByCreated: true, Desc: true},
-		" creationTimestamp ASC ": {ByCreated: true},
-	} {
-		p, err := Compute(url.Values{"orderBy": {query}})
-		if err != nil || p.Desc != want.Desc || p.ByCreated != want.ByCreated {
-			t.Errorf("orderBy %q = %+v, %v, want %+v", query, p, err, want)
-		}
-	}
+// orderItem is a list item in its JSON wire form. An operation carries
+// insertTime in place of creationTimestamp.
+type orderItem struct {
+	Name              string `json:"name"`
+	CreationTimestamp string `json:"creationTimestamp,omitempty"`
+	InsertTime        string `json:"insertTime,omitempty"`
+}
 
-	for _, query := range []string{"size", "name sideways", "name asc extra", "name,creationTimestamp"} {
-		_, err := Compute(url.Values{"orderBy": {query}})
-		if !errors.Is(err, ErrInvalidOrderBy) || !strings.Contains(err.Error(), "'"+query+"'") {
-			t.Errorf("orderBy %q: err = %v, want ErrInvalidOrderBy naming the value", query, err)
+func orderItemName(i orderItem) string { return i.Name }
+
+// walkOrder pages through items one at a time in the given orderBy and
+// returns the names in the order they came back.
+func walkOrder(t *testing.T, items []orderItem, orderBy string) string {
+	t.Helper()
+
+	var names string
+
+	for token := ""; ; {
+		q := url.Values{"maxResults": {"1"}, "orderBy": {orderBy}, "pageToken": {token}}
+		w := httptest.NewRecorder()
+
+		page, next, ok := FilterPage(w, httptest.NewRequest(http.MethodGet, "/?"+q.Encode(), http.NoBody), items, orderItemName)
+		if !ok {
+			t.Fatalf("orderBy=%q: %d %s", orderBy, w.Code, w.Body)
 		}
+
+		for _, it := range page {
+			names += it.Name
+		}
+
+		if next == "" {
+			return names
+		}
+
+		if len(names) > len(items) {
+			t.Fatalf("orderBy=%q does not end: %s", orderBy, names)
+		}
+
+		token = next
 	}
 }
 
-// TestFilterPageOrder walks every page of a list in each order. The times are
-// in different zones and precisions, so comparing them as text would not do.
-func TestFilterPageOrder(t *testing.T) {
-	type item struct {
-		Name    string `json:"name"`
-		Created string `json:"creationTimestamp,omitempty"`
-		Insert  string `json:"insertTime,omitempty"`
-	}
-
-	items := []item{
-		{Name: "b", Created: "2026-01-01T10:00:00Z"},
-		{Name: "a", Created: "2026-01-01T10:00:00.5Z"},
-		{Name: "d", Created: "2026-01-01T09:00:00-08:00"},
-		{Name: "c", Insert: "2026-01-01T11:00:00Z"},
+func TestFilterPageOrderBy(t *testing.T) {
+	// b is the newest although its text sorts first, d ties with c, and e has
+	// no creation time.
+	items := []orderItem{
+		{Name: "a", CreationTimestamp: "2026-01-01T10:00:00Z"},
+		{Name: "b", CreationTimestamp: "2026-01-01T09:00:00-08:00"},
+		{Name: "c", InsertTime: "2026-01-01T10:00:00.5Z"},
+		{Name: "d", InsertTime: "2026-01-01T10:00:00.500Z"},
 		{Name: "e"},
 	}
 
 	for orderBy, want := range map[string]string{
-		"": "abcde", "name desc": "edcba", "creationTimestamp desc": "dcabe", "creationTimestamp": "ebacd",
+		"":                       "abcde",
+		"name":                   "abcde",
+		"name desc":              "edcba",
+		"creationTimestamp desc": "bdcae",
 	} {
-		got, token := "", ""
+		if got := walkOrder(t, items, orderBy); got != want {
+			t.Errorf("orderBy=%q: walked %s, want %s", orderBy, got, want)
+		}
+	}
+}
 
-		for range items {
-			q := url.Values{"maxResults": {"2"}, "orderBy": {orderBy}, "pageToken": {token}}
-			r := httptest.NewRequest(http.MethodGet, "/?"+q.Encode(), http.NoBody)
+// TestFilterPageOrderByNameNotKey pins that orderBy=name sorts by the name
+// even when the list pages by another key, as operations do.
+func TestFilterPageOrderByNameNotKey(t *testing.T) {
+	items := []orderItem{{Name: "a", InsertTime: "2"}, {Name: "b", InsertTime: "1"}}
+	r := httptest.NewRequest(http.MethodGet, "/?orderBy=name", http.NoBody)
 
-			page, next, ok := FilterPage(httptest.NewRecorder(), r, items, func(i item) string { return i.Name })
-			if !ok {
-				t.Fatalf("orderBy %q: rejected", orderBy)
-			}
+	page, _, ok := FilterPage(httptest.NewRecorder(), r, items, func(i orderItem) string { return i.InsertTime })
+	if !ok || len(page) != 2 || page[0].Name != "a" {
+		t.Errorf("orderBy=name = %v, want a then b", page)
+	}
+}
 
-			for _, i := range page {
-				got += i.Name
-			}
+func TestAggregatedPageOrderBy(t *testing.T) {
+	items := []Scoped[orderItem]{
+		{Scope: "regions/r1", Item: orderItem{Name: "a"}},
+		{Scope: "regions/r1", Item: orderItem{Name: "c"}},
+		{Scope: "regions/r2", Item: orderItem{Name: "b"}},
+	}
+	r := httptest.NewRequest(http.MethodGet, "/?maxResults=2&orderBy=name+desc", http.NoBody)
 
-			if token = next; token == "" {
-				break
-			}
+	grouped, next, ok := AggregatedPage(httptest.NewRecorder(), r, items, orderItemName)
+	if !ok || next == "" || len(grouped["regions/r1"]) != 1 || grouped["regions/r1"][0].Name != "c" || len(grouped["regions/r2"]) != 1 {
+		t.Errorf("first page = %v next %q, want c and b", grouped, next)
+	}
+}
+
+func TestListRejectsOrderBy(t *testing.T) {
+	for _, orderBy := range []string{"nonexistentField", "name up", "name desc desc", "creationTimestamp", "name,creationTimestamp desc"} {
+		q := url.Values{"orderBy": {orderBy}}
+		w := httptest.NewRecorder()
+
+		if _, _, ok := FilterPage(w, httptest.NewRequest(http.MethodGet, "/?"+q.Encode(), http.NoBody), []orderItem{}, orderItemName); ok {
+			t.Errorf("orderBy=%q accepted", orderBy)
 		}
 
-		if got != want {
-			t.Errorf("orderBy %q = %s, want %s", orderBy, got, want)
+		if body := w.Body.String(); w.Code != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalid"`) ||
+			!strings.Contains(body, "'orderBy': '"+orderBy+"'") {
+			t.Errorf("orderBy=%q: %d %s, want 400 invalid naming the value", orderBy, w.Code, body)
 		}
+	}
+}
+
+// TestPageRejectsTokenOfOtherOrder pins that a token resumes only the order it
+// was issued for: its cursor means nothing in another one.
+func TestPageRejectsTokenOfOtherOrder(t *testing.T) {
+	items := []orderItem{{Name: "a"}, {Name: "b"}}
+
+	_, next, err := Page(items, orderItemName, Params{Size: 1, Order: orderNameDesc})
+	if err != nil || next == "" {
+		t.Fatalf("page 1: next %q err %v", next, err)
+	}
+
+	if _, _, err := Page(items, orderItemName, Params{Size: 1, Token: next}); !errors.Is(err, ErrInvalidPageToken) {
+		t.Errorf("token of another order: err = %v, want ErrInvalidPageToken", err)
 	}
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs an installed cloudemu: serve, one AWS call, Ctrl-C, saved state.
+"""Runs an installed cloudemu: serve, one AWS call, Ctrl-C, and the state is back.
 
 The npm package uses it too, with the command to run as arguments.
 """
@@ -65,30 +65,35 @@ def stop(server):
         pass
 
 
+def serve_once(state, create):
+    """Starts the server on the state file, expects the bucket, ends it with Ctrl-C."""
+    port, k8s_port = free_ports(2)
+    endpoint = f"http://127.0.0.1:{port}/"
+    server = subprocess.Popen(
+        [*CLOUDEMU, "serve", "--providers", "aws", "--aws-port", port, "--k8s-port", k8s_port]
+        + ["--persist", "--state-file", str(state)],
+        start_new_session=os.name != "nt",
+    )
+    try:
+        wait_until_ready(server, endpoint)
+        if create:
+            call("PUT", endpoint + "photos")
+        assert "photos" in call("GET", endpoint), "the bucket is missing" if create else "the state was not saved"
+        ctrl_c(server)
+        code = server.wait(timeout=30)
+    finally:
+        stop(server)
+    assert code == 0, f"cloudemu serve ended with {code}"
+
+
 def main():
     print(subprocess.check_output([*CLOUDEMU, "version"], text=True).strip())
     assert subprocess.run([*CLOUDEMU, "nosuch"], capture_output=True).returncode == 2, "exit code is lost"
 
-    port, k8s_port = free_ports(2)
-    endpoint = f"http://127.0.0.1:{port}/"
-
     with tempfile.TemporaryDirectory() as folder:
         state = pathlib.Path(folder) / "state.json"
-        server = subprocess.Popen(
-            [*CLOUDEMU, "serve", "--providers", "aws", "--aws-port", port, "--k8s-port", k8s_port]
-            + ["--persist", "--state-file", str(state)],
-            start_new_session=os.name != "nt",
-        )
-        try:
-            wait_until_ready(server, endpoint)
-            call("PUT", endpoint + "photos")
-            assert "photos" in call("GET", endpoint), "the bucket is missing"
-            ctrl_c(server)
-            code = server.wait(timeout=30)
-        finally:
-            stop(server)
-        assert code == 0, f"cloudemu serve ended with {code}"
-        assert "photos" in state.read_text("utf-8"), "the state was not saved"
+        serve_once(state, create=True)
+        serve_once(state, create=False)
 
     print("ok")
 

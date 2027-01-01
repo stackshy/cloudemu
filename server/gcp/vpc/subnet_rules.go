@@ -1,42 +1,25 @@
 package vpc
 
 import (
-	"context"
-	"encoding/json"
-	"net"
 	"net/http"
 	"strconv"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
-	subnetGenTag  = "cloudemu:gcpSubnetGen"
 	subnetRoleTag = "cloudemu:gcpSubnetRole"
-
-	roleActive = "ACTIVE"
-	roleBackup = "BACKUP"
-
-	purposeRegionalManagedProxy = "REGIONAL_MANAGED_PROXY"
-	purposeGlobalManagedProxy   = "GLOBAL_MANAGED_PROXY"
-	purposeInternalHTTPSLB      = "INTERNAL_HTTPS_LOAD_BALANCER"
 )
 
 // subnetGeneration returns the mutation counter of a subnetwork: it starts at
-// zero and moves up on every change, so the fingerprint changes with it.
+// zero and the provider moves it up on every change, so the fingerprint
+// changes with it.
 func subnetGeneration(tags map[string]string) int {
-	n, _ := strconv.Atoi(tags[subnetGenTag])
+	n, _ := strconv.Atoi(tags[netdriver.GCPSubnetGenerationTag])
 
 	return n
-}
-
-// nextGeneration is the generation tag value after one more mutation.
-func nextGeneration(tags map[string]string) string {
-	return strconv.Itoa(subnetGeneration(tags) + 1)
 }
 
 // subnetFingerprint is the optimistic-concurrency token of a subnetwork. It
@@ -46,201 +29,14 @@ func subnetFingerprint(info *netdriver.SubnetInfo) string {
 	return fingerprintOf(tagOr(info.Tags, subnetNameTag, info.ID), info.CIDRBlock, strconv.Itoa(subnetGeneration(info.Tags)))
 }
 
-// isProxyPurpose reports whether a subnetwork purpose carries a role.
-func isProxyPurpose(purpose string) bool {
-	switch purpose {
-	case purposeRegionalManagedProxy, purposeGlobalManagedProxy, purposeInternalHTTPSLB:
-		return true
-	}
-
-	return false
-}
-
 // subnetRole is the role a subnetwork reads back: only proxy-only purposes
 // have one, defaulting to ACTIVE.
 func subnetRole(tags map[string]string) string {
-	if !isProxyPurpose(tags[subnetPurposeTag]) {
+	if !netdriver.GCPProxyOnlyPurpose(tags[subnetPurposeTag]) {
 		return ""
 	}
 
-	return tagOr(tags, subnetRoleTag, roleActive)
-}
-
-// checkSubnetBody validates the fields of a subnetwork insert that do not
-// depend on other resources: range syntax and role.
-func checkSubnetBody(w http.ResponseWriter, req *subnetworkRequest) bool {
-	if req.IPCIDRRange != "" {
-		if _, ok := parseCIDR(req.IPCIDRRange); !ok {
-			writeInvalidField(w, "resource.ipCidrRange", req.IPCIDRRange, "Invalid CIDR range.")
-			return false
-		}
-	}
-
-	return checkSubnetRole(w, req.Role, req.Purpose)
-}
-
-func checkSubnetRole(w http.ResponseWriter, role, purpose string) bool {
-	if role == "" {
-		return true
-	}
-
-	if role != roleActive && role != roleBackup {
-		writeInvalidField(w, "resource.role", role, "Must be ACTIVE or BACKUP.")
-		return false
-	}
-
-	if purpose != "" && !isProxyPurpose(purpose) {
-		writeInvalidField(w, "resource.role", role, "Role is only valid for proxy-only subnetworks.")
-		return false
-	}
-
-	return true
-}
-
-// candidate is a range under check together with whether it is primary.
-type candidate struct {
-	n      *net.IPNet
-	cidr   string
-	isPrim bool
-}
-
-// checkSubnetRanges rejects a primary or secondary range that is malformed or
-// overlaps a range of another subnetwork of the same network. selfID is the
-// subnetwork being updated (excluded from the comparison), or "" on insert.
-func (h *Handler) checkSubnetRanges(ctx context.Context, vpcID, selfID, primary string, secondary []secondaryRange) error {
-	mine, err := ownCandidates(primary, secondary)
-	if err != nil {
-		return err
-	}
-
-	subnets, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	for i := range subnets {
-		s := &subnets[i]
-		if s.VPCID != vpcID || s.ID == selfID {
-			continue
-		}
-
-		if err := conflictWith(s, mine); err != nil {
-			return err
-		}
-	}
-
-	return h.checkPeeringRanges(ctx, vpcID, mine)
-}
-
-// checkPeeringRanges rejects a range overlapping a VPC_PEERING range reserved
-// on the same network.
-func (h *Handler) checkPeeringRanges(ctx context.Context, vpcID string, mine []candidate) error {
-	nets, err := h.net.DescribeVPCs(ctx, []string{vpcID})
-	if err != nil || len(nets) == 0 {
-		return err
-	}
-
-	network := nets[0].Tags[netNameTag]
-
-	for _, raw := range h.addresses.list(ctx, projectctx.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
-		var a struct {
-			Name         string `json:"name"`
-			Address      string `json:"address"`
-			PrefixLength int    `json:"prefixLength"`
-			Purpose      string `json:"purpose"`
-			Network      string `json:"network"`
-		}
-
-		if json.Unmarshal(raw, &a) != nil || a.Purpose != purposeVPCPeering || lastSegment(a.Network) != network {
-			continue
-		}
-
-		reserved, ok := parseCIDR(a.Address + "/" + strconv.Itoa(a.PrefixLength))
-		if !ok {
-			continue
-		}
-
-		for _, c := range mine {
-			if cidrsOverlap(c.n, reserved) {
-				return cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid IPCidrRange: %s conflicts with the allocated IP range '%s'.", c.cidr, a.Name)
-			}
-		}
-	}
-
-	return nil
-}
-
-// ownCandidates parses a subnetwork's own ranges and rejects a malformed
-// secondary range, a duplicate or empty range name, or ranges overlapping each
-// other.
-func ownCandidates(primary string, secondary []secondaryRange) ([]candidate, error) {
-	var mine []candidate
-
-	if n, ok := parseCIDR(primary); ok {
-		mine = append(mine, candidate{n, primary, true})
-	}
-
-	names := map[string]bool{}
-
-	for _, s := range secondary {
-		n, ok := parseCIDR(s.IPCIDRRange)
-		if !ok {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary IpCidrRange: %s.", s.IPCIDRRange)
-		}
-
-		if s.RangeName == "" || names[s.RangeName] {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid secondary range name: '%s'.", s.RangeName)
-		}
-
-		names[s.RangeName] = true
-
-		mine = append(mine, candidate{n, s.IPCIDRRange, false})
-	}
-
-	for i := range mine {
-		for j := i + 1; j < len(mine); j++ {
-			if cidrsOverlap(mine[i].n, mine[j].n) {
-				return nil, cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid IPCidrRange: %s conflicts with %s of the same subnetwork.", mine[j].cidr, mine[i].cidr)
-			}
-		}
-	}
-
-	return mine, nil
-}
-
-// conflictWith reports the first candidate range overlapping a range of the
-// existing subnetwork s.
-func conflictWith(s *netdriver.SubnetInfo, cands []candidate) error {
-	name := tagOr(s.Tags, subnetNameTag, s.ID)
-
-	existing := []string{s.CIDRBlock}
-
-	var sec []secondaryRange
-
-	if raw := s.Tags[subnetSecondaryTag]; raw != "" && json.Unmarshal([]byte(raw), &sec) == nil {
-		for _, r := range sec {
-			existing = append(existing, r.IPCIDRRange)
-		}
-	}
-
-	for _, c := range cands {
-		for _, e := range existing {
-			if n, ok := parseCIDR(e); ok && cidrsOverlap(c.n, n) {
-				kind := "IPCidrRange"
-				if !c.isPrim {
-					kind = "secondary IpCidrRange"
-				}
-
-				return cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid %s: %s conflicts with existing subnetwork '%s' in region '%s'.",
-					kind, c.cidr, name, s.AvailabilityZone)
-			}
-		}
-	}
-
-	return nil
+	return tagOr(tags, subnetRoleTag, netdriver.GCPSubnetRoleActive)
 }
 
 // usableSubnetwork is one entry of subnetworks.listUsable.

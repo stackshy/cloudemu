@@ -32,7 +32,7 @@ func (m *Mock) CreateConnection(_ context.Context, in *driver.CreateConnectionIn
 
 	m.connections.Set(arn, conn)
 
-	out := copyConnection(&conn)
+	out := conn.Clone()
 
 	return &out, nil
 }
@@ -47,7 +47,7 @@ func (m *Mock) DeleteConnection(_ context.Context, arn string) (*driver.Connecti
 
 	m.connections.Delete(arn)
 
-	out := copyConnection(&conn)
+	out := conn.Clone()
 	out.Status = driver.ConnectionStatusDeleted
 
 	return &out, nil
@@ -74,7 +74,7 @@ func (m *Mock) ListConnections(
 	out := make([]*driver.Connection, 0, end-start)
 
 	for i := start; i < end; i++ {
-		c := copyConnection(&matched[i])
+		c := matched[i].Clone()
 		out = append(out, &c)
 	}
 

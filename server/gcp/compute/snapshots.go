@@ -1,7 +1,6 @@
 package compute
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 
@@ -11,13 +10,10 @@ import (
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-// gcpSnapshotNameTag is the tag we round-trip the snapshot name through.
-const gcpSnapshotNameTag = "cloudemu:gcpSnapshotName"
-
 // gcpSnapshotSourceDiskTag round-trips the caller's sourceDisk URL so a read
 // echoes it verbatim (real GCP returns the source disk the caller passed,
 // not our driver-internal disk id).
-const gcpSnapshotSourceDiskTag = "cloudemu:gcpSnapshotSourceDisk"
+const gcpSnapshotSourceDiskTag = computedriver.GCPSnapshotSourceDiskTag
 
 // snapshotRequest mirrors the subset of compute#snapshot we accept.
 type snapshotRequest struct {
@@ -51,7 +47,7 @@ type snapshotListResponse struct {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if rp.Scope != gcprest.ScopeGlobal {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "snapshots are global resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "snapshots are global resources"))
 		return
 	}
 
@@ -61,53 +57,27 @@ func (h *Handler) insertSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if !h.checkSnapshotName(w, req.Name) {
-		return
-	}
+	h.createSnapshot(w, r, &computedriver.GCPNewSnapshot{Name: req.Name, SourceDisk: req.SourceDisk, Labels: req.Labels})
+}
 
-	if _, err := findSnapshotByName(r.Context(), h.compute, req.Name); conflictIfExists(w, err, "snapshot "+req.Name+" already exists") {
-		return
-	}
-
-	if v, ok := computedriver.ComputeAs[computedriver.GCPLabelValidator](h.compute); ok {
-		if err := v.ValidateLabelsGCP(fieldResourceLabels, req.Labels); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	}
-
-	resolver, ok := computedriver.ComputeAs[computedriver.GCPSourceDiskResolver](h.compute)
-	if !ok {
-		writeNotImplemented(w, "snapshot sourceDisk")
-		return
-	}
-
-	driverDiskID, err := resolver.SourceDiskIDGCP(r.Context(), rp.Project, req.SourceDisk)
+func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, s *computedriver.GCPNewSnapshot) {
+	cfg, err := h.gce.NewSnapshotGCP(r.Context(), s)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	cfg := computedriver.SnapshotConfig{
-		VolumeID:    driverDiskID,
-		Description: req.Name,
-		Tags:        mergeSnapshotTags(req.Labels, req.Name, req.SourceDisk),
-	}
-
-	if _, err := h.compute.CreateSnapshot(r.Context(), cfg); err != nil {
+	if _, err := h.compute.CreateSnapshot(r.Context(), *cfg); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"snapshots", req.Name, "insert")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSnapshot(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceName)
+	snap, err := h.gce.FindSnapshotGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -149,7 +119,7 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, rp gcpre
 
 //nolint:gocritic,dupl // rp is a request-scoped value
 func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceName)
+	snap, err := h.gce.FindSnapshotGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -160,12 +130,9 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.dropPolicy(rp)
+	h.dropPolicy(r.Context(), rp)
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, gcprest.ScopeGlobal, "",
-		"snapshots", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostFromRequest(r))
 }
 
 // setSnapshotLabels handles POST .../global/snapshots/{snapshot}/setLabels,
@@ -179,47 +146,22 @@ func (h *Handler) setSnapshotLabels(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceName)
+	snap, err := h.gce.FindSnapshotGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	labeler, ok := h.compute.(resourceLabelMutator)
+	labeler, ok := h.compute.(computedriver.GCPResourceLabels)
 	if !ok {
 		writeNotImplemented(w, "snapshot setLabels")
 		return
 	}
 
-	h.applyResourceSetLabels(w, r, rp, body, snap.Tags, resourceSnapshots,
+	h.applyResourceSetLabels(w, r, body, snap.Tags,
 		func(set map[string]string, remove []string) error {
-			return labeler.SetSnapshotLabelsGCP(snap.ID, set, remove)
+			return labeler.SetSnapshotLabelsGCP(r.Context(), snap.ID, set, remove)
 		})
-}
-
-func findSnapshotByName(ctx context.Context, c computedriver.Compute, name string) (*computedriver.SnapshotInfo, error) {
-	snaps, err := c.DescribeSnapshots(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range snaps {
-		if tagOr(snaps[i].Tags, gcpSnapshotNameTag, "") == name {
-			return &snaps[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "snapshot %s not found", name)
-}
-
-// checkSnapshotName writes the driver's error for a missing or malformed name of a
-// new snapshot.
-func (h *Handler) checkSnapshotName(w http.ResponseWriter, name string) bool {
-	if v, ok := computedriver.ComputeAs[computedriver.GCPSnapshotValidator](h.compute); ok {
-		return writeIfErr(w, v.ValidateSnapshotNameGCP(name))
-	}
-
-	return true
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -248,20 +190,4 @@ func toSnapshotResponse(snap *computedriver.SnapshotInfo, rp gcprest.ResourcePat
 	}
 
 	return resp
-}
-
-func mergeSnapshotTags(in map[string]string, name, sourceDisk string) map[string]string {
-	out := make(map[string]string, len(in)+internalTagCap)
-
-	for k, v := range in {
-		out[k] = v
-	}
-
-	out[gcpSnapshotNameTag] = name
-
-	if sourceDisk != "" {
-		out[gcpSnapshotSourceDiskTag] = sourceDisk
-	}
-
-	return out
 }

@@ -3,6 +3,7 @@ package keyvault
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -19,9 +20,9 @@ func isDeletedHSMPath(rp *azurearm.ResourcePath) bool {
 // serveDeletedHSMs answers the deleted Managed HSM surface. Managed HSMs are
 // not emulated, so none is ever soft-deleted: the subscription list is empty
 // and every other shape is not found (the API has no location-level list).
-func (*VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+func (h *VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -36,12 +37,11 @@ func (*VaultARMHandler) serveDeletedHSMs(w http.ResponseWriter, r *http.Request,
 	}
 
 	if name == "" {
-		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-			"The resource type 'locations/deletedManagedHSMs' could not be listed at this scope.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+			"The resource type 'locations/deletedManagedHSMs' could not be listed at this scope."))
 
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The Resource 'Microsoft.KeyVault/deletedManagedHSMs/"+name+"' was not found.")
+	azurearm.WriteCErr(w, h.vaults.CheckDeletedManagedHSM(r.Context(), name))
 }

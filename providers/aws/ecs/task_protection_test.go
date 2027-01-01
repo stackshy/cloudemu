@@ -290,7 +290,7 @@ func TestUpdateTaskProtection_DeploymentBlocked(t *testing.T) {
 	require.Empty(t, failures)
 
 	m.services.Update(serviceKey("prod", "web"), func(s *driver.Service) *driver.Service {
-		out := cloneService(s)
+		out := *s.Clone()
 		out.DesiredCount = 1
 
 		return &out

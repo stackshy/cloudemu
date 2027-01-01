@@ -2,27 +2,32 @@ package webpubsub_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/webpubsub/driver"
 )
 
 func newMock() *webpubsub.Mock {
 	return webpubsub.New(config.NewOptions())
 }
 
-func standardInput() *webpubsub.Input {
-	return &webpubsub.Input{
+func standardInput() *driver.Input {
+	return &driver.Input{
 		Location: "East US",
 		Tags:     map[string]string{"env": "dev"},
-		Sku:      &webpubsub.Sku{Name: "Standard_S1", Capacity: 1},
-		Identity: &webpubsub.Identity{Type: "SystemAssigned"},
-		LiveTrace: &webpubsub.LiveTrace{
+		Sku:      &driver.Sku{Name: "Standard_S1", Capacity: 1},
+		Identity: &driver.Identity{Type: "SystemAssigned"},
+		LiveTrace: &driver.LiveTrace{
 			Enabled:    "true",
-			Categories: []webpubsub.LiveTraceCategory{{Name: "ConnectivityLogs", Enabled: "true"}},
+			Categories: []driver.LiveTraceCategory{{Name: "ConnectivityLogs", Enabled: "true"}},
 		},
 	}
 }
@@ -108,7 +113,7 @@ func TestUpdatePreservesComputedFields(t *testing.T) {
 	}
 
 	in := standardInput()
-	in.Sku = &webpubsub.Sku{Name: "Standard_S1", Capacity: 5}
+	in.Sku = &driver.Sku{Name: "Standard_S1", Capacity: 5}
 	in.Tags = map[string]string{"env": "prod"}
 
 	updated, isNew, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", in)
@@ -155,7 +160,7 @@ func TestSkuTierDerivation(t *testing.T) {
 	for name, wantTier := range cases {
 		m := newMock()
 
-		in := &webpubsub.Input{Location: "East US", Sku: &webpubsub.Sku{Name: name, Capacity: 1}}
+		in := &driver.Input{Location: "East US", Sku: &driver.Sku{Name: name, Capacity: 1}}
 
 		got, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps-"+name, in)
 		if err != nil {
@@ -172,7 +177,7 @@ func TestValidateRejectsMissingFields(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", &webpubsub.Input{}); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", &driver.Input{}); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("missing location: err = %v, want InvalidArgument", err)
 	}
 }
@@ -229,7 +234,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "sub", "rg1"); err != nil {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "sub", ResourceGroup: "rg1"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -248,7 +253,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("create: %v", err)
 	}
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -280,5 +285,36 @@ func TestDiscoverWebPubSub(t *testing.T) {
 	items, err := m.DiscoverWebPubSub(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestRestart(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart missing: err = %v, want NotFound", err)
+	}
+
+	before, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	after, err := m.Get(ctx, "sub", "rg", "wps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("restart changed the resource:\n before: %+v\n after:  %+v", before, after)
+	}
+
+	if err := m.Restart(ctx, "sub", "other", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart in another resource group: err = %v, want NotFound", err)
 	}
 }

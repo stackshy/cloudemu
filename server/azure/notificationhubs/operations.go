@@ -22,6 +22,10 @@ func (h *Handler) az() (notifdriver.AzureNotificationHubs, bool) {
 	return az, ok
 }
 
+func writeUnsupported(w http.ResponseWriter) {
+	azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "resource groups are not supported by this notification driver"))
+}
+
 // namespaceSKU returns the stored SKU name for a namespace, or "" when unset.
 func (h *Handler) namespaceSKU(r *http.Request, namespace string) string {
 	az, ok := h.az()
@@ -39,51 +43,39 @@ func (h *Handler) namespaceSKU(r *http.Request, namespace string) string {
 
 // --- namespaces ---
 
-// findTopic returns the namespace or hub stored under key when it lives in the
-// request's subscription and resource group.
-func (h *Handler) findTopic(r *http.Request, rp *azurearm.ResourcePath, key string) (*notifdriver.TopicInfo, bool) {
-	info, err := h.notif.GetTopic(r.Context(), key)
-	if err != nil || outsideScope(info.Scope.Subscription, rp.Subscription) ||
-		outsideScope(info.Scope.ResourceGroup, rp.ResourceGroup) {
+// topic returns the namespace or hub stored under key when it lives in the
+// request's subscription and resource group, or writes why it does not.
+func (h *Handler) topic(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) (*notifdriver.TopicInfo, bool) {
+	az, ok := h.az()
+	if !ok {
+		writeUnsupported(w)
+		return nil, false
+	}
+
+	info, err := az.GetTopicInScope(r.Context(), key, rpScope(rp))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return nil, false
 	}
 
 	return info, true
 }
 
-// outsideScope compares a stored scope name with the requested one. A topic
-// created through the portable API has no scope and is reachable from any.
-func outsideScope(stored, requested string) bool {
-	return stored != "" && !strings.EqualFold(stored, requested)
-}
-
-// requireParent writes ARM's ParentResourceNotFound unless the parent of a
-// nested resource exists.
-func (h *Handler) requireParent(
-	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key, name string,
-) bool {
-	if _, ok := h.findTopic(r, rp, key); ok {
-		return true
+// requireParent writes the refusal of the backend unless the parent of a nested
+// resource exists.
+func (h *Handler) requireParent(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) bool {
+	az, ok := h.az()
+	if !ok {
+		writeUnsupported(w)
+		return false
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound",
-		"Can not perform requested operation on nested resource. Parent resource '"+name+"' not found.")
+	if err := az.CheckParent(r.Context(), key, rpScope(rp)); err != nil {
+		azurearm.WriteCErr(w, err)
+		return false
+	}
 
-	return false
-}
-
-// writeNotFound writes ARM's ResourceNotFound for a namespace or a hub.
-func writeNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath, typedName string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		azurearm.ResourceNotFoundMessage(providerName+"/"+typedName, rp.ResourceGroup))
-}
-
-func writeNamespaceNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	writeNotFound(w, rp, typeNamespaces+"/"+rp.ResourceName)
-}
-
-func writeHubNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	writeNotFound(w, rp, typeNamespaces+"/"+rp.ResourceName+"/"+subHubs+"/"+rp.SubResourceName)
+	return true
 }
 
 // putTopic creates the topic, or updates it when it already exists in the
@@ -106,19 +98,6 @@ func (h *Handler) putTopic(r *http.Request, cfg *notifdriver.TopicConfig) (*noti
 	info, err = h.notif.UpdateTopic(r.Context(), *cfg)
 
 	return info, http.StatusOK, err
-}
-
-// writePutErr maps a rejected PUT: a hub without its namespace is
-// ParentResourceNotFound and a changed location is InvalidResourceLocation.
-func writePutErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		azurearm.WriteParentNotFound(w, err)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
-	}
 }
 
 // createOrUpdateNamespace serves Namespaces.CreateOrUpdate.
@@ -146,8 +125,7 @@ func (h *Handler) createOrUpdateNamespace(w http.ResponseWriter, r *http.Request
 // patchNamespace serves Namespaces.Patch (Update). Tags and SKU are the
 // changeable fields; an absent one keeps its value.
 func (h *Handler) patchNamespace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if _, ok := h.findTopic(r, rp, rp.ResourceName); !ok {
-		writeNamespaceNotFound(w, rp)
+	if _, ok := h.topic(w, r, rp, rp.ResourceName); !ok {
 		return
 	}
 
@@ -180,9 +158,8 @@ func (h *Handler) storeNamespaceSKU(r *http.Request, namespace string, s *sku) {
 }
 
 func (h *Handler) getNamespace(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	info, ok := h.findTopic(r, rp, rp.ResourceName)
+	info, ok := h.topic(w, r, rp, rp.ResourceName)
 	if !ok {
-		writeNamespaceNotFound(w, rp)
 		return
 	}
 
@@ -197,12 +174,23 @@ func (h *Handler) deleteNamespace(w http.ResponseWriter, r *http.Request, rp *az
 }
 
 func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, key string) {
-	if _, ok := h.findTopic(r, rp, key); !ok {
+	az, ok := h.az()
+	if !ok {
+		writeUnsupported(w)
+		return
+	}
+
+	_, err := az.GetTopicInScope(r.Context(), key, rpScope(rp))
+	if err == nil {
+		err = h.notif.DeleteTopic(r.Context(), key)
+	}
+
+	if cerrors.IsNotFound(err) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	if err := h.notif.DeleteTopic(r.Context(), key); err != nil && !cerrors.IsNotFound(err) {
+	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
@@ -264,8 +252,7 @@ func (h *Handler) createOrUpdateHub(w http.ResponseWriter, r *http.Request, rp *
 func (h *Handler) patchHub(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	key := hubKey(rp.ResourceName, rp.SubResourceName)
 
-	if _, ok := h.findTopic(r, rp, key); !ok {
-		writeHubNotFound(w, rp)
+	if _, ok := h.topic(w, r, rp, key); !ok {
 		return
 	}
 
@@ -288,9 +275,8 @@ func (h *Handler) patchHub(w http.ResponseWriter, r *http.Request, rp *azurearm.
 }
 
 func (h *Handler) getHub(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	info, ok := h.findTopic(r, rp, hubKey(rp.ResourceName, rp.SubResourceName))
+	info, ok := h.topic(w, r, rp, hubKey(rp.ResourceName, rp.SubResourceName))
 	if !ok {
-		writeHubNotFound(w, rp)
 		return
 	}
 

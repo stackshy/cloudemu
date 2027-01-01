@@ -27,6 +27,9 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/dataform/driver"
 )
@@ -98,10 +101,10 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 }
 
-// Matches claims the Dataform repositories hierarchy. The repositories
+// claims accepts the Dataform repositories hierarchy. The repositories
 // resource-segment guard keeps it disjoint from every other /v1beta1/projects/
 // handler.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		return false
@@ -110,12 +113,29 @@ func (h *Handler) Matches(r *http.Request) bool {
 	return !rt.v1 || h.matchesV1(r, &rt)
 }
 
+// Routes declares the repositories, shared with other services on v1.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, []server.Route{
+		sharedpath.Shared(repositoriesSeg).Choose(sharedpath.Dataform, h.claims),
+		{
+			Service: sharedpath.Dataform,
+			Match:   server.Match{Template: "/{version}/projects/{project}/locations/{location}/" + configSeg},
+			Owns:    claimsConfig,
+		},
+	})
+}
+
 // ServeHTTP routes on whether the path addresses a collection or an item, then
 // by method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, location, ok := configLocation(r.URL.Path); ok {
+		h.serveConfig(w, r, project, location)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Dataform path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Dataform path"))
 		return
 	}
 
@@ -156,5 +176,5 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

@@ -1,17 +1,17 @@
 package compute
 
 import (
+	"context"
 	"encoding/json"
+	"reflect"
+	"regexp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
-
-var _ driver.GCPInstanceGroupManagerReader = (*Mock)(nil)
-
-// InstanceGroupManager is the record of a managed instance group (MIG).
-type InstanceGroupManager = driver.GCPInstanceGroupManager
 
 // migKey scopes a managed instance group by its project and its zone or
 // region, since MIG names are unique per project and scope (the same name in
@@ -30,6 +30,9 @@ func (m *Mock) orDefault(project string) string {
 	return project
 }
 
+// zoneSuffix ends a zone name and no region name.
+var zoneSuffix = regexp.MustCompile(`-(?:[a-z]|ai\d+[a-z])$`)
+
 // The size field of an insert or patch body and the size parameter of a resize,
 // as errors name them.
 const (
@@ -37,9 +40,9 @@ const (
 	fieldResizeSize = "size"
 )
 
-// validateTargetSize rejects a negative group size; zero scales the group in to
-// no instances.
-func validateTargetSize(field string, size int) error {
+// checkTargetSize rejects a negative group size; zero scales the group in to no
+// instances.
+func checkTargetSize(field string, size int) error {
 	if size >= 0 {
 		return nil
 	}
@@ -48,21 +51,51 @@ func validateTargetSize(field string, size int) error {
 		"Invalid value for field '%s': '%d'. Must be greater than or equal to 0", field, size)
 }
 
+// SetInstanceGroups wires the load balancer service that owns the instance group
+// names, so a group that exists there or that a backend service uses is respected.
+//
+//cloudemu:nointercept wiring between services, no operation
+func (m *Mock) SetInstanceGroups(groups lbdriver.GCPManagedInstanceGroups) {
+	m.instanceGroups = groups
+}
+
+// setInstanceGroup records that the instance group of a MIG exists or is gone.
+func (m *Mock) setInstanceGroup(project, location, name string, exists bool) {
+	if m.instanceGroups != nil {
+		m.instanceGroups.SetGCPManagedInstanceGroup(project, location, name, exists)
+	}
+}
+
 // CreateInstanceGroupManagerGCP registers a zonal MIG, rejecting a duplicate
 // name in the same zone. Used by the compute wire handler's insert route
 // (google_compute_instance_group_manager / instanceGroupManagers.insert).
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
-	if err := ValidateResourceName(igm.Name); err != nil {
-		return err
+//cloudemu:operation compute
+func (m *Mock) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCPInstanceGroupManager) error {
+	if igm.Name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "instance group manager name required")
+	}
+
+	// A caller of the Go API can leave the body and the template out.
+	if len(igm.Spec) > 0 && igm.InstanceTemplate == "" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonRequired,
+			"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate")
 	}
 
 	if igm.Scope() == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance group manager zone or region is required")
 	}
 
-	if err := validateTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
+	if err := m.checkScope(scope.WithProject(ctx, m.orDefault(igm.Project)), igm.Zone, igm.Region); err != nil {
+		return err
+	}
+
+	if err := driver.ValidateGCPResourceName(igm.Name); err != nil {
+		return err
+	}
+
+	if err := checkTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
 		return err
 	}
 
@@ -72,6 +105,13 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
+
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	if err := m.checkTemplatesExist(&igm); err != nil {
+		return err
+	}
 
 	key := migKey(igm.Project, igm.Scope(), igm.Name)
 	taken := cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
@@ -93,27 +133,15 @@ func (m *Mock) CreateInstanceGroupManagerGCP(igm InstanceGroupManager) error {
 	return nil
 }
 
-// SetInstanceGroups wires the load balancer service that owns the instance group
-// names, so a group that exists there or that a backend service uses is respected.
-func (m *Mock) SetInstanceGroups(groups lbdriver.GCPManagedInstanceGroups) {
-	m.instanceGroups = groups
-}
-
-// setInstanceGroup records that the instance group of a MIG exists or is gone.
-func (m *Mock) setInstanceGroup(project, scope, name string, exists bool) {
-	if m.instanceGroups != nil {
-		m.instanceGroups.SetGCPManagedInstanceGroup(project, scope, name, exists)
-	}
-}
-
 // UpsertInstanceGroupManagerGCP creates or overwrites a MIG, preserving the
 // original creation timestamp on an update. It is the idempotent write GKE uses
 // to keep a node pool's backing MIG targetSize in sync with the pool's node
 // count, so a repeated reconcile (cluster create, pool create, pool resize)
 // never errors on an already-present group.
 //
+//cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) UpsertInstanceGroupManagerGCP(igm InstanceGroupManager) {
+func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPInstanceGroupManager) {
 	if igm.Name == "" || igm.Zone == "" {
 		return
 	}
@@ -134,41 +162,47 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(igm InstanceGroupManager) {
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and
 // name. An empty project is the default project.
-func (m *Mock) GetInstanceGroupManagerGCP(project, scope, name string) (InstanceGroupManager, bool) {
+func (m *Mock) GetInstanceGroupManagerGCP(_ context.Context, project, scope, name string) (*driver.GCPInstanceGroupManager, error) {
 	igm, ok := m.migs.Get(migKey(m.orDefault(project), scope, name))
-	if ok {
-		igm.Spec = append(json.RawMessage(nil), igm.Spec...)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
 	}
 
-	return igm, ok
+	igm.Spec = slices.Clone(igm.Spec)
+
+	return &igm, nil
 }
 
 // ListInstanceGroupManagersGCP returns every MIG of project in the given zone
 // or region.
-func (m *Mock) ListInstanceGroupManagersGCP(project, scope string) []InstanceGroupManager {
-	all := m.migs.All()
-	out := make([]InstanceGroupManager, 0, len(all))
-	project = m.orDefault(project)
-
-	for _, igm := range all {
-		if igm.Project == project && igm.Scope() == scope {
-			igm.Spec = append(json.RawMessage(nil), igm.Spec...)
-			out = append(out, igm)
+func (m *Mock) ListInstanceGroupManagersGCP(ctx context.Context, project, location string) ([]driver.GCPInstanceGroupManager, error) {
+	if _, region := driver.FindGCPRegion(location); !region && !driver.KnownGCPZone(location) {
+		collection := "/regions/"
+		if zoneSuffix.MatchString(location) {
+			collection = "/zones/"
 		}
+
+		return nil, notFoundAt("projects/" + m.orDefault(project) + collection + location)
 	}
 
-	return out
+	return m.migsOf(project, func(igm *driver.GCPInstanceGroupManager) bool { return igm.Scope() == location }), nil
 }
 
 // AllInstanceGroupManagersGCP returns every MIG of project across all zones,
 // for aggregatedList.
-func (m *Mock) AllInstanceGroupManagersGCP(project string) []InstanceGroupManager {
+func (m *Mock) AllInstanceGroupManagersGCP(_ context.Context, project string) ([]driver.GCPInstanceGroupManager, error) {
+	return m.migsOf(project, func(*driver.GCPInstanceGroupManager) bool { return true }), nil
+}
+
+// migsOf returns copies of the groups of project that keep accepts.
+func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager) bool) []driver.GCPInstanceGroupManager {
 	all := m.migs.All()
-	out := make([]InstanceGroupManager, 0, len(all))
+	out := make([]driver.GCPInstanceGroupManager, 0, len(all))
 	project = m.orDefault(project)
 
 	for _, igm := range all {
-		if igm.Project == project {
+		if igm.Project == project && keep(&igm) {
+			igm.Spec = slices.Clone(igm.Spec)
 			out = append(out, igm)
 		}
 	}
@@ -179,7 +213,9 @@ func (m *Mock) AllInstanceGroupManagersGCP(project string) []InstanceGroupManage
 // DeleteInstanceGroupManagerGCP removes a MIG and its instance group even when a
 // backend service uses it. A missing group is a no-op. It is the cleanup GKE runs
 // when a node pool is deleted.
-func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
 	m.migs.Delete(migKey(project, zone, name))
@@ -191,9 +227,11 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(project, zone, name string) error {
 // DeleteUnusedInstanceGroupManagerGCP removes a MIG and its instance group
 // (instanceGroupManagers.delete). It returns NotFound when there is no such MIG
 // and FailedPrecondition when a backend service uses its instance group.
-func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, location, name string) error {
 	project = m.orDefault(project)
-	key := migKey(project, scope, name)
+	key := migKey(project, location, name)
 	missing := cerrors.Newf(cerrors.NotFound, "The resource 'instanceGroupManagers/%s' was not found", name)
 
 	if !m.migs.Has(key) {
@@ -203,7 +241,7 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) 
 	// Retiring first keeps the name taken, and the group out of reach of a new
 	// backend service, until the MIG is gone.
 	if m.instanceGroups != nil {
-		if err := m.instanceGroups.RetireGCPManagedInstanceGroup(project, scope, name); err != nil {
+		if err := m.instanceGroups.RetireGCPManagedInstanceGroup(project, location, name); err != nil {
 			return err
 		}
 	}
@@ -212,45 +250,93 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(project, scope, name string) 
 		return missing
 	}
 
-	m.setInstanceGroup(project, scope, name, false)
+	m.setInstanceGroup(project, location, name, false)
 
 	return nil
 }
 
-// PatchInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
-// to the group's targetSize, base name, template and stored spec. Returns
-// NotFound when the group does not exist.
+// UpdateInstanceGroupManagerGCP applies an update (instanceGroupManagers.patch)
+// to a group: edit builds the new targetSize, base name, template and stored
+// spec from the current group, and the result is stored once the templates it
+// names exist. It runs under the template lock, so a template being deleted is
+// never newly referenced. When a resize or a delete changes the group in the
+// meantime, the update starts again from what is stored, so edit may run more
+// than once. edit must not call methods that take the template lock.
+// Returns NotFound when the group does not exist.
+//
+//cloudemu:operation compute
+func (m *Mock) UpdateInstanceGroupManagerGCP(_ context.Context, project, scope, name string,
+	edit func(driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error)) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	key := migKey(m.orDefault(project), scope, name)
+
+	for {
+		cur, ok := m.migs.Get(key)
+		if !ok {
+			return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+		}
+
+		next, err := m.editMIG(cur, edit)
+		if err != nil {
+			return err
+		}
+
+		stored := false
+
+		m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
+			if !reflect.DeepEqual(igm, cur) {
+				return igm
+			}
+
+			stored = true
+
+			return next
+		})
+
+		if stored {
+			return nil
+		}
+	}
+}
+
+// editMIG returns cur with edit's changes. Caller holds m.templateUse.
 //
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) PatchInstanceGroupManagerGCP(project, scope, name string, patched InstanceGroupManager) error {
-	if err := validateTargetSize(fieldTargetSize, patched.TargetSize); err != nil {
-		return err
+func (m *Mock) editMIG(cur driver.GCPInstanceGroupManager,
+	edit func(driver.GCPInstanceGroupManager) (driver.GCPInstanceGroupManager, error)) (driver.GCPInstanceGroupManager, error) {
+	cur.Spec = append(json.RawMessage(nil), cur.Spec...)
+
+	next, err := edit(cur)
+	if err != nil {
+		return cur, err
 	}
 
-	updated := m.migs.Update(migKey(m.orDefault(project), scope, name), func(igm InstanceGroupManager) InstanceGroupManager {
-		igm.TargetSize = patched.TargetSize
-		igm.BaseInstanceName = patched.BaseInstanceName
-		igm.InstanceTemplate = patched.InstanceTemplate
-		igm.Spec = append(json.RawMessage(nil), patched.Spec...)
-
-		return igm
-	})
-
-	if !updated {
-		return cerrors.Newf(cerrors.NotFound, "instance group manager %q not found in %q", name, scope)
+	if err := checkTargetSize(fieldTargetSize, next.TargetSize); err != nil {
+		return cur, err
 	}
 
-	return nil
+	cur.TargetSize = next.TargetSize
+	cur.BaseInstanceName = next.BaseInstanceName
+	cur.InstanceTemplate = next.InstanceTemplate
+	cur.Spec = append(json.RawMessage(nil), next.Spec...)
+
+	return cur, m.checkTemplatesExist(&cur)
 }
 
 // ResizeInstanceGroupManagerGCP sets a MIG's targetSize (instanceGroupManagers.
 // resize / setTargetSize). Returns NotFound when the group does not exist.
-func (m *Mock) ResizeInstanceGroupManagerGCP(project, zone, name string, size int) error {
-	if err := validateTargetSize(fieldResizeSize, size); err != nil {
+//
+//cloudemu:operation compute
+func (m *Mock) ResizeInstanceGroupManagerGCP(_ context.Context, project, zone, name string, size int) error {
+	if err := checkTargetSize(fieldResizeSize, size); err != nil {
 		return err
 	}
 
-	updated := m.migs.Update(migKey(m.orDefault(project), zone, name), func(igm InstanceGroupManager) InstanceGroupManager {
+	key := migKey(m.orDefault(project), zone, name)
+
+	updated := m.migs.Update(key, func(igm driver.GCPInstanceGroupManager) driver.GCPInstanceGroupManager {
 		igm.TargetSize = size
 		return igm
 	})

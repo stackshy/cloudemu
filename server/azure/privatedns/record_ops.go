@@ -1,11 +1,11 @@
 package privatedns
 
 import (
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
@@ -22,6 +22,19 @@ func (h *Handler) createOrUpdateRecord(w http.ResponseWriter, r *http.Request, r
 	}
 
 	rs := buildRecord(&body)
+
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		stored, err := h.pdns.CreateRecordSetIfAbsent(
+			r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
+		if err != nil {
+			writeRecordErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusCreated, toRecordJSON(rp, stored))
+
+		return
+	}
 
 	stored, created, err := h.pdns.CreateOrUpdateRecordSet(
 		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
@@ -47,6 +60,29 @@ func (h *Handler) getRecord(w http.ResponseWriter, r *http.Request, rp *azurearm
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toRecordJSON(rp, stored))
+}
+
+// updateRecord handles PATCH .../privateDnsZones/{zone}/{type}/{name}
+// (RecordSets.Update), updating only the fields named in the request.
+func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var body recordJSON
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	upd := pddriver.RecordSetUpdate{
+		TTL:        extractTTL(body.Properties),
+		RecordData: stripKeys(body.Properties, ttlKey, fqdnKey, isAutoRegisteredKey, provisioningKey),
+	}
+
+	updated, err := h.pdns.UpdateRecordSet(
+		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, upd)
+	if err != nil {
+		writeRecordErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toRecordJSON(rp, updated))
 }
 
 // deleteRecord removes the record set.
@@ -143,9 +179,8 @@ func toRecordJSON(rp *azurearm.ResourcePath, rs *pddriver.RecordSet) recordJSON 
 // writeRecordErr writes a record set write error. A bad A or AAAA value is the
 // 400 BadRequest real Azure returns. Anything else maps as usual.
 func writeRecordErr(w http.ResponseWriter, err error) {
-	var ae *dnsdriver.InvalidAddressError
-	if errors.As(err, &ae) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", cerrors.Message(err))
+	if cerrors.ReasonOf(err) == dnsdriver.ReasonInvalidAddress {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonBadRequest))
 		return
 	}
 

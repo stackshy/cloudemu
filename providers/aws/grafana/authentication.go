@@ -45,6 +45,6 @@ func (m *Mock) UpdateWorkspaceAuthentication(_ context.Context, in *driver.Updat
 
 // DescribeWorkspaceAuthentication returns a copy of the workspace whose
 // authentication providers and samlConfigurationStatus the caller reads.
-func (m *Mock) DescribeWorkspaceAuthentication(_ context.Context, id string) (*driver.Workspace, error) {
-	return m.DescribeWorkspace(context.Background(), id)
+func (m *Mock) DescribeWorkspaceAuthentication(ctx context.Context, id string) (*driver.Workspace, error) {
+	return m.DescribeWorkspace(ctx, id)
 }

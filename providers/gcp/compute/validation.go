@@ -1,11 +1,14 @@
 package compute
 
+// Compute Engine's rules for new and changed resources. Each operation calls
+// them itself, so the Go API gets the answers the REST API gets.
+
 import (
+	"context"
 	"fmt"
 	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -13,80 +16,37 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
-var (
-	_ driver.GCPLabelValidator    = (*Mock)(nil)
-	_ driver.GCPInstanceValidator = (*Mock)(nil)
-	_ driver.GCPSnapshotValidator = (*Mock)(nil)
+// The request fields a label set comes from, as errors name them.
+const (
+	fieldResourceLabels = "resource.labels"
+	fieldLabels         = "labels"
 )
 
-// resourceNamePattern is the RFC 1035 label rule Compute Engine applies to
-// instance, disk and image names.
-const resourceNamePattern = `[a-z]([-a-z0-9]{0,61}[a-z0-9])?`
+// internalTagPrefix starts the tags that hold what the portable driver has no
+// field for. They are no labels.
+const internalTagPrefix = "cloudemu:"
 
-// maxHostnameLen is the longest fully qualified hostname an instance accepts.
-const maxHostnameLen = 253
-
-// MaxLabels is the most labels a Compute Engine resource can carry.
-const MaxLabels = 64
-
+// Label keys and values allow international letters that have no upper case.
 var (
-	resourceNameRe = regexp.MustCompile(`^` + resourceNamePattern + `$`)
-
-	// Label keys and values allow international letters that have no upper case.
 	labelKeyRe   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
 	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
-func resourceNotFound(path string) error {
-	return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", path)
-}
+// checkLabels checks the labels among tags: their number and their format.
+// Internal tags and the "Name" tag, which names a resource in the portable API,
+// are no labels. field is the request field they came from.
+func checkLabels(field string, tags map[string]string) error {
+	keys := slices.Sorted(maps.Keys(tags))
+	keys = slices.DeleteFunc(keys, func(k string) bool {
+		return k == portableNameTag || strings.HasPrefix(k, internalTagPrefix)
+	})
 
-func invalidField(field, value, why string) error {
-	return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field '%s': '%s'. %s", field, value, why)
-}
-
-// lastSegment returns the part of a resource reference after its last slash.
-func lastSegment(ref string) string {
-	return ref[strings.LastIndex(ref, "/")+1:]
-}
-
-// zoneOfRef returns the zone a resource reference names, or "" when it names
-// none.
-func zoneOfRef(ref string) string {
-	parts := strings.Split(ref, "/")
-	for i := 0; i+1 < len(parts); i++ {
-		if parts[i] == driver.GCPScopeZones {
-			return parts[i+1]
-		}
-	}
-
-	return ""
-}
-
-// ValidateResourceName checks a new resource's name against RFC 1035.
-func ValidateResourceName(name string) error {
-	if resourceNameRe.MatchString(name) {
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
-}
-
-// ValidateLabelsGCP is ValidateLabels for the wire layer.
-func (*Mock) ValidateLabelsGCP(field string, labels map[string]string) error {
-	return ValidateLabels(field, labels)
-}
-
-// ValidateLabels checks the number and the format of a resource's labels. field
-// is the request field they came from, as the error names it.
-func ValidateLabels(field string, labels map[string]string) error {
-	if len(labels) > MaxLabels {
+	if len(keys) > driver.GCPMaxLabels {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, len(labels), MaxLabels)
+			"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, len(keys), driver.GCPMaxLabels)
 	}
 
-	for _, k := range slices.Sorted(maps.Keys(labels)) {
+	for _, k := range keys {
 		if !labelKeyRe.MatchString(k) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for field '%s': '%s'. Label keys must start with a lowercase letter, contain only lowercase letters, "+
@@ -94,7 +54,7 @@ func ValidateLabels(field string, labels map[string]string) error {
 				field, k)
 		}
 
-		if v := labels[k]; !labelValueRe.MatchString(v) {
+		if v := tags[k]; !labelValueRe.MatchString(v) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for field '%s': '%s'. The value of label '%s' can contain only lowercase letters, numeric characters, "+
 					"underscores and dashes, and be at most 63 characters long. International characters are allowed.",
@@ -105,163 +65,91 @@ func ValidateLabels(field string, labels map[string]string) error {
 	return nil
 }
 
-// ValidateHostname checks a custom instance hostname: an RFC 1035 fully
-// qualified domain name.
-func ValidateHostname(hostname string) error {
-	if hostname == "" {
-		return nil
-	}
-
-	labels := strings.Split(hostname, ".")
-	valid := len(labels) > 1 && len(hostname) <= maxHostnameLen
-
-	for _, l := range labels {
-		valid = valid && resourceNameRe.MatchString(l)
-	}
-
-	if !valid {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.hostname': '%s'. Hostname must be a fully qualified domain name.", hostname)
-	}
-
-	return nil
-}
-
-// CPUPlatformAutomatic clears a minimum CPU platform.
-const CPUPlatformAutomatic = "Automatic"
-
-func cpuPlatforms() []string {
-	return []string{
-		"AMD Genoa", "AMD Milan", "AMD Rome", "AMD Turin", "Intel Broadwell", "Intel Cascade Lake",
-		"Intel Emerald Rapids", "Intel Granite Rapids", "Intel Haswell", "Intel Ice Lake", "Intel Ivy Bridge",
-		"Intel Sandy Bridge", "Intel Sapphire Rapids", "Intel Skylake",
-	}
-}
-
-// ValidateMinCPUPlatform rejects a minimum CPU platform Compute Engine does not
-// offer. Empty and "Automatic" mean no minimum.
-func ValidateMinCPUPlatform(platform string) error {
-	if platform == "" || platform == CPUPlatformAutomatic {
-		return nil
-	}
-
-	all := cpuPlatforms()
-	if i := sort.SearchStrings(all, platform); i < len(all) && all[i] == platform {
-		return nil
-	}
-
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.minCpuPlatform': '%s'. Unknown CPU platform.", platform)
-}
-
-// DiskType is one entry of the read-only zonal disk type catalog.
-type DiskType struct {
-	Name          string
-	Description   string
-	MinSizeGb     int
-	MaxSizeGb     int
-	DefaultSizeGb int
-}
-
-// ValidSize is the size range as diskTypes reports it, e.g. "10GB-65536GB".
-func (t DiskType) ValidSize() string {
-	return fmt.Sprintf("%dGB-%dGB", t.MinSizeGb, t.MaxSizeGb)
-}
-
+// minPersistentDiskGb is the smallest pd-standard, pd-balanced or pd-ssd disk.
+// Google's disks.insert takes any size above 0 for them; only a disk made with
+// its instance (initializeParams) starts at minInitialDiskGb.
 const (
-	minStandardDiskGb = 10
-	maxDiskGb         = 65536
-	diskTypeStandard  = "pd-standard"
+	minPersistentDiskGb = 1
+	minInitialDiskGb    = 10
 )
 
-// DiskTypeLocalSSD is the disk type of the SSDs physically attached to a VM.
-const DiskTypeLocalSSD = "local-ssd"
-
-// ZonalDiskTypes is the disk type catalog of a zone.
-func ZonalDiskTypes() []DiskType {
-	return []DiskType{
-		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", 4, maxDiskGb, 100},
-		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", 64, maxDiskGb, 1000},
-		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", 2048, 32768, 2048},
-		{DiskTypeLocalSSD, "Local SSD", 375, 375, 375},
-		{"pd-balanced", "Balanced Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
-		{"pd-extreme", "Extreme Persistent Disk", 500, maxDiskGb, 1000},
-		{"pd-ssd", "SSD Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
-		{diskTypeStandard, "Standard Persistent Disk", minStandardDiskGb, maxDiskGb, 500},
+// diskSizeRange is the sizes a disk of diskType can have. ok is false for a
+// type that is not in the catalog. An empty type is pd-standard.
+func diskSizeRange(diskType string) (minGb, maxGb int, ok bool) {
+	t, ok := driver.FindGCPDiskType(diskType)
+	if !ok {
+		return 0, 0, false
 	}
+
+	if _, err := fmt.Sscanf(t.ValidSize, "%dGB-%dGB", &minGb, &maxGb); err != nil {
+		return 0, 0, false
+	}
+
+	switch t.Name {
+	case "pd-standard", "pd-balanced", "pd-ssd":
+		minGb = minPersistentDiskGb
+	}
+
+	return minGb, maxGb, true
 }
 
-// ValidateDiskSize rejects a disk size outside the range of its type. An empty
-// diskType is pd-standard; a type missing from the catalog is not checked.
-func ValidateDiskSize(field, diskType string, sizeGb int) error {
-	t, ok := FindDiskType(diskType)
-	if !ok || (sizeGb >= t.MinSizeGb && sizeGb <= t.MaxSizeGb) {
+// checkDiskSize refuses a disk size its type does not allow. No disk is smaller
+// than 1 GB, whatever its type.
+func checkDiskSize(field, diskType string, sizeGb int) error {
+	minGb, maxGb, ok := diskSizeRange(diskType)
+	if !ok {
+		minGb, maxGb = minPersistentDiskGb, sizeGb
+	}
+
+	if sizeGb >= minGb && sizeGb <= maxGb {
 		return nil
 	}
 
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"Invalid value for field '%s': '%d'. The size of a %s disk must be between %d GB and %d GB.",
-		field, sizeGb, t.Name, t.MinSizeGb, t.MaxSizeGb)
+		field, sizeGb, diskType, minGb, maxGb)
 }
 
-// FindDiskType looks up a zonal disk type; an empty name is pd-standard.
-func FindDiskType(name string) (DiskType, bool) {
-	if name == "" {
-		name = diskTypeStandard
-	}
+// checkInitialDiskSize is checkDiskSize for the disk a new instance is made
+// with.
+func checkInitialDiskSize(diskType, raw string) error {
+	const field = "resource.disks.initializeParams.diskSizeGb"
 
-	for _, t := range ZonalDiskTypes() {
-		if t.Name == name {
-			return t, true
-		}
-	}
-
-	return DiskType{}, false
-}
-
-// ValidateMachineTypeGCP rejects a missing or unknown machine type and a custom
-// one outside the limits of its series.
-func (*Mock) ValidateMachineTypeGCP(project, zone, machineType string) error {
-	const field = "resource.machineType"
-
-	if machineType == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "Required field '%s' not specified", field)
-	}
-
-	name := lastSegment(machineType)
-	if KnownMachineType(name) {
+	if raw == "" {
 		return nil
 	}
 
-	if problem := CustomMachineTypeProblem(name); problem != "" {
-		return invalidField(field, name, problem)
+	size, err := strconv.Atoi(raw)
+	if err != nil {
+		return invalidField(field, raw, "Must be a number.")
 	}
 
-	return resourceNotFound("projects/" + project + "/zones/" + zone + "/machineTypes/" + name)
-}
-
-// ValidateAccessConfigsGCP rejects a network interface with more than one access
-// config.
-func (*Mock) ValidateAccessConfigsGCP(field string, names []string) error {
-	if len(names) > 1 {
-		return tooManyAccessConfigs(field, names[1])
+	minGb, maxGb, ok := diskSizeRange(diskType)
+	if !ok {
+		return nil
 	}
 
-	return nil
+	// Local SSD sizes depend on the machine type and are not checked.
+	if diskType == "local-ssd" {
+		return nil
+	}
+
+	minGb = max(minGb, minInitialDiskGb)
+	if size >= minGb && size <= maxGb {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field '%s': '%d'. The disk size must be between %d GB and %d GB.", field, size, minGb, maxGb)
 }
 
-func tooManyAccessConfigs(field, value string) error {
+// checkOneAccessConfig refuses a second access config on an interface.
+func checkOneAccessConfig(count int, field, value string) error {
+	if count <= 1 {
+		return nil
+	}
+
 	return invalidField(field, value, "At most one access config currently supported per network interface.")
-}
-
-// ValidateDiskSourceZoneGCP rejects a zonal disk source outside the zone of the
-// instance. A bare disk name and a reference without a zone are accepted.
-func (*Mock) ValidateDiskSourceZoneGCP(field, source, instanceZone string) error {
-	if zone := zoneOfRef(source); zone != "" && zone != instanceZone {
-		return invalidField(field, source, "The disk must be in the same zone as the instance.")
-	}
-
-	return nil
 }
 
 const (
@@ -269,26 +157,28 @@ const (
 	maxSerialPort = 4
 )
 
-// ValidateSerialPortGCP rejects a serial port an instance does not have. An empty
-// port is the default one.
-func (*Mock) ValidateSerialPortGCP(raw string) error {
-	if raw == "" {
+// CheckSerialPortGCP implements driver.GCPResources.
+func (*Mock) CheckSerialPortGCP(_ context.Context, port string) error {
+	if port == "" {
 		return nil
 	}
 
-	port, err := strconv.Atoi(raw)
-	if err != nil || port < minSerialPort || port > maxSerialPort {
-		return invalidField("port", raw, "Valid serial port numbers are 1 through 4.")
+	n, err := strconv.Atoi(port)
+	if err != nil || n < minSerialPort || n > maxSerialPort {
+		return invalidField("port", port, "Valid serial port numbers are 1 through 4.")
 	}
 
 	return nil
 }
 
-// ValidateSnapshotNameGCP rejects a missing or malformed name of a new snapshot.
-func (*Mock) ValidateSnapshotNameGCP(name string) error {
-	if name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "snapshot name required")
+// checkScope returns NotFound when location is not the zone or region it is
+// given as.
+func (m *Mock) checkScope(ctx context.Context, zone, region string) error {
+	if zone != "" {
+		return m.checkZone(ctx, zone)
 	}
 
-	return ValidateResourceName(name)
+	_, err := m.GetRegionGCP(ctx, region)
+
+	return err
 }

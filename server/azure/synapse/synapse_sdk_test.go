@@ -2,11 +2,11 @@ package synapse_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -16,6 +16,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/synapse/armsynapse"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -24,13 +25,6 @@ const (
 	rgName = "rg-synapse"
 	wsName = "test-workspace"
 )
-
-// fakeCred is a static-token credential for tests.
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func clientOpts(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
@@ -50,7 +44,7 @@ func newServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM})
+	srv := azureserver.New(azureserver.Drivers{SubscriptionID: subID, IAM: cloudP.IAM, Synapse: cloudP.Synapse})
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -125,7 +119,7 @@ func TestSDKSynapseLifecycle(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	wsClient, err := armsynapse.NewWorkspacesClient(subID, fakeCred{}, clientOpts(ts))
+	wsClient, err := armsynapse.NewWorkspacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
@@ -235,7 +229,7 @@ func sqlLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server) {
 
 	const poolName = "dwpool"
 
-	c, err := armsynapse.NewSQLPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewSQLPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewSQLPoolsClient: %v", err)
 	}
@@ -289,14 +283,14 @@ func TestSDKSQLPoolPartialUpdate(t *testing.T) {
 
 	const poolName = "dwpool"
 
-	wsClient, err := armsynapse.NewWorkspacesClient(subID, fakeCred{}, clientOpts(ts))
+	wsClient, err := armsynapse.NewWorkspacesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewWorkspacesClient: %v", err)
 	}
 
 	createWorkspace(t, ctx, wsClient)
 
-	c, err := armsynapse.NewSQLPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewSQLPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewSQLPoolsClient: %v", err)
 	}
@@ -421,7 +415,7 @@ func bigDataLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server) {
 
 	const poolName = "sparkpool"
 
-	c, err := armsynapse.NewBigDataPoolsClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewBigDataPoolsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewBigDataPoolsClient: %v", err)
 	}
@@ -483,7 +477,7 @@ func intRuntimeLifecycle(t *testing.T, ctx context.Context, ts *httptest.Server)
 
 	const irName = "autoResolveIntegrationRuntime"
 
-	c, err := armsynapse.NewIntegrationRuntimesClient(subID, fakeCred{}, clientOpts(ts))
+	c, err := armsynapse.NewIntegrationRuntimesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewIntegrationRuntimesClient: %v", err)
 	}
@@ -567,4 +561,131 @@ func intRuntimeNames(items []*armsynapse.IntegrationRuntimeResource) []string {
 	}
 
 	return names
+}
+
+func TestSDKListOperations(t *testing.T) {
+	ctx := context.Background()
+	ts := newServer(t)
+
+	client, err := armsynapse.NewOperationsClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewOperationsClient: %v", err)
+	}
+
+	// Real armsynapse.OperationsClient.List omits api-version and expects a bare JSON array.
+	resp, err := client.List(ctx, nil)
+	if err != nil {
+		t.Fatalf("OperationsClient.List: %v", err)
+	}
+
+	if len(resp.AvailableRpOperationArray) == 0 {
+		t.Fatal("expected non-empty AvailableRpOperationArray")
+	}
+
+	seen := make(map[string]bool, len(resp.AvailableRpOperationArray))
+	for i, op := range resp.AvailableRpOperationArray {
+		if op == nil || op.Name == nil || !strings.HasPrefix(*op.Name, "Microsoft.Synapse/") {
+			t.Fatalf("op[%d] invalid: %+v", i, op)
+		}
+
+		if op.Display == nil || op.Display.Provider == nil || *op.Display.Provider != "Microsoft.Synapse" ||
+			op.Display.Resource == nil || *op.Display.Resource == "" ||
+			op.Display.Operation == nil || *op.Display.Operation == "" {
+			t.Errorf("op[%d] (%s) incomplete display: %+v", i, *op.Name, op.Display)
+		}
+
+		if op.IsDataAction == nil || *op.IsDataAction != "false" {
+			t.Errorf("op[%d] (%s) isDataAction = %v, want \"false\"", i, *op.Name, op.IsDataAction)
+		}
+
+		seen[*op.Name] = true
+	}
+
+	for _, want := range []string{"Microsoft.Synapse/operations/read", "Microsoft.Synapse/workspaces/read"} {
+		if !seen[want] {
+			t.Errorf("operations catalog missing %q", want)
+		}
+	}
+
+	reqVer, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		ts.URL+"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", nil)
+	if err != nil {
+		t.Fatalf("new GET request: %v", err)
+	}
+
+	respVer, err := ts.Client().Do(reqVer)
+	if err != nil {
+		t.Fatalf("GET with api-version: %v", err)
+	}
+	defer respVer.Body.Close()
+
+	if respVer.StatusCode != http.StatusOK {
+		t.Errorf("GET with api-version status = %d, want 200", respVer.StatusCode)
+	}
+
+	reqPost, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		ts.URL+"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", nil)
+	if err != nil {
+		t.Fatalf("new POST request: %v", err)
+	}
+
+	respPost, err := ts.Client().Do(reqPost)
+	if err != nil {
+		t.Fatalf("POST operations: %v", err)
+	}
+	defer respPost.Body.Close()
+
+	if respPost.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("POST operations status = %d, want 405", respPost.StatusCode)
+	}
+
+	reqMixed, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		ts.URL+"/Providers/microsoft.synapse/OPERATIONS", nil)
+	if err != nil {
+		t.Fatalf("new mixed-case GET request: %v", err)
+	}
+
+	respMixed, err := ts.Client().Do(reqMixed)
+	if err != nil {
+		t.Fatalf("mixed-case GET operations: %v", err)
+	}
+	defer respMixed.Body.Close()
+
+	if respMixed.StatusCode != http.StatusOK {
+		t.Errorf("mixed-case GET operations status = %d, want 200", respMixed.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		code   string
+	}{
+		{"invalid api-version", http.MethodGet, "/providers/Microsoft.Synapse/operations?api-version=latest", "InvalidApiVersionParameter"},
+		{"POST missing api-version", http.MethodPost, "/providers/Microsoft.Synapse/operations", "MissingApiVersionParameter"},
+		{"subscription-scoped missing api-version", http.MethodGet,
+			"/subscriptions/" + subID + "/providers/Microsoft.Synapse/operations", "MissingApiVersionParameter"},
+		{"subpath missing api-version", http.MethodGet, "/providers/Microsoft.Synapse/operations/abc", "MissingApiVersionParameter"},
+	} {
+		req, err := http.NewRequestWithContext(ctx, tc.method, ts.URL+tc.path, nil)
+		if err != nil {
+			t.Fatalf("%s: new request: %v", tc.name, err)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s: do request: %v", tc.name, err)
+		}
+
+		rawBody, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if readErr != nil {
+			t.Fatalf("%s: read body: %v", tc.name, readErr)
+		}
+
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(rawBody), tc.code) {
+			t.Errorf("%s: status=%d body=%s, want 400 %s", tc.name, resp.StatusCode, rawBody, tc.code)
+		}
+	}
 }

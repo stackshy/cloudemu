@@ -2,10 +2,15 @@ package loadbalancer_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // backendPoolARMID builds the ARM resource id of a load balancer's backend
@@ -28,7 +33,7 @@ func ipConfigARMID(nicName, configName string) string {
 func newInterfacesClient(t *testing.T, srv lbServer) *armnetwork.InterfacesClient {
 	t.Helper()
 
-	client, err := armnetwork.NewInterfacesClient(testSub, fakeCred{}, srv.Opts)
+	client, err := armnetwork.NewInterfacesClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewInterfacesClient: %v", err)
 	}
@@ -142,12 +147,12 @@ func TestSDKNICBackendPoolMembershipReflectsBothSides(t *testing.T) {
 	srv := newLBServer(t)
 	ctx := context.Background()
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, srv.Opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancersClient: %v", err)
 	}
 
-	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, fakeCred{}, srv.Opts)
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
 	}
@@ -222,12 +227,12 @@ func TestSDKNICBackendPoolMembershipClearedBothSides(t *testing.T) {
 	srv := newLBServer(t)
 	ctx := context.Background()
 
-	lb, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, srv.Opts)
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancersClient: %v", err)
 	}
 
-	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, fakeCred{}, srv.Opts)
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
 	if err != nil {
 		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
 	}
@@ -289,4 +294,77 @@ func TestSDKNICBackendPoolMembershipClearedBothSides(t *testing.T) {
 	if got := poolMemberIDs(t, pools, lbName, poolName); containsID(got, ipCfgID) {
 		t.Fatalf("after NIC delete, pool backendIPConfigurations = %v, still contains %q", got, ipCfgID)
 	}
+}
+
+// A NIC ipConfiguration joins an inbound NAT rule that exists, reads it back,
+// keeps the load balancer from being deleted, and cannot name a missing rule.
+func TestSDKNICInboundNatRuleReference(t *testing.T) {
+	srv := newLBServer(t)
+	ctx := context.Background()
+	nics := newInterfacesClient(t, srv)
+
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	poller, err := lb.BeginCreateOrUpdate(ctx, testRG, "lb-nat", armnetwork.LoadBalancer{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.LoadBalancerPropertiesFormat{InboundNatRules: []*armnetwork.InboundNatRule{{
+			Name: to.Ptr("rdp"), Properties: &armnetwork.InboundNatRulePropertiesFormat{
+				Protocol: to.Ptr(armnetwork.TransportProtocolTCP), FrontendPort: to.Ptr[int32](3389), BackendPort: to.Ptr[int32](3389),
+			},
+		}}},
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	lbID := "/subscriptions/" + testSub + "/resourceGroups/" + testRG + "/providers/Microsoft.Network/loadBalancers/lb-nat"
+	put := func(rule string) (*armnetwork.Interface, error) {
+		p, perr := nics.BeginCreateOrUpdate(ctx, testRG, "nic-nat", armnetwork.Interface{
+			Location: to.Ptr("eastus"),
+			Properties: &armnetwork.InterfacePropertiesFormat{IPConfigurations: []*armnetwork.InterfaceIPConfiguration{{
+				Name: to.Ptr("ipc"), Properties: &armnetwork.InterfaceIPConfigurationPropertiesFormat{
+					LoadBalancerInboundNatRules: []*armnetwork.InboundNatRule{{ID: to.Ptr(lbID + "/inboundNatRules/" + rule)}},
+				},
+			}}},
+		}, nil)
+		if perr != nil {
+			return nil, perr
+		}
+
+		res, perr := p.PollUntilDone(ctx, nil)
+
+		return &res.Interface, perr
+	}
+
+	wantCode := func(err error, code string) {
+		t.Helper()
+
+		var re *azcore.ResponseError
+		if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest || re.ErrorCode != code {
+			t.Fatalf("got %v, want 400 %s", err, code)
+		}
+	}
+
+	_, err = put("ghost")
+	wantCode(err, "InvalidResourceReference")
+
+	nic, err := put("rdp")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	refs := nic.Properties.IPConfigurations[0].Properties.LoadBalancerInboundNatRules
+	if len(refs) != 1 || *refs[0].ID != lbID+"/inboundNatRules/rdp" {
+		t.Fatalf("loadBalancerInboundNatRules = %+v", refs)
+	}
+
+	_, err = lb.BeginDelete(ctx, testRG, "lb-nat", nil)
+	wantCode(err, "InUseLoadBalancerCannotBeDeleted")
 }

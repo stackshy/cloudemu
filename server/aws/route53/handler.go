@@ -5,8 +5,7 @@
 //
 // Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone (unlike the
 // JSON-RPC and query-protocol AWS services). Its own path space is disjoint
-// from every other AWS handler, but it must register before the permissive S3
-// REST fallback so its URLs aren't swallowed.
+// from every other AWS handler.
 //
 // Coverage (2013-04-01 REST):
 //
@@ -21,8 +20,10 @@ package route53
 import (
 	"net/http"
 	"strings"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -43,6 +44,7 @@ const (
 // Additional Route 53 REST roots handled by this dispatcher.
 const (
 	changePrefix          = "/2013-04-01/change/"
+	healthCheckCountPath  = "/2013-04-01/healthcheckcount"
 	hostedZoneCountPath   = "/2013-04-01/hostedzonecount"
 	hostedZonesByNamePath = "/2013-04-01/hostedzonesbyname"
 	hostedZonesByVPCPath  = "/2013-04-01/hostedzonesbyvpc"
@@ -52,21 +54,6 @@ const (
 // Handler serves Route 53 REST requests against a dns driver.
 type Handler struct {
 	dns dnsdriver.DNS
-
-	// zoneMu serializes the two operations that read a zone's record-set state
-	// and then act on it in a separate step: ChangeResourceRecordSets (validate
-	// the whole batch against current records, then apply every change) and
-	// DeleteHostedZone (check the zone holds only the apex SOA/NS, then delete
-	// it). The underlying memstore only guarantees each individual Get/Set/
-	// Delete call is atomic, not a read-then-act sequence spanning several
-	// calls. Without this lock, two concurrent requests against the same zone
-	// could interleave between the check and the mutation (e.g. a batch
-	// validated as safe gets partially applied around a concurrent DELETE, or
-	// DeleteHostedZone deletes a zone a concurrent ChangeResourceRecordSets just
-	// added a record to). cloudemu's Route 53 handler is not on a hot path, so a
-	// single handler-wide lock is preferred over a per-zone lock map and its
-	// bookkeeping.
-	zoneMu sync.Mutex
 }
 
 // New returns a Route 53 handler backed by d.
@@ -74,16 +61,22 @@ func New(d dnsdriver.DNS) *Handler {
 	return &Handler{dns: d}
 }
 
-// Matches claims /2013-04-01/hostedzone[...] requests, Route 53's own REST
-// path space, disjoint from every other AWS handler. Registered before the S3
-// REST fallback so those paths aren't swallowed by the catch-all.
-func (*Handler) Matches(r *http.Request) bool {
+// Routes declares the Route 53 REST API, every path under its version prefix.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsrestxml.ErrorResponse(xmlns, errorTable()), []server.Route{
+		{Service: serviceName, Match: server.Match{PathPrefix: "/2013-04-01/"}, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	return r.URL.Path == pathPrefix ||
 		strings.HasPrefix(r.URL.Path, pathPrefix+"/") ||
 		r.URL.Path == healthCheckPrefix ||
 		strings.HasPrefix(r.URL.Path, healthCheckPrefix+"/") ||
 		strings.HasPrefix(r.URL.Path, tagsPrefix) ||
 		strings.HasPrefix(r.URL.Path, changePrefix) ||
+		r.URL.Path == healthCheckCountPath ||
 		r.URL.Path == hostedZoneCountPath ||
 		r.URL.Path == hostedZonesByNamePath ||
 		r.URL.Path == hostedZonesByVPCPath ||
@@ -133,8 +126,9 @@ func (h *Handler) serveZoneOp(w http.ResponseWriter, r *http.Request, op opID, a
 func (h *Handler) serveOtherOp(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) bool {
 	switch op {
 	case opGetChange:
-		h.getChange(w, a.id)
-	case opGetHostedZoneCount, opListHostedZonesByName, opListHostedZonesByVPC, opTestDNSAnswer:
+		h.getChange(w, r, a.id)
+	case opGetHostedZoneCount, opGetHealthCheckCount, opListHostedZonesByName,
+		opListHostedZonesByVPC, opTestDNSAnswer:
 		h.serveAccountOp(w, r, op)
 	case opCreateHealthCheck:
 		h.createHealthCheck(w, r)
@@ -161,6 +155,8 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 	switch op {
 	case opGetHostedZoneCount:
 		h.getHostedZoneCount(w, r)
+	case opGetHealthCheckCount:
+		h.getHealthCheckCount(w, r)
 	case opListHostedZonesByName:
 		h.listHostedZonesByName(w, r)
 	case opListHostedZonesByVPC:
@@ -175,28 +171,22 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 func (h *Handler) writeUnknown(w http.ResponseWriter, a *opArgs) {
 	switch a.fail {
 	case failPath:
-		writeError(w, http.StatusNotFound, "NoSuchHostedZone", "unrecognized Route 53 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unrecognized Route 53 path"))
 	case failTags:
 		h.writeTagsFailure(w, a)
 	case failTagType:
-		writeError(w, http.StatusBadRequest, "InvalidInput",
+		writeErr(w, cerrors.New(cerrors.InvalidArgument,
 			"Value '"+a.tagType+"' at 'resourceType' failed to satisfy constraint: "+
-				"Member must satisfy enum value set: [healthcheck, hostedzone]")
+				"Member must satisfy enum value set: [healthcheck, hostedzone]"))
 	case failMethod:
 		writeMethodNotAllowed(w)
 	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "InvalidInput", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonMethodNotAllowed, "method not allowed"))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
 func (*Handler) IAMService() string { return serviceName }
-
-// WriteAccessDenied writes the 403 this service returns when IAM denies a
-// call, in its own XML error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDenied", msg)
-}

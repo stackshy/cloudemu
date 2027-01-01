@@ -96,64 +96,27 @@ func isScopeList(urlPath string) (project, scope string, ok bool) {
 	return parts[1], parts[2], true
 }
 
-// locations returns the compute capability that knows the regions and zones.
-func (h *Handler) locations() (computedriver.GCPLocationCatalog, bool) {
-	c, ok := computedriver.ComputeAs[computedriver.GCPLocationCatalog](h.compute)
-
-	return c, ok
-}
-
-// checkZone writes the driver's error for a zone that does not exist.
-func (h *Handler) checkZone(w http.ResponseWriter, project, zone string) bool {
-	if c, ok := h.locations(); ok {
-		return writeIfErr(w, c.CheckZoneGCP(project, zone))
-	}
-
-	return true
-}
-
-// checkRegion writes the driver's error for a region that does not exist.
-func (h *Handler) checkRegion(w http.ResponseWriter, project, region string) bool {
-	if c, ok := h.locations(); ok {
-		_, err := c.GetRegionGCP(project, region)
-		return writeIfErr(w, err)
-	}
-
-	return true
-}
-
-// writeIfErr writes err when it is set and reports whether the request may go on.
-func writeIfErr(w http.ResponseWriter, err error) bool {
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
-
 // serveScopeList answers zones.list and regions.list.
-func (h *Handler) serveScopeList(w http.ResponseWriter, r *http.Request, project, scope string) {
-	catalog, ok := h.locations()
-	if r.Method != http.MethodGet || !ok {
+func serveScopeList(w http.ResponseWriter, r *http.Request, project, scope string) {
+	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
 	if scope == gcprest.ScopeRegions {
-		listRegions(w, r, project, catalog.RegionsGCP())
+		listRegions(w, r, project)
 		return
 	}
 
-	listZones(w, r, project, catalog.RegionsGCP())
+	listZones(w, r, project)
 }
 
-func listRegions(w http.ResponseWriter, r *http.Request, project string, regions []computedriver.GCPRegion) {
+func listRegions(w http.ResponseWriter, r *http.Request, project string) {
 	host := hostFromRequest(r)
-	items := make([]regionResponse, 0, len(regions))
+	items := make([]regionResponse, 0, len(computedriver.GCPRegions()))
 
-	for i := range regions {
-		items = append(items, toRegionResponse(&regions[i], project, host))
+	for _, spec := range computedriver.GCPRegions() {
+		items = append(items, toRegionResponse(spec, project, host))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, func(x regionResponse) string { return x.Name })
@@ -170,12 +133,12 @@ func listRegions(w http.ResponseWriter, r *http.Request, project string, regions
 	})
 }
 
-func listZones(w http.ResponseWriter, r *http.Request, project string, regions []computedriver.GCPRegion) {
+func listZones(w http.ResponseWriter, r *http.Request, project string) {
 	host := hostFromRequest(r)
-	items := make([]zoneResponse, 0, len(regions)*avgZonesPerRegion)
+	items := make([]zoneResponse, 0, len(computedriver.GCPRegions())*avgZonesPerRegion)
 
-	for i := range regions {
-		for _, z := range regions[i].Zones {
+	for _, spec := range computedriver.GCPRegions() {
+		for _, z := range spec.ZoneNames() {
 			items = append(items, toZoneResponse(z, project, host))
 		}
 	}
@@ -199,8 +162,7 @@ func listZones(w http.ResponseWriter, r *http.Request, project string, regions [
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveScopeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	catalog, ok := h.locations()
-	if r.Method != http.MethodGet || !ok {
+	if r.Method != http.MethodGet {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
@@ -208,17 +170,24 @@ func (h *Handler) serveScopeResource(w http.ResponseWriter, r *http.Request, rp 
 	host := hostFromRequest(r)
 
 	if rp.Scope == gcprest.ScopeRegions {
-		region, err := catalog.GetRegionGCP(rp.Project, rp.ScopeName)
-		if writeIfErr(w, err) {
-			gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(&region, rp.Project, host))
+		region, err := h.gce.GetRegionGCP(r.Context(), rp.ScopeName)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
 		}
+
+		gcprest.WriteJSON(w, http.StatusOK, toRegionResponse(*region, rp.Project, host))
 
 		return
 	}
 
-	if writeIfErr(w, catalog.CheckZoneGCP(rp.Project, rp.ScopeName)) {
-		gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(rp.ScopeName, rp.Project, host))
+	zone, err := h.gce.GetZoneGCP(r.Context(), rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
+
+	gcprest.WriteJSON(w, http.StatusOK, toZoneResponse(zone.Name, rp.Project, host))
 }
 
 func toZoneResponse(zone, project, host string) zoneResponse {
@@ -237,22 +206,22 @@ func toZoneResponse(zone, project, host string) zoneResponse {
 	}
 }
 
-func toRegionResponse(region *computedriver.GCPRegion, project, host string) regionResponse {
+func toRegionResponse(spec computedriver.GCPRegion, project, host string) regionResponse {
 	base := host + "/compute/v1/projects/" + project
 
-	zones := make([]string, 0, len(region.Zones))
-	for _, z := range region.Zones {
-		zones = append(zones, base+"/zones/"+z)
+	zones := spec.ZoneNames()
+	for i := range zones {
+		zones[i] = base + "/zones/" + zones[i]
 	}
 
 	return regionResponse{
 		Kind:              "compute#region",
-		ID:                numericID("region/" + region.Name),
+		ID:                numericID("region/" + spec.Name),
 		CreationTimestamp: scopeCreationTimestamp,
-		Name:              region.Name,
-		Description:       region.Name,
+		Name:              spec.Name,
+		Description:       spec.Name,
 		Status:            statusUp,
-		SelfLink:          base + "/regions/" + region.Name,
+		SelfLink:          base + "/regions/" + spec.Name,
 		Zones:             zones,
 		Quotas: []regionQuota{
 			{Metric: "CPUS", Limit: 24},

@@ -36,28 +36,41 @@ func (m *Mock) resolveSN(identifier string) (snRef, error) {
 // ---- SN ↔ VPC ----
 
 func (m *Mock) cloneSNVpc(a *driver.SNVpcAssociation) driver.SNVpcAssociation {
-	out := *a
+	out := *a.Clone()
 	out.Status = m.observe(a.ID, a.Status)
-	out.SecurityGroupIDs = append([]string(nil), a.SecurityGroupIDs...)
 
 	return out
+}
+
+// checkAssociationVPC requires the VPC of a new association, after its service
+// network. It asks the networking service without holding m.mu.
+func (m *Mock) checkAssociationVPC(ctx context.Context, in *driver.CreateSNVpcAssociationInput) error {
+	m.mu.Lock()
+	_, err := m.resolveSN(in.ServiceNetworkID)
+	m.mu.Unlock()
+
+	if err != nil || m.networking == nil {
+		return err
+	}
+
+	_, err = m.networking.DescribeVPCs(ctx, []string{in.VpcID})
+
+	return err
 }
 
 func (m *Mock) CreateSNVpcAssociation(
 	ctx context.Context, in *driver.CreateSNVpcAssociationInput,
 ) (*driver.SNVpcAssociation, error) {
+	if err := m.checkAssociationVPC(ctx, in); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	sn, err := m.resolveSN(in.ServiceNetworkID)
 	if err != nil {
 		return nil, err
-	}
-
-	if m.networking != nil {
-		if _, err = m.networking.DescribeVPCs(ctx, []string{in.VpcID}); err != nil {
-			return nil, err
-		}
 	}
 
 	id, err := idgen.GenerateLongID("snva-")
@@ -108,16 +121,20 @@ func (m *Mock) UpdateSNVpcAssociation(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	a, ok := m.snVpcAssocs.Get(idFromIdentifier(id))
-	if !ok {
+	var a *driver.SNVpcAssociation
+
+	if found, _ := m.snVpcAssocs.Mutate(idFromIdentifier(id), func(p **driver.SNVpcAssociation) error {
+		a = *p
+		if securityGroupIDs != nil {
+			a.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
+		}
+
+		a.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, assocNotFound(idFromIdentifier(id))
 	}
-
-	if securityGroupIDs != nil {
-		a.SecurityGroupIDs = append([]string(nil), securityGroupIDs...)
-	}
-
-	a.LastUpdatedAt = m.now()
 
 	out := m.cloneSNVpc(a)
 
@@ -157,7 +174,7 @@ func (*Mock) ListSNVpcEndpointAssociations(
 // ---- SN ↔ Service ----
 
 func (m *Mock) cloneSNSvc(a *driver.SNServiceAssociation) driver.SNServiceAssociation {
-	out := *a
+	out := *a.Clone()
 	out.Status = m.observe(a.ID, a.Status)
 
 	return out
@@ -252,7 +269,7 @@ func (m *Mock) ListSNServiceAssociations(_ context.Context) ([]driver.SNServiceA
 // ---- SN ↔ Resource ----
 
 func (m *Mock) cloneSNRes(a *driver.SNResourceAssociation) driver.SNResourceAssociation {
-	out := *a
+	out := *a.Clone()
 	out.Status = m.observe(a.ID, a.Status)
 
 	return out

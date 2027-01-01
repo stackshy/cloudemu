@@ -22,6 +22,7 @@ type searchSnapshot struct {
 	QueryKeys    json.RawMessage `json:"queryKeys,omitempty"`
 	SharedLinks  json.RawMessage `json:"sharedLinks,omitempty"`
 	PrivateConns json.RawMessage `json:"privateConns,omitempty"`
+	NSPConfigs   json.RawMessage `json:"nspConfigs,omitempty"`
 	Indexes      json.RawMessage `json:"indexes,omitempty"`
 	Documents    json.RawMessage `json:"documents,omitempty"`
 	Indexers     json.RawMessage `json:"indexers,omitempty"`
@@ -50,6 +51,7 @@ func (m *Mock) storeDumps(snap *searchSnapshot) []struct {
 		{&snap.QueryKeys, m.queryKeys.Snapshot, m.queryKeys.LoadSnapshot},
 		{&snap.SharedLinks, m.sharedLinks.Snapshot, m.sharedLinks.LoadSnapshot},
 		{&snap.PrivateConns, m.privateConns.Snapshot, m.privateConns.LoadSnapshot},
+		{&snap.NSPConfigs, m.nspConfigs.Snapshot, m.nspConfigs.LoadSnapshot},
 		{&snap.Indexes, m.indexes.Snapshot, m.indexes.LoadSnapshot},
 		{&snap.Documents, m.documents.Snapshot, m.documents.LoadSnapshot},
 		{&snap.Indexers, m.indexers.Snapshot, m.indexers.LoadSnapshot},
@@ -62,9 +64,9 @@ func (m *Mock) storeDumps(snap *searchSnapshot) []struct {
 }
 
 // Snapshot captures every service and its data-plane resources as JSON.
-// includeAssets is unused: documents are always captured (they are the data
+// IncludeBodies is unused: documents are always captured (they are the data
 // plane's payload, not a separable bulk asset).
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap searchSnapshot
 
 	for _, d := range m.storeDumps(&snap) {
@@ -78,15 +80,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.Seq = m.seq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every service and data-plane resource under its original
 // service[/index]/name key, so cross-references (documents to their index,
 // aliases to their index) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap searchSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("search: parse snapshot: %w", err)
 	}
 

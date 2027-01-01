@@ -127,6 +127,11 @@ func TestDiskTypesRegionalAndErrors(t *testing.T) {
 		t.Fatalf("regional pd-ssd = %d", code)
 	}
 
+	code, body = httpDo(t, http.MethodGet, base+"/global/diskTypes", "")
+	if code != http.StatusNotFound || !strings.Contains(body, "projects/"+testProject+"/global/' was not found") {
+		t.Fatalf("global list = %d %s", code, body)
+	}
+
 	if code, _ = httpDo(t, http.MethodGet, base+"/zones/mars-1-a/diskTypes", ""); code != http.StatusNotFound {
 		t.Fatalf("unknown zone = %d", code)
 	}

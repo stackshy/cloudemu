@@ -26,6 +26,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -60,6 +61,10 @@ func newEGWebhookReceiver(t *testing.T) *egWebhookReceiver {
 
 	rc := &egWebhookReceiver{}
 	rc.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		var batch []deliveredBlobEvent
 		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -117,6 +122,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 	srv := azureserver.New(azureserver.Drivers{
 		BlobStorage: cloudP.BlobStorage,
 		EventGrid:   cloudP.EventGrid,
+		Monitor:     cloudP.Monitor,
 		ServiceBus:  cloudP.ServiceBus,
 	})
 
@@ -141,7 +147,7 @@ func newBlobEGServer(t *testing.T) *blobEGServer {
 		},
 	}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, armOpts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), armOpts)
 	if err != nil {
 		t.Fatalf("armeventgrid.NewClientFactory: %v", err)
 	}
@@ -305,8 +311,8 @@ func (s *blobEGServer) uploadBlob(ctx context.Context, t *testing.T, container, 
 }
 
 // eventuallyEvents polls the receiver until it has at least want events or the
-// deadline elapses, returning whatever it saw (delivery is synchronous, so this
-// only guards against scheduling jitter, not real asynchrony).
+// deadline elapses, returning whatever it saw. Deliveries run after the write
+// returned.
 func eventuallyEvents(rc *egWebhookReceiver, want int) []deliveredBlobEvent {
 	deadline := time.Now().Add(2 * time.Second)
 	for {
@@ -586,4 +592,41 @@ func (s *blobEGServer) countCustomTopics(ctx context.Context, t *testing.T) int 
 	}
 
 	return n
+}
+
+// TestSDKSystemTopicsShareSourceAndSubscriptionName: two system topics on one
+// storage account, each with an event subscription of the same name, deliver to
+// their own endpoint, and deleting one leaves the other.
+func TestSDKSystemTopicsShareSourceAndSubscriptionName(t *testing.T) {
+	ctx := context.Background()
+	s := newBlobEGServer(t)
+	first, second := newEGWebhookReceiver(t), newEGWebhookReceiver(t)
+
+	for topic, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		s.createSystemTopic(ctx, t, topic)
+		s.createWebhookSub(ctx, t, topic, "to-hook", rc.URL, []string{"Microsoft.Storage.BlobCreated"})
+	}
+
+	s.uploadBlob(ctx, t, "ctr", "one", []byte("1"))
+
+	for name, rc := range map[string]*egWebhookReceiver{"topic-a": first, "topic-b": second} {
+		if got := eventuallyEvents(rc, 1); len(got) != 1 {
+			t.Fatalf("%s delivered %d events, want 1", name, len(got))
+		}
+	}
+
+	finish[armeventgrid.SystemTopicEventSubscriptionsClientDeleteResponse](t, "delete subscription")(
+		s.subs.BeginDelete(ctx, testRG, "topic-a", "to-hook", nil))
+
+	if _, err := s.blob.UploadBuffer(ctx, "ctr", "two", []byte("2"), nil); err != nil {
+		t.Fatalf("UploadBuffer: %v", err)
+	}
+
+	if got := eventuallyEvents(second, 2); len(got) != 2 {
+		t.Fatalf("topic-b delivered %d events after the delete on topic-a, want 2", len(got))
+	}
+
+	if got := first.events(); len(got) != 1 {
+		t.Fatalf("topic-a delivered %d events after its delete, want it to stay at 1", len(got))
+	}
 }

@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 func newTestMock() *Mock {

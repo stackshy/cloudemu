@@ -14,10 +14,8 @@ package loadbalancer
 // addInstances / removeInstances / listInstances on an instance group.
 
 import (
-	"context"
 	"net/http"
 	"sort"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -29,8 +27,8 @@ const (
 	resourceTargetHTTPProxies    = "targetHttpProxies"
 	resourceTargetHTTPSProxies   = "targetHttpsProxies"
 	resourceSslCertificates      = "sslCertificates"
-	resourceInstanceGroups       = lbdriver.GCPInstanceGroupCollection
-	resourceRegionInstanceGroups = lbdriver.GCPRegionInstanceGroupCollection
+	resourceInstanceGroups       = "instanceGroups"
+	resourceRegionInstanceGroups = "regionInstanceGroups"
 )
 
 // POST action verbs on a named L7 resource.
@@ -49,7 +47,7 @@ const (
 	reservedBodyPrefix = "cloudemu:"
 	// igMembersKey holds an instance group's membership (a list of instance URLs)
 	// inside the opaque body. Stripped from every response by gcpResourceJSON.
-	igMembersKey = "cloudemu:igMembers"
+	igMembersKey = lbdriver.GCPInstanceGroupMembersKey
 	// fieldURLMap / fieldSslCertificates are the proxy body members the setUrlMap
 	// and setSslCertificates actions mutate.
 	fieldURLMap          = "urlMap"
@@ -73,9 +71,9 @@ type instancesRequest struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, add bool) {
-	store, ok := h.lb.(lbdriver.GCPInstanceGroupMemberStore)
+	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
@@ -92,9 +90,7 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	regional := isRegionalGroup(rp.Scope, rp.ResourceType)
-
-	err := store.UpdateGCPInstanceGroupMembers(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName, regional,
+	err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName,
 		func(res *lbdriver.GCPResource) {
 			if res.Body == nil {
 				res.Body = map[string]any{}
@@ -107,13 +103,7 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	verb := actionAddInstances
-	if !add {
-		verb = actionRemoveInstances
-	}
-
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, verb)
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 // listInstanceGroupInstances serves compute.instanceGroups.listInstances,
@@ -124,28 +114,17 @@ func (h *Handler) mutateInstanceGroupMembers(w http.ResponseWriter, r *http.Requ
 func (h *Handler) listInstanceGroupInstances(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	store, ok := h.gcpStore()
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "load balancer driver has no GCP resource store"))
 		return
 	}
 
-	var members []string
-
 	res, err := store.GetGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName)
 	if err != nil {
-		if !cerrors.IsNotFound(err) {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-
-		// A managed group is sized by its targetSize but the emulator creates no
-		// VMs for it, so it exists with no instances to list.
-		if _, managed := h.getManagedInstanceGroup(r.Context(), rp.Scope, rp.ResourceType, scopeKeyOf(rp), rp.ResourceName); !managed {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-	} else {
-		members = membersOf(res.Body)
+		gcprest.WriteCErr(w, err)
+		return
 	}
+
+	members := membersOf(res.Body)
 
 	items := make([]map[string]any, 0, len(members))
 	for _, m := range members {
@@ -242,213 +221,6 @@ func toAnySlice(in []string) []any {
 	}
 
 	return out
-}
-
-// singularOf renders the GCP error-message resource noun for a collection (e.g.
-// "targetHttpProxies" → "target_http_proxy"), matching real GCP's
-// resourceInUseByAnotherResource phrasing.
-func singularOf(collection string) string {
-	const groupNoun = "instance_group"
-
-	nouns := map[string]string{
-		resourceHealthChecks: "health_check", resourceURLMaps: "url_map", resourceBackendBuckets: "backend_bucket",
-		resourceSslCertificates: "ssl_certificate", resourceTargetHTTPProxies: "target_http_proxy",
-		resourceTargetHTTPSProxies: "target_https_proxy", resourceInstanceGroups: groupNoun,
-		resourceRegionInstanceGroups: groupNoun, resourceNEGs: "network_endpoint_group",
-		resourceSecurityPolicies: "security_policy", resourceSslPolicies: "ssl_policy",
-		resourceTargetTCPProxies: "target_tcp_proxy", resourceTargetSSLProxies: "target_ssl_proxy",
-		resourceTargetGRPCProxies: "target_grpc_proxy", resourceHTTPHealthChecks: "http_health_check",
-		resourceHTTPSHealthChecks: "https_health_check",
-	}
-	if n, ok := nouns[collection]; ok {
-		return n
-	}
-
-	return strings.TrimSuffix(collection, "s")
-}
-
-// gcpResourceInUse returns the name of a resource still referencing the opaque
-// resource being deleted, or "" when the delete is safe. It centralizes the
-// per-collection reference-integrity guards so no delete orphans a dependent. The
-// provider guards the groups backend services use, in DeleteGCPResource.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) gcpResourceInUse(ctx context.Context, rp gcprest.ResourcePath) string {
-	https, ssl := resourceTargetHTTPSProxies, resourceTargetSSLProxies
-
-	switch rp.ResourceType {
-	case resourceHealthChecks:
-		return h.healthCheckInUse(ctx, rp)
-	case resourceHTTPHealthChecks:
-		return h.targetPoolRefHealthCheck(ctx, rp)
-	case resourceURLMaps:
-		return h.opaqueRefsField(ctx, rp,
-			[]string{resourceTargetHTTPProxies, https, resourceTargetGRPCProxies}, fieldURLMap)
-	case resourceSslCertificates:
-		return h.opaqueRefsField(ctx, rp, []string{https, ssl}, fieldSslCertificates)
-	case resourceSslPolicies:
-		return h.opaqueRefsField(ctx, rp, []string{https, ssl}, fieldSslPolicy)
-	case resourceSecurityPolicies:
-		return h.securityPolicyInUse(ctx, rp)
-	case resourceTargetPools:
-		return h.targetPoolInUse(ctx, rp)
-	case resourceTargetHTTPProxies, https, resourceTargetTCPProxies, ssl, resourceTargetGRPCProxies,
-		resourceTargetInstances:
-		return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
-	default:
-		return ""
-	}
-}
-
-// targetPoolInUse returns the pool using this one as its backup, or the
-// forwarding rule targeting it.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) targetPoolInUse(ctx context.Context, rp gcprest.ResourcePath) string {
-	if pool := h.opaqueRefsField(ctx, rp, []string{resourceTargetPools}, "backupPool"); pool != "" {
-		return pool
-	}
-
-	return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
-}
-
-// securityPolicyInUse returns the backend service or backend bucket the policy
-// is attached to.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) securityPolicyInUse(ctx context.Context, rp gcprest.ResourcePath) string {
-	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	for i := range tgs {
-		tags := tgs[i].Tags
-		if tags[bsScopeTag] != scopeKeyOf(rp) {
-			continue
-		}
-
-		for _, ref := range []string{tags[bsSecurityPolicyTag], tags[bsEdgePolicyTag]} {
-			if ref != "" && lastPathSegment(ref) == rp.ResourceName {
-				return displayName(tags, bsNameTag, tgs[i].Name)
-			}
-		}
-	}
-
-	return h.backendBucketRefPolicy(ctx, rp)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) backendBucketRefPolicy(ctx context.Context, rp gcprest.ResourcePath) string {
-	store, ok := h.backendBucketStore()
-	if !ok || rp.Scope != gcprest.ScopeGlobal {
-		return ""
-	}
-
-	buckets, err := store.ListGCPBackendBuckets(ctx)
-	if err != nil {
-		return ""
-	}
-
-	for i := range buckets {
-		if bodyFieldRefs(buckets[i].Body[fieldEdgeSecurityPolicy], rp.ResourceName) {
-			return buckets[i].Name
-		}
-	}
-
-	return ""
-}
-
-// targetPoolRefHealthCheck returns a target pool using the legacy health check.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) targetPoolRefHealthCheck(ctx context.Context, rp gcprest.ResourcePath) string {
-	store, ok := h.gcpStore()
-	if !ok {
-		return ""
-	}
-
-	pools, err := store.ListGCPResources(ctx, resourceTargetPools, "")
-	if err != nil {
-		return ""
-	}
-
-	for i := range pools {
-		if bodyFieldRefs(pools[i].Body[fieldHealthChecks], rp.ResourceName) {
-			return pools[i].Name
-		}
-	}
-
-	return ""
-}
-
-// opaqueRefsField returns the name of a same-scope opaque resource (in any of
-// collections) whose body member field references rp.ResourceName by trailing
-// name, or "" when none does. field may be a scalar string or a list of
-// references.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) opaqueRefsField(ctx context.Context, rp gcprest.ResourcePath, collections []string, field string) string {
-	store, ok := h.gcpStore()
-	if !ok {
-		return ""
-	}
-
-	for _, coll := range collections {
-		items, err := store.ListGCPResources(ctx, coll, scopeKeyOf(rp))
-		if err != nil {
-			continue
-		}
-
-		for i := range items {
-			if bodyFieldRefs(items[i].Body[field], rp.ResourceName) {
-				return items[i].Name
-			}
-		}
-	}
-
-	return ""
-}
-
-// bodyFieldRefs reports whether a body member (a scalar reference or a list of
-// them) resolves to name by trailing path segment.
-func bodyFieldRefs(v any, name string) bool {
-	switch t := v.(type) {
-	case string:
-		return lastPathSegment(t) == name
-	case []any:
-		for _, e := range t {
-			if s, ok := e.(string); ok && lastPathSegment(s) == name {
-				return true
-			}
-		}
-	case []string:
-		for _, s := range t {
-			if lastPathSegment(s) == name {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// forwardingRuleRefTarget returns the name of a forwarding rule whose target
-// is the named resource of collection, or "" when none does.
-func (h *Handler) forwardingRuleRefTarget(ctx context.Context, collection, name string) string {
-	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
-	if err != nil {
-		return ""
-	}
-
-	for i := range lbs {
-		target := lbs[i].Tags[frTargetTag]
-		if lastPathSegment(target) == name && (!strings.Contains(target, "/") || strings.Contains(target, collection+"/")) {
-			return displayName(lbs[i].Tags, frNameTag, lbs[i].Name)
-		}
-	}
-
-	return ""
 }
 
 // sortedMembers returns a stable-ordered copy of an instance group's members

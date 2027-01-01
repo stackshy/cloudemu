@@ -1,407 +1,245 @@
-// Package resourceexplorer2 holds the AWS Resource Explorer views, indexes
-// and default view of one region. The wire handler serves them and runs
-// searches against the resource discovery engine.
+// Package resourceexplorer2 is the in-memory AWS Resource Explorer: indexes,
+// views, searches over the inventory of the emulator, and setup tasks that
+// cover several regions.
+//
+// Every region starts with an implicit LOCAL index, so searches work without
+// CreateIndex. Until CreateIndex, UpdateIndexType or a setup task takes that
+// index over, a search covers every live region. After that the index behaves
+// as in AWS: LOCAL covers its own region and global resources, AGGREGATOR
+// covers every region that has an index.
 package resourceexplorer2
 
 import (
-	"maps"
-	"regexp"
-	"slices"
-	"strings"
+	"context"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 )
-
-// IndexTypeLocal is the type of an index that catalogs only its own region.
-const IndexTypeLocal = "LOCAL"
 
 const (
 	arnService     = "resource-explorer-2"
+	maxTokenLen    = 2048
 	maxTags        = 50
 	maxTagKeyLen   = 128
 	maxTagValueLen = 256
 )
 
-// viewNamePattern is the documented CreateView ViewName constraint.
-var viewNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
+var (
+	_ driver.ResourceExplorer = (*Mock)(nil)
+	_ driver.IndexCreator     = (*Mock)(nil)
+	_ driver.IndexPager       = (*Mock)(nil)
+	_ driver.ViewPager        = (*Mock)(nil)
+)
 
-// View is a saved search filter.
-type View struct {
-	ARN         string            `json:"arn"`
-	Name        string            `json:"name"`
-	QueryString string            `json:"queryString,omitempty"`
-	Included    []string          `json:"included,omitempty"`
-	Tags        map[string]string `json:"tags,omitempty"`
-	CreatedAt   time.Time         `json:"createdAt"`
-	UpdatedAt   time.Time         `json:"updatedAt"`
+// Inventory lists the resources of one region.
+type Inventory interface {
+	List(ctx context.Context, q resourcediscovery.Query) ([]resourcediscovery.Resource, error)
 }
 
-// Index is a region's resource catalog.
-type Index struct {
-	ARN       string            `json:"arn"`
-	Region    string            `json:"region"`
-	Type      string            `json:"type"`
-	Tags      map[string]string `json:"tags,omitempty"`
-	CreatedAt time.Time         `json:"createdAt"`
+// Registry is the Resource Explorer state of an account in every region. An
+// index is visible from all regions (ListIndexes, the one aggregator), so the
+// regions' mocks share one Registry.
+type Registry struct {
+	mu      sync.RWMutex
+	regions map[string]*regionState
+	tasks   map[string]*setupTask
+	// attached holds the mock of each region that has one. It saves the region.
+	attached map[string]*Mock
 }
 
-// Mock is the in-memory Resource Explorer state of one region.
+// NewRegistry returns an empty Registry.
+func NewRegistry() *Registry {
+	return &Registry{regions: map[string]*regionState{}, tasks: map[string]*setupTask{}, attached: map[string]*Mock{}}
+}
+
+// regionState is the index and the views of one region. It outlives its index,
+// so a deleted index is not mistaken for a region nothing touched.
+type regionState struct {
+	Index       *indexRecord           `json:"index,omitempty"`
+	Views       map[string]*viewRecord `json:"views,omitempty"` // keyed by view ARN
+	DefaultView string                 `json:"defaultView,omitempty"`
+
+	// savedBy is the region whose snapshot holds this state while the region
+	// itself has no mock: the one whose setup task touched it.
+	savedBy string
+}
+
+func newRegionState() *regionState { return &regionState{Views: map[string]*viewRecord{}} }
+
+// Mock is Resource Explorer as seen from one region.
 type Mock struct {
-	mu        sync.RWMutex
-	clock     config.Clock
+	opts      *config.Options
 	accountID string
 	region    string
-
-	views       map[string]*View  // keyed by view ARN
-	indexes     map[string]*Index // keyed by region
-	defaultView string            // view ARN, empty when none
+	reg       *Registry
+	inventory Inventory // guarded by reg.mu
 }
 
-// New returns the state of opts' region with its LOCAL index already made:
-// real Resource Explorer needs an index before Search works, and SDK clients
-// expect one without calling CreateIndex.
-func New(opts *config.Options) *Mock {
-	m := &Mock{clock: opts.Clock, accountID: opts.AccountID, region: opts.Region}
-	m.reset()
+// New returns the Resource Explorer of opts' region in an account of its own,
+// with its LOCAL index already made: real Resource Explorer needs an index
+// before Search works, and SDK clients expect one without calling CreateIndex.
+func New(opts *config.Options) *Mock { return NewInRegistry(opts, NewRegistry()) }
+
+// NewInRegistry is New for a region of the account whose state reg holds.
+func NewInRegistry(opts *config.Options, reg *Registry) *Mock {
+	m := &Mock{opts: opts, accountID: opts.AccountID, region: opts.Region, reg: reg}
+
+	reg.mu.Lock()
+	defer reg.mu.Unlock()
+
+	reg.attached[m.region] = m
+	m.ensureIndex()
 
 	return m
 }
 
-func (m *Mock) reset() {
-	m.views = map[string]*View{}
-	m.indexes = map[string]*Index{}
-	m.defaultView = ""
-	m.indexes[m.region] = m.newIndex()
+// Registry returns the state m shares with the mocks of the other regions.
+func (m *Mock) Registry() *Registry { return m.reg }
+
+// SetInventory sets the resources of the region that searches find. A search
+// from any region of the account reads it.
+func (m *Mock) SetInventory(inv Inventory) {
+	m.reg.mu.Lock()
+	defer m.reg.mu.Unlock()
+
+	m.inventory = inv
 }
 
-func (m *Mock) newIndex() *Index {
-	return &Index{
-		ARN:    idgen.AWSARN(arnService, m.region, m.accountID, "index/"+idgen.UUID()),
-		Region: m.region, Type: IndexTypeLocal, CreatedAt: m.clock.Now().UTC(),
+func (m *Mock) now() time.Time { return m.opts.Clock.Now().UTC() }
+
+// ensureIndex gives the region its implicit index unless the account already
+// knows the region. The caller holds the write lock.
+func (m *Mock) ensureIndex() {
+	if _, known := m.reg.regions[m.region]; known {
+		return
 	}
+
+	rec := m.newIndex(m.region)
+	rec.Implicit = true
+	m.touch(m.region).Index = rec
 }
 
-// CreateView saves a view. View names are unique in the region.
-func (m *Mock) CreateView(name, query string, included []string, tags map[string]string) (*View, error) {
-	if err := validateTags(tags); err != nil {
-		return nil, err
-	}
-
-	if !viewNamePattern.MatchString(name) {
-		return nil, cerrors.New(cerrors.InvalidArgument, "ViewName must match [a-zA-Z0-9-]{1,64}")
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for _, v := range m.views {
-		if v.Name == name {
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "view already exists: %s", name)
-		}
-	}
-
-	now := m.clock.Now().UTC()
-	v := &View{
-		ARN:  idgen.AWSARN(arnService, m.region, m.accountID, "view/"+name+"/"+idgen.UUID()),
-		Name: name, QueryString: query, Included: slices.Clone(included), Tags: copyTags(tags),
-		CreatedAt: now, UpdatedAt: now,
-	}
-	m.views[v.ARN] = v
-
-	return v.clone(), nil
-}
-
-// GetView returns a copy of the view with the given ARN.
-func (m *Mock) GetView(arn string) (*View, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	v, ok := m.views[arn]
+// touch returns the state of region, creating it. While region has no mock, the
+// snapshot of m saves it. The caller holds the write lock.
+func (m *Mock) touch(region string) *regionState {
+	st, ok := m.reg.regions[region]
 	if !ok {
-		return nil, viewNotFound(arn)
+		st = newRegionState()
+		st.savedBy = m.region
+		m.reg.regions[region] = st
 	}
 
-	return v.clone(), nil
+	return st
 }
 
-// ListViews returns the ARNs of every view, sorted.
-func (m *Mock) ListViews() []string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return slices.Sorted(maps.Keys(m.views))
+// clear removes the index, the views and the default view of region. The caller
+// holds the write lock.
+func (m *Mock) clear(region string) {
+	st := newRegionState()
+	st.savedBy = m.touch(region).savedBy
+	m.reg.regions[region] = st
 }
 
-// UpdateView replaces the view's filter and included properties when given.
-func (m *Mock) UpdateView(arn string, query *string, included *[]string) (*View, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	v, ok := m.views[arn]
-	if !ok {
-		return nil, viewNotFound(arn)
+// state returns the state of the region for reading. The caller holds the lock.
+func (m *Mock) state() *regionState {
+	if st, ok := m.reg.regions[m.region]; ok {
+		return st
 	}
 
-	if query != nil {
-		v.QueryString = *query
-	}
-
-	if included != nil {
-		v.Included = slices.Clone(*included)
-	}
-
-	v.UpdatedAt = m.clock.Now().UTC()
-
-	return v.clone(), nil
+	return &regionState{}
 }
 
-// DeleteView removes a view. Deleting the default view leaves the region
-// without one until AssociateDefaultView is called again.
-func (m *Mock) DeleteView(arn string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+// begin marks rec as passing through state when async settling is on.
+func (m *Mock) begin(rec *indexRecord, state string) {
+	rec.Pending, rec.ReadyAt = "", time.Time{}
 
-	if _, ok := m.views[arn]; !ok {
-		return viewNotFound(arn)
-	}
-
-	m.deleteViewLocked(arn)
-
-	return nil
-}
-
-func (m *Mock) deleteViewLocked(arn string) {
-	delete(m.views, arn)
-
-	if m.defaultView == arn {
-		m.defaultView = ""
+	if d := m.opts.SettleDuration(settle.DefaultResourceIndexSettle); d > 0 {
+		rec.Pending, rec.ReadyAt = state, m.now().Add(d)
 	}
 }
 
-// Indexes returns a copy of every index.
-func (m *Mock) Indexes() []Index {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	out := make([]Index, 0, len(m.indexes))
-	for _, r := range slices.Sorted(maps.Keys(m.indexes)) {
-		out = append(out, *m.indexes[r].clone())
-	}
-
-	return out
-}
-
-// GetIndex returns the index of the region.
-func (m *Mock) GetIndex() (*Index, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	idx, ok := m.indexes[m.region]
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "no index in region: %s", m.region)
-	}
-
-	return idx.clone(), nil
-}
-
-// CreateIndex returns the region's index, making it when it is missing, and
-// sets its tags when given.
-func (m *Mock) CreateIndex(tags map[string]string) (*Index, error) {
-	if err := validateTags(tags); err != nil {
-		return nil, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	idx, ok := m.indexes[m.region]
-	if !ok {
-		idx = m.newIndex()
-		m.indexes[m.region] = idx
-	}
-
-	if len(tags) > 0 {
-		idx.Tags = copyTags(tags)
-	}
-
-	return idx.clone(), nil
-}
-
-// DeleteIndex removes the index with the given ARN and, as in AWS, every view
-// of its region. It returns the removed index and the time of the change.
-func (m *Mock) DeleteIndex(arn string) (*Index, time.Time, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	for region, idx := range m.indexes {
-		if idx.ARN != arn {
-			continue
-		}
-
-		delete(m.indexes, region)
-
-		marker := ":" + region + ":"
-		for viewARN := range m.views {
-			if strings.Contains(viewARN, marker) {
-				m.deleteViewLocked(viewARN)
-			}
-		}
-
-		return idx.clone(), m.clock.Now().UTC(), nil
-	}
-
-	return nil, time.Time{}, cerrors.Newf(cerrors.NotFound, "index not found: %s", arn)
-}
-
-// DefaultView returns the default view's ARN, or "" when there is none.
-func (m *Mock) DefaultView() string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return m.defaultView
-}
-
-// AssociateDefaultView makes an existing view the region's default.
-func (m *Mock) AssociateDefaultView(arn string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if _, ok := m.views[arn]; !ok {
-		return viewNotFound(arn)
-	}
-
-	m.defaultView = arn
-
-	return nil
-}
-
-// DisassociateDefaultView clears the region's default view.
-func (m *Mock) DisassociateDefaultView() {
-	m.mu.Lock()
-	m.defaultView = ""
-	m.mu.Unlock()
-}
-
-// Tags returns a copy of the tags of the view or index with the given ARN.
-func (m *Mock) Tags(arn string) (map[string]string, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	tags, _, err := m.tagOwner(arn)
-	if err != nil {
-		return nil, err
-	}
-
-	return copyTags(tags), nil
-}
-
-// TagResource merges tags onto a view or index.
-func (m *Mock) TagResource(arn string, tags map[string]string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	cur, set, err := m.tagOwner(arn)
-	if err != nil {
-		return err
-	}
-
-	merged := copyTags(cur)
-	if merged == nil {
-		merged = map[string]string{}
-	}
-
-	maps.Copy(merged, tags)
-
-	if err := validateTags(merged); err != nil {
-		return err
-	}
-
-	set(merged)
-
-	return nil
-}
-
-// UntagResource removes tag keys from a view or index.
-func (m *Mock) UntagResource(arn string, keys []string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	cur, set, err := m.tagOwner(arn)
-	if err != nil {
-		return err
-	}
-
-	merged := copyTags(cur)
-	for _, k := range keys {
-		delete(merged, k)
-	}
-
-	set(merged)
-
-	return nil
-}
-
-// tagOwner returns the tags of the view or index with the given ARN and a
-// function that replaces them. The caller holds m.mu.
-func (m *Mock) tagOwner(arn string) (tags map[string]string, set func(map[string]string), err error) {
-	if v, ok := m.views[arn]; ok {
-		return v.Tags, func(t map[string]string) { v.Tags = t }, nil
-	}
-
-	for _, idx := range m.indexes {
-		if idx.ARN == arn {
-			return idx.Tags, func(t map[string]string) { idx.Tags = t }, nil
-		}
-	}
-
-	return nil, nil, cerrors.Newf(cerrors.NotFound, "resource not found: %s", arn)
+func invalid(format string, args ...any) error {
+	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
 }
 
 func validateTags(tags map[string]string) error {
 	if len(tags) > maxTags {
-		return cerrors.New(cerrors.InvalidArgument, "a resource can have at most 50 tags")
+		return invalid("a resource can have at most %d tags", maxTags)
 	}
 
 	for k, v := range tags {
-		if k == "" || len(k) > maxTagKeyLen {
-			return cerrors.New(cerrors.InvalidArgument, "tag keys must be 1 to 128 characters")
+		if k == "" || utf8.RuneCountInString(k) > maxTagKeyLen {
+			return invalid("tag keys must be 1 to %d characters", maxTagKeyLen)
 		}
 
-		if len(v) > maxTagValueLen {
-			return cerrors.New(cerrors.InvalidArgument, "tag values must be at most 256 characters")
+		if utf8.RuneCountInString(v) > maxTagValueLen {
+			return invalid("tag values must be at most %d characters", maxTagValueLen)
 		}
 	}
 
 	return nil
 }
 
-func viewNotFound(arn string) error {
-	return cerrors.Newf(cerrors.NotFound, "view not found: %s", arn)
-}
-
-func copyTags(m map[string]string) map[string]string {
-	if len(m) == 0 {
-		return nil
+// checkARN refuses an ARN of a length no index or view has. param is the
+// request parameter that holds it.
+func checkARN(param, arn string) error {
+	if arn == "" || len(arn) > maxARNLen {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonARNLength, "%s must be 1 to %d characters", param, maxARNLen)
 	}
 
-	return maps.Clone(m)
+	return nil
 }
 
-func (v *View) clone() *View {
-	out := *v
-	out.Included = slices.Clone(v.Included)
-	out.Tags = copyTags(v.Tags)
+// checkLen refuses a string that is set but empty or longer than limit.
+func checkLen(param string, v *string, limit int) error {
+	if v != nil && (*v == "" || len(*v) > limit) {
+		return invalid("%s must be 1 to %d characters", param, limit)
+	}
 
-	return &out
+	return nil
 }
 
-func (i *Index) clone() *Index {
-	out := *i
-	out.Tags = copyTags(i.Tags)
+// paginate returns one page of items in the order of their positions, which pos
+// returns. A page starts after the last item of the one before, so an item that
+// was deleted in between does not shift the rest. It sorts items in place. limit
+// is both the largest MaxResults the operation accepts and its default.
+func paginate[T any](
+	items []T, pos func(T) []string, page driver.Page, limit int32,
+) (out []T, nextToken string, err error) {
+	size := limit
 
-	return &out
+	if page.MaxResults != nil {
+		size = *page.MaxResults
+		if size < 1 || size > limit {
+			return nil, "", invalid("MaxResults must be between 1 and %d", limit)
+		}
+	}
+
+	if len(page.NextToken) > maxTokenLen {
+		return nil, "", invalid("NextToken must be at most %d characters", maxTokenLen)
+	}
+
+	out, nextToken, err = pagination.SortedPage(items, pos, pagination.Ascending, page.NextToken, int(size))
+	if err != nil {
+		return nil, "", invalid("NextToken is not valid")
+	}
+
+	return out, nextToken, nil
+}
+
+// byName is the position of an item that is its own name.
+func byName(name string) []string { return []string{name} }
+
+// clonePtr returns a pointer to a copy of v.
+func clonePtr[T interface{ Clone() T }](v T) *T {
+	c := v.Clone()
+
+	return &c
 }

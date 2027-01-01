@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
@@ -69,8 +70,8 @@ func TestCreateDomainValidation(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := m.CreateDomain(ctx, driver.CreateDomainInput{DomainName: tc.domain})
 
-			var apiErr *driver.APIError
-			if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+			var apiErr *cerrors.Error
+			if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 				t.Fatalf("want ValidationException, got %v", err)
 			}
 		})
@@ -87,8 +88,8 @@ func TestCreateDomainDuplicate(t *testing.T) {
 
 	_, err := m.CreateDomain(ctx, driver.CreateDomainInput{DomainName: "dup-domain"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceAlreadyExists {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceAlreadyExists {
 		t.Fatalf("want ResourceAlreadyExistsException, got %v", err)
 	}
 }
@@ -98,8 +99,8 @@ func TestDescribeMissingDomain(t *testing.T) {
 
 	_, err := m.DescribeDomain(context.Background(), "no-such-domain")
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceNotFound {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceNotFound {
 		t.Fatalf("want ResourceNotFoundException, got %v", err)
 	}
 }
@@ -235,8 +236,8 @@ func TestConcurrentCreate(t *testing.T) {
 			case err == nil:
 				wins++
 			default:
-				var apiErr *driver.APIError
-				if errors.As(err, &apiErr) && apiErr.Exception == driver.ExResourceAlreadyExists {
+				var apiErr *cerrors.Error
+				if errors.As(err, &apiErr) && apiErr.Reason == driver.ExResourceAlreadyExists {
 					dupes++
 				} else {
 					t.Errorf("unexpected error: %v", err)
@@ -335,15 +336,15 @@ func TestInvalidPaginationToken(t *testing.T) {
 
 	_, _, err := m.ListVersions(ctx, driver.Page{NextToken: "not-a-number"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidPaginationToken {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidPaginationToken {
 		t.Fatalf("want InvalidPaginationTokenException, got %v", err)
 	}
 
 	// An out-of-range (too large) offset is equally invalid.
 	if _, _, err := m.ListVersions(ctx, driver.Page{NextToken: "99999"}); err == nil {
 		t.Fatal("want error for out-of-range token, got nil")
-	} else if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExInvalidPaginationToken {
+	} else if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExInvalidPaginationToken {
 		t.Fatalf("want InvalidPaginationTokenException, got %v", err)
 	}
 
@@ -377,8 +378,8 @@ func TestAddTagsOverCap(t *testing.T) {
 
 	err = m.AddTags(ctx, out.ARN, over)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExLimitExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExLimitExceeded {
 		t.Fatalf("want LimitExceededException, got %v", err)
 	}
 
@@ -449,8 +450,8 @@ func TestDuplicatePackageName(t *testing.T) {
 
 	_, err := m.CreatePackage(ctx, driver.CreatePackageInput{PackageName: "dict", PackageType: "TXT-DICTIONARY"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceAlreadyExists {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceAlreadyExists {
 		t.Fatalf("want ResourceAlreadyExistsException for duplicate package name, got %v", err)
 	}
 }
@@ -468,8 +469,8 @@ func TestDuplicateApplicationName(t *testing.T) {
 
 	_, err = m.CreateApplication(ctx, driver.CreateApplicationInput{Name: "search-app"})
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExResourceAlreadyExists {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExResourceAlreadyExists {
 		t.Fatalf("want ResourceAlreadyExistsException for duplicate application name, got %v", err)
 	}
 

@@ -20,13 +20,13 @@
 package aro
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/aro/driver"
 )
 
 const providerName = "Microsoft.RedHatOpenShift"
@@ -35,47 +35,18 @@ const providerName = "Microsoft.RedHatOpenShift"
 // openShiftClusters/{name}/{action}.
 const maxActionDepth = 2
 
-// Backend is the ARO surface the handler needs. *aro.Mock satisfies it.
-type Backend interface {
-	CreateOrUpdateCluster(ctx context.Context, input aro.ClusterInput) (*aro.OpenShiftCluster, error)
-	GetCluster(ctx context.Context, subscription, rg, name string) (*aro.OpenShiftCluster, error)
-	ListClustersByResourceGroup(ctx context.Context, subscription, rg string) []aro.OpenShiftCluster
-	ListClusters(ctx context.Context, subscription string) []aro.OpenShiftCluster
-	UpdateCluster(ctx context.Context, subscription, rg, name string, upd aro.ClusterUpdate) (*aro.OpenShiftCluster, error)
-	DeleteCluster(ctx context.Context, subscription, rg, name string) error
-	Kubeconfig(subscription, rg, name string) []byte
-}
-
 // Handler serves Microsoft.RedHatOpenShift ARM requests against an ARO Backend.
 type Handler struct {
-	be Backend
+	be driver.ARO
 }
 
 // New returns an ARO handler backed by be.
-func New(be Backend) *Handler {
+func New(be driver.ARO) *Handler {
 	return &Handler{be: be}
 }
 
-// rgPurger is the optional capability *aro.Mock exposes for the
-// resource-group delete cascade.
-type rgPurger interface {
-	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
-}
-
-// PurgeResourceGroup deletes every ARO cluster in the resource group, backing
-// the resource-group cascade delete. A backend without the capability is
-// reported as an error rather than silently skipped.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	p, ok := h.be.(rgPurger)
-	if !ok {
-		return cerrors.Newf(cerrors.Unimplemented, "aro backend %T cannot purge a resource group", h.be)
-	}
-
-	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
-}
-
-// Matches returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -85,11 +56,16 @@ func (*Handler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, resourceTypeOpenShiftClusters)
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceTypeOpenShiftClusters)
+}
+
 // ServeHTTP routes the request by path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 
 		return
 	}
@@ -155,5 +131,5 @@ func (*Handler) postOnly(
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 }

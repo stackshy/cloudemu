@@ -133,6 +133,7 @@ var iamRules = map[opID]iamRule{
 	opDisassociateVPCFromHostedZone: disassociateVPCChecks,
 	opGetChange:                     onChange,
 	opGetHostedZoneCount:            onAny,
+	opGetHealthCheckCount:           onAny,
 	opListHostedZonesByName:         onAny,
 	opListHostedZonesByVPC:          listByVPCChecks,
 	opTestDNSAnswer:                 onAny,

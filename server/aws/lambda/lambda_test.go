@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	awsprov "github.com/stackshy/cloudemu/v2/providers/aws"
 	"github.com/stackshy/cloudemu/v2/server/aws/lambda"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
@@ -39,8 +40,8 @@ func TestMatchesPathPrefix(t *testing.T) {
 
 	for _, p := range want {
 		req := httptest.NewRequest(http.MethodGet, p, nil)
-		if !h.Matches(req) {
-			t.Fatalf("Matches(%q) = false, want true", p)
+		if !servetest.Claims(h, req) {
+			t.Fatalf("claims(%q) = false, want true", p)
 		}
 	}
 }
@@ -52,8 +53,8 @@ func TestMatchesRejectsUnrelatedPaths(t *testing.T) {
 
 	for _, p := range skip {
 		req := httptest.NewRequest(http.MethodGet, p, nil)
-		if h.Matches(req) {
-			t.Fatalf("Matches(%q) = true, want false", p)
+		if servetest.Claims(h, req) {
+			t.Fatalf("claims(%q) = true, want false", p)
 		}
 	}
 }
@@ -496,7 +497,7 @@ func TestConfigurationVersionsAliases(t *testing.T) {
 
 // TestResourcePolicy is a regression guard for issue #319: AddPermission,
 // GetPolicy, and RemovePermission (Terraform's aws_lambda_permission) were
-// unreachable. It also verifies the AWS-local policyManager assertion path.
+// unreachable. It also verifies the LambdaPermissions assertion path.
 func TestResourcePolicy(t *testing.T) {
 	srv, _ := newServer(t)
 	base := srv.URL + "/2015-03-31/functions"

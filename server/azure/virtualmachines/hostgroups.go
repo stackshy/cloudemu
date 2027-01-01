@@ -203,9 +203,6 @@ func (h *Handler) putHostGroup(
 	case r.Method == http.MethodPatch:
 		g = *cur
 		req.mergeInto(&g)
-	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
-		return
 	default:
 		g = computedriver.AzureDedicatedHostGroup{
 			Name: rp.ResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
@@ -342,7 +339,7 @@ func serveHostItem(w http.ResponseWriter, r *http.Request, rp azurearm.ResourceP
 		withView := strings.EqualFold(r.URL.Query().Get(expandParam), expandInstanceView)
 		azurearm.WriteJSON(w, http.StatusOK, toHostResponse(host, withView))
 	case http.MethodDelete:
-		writeAsyncDelete(w, r, rp.Subscription, store.DeleteDedicatedHost(ctx, rp.Subscription, rp.ResourceGroup,
+		writeAsyncDelete(w, r, store.DeleteDedicatedHost(ctx, rp.Subscription, rp.ResourceGroup,
 			rp.ResourceName, rp.SubResourceName), codeOperationNotAllowed)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
@@ -370,9 +367,6 @@ func putHost(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 		return
 	case r.Method == http.MethodPatch:
 		host = *cur
-	case req.Location == "":
-		azurearm.WriteError(w, http.StatusBadRequest, codeLocationRequired, msgLocationRequired)
-		return
 	default:
 		host = computedriver.AzureDedicatedHost{
 			Name: rp.SubResourceName, Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup,
@@ -388,7 +382,7 @@ func putHost(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, s
 		return
 	}
 
-	writeAsyncPut(w, r, rp.Subscription, putStatus(getErr != nil), toHostResponse(stored, false))
+	writeAsyncPut(w, r, putStatus(getErr != nil), toHostResponse(stored, false))
 }
 
 func (req *hostRequest) mergeInto(host *computedriver.AzureDedicatedHost) {
@@ -442,10 +436,20 @@ func serveHostAction(w http.ResponseWriter, r *http.Request, rp azurearm.Resourc
 	case hostActionRestart:
 		w.WriteHeader(http.StatusOK)
 	case hostActionRedeploy:
-		writeAcceptedAsync(w, r, rp.Subscription, "host-redeploy-"+host.HostID)
+		redeployHost(w, r, rp, store, host.Name)
 	default:
 		azurearm.WriteJSON(w, http.StatusOK, map[string]any{listValueKey: hostSizes(host.SKUName)})
 	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func redeployHost(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, store computedriver.AzureDedicatedHosts, name string) {
+	if err := store.RedeployDedicatedHost(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, name); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	writeAcceptedAsync(w, r)
 }
 
 // hostSizes lists the host types of the host's family (DSv3-Type1 to

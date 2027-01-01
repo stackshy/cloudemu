@@ -3,6 +3,7 @@ package tablestorage_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,5 +136,72 @@ func TestQueryTopPagination(t *testing.T) {
 
 	if pages < 3 {
 		t.Fatalf("walked %d pages for 3 rows with Top=1, want >= 3 (no continuation?)", pages)
+	}
+}
+
+func TestQueryPageSizeSDK(t *testing.T) {
+	ctx := context.Background()
+	client, _ := newTableClient(t, "maxpaging")
+
+	keys := func(i int) (string, string) {
+		pk := "p"
+		if i == 1000 {
+			pk = "q"
+		}
+
+		return pk, fmt.Sprintf("%04d", i)
+	}
+
+	for i := 1000; i >= 0; i-- {
+		pk, rk := keys(i)
+		addEntity(t, client, pk, rk, nil)
+	}
+
+	cases := []struct {
+		name string
+		opts *aztables.ListEntitiesOptions
+	}{
+		{"default", nil},
+		{"above maximum", &aztables.ListEntitiesOptions{Top: to.Ptr(int32(5000))}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			pager := client.NewListEntitiesPager(tc.opts)
+			seen := 0
+
+			for i, want := range []int{1000, 1} {
+				if !pager.More() {
+					t.Fatalf("pager ended before page %d", i+1)
+				}
+
+				page, err := pager.NextPage(ctx)
+				if err != nil {
+					t.Fatalf("NextPage: %v", err)
+				}
+				if len(page.Entities) != want {
+					t.Fatalf("page %d has %d entities, want %d", i+1, len(page.Entities), want)
+				}
+
+				for _, raw := range page.Entities {
+					var entity map[string]any
+					if err := json.Unmarshal(raw, &entity); err != nil {
+						t.Fatalf("unmarshal entity: %v", err)
+					}
+
+					pk, rk := keys(seen)
+					if entity["PartitionKey"] != pk || entity["RowKey"] != rk {
+						t.Fatalf("entity %d has keys %v/%v, want %s/%s",
+							seen, entity["PartitionKey"], entity["RowKey"], pk, rk)
+					}
+
+					seen++
+				}
+			}
+
+			if pager.More() {
+				t.Fatal("pager has more results after 1001 entities")
+			}
+		})
 	}
 }

@@ -1,0 +1,10 @@
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/apply
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/destroy
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/import
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/import-missing
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/init
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/persist-restart
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/plan
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/plan-after-update
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/snapshot-restore
+contrib/terraform:TestTerraformLifecycle/gcp-core/serve/update

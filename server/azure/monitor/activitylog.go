@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -17,7 +18,7 @@ const activityLogSuffix = "/providers/microsoft.insights/eventtypes/management/v
 // management events the wire server auto-records as ARM operations flow through
 // it (see the server observer), so a client that lists the Activity Log sees
 // real API activity. It is backed by the optional ActivityLogRecorder
-// capability; when the monitoring backend doesn't implement it, Matches is
+// capability; when the monitoring backend doesn't implement it, the route is
 // false so the handler adds nothing.
 type ActivityLogHandler struct {
 	rec mondriver.ActivityLogRecorder
@@ -34,14 +35,19 @@ func NewActivityLogHandler(m mondriver.Monitoring) *ActivityLogHandler {
 	return &ActivityLogHandler{rec: rec}
 }
 
-// Matches claims GETs on {scope}/providers/Microsoft.Insights/eventtypes/
+// claims accepts GETs on {scope}/providers/Microsoft.Insights/eventtypes/
 // management/values. The lowercased-suffix match wins over any resource handler.
-func (h *ActivityLogHandler) Matches(r *http.Request) bool {
+func (h *ActivityLogHandler) claims(r *http.Request) bool {
 	if h == nil || h.rec == nil || r.Method != http.MethodGet {
 		return false
 	}
 
 	return strings.HasSuffix(strings.ToLower(r.URL.Path), activityLogSuffix)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *ActivityLogHandler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, "eventtypes")
 }
 
 func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -51,7 +57,11 @@ func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		EndTime:       filterTime(r.URL.Query().Get("$filter"), "le"),
 	}
 
-	events := h.rec.ListActivityLogEvents(q)
+	events, err := h.rec.ListActivityLogEvents(r.Context(), q)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	value := make([]map[string]any, 0, len(events))
 	for i := range events {
@@ -61,24 +71,38 @@ func (h *ActivityLogHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": value})
 }
 
+// localizedText is a value of the API with its display text.
+type localizedText struct {
+	Value          string `json:"value"`
+	LocalizedValue string `json:"localizedValue"`
+}
+
 // activityLogJSON renders one event in the shape the Activity Log API returns.
 func activityLogJSON(e *mondriver.ActivityLogEvent) map[string]any {
+	eventName := localizedText{Value: "EndRequest", LocalizedValue: "End request"}
+	if e.Status == mondriver.ActivityStarted {
+		eventName = localizedText{Value: "BeginRequest", LocalizedValue: "Begin request"}
+	}
+
 	return map[string]any{
 		"eventDataId":       e.EventID,
 		"correlationId":     e.CorrelationID,
-		"eventName":         map[string]any{"value": "EndRequest", "localizedValue": "End request"},
-		"operationName":     map[string]any{"value": e.OperationName, "localizedValue": e.OperationName},
-		"status":            map[string]any{"value": e.Status, "localizedValue": e.Status},
+		"eventName":         eventName,
+		"operationName":     localizable(e.OperationName),
+		"status":            localizable(e.Status),
 		"level":             e.Level,
 		"resourceId":        e.ResourceID,
 		"resourceGroupName": e.ResourceGroup,
-		"resourceProviderName": map[string]any{
-			"value": e.ResourceProvider, "localizedValue": e.ResourceProvider,
+
+		"resourceProviderName": localizable(e.ResourceProvider),
+		"subscriptionId":       e.SubscriptionID,
+		"caller":               e.Caller,
+		"eventTimestamp":       e.EventTimestamp.UTC().Format(time.RFC3339Nano),
+		"httpRequest": map[string]any{
+			"clientRequestId": e.HTTPRequest.ClientRequestID, "clientIpAddress": e.HTTPRequest.ClientIPAddress,
+			"method": e.HTTPRequest.Method, "uri": e.HTTPRequest.URI,
 		},
-		"subscriptionId": e.SubscriptionID,
-		"caller":         e.Caller,
-		"eventTimestamp": e.EventTimestamp.UTC().Format(time.RFC3339Nano),
-		"category":       map[string]any{"value": "Administrative", "localizedValue": "Administrative"},
+		"category": localizable("Administrative"),
 	}
 }
 

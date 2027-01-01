@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	ssmdriver "github.com/stackshy/cloudemu/v2/providers/aws/ssm/driver"
+	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 )
 
 var _ ssmdriver.Documents = (*Mock)(nil)
@@ -30,7 +30,7 @@ var (
 	docNamePattern     = regexp.MustCompile(`^[a-zA-Z0-9_\-.]{3,128}$`)
 	versionNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_\-.]{1,128}$`)
 	docVersionPattern  = regexp.MustCompile(`^([$]LATEST|[$]DEFAULT|[1-9]\d*)$`)
-	docARNPattern      = regexp.MustCompile(`^arn:aws[a-z-]*:ssm:[^:]*:[^:]*:document/(.+)$`)
+	docARNPattern      = regexp.MustCompile(`^arn:aws[a-z-]*:ssm:[^:]*:([^:]*):document/(.+)$`)
 )
 
 // docVersion is one immutable version of a document.
@@ -46,7 +46,8 @@ type docVersion struct {
 }
 
 // document holds every version of one document plus its document-wide state.
-// All fields are guarded by Mock.docMu.
+// All fields are guarded by Mock.docMu; writers edit a clone through
+// editDocument.
 type document struct {
 	name           string
 	docType        string
@@ -79,10 +80,13 @@ func validDocumentName(name string) error {
 	return nil
 }
 
-// documentName accepts a plain name or a document ARN.
-func documentName(ref string) string {
-	if m := docARNPattern.FindStringSubmatch(ref); m != nil {
-		return m[1]
+// documentName accepts a plain name or a document ARN of this account, or one
+// with no account, as AWS-owned documents have. The ARN of another account's
+// document stays whole and matches nothing: no document is shared into this
+// account.
+func (m *Mock) documentName(ref string) string {
+	if parts := docARNPattern.FindStringSubmatch(ref); len(parts) > 0 && (parts[1] == "" || parts[1] == m.opts.AccountID) {
+		return parts[2]
 	}
 
 	return ref
@@ -99,7 +103,7 @@ func defaultFormat(f string) string {
 // lookupDocument finds a customer document or an AWS-owned one. The caller
 // holds docMu.
 func (m *Mock) lookupDocument(name string) (*document, error) {
-	name = documentName(name)
+	name = m.documentName(name)
 	if d, ok := m.documents.Get(name); ok {
 		return d, nil
 	}
@@ -113,7 +117,7 @@ func (m *Mock) lookupDocument(name string) (*document, error) {
 
 // ownedDocument finds a customer document, rejecting AWS-owned ones.
 func (m *Mock) ownedDocument(name string) (*document, error) {
-	name = documentName(name)
+	name = m.documentName(name)
 	if _, ok := m.catalog[name]; ok {
 		return nil, awsOwnedErr(name)
 	}
@@ -124,6 +128,18 @@ func (m *Mock) ownedDocument(name string) (*document, error) {
 	}
 
 	return d, nil
+}
+
+// editDocument runs fn on a clone of the named document under the store's
+// lock; the clone replaces the stored document when fn succeeds. The caller
+// holds docMu.
+func (m *Mock) editDocument(name string, fn func(*document) error) error {
+	found, err := m.documents.Mutate(name, func(p **document) error { return fn(*p) })
+	if !found {
+		return invalidDocumentErr(name)
+	}
+
+	return err
 }
 
 // resolveVersion selects the version a DocumentVersion/VersionName pair names.
@@ -368,11 +384,21 @@ func (m *Mock) UpdateDocument(_ context.Context, in *ssmdriver.UpdateDocumentInp
 		nv.targetType = latest.targetType
 	}
 
-	d.versions[nv.number] = nv
-	d.latestVersion = nv.number
-	d.nextVersion++
+	var out *ssmdriver.DocumentDescription
 
-	return d.describe(nv), nil
+	err = m.editDocument(d.name, func(d *document) error {
+		d.versions[nv.number] = nv
+		d.latestVersion = nv.number
+		d.nextVersion++
+		out = d.describe(nv)
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return out, nil
 }
 
 // checkNewVersion applies the version quota and the duplicate rules.
@@ -428,16 +454,18 @@ func (m *Mock) DeleteDocument(_ context.Context, ref ssmdriver.DocumentRef) erro
 			"The default version of a document can't be deleted. Set a different default version first.")
 	}
 
-	delete(d.versions, v.number)
+	return m.editDocument(d.name, func(d *document) error {
+		delete(d.versions, v.number)
 
-	if v.number == d.latestVersion {
-		d.latestVersion = 0
-		for n := range d.versions {
-			d.latestVersion = max(d.latestVersion, n)
+		if v.number == d.latestVersion {
+			d.latestVersion = 0
+			for n := range d.versions {
+				d.latestVersion = max(d.latestVersion, n)
+			}
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 // ListDocumentVersions lists every version, oldest first.
@@ -488,9 +516,18 @@ func (m *Mock) UpdateDocumentDefaultVersion(_ context.Context, name, version str
 		return nil, err
 	}
 
-	d.defaultVersion = v.number
+	docName := d.name
+
+	err = m.editDocument(docName, func(d *document) error {
+		d.defaultVersion = v.number
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &ssmdriver.DefaultVersionResult{
-		Name: d.name, DefaultVersion: strconv.Itoa(v.number), DefaultVersionName: v.versionName,
+		Name: docName, DefaultVersion: strconv.Itoa(v.number), DefaultVersionName: v.versionName,
 	}, nil
 }

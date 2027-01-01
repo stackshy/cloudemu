@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -20,8 +21,8 @@ import (
 // the disk's CURRENT size in disks[].diskSizeGb, not the size it had at
 // instance-insert time (real GCP's instance view is live, not a snapshot).
 func TestSDKDiskResizeReflectedOnInstance(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -71,8 +72,8 @@ func TestSDKDiskResizeReflectedOnInstance(t *testing.T) {
 // add-access-config"/"delete-access-config" to attach/detach an ephemeral
 // external IP post-creation) returned 501 not implemented.
 func TestSDKAddDeleteAccessConfig(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Networking: cloudP.VPC})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Networking: cloudP.VPC, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
@@ -146,8 +147,8 @@ func TestSDKAddDeleteAccessConfig(t *testing.T) {
 // block delete with a 400 while true, and instances.setDeletionProtection
 // should be able to clear it so delete then succeeds.
 func TestSDKDeletionProtection(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

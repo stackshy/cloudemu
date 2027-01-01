@@ -130,6 +130,52 @@ func TestSDKBucketPolicyRoundTrip(t *testing.T) {
 	}
 }
 
+// TestSDKBucketPolicyMalformed covers the MalformedPolicy gap for
+// PutBucketPolicy: a policy that is not a JSON document with a Statement is
+// refused with MalformedPolicy (400), and a stored policy stays unchanged when
+// the new one is refused.
+func TestSDKBucketPolicyMalformed(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+
+	const bucket = "malformed-policy-bucket"
+	const bad = "this is not json"
+	mustCreateBucket(t, client, bucket)
+
+	// On a fresh bucket the refused put stores nothing: the bucket still has
+	// no policy.
+	_, err := client.PutBucketPolicy(ctx, &awss3.PutBucketPolicyInput{
+		Bucket: aws.String(bucket), Policy: aws.String(bad),
+	})
+	requireAPIError(t, err, 400, "MalformedPolicy")
+
+	_, err = client.GetBucketPolicy(ctx, &awss3.GetBucketPolicyInput{Bucket: aws.String(bucket)})
+	requireAPIError(t, err, 404, "NoSuchBucketPolicy")
+
+	// A stored policy survives a refused put unchanged.
+	policy := `{"Version":"2012-10-17","Statement":[{"Sid":"AllowAll","Effect":"Allow",` +
+		`"Principal":"*","Action":"s3:GetObject","Resource":"arn:aws:s3:::malformed-policy-bucket/*"}]}`
+
+	if _, err := client.PutBucketPolicy(ctx, &awss3.PutBucketPolicyInput{
+		Bucket: aws.String(bucket), Policy: aws.String(policy),
+	}); err != nil {
+		t.Fatalf("PutBucketPolicy(valid): %v", err)
+	}
+
+	_, err = client.PutBucketPolicy(ctx, &awss3.PutBucketPolicyInput{
+		Bucket: aws.String(bucket), Policy: aws.String(bad),
+	})
+	requireAPIError(t, err, 400, "MalformedPolicy")
+
+	got, err := client.GetBucketPolicy(ctx, &awss3.GetBucketPolicyInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		t.Fatalf("GetBucketPolicy: %v", err)
+	}
+	if aws.ToString(got.Policy) != policy {
+		t.Fatalf("policy changed after a refused put:\n got %q\nwant %q", aws.ToString(got.Policy), policy)
+	}
+}
+
 // TestSDKBucketCorsRoundTrip covers the config-persistence gap for
 // PutBucketCors: the CORS rules must read back instead of NoSuchCORSConfiguration.
 func TestSDKBucketCorsRoundTrip(t *testing.T) {

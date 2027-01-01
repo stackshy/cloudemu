@@ -2,10 +2,14 @@ package vnet_test
 
 import (
 	"context"
+	"net/http"
+	"regexp"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKPrivateLinkRoundTrip drives the real armnetwork PrivateEndpointsClient
@@ -22,7 +26,7 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 
 	const rg = "rg-pl"
 
-	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", fakeCred{}, opts)
+	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +85,7 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 	plsID := *pls.ID
 
 	// Private endpoint (the consumer side) referencing the service above.
-	peClient, err := armnetwork.NewPrivateEndpointsClient("sub-1", fakeCred{}, opts)
+	peClient, err := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +136,51 @@ func TestSDKPrivateLinkRoundTrip(t *testing.T) {
 
 	assertPrivateLinkGetList(t, ctx, peClient, plsClient, rg)
 	assertPrivateLinkDelete(t, ctx, peClient, plsClient, rg)
+}
+
+// TestSDKPrivateLinkServiceAlias verifies that properties.alias follows Azure's
+// {name}.{GUID}.{region}.azure.privatelinkservice format with no ETag prefix
+// artifacts and remains stable across repeated reads.
+func TestSDKPrivateLinkServiceAlias(t *testing.T) {
+	ts := newVNetServer(t)
+	ctx := context.Background()
+	opts := clientOpts(ts)
+
+	const rg = "rg-pl"
+
+	plsClient, err := armnetwork.NewPrivateLinkServicesClient("sub-1", sdkconfig.AzureCredential(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	plsCreate, err := plsClient.BeginCreateOrUpdate(ctx, rg, "pls-1", armnetwork.PrivateLinkService{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.PrivateLinkServiceProperties{
+			EnableProxyProtocol: to.Ptr(false),
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("pls BeginCreateOrUpdate: %v", err)
+	}
+
+	created := pollDone(t, plsCreate)
+	if created.Properties == nil || created.Properties.Alias == nil {
+		t.Fatalf("created alias missing: %+v", created.Properties)
+	}
+
+	wantPattern := regexp.MustCompile(`^pls-1\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.eastus\.azure\.privatelinkservice$`)
+	if !wantPattern.MatchString(*created.Properties.Alias) {
+		t.Fatalf("created alias = %q, want match %s", *created.Properties.Alias, wantPattern)
+	}
+
+	got, err := plsClient.Get(ctx, rg, "pls-1", nil)
+	if err != nil {
+		t.Fatalf("pls Get: %v", err)
+	}
+
+	if got.Properties == nil || got.Properties.Alias == nil || *got.Properties.Alias != *created.Properties.Alias {
+		t.Errorf("Get alias = %v, want %q", got.Properties, *created.Properties.Alias)
+	}
 }
 
 // assertPrivateLinkGetList checks Get and the list pagers return each resource.
@@ -214,4 +263,69 @@ func plsNames(in []*armnetwork.PrivateLinkService) []*string {
 	}
 
 	return out
+}
+
+// Pointing a private endpoint at another resource renames the A record its
+// DNS zone group keeps.
+func TestSDKPrivateEndpointUpdateMovesRecord(t *testing.T) {
+	ts := newParityServer(t)
+	ctx := context.Background()
+	opts := clientOpts(ts)
+	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
+	pes, _ := armnetwork.NewPrivateEndpointsClient("sub-1", sdkconfig.AzureCredential(), opts)
+
+	createTestVNet(t, ctx, vnets, "rg-1", "vn", "10.0.0.0/16")
+
+	const rg = "/subscriptions/sub-1/resourceGroups/rg-1/providers/"
+
+	putPE := func(account string) {
+		t.Helper()
+
+		p, err := pes.BeginCreateOrUpdate(ctx, "rg-1", "pe", armnetwork.PrivateEndpoint{
+			Location: to.Ptr("eastus"),
+			Properties: &armnetwork.PrivateEndpointProperties{
+				Subnet: &armnetwork.Subnet{ID: to.Ptr(rg + "Microsoft.Network/virtualNetworks/vn/subnets/s")},
+				PrivateLinkServiceConnections: []*armnetwork.PrivateLinkServiceConnection{{
+					Name: to.Ptr("c"), Properties: &armnetwork.PrivateLinkServiceConnectionProperties{
+						PrivateLinkServiceID: to.Ptr(rg + "Microsoft.Storage/storageAccounts/" + account),
+					},
+				}},
+			},
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := p.PollUntilDone(ctx, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for path, body := range map[string]string{
+		"virtualNetworks/vn/subnets/s": `{"properties":{"addressPrefix":"10.0.3.0/24"}}`,
+		"privateDnsZones/" + blobZone:  `{"location":"global"}`,
+	} {
+		if code, out := rawPUT(t, ts, "Microsoft.Network/"+path, body); code >= 300 {
+			t.Fatalf("%s: %d %s", path, code, out)
+		}
+	}
+
+	putPE("stone")
+
+	if code, out := rawPUT(t, ts, "Microsoft.Network/privateEndpoints/pe/privateDnsZoneGroups/default",
+		`{"properties":{"privateDnsZoneConfigs":[{"name":"blob","properties":{"privateDnsZoneId":"`+rg+
+			`Microsoft.Network/privateDnsZones/`+blobZone+`"}}]}}`); code >= 300 {
+		t.Fatalf("group: %d %s", code, out)
+	}
+
+	putPE("sttwo")
+
+	record := func(name string) int {
+		code, _ := rawGET(t, ts, "Microsoft.Network/privateDnsZones/"+blobZone+"/A/"+name)
+		return code
+	}
+
+	if oldCode, newCode := record("stone"), record("sttwo"); oldCode != http.StatusNotFound || newCode != http.StatusOK {
+		t.Fatalf("records after the update: old %d, new %d, want 404 and 200", oldCode, newCode)
+	}
 }

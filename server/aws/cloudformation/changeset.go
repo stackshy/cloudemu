@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
-	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation/driver"
 )
 
 // changeTypeResource is the only Change Type CloudFormation reports.

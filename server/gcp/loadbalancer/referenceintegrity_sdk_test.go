@@ -598,7 +598,7 @@ func TestSDKGCPBackendServiceInvalidBalancingMode(t *testing.T) {
 // google_compute_backend_bucket.self_link). An existing backend bucket must be
 // accepted, not misread as a dangling backend-service reference.
 func TestSDKGCPURLMapBackendBucketRefNotRejected(t *testing.T) {
-	ts := newGCPLBServer(t)
+	ts := newCDNServer(t, "static-assets")
 	ctx := context.Background()
 
 	um, err := gcpcompute.NewUrlMapsRESTClient(ctx, clientOpts(ts)...)
@@ -1272,5 +1272,45 @@ func TestSDKGCPNetworkEndpointGroupAIZone(t *testing.T) {
 	if st, b := doJSON(t, ts, http.MethodPost, negs,
 		`{"name":"ai-run","networkEndpointType":"SERVERLESS"}`); st != http.StatusBadRequest {
 		t.Errorf("SERVERLESS NEG insert in an AI zone = %d body=%s, want 400", st, b)
+	}
+}
+
+// TestSDKGCPManagedGroupPortsAndEmptyHealth checks that the instance group of a
+// managed instance group carries its namedPorts, and that getHealth reports
+// nothing healthy once the group has no instances.
+func TestSDKGCPManagedGroupPortsAndEmptyHealth(t *testing.T) {
+	ts := newGCPLBServer(t)
+	base := "/compute/v1/projects/" + testProject
+	zone := base + "/zones/" + testZone
+
+	postJSON(t, ts, base+"/global/instanceTemplates", `{"name":"tmpl","properties":{"machineType":"e2-micro"}}`)
+	postJSON(t, ts, zone+"/instanceGroupManagers",
+		`{"name":"web","instanceTemplate":"global/instanceTemplates/tmpl","targetSize":1,"namedPorts":[{"name":"http","port":80}]}`)
+
+	group := ts.URL + zone + "/instanceGroups/web"
+
+	if st, body := doJSON(t, ts, http.MethodGet, group, ""); st != http.StatusOK || !strings.Contains(body, `"namedPorts"`) {
+		t.Fatalf("instanceGroups.get = %d %s, want namedPorts", st, body)
+	}
+
+	postJSON(t, ts, base+"/global/backendServices", `{"name":"bs","protocol":"HTTP","backends":[{"group":"`+group+`"}]}`)
+
+	health := func() string {
+		st, body := doJSON(t, ts, http.MethodPost, ts.URL+base+"/global/backendServices/bs/getHealth", `{"group":"`+group+`"}`)
+		if st != http.StatusOK {
+			t.Fatalf("getHealth = %d %s", st, body)
+		}
+
+		return body
+	}
+
+	if body := health(); !strings.Contains(body, "HEALTHY") {
+		t.Fatalf("getHealth of a group of 1 = %s, want a healthy instance", body)
+	}
+
+	postJSON(t, ts, zone+"/instanceGroupManagers/web/resize?size=0", "")
+
+	if body := health(); strings.Contains(body, "HEALTHY") {
+		t.Fatalf("getHealth of an empty group = %s, want no healthStatus", body)
 	}
 }

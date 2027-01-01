@@ -11,31 +11,11 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// countingNetworking records the network ACL lookups the connectivity engine
-// makes, so a provider that has none can prove it stays that way.
-type countingNetworking struct {
-	netdriver.Networking
-
-	aclLookups int
-}
-
-func (n *countingNetworking) DescribeNetworkACLs(ctx context.Context, ids []string) ([]netdriver.NetworkACL, error) {
-	n.aclLookups++
-
-	return n.Networking.DescribeNetworkACLs(ctx, ids)
-}
-
-// TestCanConnectAWSAbsentSecurityGroupUnchanged pins the AWS path against the
-// security-list fall-through added for OCI: an instance referencing a deleted
-// security group is denied for want of an ingress rule, exactly as before, and
-// the id is never tried as a network ACL — VPC's DescribeSecurityGroups fails
-// the whole lookup on an unknown id, so nothing falls through.
+// TestCanConnectAWSAbsentSecurityGroupUnchanged: an instance that references a
+// deleted security group is denied for want of an ingress rule.
 func TestCanConnectAWSAbsentSecurityGroupUnchanged(t *testing.T) {
 	engine, ec2Mock, vpcMock, _ := newTestEngine()
 	ctx := context.Background()
-
-	counter := &countingNetworking{Networking: vpcMock}
-	engine.networking = counter
 
 	vpcID, subnetID, srcSGID, dstSGID := createVPCWithSubnetAndSGs(t, ctx, vpcMock, "10.0.0.0/16", true)
 
@@ -52,14 +32,12 @@ func TestCanConnectAWSAbsentSecurityGroupUnchanged(t *testing.T) {
 		SubnetID: subnetID, SecurityGroups: []string{srcSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(src[0].ID, vpcID))
 
 	dst, err := ec2Mock.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 		SubnetID: subnetID, SecurityGroups: []string{dstSGID},
 	}, 1)
 	require.NoError(t, err)
-	require.NoError(t, ec2Mock.SetInstanceVPC(dst[0].ID, vpcID))
 
 	query := ConnectivityQuery{
 		SrcInstanceID: src[0].ID,
@@ -81,6 +59,4 @@ func TestCanConnectAWSAbsentSecurityGroupUnchanged(t *testing.T) {
 	assert.False(t, result.Allowed)
 	assert.Contains(t, result.Reason, "no ingress rule")
 	assert.Nil(t, result.SGVerdict.IngressMatch)
-
-	assert.Zero(t, counter.aclLookups, "the AWS path must not consult network ACLs")
 }

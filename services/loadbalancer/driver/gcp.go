@@ -1,9 +1,6 @@
 package driver
 
-import (
-	"context"
-	"strings"
-)
+import "context"
 
 // GCPResource is an opaque GCP global/regional Compute Load Balancing resource
 // (healthChecks, targetPools, urlMaps) that the portable LoadBalancer model
@@ -15,7 +12,7 @@ type GCPResource struct {
 	Scope             string         // "global" or a region name
 	Name              string         // user-assigned resource name (key)
 	ID                string         // numeric string, GCP wire ID
-	CreationTimestamp string         // RFC3339
+	CreationTimestamp string         // RFC3339, set by the provider on insert
 	Body              map[string]any // decoded insert body
 }
 
@@ -96,6 +93,13 @@ type GCPBackendBucketStore interface {
 	DeleteGCPBackendBucket(ctx context.Context, name string) error
 }
 
+// Members of an instance group body that are no Compute Engine fields: the
+// instances of an unmanaged group, and the size of a managed one.
+const (
+	GCPInstanceGroupMembersKey = "cloudemu:igMembers"
+	GCPManagedInstanceSizeKey  = "cloudemu:igSize"
+)
+
 // Collections a backend service's backends can point at.
 const (
 	GCPInstanceGroupCollection        = "instanceGroups"
@@ -110,41 +114,6 @@ const (
 	GCPBackendServiceBackendsTag = "cloudemu:gcpBsBackends"
 	GCPBackendServiceNameTag     = "cloudemu:gcpBsName"
 )
-
-// ParseGCPBackendGroup splits a backend's group reference into the collection,
-// scope and name its GCPResource is stored under. A
-// ".../zones/{z}/instanceGroups/{n}" reference maps to the zonal
-// GCPInstanceGroupCollection and ".../regions/{r}/instanceGroups/{n}" to
-// GCPRegionInstanceGroupCollection. A network endpoint group is zonal, regional or
-// global. The scope is the zone or region name, or "global". Returns empty strings
-// when ref names neither kind of group.
-func ParseGCPBackendGroup(ref string) (collection, scope, name string) {
-	const global, zones, regions = "global", "zones", "regions"
-
-	parts := strings.Split(ref, "/")
-
-	for i := 0; i+2 < len(parts); i++ {
-		if parts[i] == global && parts[i+1] == GCPNetworkEndpointGroupCollection {
-			return GCPNetworkEndpointGroupCollection, global, parts[i+2]
-		}
-
-		if i+3 >= len(parts) || (parts[i] != zones && parts[i] != regions) {
-			continue
-		}
-
-		switch {
-		case parts[i+2] == GCPNetworkEndpointGroupCollection:
-			return GCPNetworkEndpointGroupCollection, parts[i+1], parts[i+3]
-		case parts[i+2] != GCPInstanceGroupCollection:
-		case parts[i] == zones:
-			return GCPInstanceGroupCollection, parts[i+1], parts[i+3]
-		default:
-			return GCPRegionInstanceGroupCollection, parts[i+1], parts[i+3]
-		}
-	}
-
-	return "", "", ""
-}
 
 // GCPManagedInstanceGroups is an OPTIONAL capability implemented only by the GCP
 // load-balancer provider. It owns the names of the instance groups that managed
@@ -164,26 +133,4 @@ type GCPManagedInstanceGroups interface {
 	// SetGCPManagedInstanceGroup records without any check that the managed group
 	// exists, or that it is gone and its name is free.
 	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
-}
-
-// GCPInstanceGroupMemberStore is an OPTIONAL capability implemented only by the
-// GCP load-balancer provider. It changes the instances of an unmanaged instance
-// group (compute.instanceGroups addInstances and removeInstances).
-type GCPInstanceGroupMemberStore interface {
-	// UpdateGCPInstanceGroupMembers applies mutate to the stored group as
-	// UpdateGCPResource does. A managed instance group is an InvalidArgument: its
-	// manager owns the instances. regional says that scope was given as a region.
-	UpdateGCPInstanceGroupMembers(
-		ctx context.Context, collection, scope, name string, regional bool, mutate func(*GCPResource),
-	) error
-}
-
-// GCPBackendGroupChecker is an OPTIONAL capability implemented only by the GCP
-// load-balancer provider. It checks the group a backend names before the backend
-// service is stored; the store checks it again.
-type GCPBackendGroupChecker interface {
-	// CheckGCPBackendGroup returns InvalidArgument when group, the reference of the
-	// backend at index, names an instance or network endpoint group that does not
-	// exist in the project ctx addresses. Any other reference is accepted.
-	CheckGCPBackendGroup(ctx context.Context, index int, group string) error
 }

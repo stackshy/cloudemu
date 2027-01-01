@@ -7,17 +7,16 @@ package loadbalancer
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	pkgscope "github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var (
-	_ driver.GCPManagedInstanceGroups    = (*Mock)(nil)
-	_ driver.GCPInstanceGroupMemberStore = (*Mock)(nil)
-	_ driver.GCPBackendGroupChecker      = (*Mock)(nil)
-)
+var _ driver.GCPManagedInstanceGroups = (*Mock)(nil)
 
 // The nouns errors use for a group.
 const (
@@ -45,6 +44,8 @@ func isBackendGroup(collection string) bool {
 }
 
 // ClaimGCPManagedInstanceGroup takes the name of a new managed instance group.
+//
+//cloudemu:nointercept a step of the Compute Engine call on the managed instance group
 func (m *Mock) ClaimGCPManagedInstanceGroup(project, scope, name string) error {
 	m.groupMu.Lock()
 	defer m.groupMu.Unlock()
@@ -61,6 +62,8 @@ func (m *Mock) ClaimGCPManagedInstanceGroup(project, scope, name string) error {
 }
 
 // RetireGCPManagedInstanceGroup starts the delete of a managed instance group.
+//
+//cloudemu:nointercept a step of the Compute Engine call on the managed instance group
 func (m *Mock) RetireGCPManagedInstanceGroup(project, scope, name string) error {
 	m.groupMu.Lock()
 	defer m.groupMu.Unlock()
@@ -86,6 +89,8 @@ func (m *Mock) RetireGCPManagedInstanceGroup(project, scope, name string) error 
 
 // SetGCPManagedInstanceGroup records that a managed instance group exists or is
 // gone.
+//
+//cloudemu:nointercept a step of the Compute Engine call on the managed instance group
 func (m *Mock) SetGCPManagedInstanceGroup(project, scope, name string, exists bool) {
 	m.groupMu.Lock()
 	defer m.groupMu.Unlock()
@@ -120,35 +125,102 @@ func (m *Mock) checkGroupDelete(project, collection, scope, name string) error {
 	return nil
 }
 
-// UpdateGCPInstanceGroupMembers applies mutate to an unmanaged instance group.
-func (m *Mock) UpdateGCPInstanceGroupMembers(
-	ctx context.Context, collection, scope, name string, regional bool, mutate func(*driver.GCPResource),
-) error {
-	m.groupMu.Lock()
-	defer m.groupMu.Unlock()
-
-	if _, managed := m.findManagedGroup(m.project(ctx), scope, name, regional); managed {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"Cannot modify instances in instance group '%s' because it is managed by an instance group manager.", name)
+// checkManagedMembers refuses a change of the instances of a managed instance
+// group: its manager owns them. The caller found no stored group to change.
+func (m *Mock) checkManagedMembers(ctx context.Context, collection, scope, name string, mutate func(*driver.GCPResource)) error {
+	if !isInstanceGroup(collection) || !m.managedGroups.Has(managedGroupKey(m.project(ctx), scope, name)) {
+		return nil
 	}
 
-	return m.UpdateGCPResource(ctx, collection, scope, name, mutate)
+	probe := driver.GCPResource{Body: map[string]any{}}
+	mutate(&probe)
+
+	if _, members := probe.Body[driver.GCPInstanceGroupMembersKey]; !members {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Cannot modify instances in instance group '%s' because it is managed by an instance group manager.", name)
+}
+
+// InstanceGroupManagerReader reads the managed instance groups Compute Engine
+// holds.
+type InstanceGroupManagerReader interface {
+	GetInstanceGroupManagerGCP(ctx context.Context, project, scope, name string) (*computedriver.GCPInstanceGroupManager, error)
+}
+
+// SetInstanceGroupManagers wires the compute service, which the instance group of
+// a managed instance group is read from.
+func (m *Mock) SetInstanceGroupManagers(migs InstanceGroupManagerReader) {
+	m.migs = migs
+}
+
+// managedInstanceGroup returns the instance group of a managed instance group, as
+// its manager is now.
+func (m *Mock) managedInstanceGroup(ctx context.Context, project, scope, name string) (*driver.GCPResource, bool) {
+	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
+	if !ok || g.Retiring || m.migs == nil {
+		return nil, false
+	}
+
+	igm, err := m.migs.GetInstanceGroupManagerGCP(ctx, project, scope, name)
+	if err != nil {
+		return nil, false
+	}
+
+	body := map[string]any{
+		fieldName:                        igm.Name,
+		"size":                           igm.TargetSize,
+		driver.GCPManagedInstanceSizeKey: igm.TargetSize,
+	}
+
+	var spec struct {
+		NamedPorts []any `json:"namedPorts"`
+	}
+
+	if json.Unmarshal(igm.Spec, &spec) == nil && len(spec.NamedPorts) > 0 {
+		body["namedPorts"] = spec.NamedPorts
+	}
+
+	return &driver.GCPResource{
+		Collection: collInstanceGroups, Scope: scope, Name: name, ID: idgen.GCPNumericID(scope + "/" + name),
+		CreationTimestamp: igm.CreatedAt, Body: body,
+	}, true
+}
+
+// listManagedInstanceGroups returns the instance groups of the managed instance
+// groups of a scope. Without a scope, as an aggregated list asks, the zonal ones
+// are in instanceGroups and the regional ones in regionInstanceGroups.
+func (m *Mock) listManagedInstanceGroups(ctx context.Context, collection, scope string) []driver.GCPResource {
+	if !isInstanceGroup(collection) {
+		return nil
+	}
+
+	var out []driver.GCPResource
+
+	for _, key := range m.managedGroups.Keys() {
+		parts := strings.Split(key, keySep)
+		project, at, name := parts[0], parts[1], parts[2]
+		wanted := at == scope || scope == "" && zoneName.MatchString(at) == (collection == collInstanceGroups)
+
+		if !wanted || !m.inProject(ctx, project) {
+			continue
+		}
+
+		if res, ok := m.managedInstanceGroup(ctx, project, at, name); ok {
+			out = append(out, *res)
+		}
+	}
+
+	return out
 }
 
 // findManagedGroup returns the managed group of a zone, or of a region when
-// regional is set. The caller holds groupMu.
+// regional is set.
 func (m *Mock) findManagedGroup(project, scope, name string, regional bool) (managedGroup, bool) {
 	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
 
 	return g, ok && zoneName.MatchString(scope) != regional
-}
-
-// CheckGCPBackendGroup checks the group of one backend of a backend service.
-func (m *Mock) CheckGCPBackendGroup(ctx context.Context, index int, group string) error {
-	m.groupMu.Lock()
-	defer m.groupMu.Unlock()
-
-	return m.checkBackendGroup(ctx, index, group)
 }
 
 // checkBackendGroups rejects backend service tags whose backends name a group that
@@ -166,7 +238,7 @@ func (m *Mock) checkBackendGroups(ctx context.Context, tags map[string]string) e
 // checkBackendGroup rejects the group of the backend at index when it does not
 // exist in the request's project. The caller holds groupMu.
 func (m *Mock) checkBackendGroup(ctx context.Context, index int, ref string) error {
-	collection, scope, name := driver.ParseGCPBackendGroup(ref)
+	collection, scope, name := driver.ParseGCPGroupRef(ref)
 	if collection == "" || m.backendGroupExists(m.project(ctx), ref, collection, scope, name) {
 		return nil
 	}
@@ -181,7 +253,7 @@ func (m *Mock) checkBackendGroup(ctx context.Context, index int, ref string) err
 }
 
 func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) bool {
-	if owner := projectctx.FromPath(ref); owner != "" && owner != project {
+	if owner := pkgscope.FromPath(ref); owner != "" && owner != project {
 		return false
 	}
 
@@ -200,12 +272,12 @@ func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) 
 func (m *Mock) backendServiceUsing(project, collection, scope, name string) string {
 	tgs := m.tgs.All()
 	for arn := range tgs {
-		if projectctx.FromPath(arn) != project {
+		if pkgscope.FromPath(arn) != project {
 			continue
 		}
 
 		for _, ref := range backendGroups(tgs[arn].Tags) {
-			if c, s, n := driver.ParseGCPBackendGroup(ref); c != collection || s != scope || n != name {
+			if c, s, n := driver.ParseGCPGroupRef(ref); c != collection || s != scope || n != name {
 				continue
 			}
 
@@ -250,5 +322,6 @@ func groupExists(project, collection, scope, name string) error {
 }
 
 func groupInUse(noun, name, user string) error {
-	return cerrors.Newf(cerrors.FailedPrecondition, "The %s resource '%s' is already being used by '%s'", noun, name, user)
+	return cerrors.NewReasonf(cerrors.FailedPrecondition, reasonResourceInUse,
+		"The %s resource '%s' is already being used by '%s'", noun, name, user)
 }

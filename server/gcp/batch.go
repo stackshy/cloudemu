@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -34,7 +36,6 @@ const (
 	headerContentLen  = "Content-Length"
 	headerEnd         = "\r\n\r\n"
 	defaultVersion    = " HTTP/1.1"
-	reasonBadBatch    = "badRequest"
 )
 
 var (
@@ -46,6 +47,7 @@ var (
 // multipart/mixed batch through the server and answers with one HTTP response
 // per call, in the order of the calls.
 type batchHandler struct {
+	// server is the server the handler belongs to, set once it is built.
 	server http.Handler
 }
 
@@ -54,14 +56,19 @@ type batchCall struct {
 	raw       []byte
 }
 
-// Matches reports whether the request targets the Compute Engine batch endpoint.
-func (*batchHandler) Matches(r *http.Request) bool {
+// claims reports whether the request targets the Compute Engine batch endpoint.
+func (*batchHandler) claims(r *http.Request) bool {
 	return r.URL.Path == computeBatchPath
+}
+
+// Routes declares the batch endpoint.
+func (h *batchHandler) Routes() []server.Route {
+	return server.WithCodec(gcprest.LegacyAPI, sharedpath.Routes(sharedpath.Compute, h.claims, computeBatchPath))
 }
 
 func (h *batchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -69,8 +76,7 @@ func (h *batchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	mediaType, params, err := mime.ParseMediaType(contentType)
 	if err != nil || mediaType != "multipart/mixed" || params["boundary"] == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonBadBatch,
-			"Failed to parse batch request, error: the Content-Type must be multipart/mixed with a boundary, got '"+contentType+"'")
+		writeBadBatch(w, "Failed to parse batch request, error: the Content-Type must be multipart/mixed with a boundary, got '"+contentType+"'")
 
 		return
 	}
@@ -79,7 +85,7 @@ func (h *batchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// changes nothing.
 	calls, err := readBatch(http.MaxBytesReader(w, r.Body, maxBatchBodyBytes), params["boundary"])
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, reasonBadBatch, "Failed to parse batch request, error: "+err.Error())
+		writeBadBatch(w, "Failed to parse batch request, error: "+err.Error())
 		return
 	}
 
@@ -89,18 +95,23 @@ func (h *batchHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	for _, call := range calls {
 		if err := writeBatchPart(mw, call.contentID, h.run(r, call.raw)); err != nil {
-			gcprest.WriteError(w, http.StatusInternalServerError, "backendError", err.Error())
+			gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 			return
 		}
 	}
 
 	if err := mw.Close(); err != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "backendError", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Internal, err.Error()))
 		return
 	}
 
 	w.Header().Set(headerContentType, "multipart/mixed; boundary="+mw.Boundary())
 	_, _ = w.Write(body.Bytes())
+}
+
+// writeBadBatch answers a request the batch endpoint cannot read.
+func writeBadBatch(w http.ResponseWriter, msg string) {
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonBadRequest, msg))
 }
 
 // readBatch splits a batch body into its calls.
@@ -144,15 +155,15 @@ func (h *batchHandler) run(outer *http.Request, raw []byte) *batchResponse {
 
 	call, err := parseBatchCall(raw)
 	if err != nil {
-		gcprest.WriteError(resp, http.StatusBadRequest, reasonBadBatch, "Failed to parse batch request, error: "+err.Error())
+		writeBadBatch(resp, "Failed to parse batch request, error: "+err.Error())
 		return resp
 	}
 
 	// The endpoint batches calls of its own API only, which rules out a batch
 	// inside a batch too.
-	target, _ := sharedpath.Rewrite(resp, call)
+	target := NormalizeAlias(call)
 	if !strings.HasPrefix(target.URL.Path, gcprest.BasePrefix) {
-		gcprest.WriteError(resp, http.StatusBadRequest, reasonBadBatch,
+		writeBadBatch(resp,
 			"The batch endpoint "+computeBatchPath+" does not serve "+call.Method+" "+call.URL.Path)
 
 		return resp

@@ -251,6 +251,11 @@ func TestNewRejectsBadInput(t *testing.T) {
 	if _, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: ""}); err == nil {
 		t.Fatal("empty cassette path should error")
 	}
+
+	_, err := vcr.New(vcr.Options{Mode: vcr.ModeRecord, CassettePath: "x.json"})
+	if err == nil || err.Error() != "vcr: Clock is required in record mode" {
+		t.Fatalf("record mode with a nil clock = %v, want the clock to be required", err)
+	}
 }
 
 // recordOne records a single request against an echo backend and returns the

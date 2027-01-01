@@ -1,0 +1,193 @@
+== databases of a missing account
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"database account acct not found"}}
+== setup the account
+200
+== an unknown account in the path
+404 application/json
+{"code":"NotFound","message":"The database account 'nobody' does not exist."}
+== database without an id
+400 application/json
+{"code":"BadRequest","message":"database id required"}
+== database with a slash
+400 application/json
+{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}
+== setup a database
+201
+== the database again
+409 application/json
+{"code":"Conflict","message":"Database with specified id already exists."}
+== a missing database
+404 application/json
+{"code":"NotFound","message":"database not found"}
+== delete a missing database
+404 application/json
+{"code":"NotFound","message":"database not found"}
+== containers of a missing database
+404 application/json
+{"code":"NotFound","message":"database not found"}
+== container in a missing database
+404 application/json
+{"code":"NotFound","message":"database not found"}
+== container without an id
+400 application/json
+{"code":"BadRequest","message":"container id required"}
+== container with a question mark
+400 application/json
+{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}
+== setup a container
+201
+== setup a container with the id as key
+201
+== document without an id
+400 application/json
+{"code":"BadRequest","message":"item must contain an id field"}
+== document without an id in a missing container
+400 application/json
+{"code":"BadRequest","message":"item must contain an id field"}
+== document in a missing container
+404 application/json
+{"code":"NotFound","message":"container acct/db/ghost not found"}
+== document with another partition key
+400 application/json
+{"code":"BadRequest","message":"PartitionKey extracted from document doesn't match the one specified in the header"}
+== document with another id as partition key
+400 application/json
+{"code":"BadRequest","message":"PartitionKey extracted from document doesn't match the one specified in the header"}
+== setup a document
+201
+== setup a document without the header
+201
+== replace with another partition key
+400 application/json
+{"code":"BadRequest","message":"Partition key provided either doesn't correspond to definition in the collection or doesn't match partition key field values specified in the document."}
+== replace in a missing container
+404 application/json
+{"code":"NotFound","message":"container acct/db/ghost not found"}
+== replace a missing document
+404 application/json
+{"code":"NotFound","message":"Entity with the specified id does not exist in the system."}
+== setup a replace without id and partition key
+404
+== a missing offer
+404 application/json
+{"code":"NotFound","message":"offer not found"}
+== replace a missing offer
+404 application/json
+{"code":"NotFound","message":"offer not found"}
+== setup a stored procedure
+201
+== replace a stored procedure with another id
+400 application/json
+{"code":"BadRequest","message":"The id in the body must match the id in the request URI."}
+== sql unknown path
+404 application/json
+{"error":{"code":"NotFound","message":"unsupported Cosmos SQL resource path"}}
+== sql missing database
+404 application/json
+{"error":{"code":"NotFound","message":"database ghost not found"}}
+== sql delete a missing database
+204 application/json
+
+== sql database without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== sql database without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== sql database with an invalid id
+400 application/json
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
+== sql children of a missing database
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"sql database ghost not found"}}
+== sql child in a missing database
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"sql database ghost not found"}}
+== sql child without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== sql child without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== sql child with an invalid id
+400 application/json
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
+== sql throughput of a missing database
+404 application/json
+{"error":{"code":"NotFound","message":"parent resource not found"}}
+== sql throughput of a missing child
+404 application/json
+{"error":{"code":"NotFound","message":"parent resource not found"}}
+== sql throughput of a database without one
+404 application/json
+{"error":{"code":"NotFound","message":"resource does not have dedicated throughput (shared or serverless)"}}
+== sql throughput without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource is required"}}
+== sql throughput without a value
+400 application/json
+{"error":{"code":"InvalidParameter","message":"either throughput or autoscaleSettings.maxThroughput is required"}}
+== sql migrate without throughput
+404 application/json
+{"error":{"code":"NotFound","message":"resource does not have dedicated throughput to migrate"}}
+== mongo unknown path
+404 application/json
+{"error":{"code":"NotFound","message":"unsupported Cosmos Mongo resource path"}}
+== mongo missing database
+404 application/json
+{"error":{"code":"NotFound","message":"database ghost not found"}}
+== mongo delete a missing database
+204 application/json
+
+== mongo database without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== mongo database without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== mongo database with an invalid id
+400 application/json
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
+== mongo children of a missing database
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"mongodb database ghost not found"}}
+== mongo child in a missing database
+404 application/json
+{"error":{"code":"ParentResourceNotFound","message":"mongodb database ghost not found"}}
+== mongo child without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== mongo child without an id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id is required"}}
+== mongo child with an invalid id
+400 application/json
+{"error":{"code":"BadRequest","message":"id must be at most 255 characters, must not contain /, \\, ?, #, tab, CR or LF, and must not end with a space"}}
+== mongo throughput of a missing database
+404 application/json
+{"error":{"code":"NotFound","message":"parent resource not found"}}
+== mongo throughput of a missing child
+404 application/json
+{"error":{"code":"NotFound","message":"parent resource not found"}}
+== mongo throughput of a database without one
+404 application/json
+{"error":{"code":"NotFound","message":"resource does not have dedicated throughput (shared or serverless)"}}
+== mongo throughput without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource is required"}}
+== mongo throughput without a value
+400 application/json
+{"error":{"code":"InvalidParameter","message":"either throughput or autoscaleSettings.maxThroughput is required"}}
+== mongo migrate without throughput
+404 application/json
+{"error":{"code":"NotFound","message":"resource does not have dedicated throughput to migrate"}}
+== script without a resource
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource is required"}}
+== script with another id
+400 application/json
+{"error":{"code":"InvalidParameter","message":"properties.resource.id must match the resource name sp2"}}
+== script without a body
+400 application/json
+{"error":{"code":"InvalidParameter","message":"The input content is invalid because the required properties - 'body; ' - are missing"}}

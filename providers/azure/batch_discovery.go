@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
+	"github.com/stackshy/cloudemu/v2/services/azurebatch/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -23,7 +24,7 @@ func (d batchDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(a *batch.Account) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(a *driver.Account) resourcediscovery.DiscoveredResource {
 		props := map[string]any{}
 		if a.ProvisioningState != "" {
 			props["provisioningState"] = a.ProvisioningState

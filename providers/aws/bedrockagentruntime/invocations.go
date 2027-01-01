@@ -6,6 +6,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagentruntime/driver"
 )
 
@@ -60,17 +61,14 @@ func (m *Mock) ListInvocations(_ context.Context, sessionID string, page driver.
 		return nil, "", err
 	}
 
-	var out []driver.Invocation
+	stored, _, _ := pagination.StorePage(m.invocations, s.ID+"/", "", 0, nil)
 
-	for key, inv := range m.invocations.All() {
-		if strings.HasPrefix(key, s.ID+"/") {
-			out = append(out, *inv)
-		}
+	out := make([]driver.Invocation, 0, len(stored))
+	for _, inv := range stored {
+		out = append(out, *inv)
 	}
 
-	sortByTimeDesc(out, func(i driver.Invocation) string { return i.CreatedAt + i.ID })
-
-	return paginate(out, page, defaultListPage)
+	return newestFirst(out, func(i driver.Invocation) []string { return []string{i.CreatedAt + i.ID} }, page)
 }
 
 // PutInvocationStep records a step of an invocation in an active session. A
@@ -146,19 +144,17 @@ func (m *Mock) ListInvocationSteps(_ context.Context, sessionID, invocationID st
 		prefix += invocationID + "/"
 	}
 
-	var out []driver.InvocationStep
+	stored, _, _ := pagination.StorePage(m.steps, prefix, "", 0, nil)
 
-	for key, step := range m.steps.All() {
-		if strings.HasPrefix(key, prefix) {
-			c := *step
-			c.Payload = nil
-			out = append(out, c)
-		}
+	out := make([]driver.InvocationStep, 0, len(stored))
+
+	for _, step := range stored {
+		c := *step
+		c.Payload = nil
+		out = append(out, c)
 	}
 
-	sortByTimeDesc(out, func(st driver.InvocationStep) string { return st.StepTime + st.ID })
-
-	return paginate(out, page, defaultListPage)
+	return newestFirst(out, func(st driver.InvocationStep) []string { return []string{st.StepTime + st.ID} }, page)
 }
 
 func validateStep(in *driver.InvocationStepInput) error {

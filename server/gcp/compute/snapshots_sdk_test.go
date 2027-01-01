@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -57,8 +58,8 @@ func newDisksSDKClientForSnap(t *testing.T, ts *httptest.Server) *gcpcompute.Dis
 // sourceDisk URL verbatim (previously a fabricated driver self-link) and
 // returns a creationTimestamp.
 func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -113,8 +114,8 @@ func TestSDKSnapshotSourceDiskEcho(t *testing.T) {
 }
 
 func TestSDKSnapshotRoundTripGCP(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE})
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(testProject))
+	srv := gcpserver.New(gcpserver.Drivers{Compute: cloudP.GCE, Operations: cloudP.Operations})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -205,7 +206,7 @@ func TestGCESnapshotSourceDiskProjectAndZone(t *testing.T) {
 	ts := newGCPServer(t)
 
 	expectCode(t, ts, http.StatusOK, http.MethodPost,
-		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks",
+		"/compute/v1/projects/p-1/zones/us-central1-a/disks",
 		`{"name":"b03-disk","sizeGb":"10"}`)
 
 	for _, tc := range []struct {
@@ -215,14 +216,14 @@ func TestGCESnapshotSourceDiskProjectAndZone(t *testing.T) {
 	}{
 		{"wrong-proj-and-zone", "projects/other-proj/zones/europe-west1-b/disks/b03-disk", http.StatusNotFound, "projects/other-proj/zones/europe-west1-b/disks/b03-disk"},
 		{"wrong-proj", "projects/other-proj/zones/us-central1-a/disks/b03-disk", http.StatusNotFound, "projects/other-proj/zones/us-central1-a/disks/b03-disk"},
-		{"wrong-zone", "projects/cloudemu/zones/europe-west1-b/disks/b03-disk", http.StatusNotFound, "projects/cloudemu/zones/europe-west1-b/disks/b03-disk"},
-		{"valid", "projects/cloudemu/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
-		{"valid-full-url", "https://www.googleapis.com/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
-		{"regional", "projects/cloudemu/regions/us-central1/disks/b03-disk", http.StatusNotFound, "projects/cloudemu/regions/us-central1/disks/b03-disk"},
+		{"wrong-zone", "projects/p-1/zones/europe-west1-b/disks/b03-disk", http.StatusNotFound, "projects/p-1/zones/europe-west1-b/disks/b03-disk"},
+		{"valid", "projects/p-1/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
+		{"valid-full-url", "https://www.googleapis.com/compute/v1/projects/p-1/zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
+		{"regional", "projects/p-1/regions/us-central1/disks/b03-disk", http.StatusNotFound, "projects/p-1/regions/us-central1/disks/b03-disk"},
 		{"valid-zone-rel", "zones/us-central1-a/disks/b03-disk", http.StatusOK, ""},
 	} {
 		out := expectCode(t, ts, tc.want, http.MethodPost,
-			"/compute/v1/projects/cloudemu/global/snapshots",
+			"/compute/v1/projects/p-1/global/snapshots",
 			`{"name":"snap-`+tc.name+`","sourceDisk":"`+tc.source+`"}`)
 		if tc.wantSub != "" {
 			if msg := errorMessage(out); !strings.Contains(msg, tc.wantSub) {
@@ -238,19 +239,19 @@ func TestGCESnapshotNameValidation(t *testing.T) {
 	ts := newGCPServer(t)
 
 	expectCode(t, ts, http.StatusOK, http.MethodPost,
-		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks",
+		"/compute/v1/projects/p-1/zones/us-central1-a/disks",
 		`{"name":"b16-d","sizeGb":"10"}`)
 
 	for _, bad := range []string{"BAD_SNAP!", "INVALID_SNAP_2!", "1starts-with-digit", "ends-with-dash-", "has_underscore"} {
 		out := expectCode(t, ts, http.StatusBadRequest, http.MethodPost,
-			"/compute/v1/projects/cloudemu/global/snapshots",
-			`{"name":"`+bad+`","sourceDisk":"projects/cloudemu/zones/us-central1-a/disks/b16-d"}`)
+			"/compute/v1/projects/p-1/global/snapshots",
+			`{"name":"`+bad+`","sourceDisk":"projects/p-1/zones/us-central1-a/disks/b16-d"}`)
 		if msg := errorMessage(out); !strings.Contains(msg, "'resource.name': '"+bad+"'") {
 			t.Errorf("snapshots.insert(%q): message=%q, want field and value", bad, msg)
 		}
 
 		out = expectCode(t, ts, http.StatusBadRequest, http.MethodPost,
-			"/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b16-d/createSnapshot",
+			"/compute/v1/projects/p-1/zones/us-central1-a/disks/b16-d/createSnapshot",
 			`{"name":"`+bad+`"}`)
 		if msg := errorMessage(out); !strings.Contains(msg, "'resource.name': '"+bad+"'") {
 			t.Errorf("disks.createSnapshot(%q): message=%q, want field and value", bad, msg)
@@ -259,9 +260,9 @@ func TestGCESnapshotNameValidation(t *testing.T) {
 
 	// Valid RFC 1035 names (1-char and normal hyphenated) still succeed.
 	expectCode(t, ts, http.StatusOK, http.MethodPost,
-		"/compute/v1/projects/cloudemu/global/snapshots",
-		`{"name":"a","sourceDisk":"projects/cloudemu/zones/us-central1-a/disks/b16-d"}`)
+		"/compute/v1/projects/p-1/global/snapshots",
+		`{"name":"a","sourceDisk":"projects/p-1/zones/us-central1-a/disks/b16-d"}`)
 	expectCode(t, ts, http.StatusOK, http.MethodPost,
-		"/compute/v1/projects/cloudemu/zones/us-central1-a/disks/b16-d/createSnapshot",
+		"/compute/v1/projects/p-1/zones/us-central1-a/disks/b16-d/createSnapshot",
 		`{"name":"valid-snap-1"}`)
 }

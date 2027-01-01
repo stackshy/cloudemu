@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -17,8 +18,8 @@ const reviewBase = "/compute/v1/projects/p1"
 func reviewServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1", "p2", testProject))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -201,6 +202,23 @@ func TestGCEMoveInterfaceValidatesSubnetwork(t *testing.T) {
 	}
 }
 
+func TestGCEInsertOnCustomNetworkNeedsSubnetwork(t *testing.T) {
+	ts := reviewServer(t)
+
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/networks", `{"name":"custom","autoCreateSubnetworks":false}`)
+	expectCode(t, ts, 200, http.MethodPost, reviewBase+"/regions/us-central1/subnetworks",
+		`{"name":"sub","network":"global/networks/custom","ipCidrRange":"10.9.0.0/24"}`)
+
+	refused := toJSON(t, expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-small","networkInterfaces":[{"network":"global/networks/custom"}]}`))
+	if !strings.Contains(refused, "Subnetwork should be specified for custom subnetmode network") {
+		t.Errorf("answer = %s", refused)
+	}
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-small","networkInterfaces":[{"subnetwork":"regions/us-central1/subnetworks/sub"}]}`)
+}
+
 func TestGCEManagedGroupVersionsReportCalculatedSize(t *testing.T) {
 	ts := reviewServer(t)
 
@@ -355,5 +373,39 @@ func TestGCEDeletionProtectionParameter(t *testing.T) {
 		if got, _ := expectCode(t, ts, 200, http.MethodGet, vm, "")["deletionProtection"].(bool); got != step.want {
 			t.Errorf("after %q deletionProtection=%v want %v", step.query, got, step.want)
 		}
+	}
+}
+
+// TestGCEAIZonesDiskSizesAndPublicImages checks that an AI zone works when named
+// but is not listed, that a persistent disk can be smaller than 10 GB, and that
+// public images can be filtered by architecture.
+func TestGCEAIZonesDiskSizesAndPublicImages(t *testing.T) {
+	ts := reviewServer(t)
+	const project = "/compute/v1/projects/p1"
+
+	for _, path := range []string{"/zones", "/regions/us-central1"} {
+		if text := toJSON(t, expectCode(t, ts, 200, http.MethodGet, project+path, "")); strings.Contains(text, "-ai1") {
+			t.Errorf("GET %s lists an AI zone: %s", path, text)
+		}
+	}
+
+	expectCode(t, ts, 200, http.MethodGet, project+"/zones/us-central1-ai1a", "")
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks", `{"name":"small","sizeGb":"5"}`)
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks/small/resize", `{"sizeGb":"6"}`)
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/disks", `{"name":"none","sizeGb":"0"}`)
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances",
+		`{"name":"tiny","machineType":"e2-micro","disks":[{"boot":true,"initializeParams":{"diskSizeGb":"5"}}]}`)
+
+	out := expectCode(t, ts, 200, http.MethodGet,
+		"/compute/v1/projects/debian-cloud/global/images?filter=architecture+%3D+X86_64", "")
+
+	items, _ := out["items"].([]any)
+	if len(items) == 0 {
+		t.Fatalf("no public image matches architecture = X86_64: %v", out)
+	}
+
+	if first, _ := items[0].(map[string]any); first["sourceType"] != "RAW" {
+		t.Errorf("sourceType = %v, want RAW", first["sourceType"])
 	}
 }

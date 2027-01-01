@@ -120,3 +120,40 @@ func TestSDKCosmosIfMatchPreconditions(t *testing.T) {
 	_, err = cc.ReadItem(ctx, pk, "d1", nil)
 	wantRespErr(t, err, 404, "ReadItem after If-Match * delete")
 }
+
+// TestSDKCosmosUpsertIfMatch asserts that an upsert of an existing document
+// honors If-Match like a replace, and that a document that does not exist yet
+// has no etag to compare.
+func TestSDKCosmosUpsertIfMatch(t *testing.T) {
+	ctx := context.Background()
+	cc := newCosmosEnv(t).container(ctx, t, "upsertmatchdb", "docs")
+	pk := azcosmos.NewPartitionKeyString("p1")
+
+	body := func(rev int) []byte {
+		b, _ := json.Marshal(map[string]any{"id": "d1", "pk": "p1", "rev": rev})
+		return b
+	}
+
+	first, err := cc.UpsertItem(ctx, pk, body(1), nil)
+	if err != nil {
+		t.Fatalf("UpsertItem: %v", err)
+	}
+
+	second, err := cc.UpsertItem(ctx, pk, body(2), &azcosmos.ItemOptions{IfMatchEtag: &first.ETag})
+	if err != nil {
+		t.Fatalf("UpsertItem matching If-Match: %v", err)
+	}
+
+	_, staleErr := cc.UpsertItem(ctx, pk, body(3), &azcosmos.ItemOptions{IfMatchEtag: &first.ETag})
+	wantRespErr(t, staleErr, 412, "UpsertItem stale If-Match")
+
+	got := readDoc(ctx, t, cc, "p1", "d1")
+	if got["rev"] != float64(2) || got["_etag"] != string(second.ETag) {
+		t.Errorf("document = %v, want rev 2 with etag %s (a stale upsert must not apply)", got, second.ETag)
+	}
+
+	created, _ := json.Marshal(map[string]any{"id": "d2", "pk": "p1"})
+	if _, err := cc.UpsertItem(ctx, pk, created, &azcosmos.ItemOptions{IfMatchEtag: &first.ETag}); err != nil {
+		t.Errorf("UpsertItem of a new document with If-Match: %v", err)
+	}
+}

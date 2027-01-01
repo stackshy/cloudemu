@@ -3,15 +3,13 @@ package glue
 import (
 	"context"
 	"strings"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// udfData is a user-defined function plus its own lock.
+// udfData is a user-defined function.
 type udfData struct {
 	fn driver.UserDefinedFunction
-	mu sync.RWMutex
 }
 
 // CreateUserDefinedFunction creates a UDF under a database, atomically.
@@ -72,9 +70,6 @@ func (m *Mock) GetUserDefinedFunction(
 		return nil, err
 	}
 
-	ud.mu.RLock()
-	defer ud.mu.RUnlock()
-
 	out := copyUDF(ud.fn)
 
 	return &out, nil
@@ -86,22 +81,21 @@ func (m *Mock) GetUserDefinedFunction(
 func (m *Mock) UpdateUserDefinedFunction(
 	_ context.Context, catalogID, dbName, name string, fn driver.UserDefinedFunction,
 ) error {
-	ud, cat, err := m.getUDFData(catalogID, dbName, name)
+	_, cat, err := m.getUDFData(catalogID, dbName, name)
 	if err != nil {
 		return err
 	}
 
-	ud.mu.Lock()
-	defer ud.mu.Unlock()
+	return edit(m.udfs, nameKey(cat, dbName, name), func(ud *udfData) error {
+		created := ud.fn.CreateTime
+		ud.fn = copyUDF(fn)
+		ud.fn.CatalogID = cat
+		ud.fn.DatabaseName = dbName
+		ud.fn.Name = name
+		ud.fn.CreateTime = created
 
-	created := ud.fn.CreateTime
-	ud.fn = copyUDF(fn)
-	ud.fn.CatalogID = cat
-	ud.fn.DatabaseName = dbName
-	ud.fn.Name = name
-	ud.fn.CreateTime = created
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteUserDefinedFunction removes a UDF.
@@ -136,9 +130,7 @@ func (m *Mock) GetUserDefinedFunctions(
 			continue
 		}
 
-		ud.mu.RLock()
 		all = append(all, copyUDF(ud.fn))
-		ud.mu.RUnlock()
 	}
 
 	return paginate(all, page)

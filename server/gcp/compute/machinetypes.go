@@ -3,6 +3,7 @@ package compute
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -35,47 +36,46 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 	}
 
 	if rp.Scope != gcprest.ScopeZones {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "machineTypes are zonal resources")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "machineTypes are zonal resources"))
 		return
 	}
 
-	if !h.checkZone(w, rp.Project, rp.ScopeName) {
-		return
-	}
-
-	catalog, ok := computedriver.ComputeAs[computedriver.GCPMachineTypeCatalog](h.compute)
-	if !ok {
-		writeNotImplemented(w, "machineTypes")
+	if !h.checkZone(w, r, rp.ScopeName) {
 		return
 	}
 
 	if rp.ResourceName == "" {
-		listMachineTypes(w, r, rp, catalog)
+		h.listMachineTypes(w, r, rp)
 		return
 	}
 
-	getMachineType(w, r, rp, catalog)
+	h.getMachineType(w, r, rp)
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, catalog computedriver.GCPMachineTypeCatalog) {
-	mt, err := catalog.LookupMachineTypeGCP(rp.ResourceName)
+func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(&mt, rp, hostFromRequest(r)))
+	gcprest.WriteJSON(w, http.StatusOK, toMachineTypeResponse(spec, rp, hostFromRequest(r)))
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, catalog computedriver.GCPMachineTypeCatalog) {
-	host := hostFromRequest(r)
-	all := catalog.PredefinedMachineTypesGCP()
-	items := make([]machineTypeResponse, 0, len(all))
+func (h *Handler) listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	catalog, err := h.gce.ListMachineTypesGCP(r.Context())
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
 
-	for i := range all {
-		items = append(items, toMachineTypeResponse(&all[i], rp, host))
+	host := hostFromRequest(r)
+	items := make([]machineTypeResponse, 0, len(catalog))
+
+	for i := range catalog {
+		items = append(items, toMachineTypeResponse(&catalog[i], rp, host))
 	}
 
 	page, next, ok := gcplist.FilterPage(w, r, items, func(m machineTypeResponse) string { return m.Name })
@@ -93,15 +93,15 @@ func listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.Resourc
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func toMachineTypeResponse(mt *computedriver.GCPMachineType, rp gcprest.ResourcePath, host string) machineTypeResponse {
+func toMachineTypeResponse(spec *computedriver.GCPMachineType, rp gcprest.ResourcePath, host string) machineTypeResponse {
 	return machineTypeResponse{
 		Kind:        "compute#machineType",
-		ID:          numericID(rp.ScopeName + "/" + mt.Name),
-		Name:        mt.Name,
-		Description: mt.Description,
-		GuestCpus:   mt.GuestCPUs,
-		MemoryMb:    mt.MemoryMb,
+		ID:          numericID(rp.ScopeName + "/" + spec.Name),
+		Name:        spec.Name,
+		Description: spec.Description,
+		GuestCpus:   spec.GuestCPUs,
+		MemoryMb:    spec.MemoryMb,
 		Zone:        host + "/compute/v1/projects/" + rp.Project + "/zones/" + rp.ScopeName,
-		SelfLink:    gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "machineTypes", mt.Name),
+		SelfLink:    gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, rp.ScopeName, "machineTypes", spec.Name),
 	}
 }

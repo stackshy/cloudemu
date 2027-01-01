@@ -57,17 +57,17 @@ func appsRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupApps, version: "v1", kind: "ReplicaSet", listKind: "ReplicaSetList",
 			plural: "replicasets", namespaced: true, hasStatus: true, hasScale: true, reconcile: reconcileReplicaSet,
-			tableColumns: replicaSetTableProjector(),
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupApps, version: "v1", kind: "StatefulSet", listKind: "StatefulSetList",
 			plural: "statefulsets", namespaced: true, hasStatus: true, hasScale: true, reconcile: reconcileStatefulSet,
-			tableColumns: statefulSetTableProjector(),
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupApps, version: "v1", kind: "DaemonSet", listKind: "DaemonSetList",
 			plural: "daemonsets", namespaced: true, hasStatus: true, reconcile: reconcileDaemonSet,
-			tableColumns: daemonSetTableProjector(),
+			categories: []string{categoryAll},
 		},
 	}
 }
@@ -77,12 +77,14 @@ func batchRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupBatch, version: "v1", kind: "Job", listKind: "JobList",
 			plural: "jobs", namespaced: true, hasStatus: true, reconcile: reconcileJob,
-			tableColumns: jobTableProjector(), prepareCreate: prepareJob, prepareUpdate: keepJobSelector,
+			prepareCreate: prepareJob, prepareUpdate: keepJobSelector,
+			categories: []string{categoryAll},
 		},
 		{
 			group: apiGroupBatch, version: "v1", kind: "CronJob", listKind: "CronJobList",
 			plural: "cronjobs", namespaced: true, hasStatus: true,
-			tableColumns: cronJobTableProjector(),
+			prepareCreate: prepareCronJob, validateUpdate: prepareCronJob,
+			categories: []string{categoryAll},
 		},
 	}
 }
@@ -92,7 +94,6 @@ func networkingRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupNetworking, version: "v1", kind: "Ingress", listKind: "IngressList",
 			plural: "ingresses", namespaced: true, hasStatus: true, reconcile: reconcileIngress,
-			tableColumns: ingressTableProjector(),
 		},
 		{
 			group: apiGroupNetworking, version: "v1", kind: "IngressClass", listKind: "IngressClassList",
@@ -101,7 +102,6 @@ func networkingRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupNetworking, version: "v1", kind: "NetworkPolicy", listKind: "NetworkPolicyList",
 			plural: "networkpolicies", namespaced: true,
-			tableColumns: networkPolicyTableProjector(),
 		},
 	}
 }
@@ -132,7 +132,6 @@ func storageRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupStorage, version: "v1", kind: "StorageClass", listKind: "StorageClassList",
 			plural: "storageclasses", namespaced: false,
-			tableColumns: storageClassTableProjector(),
 		},
 	}
 }
@@ -142,8 +141,8 @@ func autoscalingRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupAutoscaling, version: "v2", kind: "HorizontalPodAutoscaler",
 			listKind: "HorizontalPodAutoscalerList", plural: "horizontalpodautoscalers", namespaced: true, hasStatus: true,
-			reconcile:    reconcileHPA,
-			tableColumns: hpaTableProjector(),
+			validateCreate: validateHPA, validateUpdate: validateHPA, reconcile: reconcileHPA,
+			categories: []string{categoryAll},
 		},
 	}
 }
@@ -153,7 +152,6 @@ func discoveryRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupDiscovery, version: "v1", kind: "EndpointSlice", listKind: "EndpointSliceList",
 			plural: "endpointslices", namespaced: true,
-			tableColumns: endpointSliceTableProjector(),
 		},
 	}
 }
@@ -163,27 +161,24 @@ func coreRegistryDefs() []*resourceDef {
 		{
 			group: "", version: "v1", kind: "PersistentVolumeClaim", listKind: "PersistentVolumeClaimList",
 			plural: "persistentvolumeclaims", namespaced: true, hasStatus: true, reconcile: reconcilePVC,
-			tableColumns: pvcTableProjector(),
 		},
 		{
 			group: "", version: "v1", kind: "PersistentVolume", listKind: "PersistentVolumeList",
 			plural: "persistentvolumes", namespaced: false, hasStatus: true, reconcile: reconcilePV,
-			tableColumns: pvTableProjector(),
 		},
 		{
 			group: "", version: "v1", kind: "Node", listKind: "NodeList",
 			plural: "nodes", namespaced: false, hasStatus: true,
 			reconcile: reconcileNode, onDelete: nodeOnDelete,
-			tableColumns: nodeTableProjector(),
 		},
 		{
 			group: "", version: "v1", kind: "Event", listKind: "EventList",
 			plural: "events", namespaced: true,
-			tableColumns: eventTableProjector(),
 		},
 		{
 			group: "", version: "v1", kind: "ResourceQuota", listKind: "ResourceQuotaList",
 			plural: "resourcequotas", namespaced: true, hasStatus: true,
+			reconcile: reconcileResourceQuota,
 		},
 		{
 			group: "", version: "v1", kind: "LimitRange", listKind: "LimitRangeList",
