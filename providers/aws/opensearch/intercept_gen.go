@@ -345,18 +345,18 @@ func (a *API) DeleteDocument(ctx context.Context, domainName string, in driver.D
 		})
 }
 
-func (a *API) DeleteDocumentsByQuery(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) (*driver.DeleteByQueryResult, error) {
+func (a *API) DeleteDocumentsByQuery(ctx context.Context, domainName string, in driver.DeleteByQueryInput) (*driver.DeleteByQueryResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.DeleteDocumentsByQuery(ctx, domainName, sel, body)
+		return a.Mock.DeleteDocumentsByQuery(ctx, domainName, in)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "DeleteDocumentsByQuery", CanFail: true},
-		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
 		func(ctx context.Context) (*driver.DeleteByQueryResult, error) {
-			return a.Mock.DeleteDocumentsByQuery(ctx, domainName, sel, body)
+			return a.Mock.DeleteDocumentsByQuery(ctx, domainName, in)
 		})
 }
 
@@ -1157,18 +1157,18 @@ func (a *API) ListDomainsForPackage(ctx context.Context, packageID string, page 
 		})
 }
 
-func (a *API) ListIndexStats(ctx context.Context, domainName string, indexes string) ([]driver.IndexStats, error) {
+func (a *API) ListIndexStats(ctx context.Context, domainName string, sel driver.IndexSelector) ([]driver.IndexStats, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListIndexStats(ctx, domainName, indexes)
+		return a.Mock.ListIndexStats(ctx, domainName, sel)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "ListIndexStats", CanFail: true},
-		func() map[string]any { return map[string]any{"domainName": domainName, "indexes": indexes} },
+		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel} },
 		func(ctx context.Context) ([]driver.IndexStats, error) {
-			return a.Mock.ListIndexStats(ctx, domainName, indexes)
+			return a.Mock.ListIndexStats(ctx, domainName, sel)
 		})
 }
 
@@ -1505,18 +1505,18 @@ func (a *API) RollbackServiceSoftwareUpdate(ctx context.Context, name string) (m
 		})
 }
 
-func (a *API) SearchDocuments(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte) (*driver.SearchResult, error) {
+func (a *API) SearchDocuments(ctx context.Context, domainName string, in driver.SearchInput) (*driver.SearchResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.SearchDocuments(ctx, domainName, sel, body)
+		return a.Mock.SearchDocuments(ctx, domainName, in)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "opensearch", Native: a.native, Operation: "SearchDocuments", CanFail: true},
-		func() map[string]any { return map[string]any{"domainName": domainName, "sel": sel, "body": body} },
+		func() map[string]any { return map[string]any{"domainName": domainName, "in": in} },
 		func(ctx context.Context) (*driver.SearchResult, error) {
-			return a.Mock.SearchDocuments(ctx, domainName, sel, body)
+			return a.Mock.SearchDocuments(ctx, domainName, in)
 		})
 }
 

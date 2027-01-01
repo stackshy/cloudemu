@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
@@ -18,6 +19,8 @@ const (
 	defaultReplicas   = 1
 	maxShards         = 1024
 	maxIndexNameBytes = 255
+	defaultMaxTerms   = 65536
+	defaultGCDeletes  = time.Minute
 )
 
 const (
@@ -25,7 +28,11 @@ const (
 	settingReplicas     = "index.number_of_replicas"
 	settingResultWindow = "index.max_result_window"
 
+	settingMaxTerms  = "index.max_terms_count"
+	settingGCDeletes = "index.gc_deletes"
+
 	settingFieldLimit      = "index.mapping.total_fields.limit"
+	settingDepthLimit      = "index.mapping.depth.limit"
 	settingCoerce          = "index.mapping.coerce"
 	settingIgnoreMalformed = "index.mapping.ignore_malformed"
 
@@ -122,11 +129,19 @@ func (x *Index) CheckSettings() error {
 		}
 	}
 
-	if _, err := x.boundedSetting(settingResultWindow, defaultResultWindow, 1); err != nil {
-		return err
+	for _, s := range []struct {
+		key         string
+		def, lowest int
+	}{
+		{settingResultWindow, defaultResultWindow, 1}, {settingFieldLimit, defaultFieldLimit, 0},
+		{settingDepthLimit, defaultDepthLimit, 1}, {settingMaxTerms, defaultMaxTerms, 1}, {settingReplicas, defaultReplicas, 0},
+	} {
+		if _, err := x.boundedSetting(s.key, s.def, s.lowest); err != nil {
+			return err
+		}
 	}
 
-	if _, err := x.boundedSetting(settingFieldLimit, defaultFieldLimit, 0); err != nil {
+	if _, err := x.GCDeletes(); err != nil {
 		return err
 	}
 
@@ -139,9 +154,27 @@ func (x *Index) CheckSettings() error {
 		return illegal("Failed to parse value [%d] for setting [%s] must be <= %d", shards, settingShards, maxShards)
 	}
 
-	_, err = x.boundedSetting(settingReplicas, defaultReplicas, 0)
+	return nil
+}
 
-	return err
+// GCDeletes is how long the version of a deleted document is remembered. It is
+// negative for an index that forgets it at once.
+func (x *Index) GCDeletes() (time.Duration, error) {
+	raw, ok := x.Settings[settingGCDeletes]
+	if !ok {
+		return defaultGCDeletes, nil
+	}
+
+	d, err := parseTime(settingGCDeletes, scalarString(raw))
+	if err == nil && d < -time.Millisecond {
+		err = illegal("failed to parse value [%s] for setting [%s], must be >= [-1]", scalarString(raw), settingGCDeletes)
+	}
+
+	return d, err
+}
+
+func (x *Index) depthLimit() (int, error) {
+	return x.boundedSetting(settingDepthLimit, defaultDepthLimit, 1)
 }
 
 // Shards is the number of primary shards of an index that CheckSettings accepts.

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -32,12 +33,20 @@ const (
 
 // ValidateDocumentID checks the length of a document ID.
 func ValidateDocumentID(id string) error {
-	if len(id) > maxIDBytes {
-		return badRequest(typeValidation, "Validation Failed: 1: id [%s] is too long, must be no longer than %d bytes but was: %d;",
-			id, maxIDBytes, len(id))
+	if why := longID(id); why != "" {
+		return badRequest(typeValidation, "Validation Failed: 1: %s;", why)
 	}
 
 	return nil
+}
+
+// longID says why an ID is too long, and is empty for one that is not.
+func longID(id string) string {
+	if len(id) <= maxIDBytes {
+		return ""
+	}
+
+	return fmt.Sprintf("id [%s] is too long, must be no longer than %d bytes but was: %d", id, maxIDBytes, len(id))
 }
 
 // RequireDocumentID refuses a write that needs an ID and has none.
@@ -271,6 +280,10 @@ func (a *BulkAction) validate(problems []string) []string {
 
 	if a.ID == "" && (a.Op == OpDelete || a.Op == OpUpdate) {
 		add(idMissing)
+	}
+
+	if why := longID(a.ID); why != "" && a.Op != OpDelete {
+		add(why)
 	}
 
 	return problems

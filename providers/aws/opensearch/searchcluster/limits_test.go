@@ -97,7 +97,7 @@ func TestExistsWithoutIndexOrDocValues(t *testing.T) {
 			t.Errorf("%s: exists = %q, want %q", tt.def, got, tt.want)
 		}
 
-		res, err := c.DeleteByQuery("i", []byte(`{"query":{"exists":{"field":"f"}}}`), ResolveOptions{})
+		res, err := c.DeleteByQuery("i", []byte(`{"query":{"exists":{"field":"f"}}}`), nil, ResolveOptions{})
 		if err != nil || res.Deleted != len(tt.want) {
 			t.Errorf("%s: deleted = %+v, %v", tt.def, res, err)
 		}

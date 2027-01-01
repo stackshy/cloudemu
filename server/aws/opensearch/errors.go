@@ -125,15 +125,7 @@ const (
 
 // itemError is the status and the error object of a failed bulk item.
 func itemError(err error) (status int, obj map[string]any) {
-	obj = map[string]any{errorType: cerrors.ReasonOf(err), errorReason: cerrors.Message(err)}
-	f, _ := cerrors.DetailOf[driver.SearchFailure](err)
-	maps.Copy(obj, f.Meta)
-
-	if f.Cause != nil {
-		obj["caused_by"] = map[string]any{errorType: f.Cause.Type, errorReason: f.Cause.Reason}
-	}
-
-	return dataErrors().Resolve(err).Status, obj
+	return dataErrors().Resolve(err).Status, driver.ErrorObject(err)
 }
 
 // errorObject is the error object of a failed request, which names the root
@@ -144,8 +136,13 @@ func errorObject(err error) map[string]any {
 	delete(root, "caused_by")
 
 	if f, _ := cerrors.DetailOf[driver.SearchFailure](err); f.Shard {
+		reason := "all shards failed"
+		if f.Partial {
+			reason = "Partial shards failure"
+		}
+
 		obj = map[string]any{
-			errorType: "search_phase_execution_exception", errorReason: "all shards failed", "phase": "query", "grouped": true,
+			errorType: "search_phase_execution_exception", errorReason: reason, "phase": "query", "grouped": true,
 			"failed_shards": []any{map[string]any{"shard": 0, nameIndex: f.ShardIndex, errorReason: obj}},
 		}
 	}

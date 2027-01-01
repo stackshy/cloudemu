@@ -122,9 +122,9 @@ func (m *Mock) GetClusterHealth(ctx context.Context, domainName string, in drive
 }
 
 // ListIndexStats lists the size and health of the matching indexes by name.
-func (m *Mock) ListIndexStats(ctx context.Context, domainName, indexes string) ([]driver.IndexStats, error) {
+func (m *Mock) ListIndexStats(ctx context.Context, domainName string, sel driver.IndexSelector) ([]driver.IndexStats, error) {
 	return serve(ctx, m, domainName, served, func(c *searchcluster.Cluster) ([]driver.IndexStats, error) {
-		return c.CatIndices(indexes)
+		return c.CatIndices(sel.Names, resolveOptions(sel))
 	})
 }
 
@@ -243,10 +243,13 @@ func (m *Mock) BulkDocuments(ctx context.Context, domainName, defaultIndex strin
 }
 
 // SearchDocuments runs a search over the matching indexes.
-func (m *Mock) SearchDocuments(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte,
-) (*driver.SearchResult, error) {
+func (m *Mock) SearchDocuments(ctx context.Context, domainName string, in driver.SearchInput) (*driver.SearchResult, error) {
 	return serve(ctx, m, domainName, served, func(c *searchcluster.Cluster) (*driver.SearchResult, error) {
-		return c.Search(sel.Names, body, resolveOptions(sel))
+		if in.RequireAllShards {
+			return c.SearchAllShards(in.Names, in.Body, resolveOptions(in.IndexSelector))
+		}
+
+		return c.Search(in.Names, in.Body, resolveOptions(in.IndexSelector))
 	})
 }
 
@@ -259,9 +262,9 @@ func (m *Mock) CountDocuments(ctx context.Context, domainName string, sel driver
 }
 
 // DeleteDocumentsByQuery deletes the documents that match a query.
-func (m *Mock) DeleteDocumentsByQuery(ctx context.Context, domainName string, sel driver.IndexSelector, body []byte,
+func (m *Mock) DeleteDocumentsByQuery(ctx context.Context, domainName string, in driver.DeleteByQueryInput,
 ) (*driver.DeleteByQueryResult, error) {
 	return serve(ctx, m, domainName, served, func(c *searchcluster.Cluster) (*driver.DeleteByQueryResult, error) {
-		return c.DeleteByQuery(sel.Names, body, resolveOptions(sel))
+		return c.DeleteByQuery(in.Names, in.Body, in.ScrollSize, resolveOptions(in.IndexSelector))
 	})
 }

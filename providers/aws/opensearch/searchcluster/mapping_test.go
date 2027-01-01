@@ -239,3 +239,21 @@ func TestRestoreNumbersAfterMappingChange(t *testing.T) {
 		wantIDs(t, x, `{"term":{"n":9007199254740992}}`, "")
 	}
 }
+
+func TestMappingBooleans(t *testing.T) {
+	c, _ := newTestCluster(t)
+
+	for _, mapping := range []string{
+		`{"date_detection":"banana"}`, `{"properties":{"o":{"type":"object","enabled":"banana"}}}`,
+		`{"properties":{"f":{"type":"text","index":"banana"}}}`, `{"properties":{"f":{"type":"text","norms":1}}}`,
+		`{"properties":{"f":{"type":"text","fielddata":{}}}}`, `{"properties":{"f":{"type":"long","coerce":"yes"}}}`,
+		`{"properties":{"f":{"type":"text","fields":{"k":{"type":"keyword","doc_values":"no"}}}}}`,
+	} {
+		wantError(t, c.CreateIndex("i", []byte(`{"mappings":`+mapping+`}`)), cerrors.InvalidArgument, "mapper_parsing_exception")
+	}
+
+	mustIndex(t, c, "i", `{"mappings":{"date_detection":"false","properties":{"o":{"type":"object","enabled":"false"},
+		"f":{"type":"text","index":"true","term_vector":"yes","index_prefixes":{"min_chars":1},"meta":{"unit":"ms"}}}}}`)
+	put(t, c, "i", "1", `{"f":"foo","o":{"x":1},"day":"2024-01-01"}`)
+	wantIDs(t, c, `{"match":{"f":"foo"}}`, "1")
+}

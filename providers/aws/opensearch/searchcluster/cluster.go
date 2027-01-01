@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pathfilter"
 	"github.com/stackshy/cloudemu/v2/internal/searchengine"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
@@ -156,7 +157,7 @@ func (c *Cluster) Health(in driver.ClusterHealthInput) (*driver.ClusterHealth, e
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	found, err := c.resolve(in.Indexes, ResolveOptions{})
+	found, red, waits, err := c.healthIndexes(in.IndexSelector)
 	if err != nil {
 		return nil, err
 	}
@@ -168,14 +169,7 @@ func (c *Cluster) Health(in driver.ClusterHealthInput) (*driver.ClusterHealth, e
 		DataNodes: p.DataNodes, Nodes: p.DataNodes + p.MasterNodes,
 	}
 
-	if v := searchengine.ParseVersion(p.EngineVersion); !v.Elasticsearch {
-		yes := true
-		h.DiscoveredMaster = &yes
-
-		if v.Major > 1 {
-			h.DiscoveredManager = &yes
-		}
-	}
+	h.DiscoveredMaster, h.DiscoveredManager = p.discovered()
 
 	for _, x := range found {
 		assigned := p.assignedReplicas(x)
@@ -195,9 +189,44 @@ func (c *Cluster) Health(in driver.ClusterHealthInput) (*driver.ClusterHealth, e
 		h.Status = driver.HealthYellow
 	}
 
-	h.TimedOut = in.WaitForStatus != "" && slices.Index(ranks, h.Status) > slices.Index(ranks, in.WaitForStatus)
+	if red {
+		h.Status = driver.HealthRed
+	}
+
+	h.TimedOut = waits || in.WaitForStatus != "" && slices.Index(ranks, h.Status) > slices.Index(ranks, in.WaitForStatus)
 
 	return h, nil
+}
+
+// discovered returns the flags that say a manager node was found, each nil in an
+// engine version that does not report it.
+func (p *Profile) discovered() (master, manager *bool) {
+	v, yes := searchengine.ParseVersion(p.EngineVersion), true
+
+	if !v.Elasticsearch {
+		master = &yes
+	}
+
+	if !v.Elasticsearch && v.Major > 1 {
+		manager = &yes
+	}
+
+	return master, manager
+}
+
+// healthIndexes resolves the indexes of a health call as OpenSearch does
+// (TransportClusterHealthAction): the call waits for a named index that does not
+// exist, also when sel skips it, and the status is red until then. It is red too
+// when sel does not allow what the expression resolves to.
+func (c *Cluster) healthIndexes(sel driver.IndexSelector) (found []*index, red, waits bool, err error) {
+	_, err = c.resolve(sel.Names, ResolveOptions{})
+	if waits = cerrors.GetCode(err) == cerrors.NotFound; err != nil && !waits {
+		return nil, false, false, err
+	}
+
+	found, err = c.resolve(sel.Names, ResolveOptions{IgnoreUnavailable: sel.IgnoreUnavailable, ForbidNoIndices: sel.ForbidNoIndices})
+
+	return found, waits || err != nil, waits, nil
 }
 
 // assignedReplicas is how many copies of each shard fit besides the primary:
@@ -225,11 +254,11 @@ func (c *Cluster) Stats() Stats {
 }
 
 // CatIndices lists the matching indexes by name.
-func (c *Cluster) CatIndices(names string) ([]driver.IndexStats, error) {
+func (c *Cluster) CatIndices(names string, o ResolveOptions) ([]driver.IndexStats, error) {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	found, err := c.resolve(names, ResolveOptions{})
+	found, err := c.resolve(names, o)
 	if err != nil {
 		return nil, err
 	}

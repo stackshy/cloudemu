@@ -21,7 +21,7 @@ func dataPlaneCalls(ctx context.Context, os driver.OpenSearch, domain string) ma
 
 	_, errs["GetClusterInfo"] = os.GetClusterInfo(ctx, domain)
 	_, errs["GetClusterHealth"] = os.GetClusterHealth(ctx, domain, driver.ClusterHealthInput{})
-	_, errs["ListIndexStats"] = os.ListIndexStats(ctx, domain, "")
+	_, errs["ListIndexStats"] = os.ListIndexStats(ctx, domain, driver.IndexSelector{})
 	errs["PutIndex"] = os.PutIndex(ctx, domain, "i", nil)
 	_, errs["DescribeIndexes"] = os.DescribeIndexes(ctx, domain, driver.DescribeIndexesInput{IndexSelector: sel})
 	_, errs["IndexesExist"] = os.IndexesExist(ctx, domain, "i")
@@ -35,10 +35,10 @@ func dataPlaneCalls(ctx context.Context, os driver.OpenSearch, domain string) ma
 	_, errs["UpdateDocument"] = os.UpdateDocument(ctx, domain,
 		&driver.WriteDocumentInput{Index: "i", ID: "1", Body: []byte(`{"doc":{"b":2}}`)})
 	_, errs["BulkDocuments"] = os.BulkDocuments(ctx, domain, "i", []byte(`{"index":{}}`+"\n{}\n"))
-	_, errs["SearchDocuments"] = os.SearchDocuments(ctx, domain, sel, match)
+	_, errs["SearchDocuments"] = os.SearchDocuments(ctx, domain, driver.SearchInput{IndexSelector: sel, Body: match})
 	_, errs["CountDocuments"] = os.CountDocuments(ctx, domain, sel, match)
 	_, errs["DeleteDocument"] = os.DeleteDocument(ctx, domain, driver.DeleteDocumentInput{Index: "i", ID: "1"})
-	_, errs["DeleteDocumentsByQuery"] = os.DeleteDocumentsByQuery(ctx, domain, sel, match)
+	_, errs["DeleteDocumentsByQuery"] = os.DeleteDocumentsByQuery(ctx, domain, driver.DeleteByQueryInput{IndexSelector: sel, Body: match})
 	errs["DeleteIndexes"] = os.DeleteIndexes(ctx, domain, sel)
 
 	return errs
@@ -98,7 +98,7 @@ func TestGoCallsCountAsRequests(t *testing.T) {
 	_, _ = m.DeleteDocument(ctx, "dom", driver.DeleteDocumentInput{Index: "i", ID: "nope"})
 	_, _ = m.GetDocumentSource(ctx, "dom", &driver.GetDocumentInput{Index: "i", ID: "nope"})
 	_ = m.RefuseRequest(ctx, "dom", driver.Unsupported("this"))
-	_, _ = m.SearchDocuments(ctx, "dom", driver.IndexSelector{}, []byte(`{"aggs":{}}`))
+	_, _ = m.SearchDocuments(ctx, "dom", driver.SearchInput{Body: []byte(`{"aggs":{}}`)})
 
 	// These reach no cluster.
 	_, _ = m.GetClusterInfo(ctx, "nosuch")

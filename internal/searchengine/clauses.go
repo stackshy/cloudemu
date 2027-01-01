@@ -17,7 +17,8 @@ import (
 //
 // The simplification matters for the second count, so clauseShape follows the
 // parts of BooleanQuery.rewrite that change it: a clause that can match nothing
-// is dropped, a repeated clause of one list counts once (but not in a should
+// is dropped, as is a bool query left with fewer should clauses than
+// minimum_should_match, a repeated clause of one list counts once (but not in a should
 // list that needs more than one match), and a disjunction
 // inside a should list is merged into it. Every leaf counts as one here.
 // OpenSearch counts some numeric and date leaves twice, for the index and for
@@ -44,6 +45,7 @@ type boolShape struct {
 	leaves    int
 	width     int // direct clauses after merging disjunctions
 	optional  int // the part of width that comes from should
+	survived  int // should clauses that can match something
 	merged    bool
 	// dead is set when a required clause can match nothing.
 	dead bool
@@ -64,6 +66,8 @@ func (s *boolShape) add(list string, c clauseShape) {
 		return
 	}
 
+	s.survived++
+
 	n := max(c.disjuncts, 1)
 	s.width += n
 	s.optional += n
@@ -75,7 +79,7 @@ func (s *boolShape) shape(minShould int, boost float64) clauseShape {
 	required := s.listed[keyMust] + s.listed[keyFilter]
 
 	switch {
-	case s.dead:
+	case s.dead, s.survived > 0 && s.survived < minShould:
 		return clauseShape{}
 	case s.total == s.listed[keyMustNot]:
 		// OpenSearch adds a match_all to a query that is empty or only negative.

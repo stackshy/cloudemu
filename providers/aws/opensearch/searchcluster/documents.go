@@ -9,13 +9,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
-const (
-	// tombstoneTTL is index.gc_deletes: how long a deleted document's version is
-	// remembered.
-	tombstoneTTL = 60 * time.Second
-	// minSweep is the fewest tombstones that start a sweep of the expired ones.
-	minSweep = 1000
-)
+// minSweep is the fewest tombstones that start a sweep of the expired ones.
+const minSweep = 1000
 
 // WriteOptions are the conditions of a document write.
 type WriteOptions struct {
@@ -107,11 +102,19 @@ func (x *index) nextVersion(id string, now time.Time) int64 {
 		return d.Version + 1
 	}
 
-	if t, ok := x.deleted[id]; ok && now.Sub(t.at) < tombstoneTTL {
+	if t, ok := x.deleted[id]; ok && !x.forgotten(t, now) {
 		return t.version + 1
 	}
 
 	return 1
+}
+
+// forgotten reports whether the version of a deleted document is older than
+// index.gc_deletes. OpenSearch counts in milliseconds.
+func (x *index) forgotten(t tombstone, now time.Time) bool {
+	keep, _ := x.GCDeletes() // the setting was checked when it was set
+
+	return now.Sub(t.at).Milliseconds() > keep.Milliseconds()
 }
 
 // validate checks that the two halves of a condition are set together.
@@ -257,7 +260,7 @@ func (x *index) sweep(now time.Time) {
 	}
 
 	for id, t := range x.deleted {
-		if now.Sub(t.at) >= tombstoneTTL {
+		if x.forgotten(t, now) {
 			delete(x.deleted, id)
 		}
 	}

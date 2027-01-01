@@ -45,8 +45,9 @@ type IndexSelector struct {
 
 // ClusterHealthInput selects what GetClusterHealth reports.
 type ClusterHealthInput struct {
-	// Indexes limits the report to these indexes.
-	Indexes string
+	// IndexSelector limits the report to these indexes. A named one that does
+	// not exist makes the status red, and the call times out waiting for it.
+	IndexSelector
 	// WaitForStatus is the worst status the caller accepts, or empty. Nothing
 	// changes the health while a call runs, so a worse one times out at once.
 	WaitForStatus string
@@ -192,12 +193,40 @@ type SearchResult struct {
 	Hits     Hits         `json:"hits"`
 }
 
+// SearchInput is a search over the indexes of the selector.
+type SearchInput struct {
+	IndexSelector
+	// Body is the JSON body of the REST API.
+	Body []byte
+	// RequireAllShards fails a search that fails on some of the shards
+	// (allow_partial_search_results=false). Without it the answer has the hits
+	// of the others.
+	RequireAllShards bool
+}
+
+// DeleteByQueryInput deletes the documents that match the query in Body.
+type DeleteByQueryInput struct {
+	IndexSelector
+	Body []byte
+	// ScrollSize is how many documents one batch has, or nil for the default.
+	ScrollSize *int
+}
+
 // SearchShards is the "_shards" object of a search.
 type SearchShards struct {
 	Total      int `json:"total"`
 	Successful int `json:"successful"`
 	Skipped    int `json:"skipped"`
 	Failed     int `json:"failed"`
+	// Failures has one entry for each index whose shards failed.
+	Failures []ShardFailure `json:"failures,omitempty"`
+}
+
+// ShardFailure is why the shards of one index failed.
+type ShardFailure struct {
+	Shard  int            `json:"shard"`
+	Index  string         `json:"index"`
+	Reason map[string]any `json:"reason"`
 }
 
 // Hits is the page of matching documents.
@@ -268,7 +297,7 @@ type DataPlane interface {
 	// Cluster.
 	GetClusterInfo(ctx context.Context, domainName string) (map[string]any, error)
 	GetClusterHealth(ctx context.Context, domainName string, in ClusterHealthInput) (*ClusterHealth, error)
-	ListIndexStats(ctx context.Context, domainName, indexes string) ([]IndexStats, error)
+	ListIndexStats(ctx context.Context, domainName string, sel IndexSelector) ([]IndexStats, error)
 
 	// Indexes. A body is the JSON body of the REST API.
 	PutIndex(ctx context.Context, domainName, indexName string, body []byte) error
@@ -290,9 +319,20 @@ type DataPlane interface {
 	BulkDocuments(ctx context.Context, domainName, defaultIndex string, body []byte) ([]BulkItem, error)
 
 	// Search. A body is the JSON body of the REST API.
-	SearchDocuments(ctx context.Context, domainName string, sel IndexSelector, body []byte) (*SearchResult, error)
+	SearchDocuments(ctx context.Context, domainName string, in SearchInput) (*SearchResult, error)
 	CountDocuments(ctx context.Context, domainName string, sel IndexSelector, body []byte) (*CountResult, error)
-	DeleteDocumentsByQuery(ctx context.Context, domainName string, sel IndexSelector, body []byte) (*DeleteByQueryResult, error)
+	DeleteDocumentsByQuery(ctx context.Context, domainName string, in DeleteByQueryInput) (*DeleteByQueryResult, error)
+}
+
+// ParseInt reads a parameter that is a 32-bit number.
+func ParseInt(name, s string) (int, error) {
+	n, err := strconv.ParseInt(s, 10, 32)
+	if err != nil {
+		return 0, NewSearchError(cerrors.InvalidArgument, TypeIllegalArgument,
+			"Failed to parse int parameter ["+name+"] with value ["+s+"]", SearchFailure{})
+	}
+
+	return int(n), nil
 }
 
 // ParseSeqNo reads an if_seq_no or if_primary_term value.

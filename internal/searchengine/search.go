@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"maps"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pathfilter"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
@@ -35,6 +35,8 @@ type SearchRequest struct {
 	seqNo       bool
 	trackScores bool
 	hasMinScore bool
+	// scroll is set when the hits are read in batches of size.
+	scroll bool
 }
 
 // keySort is the member of a search body that holds the sort.
@@ -76,8 +78,12 @@ func ParseCount(body []byte) (*SearchRequest, error) {
 	return &SearchRequest{query: raw[keyQuery]}, nil
 }
 
+// defaultScrollSize is the batch a delete by query works in.
+const defaultScrollSize = 1000
+
 // ParseDeleteByQuery reads the body of a delete by query, which needs a query.
-func ParseDeleteByQuery(body []byte) (*SearchRequest, error) {
+// It works in batches of scrollSize documents, or of the default for nil.
+func ParseDeleteByQuery(body []byte, scrollSize *int) (*SearchRequest, error) {
 	raw, err := DecodeObject(body)
 	if err != nil {
 		return nil, err
@@ -93,12 +99,32 @@ func ParseDeleteByQuery(body []byte) (*SearchRequest, error) {
 		return nil, badRequest(typeValidation, "Validation Failed: 1: query is missing;")
 	}
 
-	return &SearchRequest{query: raw[keyQuery]}, nil
+	req := &SearchRequest{query: raw[keyQuery], scroll: true, size: defaultScrollSize}
+	if scrollSize != nil {
+		req.size = *scrollSize
+	}
+
+	switch {
+	case req.size < 0:
+		return nil, negative("size", int64(req.size))
+	case req.size == 0:
+		return nil, badRequest(typeValidation, "Validation Failed: 1: [size] cannot be [0] in a scroll context;")
+	}
+
+	return req, nil
 }
 
-// Search runs a search over indexes.
-func (v View) Search(indexes []*Index, req *SearchRequest) (*driver.SearchResult, error) {
-	hits, shards, err := v.collect(indexes, req)
+// Batches is how many batches of a delete by query n documents are.
+func (r *SearchRequest) Batches(n int) int { return (n + r.size - 1) / r.size }
+
+func negative(k string, n int64) error {
+	return illegal("[%s] parameter cannot be negative, found [%d]", k, n)
+}
+
+// Search runs a search over indexes. With partial, the shards of one index that
+// fail only leave out its documents.
+func (v View) Search(indexes []*Index, req *SearchRequest, partial bool) (*driver.SearchResult, error) {
+	hits, shards, err := v.collect(indexes, req, partial)
 	if err != nil {
 		return nil, err
 	}
@@ -113,9 +139,9 @@ type Match struct {
 }
 
 // Matches returns every document of indexes that a query matches, and the shards
-// it ran on.
-func (v View) Matches(indexes []*Index, req *SearchRequest) ([]Match, driver.SearchShards, error) {
-	hits, shards, err := v.collect(indexes, req)
+// it ran on. partial is as in Search.
+func (v View) Matches(indexes []*Index, req *SearchRequest, partial bool) ([]Match, driver.SearchShards, error) {
+	hits, shards, err := v.collect(indexes, req, partial)
 	out := make([]Match, 0, len(hits))
 
 	for i := range hits {
@@ -194,9 +220,7 @@ func (r *SearchRequest) flag(k string, v any) (err error) {
 		}
 	case "timeout":
 		// A search never runs into it, but its value still has to be one.
-		if s := scalarString(v); !timeValue.MatchString(s) {
-			return illegal("failed to parse setting [timeout] with value [%s] as a time value: unit is missing or unrecognized", s)
-		}
+		_, err = parseTime(k, scalarString(v))
 	case "aggs", "aggregations", "highlight", "post_filter", "rescore", "collapse", "suggest", "script_fields", "fields",
 		"docvalue_fields", "stored_fields", "explain", "profile", "indices_boost", "pit", "slice", "terminate_after",
 		"ext", "stats", nameDerived, "runtime_mappings", "search_pipeline", queryKNN, "include_named_queries_score", "verbose_pipeline":
@@ -207,10 +231,6 @@ func (r *SearchRequest) flag(k string, v any) (err error) {
 
 	return err
 }
-
-// timeValue matches a time value. "m" is the one unit whose case matters, and
-// only 0 and -1 need no unit.
-var timeValue = regexp.MustCompile(`^\s*(?:[+-]?\d+\s*(?:(?i:nanos|micros|ms|s|h|d)|m)|-0*1|0+)\s*$`)
 
 // boolOption reads a boolean given as one or as a string.
 func boolOption(v any) (bool, error) {
@@ -229,7 +249,7 @@ func nonNegative(k string, v any) (int, error) {
 	}
 
 	if n < 0 {
-		return 0, illegal("[%s] parameter cannot be negative, found [%d]", k, n)
+		return 0, negative(k, n)
 	}
 
 	return int(n), nil
@@ -264,7 +284,7 @@ type scored struct {
 }
 
 // collect runs the query over every document of the indexes.
-func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards driver.SearchShards, err error) {
+func (v View) collect(found []*Index, req *SearchRequest, partial bool) (hits []scored, shards driver.SearchShards, err error) {
 	query := req.query
 	if query == nil {
 		query = map[string]any{queryMatchAll: map[string]any{}}
@@ -279,36 +299,74 @@ func (v View) collect(found []*Index, req *SearchRequest) (hits []scored, shards
 		return nil, shards, err
 	}
 
+	var first error
+
 	for _, x := range found {
 		shards.Total += x.Shards()
 
-		limit, err := x.boundedSetting(settingResultWindow, defaultResultWindow, 1)
-		if err != nil {
+		more, err := v.collectIndex(x, hits, query, req)
+		if err == nil {
+			hits = more
+			shards.Successful += x.Shards()
+
+			continue
+		}
+
+		if f, _ := cerrors.DetailOf[driver.SearchFailure](err); !f.Shard {
 			return nil, shards, err
 		}
 
-		if req.from+req.size > limit {
-			return nil, shards, x.shardFailure(typeIllegalArgument,
-				"Result window is too large, from + size must be less than or equal to: [%d] but was [%d]. "+
-					"See the scroll api for a more efficient way to request large data sets. This limit can be set by changing the "+
-					"[index.max_result_window] index level setting.", limit, req.from+req.size)
-		}
-
-		q := v.newQuery(x)
-
-		m, err := q.compileQuery(query)
-		if err != nil {
-			return nil, shards, err
-		}
-
-		if hits, err = v.match(x, hits, m, req); err != nil {
-			return nil, shards, err
-		}
+		first = cmp.Or(first, err)
+		shards.Failed += x.Shards()
+		shards.Failures = append(shards.Failures, driver.NewShardFailure(x.Name, err))
 	}
 
-	shards.Successful = shards.Total
+	switch {
+	case first == nil:
+		return hits, shards, nil
+	case shards.Successful == 0:
+		return nil, shards, first
+	case !partial:
+		return nil, shards, driver.PartialFailure(first)
+	default:
+		return hits, shards, nil
+	}
+}
 
-	return hits, shards, nil
+// collectIndex adds the matching documents of one index to hits.
+func (v View) collectIndex(x *Index, hits []scored, query any, req *SearchRequest) ([]scored, error) {
+	if err := req.checkWindow(x); err != nil {
+		return nil, err
+	}
+
+	m, err := v.newQuery(x).compileQuery(query)
+	if err != nil {
+		return nil, err
+	}
+
+	return v.match(x, hits, m, req)
+}
+
+// checkWindow checks the page or the batch of a request against the limit of an
+// index.
+func (r *SearchRequest) checkWindow(x *Index) error {
+	limit, err := x.boundedSetting(settingResultWindow, defaultResultWindow, 1)
+
+	switch {
+	case err != nil:
+		return err
+	case r.from+r.size <= limit:
+		return nil
+	case r.scroll:
+		return x.shardFailure(typeIllegalArgument,
+			"Batch size is too large, size must be less than or equal to: [%d] but was [%d]. Scroll batch sizes cost as much memory "+
+				"as result windows so they are controlled by the [index.max_result_window] index level setting.", limit, r.size)
+	default:
+		return x.shardFailure(typeIllegalArgument,
+			"Result window is too large, from + size must be less than or equal to: [%d] but was [%d]. "+
+				"See the scroll api for a more efficient way to request large data sets. This limit can be set by changing the "+
+				"[index.max_result_window] index level setting.", limit, r.from+r.size)
+	}
 }
 
 func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]scored, error) {

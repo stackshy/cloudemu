@@ -49,7 +49,7 @@ func TestRunningSearchBlocksNothingElse(t *testing.T) {
 	searched := make(chan error, 1)
 
 	go func() {
-		_, serr := m.SearchDocuments(ctx, "dom", driver.IndexSelector{Names: "i"}, nil)
+		_, serr := m.SearchDocuments(ctx, "dom", driver.SearchInput{IndexSelector: driver.IndexSelector{Names: "i"}})
 		searched <- serr
 	}()
 

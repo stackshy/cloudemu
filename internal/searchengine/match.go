@@ -1,6 +1,7 @@
 package searchengine
 
 import (
+	"maps"
 	"math"
 	"math/bits"
 	"slices"
@@ -264,13 +265,15 @@ func (q *queryCompiler) phrase(f *field, terms []string, boost float64) matcher 
 		idf += stats.idf(docFreq[t])
 	}
 
+	p := newPhrase(terms)
+
 	return func(d *Document) (float64, bool) {
 		fd := d.Fields[f.name]
 		if fd == nil {
 			return 0, false
 		}
 
-		freq := fd.phraseCount(terms)
+		freq := p.count(fd.tokens)
 		if freq == 0 {
 			return 0, false
 		}
@@ -279,32 +282,55 @@ func (q *queryCompiler) phrase(f *field, terms []string, boost float64) matcher 
 	}
 }
 
-// phraseCount counts the places the terms occur in a row. Tokens are stored in
-// position order, one per position.
-func (fd *fieldData) phraseCount(terms []string) int {
-	n := 0
+// phrase finds terms in a row with one walk over the tokens (Knuth, Morris and
+// Pratt), however often the terms repeat.
+type phrase struct {
+	terms []string
+	// border holds, for each length of a partial match, the longest shorter
+	// start of the phrase that the partial match ends with.
+	border []int
+}
 
-	for i := range fd.tokens {
-		if i+len(terms) > len(fd.tokens) {
-			break
-		}
+func newPhrase(terms []string) *phrase {
+	p := &phrase{terms: terms, border: make([]int, len(terms)+1)}
 
-		ok := true
+	for i := 1; i < len(terms); i++ {
+		p.border[i+1] = p.next(p.border[i], terms[i])
+	}
 
-		for j, t := range terms {
-			if at := fd.tokens[i+j]; at.term != t || at.pos != fd.tokens[i].pos+j {
-				ok = false
+	return p
+}
 
-				break
-			}
-		}
+// next is the length of the partial match after a term that follows one of
+// length n.
+func (p *phrase) next(n int, term string) int {
+	for n > 0 && (n == len(p.terms) || p.terms[n] != term) {
+		n = p.border[n]
+	}
 
-		if ok {
-			n++
-		}
+	if p.terms[n] == term {
+		n++
 	}
 
 	return n
+}
+
+// count counts the places the terms occur in a row. Tokens are stored in
+// position order, one per position.
+func (p *phrase) count(tokens []token) int {
+	found, n := 0, 0
+
+	for i, t := range tokens {
+		if i > 0 && t.pos != tokens[i-1].pos+1 {
+			n = 0 // a gap, such as the one between two values
+		}
+
+		if n = p.next(n, t.term); n == len(p.terms) {
+			found++
+		}
+	}
+
+	return found
 }
 
 // Kinds of multi_match.
@@ -314,13 +340,26 @@ const (
 	multiPhrase = "phrase"
 )
 
+// checkMultiMatch checks the values of a multi_match query. Only its fields are
+// a list.
+func checkMultiMatch(body map[string]any) error {
+	if body[keyQuery] == nil {
+		return parsing("No text specified for multi_match query")
+	}
+
+	single := maps.Clone(body)
+	delete(single, keyFields)
+
+	return onlyScalars("multi_match", single)
+}
+
 func (q *queryCompiler) multiMatch(body map[string]any) (matcher, error) {
 	if err := onlyKeys("multi_match", body, keyQuery, keyFields, keyType, keyOperator, keyMinMatch, "tie_breaker", keyBoost); err != nil {
 		return nil, err
 	}
 
-	if body[keyQuery] == nil {
-		return nil, parsing("No text specified for multi_match query")
+	if err := checkMultiMatch(body); err != nil {
+		return nil, err
 	}
 
 	kind := multiBest

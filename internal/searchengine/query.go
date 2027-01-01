@@ -17,7 +17,6 @@ import (
 const (
 	maxBoolDepth   = 20
 	maxClauseCount = 1024
-	maxTermsCount  = 65536
 
 	keyBoost    = "boost"
 	keyQuery    = "query"
@@ -156,6 +155,20 @@ func onlyKeys(query string, body map[string]any, allowed ...string) error {
 	for _, k := range slices.Sorted(maps.Keys(body)) {
 		if !slices.Contains(allowed, k) {
 			return driver.Unsupported("the parameter [%s] of the [%s] query", k, query)
+		}
+	}
+
+	return nil
+}
+
+// onlyScalars rejects an array or an object where a query takes one value.
+func onlyScalars(query string, params map[string]any) error {
+	for _, k := range slices.Sorted(maps.Keys(params)) {
+		switch params[k].(type) {
+		case []any:
+			return parsing("[%s] unknown token [START_ARRAY] after [%s]", query, k)
+		case map[string]any:
+			return parsing("[%s] unknown token [START_OBJECT] after [%s]", query, k)
 		}
 	}
 
@@ -524,6 +537,10 @@ func parseClause(query, short string, body map[string]any, allowed ...string) (*
 		return nil, illegal("value cannot be null")
 	}
 
+	if err := onlyScalars(query, c.params); err != nil {
+		return nil, err
+	}
+
 	var err error
 
 	c.boost, err = readBoost(c.params)
@@ -669,6 +686,11 @@ func (q *queryCompiler) terms(body map[string]any) (matcher, error) {
 		return nil, parsing("[terms] query requires exactly one field")
 	}
 
+	limit, err := q.x.boundedSetting(settingMaxTerms, defaultMaxTerms, 1)
+	if err != nil {
+		return nil, err
+	}
+
 	for name, raw := range rest {
 		list, ok := raw.([]any)
 
@@ -679,9 +701,10 @@ func (q *queryCompiler) terms(body map[string]any) (matcher, error) {
 			}
 
 			return nil, parsing("[terms] query does not support [%s]", name)
-		case len(list) > maxTermsCount:
+		case len(list) > limit:
 			return nil, q.x.shardError("failed to create query: The number of terms [%d] used in the Terms Query request has exceeded "+
-				"the allowed maximum of [%d].", len(list), maxTermsCount)
+				"the allowed maximum of [%d]. This maximum can be set by changing the [%s] index level setting.",
+				len(list), limit, settingMaxTerms)
 		case name == fieldID:
 			return q.idMatcher(stringList(list), boost), nil
 		}

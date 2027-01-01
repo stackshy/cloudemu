@@ -67,6 +67,8 @@ func TestTokensLikeLucene(t *testing.T) {
 		"\u2764\ufe0f \u2764\ufe0e \u00a9":     "\u2764\ufe0f|\u2764|\u00a9",
 		wave + "\u0301":                        wave + "\u0301",
 		"_ __ a_ \u0301":                       "a_",
+		`אב"גד אב' ג'ד`:                        `אב"גד|אב'|ג'ד`,
+		`אב" "אב a"b a' אב'1`:                  `אב|אב|a|b|a|אב'|1`,
 	} {
 		if got := strings.Join(analyze("", in), "|"); got != want {
 			t.Errorf("analyze(%+q) = %+q, want %+q", in, got, want)

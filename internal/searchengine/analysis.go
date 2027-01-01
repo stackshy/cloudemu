@@ -249,36 +249,56 @@ func nextSegment(runes []rune, i int) (end int, word bool) {
 }
 
 func nextWord(runes []rune, i int) (end int, word bool) {
-	prev := classify(runes[i])
-	word = wordClass(prev) || prev == classIdeograph
+	last := runes[i]
+	first := classify(last)
+	word = wordClass(first) || first == classIdeograph
 
-	if !word && prev != classExtend && prev != classExtendNum {
+	if !word && first != classExtend && first != classExtendNum {
 		return i + 1, false
 	}
 
 	j := i + 1
 	for j < len(runes) {
-		cur := classify(runes[j])
+		if classify(runes[j]) == classExtend {
+			j++
 
-		switch {
-		case cur == classExtend:
-			j++
 			continue
-		case joins(prev, cur):
-			j++
-		case bridges(prev, cur, runes, j):
-			cur = classify(runes[j+1])
-			j += 2
-		default:
-			return j, word
 		}
 
-		prev = cur
-		word = word || wordClass(cur)
+		n := follows(last, runes, j)
+		if n == 0 {
+			break
+		}
+
+		j += n
+		last = runes[j-1]
+		word = word || wordClass(classify(last))
 	}
 
 	return j, word
 }
+
+// follows returns how many characters at runes[j] stay in the word whose last
+// character is last, without those that extend it.
+func follows(last rune, runes []rune, j int) int {
+	const withNext = 2
+
+	prev, cur := classify(last), classify(runes[j])
+
+	switch {
+	case joins(prev, cur):
+		return 1
+	case bridges(prev, cur, runes, j), isHebrew(last) && runes[j] == '"' && j+1 < len(runes) && isHebrew(runes[j+1]):
+		return withNext
+	case isHebrew(last) && runes[j] == '\'':
+		return 1 // a geresh typed as an apostrophe, also at the end of a word
+	default:
+		return 0
+	}
+}
+
+// isHebrew reports whether r is a Hebrew letter, which quotes do not end.
+func isHebrew(r rune) bool { return unicode.Is(unicode.Hebrew, r) && unicode.IsLetter(r) }
 
 // emojiLen returns the length of the emoji that runes starts with, or 0: a
 // keycap, a flag, or an emoji with its modifiers and what a joiner adds to it.

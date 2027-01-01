@@ -99,7 +99,7 @@ func catIndices(ctx context.Context, c *call) (*reply, error) {
 		return c.refuse(ctx, err)
 	}
 
-	rows, err := c.os.ListIndexStats(ctx, c.domain, c.index)
+	rows, err := c.os.ListIndexStats(ctx, c.domain, c.indexes())
 	if err != nil {
 		return nil, err
 	}

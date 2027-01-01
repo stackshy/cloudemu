@@ -4815,7 +4815,7 @@ services/ocm/driver.OCM.VerifyToken(string) bool
 services/opensearch/driver.DataPlane.BulkDocuments(context.Context, string, string, []byte) ([]BulkItem, error)
 services/opensearch/driver.DataPlane.CountDocuments(context.Context, string, IndexSelector, []byte) (*CountResult, error)
 services/opensearch/driver.DataPlane.DeleteDocument(context.Context, string, DeleteDocumentInput) (*WriteResult, error)
-services/opensearch/driver.DataPlane.DeleteDocumentsByQuery(context.Context, string, IndexSelector, []byte) (*DeleteByQueryResult, error)
+services/opensearch/driver.DataPlane.DeleteDocumentsByQuery(context.Context, string, DeleteByQueryInput) (*DeleteByQueryResult, error)
 services/opensearch/driver.DataPlane.DeleteIndexes(context.Context, string, IndexSelector) error
 services/opensearch/driver.DataPlane.DescribeIndexes(context.Context, string, DescribeIndexesInput) (map[string]any, error)
 services/opensearch/driver.DataPlane.FindDomain(context.Context, DomainEndpoint) (string, error)
@@ -4825,14 +4825,14 @@ services/opensearch/driver.DataPlane.GetDocument(context.Context, string, *GetDo
 services/opensearch/driver.DataPlane.GetDocumentSource(context.Context, string, *GetDocumentInput) (json.RawMessage, error)
 services/opensearch/driver.DataPlane.IndexDocument(context.Context, string, *WriteDocumentInput) (*WriteResult, error)
 services/opensearch/driver.DataPlane.IndexesExist(context.Context, string, string) (bool, error)
-services/opensearch/driver.DataPlane.ListIndexStats(context.Context, string, string) ([]IndexStats, error)
+services/opensearch/driver.DataPlane.ListIndexStats(context.Context, string, IndexSelector) ([]IndexStats, error)
 services/opensearch/driver.DataPlane.MultiGetDocuments(context.Context, string, *MultiGetInput) ([]MultiGetItem, error)
 services/opensearch/driver.DataPlane.PutIndex(context.Context, string, string, []byte) error
 services/opensearch/driver.DataPlane.PutIndexMapping(context.Context, string, IndexSelector, []byte) error
 services/opensearch/driver.DataPlane.PutIndexSettings(context.Context, string, IndexSelector, []byte) error
 services/opensearch/driver.DataPlane.RefreshIndexes(context.Context, string, IndexSelector) (*ShardResult, error)
 services/opensearch/driver.DataPlane.RefuseRequest(context.Context, string, error) error
-services/opensearch/driver.DataPlane.SearchDocuments(context.Context, string, IndexSelector, []byte) (*SearchResult, error)
+services/opensearch/driver.DataPlane.SearchDocuments(context.Context, string, SearchInput) (*SearchResult, error)
 services/opensearch/driver.DataPlane.UpdateDocument(context.Context, string, *WriteDocumentInput) (*WriteResult, error)
 services/opensearch/driver.OpenSearch embeds DataPlane
 services/opensearch/driver.OpenSearch.AcceptInboundConnection(context.Context, string) (*InboundConnection, error)

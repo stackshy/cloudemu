@@ -47,9 +47,12 @@ const (
 	fieldError   = "error"
 	fieldStatus  = "status"
 
-	paramTrue    = "true"
-	paramFalse   = "false"
-	paramTimeout = "timeout"
+	paramTrue              = "true"
+	paramFalse             = "false"
+	paramTimeout           = "timeout"
+	paramIgnoreUnavailable = "ignore_unavailable"
+	paramPartialResults    = "allow_partial_search_results"
+	paramScrollSize        = "scroll_size"
 )
 
 // routeKey is the shape of a path: the API with or without an index and an ID.
@@ -91,7 +94,7 @@ func (c *call) flag(name string) bool {
 func (c *call) indexes() driver.IndexSelector {
 	return driver.IndexSelector{
 		Names:             c.index,
-		IgnoreUnavailable: c.flag("ignore_unavailable"),
+		IgnoreUnavailable: c.flag(paramIgnoreUnavailable),
 		ForbidNoIndices:   c.query.Get("allow_no_indices") == paramFalse,
 	}
 }
@@ -206,7 +209,7 @@ func both(routes map[routeKey]endpoint, api string, e endpoint) {
 }
 
 func indexParams() map[string][]string {
-	return params(anyValue("ignore_unavailable", "allow_no_indices", "local"), map[string][]string{
+	return params(anyValue(paramIgnoreUnavailable, "allow_no_indices", "local"), map[string][]string{
 		"expand_wildcards": {stateOpen, "all", "open,closed", "open,hidden"},
 	})
 }
@@ -296,7 +299,7 @@ func addSearchRoutes(routes map[routeKey]endpoint) {
 		methods: map[string]action{http.MethodGet: search, http.MethodPost: search},
 		params: params(indexParams(), anyValue("from", "size", "sort", "_source", "_source_includes", "_source_excludes",
 			"track_total_hits", "version", "seq_no_primary_term", "track_scores", "preference", "request_cache", "typed_keys",
-			"allow_partial_search_results", "batched_reduce_size", "max_concurrent_shard_requests", "ccs_minimize_roundtrips",
+			paramPartialResults, "batched_reduce_size", "max_concurrent_shard_requests", "ccs_minimize_roundtrips",
 			"pre_filter_shard_size"),
 			map[string][]string{"search_type": {"query_then_fetch"}}),
 	})
@@ -307,7 +310,7 @@ func addSearchRoutes(routes map[routeKey]endpoint) {
 
 	routes[routeKey{api: apiDeleteByQuery, hasIndex: true}] = endpoint{
 		methods: map[string]action{http.MethodPost: deleteByQuery},
-		params: params(indexParams(), activeShards(), anyValue("refresh", "conflicts", "slices", "scroll_size", "preference"),
+		params: params(indexParams(), activeShards(), anyValue("refresh", "conflicts", "slices", paramScrollSize, "preference"),
 			map[string][]string{"wait_for_completion": {paramTrue, ""}}),
 	}
 }
@@ -332,8 +335,13 @@ func info(ctx context.Context, c *call) (*reply, error) {
 }
 
 func health(ctx context.Context, c *call) (*reply, error) {
+	sel := c.indexes()
+	if !c.query.Has(paramIgnoreUnavailable) {
+		sel.IgnoreUnavailable = true // the one API that skips a missing index by default
+	}
+
 	h, err := c.os.GetClusterHealth(ctx, c.domain, driver.ClusterHealthInput{
-		Indexes: c.index, WaitForStatus: c.query.Get("wait_for_status"),
+		IndexSelector: sel, WaitForStatus: c.query.Get("wait_for_status"),
 	})
 	if err != nil {
 		return nil, err
@@ -491,7 +499,9 @@ func search(ctx context.Context, c *call) (*reply, error) {
 		return c.refuse(ctx, err)
 	}
 
-	return replyWith(c.os.SearchDocuments(ctx, c.domain, c.indexes(), body))
+	return replyWith(c.os.SearchDocuments(ctx, c.domain, driver.SearchInput{
+		IndexSelector: c.indexes(), Body: body, RequireAllShards: c.query.Get(paramPartialResults) == paramFalse,
+	}))
 }
 
 func count(ctx context.Context, c *call) (*reply, error) {
@@ -499,5 +509,16 @@ func count(ctx context.Context, c *call) (*reply, error) {
 }
 
 func deleteByQuery(ctx context.Context, c *call) (*reply, error) {
-	return replyWith(c.os.DeleteDocumentsByQuery(ctx, c.domain, c.indexes(), c.body))
+	in := driver.DeleteByQueryInput{IndexSelector: c.indexes(), Body: c.body}
+
+	if s := c.query.Get(paramScrollSize); s != "" {
+		n, err := driver.ParseInt(paramScrollSize, s)
+		if err != nil {
+			return c.refuse(ctx, err)
+		}
+
+		in.ScrollSize = &n
+	}
+
+	return replyWith(c.os.DeleteDocumentsByQuery(ctx, c.domain, in))
 }

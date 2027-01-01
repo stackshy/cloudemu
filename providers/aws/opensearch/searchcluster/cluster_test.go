@@ -368,7 +368,7 @@ func TestTombstoneSweep(t *testing.T) {
 		t.Fatalf("%d tombstones after %d sweeps, want all of them and at most 6", len(x.deleted), sweeps)
 	}
 
-	clock.Advance(tombstoneTTL)
+	clock.Advance(time.Minute + time.Millisecond)
 
 	for i := len(x.deleted); i <= x.sweepAt; i++ {
 		x.remove("late-"+strconv.Itoa(i), clock.Now())
@@ -457,7 +457,7 @@ func TestIndexAdmin(t *testing.T) {
 
 	mustIndex(t, c, "def", "")
 
-	rows, _ := c.CatIndices("def")
+	rows, _ := c.CatIndices("def", ResolveOptions{})
 	if len(rows) != 1 || rows[0].Shards != 5 || rows[0].Replicas != 1 {
 		t.Fatalf("default shards = %+v", rows)
 	}
@@ -519,12 +519,12 @@ func TestBulk(t *testing.T) {
 func TestDeleteByQuery(t *testing.T) {
 	c := seedBooks(t)
 
-	res, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"n":{"gte":5}}}}`), ResolveOptions{})
+	res, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"n":{"gte":5}}}}`), nil, ResolveOptions{})
 	if err != nil || res.Deleted != 2 || c.Stats().Documents != 2 {
 		t.Fatalf("delete by query = %+v, %v", res, err)
 	}
 
-	_, err = c.DeleteByQuery("i", nil, ResolveOptions{})
+	_, err = c.DeleteByQuery("i", nil, nil, ResolveOptions{})
 	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
 }
 

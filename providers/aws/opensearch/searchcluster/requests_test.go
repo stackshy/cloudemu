@@ -21,7 +21,7 @@ func TestDeleteByPartialDate(t *testing.T) {
 		put(t, c, "i", "day1", `{"when":"2024-01-01T12:00:00Z"}`)
 		put(t, c, "i", "day2", `{"when":"2024-01-02T12:00:00Z"}`)
 
-		if _, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"when":{"lte":"`+tt.bound+`"}}}}`), ResolveOptions{}); err != nil {
+		if _, err := c.DeleteByQuery("i", []byte(`{"query":{"range":{"when":{"lte":"`+tt.bound+`"}}}}`), nil, ResolveOptions{}); err != nil {
 			t.Fatal(err)
 		}
 
@@ -244,7 +244,7 @@ func TestTextWithoutTermsExists(t *testing.T) {
 		t.Errorf("sorted = %s", got)
 	}
 
-	res, err := c.DeleteByQuery("i", []byte(`{"query":{"bool":{"must_not":{"exists":{"field":"f"}}}}}`), ResolveOptions{})
+	res, err := c.DeleteByQuery("i", []byte(`{"query":{"bool":{"must_not":{"exists":{"field":"f"}}}}}`), nil, ResolveOptions{})
 	if err != nil || res.Deleted != 3 {
 		t.Fatalf("deleted = %+v, %v, want 3", res, err)
 	}
@@ -334,5 +334,98 @@ func TestEmptySortKeepsScores(t *testing.T) {
 
 	if got, err := c.Search("i", []byte(`{"sort":[]}`), ResolveOptions{}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Fatalf("with an empty sort = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestQueriesTakeOneValue(t *testing.T) {
+	c, _ := newTestCluster(t)
+	put(t, c, "i", "1", `{"t":"foo","k":"1"}`)
+
+	for _, q := range []string{
+		`{"match":{"t":{"query":["foo","bar"]}}}`, `{"match":{"t":{"query":{"text":"foo"}}}}`, `{"match":{"_id":{"query":["1"]}}}`,
+		`{"match":{"nosuch":{"query":["foo"]}}}`, `{"match_phrase":{"t":{"query":["foo"]}}}`, `{"term":{"_id":{"value":["1"]}}}`,
+		`{"prefix":{"t":{"value":["f"]}}}`, `{"range":{"t":{"gte":["a"]}}}`, `{"multi_match":{"query":["foo"],"fields":["t"]}}`,
+		`{"multi_match":{"query":{"a":"foo"},"fields":["_id"]}}`,
+	} {
+		_, err := c.DeleteByQuery("i", []byte(`{"query":`+q+`}`), nil, ResolveOptions{})
+		wantError(t, err, cerrors.InvalidArgument, "parsing_exception")
+	}
+
+	wantIDs(t, c, `{"multi_match":{"query":"foo","fields":["t","k"]}}`, "1")
+}
+
+func TestTimeValueLimits(t *testing.T) {
+	c := seedBooks(t)
+
+	for _, bad := range []string{"-2s", "9223372036854775808ms", "1.5s", "xs", "--1"} {
+		_, err := c.Search("i", []byte(`{"timeout":"`+bad+`"}`), ResolveOptions{})
+		wantError(t, err, cerrors.InvalidArgument, illegalArgument)
+	}
+
+	for _, ok := range []string{"-1", "-1s", "0", "2s", "+2 s", "9223372036854775807ms", "3nanos", "3micros", "3h", "3d"} {
+		if _, err := c.Search("i", []byte(`{"timeout":"`+ok+`"}`), ResolveOptions{}); err != nil {
+			t.Errorf("timeout %s: %v", ok, err)
+		}
+	}
+}
+
+func TestBulkChecksEveryIDFirst(t *testing.T) {
+	c, _ := newTestCluster(t)
+	long := strings.Repeat("x", 513)
+
+	for _, action := range []string{
+		`{"index":{"_id":"` + long + `"}}` + "\n{}", `{"create":{"_id":"` + long + `"}}` + "\n{}", `{"update":{"_id":"` + long + `"}}` + "\n{\"doc\":{}}",
+	} {
+		_, err := c.Bulk("i", []byte(`{"index":{"_id":"1"}}`+"\n{}\n"+action+"\n"))
+		wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
+	}
+
+	if n := c.Stats().Documents; n != 0 {
+		t.Fatalf("%d documents after the refused requests", n)
+	}
+
+	res, err := c.Bulk("i", []byte(`{"index":{"_id":"1"}}`+"\n{}\n"+`{"delete":{"_id":"`+long+`"}}`+"\n"))
+	if err != nil || len(res) != 2 || res[1].Err != nil {
+		t.Fatalf("bulk with a delete of a long ID = %+v, %v", res, err)
+	}
+}
+
+func TestClauseCountOfImpossibleBools(t *testing.T) {
+	c := seedBooks(t)
+
+	// outer has 600 queries of two terms and one match_none.
+	outer := func(extra string) string {
+		return should(list(600, func(i int) string {
+			return `{"bool":{` + extra + `"should":[` + tagTerm(2*i) + `,` + tagTerm(2*i+1) + `,{"match_none":{}}],"minimum_should_match":3}}`
+		}))
+	}
+
+	wantIDs(t, c, outer(""), "")
+	wantIDs(t, c, outer(`"must":{"term":{"n":1}},`), "")
+
+	_, err := c.Search("i", []byte(`{"query":`+strings.ReplaceAll(outer(""), `_match":3`, `_match":2`)+`}`), ResolveOptions{})
+	wantError(t, err, cerrors.Internal, "too_many_nested_clauses")
+}
+
+func TestDeleteByQueryBatches(t *testing.T) {
+	match := []byte(`{"query":{"match_all":{}}}`)
+	size := func(n int) *int { return &n }
+
+	for _, tt := range []struct {
+		size *int
+		want int
+	}{{nil, 1}, {size(1), 4}, {size(3), 2}, {size(4), 1}} {
+		if res, err := seedBooks(t).DeleteByQuery("i", match, tt.size, ResolveOptions{}); err != nil || res.Batches != tt.want || res.Deleted != 4 {
+			t.Errorf("batches = %+v, %v, want %d", res, err, tt.want)
+		}
+	}
+
+	c := seedBooks(t)
+	_, err := c.DeleteByQuery("i", match, size(0), ResolveOptions{})
+	wantError(t, err, cerrors.InvalidArgument, "action_request_validation_exception")
+
+	for _, n := range []int{-1, 10001} {
+		_, err = c.DeleteByQuery("i", match, size(n), ResolveOptions{})
+		wantError(t, err, cerrors.InvalidArgument, illegalArgument)
 	}
 }

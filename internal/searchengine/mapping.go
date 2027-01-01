@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
 )
 
@@ -35,7 +36,7 @@ const (
 
 const (
 	defaultFieldLimit = 1000
-	maxObjectDepth    = 20
+	defaultDepthLimit = 20
 	// dynamicIgnoreAbove is the ignore_above dynamic mapping gives the keyword
 	// sub-field of a string.
 	dynamicIgnoreAbove = 256
@@ -118,7 +119,7 @@ func (x *Index) LoadMapping(root map[string]any) (*Schema, error) {
 		return nil, err
 	}
 
-	if err := c.properties(props, "", object{dynamic: c.out.objects[""].dynamic}, 1); err != nil {
+	if err := c.properties(props, "", object{dynamic: c.out.objects[""].dynamic}); err != nil {
 		return nil, err
 	}
 
@@ -144,13 +145,34 @@ func (x *Index) CompileMapping(root map[string]any) (*Schema, error) {
 		return nil, illegal("Limit of total fields [%d] has been exceeded", limit)
 	}
 
-	return sch, nil
+	return sch, x.checkDepth(sch)
+}
+
+// checkDepth checks the nesting of the objects of a mapping. The fields of the
+// root are at depth 1.
+func (x *Index) checkDepth(sch *Schema) error {
+	limit, err := x.depthLimit()
+	if err != nil {
+		return err
+	}
+
+	for _, path := range slices.Sorted(maps.Keys(sch.objects)) {
+		if path != "" && strings.Count(path, ".")+2 > limit {
+			return illegal("Limit of mapping depth [%d] has been exceeded due to object field [%s]", limit, path)
+		}
+	}
+
+	return nil
 }
 
 func (c *compiler) rootParam(k string, v any) error {
 	switch k {
-	case keyProperties, "_meta", "date_detection":
+	case keyProperties, "_meta":
 		return nil
+	case "date_detection":
+		_, err := objectFlag(k, v)
+
+		return err
 	case keyDynamic:
 		d, err := dynamicValue(v)
 		c.out.objects[""].dynamic = d
@@ -185,11 +207,7 @@ func asProperties(v any, owner string) (map[string]any, error) {
 	return props, nil
 }
 
-func (c *compiler) properties(props map[string]any, prefix string, parent object, depth int) error {
-	if depth > maxObjectDepth {
-		return illegal("Limit of mapping depth [%d] has been exceeded", maxObjectDepth)
-	}
-
+func (c *compiler) properties(props map[string]any, prefix string, parent object) error {
 	for name, raw := range props {
 		def, ok := raw.(map[string]any)
 		if !ok {
@@ -200,7 +218,7 @@ func (c *compiler) properties(props map[string]any, prefix string, parent object
 			return mapperParsing("field name cannot be an empty string")
 		}
 
-		if err := c.property(prefix+name, name, def, parent, depth); err != nil {
+		if err := c.property(prefix+name, name, def, parent); err != nil {
 			return err
 		}
 	}
@@ -208,7 +226,7 @@ func (c *compiler) properties(props map[string]any, prefix string, parent object
 	return nil
 }
 
-func (c *compiler) property(path, name string, def map[string]any, parent object, depth int) error {
+func (c *compiler) property(path, name string, def map[string]any, parent object) error {
 	kind, hasType := def[keyType].(string)
 
 	if !hasType && !objectShaped(def) {
@@ -216,7 +234,7 @@ func (c *compiler) property(path, name string, def map[string]any, parent object
 	}
 
 	if !hasType || kind == kindObject || kind == kindNested {
-		return c.object(path, name, kind, def, parent, depth)
+		return c.object(path, name, kind, def, parent)
 	}
 
 	f, err := c.leaf(path, name, kind, def)
@@ -269,7 +287,7 @@ func (c *compiler) add(source string, f *field) {
 	c.out.bySource[source] = append(c.out.bySource[source], f)
 }
 
-func (c *compiler) object(path, name, kind string, def map[string]any, parent object, depth int) error {
+func (c *compiler) object(path, name, kind string, def map[string]any, parent object) error {
 	obj := object{dynamic: parent.dynamic, disabled: parent.disabled, nested: parent.nested || kind == kindNested}
 
 	for k, v := range def {
@@ -283,7 +301,9 @@ func (c *compiler) object(path, name, kind string, def map[string]any, parent ob
 
 			obj.dynamic = d
 		case "enabled":
-			obj.disabled = obj.disabled || scalarString(v) == dynamicFalse
+			if err := obj.enable(name, v); err != nil {
+				return err
+			}
 		case "include_in_parent", "include_in_root":
 			return driver.Unsupported("the mapping parameter [%s]", k)
 		default:
@@ -298,7 +318,25 @@ func (c *compiler) object(path, name, kind string, def map[string]any, parent ob
 		return err
 	}
 
-	return c.properties(props, path+".", obj, depth+1)
+	return c.properties(props, path+".", obj)
+}
+
+// enable applies the "enabled" parameter of an object.
+func (o *object) enable(name string, v any) error {
+	on, err := objectFlag(name+".enabled", v)
+	o.disabled = o.disabled || !on
+
+	return err
+}
+
+// objectFlag reads a boolean parameter of an object or of the whole mapping.
+func objectFlag(name string, v any) (bool, error) {
+	on, err := boolOption(v)
+	if err != nil {
+		return false, mapperParsing("Failed to parse mapping [_doc]: Could not convert [%s] to boolean", name)
+	}
+
+	return on, nil
 }
 
 // kindSupport reports whether the engine searches a field type, and whether
@@ -401,9 +439,11 @@ func (c *compiler) param(f *field, name, k string, v any) error {
 	s := scalarString(v)
 
 	switch k {
-	case paramDocValues, paramStore, paramMeta, paramGlobalOrdinals, paramFielddata, "term_vector", "index_prefixes",
-		"index_phrases", "fielddata_frequency_filter", paramCoerce, paramNorms, keyIndex, paramIgnoreMalformed:
-		f.flag(k, s)
+	case paramDocValues, paramStore, paramGlobalOrdinals, paramFielddata, "index_phrases", paramCoerce, paramNorms, keyIndex,
+		paramIgnoreMalformed:
+		return f.flag(k, v)
+	case paramMeta, "term_vector", "index_prefixes", "fielddata_frequency_filter":
+		// These change neither matching nor scoring.
 	case keyAnalyzer, paramSearchAnalyzer, paramQuoteAnalyzer:
 		return c.analyzerParam(f, k, s)
 	case keyFormat:
@@ -443,23 +483,30 @@ func (f *field) setEnrichment(v any) {
 
 // flag applies a boolean parameter. Those that change neither matching nor
 // scoring are only stored.
-func (f *field) flag(k, s string) {
+func (f *field) flag(k string, v any) error {
+	on, err := boolOption(v)
+	if err != nil {
+		return mapperParsing("Failed to parse mapping [_doc]: %s", cerrors.Message(err))
+	}
+
 	switch k {
 	case keyIndex:
-		f.notIndexed = s == dynamicFalse
+		f.notIndexed = !on
 	case paramDocValues:
-		f.noDocValues = s == dynamicFalse
+		f.noDocValues = !on
 	case paramStore:
-		f.stored = s == dynamicTrue
+		f.stored = on
 	case paramFielddata:
-		f.fielddata = f.kind == kindText && s == dynamicTrue
+		f.fielddata = f.kind == kindText && on
 	case paramNorms:
-		f.noNorms = s == dynamicFalse
+		f.noNorms = !on
 	case paramCoerce:
-		f.noCoerce = s == dynamicFalse
+		f.noCoerce = !on
 	case paramIgnoreMalformed:
-		f.ignoreMalformed = s == dynamicTrue
+		f.ignoreMalformed = on
 	}
+
+	return nil
 }
 
 func (f *field) numericParam(name, k, s string) error {

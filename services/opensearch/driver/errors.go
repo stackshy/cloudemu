@@ -2,6 +2,7 @@ package driver
 
 import (
 	"fmt"
+	"maps"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -42,6 +43,8 @@ type SearchFailure struct {
 	// The API wraps it in a search_phase_execution_exception.
 	Shard      bool
 	ShardIndex string
+	// Partial marks a shard error of a search that other shards answered.
+	Partial bool
 }
 
 // SearchFailureCause is the error behind another one.
@@ -52,6 +55,32 @@ type SearchFailureCause struct {
 // NewSearchError returns an error of the OpenSearch error type typ.
 func NewSearchError(code cerrors.Code, typ, reason string, f SearchFailure) *cerrors.Error {
 	return cerrors.NewReason(code, typ, reason).WithDetails(f)
+}
+
+// PartialFailure is the shard error err of a search that other shards answered.
+func PartialFailure(err error) error {
+	f, _ := cerrors.DetailOf[SearchFailure](err)
+	f.Partial = true
+
+	return NewSearchError(cerrors.GetCode(err), cerrors.ReasonOf(err), cerrors.Message(err), f)
+}
+
+// ErrorObject is the error object of the REST API for err.
+func ErrorObject(err error) map[string]any {
+	obj := map[string]any{"type": cerrors.ReasonOf(err), "reason": cerrors.Message(err)}
+	f, _ := cerrors.DetailOf[SearchFailure](err)
+	maps.Copy(obj, f.Meta)
+
+	if f.Cause != nil {
+		obj["caused_by"] = map[string]any{"type": f.Cause.Type, "reason": f.Cause.Reason}
+	}
+
+	return obj
+}
+
+// NewShardFailure reports that the shards of index failed with err.
+func NewShardFailure(index string, err error) ShardFailure {
+	return ShardFailure{Index: index, Reason: ErrorObject(err)}
 }
 
 // Unsupported reports a feature of the real REST API that the emulator does not

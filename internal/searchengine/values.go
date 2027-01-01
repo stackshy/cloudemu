@@ -97,6 +97,8 @@ type extraction struct {
 	values  map[string][]any
 	docID   string
 	dateOff bool
+	// depthLimit is how deep the objects of the document may be nested.
+	depthLimit int
 	// restoring re-indexes a stored document: nothing in it can be rejected or
 	// added to the mapping any more.
 	restoring bool
@@ -107,9 +109,14 @@ type extraction struct {
 func (x *Index) IndexSource(id string, src map[string]any) (
 	data Fields, mapping map[string]any, sch *Schema, err error,
 ) {
+	limit, err := x.depthLimit()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+
 	e := &extraction{
 		x: x, schema: x.Schema, added: map[string]any{}, pending: map[string]map[string]any{}, values: map[string][]any{}, docID: id,
-		dateOff: scalarString(x.Mapping["date_detection"]) == dynamicFalse,
+		dateOff: scalarString(x.Mapping["date_detection"]) == dynamicFalse, depthLimit: limit,
 	}
 
 	if oerr := e.object(src, "", *x.Schema.objects[""], 1); oerr != nil {
@@ -165,8 +172,8 @@ func (e *extraction) index() (Fields, error) {
 }
 
 func (e *extraction) object(src map[string]any, prefix string, parent object, depth int) error {
-	if depth > maxObjectDepth {
-		return illegal("Limit of mapping depth [%d] has been exceeded due to object field [%s]", maxObjectDepth, prefix)
+	if depth > e.depthLimit && !e.restoring {
+		return illegal("Limit of mapping depth [%d] has been exceeded due to object field [%s]", e.depthLimit, strings.TrimSuffix(prefix, "."))
 	}
 
 	for _, k := range slices.Sorted(maps.Keys(src)) {
