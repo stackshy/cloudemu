@@ -3,6 +3,7 @@ package vertexai_test
 import (
 	"context"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/aiplatform/v1"
@@ -30,6 +31,22 @@ func settingsService(t *testing.T, cloud *gcpprovider.Provider) *aiplatform.Serv
 	return svc
 }
 
+// checkPoll polls a settings operation and checks the message it answers.
+func checkPoll(t *testing.T, svc *aiplatform.Service, name, message, value string) {
+	t.Helper()
+
+	op, err := svc.Projects.Locations.Operations.Get(name).Do()
+	if err != nil || !op.Done || op.Error != nil {
+		t.Errorf("poll %s = %+v, %v", name, op, err)
+		return
+	}
+
+	got := strings.NewReplacer(" ", "", "\n", "").Replace(string(op.Response))
+	if !strings.Contains(got, "v1."+message+`"`) || !strings.Contains(got, value) {
+		t.Errorf("poll %s = %s, want a %s with %s", name, got, message, value)
+	}
+}
+
 // TestSDKSettings writes the cache and RAG Engine settings, polls their
 // operations and reads them back after a snapshot.
 func TestSDKSettings(t *testing.T) {
@@ -52,9 +69,7 @@ func TestSDKSettings(t *testing.T) {
 		t.Fatalf("update cache config = %+v, %v", op, err)
 	}
 
-	if _, err := svc.Projects.Locations.Operations.Get(op.Name).Do(); err != nil {
-		t.Errorf("poll %s: %v", op.Name, err)
-	}
+	checkPoll(t, svc, op.Name, "CacheConfig", `"disableCache":true`)
 
 	tier, err := svc.Projects.Locations.GetRagEngineConfig(rag).Do()
 	if err != nil || tier.RagManagedDbConfig == nil || tier.RagManagedDbConfig.Basic == nil {
@@ -70,9 +85,7 @@ func TestSDKSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := svc.Projects.Locations.Operations.Get(op.Name).Do(); err != nil {
-		t.Errorf("poll %s: %v", op.Name, err)
-	}
+	checkPoll(t, svc, op.Name, "RagEngineConfig", `"scaled":{}`)
 
 	if _, err := svc.Projects.Locations.UpdateRagEngineConfig(rag,
 		&aiplatform.GoogleCloudAiplatformV1RagEngineConfig{}).Do(); err == nil {

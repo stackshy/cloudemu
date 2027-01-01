@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -49,6 +50,8 @@ func (m *Mock) GetRAGEngineConfig(_ context.Context, project, location string) (
 		}
 	}
 
+	cfg.ManagedDB = memstore.CloneTree(cfg.ManagedDB)
+
 	return &cfg, nil
 }
 
@@ -60,9 +63,13 @@ func (m *Mock) UpdateRAGEngineConfig(
 
 	named := 0
 
-	for tier := range in.ManagedDB {
+	for tier, payload := range in.ManagedDB {
 		if !slices.Contains(tiers, tier) {
 			return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "unknown ragManagedDbConfig field %q", tier)
+		}
+
+		if _, ok := payload.(map[string]any); !ok {
+			return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "ragManagedDbConfig.%s must be an object", tier)
 		}
 
 		named++
@@ -73,8 +80,10 @@ func (m *Mock) UpdateRAGEngineConfig(
 	}
 
 	cfg := *in
+	cfg.ManagedDB = memstore.CloneTree(in.ManagedDB)
 	name := ragConfigName(cfg.Project, cfg.Location)
 	m.ragConfigs.Set(name, cfg)
+	cfg.ManagedDB = memstore.CloneTree(in.ManagedDB)
 
 	return &cfg, m.doneOp(cfg.Location, name, "UpdateRagEngineConfig", &cfg), nil
 }

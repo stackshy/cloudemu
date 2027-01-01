@@ -68,10 +68,13 @@ func renderResource(op *opdriver.Operation) (json.RawMessage, error) {
 	}[path.Base(path.Dir(op.Target))]
 
 	// A setting is one per project or location, so its own name says which it is.
-	switch path.Base(op.Target) {
-	case cacheConfigSeg:
+	// The segment count keeps a resource that shares the name out.
+	const cacheTargetParts, ragTargetParts = 3, 5
+
+	switch parts := strings.Split(op.Target, "/"); {
+	case len(parts) == cacheTargetParts && parts[2] == cacheConfigSeg:
 		render, ok = resource("CacheConfig", cacheConfigJSON), true
-	case ragEngineConfigSeg:
+	case len(parts) == ragTargetParts && parts[4] == ragEngineConfigSeg:
 		render, ok = resource("RagEngineConfig", ragEngineConfigJSON), true
 	}
 
