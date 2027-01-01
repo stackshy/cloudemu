@@ -54,7 +54,10 @@ func TestProjectNumberInNames(t *testing.T) {
 		`"database":"projects/demo/instances/inst-1/databases/db-1"`)
 	send("restore backup", http.MethodPost, "/v1/"+spanner+"/databases:restore",
 		`{"databaseId":"db-2","backup":"`+spanner+`/backups/bk-1"}`, "projects/demo/instances/inst-1/databases/db-2")
-	send("read restored database", http.MethodGet, "/v1/"+spanner+"/databases/db-2", "", `"backup":"projects/demo/instances/inst-1/backups/bk-1"`)
+
+	for _, want := range []string{`"name":"projects/demo/instances/inst-1/databases/db-2"`, `"backup":"projects/demo/instances/inst-1/backups/bk-1"`} {
+		send("read restored database", http.MethodGet, "/v1/"+spanner+"/databases/db-2", "", want)
+	}
 
 	channel := send("create channel", http.MethodPost, "/v3/"+p+"/notificationChannels",
 		`{"type":"email","displayName":"mail","labels":{"email_address":"a@example.com"}}`, `"name"`)

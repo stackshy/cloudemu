@@ -3,8 +3,10 @@ package vertexai_test
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/aiplatform/v1"
@@ -141,5 +143,49 @@ func TestSDKSettings(t *testing.T) {
 
 	if _, err := svc.Projects.GetCacheConfig("projects/ghost/cacheConfig").Do(); err == nil {
 		t.Error("config of a missing project: no error")
+	}
+}
+
+// TestEnterpriseTier sets the enterprise tier, which only v1beta1 has, and reads
+// it back.
+func TestEnterpriseTier(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	const rag = "projects/demo/locations/us-central1/ragEngineConfig"
+
+	call := func(method, body string) (answer struct {
+		Response settingsAnswer `json:"response"`
+		settingsAnswer
+	}) {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+"/v1beta1/"+rag, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("%s: %d, %v", method, resp.StatusCode, err)
+		}
+
+		return answer
+	}
+
+	want := map[string]any{"enterprise": map[string]any{}}
+
+	if got := call(http.MethodPatch, `{"ragManagedDbConfig":{"enterprise":{}}}`).Response; !reflect.DeepEqual(got.RAGManagedDBConfig, want) {
+		t.Errorf("update = %+v, want the enterprise tier", got)
+	}
+
+	if got := call(http.MethodGet, "").RAGManagedDBConfig; !reflect.DeepEqual(got, want) {
+		t.Errorf("read = %v, want %v", got, want)
 	}
 }

@@ -30,7 +30,12 @@ func TestSDKAutokeyWithoutItsKeyProject(t *testing.T) {
 
 	clock.Advance(31 * 24 * time.Hour)
 
-	for sent, want := range map[string]string{"DISABLED": "DISABLED", "KEY_PROJECT_RESOLUTION_MODE_UNSPECIFIED": ""} {
+	// In this order the second update resets the mode that the first one set.
+	for _, mode := range []struct{ sent, want string }{
+		{"DISABLED", "DISABLED"}, {"KEY_PROJECT_RESOLUTION_MODE_UNSPECIFIED", ""},
+	} {
+		sent, want := mode.sent, mode.want
+
 		set, err := svc.Folders.UpdateAutokeyConfig(folder, &cloudkms.AutokeyConfig{KeyProjectResolutionMode: sent}).
 			UpdateMask("keyProjectResolutionMode").Do()
 		if err != nil || set.KeyProjectResolutionMode != want || set.State != "KEY_PROJECT_DELETED" {
