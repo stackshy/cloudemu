@@ -555,3 +555,45 @@ func TestSDKPubSubDeleteRevisionRecordedName(t *testing.T) {
 	_, err = svc.Projects.Schemas.DeleteRevision("projects/demo/schemas/s@c7cfa2a8").Do()
 	requireStatus(t, err, http.StatusForbidden, "injected fault on DeleteSchemaRevision")
 }
+
+// A delete that went through is reported as a success, even when the read
+// before it did not find the revision.
+func TestSDKPubSubDeleteRevisionAfterMissedRead(t *testing.T) {
+	inj := inject.NewInjector()
+
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(inj))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
+	t.Cleanup(ts.Close)
+
+	svc, err := pubsubv1.NewService(context.Background(),
+		option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	const name = "projects/demo/schemas/missed"
+
+	first, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `{"type":"string"}`}).SchemaId("missed").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	if _, err := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
+		Schema: &pubsubv1.Schema{Type: "AVRO", Definition: `{"type":"int"}`},
+	}).Do(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
+
+	inj.Set(inject.Rule{Operation: "GetSchema"},
+		cerrors.New(cerrors.NotFound, "injected miss"), inject.Always{})
+
+	got, err := svc.Projects.Schemas.DeleteRevision(name + "@" + first.RevisionId).Do()
+	if err != nil || got.Name != name || got.RevisionId != first.RevisionId {
+		t.Fatalf("delete revision = %+v, %v; want %s@%s", got, err, name, first.RevisionId)
+	}
+
+	if revs, lErr := svc.Projects.Schemas.ListRevisions(name).Do(); lErr != nil || len(revs.Schemas) != 1 {
+		t.Fatalf("revisions after delete = %+v, %v; want 1", revs, lErr)
+	}
+}

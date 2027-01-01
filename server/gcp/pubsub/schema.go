@@ -301,5 +301,14 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	writeSchema(w, deleted, readErr)
+	// The revision is gone, so a read that did not find it must not turn the
+	// answer into a 404. Only its name and ID are known then.
+	if readErr != nil {
+		path, _, _ := strings.Cut(strings.TrimSuffix(r.URL.Path, ":"+verbDeleteRevision), "@")
+		writeJSON(w, http.StatusOK, schema{Name: strings.TrimPrefix(path, "/v1/"), RevisionID: named})
+
+		return
+	}
+
+	writeSchema(w, deleted, nil)
 }
