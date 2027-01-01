@@ -437,6 +437,8 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 			"/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Authorization/locks/l1"},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus')]", []any{"1"}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,1)]", []any{"2", "3"}},
+		{"[pickZones('Microsoft.Cdn','profiles','westus2')]", []any{}},
+		{"[pickZones('Microsoft.Compute','virtualMachines','westus')]", []any{}},
 	})
 
 	c := testContext(t)
@@ -599,6 +601,8 @@ func TestURIStringAndMathFunctions(t *testing.T) {
 	runCases(t, []fnCase{
 		{"[uri('https://a/','b')]", "https://a/b"},
 		{"[uri('http://contoso.org/firstpath/','/myscript.sh')]", "http://contoso.org/firstpath/myscript.sh"},
+		{"[uri('https://example.com/templates/','/scripts:v1.sh')]", "https://example.com/templates/scripts:v1.sh"},
+		{"[uri('https://example.com/templates/','/2027:release.sh')]", "https://example.com/templates/2027:release.sh"},
 		{"[uri('https://a/dir/file','other')]", "https://a/dir/other"},
 		{"[uriComponent('a b/c?d=e&f~g-h_i.j')]", "a%20b%2Fc%3Fd%3De%26f~g-h_i.j"},
 		{"[dataUri('Hello')]", "data:text/plain;charset=utf8;base64,SGVsbG8="},
@@ -633,7 +637,7 @@ func TestCollectionExtensionFunctions(t *testing.T) {
 		{"[intersection(createArray(1,2,3,2),createArray(2,3,4))]", []any{int64(2), int64(3)}},
 		{"[intersection(createObject('a',1,'b',2),createObject('a',1,'b',3,'c',4))]", map[string]any{"a": int64(1)}},
 		{"[intersection(createObject('a',1),createObject('A',1))]", map[string]any{}},
-		{"[flatten(createArray(createArray(1,2),3,createArray(4)))]", []any{int64(1), int64(2), int64(3), int64(4)}},
+		{"[flatten(createArray(createArray(1,2),createArray(3,4)))]", []any{int64(1), int64(2), int64(3), int64(4)}},
 		{"[items(createObject('b',2,'a',1))]", []any{
 			map[string]any{"key": "a", "value": int64(1)},
 			map[string]any{"key": "b", "value": int64(2)},
@@ -651,6 +655,7 @@ func TestCollectionExtensionFunctions(t *testing.T) {
 
 	c := testContext(t)
 	for _, bad := range []string{
+		"[flatten(createArray(createArray(1,2),3))]",
 		"[tryGet(variables('obj'),'a','b')]",
 		"[indexFromEnd(variables('arr'),0)]",
 		"[indexFromEnd(variables('arr'),4)]",
@@ -722,6 +727,8 @@ func TestCIDRFunctions(t *testing.T) {
 		"[cidrSubnet('10.0.0.0/24',16,0)]",
 		"[cidrSubnet('10.0.0.0/24',26,4)]",
 		"[cidrHost('10.0.0.0/24',254)]",
+		"[cidrHost('10.0.0.0/31',0)]",
+		"[cidrHost('10.0.0.0/32',0)]",
 	} {
 		if _, err := c.evalValue(bad); err == nil {
 			t.Errorf("eval %s should fail", bad)
@@ -755,12 +762,20 @@ func TestLambdaFunctions(t *testing.T) {
 		"[toObject(createArray('a','a'),lambda('x',lambdaVariables('x')))]",
 		"[toObject(createArray('a','A'),lambda('x',lambdaVariables('x')))]",
 		"[toObject(createArray(1),lambda('x',lambdaVariables('x')))]",
-		"[toObject(createArray(true),lambda('x',lambdaVariables('x')))]",
 		"[groupBy(createArray(1),lambda('x',lambdaVariables('x')))]",
-		"[groupBy(createArray(true),lambda('x',lambdaVariables('x')))]",
 	} {
 		if _, err := c.evalValue(bad); err == nil {
 			t.Errorf("eval %s should fail", bad)
+		}
+	}
+
+	for _, bad := range []string{
+		"[toObject(createArray(true()),lambda('x',lambdaVariables('x')))]",
+		"[groupBy(createArray(true()),lambda('x',lambdaVariables('x')))]",
+	} {
+		_, err := c.evalValue(bad)
+		if err == nil || !strings.Contains(err.Error(), "key selector must evaluate to a string") {
+			t.Errorf("eval %s err = %v, want key selector must evaluate to a string", bad, err)
 		}
 	}
 }

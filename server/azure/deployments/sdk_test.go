@@ -964,6 +964,55 @@ func TestDeployNewTemplateFunctionsAndListKeys(t *testing.T) {
 	if got := refOuts["count"].(map[string]any)["value"]; got != float64(2) { //nolint:errcheck,forcetypeassert // test
 		t.Errorf("references-copy count = %#v, want 2", got)
 	}
+
+	emptyRefRes, err := e.deploy(t, "references-empty", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {
+	      "type": "Microsoft.Storage/storageAccounts",
+	      "apiVersion": "2023-01-01",
+	      "name": "[concat('stzero',copyIndex())]",
+	      "location": "eastus",
+	      "kind": "StorageV2",
+	      "sku": {"name": "Standard_LRS"},
+	      "copy": {"name": "zeroCopy", "count": 0}
+	    },
+	    {
+	      "type": "Microsoft.Storage/storageAccounts",
+	      "apiVersion": "2023-01-01",
+	      "name": "[concat('stskip',copyIndex())]",
+	      "location": "eastus",
+	      "kind": "StorageV2",
+	      "sku": {"name": "Standard_LRS"},
+	      "condition": false,
+	      "copy": {"name": "skipCopy", "count": 2}
+	    }
+	  ],
+	  "outputs": {
+	    "zero": {"type": "array", "value": "[references('zeroCopy')]"},
+	    "skip": {"type": "array", "value": "[references('skipCopy')]"}
+	  }
+	}`, nil))
+	if err != nil {
+		t.Fatalf("deploy references-empty: %v", err)
+	}
+
+	emptyOuts, ok := emptyRefRes.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("references-empty outputs = %T %v", emptyRefRes.Properties.Outputs, emptyRefRes.Properties.Outputs)
+	}
+
+	for _, name := range []string{"zero", "skip"} {
+		entry, hasKey := emptyOuts[name].(map[string]any)
+		if !hasKey {
+			t.Fatalf("references-empty output %q missing or wrong type: %#v", name, emptyOuts[name])
+		}
+
+		if got := entry["value"]; !reflect.DeepEqual(got, []any{}) {
+			t.Errorf("references-empty %s = %#v, want []", name, got)
+		}
+	}
 }
 
 func TestDeployerUsesAuthenticatedPrincipal(t *testing.T) {

@@ -266,7 +266,7 @@ func fnFlatten(_ *Context, a []any) (any, error) {
 			continue
 		}
 
-		out = append(out, item)
+		return nil, fnError("flatten", "every element must be an array")
 	}
 
 	return out, nil

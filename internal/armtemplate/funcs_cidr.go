@@ -112,6 +112,10 @@ func fnCIDRHost(_ *Context, a []any) (any, error) {
 	}
 
 	p = p.Masked()
+	if p.Addr().Is4() && p.Bits() >= ipv4PtPLen {
+		return nil, fnError("cidrHost", "IPv4 /31 and /32 ranges have no usable host addresses")
+	}
+
 	bits := prefixTotalBits(p.Addr())
 	network := addrToBigInt(p.Addr())
 	last := lastAddr(network, bits, p.Bits())

@@ -271,14 +271,16 @@ func fnURI(_ *Context, a []any) (any, error) {
 		return nil, fnError("uri", "the base URI must be an absolute URI")
 	}
 
-	relRaw := toStr(a[1])
-	if strings.HasSuffix(base.Path, "/") && strings.HasPrefix(relRaw, "/") && !strings.HasPrefix(relRaw, "//") {
-		relRaw = relRaw[1:]
-	}
-
-	rel, err := url.Parse(relRaw)
+	rel, err := url.Parse(toStr(a[1]))
 	if err != nil {
 		return nil, fnError("uri", "the relative URI is not valid")
+	}
+
+	if strings.HasSuffix(base.Path, "/") && rel.Scheme == "" && rel.Host == "" && strings.HasPrefix(rel.Path, "/") {
+		rel.Path = "." + rel.Path
+		if rel.RawPath != "" {
+			rel.RawPath = "." + rel.RawPath
+		}
 	}
 
 	return base.ResolveReference(rel).String(), nil

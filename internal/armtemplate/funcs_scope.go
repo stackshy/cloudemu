@@ -366,7 +366,6 @@ const (
 	uniqueStringLen  = 13
 	uuidBytes        = 16
 	pickZonesMaxArgs = 5
-	defaultZoneCount = 3
 	listFuncPrefix   = "list"
 )
 
@@ -581,42 +580,122 @@ func fnReferences(c *Context, a []any) (any, error) {
 	return out, nil
 }
 
-func fnPickZones(_ *Context, a []any) (any, error) {
-	count := int64(1)
-	offset := int64(0)
-
-	if len(a) >= 4 { //nolint:mnd // optional fourth argument is numberOfZones
-		n, err := toInt("pickZones", a[triple])
-		if err != nil {
-			return nil, err
-		}
-
-		count = n
+func fnPickZones(c *Context, a []any) (any, error) {
+	zones := supportedZones(c, toStr(a[0]), toStr(a[1]), toStr(a[pair]))
+	if len(zones) == 0 {
+		return []any{}, nil
 	}
 
-	if len(a) == pickZonesMaxArgs {
-		o, err := toInt("pickZones", a[4])
-		if err != nil {
-			return nil, err
-		}
-
-		offset = o
+	count, offset, err := parsePickZonesArgs(a)
+	if err != nil {
+		return nil, err
 	}
 
-	if count < 1 || count > defaultZoneCount {
-		return nil, fnError("pickZones", "numberOfZones must be between 1 and 3")
+	maxZones := int64(len(zones))
+	if count < 1 || count > maxZones {
+		return nil, fnError("pickZones", "numberOfZones must be between 1 and "+strconv.FormatInt(maxZones, 10))
 	}
 
-	if offset < 0 || offset > defaultZoneCount-count {
+	if offset < 0 || offset > maxZones-count {
 		return nil, fnError("pickZones", "offset plus numberOfZones exceeds available zones")
 	}
 
 	out := make([]any, count)
 	for i := range count {
-		out[i] = strconv.FormatInt(offset+i+1, 10)
+		out[i] = zones[offset+i]
 	}
 
 	return out, nil
+}
+
+func parsePickZonesArgs(a []any) (count, offset int64, err error) {
+	count = 1
+
+	if len(a) >= 4 { //nolint:mnd // optional fourth argument is numberOfZones
+		count, err = toInt("pickZones", a[triple])
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+
+	if len(a) == pickZonesMaxArgs {
+		offset, err = toInt("pickZones", a[4])
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+
+	return count, offset, nil
+}
+
+func supportedZones(c *Context, namespace, resType, location string) []string {
+	loc := normalizeAzureLocation(location)
+	ns := strings.ToLower(strings.TrimSpace(namespace))
+	rt := strings.ToLower(strings.TrimSpace(resType))
+
+	if loc == "" || loc == "global" || ns == "" || rt == "" {
+		return nil
+	}
+
+	if isNonZonalLocation(loc) || isNonZonalResourceType(ns, rt) {
+		return nil
+	}
+
+	if c != nil && c.env.Providers != nil && !providerSupportsLocation(c.env.Providers, namespace, resType, loc) {
+		return nil
+	}
+
+	return []string{"1", "2", "3"}
+}
+
+func normalizeAzureLocation(loc string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(loc)), " ", "")
+}
+
+func isNonZonalLocation(loc string) bool {
+	switch loc {
+	case "westus", "northcentralus", "westcentralus", "ukwest",
+		"westindia", "southindia", "australiasoutheast", "canadaeast",
+		"jioindiawest", "koreasouth", "francesouth", "germanynorth",
+		"norwaywest", "switzerlandwest", "uaecentral", "southafricawest":
+		return true
+	default:
+		return false
+	}
+}
+
+func isNonZonalResourceType(ns, rt string) bool {
+	switch ns {
+	case "microsoft.cdn", "microsoft.dns", "microsoft.resources", "microsoft.authorization", "microsoft.managedidentity":
+		return true
+	case "microsoft.network":
+		return rt == "dnszones" || rt == "privatednszones" || rt == "trafficmanagerprofiles"
+	default:
+		return false
+	}
+}
+
+func providerSupportsLocation(lookup ProviderLookup, namespace, resType, loc string) bool {
+	provider, ok := lookup(namespace)
+	if !ok {
+		return false
+	}
+
+	for _, t := range provider.Types {
+		if !strings.EqualFold(t.Name, resType) {
+			continue
+		}
+
+		for _, l := range t.Locations {
+			if normalizeAzureLocation(l) == loc {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	return false
 }
 
 // resolveReference turns the first argument of reference() into a resource id
