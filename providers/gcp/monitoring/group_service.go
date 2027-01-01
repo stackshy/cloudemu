@@ -124,18 +124,25 @@ func (m *Mock) deleteChildGroupsLocked(name string, recursive bool) error {
 }
 
 // listGroupsLocked applies the childrenOfGroup, ancestorsOfGroup and
-// descendantsOfGroup selectors of groups.list.
-func (m *Mock) listGroupsLocked(parent string, clauses []clause) ([]map[string]any, []clause, error) {
+// descendantsOfGroup selectors of groups.list, and returns the rest of the
+// filter.
+func (m *Mock) listGroupsLocked(parent string, filter *filterExpr) ([]map[string]any, *filterExpr, error) {
 	docs := m.listLocked(driver.GCPGroups, parent)
 
-	var rest []clause
+	rest := &filterExpr{}
 
-	for _, c := range clauses {
+	for _, term := range filter.terms {
+		if term.clause == nil {
+			rest.terms = append(rest.terms, term)
+
+			continue
+		}
+
 		var keep []string
 
-		of := c.values[0]
+		of := term.clause.values[0]
 
-		switch c.key {
+		switch term.clause.key {
 		case selectChildren:
 			keep = m.childrenLocked()[of]
 		case selectAncestors:
@@ -143,7 +150,7 @@ func (m *Mock) listGroupsLocked(parent string, clauses []clause) ([]map[string]a
 		case selectDescendants:
 			keep = m.descendantsLocked(of)
 		default:
-			rest = append(rest, c)
+			rest.terms = append(rest.terms, term)
 
 			continue
 		}
@@ -177,8 +184,14 @@ func prepareObjective(doc map[string]any) error {
 		return invalidField(field+".goal", "must be greater than 0 and at most 0.9999.")
 	}
 
-	if countSet(obj(doc, "serviceLevelIndicator"), "basicSli", "requestBased", "windowsBased") != 1 {
+	indicator := obj(doc, "serviceLevelIndicator")
+	if countSet(indicator, "basicSli", "requestBased", "windowsBased") != 1 {
 		return invalidField(field+".service_level_indicator", "exactly one indicator type must be set.")
+	}
+
+	if err := checkDuration(field+".service_level_indicator.windows_based.window_period",
+		str(obj(indicator, "windowsBased"), "windowPeriod")); err != nil {
+		return err
 	}
 
 	return checkPeriod(field, str(doc, "rollingPeriod"), str(doc, "calendarPeriod"))
@@ -197,8 +210,12 @@ func checkPeriod(field, rolling, calendar string) error {
 		return nil
 	}
 
-	d, err := parseDuration(rolling)
-	if err != nil || d < day || d > maxRollingPeriod || d%day != 0 {
+	d, err := parseDuration(field+".rolling_period", rolling)
+	if err != nil {
+		return err
+	}
+
+	if d < day || d > maxRollingPeriod || d%day != 0 {
 		return invalidField(field+".rolling_period", "must be a whole number of days, at most 30.")
 	}
 
