@@ -119,17 +119,17 @@ type ConnectionStringEntry struct {
 	Description      string
 }
 
-// ClusterInput carries the mutable fields of a cluster create/update request. The
-// pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
-// explicit value, so a PATCH overlays only what it names. AdministratorPassword is
-// write-only: it is stored transiently to shape the connection string but never
-// echoed.
 // RestoreParameters locates the cluster a PointInTimeRestore create copies from.
 type RestoreParameters struct {
 	SourceResourceID string
 	PointInTimeUTC   string
 }
 
+// ClusterInput carries the mutable fields of a cluster create/update request. The
+// pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
+// explicit value, so a PATCH overlays only what it names. AdministratorPassword is
+// write-only: it is stored transiently to shape the connection string but never
+// echoed.
 type ClusterInput struct {
 	Tags                  map[string]string
 	AdministratorUserName *string
