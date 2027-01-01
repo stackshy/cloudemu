@@ -309,3 +309,72 @@ func TestCreateRecordBesideCNAME(t *testing.T) {
 	records, _ := m.ListRecords(ctx, z.ID)
 	assertEqual(t, 1, len(records))
 }
+
+// TestRecordNameInsideZone: CREATE and UPSERT refuse a name outside the zone,
+// and nothing of the batch applies.
+func TestRecordNameInsideZone(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		zone, name string
+		refused    bool
+	}{
+		{zone: "example.com", name: "example.com"},
+		{zone: "example.com", name: "example.com."},
+		{zone: "example.com", name: "WWW.Example.COM."},
+		{zone: "Example.com.", name: "a.b.example.com"},
+		{zone: "example.com", name: "*.example.com"},
+		{zone: "example.com", name: `\052.example.com.`},
+		{zone: "0/26.2.0.192.in-addr.arpa", name: `1.0\05726.2.0.192.in-addr.arpa`},
+		{zone: `0\05726.2.0.192.in-addr.arpa`, name: "1.0/26.2.0.192.in-addr.arpa"},
+		{zone: "example.com", name: "www.other.org", refused: true},
+		{zone: "example.com", name: "www", refused: true},
+		{zone: "example.com", name: "com", refused: true},
+		{zone: "example.com", name: "badexample.com", refused: true},
+		{zone: "example.com", name: `bad\056example.com`, refused: true},
+		{zone: "example.com", name: "example.com.other.org", refused: true},
+		{zone: `a\056b.example`, name: `x.a\056b.example`},
+		{zone: `a\056b.example`, name: `x.a\134056b.example`, refused: true},
+	}
+
+	for _, action := range []driver.RecordChangeAction{driver.RecordCreate, driver.RecordUpsert} {
+		for _, tc := range tests {
+			t.Run(fmt.Sprintf("%s %s in %s", action, tc.name, tc.zone), func(t *testing.T) {
+				m := newTestMock()
+				z, err := m.CreateZone(ctx, driver.ZoneConfig{Name: tc.zone})
+				requireNoError(t, err)
+
+				first := change(driver.RecordCreate, driver.RecordConfig{Name: "txt." + tc.zone, Type: "TXT", TTL: 60, Values: []string{`"x"`}})
+				err = m.ApplyRecordChanges(ctx, z.ID, []driver.RecordChange{first, change(action, aRecord(tc.name, "192.0.2.1"))})
+				records, _ := m.ListRecords(ctx, z.ID)
+
+				if !tc.refused {
+					requireNoError(t, err)
+					assertEqual(t, 2, len(records))
+
+					return
+				}
+
+				want := "RRSet with DNS name " + tc.name + ". is not permitted in zone " + tc.zone + "."
+				if !errors.IsFailedPrecondition(err) || errors.Message(err) != want {
+					t.Fatalf("ApplyRecordChanges = %v, want FailedPrecondition %q", err, want)
+				}
+
+				assertEqual(t, 0, len(records))
+			})
+		}
+	}
+}
+
+// TestDeleteRecordOutsideZone: a DELETE still says that the record set is not
+// found.
+func TestDeleteRecordOutsideZone(t *testing.T) {
+	m := newTestMock()
+	z := createTestZone(m)
+	del := change(driver.RecordDelete, aRecord("www.other.org", "192.0.2.1"))
+
+	err := m.ApplyRecordChanges(context.Background(), z.ID, []driver.RecordChange{del})
+	if !errors.IsNotFound(err) {
+		t.Fatalf("DELETE of a missing record set = %v, want NotFound", err)
+	}
+}

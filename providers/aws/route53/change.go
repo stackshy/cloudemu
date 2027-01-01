@@ -2,7 +2,9 @@ package route53
 
 import (
 	"context"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -273,6 +275,30 @@ func sameDNSName(a, b string) bool {
 	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
+// octalEscape matches the \ooo form Route 53 writes special characters in.
+var octalEscape = regexp.MustCompile(`\\[0-3][0-7]{2}`)
+
+// unescapeName writes the \ooo escapes of a name as the characters they stand
+// for, so "0\057" equals "0/". An escaped dot stays escaped: it is part of a
+// label, not the end of one. So does a backslash, which could start an escape.
+func unescapeName(name string) string {
+	return octalEscape.ReplaceAllStringFunc(name, func(esc string) string {
+		ch, err := strconv.ParseUint(esc[1:], 8, 8)
+		if err != nil || ch == '.' || ch == '\\' {
+			return esc
+		}
+
+		return string([]byte{byte(ch)})
+	})
+}
+
+// inZone reports whether a record name is the zone's own name or below it.
+func inZone(name, zoneName string) bool {
+	name, zoneName = nameKey(unescapeName(name)), nameKey(unescapeName(zoneName))
+
+	return name == zoneName || strings.HasSuffix(name, "."+zoneName)
+}
+
 func fqdn(name string) string {
 	if name == "" || strings.HasSuffix(name, ".") {
 		return name
@@ -324,7 +350,15 @@ func validateChanges(zoneName string, changes []driver.RecordChange) error {
 
 // validateRecordPlace checks a record set against the zone's name and its
 // routing policy.
-func validateRecordPlace(zoneName string, rr *driver.RecordConfig) error {
+func validateRecordPlace(zoneName string, ch *driver.RecordChange) error {
+	rr := &ch.Record
+
+	// A DELETE of such a name is refused later: it matches no stored record set.
+	if ch.Action != driver.RecordDelete && !inZone(rr.Name, zoneName) {
+		return errors.Newf(errors.FailedPrecondition,
+			"RRSet with DNS name %s is not permitted in zone %s", fqdn(rr.Name), fqdn(zoneName))
+	}
+
 	// The apex holds the SOA and NS record sets, so it can only use an address or
 	// an alias.
 	if strings.EqualFold(rr.Type, typeCNAME) && sameDNSName(rr.Name, zoneName) {
@@ -356,7 +390,7 @@ func validateChange(zoneName string, ch *driver.RecordChange) error {
 		return err
 	}
 
-	if err := validateRecordPlace(zoneName, rr); err != nil {
+	if err := validateRecordPlace(zoneName, ch); err != nil {
 		return err
 	}
 
