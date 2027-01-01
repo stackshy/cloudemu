@@ -46,17 +46,16 @@ func TestRefusedRequests(t *testing.T) {
 		method, path, body string
 		want               int
 	}{
-		"complete scraper":       {http.MethodPost, "/scrapers", scraper(cloudWatch, kafka), http.StatusAccepted},
-		"empty amp member":       {http.MethodPost, "/scrapers", scraper(`"ampConfiguration":{},`+cloudWatch, kafka), http.StatusBadRequest},
-		"empty search member":    {http.MethodPost, "/scrapers", scraper(cloudWatch, `"openSearchConfiguration":{},`+kafka), http.StatusBadRequest},
-		"no page size":           {http.MethodGet, "/workspaces", "", http.StatusOK},
-		"empty page size":        {http.MethodGet, "/workspaces?maxResults=", "", http.StatusBadRequest},
-		"bad detector alias":     {http.MethodGet, path + "/anomalydetectors?alias=!", "", http.StatusBadRequest},
-		"policy element types":   {http.MethodPut, path + "/policy", policy, http.StatusBadRequest},
-		"empty tag key":          {http.MethodPost, "/tags/" + ws.Arn, `{"tags":{"":"v"}}`, http.StatusBadRequest},
-		"empty filter value":     {http.MethodGet, "/scrapers?alias=", "", http.StatusBadRequest},
-		"empty label set entry":  {http.MethodPatch, path + "/configuration", `{"limitsPerLabelSet":[{}]}`, http.StatusBadRequest},
-		"empty label set values": {http.MethodPatch, path + "/configuration", `{"limitsPerLabelSet":[{"labelSet":{},"limits":{}}]}`, http.StatusAccepted},
+		"complete scraper":      {http.MethodPost, "/scrapers", scraper(cloudWatch, kafka), http.StatusAccepted},
+		"empty amp member":      {http.MethodPost, "/scrapers", scraper(`"ampConfiguration":{},`+cloudWatch, kafka), http.StatusBadRequest},
+		"empty search member":   {http.MethodPost, "/scrapers", scraper(cloudWatch, `"openSearchConfiguration":{},`+kafka), http.StatusBadRequest},
+		"no page size":          {http.MethodGet, "/workspaces", "", http.StatusOK},
+		"empty page size":       {http.MethodGet, "/workspaces?maxResults=", "", http.StatusBadRequest},
+		"bad detector alias":    {http.MethodGet, path + "/anomalydetectors?alias=!", "", http.StatusBadRequest},
+		"policy element types":  {http.MethodPut, path + "/policy", policy, http.StatusBadRequest},
+		"empty tag key":         {http.MethodPost, "/tags/" + ws.Arn, `{"tags":{"":"v"}}`, http.StatusBadRequest},
+		"empty filter value":    {http.MethodGet, "/scrapers?alias=", "", http.StatusBadRequest},
+		"empty label set entry": {http.MethodPatch, path + "/configuration", `{"limitsPerLabelSet":[{}]}`, http.StatusBadRequest},
 		"empty scraper alias": {
 			http.MethodPost, "/scrapers", `{"alias":"",` + strings.TrimPrefix(scraper(cloudWatch, kafka), "{"), http.StatusBadRequest,
 		},
@@ -250,6 +249,33 @@ func TestSDKRefusedInput(t *testing.T) {
 				t.Fatalf("error = %+v, want one invalid field", err)
 			}
 		})
+	}
+}
+
+// TestSDKEmptyLabelSetLimit checks that a limit whose members are both present but
+// empty is stored and read back as it was sent.
+func TestSDKEmptyLabelSetLimit(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	id := newWorkspace(t, c).WorkspaceId
+
+	update, err := c.UpdateWorkspaceConfiguration(ctx, &awsamp.UpdateWorkspaceConfigurationInput{
+		WorkspaceId:       id,
+		LimitsPerLabelSet: []amptypes.LimitsPerLabelSet{{LabelSet: map[string]string{}, Limits: &amptypes.LimitsPerLabelSetEntry{}}},
+	})
+	must(t, err)
+	wantStatus(t, "UpdateWorkspaceConfiguration", update.ResultMetadata, http.StatusAccepted)
+
+	got, err := c.DescribeWorkspaceConfiguration(ctx, &awsamp.DescribeWorkspaceConfigurationInput{WorkspaceId: id})
+	must(t, err)
+
+	limits := got.WorkspaceConfiguration.LimitsPerLabelSet
+	if len(limits) != 1 {
+		t.Fatalf("limits = %+v, want one entry", limits)
+	}
+
+	if l := limits[0]; l.LabelSet == nil || len(l.LabelSet) != 0 || l.Limits == nil || l.Limits.MaxSeries != nil {
+		t.Fatalf("entry = %+v, want an empty label set and limits without maxSeries", l)
 	}
 }
 
