@@ -315,8 +315,10 @@ func TestWireRestart(t *testing.T) {
 	}
 
 	deeper := basePath + "sig1/restart/extra" + apiVer
-	if code, raw := do(t, srv, http.MethodPost, deeper, ""); code < http.StatusBadRequest {
-		t.Errorf("POST restart/extra: %d (%s), want an error", code, raw)
+
+	code, raw = do(t, srv, http.MethodPost, deeper, "")
+	if code != http.StatusNotFound || !bytes.Contains(raw, []byte(`"code":"InvalidResourceType"`)) {
+		t.Errorf("POST restart/extra: %d (%s), want 404 InvalidResourceType", code, raw)
 	}
 
 	if code, raw := do(t, srv, http.MethodDelete, path, ""); code != http.StatusOK {
