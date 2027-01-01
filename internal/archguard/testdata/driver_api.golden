@@ -652,6 +652,7 @@ services/azuresearch/driver.SearchControl.ReconcileNSPConfiguration(context.Cont
 services/azuresearch/driver.SearchControl.RegenerateAdminKey(context.Context, string, string, string) (*AdminKeys, error)
 services/azuresearch/driver.SearchControl.UpdateService(context.Context, string, string, int, int, map[string]string) (*Service, error)
 services/azuresearch/driver.SearchControl.UpgradeService(context.Context, string, string) (*Service, error)
+services/azuresearch/driver.SearchControl.UpsertPrivateEndpointConnection(context.Context, string, string, string, PrivateEndpointConnectionConfig) (*PrivateEndpointConnection, error)
 services/azuresearch/driver.SearchDataPlane.AutocompleteDocuments(context.Context, string, string, string, string, int) ([]string, error)
 services/azuresearch/driver.SearchDataPlane.CountDocuments(context.Context, string, string) (int64, error)
 services/azuresearch/driver.SearchDataPlane.CreateOrUpdateAlias(context.Context, string, Alias) (*Alias, error)
