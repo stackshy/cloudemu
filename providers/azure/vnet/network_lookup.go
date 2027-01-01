@@ -43,6 +43,19 @@ func (m *Mock) FindAzureVNet(ctx context.Context, resourceGroup, name string) (*
 	}, toVPCInfo)
 }
 
+// FindAzureVNetByID implements driver.AzureNetworkLookup.
+func (m *Mock) FindAzureVNetByID(_ context.Context, id string) (*driver.VPCInfo, error) {
+	if ref, ok := driver.ParseAzureResourceID(id); ok && ref.Child == "" && strings.EqualFold(ref.Type, "virtualNetworks") {
+		if v, found := m.vnetByID(id); found {
+			info := toVPCInfo(v)
+
+			return &info, nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", id)
+}
+
 // FindAzureSubnet implements driver.AzureNetworkLookup.
 func (m *Mock) FindAzureSubnet(_ context.Context, vnetID, name string) (*driver.SubnetInfo, error) {
 	return find(m.subnets, "subnet", name, func(s *subnetData) bool {

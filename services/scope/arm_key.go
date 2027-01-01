@@ -54,18 +54,21 @@ func Lists(ctx context.Context, subscription string) bool {
 }
 
 // Reaches reports whether an ARM id naming subscription named reaches a record
-// of subscription have. An id naming a subscription the cloud was not set up
-// with, as a Go caller may write, reaches the records of fallback.
-func Reaches(named, have, fallback string, others []string) bool {
+// of subscription have. An id naming a subscription that does not exist, as a
+// Go caller may write, reaches the records of fallback.
+func Reaches(named, have, fallback string, exists func(subscription string) bool) bool {
 	if named == "" || strings.EqualFold(named, have) {
 		return true
 	}
 
-	return strings.EqualFold(have, fallback) && !Known(named, fallback, others)
+	return strings.EqualFold(have, fallback) && !exists(named)
 }
 
-// Known reports whether the cloud was set up with subscription named.
-func Known(named, fallback string, others []string) bool {
-	return strings.EqualFold(named, fallback) ||
-		slices.ContainsFunc(others, func(o string) bool { return strings.EqualFold(o, named) })
+// OneOf answers which subscriptions exist for a service that is not wired to
+// the store of them: those of the configuration.
+func OneOf(fallback string, others []string) func(subscription string) bool {
+	return func(named string) bool {
+		return strings.EqualFold(named, fallback) ||
+			slices.ContainsFunc(others, func(o string) bool { return strings.EqualFold(o, named) })
+	}
 }

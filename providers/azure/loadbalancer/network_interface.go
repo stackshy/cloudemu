@@ -29,6 +29,10 @@ func (m *Mock) SetNetworkInterfaces(n NetworkInterfaces) {
 	m.nics = n
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 // attachment is one reference from a NIC ipConfiguration to a load balancer
 // child.
 type attachment struct {
@@ -55,7 +59,8 @@ func (m *Mock) attachments(ctx context.Context) []attachment {
 		for j := range nics[i].IPConfigs {
 			cfg := &nics[i].IPConfigs[j]
 			member := driver.AzureLBPoolMember{
-				ResourceGroup: nics[i].ResourceGroup, NetworkInterface: nics[i].Name, IPConfiguration: cfg.Name,
+				Subscription: nics[i].Subscription, ResourceGroup: nics[i].ResourceGroup,
+				NetworkInterface: nics[i].Name, IPConfiguration: cfg.Name,
 			}
 
 			for _, refs := range [][]string{cfg.LBBackendPoolIDs, cfg.LBInboundNatRuleIDs} {
@@ -79,7 +84,7 @@ func (a *attachment) on(rg, name string) bool {
 // attachedTo reports whether a references a child of the load balancer
 // sub/rg/name, see scope.Reaches.
 func (m *Mock) attachedTo(a *attachment, sub, rg, name string) bool {
-	return a.on(rg, name) && scope.Reaches(a.child.Subscription, sub, m.opts.AccountID, m.opts.AzureSubscriptions)
+	return a.on(rg, name) && scope.Reaches(a.child.Subscription, sub, m.opts.AccountID, m.subscriptionExists)
 }
 
 // withMembers fills in the members of lb's backend pools from refs.

@@ -247,14 +247,16 @@ type Mock struct {
 	// plus write) and a scoped update one step, so concurrent PUTs of one
 	// name cannot interleave their checks and writes, and a tags-only
 	// update cannot restore a stale publicKey tag over a concurrent PUT.
-	keyPairMu   sync.Mutex
-	sm          *statemachine.Machine
-	opts        *config.Options
-	ipCounter   atomic.Int64
-	volCounter  atomic.Int64
-	snapCounter atomic.Int64
-	imgCounter  atomic.Int64
-	monitoring  mondriver.Monitoring
+	keyPairMu sync.Mutex
+	sm        *statemachine.Machine
+	opts      *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
+	ipCounter          atomic.Int64
+	volCounter         atomic.Int64
+	snapCounter        atomic.Int64
+	imgCounter         atomic.Int64
+	monitoring         mondriver.Monitoring
 	// network checks the network interfaces of a VM and keeps their
 	// virtualMachine back-reference in sync with its lifecycle, and keyVault is
 	// where a disk encryption set's key is. Each is nil until the provider
@@ -383,6 +385,8 @@ func New(opts *config.Options) *Mock {
 
 		sm:   statemachine.New(driver.VMTransitions()),
 		opts: opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
@@ -484,7 +488,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 	vmID := m.armResourceID(&instanceData{ResourceGroup: cfg.ResourceGroup, Tags: cfg.Tags})
 
-	nics, nicIDs, err := m.resolveNICs(inVMSubscription(ctx, cfg.Tags), &cfg, vmID)
+	nics, nicIDs, err := m.resolveNICs(m.nicContext(ctx, cfg.Tags, &cfg), &cfg, vmID)
 	if err != nil {
 		return nil, err
 	}
@@ -568,7 +572,7 @@ func (m *Mock) provisionInstance(ctx context.Context, inst *instanceData, cfg *d
 		inst.bootScript = cfg.UserData
 	}
 
-	if err := m.attachNICs(inVMSubscription(ctx, inst.Tags), inst, nics); err != nil {
+	if err := m.attachNICs(m.nicContext(ctx, inst.Tags, cfg), inst, nics); err != nil {
 		m.rollbackInstances(ctx, []*instanceData{inst})
 
 		return err
@@ -869,6 +873,8 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
 
+	cfg.Tags = replaceTags(inst.Tags, cfg.Tags)
+
 	if err := m.checkPlacement(&cfg); err != nil {
 		return err
 	}
@@ -883,7 +889,7 @@ func (m *Mock) UpdateInstance(ctx context.Context, instanceID string, cfg driver
 	// supplied a networkProfile (>=1 NIC): an omitted/empty set on a PUT leaves
 	// the existing NICs untouched (no wipe), mirroring applyDataDisks'
 	// present-vs-omitted discriminator for data disks.
-	nicCtx := inVMSubscription(ctx, inst.Tags)
+	nicCtx := m.nicContext(ctx, inst.Tags, &cfg)
 
 	nics, nicIDs, err := m.resolveNICs(nicCtx, &cfg, m.armResourceID(inst))
 	if err != nil {
@@ -961,6 +967,24 @@ func applyMutableConfig(inst *instanceData, cfg driver.InstanceConfig, instanceI
 	}
 }
 
+// replaceTags returns tags in place of the tags of a VM. The name and the
+// subscription stay: they are part of the VM's id, which an update never changes.
+func replaceTags(current, tags map[string]string) map[string]string {
+	out := copyTags(tags)
+
+	for _, key := range []string{armNameTag, subTag} {
+		if v := current[key]; v != "" {
+			if out == nil {
+				out = map[string]string{}
+			}
+
+			out[key] = v
+		}
+	}
+
+	return out
+}
+
 // PatchInstance applies an ARM PATCH Update (BeginUpdate) to an existing
 // instance. Only the fields the request supplied are applied: a non-empty
 // VMSize resizes the VM, a non-nil Identity replaces the identity block, and a
@@ -985,16 +1009,7 @@ func (m *Mock) PatchInstance(_ context.Context, instanceID string, patch driver.
 		}
 
 		if patch.Tags != nil {
-			armName, sub := inst.Tags[armNameTag], inst.Tags[subTag]
-			inst.Tags = copyTags(patch.Tags)
-
-			if armName != "" {
-				inst.Tags[armNameTag] = armName
-			}
-
-			if sub != "" {
-				inst.Tags[subTag] = sub
-			}
+			inst.Tags = replaceTags(inst.Tags, patch.Tags)
 		}
 
 		if patch.Identity != nil {

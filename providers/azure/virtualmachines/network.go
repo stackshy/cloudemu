@@ -133,8 +133,12 @@ func nicReferenceError(ref driver.AzureNICRef, err error) error {
 // reaches reports whether an id naming subscription named reaches a record of
 // subscription have, see scope.Reaches.
 func (m *Mock) reaches(named, have string) bool {
-	return scope.Reaches(named, have, m.opts.AccountID, m.opts.AzureSubscriptions)
+	return scope.Reaches(named, have, m.opts.AccountID, m.subscriptionExists)
 }
+
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
 
 // inVMSubscription scopes ctx to the subscription recorded in the tags of a VM,
 // so its network interfaces are looked up there also for a caller that names none.
@@ -144,6 +148,19 @@ func inVMSubscription(ctx context.Context, tags map[string]string) context.Conte
 	}
 
 	return ctx
+}
+
+// nicContext is the scope in which the interfaces of cfg are found, for the VM
+// with tags. An id says which interface is meant, so the one of the VM's own
+// subscription is taken or none. A reference without a subscription may also
+// find one elsewhere.
+func (m *Mock) nicContext(ctx context.Context, tags map[string]string, cfg *driver.InstanceConfig) context.Context {
+	ctx = inVMSubscription(ctx, tags)
+	if len(cfg.NetworkInterfaces) > 0 {
+		return ctx
+	}
+
+	return scope.WithSubscription(ctx, scope.SubscriptionOr(ctx, m.opts.AccountID))
 }
 
 // parseNICID reads the resource group, name and subscription of a network

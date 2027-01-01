@@ -28,6 +28,8 @@ type Mock struct {
 	policies  *memstore.Store[driver.FirewallPolicy]
 	groups    *memstore.Store[driver.RuleCollectionGroup]
 	opts      *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 
 	writes *memstore.Counter // of the whole state, for Generation
 }
@@ -43,6 +45,8 @@ func New(opts *config.Options) *Mock {
 		policies:  memstore.New[driver.FirewallPolicy](counted),
 		groups:    memstore.New[driver.RuleCollectionGroup](counted),
 		opts:      opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
@@ -186,16 +190,20 @@ func (m *Mock) DeleteFirewallPolicy(ctx context.Context, rg, name string) (err e
 	return nil
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 // firewallUsing returns the name of a firewall that points at the policy, or "".
 func (m *Mock) firewallUsing(sub, rg, policy string) string {
 	want := "resourceGroups/" + rg + "/providers/Microsoft.Network/firewallPolicies/" + policy
 
 	all := m.firewalls.SortedValues()
 	for i := range all {
-		rest, _ := strings.CutPrefix(all[i].FirewallPolicyID, "/subscriptions/")
+		rest, _ := strings.CutPrefix(strings.ToLower(all[i].FirewallPolicyID), "/subscriptions/")
 
 		named, local, _ := strings.Cut(rest, "/")
-		if strings.EqualFold(local, want) && scope.Reaches(named, sub, m.opts.AccountID, m.opts.AzureSubscriptions) {
+		if strings.EqualFold(local, want) && scope.Reaches(named, sub, m.opts.AccountID, m.subscriptionExists) {
 			return all[i].Name
 		}
 	}

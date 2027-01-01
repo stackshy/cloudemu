@@ -8,6 +8,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure"
 	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
+	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 	searchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
@@ -139,5 +140,104 @@ func TestUnscopedInstanceIsTakenOver(t *testing.T) {
 
 	if _, err := p.SQL.CreateManagedInstance(ctx, at); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("create in another subscription: %v, want FailedPrecondition", err)
+	}
+}
+
+func nicIn(sub string) string {
+	return "/subscriptions/" + sub + "/resourceGroups/rg/providers/Microsoft.Network/networkInterfaces/nic"
+}
+
+// putNIC creates the interface rg/nic on a network of its own.
+func putNIC(t *testing.T, p *azure.Provider, ctx context.Context) {
+	t.Helper()
+
+	vnet, err := p.VNet.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	noError(t, err)
+
+	subnet, err := p.VNet.CreateSubnet(ctx, netdriver.SubnetConfig{VPCID: vnet.ID, CIDRBlock: "10.0.0.0/24"})
+	noError(t, err)
+
+	_, err = p.VNet.CreateOrUpdateNetworkInterface(ctx, "rg", "nic", netdriver.AzureNICConfig{
+		IPConfigs: []netdriver.AzureIPConfig{{Name: "ip", SubnetID: subnet.ID}},
+	})
+	noError(t, err)
+}
+
+// TestReferenceToASubscriptionAddedLater: a subscription that a seed adds
+// counts like a configured one when an id names it.
+func TestReferenceToASubscriptionAddedLater(t *testing.T) {
+	p := azure.New()
+
+	_, err := p.Subscriptions.CreateSubscription(context.Background(), "sub-b")
+	noError(t, err)
+	putNIC(t, p, scope.WithSubscription(context.Background(), "sub-b"))
+
+	a := &netdriver.Attachment{InstanceID: "vm", NetworkInterfaceIDs: []string{nicIn("sub-b")}}
+	noError(t, p.VNet.Attach(context.Background(), a))
+
+	if a.SubnetID == "" {
+		t.Error("the interface of the added subscription was not found")
+	}
+}
+
+// TestInterfaceIDIsTakenLiterally: an id of the default subscription does not
+// fall back to an interface of that name in another one.
+func TestInterfaceIDIsTakenLiterally(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-b"))
+	ctxB := scope.WithSubscription(context.Background(), "sub-b")
+	putNIC(t, p, ctxB)
+
+	_, err := p.VirtualMachines.RunInstances(context.Background(), computedriver.InstanceConfig{
+		ImageID: "i", InstanceType: "Standard_B1s", ResourceGroup: "rg", NetworkInterfaceIDs: []string{nicIn(config.NewOptions().AccountID)},
+	}, 1)
+	if cerrors.ReasonOf(err) != netdriver.AzureReasonNICNotFound {
+		t.Errorf("run = %v, want %s", err, netdriver.AzureReasonNICNotFound)
+	}
+
+	nic, err := p.VNet.GetNetworkInterface(ctxB, "rg", "nic")
+	noError(t, err)
+
+	if nic.VirtualMachineID != "" {
+		t.Errorf("the interface of sub-b is attached to %q", nic.VirtualMachineID)
+	}
+}
+
+// TestUpdateKeepsTheSubscriptionOfAVM: an update that replaces the tags does not
+// move the VM, so its interface is released when it is deleted.
+func TestUpdateKeepsTheSubscriptionOfAVM(t *testing.T) {
+	p := azure.New(config.WithAzureSubscriptions("sub-b"))
+	ctx := context.Background()
+	ctxB := scope.WithSubscription(ctx, "sub-b")
+	putNIC(t, p, ctxB)
+
+	vms, err := p.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
+		ImageID: "i", InstanceType: "Standard_B1s", ResourceGroup: "rg", NetworkInterfaceIDs: []string{nicIn("sub-b")},
+		Tags: map[string]string{"cloudemu:azureSub": "sub-b", "cloudemu:azureName": "vm"},
+	}, 1)
+	noError(t, err)
+
+	noError(t, p.VirtualMachines.UpdateInstance(ctx, vms[0].ID, computedriver.InstanceConfig{
+		InstanceType: "Standard_B2s", Tags: map[string]string{"env": "dev"},
+	}))
+	noError(t, p.VirtualMachines.TerminateInstances(ctx, []string{vms[0].ID}))
+	noError(t, p.VNet.DeleteNetworkInterface(ctxB, "rg", "nic"))
+}
+
+// TestPolicyInUseInAnyLetterCase: ARM ids compare without regard to case.
+func TestPolicyInUseInAnyLetterCase(t *testing.T) {
+	p := azure.New()
+	ctx := context.Background()
+
+	_, _, err := p.Firewall.CreateOrUpdateFirewallPolicy(ctx, "rg", "pol", fwdriver.FirewallPolicy{})
+	noError(t, err)
+
+	_, _, err = p.Firewall.CreateOrUpdateAzureFirewall(ctx, "rg", "fw", fwdriver.AzureFirewall{
+		FirewallPolicyID: "/Subscriptions/" + config.NewOptions().AccountID +
+			"/resourcegroups/RG/providers/microsoft.network/firewallPolicies/pol",
+	})
+	noError(t, err)
+
+	if err := p.Firewall.DeleteFirewallPolicy(ctx, "rg", "pol"); cerrors.ReasonOf(err) != fwdriver.ReasonPolicyInUse {
+		t.Errorf("delete = %v, want %s", err, fwdriver.ReasonPolicyInUse)
 	}
 }

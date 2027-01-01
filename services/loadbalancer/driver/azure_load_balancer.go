@@ -102,6 +102,8 @@ type AzureLBOutboundRule struct {
 
 // AzureLBPoolMember names one NIC ipConfiguration that joined a backend pool.
 type AzureLBPoolMember struct {
+	// Subscription is that of the NIC, which the load balancer may not share.
+	Subscription     string
 	ResourceGroup    string
 	NetworkInterface string
 	IPConfiguration  string

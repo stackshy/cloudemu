@@ -616,6 +616,24 @@ func TestLinkConflicts(t *testing.T) {
 	}
 }
 
+// A network resolves one zone of a name, so a second one is refused wherever it is.
+func TestLinkToZoneOfTheSameName(t *testing.T) {
+	m := newMock()
+	link := driver.VirtualNetworkLink{VirtualNetworkID: "/vnets/v1"}
+
+	for i, at := range []struct{ sub, group string }{{"sub-a", rg}, {"sub-b", rg}, {"sub-a", "other-rg"}} {
+		ctx := scope.WithSubscription(context.Background(), at.sub)
+
+		_, _, err := m.CreateOrUpdatePrivateZone(ctx, at.group, zone, driver.PrivateZone{})
+		requireNoError(t, err, "create zone")
+
+		_, _, err = m.CreateOrUpdateVirtualNetworkLink(ctx, at.group, zone, "l", link)
+		if want := i > 0; (cerrors.ReasonOf(err) == driver.ReasonLinkConflict) != want {
+			t.Errorf("link in %s/%s = %v, refused should be %t", at.sub, at.group, err, want)
+		}
+	}
+}
+
 func TestUpdateLinkToSecondRegistrationZone(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()

@@ -15,6 +15,10 @@ func (m *Mock) subOf(ctx context.Context, store interface{ Keys() []string }, lo
 	return scope.SubscriptionHolding(ctx, store, m.opts.AccountID, local)
 }
 
+// SetSubscriptions wires the store of the subscriptions that exist, for the
+// references between them. Without it only the configured ones exist.
+func (m *Mock) SetSubscriptions(exists func(subscription string) bool) { m.subscriptionExists = exists }
+
 // groupKey is the part of a store key after the subscription. Resource-group
 // names are case-insensitive in Azure; the resource name is kept as is.
 func groupKey(resourceGroup, name string) string {
@@ -34,7 +38,7 @@ func (m *Mock) newSub(ctx context.Context) string {
 // reaches reports whether an id naming subscription named reaches a record of
 // subscription have, see scope.Reaches.
 func (m *Mock) reaches(named, have string) bool {
-	return scope.Reaches(named, have, m.opts.AccountID, m.opts.AzureSubscriptions)
+	return scope.Reaches(named, have, m.opts.AccountID, m.subscriptionExists)
 }
 
 // refCtx scopes ctx to the subscription whose records an ARM id reaches, as
@@ -48,9 +52,9 @@ func (m *Mock) refCtx(ctx context.Context, ref *driver.AzureResourceID) context.
 }
 
 // reached is the subscription that an id naming subscription named means: that
-// one, or the default when the cloud was not set up with it.
+// one, or the default when it does not exist.
 func (m *Mock) reached(named string) string {
-	if scope.Known(named, m.opts.AccountID, m.opts.AzureSubscriptions) {
+	if m.subscriptionExists(named) {
 		return named
 	}
 

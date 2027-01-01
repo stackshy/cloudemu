@@ -35,6 +35,8 @@ type Mock struct {
 	// (resourceGroup, name).
 	azureLBs *memstore.Store[driver.AzureLoadBalancer]
 	opts     *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 	// nics is where pool members come from; nil until the factory wires it.
 	nics NetworkInterfaces
 
@@ -54,8 +56,10 @@ func New(opts *config.Options) *Mock {
 		rules:     memstore.New[driver.RuleInfo](),
 		azureLBs:  memstore.New[driver.AzureLoadBalancer](),
 		opts:      opts,
-		health:    make(map[string]map[string]*driver.TargetHealth),
-		attrs:     make(map[string]driver.LBAttributes),
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
+		health:             make(map[string]map[string]*driver.TargetHealth),
+		attrs:              make(map[string]driver.LBAttributes),
 	}
 }
 

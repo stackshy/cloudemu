@@ -413,8 +413,8 @@ func (m *Mock) invalidLinkReference(link *driver.VirtualNetworkLink) error {
 		"Resource %s referenced by resource was not found.", link.VirtualNetworkID)
 }
 
-// checkLinkConflict refuses a link whose network already has another link to the
-// zone, or whose network registers its machines in another zone.
+// checkLinkConflict refuses a link whose network already has another link to a
+// zone of that name, or whose network registers its machines in another zone.
 func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 	if link.VirtualNetworkID == "" {
 		return nil
@@ -430,7 +430,8 @@ func (m *Mock) checkLinkConflict(link *driver.VirtualNetworkLink) error {
 			continue
 		}
 
-		if sameZone(other.Subscription, other.ResourceGroup, other.ZoneName, link.Subscription, link.ResourceGroup, link.ZoneName) {
+		// Zones of one name overlap, whatever their group and subscription.
+		if strings.EqualFold(other.ZoneName, link.ZoneName) {
 			return cerrors.NewReasonf(cerrors.InvalidArgument, driver.ReasonLinkConflict,
 				"Virtual network %s is already linked to private DNS zone '%s' by link '%s'.",
 				link.VirtualNetworkID, link.ZoneName, other.Name)

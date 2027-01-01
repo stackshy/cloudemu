@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
 )
 
 func twinNet(sub, typ, name string) string {
@@ -59,6 +61,30 @@ func TestPeeringAcrossSubscriptions(t *testing.T) {
 				t.Errorf("after the other side is deleted = %q, want Disconnected", got)
 			}
 		})
+	}
+}
+
+// TestPeeringNamesAnUnknownSubscription: a remote id with a subscription that
+// does not exist means the network of the default one, on both sides.
+func TestPeeringNamesAnUnknownSubscription(t *testing.T) {
+	c := newCasClient(t)
+	sub := config.NewOptions().AccountID
+
+	c.mustPut(twinGroup(sub), `{"location":"eastus"}`)
+	twinVNet(c, sub, "hub", "10.0")
+	twinVNet(c, sub, "spoke", "10.1")
+
+	hub, spoke := twinNet(sub, "virtualNetworks", "hub"), twinNet(sub, "virtualNetworks", "spoke")
+	unknown := strings.Replace(hub, sub, "99999999-9999-9999-9999-999999999999", 1)
+
+	c.mustPut(hub+"/virtualNetworkPeerings/there", `{"properties":{"remoteVirtualNetwork":{"id":"`+spoke+`"}}}`)
+	c.mustPut(spoke+"/virtualNetworkPeerings/back", `{"properties":{"remoteVirtualNetwork":{"id":"`+unknown+`"}}}`)
+
+	for _, path := range []string{hub + "/virtualNetworkPeerings/there", spoke + "/virtualNetworkPeerings/back"} {
+		_, out := c.do(http.MethodGet, path, "")
+		if data, _ := json.Marshal(out); !strings.Contains(string(data), `"peeringState":"Connected"`) {
+			t.Errorf("GET %s = %s, want Connected", path, data)
+		}
 	}
 }
 
@@ -166,8 +192,8 @@ func TestLoadBalancerHeldFromAnotherSubscription(t *testing.T) {
 		`"loadBalancerBackendAddressPools":[{"id":"`+lb+`/backendAddressPools/pool"}]}}]}}`)
 
 	_, out := c.do(http.MethodGet, lb, "")
-	if data, _ := json.Marshal(out); !strings.Contains(string(data), "/networkInterfaces/member/") {
-		t.Errorf("the pool does not list its member: %s", data)
+	if data, _ := json.Marshal(out); !strings.Contains(string(data), twinNet(twinSubB, "networkInterfaces", "member")+"/") {
+		t.Errorf("the pool does not list its member under the id of subscription b: %s", data)
 	}
 
 	if code, out := c.do(http.MethodDelete, lb, ""); code < http.StatusBadRequest {

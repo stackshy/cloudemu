@@ -1251,6 +1251,19 @@ func (a *API) FindAzureVNet(ctx context.Context, resourceGroup string, name stri
 		})
 }
 
+func (a *API) FindAzureVNetByID(ctx context.Context, id string) (*driver.VPCInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.FindAzureVNetByID(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "FindAzureVNetByID", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*driver.VPCInfo, error) { return a.Mock.FindAzureVNetByID(ctx, id) })
+}
+
 func (a *API) FindAzureVNetPeering(ctx context.Context, vnetID string, name string) (*driver.AzureVNetPeering, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

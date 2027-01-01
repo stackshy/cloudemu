@@ -21802,6 +21802,10 @@
           },
           {
             "name": "FindAzureVNet"
+          },
+          {
+            "name": "FindAzureVNetByID",
+            "doc": "FindAzureVNetByID finds the network an ARM id refers to, which can be in"
           }
         ]
       },

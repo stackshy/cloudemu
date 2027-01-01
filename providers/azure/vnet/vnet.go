@@ -135,6 +135,8 @@ type Mock struct {
 	// nextPrefixBlock is the monotonic /24 block index the CIDR allocator hands out.
 	nextPrefixBlock uint32
 	opts            *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 	// The services the network rules in links.go read and write; nil until the
 	// provider factory wires them. No lock is held while calling them.
 	loadBalancers LoadBalancers
@@ -173,6 +175,8 @@ func New(opts *config.Options) *Mock {
 		azureNetResources:        memstore.New[driver.AzureNetworkResource](),
 
 		opts: opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 

@@ -54,6 +54,7 @@
 package loadbalancer
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 
@@ -82,7 +83,8 @@ func poolMembers(subscription string, lb *lbdriver.AzureLoadBalancer) map[string
 	for pool, joined := range lb.PoolMembers {
 		key := strings.ToLower(pool)
 		for _, m := range joined {
-			members[key] = append(members[key], nicIPConfigID(subscription, m.ResourceGroup, m.NetworkInterface, m.IPConfiguration))
+			sub := cmp.Or(m.Subscription, subscription)
+			members[key] = append(members[key], nicIPConfigID(sub, m.ResourceGroup, m.NetworkInterface, m.IPConfiguration))
 		}
 	}
 
