@@ -283,7 +283,8 @@ func registryAPIResourcesFrom(defs []*resourceDef, group, ver string) []APIResou
 		}
 
 		out = append(out, APIResource{
-			d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural], d.categories,
+			d.plural, strings.ToLower(d.kind), d.kind, d.namespaced, rwVerbs(), registryShortNames[d.plural],
+			slices.Clone(d.categories),
 		})
 
 		if d.hasStatus {
