@@ -111,3 +111,53 @@ func TestRoleQueriesOfAResource(t *testing.T) {
 		}
 	}
 }
+
+// Entity types and features live below a featurestore.
+func TestFeaturestoreScopeIncludesWhatIsBelowIt(t *testing.T) {
+	const store = "//aiplatform.googleapis.com/projects/demo/locations/us-central1/featurestores/fs"
+
+	m := newTestMock()
+
+	for resource, perms := range map[string][]string{
+		store:                        {"aiplatform.entityTypes.create", "aiplatform.features.create"},
+		store + "/entityTypes/etype": {"aiplatform.features.create"},
+	} {
+		got, err := m.QueryTestablePermissions(t.Context(), resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, want := range perms {
+			if !slices.ContainsFunc(got, func(p gcproles.Permission) bool { return p.Name == want }) {
+				t.Errorf("%s: %s is not testable", resource, want)
+			}
+		}
+	}
+}
+
+// The roles reference lists no permission for the Database Role User role, but
+// it is grantable on a Spanner instance or database.
+func TestSpannerDatabaseRoleUserIsGrantable(t *testing.T) {
+	const (
+		role     = "roles/spanner.databaseRoleUser"
+		instance = "//spanner.googleapis.com/projects/demo/instances/i"
+	)
+
+	m := newTestMock()
+
+	for resource, want := range map[string]bool{
+		"//cloudresourcemanager.googleapis.com/projects/demo": true,
+		instance:                   true,
+		instance + "/databases/db": true,
+		"//storage.googleapis.com/projects/_/buckets/b": false,
+	} {
+		got, err := m.QueryGrantableRoles(t.Context(), resource)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if slices.Contains(got.Predefined, role) != want {
+			t.Errorf("%s: %s grantable = %t, want %t", resource, role, !want, want)
+		}
+	}
+}

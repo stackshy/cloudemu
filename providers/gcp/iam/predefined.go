@@ -48,7 +48,7 @@ func (m *Mock) QueryGrantableRoles(ctx context.Context, fullResourceName string)
 	out := &driver.GCPGrantableRoles{Scope: resource.customRoleScope()}
 
 	for _, r := range gcproles.Roles() {
-		if applies.includesAny(r.Permissions) {
+		if applies.includesAny(r.Permissions) || applies.includesAny(unlistedPermissions(r.Name)) {
 			out.Predefined = append(out.Predefined, r.Name)
 		}
 	}
@@ -186,6 +186,18 @@ func permissionService(api string) string {
 	return api
 }
 
+// unlistedPermissions returns the permissions of a predefined role that the
+// roles reference does not list, so the catalog lacks them. They only decide
+// where the role is grantable.
+// https://cloud.google.com/spanner/docs/iam#database-roles
+func unlistedPermissions(role string) []string {
+	if role == "roles/spanner.databaseRoleUser" {
+		return []string{"spanner.databaseRoles.use"}
+	}
+
+	return nil
+}
+
 // childTypes maps a resource type to the types that live below it, for the types
 // whose allow policy also covers other types. allChildTypes stands for every type
 // of the service. The permission names do not show which type is below which, so
@@ -194,7 +206,9 @@ func permissionService(api string) string {
 // https://cloud.google.com/iam/docs/resource-types-with-policies
 func childTypes() map[string]string {
 	return map[string]string{
+		"aiplatform.entityTypes":   "features",
 		"aiplatform.featureGroups": "featureMonitors features",
+		"aiplatform.featurestores": "entityTypes features",
 		"aiplatform.reasoningEngines": "memories memoryRevisions reasoningEngineRuntimeRevisions " +
 			"sandboxEnvironments sessionEvents sessions",
 		"analyticshub.dataExchanges": "listings queryTemplates",
