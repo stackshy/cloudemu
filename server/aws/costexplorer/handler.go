@@ -37,13 +37,22 @@ type Handler struct {
 // Option configures a Handler.
 type Option func(*Handler)
 
+// WithAccountID sets the account ID used for LINKED_ACCOUNT filter evaluation.
+func WithAccountID(accountID string) Option {
+	return func(h *Handler) {
+		h.accountID = accountID
+	}
+}
+
 // WithSavingsPlans adds the Savings Plans coverage and utilization operations,
 // which report on the plans in sp. accountID is the account the plans belong
 // to (the LINKED_ACCOUNT dimension).
 func WithSavingsPlans(sp driver.SavingsPlans, accountID string) Option {
 	return func(h *Handler) {
 		h.sp = sp
-		h.accountID = accountID
+		if h.accountID == "" {
+			h.accountID = accountID
+		}
 	}
 }
 

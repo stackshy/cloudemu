@@ -562,7 +562,12 @@ func handlers(d Drivers) ([]server.Handler, *iam.Handler) {
 		// networkIP from the referenced subnetwork's CIDR.
 		computeH = compute.New(d.Compute)
 		computeH.SetIAMStore(d.ResourceIAM)
-		hs = append(hs, computeH)
+
+		if d.Operations != nil {
+			hs = append(hs, compute.NewRetries(computeH, d.Operations))
+		} else {
+			hs = append(hs, computeH)
+		}
 	}
 
 	if d.Networking != nil {

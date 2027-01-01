@@ -291,6 +291,36 @@ func TestEC2NetworkingParitySDK(t *testing.T) {
 	})
 }
 
+// TestEC2SubnetZoneSDK: a subnet created without a zone gets the first zone of
+// the client's region.
+func TestEC2SubnetZoneSDK(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := context.Background()
+
+	for _, region := range []string{"us-east-1", "eu-west-1"} {
+		t.Run(region, func(t *testing.T) {
+			inRegion := func(o *ec2.Options) { o.Region = region }
+
+			vpc, err := client.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.0.0.0/16")}, inRegion)
+			require.NoError(t, err)
+
+			created, err := client.CreateSubnet(ctx, &ec2.CreateSubnetInput{
+				VpcId: vpc.Vpc.VpcId, CidrBlock: aws.String("10.0.1.0/24"),
+			}, inRegion)
+			require.NoError(t, err)
+			assert.Equal(t, region+"a", aws.ToString(created.Subnet.AvailabilityZone))
+
+			listed, err := client.DescribeSubnets(ctx, &ec2.DescribeSubnetsInput{
+				SubnetIds: []string{aws.ToString(created.Subnet.SubnetId)},
+			}, inRegion)
+			require.NoError(t, err)
+			require.Len(t, listed.Subnets, 1)
+			assert.Equal(t, region+"a", aws.ToString(listed.Subnets[0].AvailabilityZone))
+			assert.NotEmpty(t, aws.ToString(listed.Subnets[0].AvailabilityZoneId))
+		})
+	}
+}
+
 // TestEC2IPAMParitySDK drives the real aws-sdk-go-v2 EC2 client across the
 // IPAM core lifecycle (IPAM + scopes + pools + provisioned CIDRs + allocations),
 // proving the query-protocol XML round-trips.

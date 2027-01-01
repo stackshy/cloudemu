@@ -40,7 +40,12 @@ func (m *Mock) CreateEmailIdentity(_ context.Context, in driver.CreateIdentityIn
 	}
 
 	if isDomain {
-		id.DkimTokens = dkimTokens(in.EmailIdentity)
+		tokens, err := dkimTokens()
+		if err != nil {
+			return nil, err
+		}
+
+		id.DkimTokens = tokens
 		id.DkimSigningHostedZn = dkimSigningHostedZone
 	}
 

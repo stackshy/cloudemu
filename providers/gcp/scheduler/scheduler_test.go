@@ -727,6 +727,8 @@ func TestPatchMaskPaths(t *testing.T) {
 	for _, path := range []string{
 		"noSuchField", "httpTarget.nope", "httpTarget.", "schedule.x", "retryConfig.nope", "pubsubTarget.nope",
 		"appEngineHttpTarget.appEngineRouting.nope", "httpTarget.oidcToken.nope", "httpTarget.headers.X-Keep",
+		"description_", "description__", "_description", "http_target_.uri", "http_target._uri",
+		"http_target.http__method", "http_target..uri", "",
 	} {
 		_, err := m.PatchJob(ctx, cfg, []string{"description", path})
 		if !cerrors.IsInvalidArgument(err) || !strings.Contains(cerrors.Message(err), path) {
@@ -742,6 +744,63 @@ func TestPatchMaskPaths(t *testing.T) {
 	got, err = m.PatchJob(ctx, cfg, []string{"*"})
 	if err != nil || got.Description != "changed" {
 		t.Fatalf("mask * = %+v, %v; want the job replaced", got, err)
+	}
+}
+
+// TestPatchAppEngineRoutingHostIgnored: appEngineRouting.host is output-only,
+// so masking it is a no-op and does not allocate nested messages.
+func TestPatchAppEngineRoutingHostIgnored(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	patchHost := func(name string) driver.JobConfig {
+		return driver.JobConfig{
+			Name: name,
+			AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+				AppEngineRouting: &driver.AppEngineRouting{Host: "evil.example"},
+			},
+		}
+	}
+
+	aeName := parent + "/jobs/ae-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: aeName, Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{
+			RelativeURI:      "/",
+			AppEngineRouting: &driver.AppEngineRouting{Service: "web"},
+		},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, patchHost(aeName), []string{"appEngineHttpTarget.appEngineRouting.host"})
+	if err != nil || got.AppEngineHTTPTarget.AppEngineRouting.Host != "" || got.AppEngineHTTPTarget.AppEngineRouting.Service != "web" {
+		t.Fatalf("PatchJob host with routing = %+v, %v; want host empty and service web", got, err)
+	}
+
+	nilRoutingName := parent + "/jobs/ae-nil-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: nilRoutingName, Schedule: "0 * * * *",
+		AppEngineHTTPTarget: &driver.AppEngineHTTPTarget{RelativeURI: "/"},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err = m.PatchJob(ctx, patchHost(nilRoutingName), []string{"app_engine_http_target.app_engine_routing.host"})
+	if err != nil || got.AppEngineHTTPTarget.AppEngineRouting != nil {
+		t.Fatalf("PatchJob host without routing = %+v, %v; want routing nil", got, err)
+	}
+
+	pubName := parent + "/jobs/pub-routing"
+	if _, err := m.CreateJob(ctx, driver.JobConfig{
+		Name: pubName, Schedule: "0 * * * *",
+		PubsubTarget: &driver.PubsubTarget{TopicName: "projects/p/topics/t"},
+	}); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	got, err = m.PatchJob(ctx, patchHost(pubName), []string{"appEngineHttpTarget.appEngineRouting.host"})
+	if err != nil || got.AppEngineHTTPTarget != nil || got.PubsubTarget == nil {
+		t.Fatalf("PatchJob host on pubsub job = %+v, %v; want appEngineHttpTarget nil", got, err)
 	}
 }
 

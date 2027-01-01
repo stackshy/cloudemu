@@ -19,6 +19,7 @@ type armAccountBody struct {
 	Identity   *azureidentity.Identity `json:"identity"`
 	Properties *struct {
 		CustomSubDomainName string `json:"customSubDomainName"`
+		Restore             bool   `json:"restore"`
 	} `json:"properties"`
 }
 
@@ -66,6 +67,7 @@ func (h *CognitiveServicesHandler) createOrUpdateAccount(w http.ResponseWriter, 
 
 	if body.Properties != nil {
 		cfg.CustomDomain = body.Properties.CustomSubDomainName
+		cfg.Restore = body.Properties.Restore
 	}
 
 	a, err := h.svc.CreateAccount(r.Context(), cfg)

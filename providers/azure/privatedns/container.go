@@ -18,12 +18,14 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 	}), nil
 }
 
-// Purge deletes every private DNS zone in the resource group in.
+// Purge deletes every private DNS zone in the resource group in,
+// links included: the whole group goes away, so the refusal a plain
+// zone delete applies to linked zones does not hold here.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	all, err := m.ListPrivateZones(ctx, in.ResourceGroup)
 	if err != nil || in.ResourceGroup == "" {
 		return err
 	}
 
-	return containers.DeleteEach(all, func(v *driver.PrivateZone) error { return m.DeletePrivateZone(ctx, v.ResourceGroup, v.Name) })
+	return containers.DeleteEach(all, func(v *driver.PrivateZone) error { return m.deletePrivateZone(ctx, v.ResourceGroup, v.Name, true) })
 }

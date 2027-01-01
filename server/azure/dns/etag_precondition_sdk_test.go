@@ -222,3 +222,35 @@ func TestSDKAzureDNSZoneIfNoneMatch(t *testing.T) {
 		t.Fatalf("zone changed despite rejected create: tags %v", got.Tags)
 	}
 }
+
+// TestSDKAzureDNSZoneNameLetterCase asserts a zone is found under its name in
+// any letter case, by a create-only request and by a plain one.
+func TestSDKAzureDNSZoneNameLetterCase(t *testing.T) {
+	zones, _ := newDNSClients(t)
+	ctx := context.Background()
+	zone := armdns.Zone{Location: to.Ptr("global")}
+
+	if _, err := zones.CreateOrUpdate(ctx, testRG, "letter-case.com", zone, nil); err != nil {
+		t.Fatalf("Zones.CreateOrUpdate: %v", err)
+	}
+
+	_, err := zones.CreateOrUpdate(ctx, testRG, "Letter-Case.com", zone,
+		&armdns.ZonesClientCreateOrUpdateOptions{IfNoneMatch: to.Ptr("*")})
+	if !isStatus(err, 412) {
+		t.Fatalf("create-only over the zone: got %v, want 412", err)
+	}
+
+	zone.Tags = map[string]*string{"env": to.Ptr("dev")}
+	if _, err := zones.CreateOrUpdate(ctx, testRG, "Letter-Case.com", zone, nil); err != nil {
+		t.Fatalf("update of the zone: %v", err)
+	}
+
+	page, err := zones.NewListByResourceGroupPager(testRG, nil).NextPage(ctx)
+	if err != nil {
+		t.Fatalf("Zones.ListByResourceGroup: %v", err)
+	}
+
+	if len(page.Value) != 1 || page.Value[0].Tags["env"] == nil {
+		t.Fatalf("want one zone with the new tag, got %d zones", len(page.Value))
+	}
+}

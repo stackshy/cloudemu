@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -40,6 +41,21 @@ func (a *API) AutocompleteDocuments(ctx context.Context, service string, index s
 		},
 		func(ctx context.Context) ([]string, error) {
 			return a.Mock.AutocompleteDocuments(ctx, service, index, searchText, arg4, top)
+		})
+}
+
+func (a *API) CheckNameAvailability(ctx context.Context, name string, resourceType string) (*driver.NameAvailability, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckNameAvailability(ctx, name, resourceType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "CheckNameAvailability", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "resourceType": resourceType} },
+		func(ctx context.Context) (*driver.NameAvailability, error) {
+			return a.Mock.CheckNameAvailability(ctx, name, resourceType)
 		})
 }
 
@@ -396,6 +412,23 @@ func (a *API) GetIndexerStatus(ctx context.Context, service string, name string)
 		})
 }
 
+func (a *API) GetNSPConfiguration(ctx context.Context, resourceGroup string, name string, configName string) (*driver.NSPConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetNSPConfiguration(ctx, resourceGroup, name, configName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "GetNSPConfiguration", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "name": name, "configName": configName}
+		},
+		func(ctx context.Context) (*driver.NSPConfiguration, error) {
+			return a.Mock.GetNSPConfiguration(ctx, resourceGroup, name, configName)
+		})
+}
+
 func (a *API) GetPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string) (*driver.PrivateEndpointConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -484,6 +517,21 @@ func (a *API) GetSynonymMap(ctx context.Context, service string, name string) (*
 		func(ctx context.Context) (*driver.SynonymMap, error) { return a.Mock.GetSynonymMap(ctx, service, name) })
 }
 
+func (a *API) GetUsageBySubscriptionSKU(ctx context.Context, location string, skuName string) (*driver.QuotaUsage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetUsageBySubscriptionSKU(ctx, location, skuName)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "GetUsageBySubscriptionSKU", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location, "skuName": skuName} },
+		func(ctx context.Context) (*driver.QuotaUsage, error) {
+			return a.Mock.GetUsageBySubscriptionSKU(ctx, location, skuName)
+		})
+}
+
 func (a *API) IndexDocuments(ctx context.Context, service string, index string, actions []driver.IndexAction) ([]driver.IndexResult, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -566,6 +614,21 @@ func (a *API) ListIndexes(ctx context.Context, service string) ([]driver.Index, 
 		func(ctx context.Context) ([]driver.Index, error) { return a.Mock.ListIndexes(ctx, service) })
 }
 
+func (a *API) ListNSPConfigurations(ctx context.Context, resourceGroup string, name string) ([]driver.NSPConfiguration, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListNSPConfigurations(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "ListNSPConfigurations", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) ([]driver.NSPConfiguration, error) {
+			return a.Mock.ListNSPConfigurations(ctx, resourceGroup, name)
+		})
+}
+
 func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup string, name string) ([]driver.PrivateEndpointConnection, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -578,6 +641,21 @@ func (a *API) ListPrivateEndpointConnections(ctx context.Context, resourceGroup 
 		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
 		func(ctx context.Context) ([]driver.PrivateEndpointConnection, error) {
 			return a.Mock.ListPrivateEndpointConnections(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) ListPrivateLinkResources(ctx context.Context, resourceGroup string, name string) ([]driver.PrivateLinkResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListPrivateLinkResources(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "ListPrivateLinkResources", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) ([]driver.PrivateLinkResource, error) {
+			return a.Mock.ListPrivateLinkResources(ctx, resourceGroup, name)
 		})
 }
 
@@ -665,6 +743,21 @@ func (a *API) ListSynonymMaps(ctx context.Context, service string) ([]driver.Syn
 		func(ctx context.Context) ([]driver.SynonymMap, error) { return a.Mock.ListSynonymMaps(ctx, service) })
 }
 
+func (a *API) ListUsagesBySubscription(ctx context.Context, location string) ([]driver.QuotaUsage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListUsagesBySubscription(ctx, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "ListUsagesBySubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) ([]driver.QuotaUsage, error) {
+			return a.Mock.ListUsagesBySubscription(ctx, location)
+		})
+}
+
 func (a *API) PatchService(ctx context.Context, resourceGroup string, name string, upd driver.ServiceUpdate) (*driver.Service, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -711,6 +804,26 @@ func (a *API) PutSharedPrivateLink(ctx context.Context, resourceGroup string, na
 		},
 		func(ctx context.Context) (*driver.SharedPrivateLink, error) {
 			return a.Mock.PutSharedPrivateLink(ctx, resourceGroup, name, linkName, groupID, privateLinkID)
+		})
+}
+
+func (a *API) ReconcileNSPConfiguration(ctx context.Context, resourceGroup string, name string, configName string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReconcileNSPConfiguration(ctx, resourceGroup, name, configName)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "ReconcileNSPConfiguration", CanFail: true, OpKind: "arm"},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "name": name, "configName": configName}
+		},
+		func(ctx context.Context) error {
+			return a.Mock.ReconcileNSPConfiguration(ctx, resourceGroup, name, configName)
+		},
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.reconcileNSPConfigurationOperation(ctx, resourceGroup, name, configName)
 		})
 }
 
@@ -803,5 +916,37 @@ func (a *API) UpdateService(ctx context.Context, resourceGroup string, name stri
 		},
 		func(ctx context.Context) (*driver.Service, error) {
 			return a.Mock.UpdateService(ctx, resourceGroup, name, replicas, partitions, tags)
+		})
+}
+
+func (a *API) UpgradeService(ctx context.Context, resourceGroup string, name string) (*driver.Service, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpgradeService(ctx, resourceGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "UpgradeService", CanFail: true},
+		func() map[string]any { return map[string]any{"resourceGroup": resourceGroup, "name": name} },
+		func(ctx context.Context) (*driver.Service, error) {
+			return a.Mock.UpgradeService(ctx, resourceGroup, name)
+		})
+}
+
+func (a *API) UpsertPrivateEndpointConnection(ctx context.Context, resourceGroup string, name string, connName string, cfg driver.PrivateEndpointConnectionConfig) (*driver.PrivateEndpointConnection, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpsertPrivateEndpointConnection(ctx, resourceGroup, name, connName, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "azuresearch", Native: a.native, Operation: "UpsertPrivateEndpointConnection", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"resourceGroup": resourceGroup, "name": name, "connName": connName, "cfg": cfg}
+		},
+		func(ctx context.Context) (*driver.PrivateEndpointConnection, error) {
+			return a.Mock.UpsertPrivateEndpointConnection(ctx, resourceGroup, name, connName, cfg)
 		})
 }

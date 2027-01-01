@@ -15,4 +15,6 @@ This page lists what CloudEmu can do for CostExplorer on AWS. Only AWS has this 
 
 ## Not in scope
 
-Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
+- `GetCostAndUsage` and `GetCostForecast` `Filter` expressions support `And`, `Or`, `Not`, `Dimensions` on `SERVICE` (Cost Explorer display name), `REGION`, `RECORD_TYPE` (every line is `Usage`), and `LINKED_ACCOUNT` (every line belongs to the configured account ID) with absent, `EQUALS`, and/or `CASE_SENSITIVE` `MatchOptions`, and `Tags` with absent, `EQUALS`, `CASE_SENSITIVE`, and/or `ABSENT` `MatchOptions` (`ABSENT` without a `Key` matches resources that have no tags). Filters on `CostCategories`, `ProductAttributes`, other dimension keys, or other `MatchOptions` values return `ValidationException` (HTTP 400) rather than being ignored.
+- Malformed `Expression` inputs (empty expression, more than one root operator at a level, empty `And`/`Or` operand list, `Dimensions` missing `Key` or `Values`, `Tags` missing `Key` or `Values` without `ABSENT`, or `Tags` providing `Values` with `ABSENT`) return `ValidationException` (HTTP 400).
+- `GetDimensionValues` currently populates only the `SERVICE` dimension; `GetTags` does not accept `Filter`; `GetCostAndUsage` `GroupBy` supports only `DIMENSION`/`SERVICE` and ignores `NextPageToken`.

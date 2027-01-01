@@ -82,7 +82,7 @@ server/gcp/monitoring	debt	G1	G1-def-server-rules	3
 server/gcp/oauth	debt	G1	G1-def-server-rules	10
 server/gcp/pubsub	debt	G1	G1-def-server-rules	2
 server/gcp/resourcemanager	debt	G1	G1-def-server-rules	2
-server/gcp/secretmanager	debt	G1	G1-def-server-rules	3
+server/gcp/secretmanager	debt	G1	G1-def-server-rules
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules
 server/gcp/vpc	debt	G1	G1-def-server-rules	9

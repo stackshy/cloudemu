@@ -7,6 +7,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -69,7 +70,7 @@ func (m *Mock) CreateFirestoreDatabase(_ context.Context, db driver.FirestoreDat
 		m.databases = make(map[string]bool)
 	}
 
-	m.databases[databaseKey(db.Project, db.DatabaseID)] = true
+	m.databases[firestorevalue.DatabaseKey(db.Project, db.DatabaseID)] = true
 
 	return m.withRetention(db), nil
 }

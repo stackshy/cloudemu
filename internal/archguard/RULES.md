@@ -240,7 +240,9 @@ Two other changes need a row too:
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.SetUnhealthyNodeReplacement([]string, bool) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.SetVisibleToAllUsers([]string, bool) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/emr/driver.EMR.TerminateJobFlows([]string) error` | break | #2065: the EMR methods take a context and return errors, so recording and faults reach them |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/azuresearch/driver.SearchControl.PutPrivateEndpointConnection` | allow | #2371: the server writes with UpsertPrivateEndpointConnection, which also takes the description |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/azuresearch/driver.SearchControl.UpdateService` | allow | #2171: the server patches with PatchService, which also takes the identity and disableLocalAuth |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/datafactory/driver.Factories.UpdateFactory` | allow | #2372: the server patches with PatchFactory, which also takes publicNetworkAccess and If-Match |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/iam/driver.AzureTokens.IssueToken` | allow | #2128: the server asks with RequestToken, which refuses an unknown grant type |
 | `internal/archguard/testdata/gate_stages.txt` | `aws:lock` | stage | #2065: this cloud has no management locks |
 | `internal/archguard/testdata/gate_stages.txt` | `aws:parent` | stage | #2065: the server checks in this place that the parent resource exists |
