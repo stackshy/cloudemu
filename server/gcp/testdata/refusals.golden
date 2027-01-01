@@ -862,6 +862,9 @@
 == subnetwork patch fingerprint
 412 application/json
 {"error":{"code":412,"message":"Precondition Failed","errors":[{"message":"Precondition Failed","domain":"global","reason":"conditionNotMet"}]}}
+== subnetwork patch without a fingerprint
+412 application/json
+{"error":{"code":412,"message":"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.","errors":[{"message":"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.","domain":"global","reason":"conditionNotMet"}]}}
 == subnetwork patch role
 400 application/json
 {"error":{"code":400,"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","errors":[{"message":"Invalid value for field 'resource.role': 'BAD'. Must be ACTIVE or BACKUP.","domain":"global","reason":"invalid"}]}}
