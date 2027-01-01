@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -44,5 +45,30 @@ func TestSDKWriteEntriesToMissingProject(t *testing.T) {
 		LogName: "organizations/123/logs/app", Entries: []*logging.LogEntry{{TextPayload: "org"}},
 	}).Context(ctx).Do(); err != nil {
 		t.Errorf("write to an organization log: %v", err)
+	}
+
+	org, err := svc.Entries.List(&logging.ListLogEntriesRequest{
+		ResourceNames: []string{"organizations/123"}, Filter: `logName="organizations/123/logs/app"`,
+	}).Context(ctx).Do()
+	if err != nil || len(org.Entries) != 1 || org.Entries[0].TextPayload != "org" ||
+		org.Entries[0].LogName != "organizations/123/logs/app" {
+		t.Errorf("organization log = %+v, %v; want the written entry", org, err)
+	}
+
+	_, err = svc.Entries.Write(&logging.WriteLogEntriesRequest{PartialSuccess: true, Entries: []*logging.LogEntry{
+		{LogName: "projects/" + testProject + "/logs/partial", TextPayload: "kept"},
+		{LogName: "projects/nobody-made-this/logs/app", TextPayload: "dropped"},
+	}}).Context(ctx).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusForbidden || !strings.Contains(apiErr.Body, "logEntryErrors") {
+		t.Errorf("partial write = %v, want 403 with logEntryErrors", err)
+	}
+
+	kept, err := svc.Entries.List(&logging.ListLogEntriesRequest{
+		ResourceNames: []string{"projects/" + testProject}, Filter: `logName="projects/` + testProject + `/logs/partial"`,
+	}).Context(ctx).Do()
+	if err != nil || len(kept.Entries) != 1 || kept.Entries[0].TextPayload != "kept" {
+		t.Errorf("entries after a partial write = %+v, %v; want the one of %s", kept, err, testProject)
 	}
 }

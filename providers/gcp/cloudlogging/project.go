@@ -17,13 +17,15 @@ func (m *Mock) SetProjects(projects scope.Containers) {
 	m.projects = projects
 }
 
-// checkProjects refuses a write with a log in a project that does not exist or
-// is pending deletion. Logs of organizations, folders and billing accounts are
+// checkProjects returns, by index, the entries of a write whose log is in a
+// project that does not exist or is pending deletion. Logs of organizations, folders and billing accounts are
 // not checked, and a malformed log name is left to the entry checks.
-func (m *Mock) checkProjects(ctx context.Context, req *driver.WriteEntriesRequest) error {
+func (m *Mock) checkProjects(ctx context.Context, req *driver.WriteEntriesRequest) map[int]error {
 	if m.projects == nil {
 		return nil
 	}
+
+	refused := map[int]error{}
 
 	for i := range req.Entries {
 		parent, _, ok := splitLogName(cmp.Or(req.Entries[i].LogName, req.LogName))
@@ -32,9 +34,9 @@ func (m *Mock) checkProjects(ctx context.Context, req *driver.WriteEntriesReques
 		}
 
 		if err := rmdriver.CheckProject(ctx, m.projects, parent); err != nil {
-			return errors.Newf(errors.PermissionDenied, "Permission denied on resource project %s.", parent)
+			refused[i] = errors.Newf(errors.PermissionDenied, "Permission denied on resource project %s.", parent)
 		}
 	}
 
-	return nil
+	return refused
 }

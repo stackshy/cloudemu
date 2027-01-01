@@ -2,6 +2,7 @@ package gcp_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -28,5 +29,51 @@ func TestLogEntriesNeedAProject(t *testing.T) {
 
 	if err := write("projects/ghost/logs/app"); !cerrors.IsPermissionDenied(err) {
 		t.Errorf("write to a missing project = %v, want PermissionDenied", err)
+	}
+
+	stored := func(logName string) []string {
+		out, _, err := p.CloudLogging.ListEntries(ctx, &logdriver.ListEntriesRequest{
+			ResourceNames: []string{"projects/demo"}, Filter: `logName="` + logName + `"`,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		texts := []string{}
+		for i := range out {
+			texts = append(texts, out[i].TextPayload)
+		}
+
+		return texts
+	}
+
+	if got := stored("projects/demo/logs/app"); !slices.Equal(got, []string{"x"}) {
+		t.Errorf("stored entries = %v, want [x]", got)
+	}
+
+	mixed := func(partial bool) error {
+		return p.CloudLogging.WriteEntries(ctx, &logdriver.WriteEntriesRequest{
+			PartialSuccess: partial,
+			Entries: []logdriver.GCPLogEntry{
+				{LogName: "projects/demo/logs/mixed", TextPayload: "kept"},
+				{LogName: "projects/ghost/logs/app", TextPayload: "dropped"},
+			},
+		})
+	}
+
+	if err := mixed(false); !cerrors.IsPermissionDenied(err) || len(stored("projects/demo/logs/mixed")) != 0 {
+		t.Errorf("whole batch = %v, stored %v; want PermissionDenied and none", err, stored("projects/demo/logs/mixed"))
+	}
+
+	err := mixed(true)
+
+	detail, ok := cerrors.DetailOf[logdriver.EntryFailures](err)
+	if !cerrors.IsPermissionDenied(err) || !ok || len(detail.Entries) != 1 ||
+		!cerrors.IsPermissionDenied(detail.Entries[1]) {
+		t.Errorf("partial write = %v, detail %v; want index 1 refused", err, detail.Entries)
+	}
+
+	if got := stored("projects/demo/logs/mixed"); !slices.Equal(got, []string{"kept"}) {
+		t.Errorf("stored after partial write = %v, want [kept]", got)
 	}
 }
