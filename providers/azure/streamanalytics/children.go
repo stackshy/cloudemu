@@ -41,8 +41,19 @@ func (m *Mock) CreateOrUpdateChild(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.jobs.Has(jobKey(sub, rg, job)) {
+	parent, ok := m.jobs.Get(jobKey(sub, rg, job))
+	if !ok {
 		return driver.Child{}, false, cerrors.Newf(cerrors.NotFound, "streaming job %q not found", job)
+	}
+
+	// Credentials of a running job cannot be replaced: Azure requires the
+	// job to be stopped before an input or output is updated.
+	if (kind == "inputs" || kind == "outputs") &&
+		(parent.JobState == JobStateRunning || parent.JobState == JobStateDegraded) {
+		if _, existed := m.children.Get(childKey(sub, rg, job, kind, name)); existed {
+			return driver.Child{}, false, cerrors.Newf(cerrors.FailedPrecondition,
+				"streaming job %q is running: stop the job before updating its %s", job, kind)
+		}
 	}
 
 	k := childKey(sub, rg, job, kind, name)
