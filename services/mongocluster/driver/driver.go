@@ -124,12 +124,19 @@ type ConnectionStringEntry struct {
 // explicit value, so a PATCH overlays only what it names. AdministratorPassword is
 // write-only: it is stored transiently to shape the connection string but never
 // echoed.
+// RestoreParameters locates the cluster a PointInTimeRestore create copies from.
+type RestoreParameters struct {
+	SourceResourceID string
+	PointInTimeUTC   string
+}
+
 type ClusterInput struct {
 	Tags                  map[string]string
 	AdministratorUserName *string
 	AdministratorPassword *string
 	ServerVersion         *string
 	CreateMode            *string
+	RestoreParameters     *RestoreParameters
 	PublicNetworkAccess   *string
 	PreviewFeatures       []string
 	Compute               *Compute
