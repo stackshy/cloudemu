@@ -235,3 +235,33 @@ func TestHPATargetsColumn(t *testing.T) {
 		assert.Equal(t, tc.want, tableRowByName(t, table, tc.name)[columnIndex(t, table, "Targets")], tc.name)
 	}
 }
+
+func TestNodeStatusColumnShowsCordon(t *testing.T) {
+	nodes := newTableFixture(t) + "/api/v1/nodes"
+	node := nodes + "/cloudemu-node-0"
+
+	// The steps build on each other: each patch changes the same node.
+	steps := []struct{ name, url, patch, want string }{
+		{"fresh", "", "", "Ready"},
+		{"cordoned", node, `{"spec":{"unschedulable":true}}`, "Ready,SchedulingDisabled"},
+		{
+			"cordoned and not ready", node + "/status",
+			`{"status":{"conditions":[{"type":"Ready","status":"False"}]}}`, "NotReady,SchedulingDisabled",
+		},
+		{"uncordoned and not ready", node, `{"spec":{"unschedulable":false}}`, "NotReady"},
+		{"no Ready condition", node + "/status", `{"status":{"conditions":[]}}`, "Unknown"},
+		{"cordoned, no Ready condition", node, `{"spec":{"unschedulable":true}}`, "Unknown,SchedulingDisabled"},
+	}
+
+	for _, step := range steps {
+		if step.patch != "" {
+			resp := patchMerge(t, step.url, step.patch)
+			resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode, step.name)
+		}
+
+		table := getTable(t, nodes)
+		row := tableRowByName(t, table, "cloudemu-node-0")
+		assert.Equal(t, step.want, row[columnIndex(t, table, "Status")], step.name)
+	}
+}
