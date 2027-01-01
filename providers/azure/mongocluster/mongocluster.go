@@ -107,6 +107,16 @@ func (m *Mock) CreateOrUpdateCluster(
 	k := clusterKey(sub, rg, name)
 
 	existing, existed := m.clusters.Get(k)
+
+	// A PointInTimeRestore copies an existing cluster, so a source that is not
+	// here is a NotFound and nothing is created (#2564). An existing target is
+	// left alone: repeating a successful request must keep working, even after
+	// the source has been deleted.
+	if !existed {
+		if err := m.requireRestoreSource(sub, in); err != nil {
+			return driver.Cluster{}, false, err
+		}
+	}
 	created := !existed
 
 	var c driver.Cluster
@@ -326,6 +336,67 @@ func validateCluster(sub, rg, name, location string) error {
 	default:
 		return nil
 	}
+}
+
+// The restore source messages are kept as constants so a long literal does not
+// push the call sites past the line limit.
+const (
+	restoreSourceRequired    = "restoreParameters.sourceResourceId is required for a PointInTimeRestore"
+	restoreSourceNotACluster = "restoreParameters.sourceResourceId %q is not a mongoCluster resource id"
+
+	// clusterResourceIDSegments is the number of segments in a mongoCluster ARM id:
+	// subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}.
+	clusterResourceIDSegments = 8
+)
+
+// restoreCreateMode is the createMode that copies an existing cluster.
+const restoreCreateMode = "pointintimerestore"
+
+// requireRestoreSource refuses a restore whose source cluster is missing, so a
+// broken restore script fails the way Azure fails it instead of leaving an empty
+// cluster that reports Ready (#2564).
+func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
+	if in == nil || in.CreateMode == nil || !strings.EqualFold(*in.CreateMode, restoreCreateMode) {
+		return nil
+	}
+
+	if in.RestoreParameters == nil || in.RestoreParameters.SourceResourceID == "" {
+		return cerrors.New(cerrors.InvalidArgument, restoreSourceRequired)
+	}
+
+	sourceSub, sourceRG, sourceName := splitClusterResourceID(sub, in.RestoreParameters.SourceResourceID)
+	if sourceName == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, restoreSourceNotACluster, in.RestoreParameters.SourceResourceID)
+	}
+
+	if _, ok := m.clusters.Get(clusterKey(sourceSub, sourceRG, sourceName)); !ok {
+		return cerrors.Newf(cerrors.NotFound, "source cluster %q not found", in.RestoreParameters.SourceResourceID)
+	}
+
+	return nil
+}
+
+// splitClusterResourceID reads the subscription, resource group and name out of a
+// mongoCluster ARM resource id. The id is read by position, so a resource group
+// named "subscriptions" or a foreign namespace cannot pass for a mongoCluster,
+// and the name comes back empty when the id is not one.
+func splitClusterResourceID(fallbackSub, id string) (sub, rg, name string) {
+	sub = fallbackSub
+	parts := strings.Split(strings.Trim(id, "/"), "/")
+
+	if len(parts) != clusterResourceIDSegments {
+		return sub, "", ""
+	}
+
+	if !strings.EqualFold(parts[0], "subscriptions") ||
+		!strings.EqualFold(parts[2], "resourceGroups") ||
+		!strings.EqualFold(parts[4], "providers") ||
+		!strings.EqualFold(parts[5], driver.ProviderNamespace) ||
+		!strings.EqualFold(parts[6], driver.ClusterType) {
+		return sub, "", ""
+	}
+
+	return parts[1], parts[3], parts[7]
 }
 
 // cloneStorage deep-copies a storage block so callers never alias the backing store.

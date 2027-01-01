@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/operations"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
@@ -399,4 +400,41 @@ func TestPatchDatasetLabels(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "ml", updated.Labels["team"])
 	assert.Equal(t, "keep", updated.DisplayName, "display name must be preserved when only labels are masked")
+}
+
+func TestRAGEngineConfigIsCopiedAndShaped(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	set := func(payload any) (*driver.RAGEngineConfig, map[string]any, error) {
+		in := map[string]any{"scaled": payload}
+		out, _, err := m.UpdateRAGEngineConfig(ctx,
+			&driver.RAGEngineConfig{Project: "proj", Location: "us-central1", ManagedDB: in})
+
+		return out, in, err
+	}
+
+	out, in, err := set(map[string]any{})
+	require.NoError(t, err)
+
+	in["basic"] = map[string]any{}
+	out.ManagedDB["basic"] = map[string]any{}
+
+	read, err := m.GetRAGEngineConfig(ctx, "proj", "us-central1")
+	require.NoError(t, err)
+	read.ManagedDB["spanner"] = map[string]any{}
+
+	read, err = m.GetRAGEngineConfig(ctx, "proj", "us-central1")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"scaled": map[string]any{}}, read.ManagedDB)
+
+	_, _, err = m.UpdateRAGEngineConfig(ctx, &driver.RAGEngineConfig{
+		Project: "proj", Location: "us-central1", ManagedDB: map[string]any{"enterprise": map[string]any{}},
+	})
+	require.NoError(t, err)
+
+	for _, bad := range []any{true, "x", nil} {
+		_, _, err = set(bad)
+		assert.True(t, cerrors.IsInvalidArgument(err), "payload %v: %v", bad, err)
+	}
 }

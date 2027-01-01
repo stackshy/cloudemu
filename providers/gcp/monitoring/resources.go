@@ -50,7 +50,10 @@ type resource struct {
 
 // GCPCreate validates doc, assigns its name and stores it.
 func (m *Mock) GCPCreate(ctx context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error) {
-	out, fires, err := m.createUnderLock(kind, parent, id, cloneDoc(doc))
+	doc = cloneDoc(doc)
+	m.channelsByProjectID(kind, parent, doc)
+
+	out, fires, err := m.createUnderLock(kind, parent, id, doc)
 
 	// A new policy may fire at once. Deliver after gcpMu is released.
 	m.deliver(ctx, fires)
@@ -221,6 +224,8 @@ func (m *Mock) GCPUpdate(
 	ctx context.Context, kind, name string, doc map[string]any, mask []string,
 ) (map[string]any, error) {
 	doc = cloneDoc(doc)
+	parent, _, _ := strings.Cut(name, "/alertPolicies/")
+	m.channelsByProjectID(kind, parent, doc)
 
 	m.gcpMu.Lock()
 	defer m.gcpMu.Unlock()

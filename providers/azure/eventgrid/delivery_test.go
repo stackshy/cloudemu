@@ -35,6 +35,10 @@ func newWebhookReceiver(t *testing.T) *webhookReceiver {
 
 	wh := &webhookReceiver{}
 	wh.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		var batch []deliveryEvent
 		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
 			w.WriteHeader(http.StatusBadRequest)
@@ -170,6 +174,10 @@ func TestPutEventsWebHookRecursionBounded(t *testing.T) {
 	var deliveries atomic.Int32
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		deliveries.Add(1)
 
 		// Seed the depth from the header exactly as the real PublishHandler
@@ -261,7 +269,6 @@ func TestDeliveryDoesNotBlockPublish(t *testing.T) {
 func TestDeliveryFullQueueCountsDrops(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
-	m.deliveries = lifecycle.NewPool(m.opts, "test", 1, 1)
 	mon := &fakeMonitoring{}
 	m.SetMonitoring(mon)
 
@@ -271,6 +278,12 @@ func TestDeliveryFullQueueCountsDrops(t *testing.T) {
 
 	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "sub1", EventBus: "orders", Description: destinationJSON(hook.URL)})
 	require.NoError(t, err)
+
+	// The small pool comes after the subscription, so its validation request
+	// takes none of the places.
+	first := m.deliveries
+	t.Cleanup(func() { _ = first.Close() })
+	m.deliveries = lifecycle.NewPool(m.opts, "test", 1, 1)
 
 	res, err := m.PutEvents(ctx, orderEvents(5))
 	require.NoError(t, err)

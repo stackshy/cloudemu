@@ -73,6 +73,7 @@ cmd/cloudemu:TestPersistRestorePolicy/P06
 cmd/cloudemu:TestPersistRestorePolicy/P14
 cmd/cloudemu:TestPersistRestorePolicy/P14-empty-sections
 cmd/cloudemu:TestPollTCP
+cmd/cloudemu:TestPortChecksFollowServeFlags
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
@@ -311,6 +312,7 @@ cmd/cloudemu:TestWaitForEndpointsTimeout
 cmd/cloudemu:TestWaitServerReady
 cmd/cloudemu:TestWriteDoctorReportAllClear
 cmd/cloudemu:TestWriteDoctorReportBlockingPort
+cmd/cloudemu:TestWriteEnvPrintsTheOCIOnRamp
 internal/servetest:TestAzureCLIProxy
 internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestCheckErrorsGoldenRoundTrip

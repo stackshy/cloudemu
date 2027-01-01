@@ -11,6 +11,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -19,7 +20,6 @@ const (
 	metricsSuffix       = "/providers/microsoft.insights/metrics"
 	metricDefsSuffix    = "/providers/microsoft.insights/metricdefinitions"
 	metricNSSuffix      = "/providers/microsoft.insights/metricnamespaces"
-	defaultRegion       = "eastus"
 	defaultIntervalPT   = "PT1M"
 	intervalFull        = "FULL"
 	defaultTimespanHour = time.Hour
@@ -279,10 +279,7 @@ func (h *MetricsHandler) listMetrics(w http.ResponseWriter, r *http.Request) {
 		value = append(value, h.metricEntry(r.Context(), resourceID, uri, namespace, name, aggs, win))
 	}
 
-	region := resourceLocation(r, h.router, resourceID)
-	if region == "" {
-		region = defaultRegion
-	}
+	region := computedriver.ResourceLocationOf(h.mon, resourceLocation(r, h.router, resourceID))
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
 		"timespan":       win.start.Format(time.RFC3339) + "/" + win.end.Format(time.RFC3339),

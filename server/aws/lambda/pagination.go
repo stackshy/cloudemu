@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"net/url"
 	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // defaultMaxItems is the page size Lambda applies when ListFunctions omits
@@ -29,7 +31,7 @@ func pageWindow(total int, form url.Values) (start, end int, nextMarker string, 
 		}
 	}
 
-	end = start + maxItems
+	end = pagination.End(start, maxItems, total)
 	if end >= total {
 		return start, total, "", false
 	}

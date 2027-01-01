@@ -115,6 +115,7 @@ providers/gcp/kms RestoreCryptoKeyVersion | FailedPrecondition |  | 400 failedPr
 providers/gcp/kms UpdateCryptoKeyPrimaryVersion | FailedPrecondition |  | 400 failedPrecondition | the primary version must be ENABLED
 providers/gcp/kms UpdateCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | cannot move version from %s to %s
 providers/gcp/kms errUnsupportedAlg | FailedPrecondition |  | 400 failedPrecondition | algorithm %s is not supported by the emulator's data plane
+providers/gcp/kms nextAutokey | Aborted |  | 409 aborted | etag mismatch on %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s has purpose %s; this operation requires %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s is not enabled, current state is: %s
 providers/gcp/loadbalancer CheckGCPUnused | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'

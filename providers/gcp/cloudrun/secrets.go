@@ -49,11 +49,21 @@ func (m *Mock) resolveSecrets(ctx context.Context, project string, in []driver.C
 	return out, nil
 }
 
+// SetProjectNumberResolver lets a secret name its project by number. The
+// factory calls it once, before the provider is used.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) { m.projectID = fn }
+
 // secretValue reads one version of a secret named by id or by
 // projects/{p}/secrets/{id}.
 func (m *Mock) secretValue(ctx context.Context, project, name, version string) (string, error) {
 	if rest, ok := strings.CutPrefix(name, "projects/"); ok {
 		project, _, _ = strings.Cut(rest, "/")
+	}
+
+	if m.projectID != nil {
+		if id, ok := m.projectID(project); ok {
+			project = id
+		}
 	}
 
 	id := lastSegment(name)

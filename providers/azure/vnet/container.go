@@ -41,30 +41,29 @@ func resourceTypes() []string {
 }
 
 // Holds returns the id of a network resource in the resource group in, or "".
-// A record knows its group and not its subscription, as Purge does.
 func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
-	tagged := func(tags map[string]string, key, id string) (scope.Scope, string) {
-		return scope.Scope{ResourceGroup: tags[key]}, id
+	tagged := func(sub string, tags map[string]string, key, id string) (scope.Scope, string) {
+		return scope.Scope{Subscription: sub, ResourceGroup: tags[key]}, id
 	}
 
 	id := cmp.Or(
 		containers.Held(m.nics, in, providerNamespace, "networkInterfaces", func(v *nicData) (scope.Scope, string) {
-			return scope.Scope{ResourceGroup: v.ResourceGroup}, v.Name
+			return scope.Scope{Subscription: v.Subscription, ResourceGroup: v.ResourceGroup}, v.Name
 		}),
 		containers.Held(m.natGateways, in, providerNamespace, "natGateways", func(v *natGatewayData) (scope.Scope, string) {
-			return tagged(v.Tags, tagNATGatewayGroup, v.ID)
+			return tagged(v.Subscription, v.Tags, tagNATGatewayGroup, v.ID)
 		}),
 		containers.Held(m.eips, in, providerNamespace, "publicIPAddresses", func(v *eipData) (scope.Scope, string) {
-			return tagged(v.Tags, tagPublicIPGroup, v.AllocationID)
+			return tagged(v.Subscription, v.Tags, tagPublicIPGroup, v.AllocationID)
 		}),
 		containers.Held(m.vpcs, in, providerNamespace, "virtualNetworks", func(v *vpcData) (scope.Scope, string) {
-			return tagged(v.Tags, armVNetRGTag, v.ID)
+			return tagged(v.Subscription, v.Tags, armVNetRGTag, v.ID)
 		}),
 		containers.Held(m.securityGroups, in, providerNamespace, "networkSecurityGroups", func(v *sgData) (scope.Scope, string) {
-			return tagged(v.Tags, tagNSGGroup, v.ID)
+			return tagged(v.Subscription, v.Tags, tagNSGGroup, v.ID)
 		}),
 		containers.Held(m.routeTables, in, providerNamespace, "routeTables", func(v *routeTableData) (scope.Scope, string) {
-			return tagged(v.Tags, tagRouteTableGroup, v.ID)
+			return tagged(v.Subscription, v.Tags, tagRouteTableGroup, v.ID)
 		}),
 	)
 
@@ -73,31 +72,43 @@ func (m *Mock) Holds(_ context.Context, in scope.Scope) (string, error) {
 
 // heldNative looks at the resources that only Azure has.
 func (m *Mock) heldNative(in scope.Scope) string {
-	group := func(rg, name string) (scope.Scope, string) { return scope.Scope{ResourceGroup: rg}, name }
+	group := func(sub, rg, name string) (scope.Scope, string) {
+		return scope.Scope{Subscription: sub, ResourceGroup: rg}, name
+	}
 
 	return cmp.Or(
 		containers.HeldValue(m.azureASGs, in, providerNamespace, "applicationSecurityGroups",
 			func(v *driver.AzureApplicationSecurityGroup) (scope.Scope, string) {
-				return group(v.ResourceGroup, v.Name)
+				return group(v.Subscription, v.ResourceGroup, v.Name)
 			}),
 		containers.HeldValue(m.azurePrefixes, in, providerNamespace, "publicIPPrefixes",
-			func(v *driver.AzurePublicIPPrefix) (scope.Scope, string) { return group(v.ResourceGroup, v.Name) }),
+			func(v *driver.AzurePublicIPPrefix) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
 		containers.HeldValue(m.azureGWConnections, in, providerNamespace, "connections",
 			func(v *driver.AzureVirtualNetworkGatewayConnection) (scope.Scope, string) {
-				return group(v.ResourceGroup, v.Name)
+				return group(v.Subscription, v.ResourceGroup, v.Name)
 			}),
 		containers.HeldValue(m.azureVNGateways, in, providerNamespace, "virtualNetworkGateways",
 			func(v *driver.AzureVirtualNetworkGateway) (scope.Scope, string) {
-				return group(v.ResourceGroup, v.Name)
+				return group(v.Subscription, v.ResourceGroup, v.Name)
 			}),
 		containers.HeldValue(m.azureLNGateways, in, providerNamespace, "localNetworkGateways",
-			func(v *driver.AzureLocalNetworkGateway) (scope.Scope, string) { return group(v.ResourceGroup, v.Name) }),
+			func(v *driver.AzureLocalNetworkGateway) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
 		containers.HeldValue(m.azurePrivateEndpoints, in, providerNamespace, "privateEndpoints",
-			func(v *driver.AzurePrivateEndpoint) (scope.Scope, string) { return group(v.ResourceGroup, v.Name) }),
+			func(v *driver.AzurePrivateEndpoint) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
 		containers.HeldValue(m.azurePrivateLinkServices, in, providerNamespace, "privateLinkServices",
-			func(v *driver.AzurePrivateLinkService) (scope.Scope, string) { return group(v.ResourceGroup, v.Name) }),
+			func(v *driver.AzurePrivateLinkService) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
 		containers.HeldValue(m.azureNetResources, in, providerNamespace, "networkResources",
-			func(v *driver.AzureNetworkResource) (scope.Scope, string) { return group(v.ResourceGroup, v.Name) }),
+			func(v *driver.AzureNetworkResource) (scope.Scope, string) {
+				return group(v.Subscription, v.ResourceGroup, v.Name)
+			}),
 	)
 }
 
@@ -106,31 +117,35 @@ func (m *Mock) heldNative(in scope.Scope) string {
 // attached any more; a NAT gateway lets go of its public IP before that is
 // released. What uses a resource from another group does not keep it.
 func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
+	ctx = scope.Covering(ctx, in)
 	rg := in.ResourceGroup
 	if rg == "" {
 		return nil
 	}
 
+	nsgOwner := func(v *sgData) (string, string) { return v.Subscription, v.Tags[tagNSGGroup] }
+	rtOwner := func(v *routeTableData) (string, string) { return v.Subscription, v.Tags[tagRouteTableGroup] }
+
 	nics, err := m.ListNetworkInterfaces(ctx, rg)
 	err = errors.Join(err,
 		containers.DeleteEach(nics, func(v *driver.AzureNIC) error {
-			return m.DeleteNetworkInterface(ctx, v.ResourceGroup, v.Name)
+			return m.DeleteNetworkInterface(scope.WithSubscription(ctx, v.Subscription), v.ResourceGroup, v.Name)
 		}),
-		purgeTagged(m.natGateways, rg, func(v *natGatewayData) string { return v.Tags[tagNATGatewayGroup] },
+		purgeTagged(ctx, m.natGateways, rg, func(v *natGatewayData) (string, string) { return v.Subscription, v.Tags[tagNATGatewayGroup] },
 			func(id string) error { return m.deleteNATGateway(ctx, id) }),
-		purgeTagged(m.eips, rg, func(v *eipData) string { return v.Tags[tagPublicIPGroup] },
+		purgeTagged(ctx, m.eips, rg, func(v *eipData) (string, string) { return v.Subscription, v.Tags[tagPublicIPGroup] },
 			func(id string) error { return m.releaseAddress(ctx, id) }),
-		purgeTagged(m.vpcs, rg, func(v *vpcData) string { return v.Tags[armVNetRGTag] }, func(id string) error {
+		purgeTagged(ctx, m.vpcs, rg, func(v *vpcData) (string, string) { return v.Subscription, v.Tags[armVNetRGTag] }, func(id string) error {
 			m.DeleteAzureVNetMetadata(ctx, id)
 
 			return m.deleteVPC(ctx, id)
 		}),
-		purgeTagged(m.securityGroups, rg, func(v *sgData) string { return v.Tags[tagNSGGroup] }, func(id string) error {
+		purgeTagged(ctx, m.securityGroups, rg, nsgOwner, func(id string) error {
 			m.DeleteAzureNSGMetadata(ctx, id)
 
 			return m.deleteSecurityGroup(ctx, id)
 		}),
-		purgeTagged(m.routeTables, rg, func(v *routeTableData) string { return v.Tags[tagRouteTableGroup] }, func(id string) error {
+		purgeTagged(ctx, m.routeTables, rg, rtOwner, func(id string) error {
 			m.DeleteAzureRouteTableMetadata(ctx, id)
 
 			return m.deleteRouteTable(ctx, id)
@@ -144,13 +159,19 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 // purgeTagged deletes the records of s whose group is rg, by their key, which
 // is their id.
-func purgeTagged[T any](s *memstore.Store[*T], rg string, group func(*T) string, del func(id string) error) error {
+func purgeTagged[T any](
+	ctx context.Context, s *memstore.Store[*T], rg string, group func(*T) (sub, rg string), del func(id string) error,
+) error {
 	keys := s.Keys()
 	slices.Sort(keys)
 
 	return containers.DeleteEach(keys, func(id *string) error {
 		v, ok := s.Get(*id)
-		if !ok || !strings.EqualFold(group(v), rg) {
+		if !ok {
+			return nil
+		}
+
+		if sub, have := group(v); !strings.EqualFold(have, rg) || !scope.Lists(ctx, sub) {
 			return nil
 		}
 
@@ -203,13 +224,13 @@ func (m *Mock) AllNetworkResources() []driver.AzureNetworkResource {
 
 // taggedID is the ARM id of a resource whose group and name are in its tags, or
 // "" when it was not created through ARM.
-func (m *Mock) taggedID(ctx context.Context, tags map[string]string, groupTag, nameTag, kind string) string {
+func (m *Mock) taggedID(ctx context.Context, sub string, tags map[string]string, groupTag, nameTag, kind string) string {
 	rg, name := tags[groupTag], tags[nameTag]
 	if rg == "" || name == "" {
 		return ""
 	}
 
-	return m.resourceID(ctx, rg, kind, name)
+	return m.resourceID(scope.WithSubscription(ctx, sub), rg, kind, name)
 }
 
 func (m *Mock) vnetID(ctx context.Context, id string) string {
@@ -218,7 +239,7 @@ func (m *Mock) vnetID(ctx context.Context, id string) string {
 		return ""
 	}
 
-	return m.taggedID(ctx, v.Tags, armVNetRGTag, armVNetNameTag, "virtualNetworks")
+	return m.taggedID(ctx, v.Subscription, v.Tags, armVNetRGTag, armVNetNameTag, "virtualNetworks")
 }
 
 func (m *Mock) subnetID(ctx context.Context, id string) string {
@@ -236,7 +257,7 @@ func (m *Mock) nsgID(ctx context.Context, id string) string {
 		return ""
 	}
 
-	return m.taggedID(ctx, sg.Tags, tagNSGGroup, tagNSGName, "networkSecurityGroups")
+	return m.taggedID(ctx, sg.Subscription, sg.Tags, tagNSGGroup, tagNSGName, "networkSecurityGroups")
 }
 
 func (m *Mock) routeTableID(ctx context.Context, id string) string {
@@ -245,7 +266,7 @@ func (m *Mock) routeTableID(ctx context.Context, id string) string {
 		return ""
 	}
 
-	return m.taggedID(ctx, rt.Tags, tagRouteTableGroup, armRouteTableNameTag, "routeTables")
+	return m.taggedID(ctx, rt.Subscription, rt.Tags, tagRouteTableGroup, armRouteTableNameTag, "routeTables")
 }
 
 func (m *Mock) natGatewayID(ctx context.Context, id string) string {
@@ -254,7 +275,7 @@ func (m *Mock) natGatewayID(ctx context.Context, id string) string {
 		return ""
 	}
 
-	return m.taggedID(ctx, n.Tags, tagNATGatewayGroup, tagNATGatewayName, "natGateways")
+	return m.taggedID(ctx, n.Subscription, n.Tags, tagNATGatewayGroup, tagNATGatewayName, "natGateways")
 }
 
 func (m *Mock) publicIPID(ctx context.Context, id string) string {
@@ -263,5 +284,5 @@ func (m *Mock) publicIPID(ctx context.Context, id string) string {
 		return ""
 	}
 
-	return m.taggedID(ctx, e.Tags, tagPublicIPGroup, tagPublicIPName, "publicIPAddresses")
+	return m.taggedID(ctx, e.Subscription, e.Tags, tagPublicIPGroup, tagPublicIPName, "publicIPAddresses")
 }

@@ -21,6 +21,8 @@ providers/azure/aks DeleteAgentPool | FailedPrecondition |  | table of server/az
 providers/azure/aks ListClusterCredentials | FailedPrecondition | LocalAccountsDisabled | table of server/azure/aks | Getting static credential is not allowed because this cluster is set to disable local accounts.
 providers/azure/apimanagement checkIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of API Management service %q
 providers/azure/apimanagement childIfMatch | Aborted |  | 412 PreconditionFailed | the If-Match etag %s does not match the current state of %s %q
+providers/azure/appconfiguration PurgeDeleted | FailedPrecondition |  | 409 Conflict | configuration store %q has purge protection and is purged only when its retention ends
+providers/azure/appconfiguration writable | FailedPrecondition |  | 409 Conflict | a deleted configuration store is recovered in its own resource group and location (%s, %s)
 providers/azure/armdeployments CancelDeployment | FailedPrecondition | DeploymentCannotBeCancelled | 409 DeploymentCannotBeCancelled | The deployment '...' cannot be canceled because it is in the terminal state '...'.
 providers/azure/batch Resize | FailedPrecondition |  | 409 Conflict | pool %q is already resizing
 providers/azure/batch StopResize | FailedPrecondition |  | 409 Conflict | pool %q is not resizing
@@ -49,8 +51,10 @@ providers/azure/databricks CreateMetastore | FailedPrecondition |  | 409 Conflic
 providers/azure/databricks DeleteStorageCredential | FailedPrecondition |  | 409 Conflict | Storage credential '%s' is used by external location '%s'.
 providers/azure/databricks DeleteWorkspaceObject | FailedPrecondition | DIRECTORY_NOT_EMPTY | 409 Conflict | directory is not empty: %s
 providers/azure/databricks notEmpty | FailedPrecondition |  | 409 Conflict | %s '%s' is not empty.
+providers/azure/datafactory CreateOrUpdateDataset | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match dataset %q
 providers/azure/datafactory CreateOrUpdateFactory | FailedPrecondition |  | 409 Conflict | cannot change location of existing factory %q from %q to %q
 providers/azure/datafactory CreateOrUpdateLinkedService | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match linked service %q
+providers/azure/datafactory DeleteLinkedService | FailedPrecondition |  | 409 Conflict | the document cannot be deleted since it is referenced by dataset %q
 providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match etag %s does not match factory %q
 providers/azure/datafactory checkFactoryIfMatch | Aborted |  | 412 PreconditionFailed | if-match precondition failed: factory %q does not exist
 providers/azure/dns CreateZoneIfAbsent | Aborted |  | 412 PreconditionFailed | dns zone %q already exists
@@ -100,6 +104,7 @@ providers/azure/sql DeleteElasticPool | FailedPrecondition |  | 409 Conflict | e
 providers/azure/sql FailoverFailoverGroup | FailedPrecondition |  | 409 Conflict | failover group %q has no partner server to fail over to
 providers/azure/sql FailoverManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; failover requires %q
 providers/azure/sql RebootInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; reboot requires %q
+providers/azure/sql nameTaken | FailedPrecondition |  | 409 Conflict | The name '%s' already exists. Choose a different name.
 providers/azure/sql transitionInstance | FailedPrecondition |  | 409 Conflict | database %q is in state %q; %s requires %q
 providers/azure/sql transitionManagedInstance | FailedPrecondition |  | 409 Conflict | managed instance %q is in state %q; %s requires %q
 providers/azure/streamanalytics ScaleJob | FailedPrecondition |  | 409 Conflict | streaming job %q cannot be scaled from state %q

@@ -48,6 +48,9 @@ type PrivateZone struct {
 	NumberOfRecordSets                          int64
 	NumberOfVirtualNetworkLinks                 int64
 	NumberOfVirtualNetworkLinksWithRegistration int64
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // VirtualNetworkLink is a natively-stored
@@ -62,6 +65,9 @@ type VirtualNetworkLink struct {
 	RegistrationEnabled *bool
 	VirtualNetworkID    string
 	ETag                string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // VirtualNetworkLinkUpdate is the partial-update payload for a Private DNS
@@ -84,6 +90,9 @@ type RecordSet struct {
 	TTL           *int64
 	RecordData    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // RecordSetUpdate is the partial-update payload for a Private DNS record set

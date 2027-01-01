@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock serves the verbatim Azure network resources.
@@ -26,8 +27,16 @@ const (
 	propO365Category        = "office365LocalBreakoutCategory"
 )
 
-func netResourceKey(resourceType, resourceGroup, name string) string {
+func netResourceKey(sub, resourceType, resourceGroup, name string) string {
+	return scope.ARMKey(sub, netResourceLocal(resourceType, resourceGroup, name))
+}
+
+func netResourceLocal(resourceType, resourceGroup, name string) string {
 	return strings.ToLower(resourceType) + "/" + strings.ToLower(resourceGroup) + "/" + strings.ToLower(name)
+}
+
+func (m *Mock) netSub(ctx context.Context, resourceType, resourceGroup, name string) string {
+	return m.subOf(ctx, m.azureNetResources, netResourceLocal(resourceType, resourceGroup, name))
 }
 
 func knownNetResourceType(t string) bool {
@@ -47,7 +56,7 @@ func knownNetResourceType(t string) bool {
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: the value is copied defensively below.
 func (m *Mock) PutAzureNetworkResource(
-	_ context.Context, res driver.AzureNetworkResource,
+	ctx context.Context, res driver.AzureNetworkResource,
 ) (driver.AzureNetworkResource, bool, error) {
 	if !knownNetResourceType(res.Type) {
 		return driver.AzureNetworkResource{}, false, cerrors.Newf(cerrors.InvalidArgument, "unsupported resource type %q", res.Type)
@@ -60,10 +69,13 @@ func (m *Mock) PutAzureNetworkResource(
 	m.netResMu.Lock()
 	defer m.netResMu.Unlock()
 
-	key := netResourceKey(res.Type, res.ResourceGroup, res.Name)
+	sub := cmp.Or(res.Subscription, m.netSub(ctx, res.Type, res.ResourceGroup, res.Name))
+	key := netResourceKey(sub, res.Type, res.ResourceGroup, res.Name)
 	prev, existed := m.azureNetResources.Get(key)
 
 	stored := cloneNetResource(res)
+	stored.Subscription = sub
+
 	if stored.Properties == nil {
 		stored.Properties = map[string]any{}
 	}
@@ -105,7 +117,8 @@ func (m *Mock) validateNetResource(res *driver.AzureNetworkResource, key string)
 // checkWatcherRegion refuses a second network watcher in a region.
 func (m *Mock) checkWatcherRegion(res *driver.AzureNetworkResource, key string) error {
 	for k, other := range m.azureNetResources.All() {
-		if k != key && other.Type == res.Type && strings.EqualFold(other.Location, res.Location) {
+		if k != key && strings.EqualFold(other.Subscription, res.Subscription) && other.Type == res.Type &&
+			strings.EqualFold(other.Location, res.Location) {
 			return cerrors.New(cerrors.ResourceExhausted,
 				"Cannot create more than 1 network watchers for this subscription in this region.")
 		}
@@ -177,9 +190,9 @@ func applyNetResourceDefaults(res *driver.AzureNetworkResource) {
 
 // GetAzureNetworkResource returns one resource.
 func (m *Mock) GetAzureNetworkResource(
-	_ context.Context, resourceType, resourceGroup, name string,
+	ctx context.Context, resourceType, resourceGroup, name string,
 ) (driver.AzureNetworkResource, error) {
-	res, ok := m.azureNetResources.Get(netResourceKey(resourceType, resourceGroup, name))
+	res, ok := m.azureNetResources.Get(netResourceKey(m.netSub(ctx, resourceType, resourceGroup, name), resourceType, resourceGroup, name))
 	if !ok {
 		return driver.AzureNetworkResource{}, cerrors.Newf(cerrors.NotFound,
 			"The Resource 'Microsoft.Network/%s/%s' under resource group '%s' was not found.", resourceType, name, resourceGroup)
@@ -192,9 +205,10 @@ func (m *Mock) GetAzureNetworkResource(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzureNetworkResource(ctx context.Context, resourceType, resourceGroup, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/"+resourceType, name)
+	sub := m.netSub(ctx, resourceType, resourceGroup, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Network/"+resourceType, name)
 
-	if !m.azureNetResources.Delete(netResourceKey(resourceType, resourceGroup, name)) {
+	if !m.azureNetResources.Delete(netResourceKey(sub, resourceType, resourceGroup, name)) {
 		return cerrors.Newf(cerrors.NotFound,
 			"The Resource 'Microsoft.Network/%s/%s' under resource group '%s' was not found.", resourceType, name, resourceGroup)
 	}
@@ -205,7 +219,7 @@ func (m *Mock) DeleteAzureNetworkResource(ctx context.Context, resourceType, res
 // ListAzureNetworkResources returns the resources of one type in a resource
 // group, or in every group when resourceGroup is empty.
 func (m *Mock) ListAzureNetworkResources(
-	_ context.Context, resourceType, resourceGroup string,
+	ctx context.Context, resourceType, resourceGroup string,
 ) []driver.AzureNetworkResource {
 	out := make([]driver.AzureNetworkResource, 0)
 
@@ -214,7 +228,7 @@ func (m *Mock) ListAzureNetworkResources(
 			continue
 		}
 
-		if resourceGroup != "" && !strings.EqualFold(res.ResourceGroup, resourceGroup) {
+		if resourceGroup != "" && !strings.EqualFold(res.ResourceGroup, resourceGroup) || !scope.Lists(ctx, res.Subscription) {
 			continue
 		}
 

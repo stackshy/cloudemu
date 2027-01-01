@@ -39,6 +39,9 @@ type Service struct {
 	ServiceUpgradedAt string
 	Tags              map[string]string
 	CreatedAt         string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AdminKeys holds the primary/secondary admin keys for a service.

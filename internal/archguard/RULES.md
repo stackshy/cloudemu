@@ -297,6 +297,10 @@ Two other changes need a row too:
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/secrets/driver.OCIKeys.KeyVaultID` | allow | #2097: the crypto operations check the vault of the endpoint themselves |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/servicenetworking/driver.ServiceNetworking.DeleteConnection` | allow | #2073: the server deletes with DeleteServiceConnection, which also takes the service and peering name |
 | `internal/archguard/testdata/driver_ops_unserved.txt` | `services/servicenetworking/driver.ServiceNetworking.ListConnections` | allow | #2073: the server lists with ListServiceConnections, which also takes the service |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.GCSExtensions.BucketIAMPolicy` | allow | #2047: the server reads with BucketIAMPolicyAtVersionGCS, which also takes the requested policy version |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS` | allow | #2047: the server locks with LockBucketRetentionPolicyIfGCS, which also takes ifMetagenerationMatch |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.ResumableUploads.AppendResumableUpload` | allow | #2047: the server appends with AppendResumableChunk, which also takes the declared end and total |
+| `internal/archguard/testdata/driver_ops_unserved.txt` | `services/storage/driver.ResumableUploads.TakeResumableUpload` | allow | #2047: the server appends with AppendResumableChunk, which also closes a completed session and returns the object |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | allow | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/handler_sdk_test.txt` | `*` | drift | #2065: new check: handlers without a test through the real SDK |
 | `internal/archguard/testdata/driver_api_breaks.txt` | `services/armdeployments/driver.Deployments.PurgeResourceGroup(context.Context, string, string) error` | break | #2064, for #2082: OD-8, PurgeResourceGroup is Purge |

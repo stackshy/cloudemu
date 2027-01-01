@@ -153,12 +153,12 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 func (h *Handler) reciprocalPeering(
 	ctx context.Context, meta netdriver.AzureNetworkMetadata, remoteVNetARMID, localVNetARMID string,
 ) (remoteID, name string) {
-	rp, parsed := azurearm.ParsePath(remoteVNetARMID)
-	if !parsed || rp.ResourceType != typeVNet {
+	lookup, ok := h.net.(netdriver.AzureNetworkLookup)
+	if !ok {
 		return "", ""
 	}
 
-	remote, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
+	remote, err := lookup.FindAzureVNetByID(ctx, remoteVNetARMID)
 	if err != nil {
 		return "", ""
 	}

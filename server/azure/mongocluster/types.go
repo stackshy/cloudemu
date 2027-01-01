@@ -43,15 +43,22 @@ type highAvailabilityWire struct {
 // clusterPropertiesRequest is the writable subset of mongo-cluster properties.
 // Pointer fields let a PATCH overlay only what it names.
 type clusterPropertiesRequest struct {
-	CreateMode          *string               `json:"createMode,omitempty"`
-	Administrator       *administratorRequest `json:"administrator,omitempty"`
-	ServerVersion       *string               `json:"serverVersion,omitempty"`
-	PublicNetworkAccess *string               `json:"publicNetworkAccess,omitempty"`
-	Compute             *computeWire          `json:"compute,omitempty"`
-	Storage             *storageWire          `json:"storage,omitempty"`
-	Sharding            *shardingWire         `json:"sharding,omitempty"`
-	HighAvailability    *highAvailabilityWire `json:"highAvailability,omitempty"`
-	PreviewFeatures     []string              `json:"previewFeatures,omitempty"`
+	CreateMode          *string                `json:"createMode,omitempty"`
+	RestoreParameters   *restoreParametersWire `json:"restoreParameters,omitempty"`
+	Administrator       *administratorRequest  `json:"administrator,omitempty"`
+	ServerVersion       *string                `json:"serverVersion,omitempty"`
+	PublicNetworkAccess *string                `json:"publicNetworkAccess,omitempty"`
+	Compute             *computeWire           `json:"compute,omitempty"`
+	Storage             *storageWire           `json:"storage,omitempty"`
+	Sharding            *shardingWire          `json:"sharding,omitempty"`
+	HighAvailability    *highAvailabilityWire  `json:"highAvailability,omitempty"`
+	PreviewFeatures     []string               `json:"previewFeatures,omitempty"`
+}
+
+// restoreParametersWire is the restore block of a PointInTimeRestore create.
+type restoreParametersWire struct {
+	SourceResourceID string `json:"sourceResourceId,omitempty"`
+	PointInTimeUTC   string `json:"pointInTimeUTC,omitempty"`
 }
 
 // administratorResponse is the read projection of the administrator block: only
@@ -120,6 +127,13 @@ func clusterInputFromRequest(req *clusterRequest) driver.ClusterInput {
 
 	in.ServerVersion = p.ServerVersion
 	in.CreateMode = p.CreateMode
+
+	if p.RestoreParameters != nil {
+		in.RestoreParameters = &driver.RestoreParameters{
+			SourceResourceID: p.RestoreParameters.SourceResourceID,
+			PointInTimeUTC:   p.RestoreParameters.PointInTimeUTC,
+		}
+	}
 	in.PublicNetworkAccess = p.PublicNetworkAccess
 	in.PreviewFeatures = p.PreviewFeatures
 

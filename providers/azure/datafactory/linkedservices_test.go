@@ -227,7 +227,7 @@ func TestLinkedServiceCascadeAndSnapshot(t *testing.T) {
 	}
 
 	// Verify the unmasked secret persisted in the store across snapshot/restore.
-	stored, ok := restored.linkedServices.Get(linkedServiceKey("rg1", "adf1", "ls1"))
+	stored, ok := restored.linkedServices.Get(linkedServiceKey(m.opts.AccountID, "rg1", "adf1", "ls1"))
 	if !ok {
 		t.Fatal("missing linked service in restored store")
 	}
@@ -321,6 +321,12 @@ func TestLinkedServiceSecureStringMaskingAndEdgeCases(t *testing.T) {
 					"creds": []any{
 						map[string]any{"type": "SecureString", "value": "nested-secret"},
 					},
+					"typedCreds": []map[string]any{
+						{"type": "SecureString", "value": "typed-slice-secret"},
+					},
+					"typedMapCreds": map[string]map[string]any{
+						"db": {"type": "SecureString", "value": "typed-map-secret"},
+					},
 				},
 			},
 		},
@@ -380,7 +386,7 @@ func TestLinkedServiceSecureStringMaskingAndEdgeCases(t *testing.T) {
 	}
 
 	// Store must still hold the unmasked secret values.
-	raw, ok := m.linkedServices.Get(linkedServiceKey("rg1", "adf1", "ls-sec"))
+	raw, ok := m.linkedServices.Get(linkedServiceKey(m.opts.AccountID, "rg1", "adf1", "ls-sec"))
 	if !ok {
 		t.Fatal("ls-sec missing from store")
 	}
@@ -396,6 +402,16 @@ func TestLinkedServiceSecureStringMaskingAndEdgeCases(t *testing.T) {
 		t.Fatalf("store did not retain unmasked nested secret: %#v", nc)
 	}
 
+	typedCreds := nested["typedCreds"].([]map[string]any)
+	if typedCreds[0]["value"] != "typed-slice-secret" {
+		t.Fatalf("store did not retain unmasked typed slice secret: %#v", typedCreds[0])
+	}
+
+	typedMapCreds := nested["typedMapCreds"].(map[string]map[string]any)
+	if typedMapCreds["db"]["value"] != "typed-map-secret" {
+		t.Fatalf("store did not retain unmasked typed map secret: %#v", typedMapCreds["db"])
+	}
+
 	// Quote-aware ETag header splitting: comma inside quotes must not act as wildcard.
 	if etagMatchesStrong(`"current"`, `"a,*,b"`) {
 		t.Fatal(`etagMatchesStrong matched "a,*,b" against "current"`)
@@ -403,6 +419,15 @@ func TestLinkedServiceSecureStringMaskingAndEdgeCases(t *testing.T) {
 
 	if etagMatchesWeak(`"current"`, `"a,*,b"`) {
 		t.Fatal(`etagMatchesWeak matched "a,*,b" against "current"`)
+	}
+
+	// Per RFC 9110 §8.8.3, backslash is not an escape character inside entity-tags.
+	if !etagMatchesStrong(`"current"`, `"other\", "current"`) {
+		t.Fatal(`etagMatchesStrong did not split RFC 9110 entity-tag list containing backslash`)
+	}
+
+	if !etagMatchesWeak(`"current"`, `"other\", "current"`) {
+		t.Fatal(`etagMatchesWeak did not split RFC 9110 entity-tag list containing backslash`)
 	}
 }
 
@@ -420,5 +445,15 @@ func assertMaskedSecret(t *testing.T, op string, props map[string]any) {
 	nc, _ := creds[0].(map[string]any)
 	if nc["value"] != secureStringMask {
 		t.Fatalf("%s did not mask nested SecureString: %#v", op, nc)
+	}
+
+	typedCreds, _ := nested["typedCreds"].([]map[string]any)
+	if len(typedCreds) != 1 || typedCreds[0]["value"] != secureStringMask {
+		t.Fatalf("%s did not mask typed slice SecureString: %#v", op, typedCreds)
+	}
+
+	typedMapCreds, _ := nested["typedMapCreds"].(map[string]map[string]any)
+	if typedMapCreds["db"]["value"] != secureStringMask {
+		t.Fatalf("%s did not mask typed map SecureString: %#v", op, typedMapCreds)
 	}
 }

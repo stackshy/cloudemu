@@ -318,7 +318,7 @@ func (m *Mock) ListEventBuses(_ context.Context, filter scope.Scope) ([]driver.E
 }
 
 // PutRule creates or updates an event subscription on a topic.
-func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule, error) {
+func (m *Mock) PutRule(ctx context.Context, cfg *driver.RuleConfig) (*driver.Rule, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "subscription name is required")
 	}
@@ -365,6 +365,7 @@ func (m *Mock) PutRule(_ context.Context, cfg *driver.RuleConfig) (*driver.Rule,
 	}
 
 	bd.rules.Set(cfg.Name, rd)
+	m.sendValidation(ctx, cfg.Name, bd.info.ARN, &rd.dest)
 
 	result := rule
 
@@ -536,6 +537,15 @@ func (m *Mock) ListTargets(_ context.Context, eventBus, ruleName string) ([]driv
 
 // PutEvents publishes events to Event Grid topics.
 func (m *Mock) PutEvents(ctx context.Context, events []driver.Event) (*driver.PublishResult, error) {
+	size := 0
+	for i := range events {
+		size += len(events[i].Detail)
+	}
+
+	if err := m.CheckBatchSize(size); err != nil {
+		return nil, err
+	}
+
 	// A client that cancels its publish does not cancel the delivery; a reset or
 	// shutdown does. The re-entrant delivery depth goes along.
 	return m.publish(recursionguard.WithDepth(m.deliveries.Context(), recursionguard.Depth(ctx)), events), nil

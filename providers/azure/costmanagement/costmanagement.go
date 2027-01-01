@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cost"
 	"github.com/stackshy/cloudemu/v2/services/cost/driver"
 	"github.com/stackshy/cloudemu/v2/services/pricing"
@@ -45,6 +46,16 @@ const (
 	granularityMonthly = "monthly"
 )
 
+// Query type and timeframe values Azure defines for a Cost Management query.
+//
+//nolint:gochecknoglobals // static lookup table
+var queryTypes = []string{"ActualCost", "AmortizedCost", "Usage"}
+
+//nolint:gochecknoglobals // static lookup table
+var queryTimeframes = []string{
+	"BillingMonthToDate", "Custom", "MonthToDate", "TheLastBillingMonth", "TheLastMonth", "WeekToDate",
+}
+
 // hoursPerDay pro-rates a monthly estimate down to one day together with
 // pricing.HoursPerMonth (the shared 730-hours-per-month convention AWS Cost
 // Explorer's perBucketRate also uses), so a Daily query's per-day rows sum to
@@ -66,9 +77,14 @@ func New(inv cost.Inventory, clock config.Clock) *Mock {
 }
 
 // QueryUsage prices the resources and shapes them into the columns and rows of
-// the query. The estimate is not split by scope. See
-// https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage.
+// the query. It refuses a query without type, timeframe or dataset, or with a
+// type or timeframe Azure does not define. The estimate is not split by scope.
+// See https://learn.microsoft.com/en-us/rest/api/cost-management/query/usage.
 func (m *Mock) QueryUsage(ctx context.Context, _ string, def *driver.QueryDefinition) (*driver.QueryResult, error) {
+	if err := validateQuery(def); err != nil {
+		return nil, err
+	}
+
 	lines, _, err := cost.Estimate(ctx, m.inv)
 	if err != nil {
 		return nil, err
@@ -77,6 +93,52 @@ func (m *Mock) QueryUsage(ctx context.Context, _ string, def *driver.QueryDefini
 	columns, rows := shape(def, lines, m.clock.Now().UTC())
 
 	return &driver.QueryResult{Columns: columns, Rows: rows}, nil
+}
+
+// validateQuery refuses a query Azure does not accept: type, timeframe and
+// dataset are required, and type and timeframe must name values Azure defines.
+func validateQuery(def *driver.QueryDefinition) error {
+	if def == nil {
+		return cerrors.New(cerrors.InvalidArgument, "query definition is required")
+	}
+
+	if err := validateQueryValue("type", def.Type, queryTypes); err != nil {
+		return err
+	}
+
+	if err := validateQueryValue("timeframe", def.Timeframe, queryTimeframes); err != nil {
+		return err
+	}
+
+	if !hasQueryDataset(def) {
+		return cerrors.New(cerrors.InvalidArgument, "dataset is required")
+	}
+
+	return nil
+}
+
+// hasQueryDataset reports whether def names a dataset, either through an
+// explicit dataset object or through one of the fields a dataset carries.
+func hasQueryDataset(def *driver.QueryDefinition) bool {
+	return def.DatasetPresent || def.Granularity != "" || len(def.Aggregation) > 0 || len(def.Grouping) > 0
+}
+
+// validateQueryValue checks value against allowed, ignoring case, and refuses an
+// empty or unknown value.
+func validateQueryValue(field, value string, allowed []string) error {
+	if value == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "%s is required", field)
+	}
+
+	for _, v := range allowed {
+		if strings.EqualFold(value, v) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"The value '%s' of parameter '%s' is not valid. Supported values: %s.",
+		value, field, strings.Join(allowed, ", "))
 }
 
 // shape turns the priced cost lines into the Cost Management columns/rows for
@@ -313,11 +375,12 @@ func monthlyDateValue(now time.Time) any {
 }
 
 // queryDateRange resolves the inclusive [start, end] day range a granular query
-// spans from its timeframe. MonthToDate (the default) runs from the first of the
-// current month to today; TheLastMonth spans the whole previous calendar month;
-// Custom uses the request's explicit time period. An unrecognized or malformed
-// timeframe falls back to month-to-date, so a granular query always yields at
-// least one day. now is the query time.
+// spans from its timeframe. MonthToDate, BillingMonthToDate and WeekToDate (the
+// emulator approximates the latter two as month-to-date) run from the first of
+// the current month to today; TheLastMonth and TheLastBillingMonth span the
+// whole previous calendar month; Custom uses the request's explicit time period.
+// A malformed Custom period falls back to month-to-date, so a granular query
+// always yields at least one day. now is the query time.
 func queryDateRange(def *driver.QueryDefinition, now time.Time) (start, end time.Time) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
 

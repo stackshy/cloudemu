@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -217,6 +218,51 @@ func TestSDKNICBackendPoolMembershipReflectsBothSides(t *testing.T) {
 
 	if !found {
 		t.Fatalf("whole-LB GET pool %q did not project ipConfig %q in backendIPConfigurations", poolName, ipCfgID)
+	}
+}
+
+// TestSDKPoolMemberOfAnotherSubscription: a pool lists an interface of another
+// subscription under the id it has there.
+func TestSDKPoolMemberOfAnotherSubscription(t *testing.T) {
+	srv := newLBServer(t)
+	ctx := context.Background()
+
+	ensureRGWith(t, srv.HTTPClient, srv.Endpoint, otherSub, testRG)
+
+	lb, err := armnetwork.NewLoadBalancersClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
+	if err != nil {
+		t.Fatalf("NewLoadBalancersClient: %v", err)
+	}
+
+	pools, err := armnetwork.NewLoadBalancerBackendAddressPoolsClient(testSub, sdkconfig.AzureCredential(), srv.Opts)
+	if err != nil {
+		t.Fatalf("NewLoadBalancerBackendAddressPoolsClient: %v", err)
+	}
+
+	nics, err := armnetwork.NewInterfacesClient(otherSub, sdkconfig.AzureCredential(), srv.Opts)
+	if err != nil {
+		t.Fatalf("NewInterfacesClient: %v", err)
+	}
+
+	poller, err := lb.BeginCreateOrUpdate(ctx, testRG, "lb-shared", armnetwork.LoadBalancer{
+		Location: to.Ptr("eastus"),
+		Properties: &armnetwork.LoadBalancerPropertiesFormat{
+			BackendAddressPools: []*armnetwork.BackendAddressPool{{Name: to.Ptr("pool")}},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create LB: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll LB: %v", err)
+	}
+
+	putNICWithPools(t, nics, "member", "ip", backendPoolARMID("lb-shared", "pool"))
+
+	want := strings.Replace(ipConfigARMID("member", "ip"), testSub, otherSub, 1)
+	if got := poolMemberIDs(t, pools, "lb-shared", "pool"); len(got) != 1 || got[0] != want {
+		t.Errorf("pool members = %v, want %s", got, want)
 	}
 }
 

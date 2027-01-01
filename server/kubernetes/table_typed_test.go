@@ -1,6 +1,8 @@
 package kubernetes_test
 
 import (
+	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	k8sclient "k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	k8s "github.com/stackshy/cloudemu/v2/providers/kubernetes"
@@ -233,5 +238,86 @@ func TestHPATargetsColumn(t *testing.T) {
 
 		table := getTable(t, path)
 		assert.Equal(t, tc.want, tableRowByName(t, table, tc.name)[columnIndex(t, table, "Targets")], tc.name)
+	}
+}
+
+func TestNodeStatusColumnShowsCordon(t *testing.T) {
+	nodes := newTableFixture(t) + "/api/v1/nodes"
+	node := nodes + "/cloudemu-node-0"
+
+	// The steps build on each other: each patch changes the same node.
+	steps := []struct{ name, url, patch, want string }{
+		{"fresh", "", "", "Ready"},
+		{"cordoned", node, `{"spec":{"unschedulable":true}}`, "Ready,SchedulingDisabled"},
+		{
+			"cordoned and not ready", node + "/status",
+			`{"status":{"conditions":[{"type":"Ready","status":"False"}]}}`, "NotReady,SchedulingDisabled",
+		},
+		{"uncordoned and not ready", node, `{"spec":{"unschedulable":false}}`, "NotReady"},
+		{"no Ready condition", node + "/status", `{"status":{"conditions":[]}}`, "Unknown"},
+		{"cordoned, no Ready condition", node, `{"spec":{"unschedulable":true}}`, "Unknown,SchedulingDisabled"},
+	}
+
+	for _, step := range steps {
+		if step.patch != "" {
+			resp := patchMerge(t, step.url, step.patch)
+			resp.Body.Close()
+			require.Equal(t, http.StatusOK, resp.StatusCode, step.name)
+		}
+
+		table := getTable(t, nodes)
+		row := tableRowByName(t, table, "cloudemu-node-0")
+		assert.Equal(t, step.want, row[columnIndex(t, table, "Status")], step.name)
+	}
+}
+
+// TestNodeStatusColumnShowsCordon_ClientGo reads the STATUS cell through
+// client-go. A typed Node list has no such cell, so it asks for the Table the
+// way kubectl get does.
+func TestNodeStatusColumnShowsCordon_ClientGo(t *testing.T) {
+	const (
+		nodeName = "cloudemu-node-0"
+		accept   = "application/json;as=Table;v=v1;g=meta.k8s.io,application/json"
+	)
+
+	cs, err := k8sclient.NewForConfig(&rest.Config{Host: newTableFixture(t)})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+
+	// The steps build on each other: each patch changes the same node.
+	steps := []struct {
+		name, patch  string
+		subresources []string
+		want         string
+	}{
+		{"fresh", "", nil, "Ready"},
+		{"cordoned", `{"spec":{"unschedulable":true}}`, nil, "Ready,SchedulingDisabled"},
+		{
+			"cordoned and not ready", `{"status":{"conditions":[{"type":"Ready","status":"False"}]}}`,
+			[]string{"status"}, "NotReady,SchedulingDisabled",
+		},
+		{"uncordoned and not ready", `{"spec":{"unschedulable":false}}`, nil, "NotReady"},
+		{"no Ready condition", `{"status":{"conditions":[]}}`, []string{"status"}, "Unknown"},
+		{"cordoned, no Ready condition", `{"spec":{"unschedulable":true}}`, nil, "Unknown,SchedulingDisabled"},
+	}
+
+	for _, step := range steps {
+		if step.patch != "" {
+			_, err := cs.CoreV1().Nodes().Patch(ctx, nodeName, types.MergePatchType,
+				[]byte(step.patch), metav1.PatchOptions{}, step.subresources...)
+			require.NoError(t, err, step.name)
+		}
+
+		raw, err := cs.CoreV1().RESTClient().Get().AbsPath("/api/v1/nodes").
+			SetHeader("Accept", accept).Do(ctx).Raw()
+		require.NoError(t, err, step.name)
+
+		var table metav1.Table
+		require.NoError(t, json.Unmarshal(raw, &table), step.name)
+		require.Equal(t, "meta.k8s.io/v1 Table", table.APIVersion+" "+table.Kind, step.name)
+
+		row := tableRowByName(t, table, nodeName)
+		assert.Equal(t, step.want, row[columnIndex(t, table, "Status")], step.name)
 	}
 }

@@ -28,6 +28,9 @@ type AzureNetworkResource struct {
 	Tags          map[string]string
 	Properties    map[string]any
 	ResourceGUID  string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureNetworkResources is the Azure-only store for those resource types.

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -352,7 +353,9 @@ func TestAzureLoadBalancerListsNICMembersFromLibrary(t *testing.T) {
 			return err
 		}
 
-		want := lbdriver.AzureLBPoolMember{ResourceGroup: azureLinkRG, NetworkInterface: "nic", IPConfiguration: "ipc"}
+		want := lbdriver.AzureLBPoolMember{
+			Subscription: config.NewOptions().AccountID, ResourceGroup: azureLinkRG, NetworkInterface: "nic", IPConfiguration: "ipc",
+		}
 		if got := lb.PoolMembers["pool"]; len(got) != 1 || got[0] != want {
 			return fmt.Errorf("pool members = %v, want %v", got, want)
 		}

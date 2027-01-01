@@ -18,6 +18,17 @@ func (m *Mock) project(ctx context.Context) string {
 	return scope.ProjectOr(ctx, m.opts.ProjectID)
 }
 
+// SetProjectNumberResolver lets a source reference name its project by number.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) { m.projectID = fn }
+
+func (m *Mock) idOfProject(number string) (string, bool) {
+	if number == "" || m.projectID == nil {
+		return "", false
+	}
+
+	return m.projectID(number)
+}
+
 // visible reports whether a record with tags belongs to the project ctx
 // addresses. A record with no project tag belongs to the default project.
 // scope.AllProjects sees every record.

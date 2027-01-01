@@ -145,6 +145,17 @@ func (m *Mock) Exists(sub, name string) bool {
 	return m.store.Has(key(sub, name))
 }
 
+// RequireResourceGroup refuses a group sub/name that does not exist.
+//
+//cloudemu:nointercept a resource listing reads it; a resource group fault must not break it
+func (m *Mock) RequireResourceGroup(sub, name string) error {
+	if m.Exists(sub, name) {
+		return nil
+	}
+
+	return cerrors.NewReasonf(cerrors.NotFound, "ResourceGroupNotFound", "Resource group '%s' could not be found.", name)
+}
+
 // CreateOrUpdateResourceGroup stores body as the group sub/name and reports
 // whether it replaced one. The location of a group is fixed when it is
 // created: another one is refused, and another spelling keeps the stored one.

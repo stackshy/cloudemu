@@ -99,10 +99,16 @@ func utf16Len(s string) int {
 	return len(utf16.Encode([]rune(s)))
 }
 
-// CreateBucketWithOptions implements driver.BucketCreator: it validates the
-// CreateBucketConfiguration tag set, creates the bucket in opts.Region, and
-// stores the tags, so an invalid tag set never leaves a bucket behind.
+// CreateBucketWithOptions implements driver.BucketCreator, the CreateBucket API:
+// it refuses a name outside the bucket naming rules, which CreateBucket of the
+// Go API does not. It validates the CreateBucketConfiguration tag set, creates
+// the bucket in opts.Region, and stores the tags, so an invalid tag set never
+// leaves a bucket behind.
 func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts driver.CreateBucketOptions) error {
+	if err := checkBucketName(name); err != nil {
+		return err
+	}
+
 	if err := m.checkLocationConstraint(ctx, bucketRegion(opts.Region)); err != nil {
 		return err
 	}
@@ -120,4 +126,13 @@ func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts dr
 	}
 
 	return m.PutBucketTagging(ctx, name, opts.Tags)
+}
+
+// checkBucketName refuses a name the CreateBucket API does not accept.
+func checkBucketName(name string) error {
+	if !driver.ValidS3BucketName(name) {
+		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidBucketName", "The specified bucket is not valid.")
+	}
+
+	return nil
 }
