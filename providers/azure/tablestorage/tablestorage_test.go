@@ -234,6 +234,29 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 	}
 }
 
+func TestFilterInt64LiteralPreservesPrecision(t *testing.T) {
+	m := newMock(t)
+	if err := m.CreateTable(context.Background(), "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "tbl", "p", "1", driver.Entity{"big": "9007199254740993", "big@odata.type": edmInt64})
+	seed(t, m, "tbl", "p", "2", driver.Entity{"big": "9007199254740992", "big@odata.type": edmInt64})
+
+	for _, tc := range []struct {
+		filter string
+		want   []string
+	}{
+		{"big eq 9007199254740993L", []string{"1"}},
+		{"big gt 9007199254740992L", []string{"1"}},
+	} {
+		got := queryRowKeys(t, m, "tbl", tc.filter)
+		if !sameSet(got, tc.want) {
+			t.Errorf("filter %q = %v, want %v", tc.filter, got, tc.want)
+		}
+	}
+}
+
 // partition is a set of keys of one partition.
 type partition string
 
