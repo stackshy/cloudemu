@@ -29,6 +29,24 @@ func enter(r *http.Request) (*http.Request, dispatchMark) {
 	return r.WithContext(context.WithValue(r.Context(), dispatchKey{}, dispatchMark{})), mark
 }
 
+type arrivalKey struct{}
+
+// keepArrival returns ctx remembering itself, as a request came to Run.
+func keepArrival(ctx context.Context) context.Context {
+	return context.WithValue(ctx, arrivalKey{}, ctx)
+}
+
+// Arrival returns the context the request of ctx had before the server marked
+// it. A handler that serves several independent calls of one request, such as a
+// batch, sends each one with it, so each counts as a request of its own.
+func Arrival(ctx context.Context) context.Context {
+	if arrived, ok := ctx.Value(arrivalKey{}).(context.Context); ok {
+		return arrived
+	}
+
+	return ctx
+}
+
 // WithInnerAudit returns ctx for a sub-request sent through Server.Internal
 // that says whether the audit stage records it. A sub-request is recorded
 // unless its context says otherwise.

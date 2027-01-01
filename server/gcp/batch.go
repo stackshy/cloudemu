@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -188,7 +187,7 @@ func (h *batchHandler) run(outer *http.Request, raw []byte) *batchResponse {
 	call.RemoteAddr = outer.RemoteAddr
 
 	// Google counts each call of a batch as a request of its own.
-	h.server.ServeHTTP(resp, call.WithContext(intercept.NewRequest(outer.Context())))
+	h.server.ServeHTTP(resp, call.WithContext(server.Arrival(outer.Context())))
 
 	return resp
 }

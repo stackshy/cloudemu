@@ -68,6 +68,7 @@ providers/gcp/compute ModifyInstance | FailedPrecondition |  | 400 failedPrecond
 providers/gcp/compute SetCommonInstanceMetadataGCP | FailedPrecondition | conditionNotMet | 412 conditionNotMet | common instance metadata fingerprint does not match
 providers/gcp/compute SetDiskAutoDeleteGCP | FailedPrecondition |  | 400 failedPrecondition | disk %q is not attached to instance %q
 providers/gcp/compute SimulateMaintenanceEventGCP | FailedPrecondition |  | 400 failedPrecondition | The instance must be running to simulate a maintenance event.
+providers/gcp/compute ValidateRestored | FailedPrecondition |  | 400 failedPrecondition | compute instance group manager %q has no instance group in the loadbalancer state
 providers/gcp/compute checkFingerprint | FailedPrecondition | conditionNotMet | 412 conditionNotMet | ... does not match; the resource was modified concurrently
 providers/gcp/compute checkInstanceDisks | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q is already attached to another instance
 providers/gcp/compute diskInUse | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | disk %q is attached

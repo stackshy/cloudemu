@@ -293,12 +293,6 @@ func WithRequest(ctx context.Context) context.Context {
 	return context.WithValue(ctx, requestKey{}, &sync.Map{})
 }
 
-// NewRequest marks ctx as a request of its own, even when it is already marked:
-// for a request that carries several independent calls, such as a batch.
-func NewRequest(ctx context.Context) context.Context {
-	return context.WithValue(ctx, requestKey{}, &sync.Map{})
-}
-
 // Once reports whether this is the first call for key in the request ctx
 // belongs to, so a rate limit counts a request once however many driver
 // calls it makes. Without a request mark it is always true. key must be
