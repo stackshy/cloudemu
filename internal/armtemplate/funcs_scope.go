@@ -626,6 +626,7 @@ func zonalLocation(loc string) bool {
 		"uaenorth", "uksouth", "westeurope", "eastasia", "newzealandnorth", "indonesiacentral":
 		return true
 	}
+
 	return false
 }
 
@@ -636,6 +637,7 @@ func zonalResourceType(ns, rt string) bool {
 		"microsoft.network/applicationgateways", "microsoft.containerservice/managedclusters":
 		return true
 	}
+
 	return false
 }
 
