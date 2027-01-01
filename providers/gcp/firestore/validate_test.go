@@ -38,6 +38,14 @@ func TestNestedArrayIsRefused(t *testing.T) {
 		t.Errorf("IN of arrays: %v, want InvalidArgument", err)
 	}
 
+	// The array is refused before the database is looked up.
+	_, err = m.PartitionQuery(ctx, driver.FirestoreQuery{
+		Project: "p", Database: "none", Where: &driver.FirestoreFilter{Op: "EQUAL", Value: nested},
+	}, 1)
+	if !cerrors.IsInvalidArgument(err) {
+		t.Errorf("PartitionQuery: %v, want InvalidArgument", err)
+	}
+
 	if err := m.CreateTable(ctx, driver.TableConfig{Name: "c", PartitionKey: "id"}); err != nil {
 		t.Fatal(err)
 	}

@@ -12,11 +12,11 @@ import (
 //
 //nolint:gocritic // hugeParam: the query is a value like every other driver input.
 func (m *Mock) PartitionQuery(ctx context.Context, query driver.FirestoreQuery, count int) ([]string, error) {
-	if err := m.CheckDatabase(query.Project, query.Database); err != nil {
+	if err := checkQueryArrays(&query); err != nil {
 		return nil, err
 	}
 
-	if err := checkQueryArrays(&query); err != nil {
+	if err := m.CheckDatabase(query.Project, query.Database); err != nil {
 		return nil, err
 	}
 
