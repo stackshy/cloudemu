@@ -1370,15 +1370,11 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 // uniqueId and timeCreated stay stable and an attached disk is not duplicated,
 // while updating the mutable cost fields from cfg. A non-zero Size, non-empty
 // VolumeType/Tier are applied; IOPS/Throughput and Tags are replaced from cfg
-// (PUT is a full resource replacement).
+// (PUT is a full resource replacement). The creation data cannot change.
 //
 //cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
 func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
-	if err := m.applyCreation(&cfg); err != nil {
-		return nil, err
-	}
-
 	var result *driver.VolumeInfo
 
 	found, err := m.volumes.Mutate(id, func(p **driver.VolumeInfo) error {
@@ -1403,6 +1399,11 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 
 // applyVolumeUpdate lays a disk PUT over an existing disk.
 func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
+	tags, err := keepCreation(vol.Tags, cfg)
+	if err != nil {
+		return err
+	}
+
 	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
 		return err
 	}
@@ -1430,7 +1431,7 @@ func applyVolumeUpdate(vol *driver.VolumeInfo, cfg *driver.VolumeConfig) error {
 
 	vol.IOPS = cfg.IOPS
 	vol.Throughput = cfg.Throughput
-	vol.Tags = copyTags(cfg.Tags)
+	vol.Tags = tags
 
 	return nil
 }
