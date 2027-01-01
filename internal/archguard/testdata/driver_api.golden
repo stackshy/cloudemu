@@ -2391,6 +2391,11 @@ services/datacatalog/driver.DataCatalog.PatchEntryGroup(context.Context, *EntryG
 services/datacatalog/driver.DataCatalog.PatchTag(context.Context, *TagConfig, []string) (*Tag, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplate(context.Context, *TagTemplateConfig, []string) (*TagTemplate, error)
 services/datacatalog/driver.DataCatalog.PatchTagTemplateField(context.Context, *TagTemplateFieldConfig, []string) (*TagTemplate, error)
+services/datafactory/driver.Datasets.CreateOrUpdateDataset(context.Context, DatasetConfig) (*Dataset, error)
+services/datafactory/driver.Datasets.DeleteDataset(context.Context, string, string, string) (bool, error)
+services/datafactory/driver.Datasets.GetDataset(context.Context, string, string, string, string) (*Dataset, bool, error)
+services/datafactory/driver.Datasets.ListDatasetsByFactory(context.Context, string, string) ([]Dataset, error)
+services/datafactory/driver.Factories embeds Datasets
 services/datafactory/driver.Factories embeds LinkedServices
 services/datafactory/driver.Factories.CreateOrUpdateFactory(context.Context, FactoryConfig) (*Factory, bool, error)
 services/datafactory/driver.Factories.DeleteFactory(context.Context, string, string) error
