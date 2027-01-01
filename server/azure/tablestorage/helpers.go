@@ -190,10 +190,39 @@ func decodeEntityJSON(data []byte) (map[string]any, error) {
 			}
 
 			ent[k] = normalized
+
+			continue
+		}
+
+		if err := validateNestedJSONNumbers(v); err != nil {
+			return nil, fmt.Errorf("property %q: %w", k, err)
 		}
 	}
 
 	return ent, nil
+}
+
+func validateNestedJSONNumbers(v any) error {
+	switch value := v.(type) {
+	case json.Number:
+		_, err := strconv.ParseFloat(value.String(), 64)
+
+		return err
+	case map[string]any:
+		for k, child := range value {
+			if err := validateNestedJSONNumbers(child); err != nil {
+				return fmt.Errorf("property %q: %w", k, err)
+			}
+		}
+	case []any:
+		for i, child := range value {
+			if err := validateNestedJSONNumbers(child); err != nil {
+				return fmt.Errorf("item %d: %w", i, err)
+			}
+		}
+	}
+
+	return nil
 }
 
 func normalizeJSONNumber(n json.Number, edmType string) (any, error) {

@@ -455,41 +455,71 @@ func TestDoubleOverflowRejected(t *testing.T) {
 	ctx := context.Background()
 	client, ts := newTableClient(t, "overflow")
 
-	directStatus, directBody := rawTableRequest(
-		t, ts.Client(), http.MethodPost, ts.URL+"/overflow",
-		[]byte(`{"PartitionKey":"org","RowKey":"direct","x":1e309}`),
-		"application/json",
-	)
-
-	if directStatus != http.StatusBadRequest {
-		t.Fatalf("direct overflow status = %d, want 400; body: %s", directStatus, directBody)
+	cases := []struct {
+		name          string
+		rowKey        string
+		directPayload string
+		batchPayload  string
+	}{
+		{
+			"top-level", "direct",
+			`{"PartitionKey":"org","RowKey":"direct","x":1e309}`,
+			`{"PartitionKey":"org","RowKey":"batch-top-level","x":1e309}`,
+		},
+		{
+			"object", "direct-object",
+			`{"PartitionKey":"org","RowKey":"direct-object","x":{"y":1e309}}`,
+			`{"PartitionKey":"org","RowKey":"batch-object","x":{"y":1e309}}`,
+		},
+		{
+			"array", "direct-array",
+			`{"PartitionKey":"org","RowKey":"direct-array","x":[1e309]}`,
+			`{"PartitionKey":"org","RowKey":"batch-array","x":[1e309]}`,
+		},
 	}
 
-	if body := string(directBody); !strings.Contains(body, "InvalidInput") ||
-		!strings.Contains(body, "malformed entity") {
-		t.Errorf("direct overflow body = %q, want InvalidInput malformed-entity response", body)
+	for _, tc := range cases {
+		directStatus, directBody := rawTableRequest(
+			t, ts.Client(), http.MethodPost, ts.URL+"/overflow",
+			[]byte(tc.directPayload), "application/json",
+		)
+
+		if directStatus != http.StatusBadRequest {
+			t.Fatalf("%s direct overflow status = %d, want 400; body: %s",
+				tc.name, directStatus, directBody)
+		}
+
+		if body := string(directBody); !strings.Contains(body, "InvalidInput") ||
+			!strings.Contains(body, "malformed entity") {
+			t.Errorf("%s direct overflow body = %q, want InvalidInput malformed-entity response",
+				tc.name, body)
+		}
 	}
 
-	contentType, batchBody := buildRawBatch(t, "overflow", [][]byte{
-		[]byte(`{"PartitionKey":"org","RowKey":"batch","x":1e309}`),
-	})
-	batchStatus, batchResponse := rawTableRequest(
-		t, ts.Client(), http.MethodPost, ts.URL+"/$batch", batchBody, contentType,
-	)
+	for _, tc := range cases {
+		contentType, batchBody := buildRawBatch(t, "overflow", [][]byte{[]byte(tc.batchPayload)})
+		batchStatus, batchResponse := rawTableRequest(
+			t, ts.Client(), http.MethodPost, ts.URL+"/$batch", batchBody, contentType,
+		)
 
-	if batchStatus != http.StatusBadRequest {
-		t.Fatalf("batch overflow status = %d, want 400; body: %s", batchStatus, batchResponse)
+		if batchStatus != http.StatusBadRequest {
+			t.Fatalf("%s batch overflow status = %d, want 400; body: %s",
+				tc.name, batchStatus, batchResponse)
+		}
+
+		if body := string(batchResponse); !strings.Contains(body, "InvalidInput") ||
+			!strings.Contains(body, "malformed entity") {
+			t.Errorf("%s batch overflow body = %q, want InvalidInput malformed-entity response",
+				tc.name, body)
+		}
 	}
 
-	if body := string(batchResponse); !strings.Contains(body, "InvalidInput") ||
-		!strings.Contains(body, "malformed entity") {
-		t.Errorf("batch overflow body = %q, want InvalidInput malformed-entity response", body)
-	}
-
-	for _, rowKey := range []string{"direct", "batch"} {
-		_, err := client.GetEntity(ctx, "org", rowKey, nil)
-		if err == nil || !strings.Contains(err.Error(), "EntityNotFound") {
-			t.Errorf("overflow entity %q exists after rejection: %v", rowKey, err)
+	for _, tc := range cases {
+		for _, rowKey := range []string{tc.rowKey, "batch-" + tc.name} {
+			_, err := client.GetEntity(ctx, "org", rowKey, nil)
+			if err == nil || !strings.Contains(err.Error(), "EntityNotFound") {
+				t.Errorf("overflow entity %q exists after rejection: %v", rowKey, err)
+			}
 		}
 	}
 }
