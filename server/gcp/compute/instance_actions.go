@@ -40,7 +40,7 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		}
 	}
 
-	h.applyMutation(w, r, inst.ID, body.Labels, remove, "")
+	h.finishInstanceOp(w, r, h.gce.SetInstanceLabelsGCP(r.Context(), inst.ID, body.Labels, remove))
 }
 
 // setMetadata handles POST .../instances/{name}/setMetadata.

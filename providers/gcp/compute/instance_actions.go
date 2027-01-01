@@ -310,3 +310,16 @@ func (m *Mock) editAccessConfigs(
 		return nil
 	})
 }
+
+// SetInstanceLabelsGCP writes the labels of a request (instances.setLabels).
+// MutateInstanceGCP also takes the internal tags, so it cannot check these.
+//
+//cloudemu:operation compute
+//cloudemu:name MutateInstanceGCP
+func (m *Mock) SetInstanceLabelsGCP(ctx context.Context, instanceID string, set map[string]string, remove []string) error {
+	if err := checkLabels(fieldLabels, set); err != nil {
+		return err
+	}
+
+	return m.MutateInstanceGCP(ctx, instanceID, set, remove, "")
+}

@@ -106,6 +106,7 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
 - `ReplaceInstanceGCP`: ReplaceInstanceGCP makes an instance what in says. A change that needs a
 - `SetDeletionProtectionGCP`: SetDeletionProtectionGCP turns the deletion protection of an instance on
+- `SetInstanceLabelsGCP`: SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):
 - `SetMachineTypeGCP`
 - `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
 - `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.
@@ -146,6 +147,7 @@ GCPProjects holds the Compute Engine settings of a project.
 
 GCPResourceLabels changes the labels of disks, images and snapshots: set is
 
+- `PatchImageGCP`: PatchImageGCP changes an image's description, family and labels.
 - `SetImageLabelsGCP`
 - `SetSnapshotLabelsGCP`
 - `SetVolumeLabelsGCP`

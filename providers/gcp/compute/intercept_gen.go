@@ -1088,6 +1088,22 @@ func (a *API) NormalizeSchedulingGCP(ctx context.Context, in *driver.GCPScheduli
 		})
 }
 
+func (a *API) PatchImageGCP(ctx context.Context, imageID string, p *driver.GCPImagePatch) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PatchImageGCP(ctx, imageID, p)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "SetImageLabelsGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"imageID": imageID, "p": p} },
+		func(ctx context.Context) error { return a.Mock.PatchImageGCP(ctx, imageID, p) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.patchImageGCPOperation(ctx, imageID, p)
+		})
+}
+
 func (a *API) PublicImageFromFamilyGCP(ctx context.Context, project string, family string) (*driver.GCPPublicImage, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1376,6 +1392,22 @@ func (a *API) SetImageLabelsGCP(ctx context.Context, imageID string, set map[str
 		func(ctx context.Context) error { return a.Mock.SetImageLabelsGCP(ctx, imageID, set, remove) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.setImageLabelsGCPOperation(ctx, imageID, set, remove)
+		})
+}
+
+func (a *API) SetInstanceLabelsGCP(ctx context.Context, instanceID string, set map[string]string, remove []string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetInstanceLabelsGCP(ctx, instanceID, set, remove)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "MutateInstanceGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "set": set, "remove": remove} },
+		func(ctx context.Context) error { return a.Mock.SetInstanceLabelsGCP(ctx, instanceID, set, remove) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.setInstanceLabelsGCPOperation(ctx, instanceID, set, remove)
 		})
 }
 

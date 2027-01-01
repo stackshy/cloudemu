@@ -160,6 +160,23 @@ func TestRawLabelsAreAllChecked(t *testing.T) {
 	}
 }
 
+// TestSettersCheckRawLabels: the label setters and images.patch check every
+// label sent, the ones the portable tags would skip included.
+func TestSettersCheckRawLabels(t *testing.T) {
+	ctx := t.Context()
+	m := newTestMock()
+
+	for _, labels := range []map[string]string{{"Name": "x"}, {driver.GCPImageSourceTypeTag: "y"}} {
+		for name, err := range map[string]error{
+			"instance": m.SetInstanceLabelsGCP(ctx, "i", labels, nil),
+			"image":    m.SetImageLabelsGCP(ctx, "img", labels, nil),
+			"patch":    m.PatchImageGCP(ctx, "img", &driver.GCPImagePatch{Labels: labels}),
+		} {
+			assert.True(t, cerrors.IsInvalidArgument(err), "%s %v: %v", name, labels, err)
+		}
+	}
+}
+
 // TestLocationAndDefaultRules: the rules of the list, get and setting
 // operations hold for Go callers too.
 func TestLocationAndDefaultRules(t *testing.T) {

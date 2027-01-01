@@ -142,6 +142,12 @@ func (m *Mock) mutateInstanceGCPOperation(
 	return m.instanceOperation(ctx, instanceID, "update")
 }
 
+func (m *Mock) setInstanceLabelsGCPOperation(
+	ctx context.Context, instanceID string, _ map[string]string, _ []string,
+) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "update")
+}
+
 func (m *Mock) modifyInstanceOperation(ctx context.Context, instanceID string, _ driver.ModifyInstanceInput) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "update")
 }
@@ -221,6 +227,10 @@ func (m *Mock) deregisterImageOperation(ctx context.Context, id string) (opdrive
 }
 
 func (m *Mock) setImageLabelsGCPOperation(ctx context.Context, imageID string, _ map[string]string, _ []string) (opdriver.Start, bool) {
+	return m.imageOperation(ctx, imageID, "setLabels")
+}
+
+func (m *Mock) patchImageGCPOperation(ctx context.Context, imageID string, _ *driver.GCPImagePatch) (opdriver.Start, bool) {
 	return m.imageOperation(ctx, imageID, "setLabels")
 }
 

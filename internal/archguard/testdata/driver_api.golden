@@ -1620,6 +1620,7 @@ services/compute/driver.GCPInstanceSettings.DiskOfDeviceGCP(context.Context, str
 services/compute/driver.GCPInstanceSettings.RenameInstanceGCP(context.Context, string, string, string) error
 services/compute/driver.GCPInstanceSettings.ReplaceInstanceGCP(context.Context, string, *GCPInstanceReplacement) error
 services/compute/driver.GCPInstanceSettings.SetDeletionProtectionGCP(context.Context, string, *bool) error
+services/compute/driver.GCPInstanceSettings.SetInstanceLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPInstanceSettings.SetMachineTypeGCP(context.Context, string, string) error
 services/compute/driver.GCPInstanceSettings.SetSchedulingGCP(context.Context, string, json.RawMessage) error
 services/compute/driver.GCPInstanceSettings.UpdateAccessConfigGCP(context.Context, string, *GCPAccessConfig) error
@@ -1640,6 +1641,7 @@ services/compute/driver.GCPInstances.UpdateStoppedInstanceGCP(context.Context, s
 services/compute/driver.GCPProjects.GetProjectSettingsGCP(context.Context, string) (*GCPProjectSettings, error)
 services/compute/driver.GCPProjects.SetCommonInstanceMetadataGCP(context.Context, string, string, []GCPMetadataItem) error
 services/compute/driver.GCPProjects.SetDefaultNetworkTierGCP(context.Context, string, string) error
+services/compute/driver.GCPResourceLabels.PatchImageGCP(context.Context, string, *GCPImagePatch) error
 services/compute/driver.GCPResourceLabels.SetImageLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetSnapshotLabelsGCP(context.Context, string, map[string]string, []string) error
 services/compute/driver.GCPResourceLabels.SetVolumeLabelsGCP(context.Context, string, map[string]string, []string) error

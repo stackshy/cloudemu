@@ -132,6 +132,12 @@ func TestComputeEngineKeepsOperationNames(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if _, err = svc.Images.Insert(project, &compute.Image{
+		Name: "img", SourceDisk: "zones/" + zone + "/disks/vm",
+	}).Context(t.Context()).Do(); err != nil {
+		t.Fatal(err)
+	}
+
 	ops := []struct {
 		service, operation string
 		call               func(ctx context.Context) error
@@ -154,6 +160,20 @@ func TestComputeEngineKeepsOperationNames(t *testing.T) {
 		}},
 		{"compute", "MutateInstanceGCP", func(ctx context.Context) error {
 			_, err := svc.Instances.SetDeletionProtection(project, zone, "vm").DeletionProtection(false).Context(ctx).Do()
+			return err
+		}},
+		{"compute", "MutateInstanceGCP", func(ctx context.Context) error {
+			_, err := svc.Instances.SetLabels(project, zone, "vm",
+				&compute.InstancesSetLabelsRequest{Labels: map[string]string{"a": "b"}}).Context(ctx).Do()
+			return err
+		}},
+		{"compute", "SetImageLabelsGCP", func(ctx context.Context) error {
+			_, err := svc.Images.SetLabels(project, "img",
+				&compute.GlobalSetLabelsRequest{Labels: map[string]string{"a": "b"}}).Context(ctx).Do()
+			return err
+		}},
+		{"compute", "SetImageLabelsGCP", func(ctx context.Context) error {
+			_, err := svc.Images.Patch(project, "img", &compute.Image{Family: "f"}).Context(ctx).Do()
 			return err
 		}},
 		{"loadbalancer", "GetGCPResource", func(ctx context.Context) error {

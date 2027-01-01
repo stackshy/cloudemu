@@ -46,6 +46,9 @@ type GCPResources interface {
 // GCPInstanceSettings changes one setting of an instance, each checked under
 // the lock of the instance.
 type GCPInstanceSettings interface {
+	// SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):
+	// every entry of set is checked as a label, and the remove keys are dropped.
+	SetInstanceLabelsGCP(ctx context.Context, instanceID string, set map[string]string, remove []string) error
 	// ReplaceInstanceGCP makes an instance what in says. A change that needs a
 	// restart is refused on a running instance unless in allows one.
 	ReplaceInstanceGCP(ctx context.Context, instanceID string, in *GCPInstanceReplacement) error

@@ -53,12 +53,24 @@ type GCPDisks interface {
 	SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error
 }
 
+// GCPImagePatch is the change of images.patch. A nil Description or Family stays
+// as it is and an empty one is removed. Labels are merged and the Remove keys
+// are dropped.
+type GCPImagePatch struct {
+	Description *string
+	Family      *string
+	Labels      map[string]string
+	Remove      []string
+}
+
 // GCPResourceLabels changes the labels of disks, images and snapshots: set is
-// merged and the remove keys are dropped.
+// checked and merged, and the remove keys are dropped.
 type GCPResourceLabels interface {
 	SetVolumeLabelsGCP(ctx context.Context, volumeID string, set map[string]string, remove []string) error
 	SetImageLabelsGCP(ctx context.Context, imageID string, set map[string]string, remove []string) error
 	SetSnapshotLabelsGCP(ctx context.Context, snapshotID string, set map[string]string, remove []string) error
+	// PatchImageGCP changes an image's description, family and labels.
+	PatchImageGCP(ctx context.Context, imageID string, p *GCPImagePatch) error
 }
 
 // GCPImages is what Compute Engine adds to images: families and deprecation.

@@ -7803,6 +7803,10 @@
             "doc": "SetDeletionProtectionGCP turns the deletion protection of an instance on"
           },
           {
+            "name": "SetInstanceLabelsGCP",
+            "doc": "SetInstanceLabelsGCP writes the labels of a request (instances.setLabels):"
+          },
+          {
             "name": "SetMachineTypeGCP"
           },
           {
@@ -7904,6 +7908,10 @@
         "name": "GCPResourceLabels",
         "doc": "GCPResourceLabels changes the labels of disks, images and snapshots: set is",
         "operations": [
+          {
+            "name": "PatchImageGCP",
+            "doc": "PatchImageGCP changes an image's description, family and labels."
+          },
           {
             "name": "SetImageLabelsGCP"
           },

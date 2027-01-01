@@ -1263,7 +1263,7 @@ func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[st
 //
 //cloudemu:operation compute
 func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[string]string, remove []string) error {
-	if err := checkTagLabels(fieldLabels, set); err != nil {
+	if err := checkLabels(fieldLabels, set); err != nil {
 		return err
 	}
 
