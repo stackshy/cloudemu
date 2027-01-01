@@ -22,7 +22,6 @@
 package servicebus
 
 import (
-	"net"
 	"net/http"
 	"strings"
 
@@ -229,15 +228,6 @@ func isServiceBusHostPath(r *http.Request) bool {
 	return isMessagesPath(r) || isAtomAdminPath(r)
 }
 
-func isHostScopedSB(r *http.Request) bool {
-	host := r.Host
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-
-	return strings.HasSuffix(strings.ToLower(host), sbHost)
-}
-
 func isNotificationHubRegPath(p string) bool {
 	segs := strings.Split(strings.Trim(p, "/"), "/")
 	return len(segs) >= 2 && (strings.EqualFold(segs[1], "registrations") || strings.EqualFold(segs[1], "registrationids"))
@@ -361,7 +351,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isHostScopedSB(r) && isAtomAdminPath(r) {
+	if req, ok := scope.FromContext(r.Context()); ok && req.DataPlane.Key != "" && isAtomAdminPath(r) {
 		h.serveAtomAdmin(w, r)
 		return
 	}

@@ -15,17 +15,17 @@ func (m *Mock) HasNamespace(name string) bool { return m.namespaces.Has(namespac
 // ResolveNamespace returns the ARM reference of the namespace named name.
 //
 //cloudemu:nointercept a routing lookup on the data plane; no Azure operation
-func (m *Mock) ResolveNamespace(name string) (driver.AzureNamespaceRef, bool) {
+func (m *Mock) ResolveNamespace(name string) (driver.AzureNamespaceRef, error) {
 	ns, ok := m.namespaces.Get(namespaceKey(name))
 	if !ok {
-		return driver.AzureNamespaceRef{}, false
+		return driver.AzureNamespaceRef{}, cerrors.New(cerrors.NotFound, "The specified service namespace could not be found.")
 	}
 
 	return driver.AzureNamespaceRef{
 		Subscription:  ns.Subscription,
 		ResourceGroup: ns.ResourceGroup,
 		Name:          ns.Name,
-	}, true
+	}, nil
 }
 
 // searchNamespaces returns the namespace of that name, or all of them by name

@@ -50,6 +50,10 @@ func (m *Mock) PutTopic(
 	var out *driver.AzureTopic
 
 	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if _, exists := st.Queues[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
+		}
+
 		settings := in.Clone()
 		rec, existed := st.Topics[name]
 

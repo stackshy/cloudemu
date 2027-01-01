@@ -219,6 +219,32 @@ func (a *API) DeleteNamespaceQueue(ctx context.Context, ns driver.AzureNamespace
 		func(ctx context.Context) (bool, error) { return a.Mock.DeleteNamespaceQueue(ctx, ns, name) })
 }
 
+func (a *API) DeleteNamespaceRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceRule(ctx, sub, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteNamespaceRule", CanFail: true},
+		func() map[string]any { return map[string]any{"sub": sub, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteNamespaceRule(ctx, sub, name) })
+}
+
+func (a *API) DeleteNamespaceSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteNamespaceSubscription(ctx, ns, topic, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "DeleteNamespaceSubscription", CanFail: true},
+		func() map[string]any { return map[string]any{"ns": ns, "topic": topic, "name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteNamespaceSubscription(ctx, ns, topic, name) })
+}
+
 func (a *API) DeleteQueue(ctx context.Context, url string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

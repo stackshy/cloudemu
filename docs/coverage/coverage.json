@@ -19905,6 +19905,12 @@
             "name": "DeleteNamespaceEntity"
           },
           {
+            "name": "DeleteNamespaceRule"
+          },
+          {
+            "name": "DeleteNamespaceSubscription"
+          },
+          {
             "name": "GetNamespaceEntity"
           },
           {

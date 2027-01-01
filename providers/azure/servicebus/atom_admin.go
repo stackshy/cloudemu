@@ -3,6 +3,8 @@ package servicebus
 import (
 	"cmp"
 	"context"
+	"sort"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
@@ -167,22 +169,85 @@ func (m *Mock) UpdateTopic(
 	return out, err
 }
 
-// GetNamespaceEntity returns the queue or topic named name within ns.
+// GetNamespaceEntity returns the queue or topic named name within ns, or a
+// discovery list of immediate child entities when name is empty or a prefix.
 func (m *Mock) GetNamespaceEntity(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureAtomEntity, error) {
 	st, err := m.getNamespace(ns)
 	if err != nil {
 		return nil, err
 	}
 
-	if q, ok := st.Queues[name]; ok {
-		return &driver.AzureAtomEntity{Queue: m.queue(ctx, name, q)}, nil
+	if name != "" {
+		if q, ok := st.Queues[name]; ok {
+			return &driver.AzureAtomEntity{Queue: m.queue(ctx, name, q)}, nil
+		}
+
+		if t, ok := st.Topics[name]; ok {
+			return &driver.AzureAtomEntity{Topic: t.topic(name)}, nil
+		}
 	}
 
-	if t, ok := st.Topics[name]; ok {
-		return &driver.AzureAtomEntity{Topic: t.topic(name)}, nil
+	prefix := ""
+	if name != "" {
+		prefix = strings.TrimRight(name, "/") + "/"
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "entity not found: %s", name)
+	childQueues := m.immediateChildQueues(ctx, st, prefix)
+	childTopics := immediateChildTopics(st, prefix)
+
+	if name != "" && len(childQueues) == 0 && len(childTopics) == 0 {
+		return nil, cerrors.Newf(cerrors.NotFound, "entity not found: %s", name)
+	}
+
+	return &driver.AzureAtomEntity{ChildQueues: childQueues, ChildTopics: childTopics}, nil
+}
+
+func isImmediateChild(name, prefix string) bool {
+	if prefix == "" {
+		return !strings.Contains(name, "/")
+	}
+
+	rest, ok := strings.CutPrefix(name, prefix)
+
+	return ok && rest != "" && !strings.Contains(rest, "/")
+}
+
+func (m *Mock) immediateChildQueues(ctx context.Context, st *namespaceState, prefix string) []driver.AzureQueue {
+	var names []string
+
+	for k := range st.Queues {
+		if isImmediateChild(k, prefix) {
+			names = append(names, k)
+		}
+	}
+
+	sort.Strings(names)
+
+	out := make([]driver.AzureQueue, 0, len(names))
+	for _, k := range names {
+		out = append(out, *m.queue(ctx, k, st.Queues[k]))
+	}
+
+	return out
+}
+
+func immediateChildTopics(st *namespaceState, prefix string) []driver.AzureTopic {
+	var names []string
+
+	for k := range st.Topics {
+		if isImmediateChild(k, prefix) {
+			names = append(names, k)
+		}
+	}
+
+	sort.Strings(names)
+
+	out := make([]driver.AzureTopic, 0, len(names))
+	for _, k := range names {
+		out = append(out, *st.Topics[k].topic(k))
+	}
+
+	return out
 }
 
 // DeleteNamespaceEntity deletes the queue or topic named name within ns, or
@@ -304,6 +369,33 @@ func (m *Mock) UpdateSubscription(
 	return out, err
 }
 
+// DeleteNamespaceSubscription deletes the subscription named name under topic,
+// returning NotFound when the topic or subscription does not exist.
+func (m *Mock) DeleteNamespaceSubscription(ctx context.Context, ns driver.AzureNamespaceRef, topic, name string) error {
+	var deleted bool
+
+	err := m.editTopic(ns, topic, func(_ *namespaceState, t *topicRecord) error {
+		rec, ok := t.Subs[name]
+		if !ok {
+			return subscriptionNotFound(name)
+		}
+
+		delete(t.Subs, name)
+		m.deleteStores(ctx, rec.URL, rec.DeadLetterURL)
+
+		deleted = true
+
+		return nil
+	})
+
+	if deleted {
+		m.Extensions().Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup,
+			"Microsoft.ServiceBus/namespaces/topics/subscriptions", ns.Name, topic, name)
+	}
+
+	return err
+}
+
 // CreateRule creates a new filter rule on a subscription, failing with
 // AlreadyExists if it already exists.
 func (m *Mock) CreateRule(
@@ -366,4 +458,39 @@ func (m *Mock) UpdateRule(
 	}
 
 	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+}
+
+// DeleteNamespaceRule deletes the filter rule named name on sub, returning
+// NotFound when the rule does not exist.
+func (m *Mock) DeleteNamespaceRule(ctx context.Context, sub *driver.AzureSubscriptionRef, name string) error {
+	var (
+		deleted bool
+		missing error
+	)
+
+	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		if _, exists := rec.Rules[name]; !exists {
+			missing = cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
+			return
+		}
+
+		delete(rec.Rules, name)
+
+		deleted = true
+	})
+	if err != nil {
+		return err
+	}
+
+	if missing != nil {
+		return missing
+	}
+
+	if deleted {
+		m.Extensions().Deleted(ctx, &err, sub.Namespace.Subscription, sub.Namespace.ResourceGroup,
+			"Microsoft.ServiceBus/namespaces/topics/subscriptions/rules",
+			sub.Namespace.Name, sub.Topic, sub.Name, name)
+	}
+
+	return nil
 }

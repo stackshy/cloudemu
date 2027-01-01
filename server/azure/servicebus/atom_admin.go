@@ -6,14 +6,17 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	atomResourcesQueues = "$Resources/Queues"
-	atomResourcesTopics = "$Resources/Topics"
+	atomResourcesQueues   = "$Resources/Queues"
+	atomResourcesTopics   = "$Resources/Topics"
+	atomNamespaceInfoPath = "$namespaceinfo"
 
+	atomKindRoot         = "root"
 	atomKindNamespace    = "namespace"
 	atomKindEntity       = "entity"
 	atomKindSubscription = "subscription"
@@ -35,6 +38,10 @@ type atomRoute struct {
 func parseAtomRoute(p string) atomRoute {
 	trimmed := strings.Trim(p, "/")
 	if trimmed == "" {
+		return atomRoute{kind: atomKindRoot}
+	}
+
+	if strings.EqualFold(trimmed, atomNamespaceInfoPath) {
 		return atomRoute{kind: atomKindNamespace}
 	}
 
@@ -85,27 +92,24 @@ func indexFold(segs []string, target string) int {
 	return -1
 }
 
-func (h *Handler) resolveAtomNamespace(r *http.Request) (mqdriver.AzureNamespaceRef, bool) {
+func (h *Handler) resolveAtomNamespace(r *http.Request) (mqdriver.AzureNamespaceRef, error) {
 	req, _ := scope.FromContext(r.Context())
-	name := req.DataPlane.Key
 
-	if name == "" {
-		name, _, _ = strings.Cut(r.Host, ".")
-	}
-
-	return h.sb.ResolveNamespace(name)
+	return h.sb.ResolveNamespace(req.DataPlane.Key)
 }
 
 func (h *Handler) serveAtomAdmin(w http.ResponseWriter, r *http.Request) {
-	nsRef, ok := h.resolveAtomNamespace(r)
-	if !ok {
-		writeDataPlaneError(w, http.StatusNotFound, "The specified service namespace could not be found.")
+	nsRef, err := h.resolveAtomNamespace(r)
+	if err != nil {
+		writeAtomErr(w, err)
 		return
 	}
 
 	rt := parseAtomRoute(r.URL.Path)
 
 	switch rt.kind {
+	case atomKindRoot:
+		h.serveAtomDiscovery(w, r, nsRef)
 	case atomKindNamespace:
 		h.serveAtomNamespace(w, r, nsRef)
 	case segQueues:
@@ -118,6 +122,13 @@ func (h *Handler) serveAtomAdmin(w http.ResponseWriter, r *http.Request) {
 			topicAtomEntry)
 	case atomKindEntity:
 		h.serveAtomEntity(w, r, nsRef, rt.entity)
+	default:
+		h.serveAtomSubResource(w, r, nsRef, &rt)
+	}
+}
+
+func (h *Handler) serveAtomSubResource(w http.ResponseWriter, r *http.Request, nsRef mqdriver.AzureNamespaceRef, rt *atomRoute) {
+	switch rt.kind {
 	case segSubs:
 		serveAtomFeedList(w, r, "Subscriptions", "/"+rt.topic+"/Subscriptions",
 			func() ([]mqdriver.AzureSubscription, error) {
@@ -141,6 +152,36 @@ func (h *Handler) serveAtomAdmin(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeDataPlaneError(w, http.StatusNotFound, "The requested path was not found.")
 	}
+}
+
+func (h *Handler) serveAtomDiscovery(w http.ResponseWriter, r *http.Request, nsRef mqdriver.AzureNamespaceRef) {
+	if r.Method != http.MethodGet {
+		writeDataPlaneError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+
+	ent, err := h.sb.GetNamespaceEntity(r.Context(), nsRef, "")
+	if err != nil {
+		writeAtomErr(w, err)
+		return
+	}
+
+	writeAtomDiscoveryFeed(w, r, nsRef.Name, "/", ent)
+}
+
+func writeAtomDiscoveryFeed(w http.ResponseWriter, r *http.Request, title, path string, ent *mqdriver.AzureAtomEntity) {
+	baseURL := requestBaseURL(r)
+	entries := make([]atomEntry, 0, len(ent.ChildQueues)+len(ent.ChildTopics))
+
+	for i := range ent.ChildQueues {
+		entries = append(entries, queueAtomEntry(baseURL, &ent.ChildQueues[i]))
+	}
+
+	for i := range ent.ChildTopics {
+		entries = append(entries, topicAtomEntry(baseURL, &ent.ChildTopics[i]))
+	}
+
+	writeAtomFeed(w, baseURL, title, path, sliceAtomPage(r, entries))
 }
 
 func (h *Handler) serveAtomNamespace(w http.ResponseWriter, r *http.Request, nsRef mqdriver.AzureNamespaceRef) {
@@ -241,7 +282,12 @@ func (h *Handler) serveAtomEntity(w http.ResponseWriter, r *http.Request, nsRef 
 			return
 		}
 
-		writeAtomXML(w, http.StatusOK, atomEntryContentType, topicAtomEntry(baseURL, ent.Topic))
+		if ent.Topic != nil {
+			writeAtomXML(w, http.StatusOK, atomEntryContentType, topicAtomEntry(baseURL, ent.Topic))
+			return
+		}
+
+		writeAtomDiscoveryFeed(w, r, name, "/"+name, ent)
 	case http.MethodDelete:
 		if err := h.sb.DeleteNamespaceEntity(r.Context(), nsRef, name); err != nil {
 			writeAtomErr(w, err)
@@ -270,8 +316,7 @@ func (h *Handler) putAtomEntity(w http.ResponseWriter, r *http.Request, nsRef mq
 
 	baseURL := requestBaseURL(r)
 
-	switch decoded.kind {
-	case atomKindQueue:
+	if decoded.kind == atomKindQueue {
 		writePutAtomEntity(w, isUpdate, status, baseURL,
 			func() (*mqdriver.AzureQueue, error) {
 				return h.sb.CreateNamespaceQueue(r.Context(), nsRef, name, decoded.queue)
@@ -280,14 +325,14 @@ func (h *Handler) putAtomEntity(w http.ResponseWriter, r *http.Request, nsRef mq
 				return h.sb.UpdateNamespaceQueue(r.Context(), nsRef, name, decoded.queue)
 			},
 			queueAtomEntry)
-	case atomKindTopic:
-		writePutAtomEntity(w, isUpdate, status, baseURL,
-			func() (*mqdriver.AzureTopic, error) { return h.sb.CreateTopic(r.Context(), nsRef, name, decoded.topic) },
-			func() (*mqdriver.AzureTopic, error) { return h.sb.UpdateTopic(r.Context(), nsRef, name, decoded.topic) },
-			topicAtomEntry)
-	default:
-		writeDataPlaneError(w, http.StatusBadRequest, "unsupported entity description: "+decoded.kind)
+
+		return
 	}
+
+	writePutAtomEntity(w, isUpdate, status, baseURL,
+		func() (*mqdriver.AzureTopic, error) { return h.sb.CreateTopic(r.Context(), nsRef, name, decoded.topic) },
+		func() (*mqdriver.AzureTopic, error) { return h.sb.UpdateTopic(r.Context(), nsRef, name, decoded.topic) },
+		topicAtomEntry)
 }
 
 func (h *Handler) serveAtomSubscription(
@@ -327,14 +372,8 @@ func (h *Handler) serveAtomSubscription(
 
 		writeAtomXML(w, http.StatusOK, atomEntryContentType, subscriptionAtomEntry(requestBaseURL(r), topic, sub))
 	case http.MethodDelete:
-		existed, err := h.sb.DeleteSubscription(r.Context(), nsRef, topic, name)
-		if err != nil {
+		if err := h.sb.DeleteNamespaceSubscription(r.Context(), nsRef, topic, name); err != nil {
 			writeAtomErr(w, err)
-			return
-		}
-
-		if !existed {
-			writeDataPlaneError(w, http.StatusNotFound, "subscription not found: "+name)
 			return
 		}
 
@@ -379,14 +418,8 @@ func (h *Handler) serveAtomRule(
 
 		writeAtomXML(w, http.StatusOK, atomEntryContentType, ruleAtomEntry(requestBaseURL(r), topic, sub, rule))
 	case http.MethodDelete:
-		existed, err := h.sb.DeleteRule(r.Context(), ref, name)
-		if err != nil {
+		if err := h.sb.DeleteNamespaceRule(r.Context(), ref, name); err != nil {
 			writeAtomErr(w, err)
-			return
-		}
-
-		if !existed {
-			writeDataPlaneError(w, http.StatusNotFound, "rule not found: "+name)
 			return
 		}
 
@@ -432,18 +465,6 @@ func sliceAtomPage[T any](r *http.Request, items []T) []T {
 }
 
 func writeAtomErr(w http.ResponseWriter, err error) {
-	status := http.StatusInternalServerError
-
-	switch {
-	case cerrors.IsNotFound(err):
-		status = http.StatusNotFound
-	case cerrors.IsAlreadyExists(err):
-		status = http.StatusConflict
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		status = http.StatusBadRequest
-	case cerrors.IsPermissionDenied(err):
-		status = http.StatusForbidden
-	}
-
-	writeDataPlaneError(w, status, cerrors.Message(err))
+	e := azurearm.Errors().Resolve(err)
+	writeDataPlaneError(w, e.Status, cerrors.Message(err))
 }

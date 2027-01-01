@@ -17,13 +17,13 @@ func TestAtomEntitiesCRUDAndConflicts(t *testing.T) {
 		t.Fatalf("PutNamespace: %v", err)
 	}
 
-	gotRef, ok := m.ResolveNamespace("NSATOMTEST")
-	if !ok || gotRef != ref {
-		t.Fatalf("ResolveNamespace = (%+v, %v), want (%+v, true)", gotRef, ok, ref)
+	gotRef, err := m.ResolveNamespace("NSATOMTEST")
+	if err != nil || gotRef != ref {
+		t.Fatalf("ResolveNamespace = (%+v, %v), want (%+v, nil)", gotRef, err, ref)
 	}
 
-	if _, ok := m.ResolveNamespace("missing"); ok {
-		t.Fatal("ResolveNamespace(missing) should return false")
+	if _, err := m.ResolveNamespace("missing"); !cerrors.IsNotFound(err) {
+		t.Fatalf("ResolveNamespace(missing) err = %v, want NotFound", err)
 	}
 
 	q, err := m.CreateNamespaceQueue(ctx, ref, "q1", &driver.AzureQueueSettings{MaxDeliveryCount: 5})
@@ -37,6 +37,10 @@ func TestAtomEntitiesCRUDAndConflicts(t *testing.T) {
 
 	if _, err := m.CreateTopic(ctx, ref, "q1", &driver.AzureTopicSettings{}); !cerrors.IsAlreadyExists(err) {
 		t.Fatalf("topic colliding with queue err = %v, want AlreadyExists", err)
+	}
+
+	if _, err := m.PutTopic(ctx, ref, "q1", &driver.AzureTopicSettings{}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("PutTopic colliding with queue err = %v, want AlreadyExists", err)
 	}
 
 	if _, err := m.UpdateNamespaceQueue(ctx, ref, "missing", &driver.AzureQueueSettings{}); !cerrors.IsNotFound(err) {
@@ -59,6 +63,33 @@ func TestAtomEntitiesCRUDAndConflicts(t *testing.T) {
 
 	if _, err := m.CreateNamespaceQueue(ctx, ref, "t1", &driver.AzureQueueSettings{}); !cerrors.IsAlreadyExists(err) {
 		t.Fatalf("queue colliding with topic err = %v, want AlreadyExists", err)
+	}
+
+	if _, err := m.PutNamespaceQueue(ctx, ref, "t1", &driver.AzureQueueSettings{}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("PutNamespaceQueue colliding with topic err = %v, want AlreadyExists", err)
+	}
+
+	if _, err := m.CreateNamespaceQueue(ctx, ref, "orders/incoming", &driver.AzureQueueSettings{}); err != nil {
+		t.Fatalf("CreateNamespaceQueue(orders/incoming): %v", err)
+	}
+
+	if _, err := m.CreateNamespaceQueue(ctx, ref, "orders/a/b", &driver.AzureQueueSettings{}); err != nil {
+		t.Fatalf("CreateNamespaceQueue(orders/a/b): %v", err)
+	}
+
+	root, err := m.GetNamespaceEntity(ctx, ref, "")
+	if err != nil || len(root.ChildQueues) != 1 || root.ChildQueues[0].Name != "q1" ||
+		len(root.ChildTopics) != 1 || root.ChildTopics[0].Name != "t1" {
+		t.Fatalf("root discovery = %+v, %v", root, err)
+	}
+
+	prefixEnt, err := m.GetNamespaceEntity(ctx, ref, "orders")
+	if err != nil || len(prefixEnt.ChildQueues) != 1 || prefixEnt.ChildQueues[0].Name != "orders/incoming" {
+		t.Fatalf("prefix discovery = %+v, %v", prefixEnt, err)
+	}
+
+	if _, err := m.GetNamespaceEntity(ctx, ref, "missingprefix"); !cerrors.IsNotFound(err) {
+		t.Fatalf("missing prefix err = %v, want NotFound", err)
 	}
 
 	if _, err := m.CreateSubscription(ctx, ref, "t1", "s1", &driver.AzureSubscriptionSettings{}); err != nil {
@@ -88,6 +119,22 @@ func TestAtomEntitiesCRUDAndConflicts(t *testing.T) {
 
 	if _, err := m.UpdateRule(ctx, subRef, "missing", &driver.AzureRuleSettings{}); !cerrors.IsNotFound(err) {
 		t.Fatalf("UpdateRule(missing) err = %v, want NotFound", err)
+	}
+
+	if err := m.DeleteNamespaceRule(ctx, subRef, "r1"); err != nil {
+		t.Fatalf("DeleteNamespaceRule(r1): %v", err)
+	}
+
+	if err := m.DeleteNamespaceRule(ctx, subRef, "r1"); !cerrors.IsNotFound(err) {
+		t.Fatalf("DeleteNamespaceRule(r1 again) err = %v, want NotFound", err)
+	}
+
+	if err := m.DeleteNamespaceSubscription(ctx, ref, "t1", "s1"); err != nil {
+		t.Fatalf("DeleteNamespaceSubscription(s1): %v", err)
+	}
+
+	if err := m.DeleteNamespaceSubscription(ctx, ref, "t1", "s1"); !cerrors.IsNotFound(err) {
+		t.Fatalf("DeleteNamespaceSubscription(s1 again) err = %v, want NotFound", err)
 	}
 
 	if err := m.DeleteNamespaceEntity(ctx, ref, "q1"); err != nil {

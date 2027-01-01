@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/messaging/azservicebus/admin"
+
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -145,10 +149,15 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("atomq1 leaked into Storage queue list: %s", sqList)
 	}
 
-	// Namespace info.
-	_, nsBody := atomDo(t, ts, atomHost, http.MethodGet, "/?api-version=2021-05", "", nil, http.StatusOK)
+	// Namespace info lives at /$namespaceinfo; GET / returns root discovery feed.
+	_, nsBody := atomDo(t, ts, atomHost, http.MethodGet, "/$namespaceinfo?api-version=2021-05", "", nil, http.StatusOK)
 	if !strings.Contains(nsBody, "<NamespaceInfo") || !strings.Contains(nsBody, "<Name>"+atomTestNS+"</Name>") {
 		t.Fatalf("unexpected namespace info: %s", nsBody)
+	}
+
+	_, rootFeed := atomDo(t, ts, atomHost, http.MethodGet, "/?api-version=2021-05", "", nil, http.StatusOK)
+	if !strings.Contains(rootFeed, "<feed") || !strings.Contains(rootFeed, "<title type=\"text\">atomq1</title>") {
+		t.Fatalf("unexpected root discovery feed: %s", rootFeed)
 	}
 
 	// Conflict on duplicate create; If-Match updates to 9.
@@ -167,10 +176,19 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("expected active count 1: %s", gotQueue)
 	}
 
-	// Hierarchical queue name + $skip/$top pagination.
+	// Hierarchical queue names, prefix discovery feed + $skip/$top pagination across 3 queues.
 	atomDo(t, ts, atomHost, http.MethodPut, "/orders/incoming?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
+	atomDo(t, ts, atomHost, http.MethodPut, "/orders/outgoing?api-version=2021-05", queueEntryXML, nil, http.StatusCreated)
+
+	_, prefixFeed := atomDo(t, ts, atomHost, http.MethodGet, "/orders?api-version=2021-05", "", nil, http.StatusOK)
+	if !strings.Contains(prefixFeed, "<feed") || !strings.Contains(prefixFeed, "orders/incoming") ||
+		!strings.Contains(prefixFeed, "orders/outgoing") || strings.Contains(prefixFeed, "atomq1") {
+		t.Fatalf("unexpected prefix discovery feed: %s", prefixFeed)
+	}
+
 	_, paged := atomDo(t, ts, atomHost, http.MethodGet, "/$Resources/Queues?$skip=1&$top=1", "", nil, http.StatusOK)
-	if !strings.Contains(paged, "orders/incoming") || strings.Contains(paged, "<title type=\"text\">atomq1</title>") {
+	if !strings.Contains(paged, "orders/incoming") || strings.Contains(paged, "<title type=\"text\">atomq1</title>") ||
+		strings.Contains(paged, "orders/outgoing") {
 		t.Fatalf("unexpected paged feed: %s", paged)
 	}
 
@@ -197,4 +215,229 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 	// Delete queue and verify second delete returns 404.
 	atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusOK)
 	atomDo(t, ts, atomHost, http.MethodDelete, "/atomq1?api-version=2021-05", "", nil, http.StatusNotFound)
+}
+
+type atomHostRewriteTransport struct {
+	base   http.RoundTripper
+	target string
+	host   string
+}
+
+func (tr atomHostRewriteTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	clone := req.Clone(req.Context())
+	clone.Host = tr.host
+	clone.URL.Host = tr.target
+
+	return tr.base.RoundTrip(clone)
+}
+
+func newAtomAdminClient(t *testing.T, ts *httptest.Server) *admin.Client {
+	t.Helper()
+
+	connStr := "Endpoint=sb://" + atomHost + "/;SharedAccessKeyName=RootManageSharedAccessKey;SharedAccessKey=dGVzdGtleQ=="
+	client, err := admin.NewClientFromConnectionString(connStr, &admin.ClientOptions{
+		ClientOptions: azcore.ClientOptions{
+			Transport: &http.Client{
+				Transport: atomHostRewriteTransport{
+					base:   ts.Client().Transport,
+					target: ts.Listener.Addr().String(),
+					host:   atomHost,
+				},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("admin.NewClientFromConnectionString: %v", err)
+	}
+
+	return client
+}
+
+func TestAtomAdminSDKRoundTrip(t *testing.T) {
+	ts := newAtomServer(t)
+	client := newAtomAdminClient(t, ts)
+	ctx := context.Background()
+
+	nsResp, err := client.GetNamespaceProperties(ctx, nil)
+	if err != nil || nsResp.Name != atomTestNS {
+		t.Fatalf("GetNamespaceProperties = (%+v, %v)", nsResp, err)
+	}
+
+	qProps := &admin.QueueProperties{MaxDeliveryCount: to.Ptr[int32](6)}
+	if _, err := client.CreateQueue(ctx, "sdk-atom-q", &admin.CreateQueueOptions{Properties: qProps}); err != nil {
+		t.Fatalf("CreateQueue: %v", err)
+	}
+
+	gotQ, err := client.GetQueue(ctx, "sdk-atom-q", nil)
+	if err != nil || gotQ.MaxDeliveryCount == nil || *gotQ.MaxDeliveryCount != 6 {
+		t.Fatalf("GetQueue = (%+v, %v)", gotQ, err)
+	}
+
+	gotQ.MaxDeliveryCount = to.Ptr[int32](8)
+	if _, err := client.UpdateQueue(ctx, "sdk-atom-q", gotQ.QueueProperties, nil); err != nil {
+		t.Fatalf("UpdateQueue: %v", err)
+	}
+
+	atomDo(t, ts, atomHost, http.MethodPost, "/sdk-atom-q/messages", "hi",
+		map[string]string{"Content-Type": "text/plain"}, http.StatusCreated)
+
+	rtQ, err := client.GetQueueRuntimeProperties(ctx, "sdk-atom-q", nil)
+	if err != nil || rtQ.ActiveMessageCount != 1 || rtQ.CreatedAt.IsZero() {
+		t.Fatalf("GetQueueRuntimeProperties = (%+v, %v)", rtQ, err)
+	}
+
+	assertSDKQueuePager(t, ctx, client)
+	assertSDKTopicSubAndRules(t, ctx, client)
+
+	if _, err := client.DeleteQueue(ctx, "sdk-atom-q", nil); err != nil {
+		t.Fatalf("DeleteQueue: %v", err)
+	}
+}
+
+func assertSDKQueuePager(t *testing.T, ctx context.Context, client *admin.Client) {
+	t.Helper()
+
+	qPager := client.NewListQueuesPager(nil)
+	found := false
+
+	for qPager.More() {
+		page, err := qPager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListQueues: %v", err)
+		}
+
+		for _, q := range page.Queues {
+			if q.QueueName == "sdk-atom-q" {
+				found = true
+			}
+		}
+	}
+
+	if !found {
+		t.Fatal("ListQueues did not return sdk-atom-q")
+	}
+
+	rtPager := client.NewListQueuesRuntimePropertiesPager(nil)
+	foundRT := false
+
+	for rtPager.More() {
+		page, err := rtPager.NextPage(ctx)
+		if err != nil {
+			t.Fatalf("ListQueuesRuntimeProperties: %v", err)
+		}
+
+		for _, q := range page.QueueRuntimeProperties {
+			if q.QueueName == "sdk-atom-q" && q.ActiveMessageCount == 1 {
+				foundRT = true
+			}
+		}
+	}
+
+	if !foundRT {
+		t.Fatal("ListQueuesRuntimeProperties did not return sdk-atom-q with ActiveMessageCount=1")
+	}
+}
+
+func assertSDKTopicSubAndRules(t *testing.T, ctx context.Context, client *admin.Client) {
+	t.Helper()
+
+	if _, err := client.CreateTopic(ctx, "sdk-atom-t", nil); err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	if rtT, err := client.GetTopicRuntimeProperties(ctx, "sdk-atom-t", nil); err != nil || rtT.CreatedAt.IsZero() {
+		t.Fatalf("GetTopicRuntimeProperties = (%+v, %v)", rtT, err)
+	}
+
+	if _, err := client.CreateSubscription(ctx, "sdk-atom-t", "sub1", nil); err != nil {
+		t.Fatalf("CreateSubscription: %v", err)
+	}
+
+	if rtS, err := client.GetSubscriptionRuntimeProperties(ctx, "sdk-atom-t", "sub1", nil); err != nil || rtS.CreatedAt.IsZero() {
+		t.Fatalf("GetSubscriptionRuntimeProperties = (%+v, %v)", rtS, err)
+	}
+
+	rules := []struct {
+		name   string
+		filter admin.RuleFilter
+		action admin.RuleAction
+	}{
+		{
+			name:   "sql",
+			filter: &admin.SQLFilter{Expression: "env = 'prod'"},
+			action: &admin.SQLAction{Expression: "SET tier = 'gold'"},
+		},
+		{
+			name: "corr",
+			filter: &admin.CorrelationFilter{
+				CorrelationID:         to.Ptr("cid-1"),
+				Subject:               to.Ptr("orders"),
+				ApplicationProperties: map[string]any{"env": "prod"},
+			},
+		},
+		{name: "allowall", filter: &admin.TrueFilter{}},
+		{name: "denynone", filter: &admin.FalseFilter{}},
+	}
+
+	for _, tc := range rules {
+		if _, err := client.CreateRule(ctx, "sdk-atom-t", "sub1", &admin.CreateRuleOptions{
+			Name: to.Ptr(tc.name), Filter: tc.filter, Action: tc.action,
+		}); err != nil {
+			t.Fatalf("CreateRule(%s): %v", tc.name, err)
+		}
+	}
+
+	gotSQL, err := client.GetRule(ctx, "sdk-atom-t", "sub1", "sql", nil)
+	if err != nil {
+		t.Fatalf("GetRule(sql): %v", err)
+	}
+
+	if sf, ok := gotSQL.Filter.(*admin.SQLFilter); !ok || sf.Expression != "env = 'prod'" {
+		t.Fatalf("sql filter = %#v", gotSQL.Filter)
+	}
+
+	if sa, ok := gotSQL.Action.(*admin.SQLAction); !ok || sa.Expression != "SET tier = 'gold'" {
+		t.Fatalf("sql action = %#v", gotSQL.Action)
+	}
+
+	gotCorr, err := client.GetRule(ctx, "sdk-atom-t", "sub1", "corr", nil)
+	if err != nil {
+		t.Fatalf("GetRule(corr): %v", err)
+	}
+
+	cf, ok := gotCorr.Filter.(*admin.CorrelationFilter)
+	if !ok || cf.CorrelationID == nil || *cf.CorrelationID != "cid-1" ||
+		cf.Subject == nil || *cf.Subject != "orders" || cf.ApplicationProperties["env"] != "prod" {
+		t.Fatalf("corr filter = %#v", gotCorr.Filter)
+	}
+
+	gotTrue, err := client.GetRule(ctx, "sdk-atom-t", "sub1", "allowall", nil)
+	if err != nil {
+		t.Fatalf("GetRule(allowall): %v", err)
+	}
+
+	if _, ok := gotTrue.Filter.(*admin.TrueFilter); !ok {
+		t.Fatalf("allowall filter = %#v, want *admin.TrueFilter", gotTrue.Filter)
+	}
+
+	gotFalse, err := client.GetRule(ctx, "sdk-atom-t", "sub1", "denynone", nil)
+	if err != nil {
+		t.Fatalf("GetRule(denynone): %v", err)
+	}
+
+	if _, ok := gotFalse.Filter.(*admin.FalseFilter); !ok {
+		t.Fatalf("denynone filter = %#v, want *admin.FalseFilter", gotFalse.Filter)
+	}
+
+	if _, err := client.DeleteRule(ctx, "sdk-atom-t", "sub1", "sql", nil); err != nil {
+		t.Fatalf("DeleteRule: %v", err)
+	}
+
+	if _, err := client.DeleteSubscription(ctx, "sdk-atom-t", "sub1", nil); err != nil {
+		t.Fatalf("DeleteSubscription: %v", err)
+	}
+
+	if _, err := client.DeleteTopic(ctx, "sdk-atom-t", nil); err != nil {
+		t.Fatalf("DeleteTopic: %v", err)
+	}
 }

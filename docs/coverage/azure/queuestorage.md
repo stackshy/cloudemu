@@ -33,6 +33,8 @@ AzureAtomEntities provides atomic create, update, lookup and delete
 - `CreateSubscription`
 - `CreateTopic`
 - `DeleteNamespaceEntity`
+- `DeleteNamespaceRule`
+- `DeleteNamespaceSubscription`
 - `GetNamespaceEntity`
 - `UpdateNamespaceQueue`
 - `UpdateRule`

@@ -4016,6 +4016,8 @@ services/messagequeue/driver.AzureAtomEntities.CreateRule(context.Context, *Azur
 services/messagequeue/driver.AzureAtomEntities.CreateSubscription(context.Context, AzureNamespaceRef, string, string, *AzureSubscriptionSettings) (*AzureSubscription, error)
 services/messagequeue/driver.AzureAtomEntities.CreateTopic(context.Context, AzureNamespaceRef, string, *AzureTopicSettings) (*AzureTopic, error)
 services/messagequeue/driver.AzureAtomEntities.DeleteNamespaceEntity(context.Context, AzureNamespaceRef, string) error
+services/messagequeue/driver.AzureAtomEntities.DeleteNamespaceRule(context.Context, *AzureSubscriptionRef, string) error
+services/messagequeue/driver.AzureAtomEntities.DeleteNamespaceSubscription(context.Context, AzureNamespaceRef, string, string) error
 services/messagequeue/driver.AzureAtomEntities.GetNamespaceEntity(context.Context, AzureNamespaceRef, string) (*AzureAtomEntity, error)
 services/messagequeue/driver.AzureAtomEntities.UpdateNamespaceQueue(context.Context, AzureNamespaceRef, string, *AzureQueueSettings) (*AzureQueue, error)
 services/messagequeue/driver.AzureAtomEntities.UpdateRule(context.Context, *AzureSubscriptionRef, string, *AzureRuleSettings) (*AzureRule, error)
@@ -4028,7 +4030,7 @@ services/messagequeue/driver.AzureAuthorizationRules.PutAuthorizationRule(contex
 services/messagequeue/driver.AzureAuthorizationRules.RegenerateAuthorizationKey(context.Context, *AzureAuthorizationScope, string, string, string) (*AzureAuthorizationRule, error)
 services/messagequeue/driver.AzureEntityResolver.CheckTopicReceive() error
 services/messagequeue/driver.AzureEntityResolver.HasNamespace(string) bool
-services/messagequeue/driver.AzureEntityResolver.ResolveNamespace(string) (AzureNamespaceRef, bool)
+services/messagequeue/driver.AzureEntityResolver.ResolveNamespace(string) (AzureNamespaceRef, error)
 services/messagequeue/driver.AzureEntityResolver.ResolveQueue(string, string) (AzureEntityEndpoint, bool)
 services/messagequeue/driver.AzureEntityResolver.ResolveSessionEntity(string, string, string) (AzureEntityEndpoint, error)
 services/messagequeue/driver.AzureEntityResolver.ResolveSubscription(string, string, string) (AzureEntityEndpoint, bool)
