@@ -535,7 +535,17 @@ func TestSDKFirestoreAdminListOperations(t *testing.T) {
 	expectREST(t, ts, http.MethodPost, "/v1/projects/opproj/databases?databaseId=dbtwo",
 		`{"locationId":"us-central1"}`, http.StatusOK, `"done":true`)
 
+	// Without a filter only running and failed operations are listed, and
+	// these have all succeeded.
 	code, body := rest(t, ts, http.MethodGet, "/v1/projects/opproj/databases/dbone/operations", "")
+	if code != http.StatusOK || strings.Contains(body, "/operations/") {
+		t.Fatalf("unfiltered list status=%d body=%s", code, body)
+	}
+
+	expectREST(t, ts, http.MethodGet, "/v1/projects/opproj/databases/dbone/operations?returnPartialSuccess=true", "",
+		http.StatusNotImplemented, "UNIMPLEMENTED")
+
+	code, body = rest(t, ts, http.MethodGet, "/v1/projects/opproj/databases/dbone/operations?filter=done:true", "")
 	if code != http.StatusOK {
 		t.Fatalf("GET operations status=%d want 200: %s", code, body)
 	}
@@ -1054,11 +1064,17 @@ func TestFirestoreAdminListPaging(t *testing.T) {
 		key   string
 		total int
 	}{
-		db + "/collectionGroups/g/fields":  {"fields", 3},
-		db + "/collectionGroups/-/indexes": {"indexes", 3},
-		db + "/operations":                 {"operations", 6},
+		db + "/collectionGroups/g/fields":   {"fields", 3},
+		db + "/collectionGroups/-/indexes":  {"indexes", 3},
+		db + "/operations?filter=done:true": {"operations", 6},
 	} {
-		pages := listNames(t, ts, path+"?pageSize=2", tc.key)
+		base, _, filtered := strings.Cut(path, "?")
+		sep := "?"
+		if filtered {
+			sep = "&"
+		}
+
+		pages := listNames(t, ts, path+sep+"pageSize=2", tc.key)
 		seen := map[string]bool{}
 
 		for i, page := range pages {
@@ -1075,7 +1091,7 @@ func TestFirestoreAdminListPaging(t *testing.T) {
 			t.Errorf("%s returned %d distinct results over %v, want %d", path, len(seen), pages, tc.total)
 		}
 
-		if all := listNames(t, ts, path+"?pageSize=0", tc.key); len(all) != 1 || len(all[0]) != tc.total {
+		if all := listNames(t, ts, path+sep+"pageSize=0", tc.key); len(all) != 1 || len(all[0]) != tc.total {
 			t.Errorf("%s without a page size = %v, want one page of %d", path, all, tc.total)
 		}
 
@@ -1083,9 +1099,9 @@ func TestFirestoreAdminListPaging(t *testing.T) {
 			"pageSize=-1": "pageSize", "pageSize=x": "pageSize", "pageToken=bogus!": "pageToken",
 			"filter=bogus:1": "filter", "filter=(": "filter",
 		} {
-			out := expectREST(t, ts, http.MethodGet, path+"?"+query, "", http.StatusBadRequest, "INVALID_ARGUMENT")
+			out := expectREST(t, ts, http.MethodGet, base+"?"+query, "", http.StatusBadRequest, "INVALID_ARGUMENT")
 			if !strings.Contains(out, want) {
-				t.Errorf("GET %s?%s: %s does not name %s", path, query, out, want)
+				t.Errorf("GET %s?%s: %s does not name %s", base, query, out, want)
 			}
 		}
 	}

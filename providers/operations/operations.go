@@ -243,9 +243,16 @@ func (m *Mock) ListOperations(_ context.Context, parent string, f opdriver.Filte
 	out := []opdriver.Operation{}
 
 	for _, r := range m.under(inScope) {
-		if matches(&r.op, &f) {
-			out = append(out, r.observed(now))
+		if !matches(&r.op, &f) {
+			continue
 		}
+
+		op := r.observed(now)
+		if f.OmitSucceeded && op.Done && op.Err == nil && !op.Canceled {
+			continue
+		}
+
+		out = append(out, op)
 	}
 
 	return out, nil

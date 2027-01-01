@@ -3,6 +3,7 @@ package firestore
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -80,7 +81,19 @@ func operationsParent(urlPath string) (string, bool) {
 
 // list answers GET .../databases/{db}/operations.
 func (h *OperationsHandler) list(w http.ResponseWriter, r *http.Request, parent string) {
-	ops, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{Service: dbdriver.FirestoreOperationService})
+	q := r.URL.Query()
+
+	// returnPartialSuccess is for reads across collections, which this is not.
+	if partial, _ := strconv.ParseBool(q.Get("returnPartialSuccess")); partial {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "returnPartialSuccess is not supported"))
+		return
+	}
+
+	// Without a filter Firestore lists what is running or failed; a filter such
+	// as done:true selects from every operation.
+	ops, err := h.ops.ListOperations(r.Context(), parent, opdriver.Filter{
+		Service: dbdriver.FirestoreOperationService, OmitSucceeded: q.Get("filter") == "",
+	})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
