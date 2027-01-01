@@ -97,6 +97,44 @@ func putDevices(tags map[string]string, i *driver.GCPNewInstance) {
 	tags[driver.GCPAccessConfigsTag] = encodeTag(filled)
 }
 
+const portableNameTag = "Name"
+
+func (m *Mock) defaultLaunchZone() string {
+	if region, ok := driver.FindGCPRegion(m.opts.Region); ok {
+		return region.ZoneNames()[0]
+	}
+
+	return "us-central1-a"
+}
+
+func launchTags(src map[string]string, project string, portableName bool, index int) map[string]string {
+	tags := withLabels(src)
+
+	tags[ProjectTag] = project
+	if portableName {
+		tags[driver.GCPNameTag] = batchName(tags[portableNameTag], index)
+	}
+
+	return tags
+}
+
+func batchName(name string, index int) string {
+	if index == 0 {
+		return name
+	}
+
+	const maxNameLength = 63
+
+	suffix := "-" + strconv.Itoa(index+1)
+	candidate := name[:min(len(name), maxNameLength-len(suffix))] + suffix
+
+	if candidate == name {
+		return name[:maxNameLength-2] + "-1"
+	}
+
+	return candidate
+}
+
 func (m *Mock) checkInstanceName(ctx context.Context, name, zone string) error {
 	if name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "instance name required")

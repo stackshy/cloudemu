@@ -358,6 +358,12 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
 	}
 
+	portableName := cfg.Tags[driver.GCPNameTag] == "" && cfg.Tags[portableNameTag] != ""
+	if portableName && cfg.Tags[driver.GCPZoneTag] == "" {
+		cfg.Tags = copyTags(cfg.Tags)
+		cfg.Tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	}
+
 	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
 	if err != nil {
 		return nil, err
@@ -376,13 +382,7 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	for i := 0; i < count; i++ {
 		id := idgen.GCPID(project, "instances", idgen.GenerateID("gce-"))
 
-		tags := make(map[string]string, len(cfg.Tags))
-
-		for k, v := range cfg.Tags {
-			tags[k] = v
-		}
-
-		tags[ProjectTag] = project
+		tags := launchTags(cfg.Tags, project, portableName, i)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
