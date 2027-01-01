@@ -133,38 +133,30 @@ func (x Gen2Function) Clone() Gen2Function {
 			p1.Source = &p2
 		}
 		p1.EnvironmentVariables = maps.Clone(p1.EnvironmentVariables)
-		if p1.AutomaticUpdatePolicy != nil {
-			p5 := *p1.AutomaticUpdatePolicy
-			p1.AutomaticUpdatePolicy = &p5
-		}
-		if p1.OnDeployUpdatePolicy != nil {
-			p6 := *p1.OnDeployUpdatePolicy
-			p1.OnDeployUpdatePolicy = &p6
-		}
 		x.BuildConfig = &p1
 	}
 	if x.ServiceConfig != nil {
-		p7 := *x.ServiceConfig
-		p7.EnvironmentVariables = maps.Clone(p7.EnvironmentVariables)
-		if p7.AllTrafficOnLatestRevision != nil {
-			p8 := *p7.AllTrafficOnLatestRevision
-			p7.AllTrafficOnLatestRevision = &p8
+		p5 := *x.ServiceConfig
+		p5.EnvironmentVariables = maps.Clone(p5.EnvironmentVariables)
+		if p5.AllTrafficOnLatestRevision != nil {
+			p6 := *p5.AllTrafficOnLatestRevision
+			p5.AllTrafficOnLatestRevision = &p6
 		}
-		p7.SecretEnvironmentVariables = slices.Clone(p7.SecretEnvironmentVariables)
-		p7.SecretVolumes = slices.Clone(p7.SecretVolumes)
-		for i9 := range p7.SecretVolumes {
-			p7.SecretVolumes[i9].Versions = slices.Clone(p7.SecretVolumes[i9].Versions)
+		p5.SecretEnvironmentVariables = slices.Clone(p5.SecretEnvironmentVariables)
+		p5.SecretVolumes = slices.Clone(p5.SecretVolumes)
+		for i7 := range p5.SecretVolumes {
+			p5.SecretVolumes[i7].Versions = slices.Clone(p5.SecretVolumes[i7].Versions)
 		}
-		p7.DirectVPCNetworkInterface = slices.Clone(p7.DirectVPCNetworkInterface)
-		for i10 := range p7.DirectVPCNetworkInterface {
-			p7.DirectVPCNetworkInterface[i10].Tags = slices.Clone(p7.DirectVPCNetworkInterface[i10].Tags)
+		p5.DirectVPCNetworkInterface = slices.Clone(p5.DirectVPCNetworkInterface)
+		for i8 := range p5.DirectVPCNetworkInterface {
+			p5.DirectVPCNetworkInterface[i8].Tags = slices.Clone(p5.DirectVPCNetworkInterface[i8].Tags)
 		}
-		x.ServiceConfig = &p7
+		x.ServiceConfig = &p5
 	}
 	if x.EventTrigger != nil {
-		p11 := *x.EventTrigger
-		p11.EventFilters = slices.Clone(p11.EventFilters)
-		x.EventTrigger = &p11
+		p9 := *x.EventTrigger
+		p9.EventFilters = slices.Clone(p9.EventFilters)
+		x.EventTrigger = &p9
 	}
 
 	return x

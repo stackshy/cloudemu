@@ -3,7 +3,6 @@
 package cloudfunctions
 
 import (
-	"maps"
 	"slices"
 )
 
@@ -14,11 +13,6 @@ func (x *aliasData) Clone() *aliasData {
 	}
 
 	c := *x
-	if c.alias.RoutingConfig != nil {
-		p1 := *c.alias.RoutingConfig
-		p1.AdditionalVersionWeights = maps.Clone(p1.AdditionalVersionWeights)
-		c.alias.RoutingConfig = &p1
-	}
 
 	return &c
 }
@@ -36,22 +30,12 @@ func (x *layerData) Clone() *layerData {
 
 // Clone returns a deep copy of x.
 func (x funcData) Clone() funcData {
-	x.info.Environment = maps.Clone(x.info.Environment)
-	x.info.Tags = maps.Clone(x.info.Tags)
 	x.versions = slices.Clone(x.versions)
 	for i1 := range x.versions {
 		if x.versions[i1] != nil {
 			p2 := *x.versions[i1]
-			p2.config.Environment = maps.Clone(p2.config.Environment)
-			p2.config.Tags = maps.Clone(p2.config.Tags)
-			p2.config.Code = slices.Clone(p2.config.Code)
-			p2.config.Layers = slices.Clone(p2.config.Layers)
 			x.versions[i1] = &p2
 		}
-	}
-	if x.concurrency != nil {
-		p3 := *x.concurrency
-		x.concurrency = &p3
 	}
 
 	return x

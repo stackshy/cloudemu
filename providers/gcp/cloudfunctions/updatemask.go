@@ -154,6 +154,7 @@ func applyPath(dst, src map[string]any, path string) {
 
 	if into := objectAt(dst, parent, true); into != nil {
 		into[leaf] = value
+
 		clearOneofSiblings(dst, path)
 	}
 }

@@ -124,8 +124,8 @@ type Gen2BuildConfig struct {
 	SourceToken          string            `json:"sourceToken,omitempty"`
 	// At most one of the update policies is set. OnDeployUpdatePolicy holds only
 	// an output-only runtimeVersion, which the emulator does not resolve.
-	AutomaticUpdatePolicy *struct{} `json:"automaticUpdatePolicy,omitempty"`
-	OnDeployUpdatePolicy  *struct{} `json:"onDeployUpdatePolicy,omitempty"`
+	AutomaticUpdatePolicy bool `json:"automaticUpdatePolicy,omitempty"`
+	OnDeployUpdatePolicy  bool `json:"onDeployUpdatePolicy,omitempty"`
 }
 
 // Gen2Source is where the source of a build is: one of the fields is set.

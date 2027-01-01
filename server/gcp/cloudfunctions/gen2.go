@@ -485,6 +485,15 @@ func (h *Handler) generateUploadURLV2(w http.ResponseWriter, r *http.Request, p 
 	})
 }
 
+// emptyMessage is a message without fields when set, and nil otherwise.
+func emptyMessage(set bool) *struct{} {
+	if !set {
+		return nil
+	}
+
+	return &struct{}{}
+}
+
 // driver translates a create or patch body. Output-only fields a client sends
 // back are dropped.
 func (fn *gen2Function) driver() sdrv.Gen2Function {
@@ -495,7 +504,7 @@ func (fn *gen2Function) driver() sdrv.Gen2Function {
 			Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
 			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
 			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool, SourceToken: bc.SourceToken,
-			AutomaticUpdatePolicy: bc.AutomaticUpdatePolicy, OnDeployUpdatePolicy: bc.OnDeployUpdatePolicy,
+			AutomaticUpdatePolicy: bc.AutomaticUpdatePolicy != nil, OnDeployUpdatePolicy: bc.OnDeployUpdatePolicy != nil,
 			Source: bc.Source.driver(),
 		}
 	}
@@ -561,7 +570,7 @@ func gen2FunctionOf(fn *sdrv.Gen2Function) *gen2Function {
 			Build: bc.Build, Runtime: bc.Runtime, EntryPoint: bc.EntryPoint, DockerRegistry: bc.DockerRegistry,
 			DockerRepository: bc.DockerRepository, EnvironmentVariables: bc.EnvironmentVariables,
 			ServiceAccount: bc.ServiceAccount, WorkerPool: bc.WorkerPool, SourceToken: bc.SourceToken,
-			AutomaticUpdatePolicy: bc.AutomaticUpdatePolicy, OnDeployUpdatePolicy: bc.OnDeployUpdatePolicy,
+			AutomaticUpdatePolicy: emptyMessage(bc.AutomaticUpdatePolicy), OnDeployUpdatePolicy: emptyMessage(bc.OnDeployUpdatePolicy),
 			Source: gen2SourceOf(bc.Source),
 		}
 	}
