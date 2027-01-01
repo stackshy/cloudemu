@@ -31,19 +31,24 @@ func TestProjectNumberInPath(t *testing.T) {
 		t.Fatalf("create by number: %d %s", code, body)
 	}
 
-	for _, path := range []string{
-		"/v1/projects/" + number + "/topics/by-id",
-		"/v1/projects/demo/topics/by-number",
-		"/storage/v1/b?project=" + number,
-		"/v1/projects/" + number + ":getAncestry",
+	if code, body := do(t, ts, http.MethodPost, "/storage/v1/b?project=demo", `{"name":"numbered"}`); code != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", code, body)
+	}
+
+	for path, want := range map[string]string{
+		"/v1/projects/" + number + "/topics/by-id": `"name":"projects/demo/topics/by-id"`,
+		"/v1/projects/demo/topics/by-number":       `"name":"projects/demo/topics/by-number"`,
+		"/storage/v1/b?project=" + number:          `"name":"numbered"`,
+		"/v1/projects/" + number + ":getAncestry":  `"id":"demo"`,
 	} {
 		method := http.MethodGet
 		if strings.HasSuffix(path, ":getAncestry") {
 			method = http.MethodPost
 		}
 
-		if code, body := do(t, ts, method, path, ""); code != http.StatusOK {
-			t.Errorf("%s %s: %d %s", method, path, code, body)
+		code, body := do(t, ts, method, path, "")
+		if code != http.StatusOK || !strings.Contains(strings.ReplaceAll(body, `": `, `":`), want) {
+			t.Errorf("%s %s: %d %s, want %s", method, path, code, body, want)
 		}
 	}
 

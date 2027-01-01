@@ -2,6 +2,7 @@ package aws_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,10 +43,16 @@ func TestRequestSentToAnotherRegionsEndpoint(t *testing.T) {
 			t.Fatal(err)
 		}
 
+		body, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 
-		if resp.StatusCode != want {
-			t.Errorf("host %q: status %d, want %d", host, resp.StatusCode, want)
+		wantBody := "TableNames"
+		if want == http.StatusBadRequest {
+			wantBody = "InvalidSignatureException"
+		}
+
+		if err != nil || resp.StatusCode != want || !strings.Contains(string(body), wantBody) {
+			t.Errorf("host %q: %d %s %v, want %d with %s", host, resp.StatusCode, body, err, want, wantBody)
 		}
 	}
 }

@@ -617,27 +617,33 @@ func validFeed() *cloudasset.Feed {
 func TestSDKRequiredFields(t *testing.T) {
 	svc := client(t, cloudemu.NewGCP(config.WithGCPProjects("demo")))
 
-	refused := func(what string, err error) {
+	refused := func(what, field string, err error) {
 		t.Helper()
 
 		var gErr *googleapi.Error
-		if !errors.As(err, &gErr) || gErr.Code != http.StatusBadRequest {
-			t.Errorf("%s = %v, want 400", what, err)
+		if !errors.As(err, &gErr) || gErr.Code != http.StatusBadRequest ||
+			!strings.Contains(gErr.Body, "INVALID_ARGUMENT") || !strings.Contains(gErr.Message, field) {
+			t.Errorf("%s = %v, want 400 INVALID_ARGUMENT naming %s", what, err, field)
 		}
 	}
 
 	_, err := svc.V1.ExportAssets("projects/demo", &cloudasset.ExportAssetsRequest{}).Do()
-	refused("export without outputConfig", err)
+	refused("export without outputConfig", "output_config", err)
 
 	_, err = svc.V1.ExportAssets("projects/demo", &cloudasset.ExportAssetsRequest{OutputConfig: &cloudasset.OutputConfig{}}).Do()
-	refused("export without a destination", err)
+	refused("export without a destination", "gcs_destination", err)
 
 	noTopic, noAssets := validFeed(), validFeed()
 	noTopic.FeedOutputConfig, noAssets.AssetTypes = nil, nil
 
 	for what, feed := range map[string]*cloudasset.Feed{"no topic": noTopic, "no assets": noAssets} {
 		_, err = svc.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{FeedId: "f", Feed: feed}).Do()
-		refused("create with "+what, err)
+		field := "asset_types"
+		if what == "no topic" {
+			field = "pubsub_destination.topic"
+		}
+
+		refused("create with "+what, field, err)
 	}
 
 	if _, err = svc.Feeds.Create("projects/demo", &cloudasset.CreateFeedRequest{FeedId: "f", Feed: validFeed()}).Do(); err != nil {
@@ -647,7 +653,7 @@ func TestSDKRequiredFields(t *testing.T) {
 	_, err = svc.Feeds.Patch("projects/demo/feeds/f", &cloudasset.UpdateFeedRequest{
 		Feed: &cloudasset.Feed{AssetTypes: []string{}, ForceSendFields: []string{"AssetTypes"}}, UpdateMask: "asset_types",
 	}).Do()
-	refused("patch that removes the last asset type", err)
+	refused("patch that removes the last asset type", "asset_types", err)
 
 	got, err := svc.Feeds.Get("projects/demo/feeds/f").Do()
 	if err != nil || len(got.AssetTypes) != 1 {

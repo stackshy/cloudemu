@@ -80,11 +80,19 @@ func TestHugePageSizeWithAToken(t *testing.T) {
 			continue
 		}
 
-		body, _ := io.ReadAll(resp.Body)
+		body, err := io.ReadAll(resp.Body)
 		_ = resp.Body.Close()
 
-		if resp.StatusCode != http.StatusOK {
-			t.Errorf("%s: %d %s", name, resp.StatusCode, body)
+		if err != nil || resp.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d %s %v", name, resp.StatusCode, body, err)
+			continue
+		}
+
+		// The token skips the first of the two; the second is left.
+		text := string(body)
+		if !strings.Contains(text, "two") || strings.Contains(text, "NextMarker") || strings.Contains(text, "<Marker>") ||
+			strings.Contains(text, `"NextToken":"`) || strings.Contains(text, `"PaginationToken":"e`) {
+			t.Errorf("%s = %s, want the rest of the list and no next page", name, body)
 		}
 	}
 }

@@ -36,7 +36,7 @@ func TestProjectNumberInObjectName(t *testing.T) {
 		"/storage/v1/b/names/o/" + name,
 		"/names/" + name,
 	} {
-		if code, body := do(t, ts, http.MethodGet, path, ""); code != http.StatusOK {
+		if code, body := do(t, ts, http.MethodGet, path, ""); code != http.StatusOK || body != "content" {
 			t.Errorf("GET %s: %d %s", path, code, body)
 		}
 	}

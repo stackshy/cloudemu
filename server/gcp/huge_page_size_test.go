@@ -2,6 +2,7 @@ package gcp_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -30,12 +31,24 @@ func TestHugePageSizeWithAToken(t *testing.T) {
 		}
 	}
 
-	for _, path := range []string{
-		"/v1/projects?pageSize=" + huge + "&pageToken=1",
-		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second,
+	for path, want := range map[string]struct {
+		field string
+		items int
+	}{
+		"/v1/projects?pageSize=" + huge + "&pageToken=1":                                 {field: "projects", items: 2},
+		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second: {field: "managedZones", items: 1},
 	} {
-		if code, body := do(t, ts, http.MethodGet, path, ""); code != http.StatusOK {
-			t.Errorf("GET %s: %d %v", path, code, body)
+		code, body := do(t, ts, http.MethodGet, path, "")
+
+		var out map[string]any
+		if err := json.Unmarshal([]byte(body), &out); err != nil || code != http.StatusOK {
+			t.Errorf("GET %s: %d %s %v", path, code, body, err)
+			continue
+		}
+
+		items, _ := out[want.field].([]any)
+		if len(items) != want.items || out["nextPageToken"] != nil {
+			t.Errorf("GET %s = %s, want %d %s and no next page", path, body, want.items, want.field)
 		}
 	}
 }
