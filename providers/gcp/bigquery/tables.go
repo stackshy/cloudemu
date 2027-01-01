@@ -310,11 +310,12 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 }
 
-// mergeTimePartitioning preserves omitted fields on PATCH. A null object
-// clears partitioning, and PUT replaces the entire specification.
+// mergeTimePartitioning preserves omitted fields on PATCH, and PUT replaces the
+// entire specification. BigQuery cannot change the partitioning scheme of a
+// table in place, so a PATCH with null leaves it as it is.
 func mergeTimePartitioning(existing *driver.TimePartitioning, patch *driver.TablePatch, replace bool) *driver.TimePartitioning {
 	if patch.TimePartitioning == nil {
-		if patch.TimePartitioningSet || replace {
+		if replace {
 			return nil
 		}
 

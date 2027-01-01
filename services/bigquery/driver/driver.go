@@ -219,8 +219,6 @@ type TablePatch struct {
 	LabelsSet        bool     // as DatasetPatch.LabelsSet
 	LabelsRemoved    []string // as DatasetPatch.LabelsRemoved
 	TimePartitioning *TimePartitioning
-	// TimePartitioningSet, with a nil TimePartitioning, clears the partitioning.
-	TimePartitioningSet bool
 	// On PATCH, nonzero partition settings are always supplied. These flags
 	// distinguish explicit empty settings from omitted ones.
 	PartitionTypeSet       bool

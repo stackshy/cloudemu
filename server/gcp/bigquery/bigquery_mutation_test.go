@@ -1,10 +1,12 @@
 package bigquery_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
 	"strconv"
 	"strings"
@@ -394,30 +396,60 @@ func TestInvalidTableRejected(t *testing.T) {
 func TestDocumentedFormsAccepted(t *testing.T) {
 	ts := newServer(t)
 
-	for i, body := range []string{
-		`"location":"europe-west12"`,
-		`"location":"aws-us-east-1"`,
-		`"defaultTableExpirationMs":3600000`,
-		`"defaultTableExpirationMs":"0"`,
-		`"labels":{"k":"","ключ":"значение","a-b_1":"1-x_"}`,
-		`"access":[{"role":"roles/bigquery.dataOwner","userByEmail":"a@example.com"},
+	for i, tc := range []struct{ body, want string }{
+		{`"location":"europe-west12"`, ""},
+		{`"location":"aws-us-east-1"`, ""},
+		{`"defaultTableExpirationMs":3600000`, `{"defaultTableExpirationMs":"3600000"}`},
+		{`"defaultTableExpirationMs":"0"`, `{"defaultTableExpirationMs":null}`},
+		{`"labels":{"k":"","ключ":"значение","a-b_1":"1-x_"}`, ""},
+		{`"access":[{"role":"roles/bigquery.dataOwner","userByEmail":"a@example.com"},
 			{"role":"projects/p/roles/custom","iamMember":"allUsers"},
-			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]`,
+			{"view":{"projectId":"p","datasetId":"d","tableId":"v"}}]`, ""},
 	} {
-		mustDo(t, ts, http.MethodPost, datasetsPath(),
-			`{"datasetReference":{"projectId":"`+wireProject+`","datasetId":"_Ds`+strconv.Itoa(i)+`"},`+body+`}`)
+		id := "_Ds" + strconv.Itoa(i)
+		created := mustDo(t, ts, http.MethodPost, datasetsPath(),
+			`{"datasetReference":{"projectId":"`+wireProject+`","datasetId":"`+id+`"},`+tc.body+`}`)
+
+		// Without a wanted form, the field is answered as it was sent.
+		want := cmp.Or(tc.want, "{"+tc.body+"}")
+		wantStored(t, created, want)
+		wantStored(t, mustDo(t, ts, http.MethodGet, datasetsPath()+"/"+id, ""), want)
 	}
 
 	tables := datasetsPath() + "/_Ds0/tables"
-	for _, body := range []string{
-		`{"tableReference":{"projectId":"` + wireProject + `","datasetId":"_Ds0","tableId":"Übersicht-2024 final"}}`,
-		`{"tableReference":{"tableId":"` + strings.Repeat("Ü", 512) + `"}}`,
-		`{"tableReference":{"tableId":"flex"},"schema":{"fields":[{"name":"1st col %","type":"INT64"},{"name":"_é","type":"RANGE"}]}}`,
-		`{"tableReference":{"tableId":"deep"},"schema":{"fields":` + nestedRecords(15) + `}}`,
-		`{"tableReference":{"tableId":"mv"},"type":"MATERIALIZED_VIEW"}`,
-		`{"tableReference":{"tableId":"part"},"timePartitioning":{"type":"HOUR"},"clustering":{"fields":["a","b","c","d"]}}`,
+	longID := strings.Repeat("Ü", 512)
+
+	for _, tc := range []struct{ id, fields, want string }{
+		{"Übersicht-2024 final", "", ""},
+		{longID, "", ""},
+		{
+			"flex", `,"schema":{"fields":[{"name":"1st col %","type":"INT64"},{"name":"_é","type":"RANGE"}]}`,
+			`{"schema":{"fields":[{"name":"1st col %","type":"INT64","mode":"NULLABLE"},
+				{"name":"_é","type":"RANGE","mode":"NULLABLE"}]}}`,
+		},
+		{"deep", `,"schema":{"fields":` + nestedRecords(15) + `}`, ""},
+		{"mv", `,"type":"MATERIALIZED_VIEW"`, `{"type":"MATERIALIZED_VIEW"}`},
+		{"part", `,"timePartitioning":{"type":"HOUR"},"clustering":{"fields":["a","b","c","d"]}`, ""},
 	} {
-		mustDo(t, ts, http.MethodPost, tables, body)
+		created := mustDo(t, ts, http.MethodPost, tables,
+			`{"tableReference":{"projectId":"`+wireProject+`","datasetId":"_Ds0","tableId":"`+tc.id+`"}`+tc.fields+`}`)
+		got := mustDo(t, ts, http.MethodGet, tables+"/"+url.PathEscape(tc.id), "")
+
+		for _, tbl := range []map[string]any{created, got} {
+			ref, _ := tbl["tableReference"].(map[string]any)
+			if ref["tableId"] != tc.id {
+				t.Fatalf("tableId = %v, want %s", ref["tableId"], tc.id)
+			}
+
+			switch {
+			case tc.id == "deep":
+				if depth := recordDepth(schemaFields(t, tbl)); depth != 16 {
+					t.Fatalf("record depth = %d, want 16", depth)
+				}
+			case tc.fields != "":
+				wantStored(t, tbl, cmp.Or(tc.want, "{"+tc.fields[1:]+"}"))
+			}
+		}
 	}
 
 	// Enum values are read in any case and answered in upper case.
@@ -428,6 +460,35 @@ func TestDocumentedFormsAccepted(t *testing.T) {
 	if field["type"] != "STRING" || field["mode"] != "REQUIRED" {
 		t.Fatalf("field = %v, want STRING REQUIRED", field)
 	}
+}
+
+// wantStored checks that got holds each field of the wanted JSON object. A null
+// there means the field must be absent.
+func wantStored(t *testing.T, got map[string]any, want string) {
+	t.Helper()
+
+	var fields map[string]any
+	if err := json.Unmarshal([]byte(want), &fields); err != nil {
+		t.Fatalf("decode %s: %v", want, err)
+	}
+
+	for name, value := range fields {
+		if !reflect.DeepEqual(got[name], value) {
+			t.Fatalf("%s = %v, want %v", name, got[name], value)
+		}
+	}
+}
+
+// recordDepth counts the fields along the first branch of a nested schema.
+func recordDepth(fields []any) int {
+	if len(fields) == 0 {
+		return 0
+	}
+
+	field, _ := fields[0].(map[string]any)
+	nested, _ := field["fields"].([]any)
+
+	return 1 + recordDepth(nested)
 }
 
 // doIfMatch sends body with an If-Match header.
@@ -618,7 +679,7 @@ func TestPatchNullClearsTableField(t *testing.T) {
 		t.Fatalf("schema changed after rejected patch: %v", fields)
 	}
 
-	for _, field := range []string{"description", "friendlyName", "clustering", "expirationTime", "timePartitioning"} {
+	for _, field := range []string{"description", "friendlyName", "clustering", "expirationTime"} {
 		if tbl := mustDo(t, ts, http.MethodPatch, tables+"/t1", `{"labels":{"k":"v"}}`); tbl[field] == nil {
 			t.Fatalf("a PATCH without %s cleared it", field)
 		}
@@ -628,6 +689,14 @@ func TestPatchNullClearsTableField(t *testing.T) {
 		if tbl := mustDo(t, ts, http.MethodGet, tables+"/t1", ""); tbl[field] != nil {
 			t.Fatalf("%s = %v after a PATCH with null, want none", field, tbl[field])
 		}
+	}
+
+	// BigQuery cannot change the partitioning scheme of a table in place.
+	want := mustDo(t, ts, http.MethodGet, tables+"/t1", "")["timePartitioning"]
+	mustDo(t, ts, http.MethodPatch, tables+"/t1", `{"timePartitioning":null}`)
+
+	if got := mustDo(t, ts, http.MethodGet, tables+"/t1", "")["timePartitioning"]; want == nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("timePartitioning = %v after a PATCH with null, want %v", got, want)
 	}
 
 	mustDo(t, ts, http.MethodPatch, tables+"/v1", `{"view":null}`)

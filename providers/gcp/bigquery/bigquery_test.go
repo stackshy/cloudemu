@@ -686,8 +686,7 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 	requireNoError(t, err)
 
 	patched, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioningSet: true,
-		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: 432000000},
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: 432000000},
 	})
 	requireNoError(t, err)
 
@@ -698,8 +697,7 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 
 	// An omitted expirationMs keeps the existing one on PATCH.
 	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioningSet: true,
-		TimePartitioning:    &driver.TimePartitioning{Type: "DAY"},
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
 	})
 	requireNoError(t, err)
 
@@ -710,15 +708,13 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 
 	// Negative expiration on PATCH is still rejected and leaves the table unchanged.
 	if _, err := m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioningSet: true,
-		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: -1},
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: -1},
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("negative expirationMs = %v, want InvalidArgument", err)
 	}
 
 	// Explicitly setting expirationMs to 0 on PATCH clears it.
 	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioningSet:    true,
 		TimePartitioning:       &driver.TimePartitioning{},
 		PartitionExpirationSet: true,
 	})
@@ -729,10 +725,17 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 		t.Fatalf("after clearing expiration = %+v, want %+v", patched.TimePartitioning, want)
 	}
 
+	// A PATCH without a spec, which is what null decodes to, keeps the scheme.
+	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{})
+	requireNoError(t, err)
+
+	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
+		t.Fatalf("after an empty patch = %+v, want %+v", patched.TimePartitioning, want)
+	}
+
 	// PUT replaces timePartitioning rather than merging, so missing type fails.
 	if _, err := m.UpdateTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioningSet: true,
-		TimePartitioning:    &driver.TimePartitioning{ExpirationMs: 432000000},
+		TimePartitioning: &driver.TimePartitioning{ExpirationMs: 432000000},
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PUT without type = %v, want InvalidArgument", err)
 	}
