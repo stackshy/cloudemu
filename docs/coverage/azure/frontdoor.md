@@ -3,21 +3,50 @@
 
 This page lists what CloudEmu can do for FrontDoor on Azure. In Go, it is the interface `driver.AzureFrontDoorProfiles` of the `frontdoor` service. See also [all Azure services](./README.md).
 
-## Operations (13)
+## Operations (23)
 
 - `CreateOrUpdateEndpoint`: CreateOrUpdateEndpoint stores e under (rg, profile, name) as a full replace,
+- `CreateOrUpdateOrigin`: CreateOrUpdateOrigin stores o under (rg, profile, originGroup, name) as a full
 - `CreateOrUpdateOriginGroup`: CreateOrUpdateOriginGroup stores g under (rg, profile, name) as a full
 - `CreateOrUpdateProfile`: CreateOrUpdateProfile stores p as a full replace and reports whether it did
-- `DeleteEndpoint`: DeleteEndpoint removes the endpoint, returning NotFound if it does not exist.
-- `DeleteOriginGroup`: DeleteOriginGroup removes the origin group, returning NotFound if it does not
+- `CreateOrUpdateRoute`: CreateOrUpdateRoute stores r under (rg, profile, endpoint, name) as a full
+- `DeleteEndpoint`: DeleteEndpoint removes the endpoint and cascades to its routes, returning
+- `DeleteOrigin`: DeleteOrigin removes the origin, returning NotFound if it does not exist.
+- `DeleteOriginGroup`: DeleteOriginGroup removes the origin group and cascades to its origins,
 - `DeleteProfile`: DeleteProfile removes the profile and cascades to every endpoint and origin
+- `DeleteRoute`: DeleteRoute removes the route, returning NotFound if it does not exist.
 - `GetEndpoint`: GetEndpoint returns the endpoint identified by (rg, profile, name), or NotFound.
+- `GetOrigin`: GetOrigin returns the origin identified by (rg, profile, originGroup, name),
 - `GetOriginGroup`: GetOriginGroup returns the origin group identified by (rg, profile, name), or
 - `GetProfile`: GetProfile returns the profile identified by (resourceGroup, name), or NotFound.
+- `GetRoute`: GetRoute returns the route identified by (rg, profile, endpoint, name), or
 - `ListEndpoints`: ListEndpoints returns the endpoints under (rg, profile), ordered by key.
 - `ListOriginGroups`: ListOriginGroups returns the origin groups under (rg, profile), ordered by key.
+- `ListOrigins`: ListOrigins returns the origins under (rg, profile, originGroup), ordered by
 - `ListProfiles`: ListProfiles returns the profiles in rg, or all when rg is empty
+- `ListRoutes`: ListRoutes returns the routes under (rg, profile, endpoint), ordered by key.
+- `UpdateOrigin`: UpdateOrigin overlays patch on the stored origin's properties (ARM PATCH),
 - `UpdateProfile`: UpdateProfile applies a partial update (tags and/or originResponseTimeoutSeconds)
+- `UpdateRoute`: UpdateRoute overlays patch.Properties on the stored route (ARM PATCH); a
+
+## Optional capabilities
+
+Not every cloud has these. In Go, each one is an interface of its own, which you reach with a type assertion.
+
+### AzureFrontDoorOriginsRoutes
+
+AzureFrontDoorOriginsRoutes is the Azure-only store for the two grandchild
+
+- `CreateOrUpdateOrigin`: CreateOrUpdateOrigin stores o under (rg, profile, originGroup, name) as a full
+- `CreateOrUpdateRoute`: CreateOrUpdateRoute stores r under (rg, profile, endpoint, name) as a full
+- `DeleteOrigin`: DeleteOrigin removes the origin, returning NotFound if it does not exist.
+- `DeleteRoute`: DeleteRoute removes the route, returning NotFound if it does not exist.
+- `GetOrigin`: GetOrigin returns the origin identified by (rg, profile, originGroup, name),
+- `GetRoute`: GetRoute returns the route identified by (rg, profile, endpoint, name), or
+- `ListOrigins`: ListOrigins returns the origins under (rg, profile, originGroup), ordered by
+- `ListRoutes`: ListRoutes returns the routes under (rg, profile, endpoint), ordered by key.
+- `UpdateOrigin`: UpdateOrigin overlays patch on the stored origin's properties (ARM PATCH),
+- `UpdateRoute`: UpdateRoute overlays patch.Properties on the stored route (ARM PATCH); a
 
 ## Not in scope
 

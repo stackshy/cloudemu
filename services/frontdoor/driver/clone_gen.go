@@ -16,6 +16,13 @@ func (x AzureFrontDoorEndpoint) Clone() AzureFrontDoorEndpoint {
 }
 
 // Clone returns a deep copy of x.
+func (x AzureFrontDoorOrigin) Clone() AzureFrontDoorOrigin {
+	x.Properties, _ = memstore.CloneTree(x.Properties).(map[string]any)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
 func (x AzureFrontDoorOriginGroup) Clone() AzureFrontDoorOriginGroup {
 	x.Properties, _ = memstore.CloneTree(x.Properties).(map[string]any)
 
@@ -27,6 +34,13 @@ func (x AzureFrontDoorProfile) Clone() AzureFrontDoorProfile {
 	x.Identity, _ = memstore.CloneTree(x.Identity).(map[string]any)
 	x.Tags = maps.Clone(x.Tags)
 	x.OtherProps, _ = memstore.CloneTree(x.OtherProps).(map[string]any)
+
+	return x
+}
+
+// Clone returns a deep copy of x.
+func (x AzureFrontDoorRoute) Clone() AzureFrontDoorRoute {
+	x.Properties, _ = memstore.CloneTree(x.Properties).(map[string]any)
 
 	return x
 }

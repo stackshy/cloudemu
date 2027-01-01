@@ -41,6 +41,23 @@ func (a *API) CreateOrUpdateEndpoint(ctx context.Context, rg string, profile str
 		})
 }
 
+func (a *API) CreateOrUpdateOrigin(ctx context.Context, rg string, profile string, originGroup string, name string, o driver.AzureFrontDoorOrigin) (*driver.AzureFrontDoorOrigin, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateOrigin(ctx, rg, profile, originGroup, name, o)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "CreateOrUpdateOrigin", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "originGroup": originGroup, "name": name, "o": o}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorOrigin, bool, error) {
+			return a.Mock.CreateOrUpdateOrigin(ctx, rg, profile, originGroup, name, o)
+		})
+}
+
 func (a *API) CreateOrUpdateOriginGroup(ctx context.Context, rg string, profile string, name string, g driver.AzureFrontDoorOriginGroup) (*driver.AzureFrontDoorOriginGroup, bool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -71,6 +88,23 @@ func (a *API) CreateOrUpdateProfile(ctx context.Context, rg string, name string,
 		})
 }
 
+func (a *API) CreateOrUpdateRoute(ctx context.Context, rg string, profile string, endpoint string, name string, r driver.AzureFrontDoorRoute) (*driver.AzureFrontDoorRoute, bool, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateRoute(ctx, rg, profile, endpoint, name, r)
+	}
+
+	return intercept.Call2(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "CreateOrUpdateRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "endpoint": endpoint, "name": name, "r": r}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorRoute, bool, error) {
+			return a.Mock.CreateOrUpdateRoute(ctx, rg, profile, endpoint, name, r)
+		})
+}
+
 func (a *API) DeleteEndpoint(ctx context.Context, rg string, profile string, name string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -82,6 +116,21 @@ func (a *API) DeleteEndpoint(ctx context.Context, rg string, profile string, nam
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "DeleteEndpoint", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg, "profile": profile, "name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteEndpoint(ctx, rg, profile, name) })
+}
+
+func (a *API) DeleteOrigin(ctx context.Context, rg string, profile string, originGroup string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteOrigin(ctx, rg, profile, originGroup, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "DeleteOrigin", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "originGroup": originGroup, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteOrigin(ctx, rg, profile, originGroup, name) })
 }
 
 func (a *API) DeleteOriginGroup(ctx context.Context, rg string, profile string, name string) error {
@@ -110,6 +159,21 @@ func (a *API) DeleteProfile(ctx context.Context, rg string, name string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteProfile(ctx, rg, name) })
 }
 
+func (a *API) DeleteRoute(ctx context.Context, rg string, profile string, endpoint string, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteRoute(ctx, rg, profile, endpoint, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "DeleteRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "endpoint": endpoint, "name": name}
+		},
+		func(ctx context.Context) error { return a.Mock.DeleteRoute(ctx, rg, profile, endpoint, name) })
+}
+
 func (a *API) GetEndpoint(ctx context.Context, rg string, profile string, name string) (*driver.AzureFrontDoorEndpoint, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -122,6 +186,23 @@ func (a *API) GetEndpoint(ctx context.Context, rg string, profile string, name s
 		func() map[string]any { return map[string]any{"rg": rg, "profile": profile, "name": name} },
 		func(ctx context.Context) (*driver.AzureFrontDoorEndpoint, error) {
 			return a.Mock.GetEndpoint(ctx, rg, profile, name)
+		})
+}
+
+func (a *API) GetOrigin(ctx context.Context, rg string, profile string, originGroup string, name string) (*driver.AzureFrontDoorOrigin, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetOrigin(ctx, rg, profile, originGroup, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "GetOrigin", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "originGroup": originGroup, "name": name}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorOrigin, error) {
+			return a.Mock.GetOrigin(ctx, rg, profile, originGroup, name)
 		})
 }
 
@@ -155,6 +236,23 @@ func (a *API) GetProfile(ctx context.Context, rg string, name string) (*driver.A
 		})
 }
 
+func (a *API) GetRoute(ctx context.Context, rg string, profile string, endpoint string, name string) (*driver.AzureFrontDoorRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetRoute(ctx, rg, profile, endpoint, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "GetRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "endpoint": endpoint, "name": name}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorRoute, error) {
+			return a.Mock.GetRoute(ctx, rg, profile, endpoint, name)
+		})
+}
+
 func (a *API) ListEndpoints(ctx context.Context, rg string, profile string) ([]driver.AzureFrontDoorEndpoint, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -185,6 +283,21 @@ func (a *API) ListOriginGroups(ctx context.Context, rg string, profile string) (
 		})
 }
 
+func (a *API) ListOrigins(ctx context.Context, rg string, profile string, originGroup string) ([]driver.AzureFrontDoorOrigin, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOrigins(ctx, rg, profile, originGroup)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "ListOrigins", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "profile": profile, "originGroup": originGroup} },
+		func(ctx context.Context) ([]driver.AzureFrontDoorOrigin, error) {
+			return a.Mock.ListOrigins(ctx, rg, profile, originGroup)
+		})
+}
+
 func (a *API) ListProfiles(ctx context.Context, rg string) ([]driver.AzureFrontDoorProfile, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -196,6 +309,38 @@ func (a *API) ListProfiles(ctx context.Context, rg string) ([]driver.AzureFrontD
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "ListProfiles", CanFail: true},
 		func() map[string]any { return map[string]any{"rg": rg} },
 		func(ctx context.Context) ([]driver.AzureFrontDoorProfile, error) { return a.Mock.ListProfiles(ctx, rg) })
+}
+
+func (a *API) ListRoutes(ctx context.Context, rg string, profile string, endpoint string) ([]driver.AzureFrontDoorRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListRoutes(ctx, rg, profile, endpoint)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "ListRoutes", CanFail: true},
+		func() map[string]any { return map[string]any{"rg": rg, "profile": profile, "endpoint": endpoint} },
+		func(ctx context.Context) ([]driver.AzureFrontDoorRoute, error) {
+			return a.Mock.ListRoutes(ctx, rg, profile, endpoint)
+		})
+}
+
+func (a *API) UpdateOrigin(ctx context.Context, rg string, profile string, originGroup string, name string, patch map[string]any) (*driver.AzureFrontDoorOrigin, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateOrigin(ctx, rg, profile, originGroup, name, patch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "UpdateOrigin", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "originGroup": originGroup, "name": name, "patch": patch}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorOrigin, error) {
+			return a.Mock.UpdateOrigin(ctx, rg, profile, originGroup, name, patch)
+		})
 }
 
 func (a *API) UpdateProfile(ctx context.Context, rg string, name string, upd driver.AzureFrontDoorProfileUpdate) (*driver.AzureFrontDoorProfile, error) {
@@ -210,5 +355,22 @@ func (a *API) UpdateProfile(ctx context.Context, rg string, name string, upd dri
 		func() map[string]any { return map[string]any{"rg": rg, "name": name, "upd": upd} },
 		func(ctx context.Context) (*driver.AzureFrontDoorProfile, error) {
 			return a.Mock.UpdateProfile(ctx, rg, name, upd)
+		})
+}
+
+func (a *API) UpdateRoute(ctx context.Context, rg string, profile string, endpoint string, name string, patch driver.AzureFrontDoorRoute) (*driver.AzureFrontDoorRoute, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateRoute(ctx, rg, profile, endpoint, name, patch)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "frontdoor", Native: a.native, Operation: "UpdateRoute", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"rg": rg, "profile": profile, "endpoint": endpoint, "name": name, "patch": patch}
+		},
+		func(ctx context.Context) (*driver.AzureFrontDoorRoute, error) {
+			return a.Mock.UpdateRoute(ctx, rg, profile, endpoint, name, patch)
 		})
 }

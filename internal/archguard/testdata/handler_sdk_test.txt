@@ -7,7 +7,6 @@ server/azure/containerinstances	drift	-	its wire tests send raw requests: no tes
 server/azure/datafactory	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/digitaltwins	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/elasticsan	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
-server/azure/frontdoor	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/healthcareapis	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/iothub	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/managedgrafana	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)

@@ -2924,6 +2924,17 @@ services/fis/driver.FIS.StopExperiment(context.Context, string) (*Experiment, er
 services/fis/driver.FIS.TagResource(context.Context, string, map[string]string) error
 services/fis/driver.FIS.UntagResource(context.Context, string, []string) error
 services/fis/driver.FIS.UpdateExperimentTemplate(context.Context, *UpdateExperimentTemplateInput) (*ExperimentTemplate, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.CreateOrUpdateOrigin(context.Context, string, string, string, string, AzureFrontDoorOrigin) (*AzureFrontDoorOrigin, bool, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.CreateOrUpdateRoute(context.Context, string, string, string, string, AzureFrontDoorRoute) (*AzureFrontDoorRoute, bool, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.DeleteOrigin(context.Context, string, string, string, string) error
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.DeleteRoute(context.Context, string, string, string, string) error
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.GetOrigin(context.Context, string, string, string, string) (*AzureFrontDoorOrigin, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.GetRoute(context.Context, string, string, string, string) (*AzureFrontDoorRoute, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.ListOrigins(context.Context, string, string, string) ([]AzureFrontDoorOrigin, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.ListRoutes(context.Context, string, string, string) ([]AzureFrontDoorRoute, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.UpdateOrigin(context.Context, string, string, string, string, map[string]any) (*AzureFrontDoorOrigin, error)
+services/frontdoor/driver.AzureFrontDoorOriginsRoutes.UpdateRoute(context.Context, string, string, string, string, AzureFrontDoorRoute) (*AzureFrontDoorRoute, error)
+services/frontdoor/driver.AzureFrontDoorProfiles embeds AzureFrontDoorOriginsRoutes
 services/frontdoor/driver.AzureFrontDoorProfiles.CreateOrUpdateEndpoint(context.Context, string, string, string, AzureFrontDoorEndpoint) (*AzureFrontDoorEndpoint, bool, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.CreateOrUpdateOriginGroup(context.Context, string, string, string, AzureFrontDoorOriginGroup) (*AzureFrontDoorOriginGroup, bool, error)
 services/frontdoor/driver.AzureFrontDoorProfiles.CreateOrUpdateProfile(context.Context, string, string, AzureFrontDoorProfile) (*AzureFrontDoorProfile, bool, error)

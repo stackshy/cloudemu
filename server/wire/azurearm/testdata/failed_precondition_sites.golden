@@ -62,6 +62,9 @@ providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | e
 providers/azure/dns UpsertRecordAtomic | Aborted |  | 412 PreconditionFailed | record set %q of type %q already exists in zone %q
 providers/azure/dns deleteRecordLocked | Aborted |  | 412 PreconditionFailed | etag mismatch for record set %q of type %q in zone %q
 providers/azure/firewall DeleteFirewallPolicy | FailedPrecondition | FirewallPolicyInUse | 400 FirewallPolicyInUse | Firewall policy %s is referenced by Azure Firewall %s and cannot be deleted. Remove the association first.
+providers/azure/frontdoor DeleteOriginGroup | FailedPrecondition |  | table of server/azure/frontdoor | front door origin group %q is in use by route %q; delete or repoint the route first
+providers/azure/frontdoor checkNotLastEnabledOrigin | FailedPrecondition |  | table of server/azure/frontdoor | %s (origin group %q is used by route %q)
+providers/azure/frontdoor checkRouteConflict | FailedPrecondition |  | table of server/azure/frontdoor | %s Route %q already serves %s.
 providers/azure/functions DeleteAppServicePlan | FailedPrecondition |  | 409 Conflict | Server farm %q cannot be deleted because it has web app(s) assigned to it (site %q)
 providers/azure/functions ReconcileEngines | FailedPrecondition |  | 409 Conflict | the snapshot has no code to deploy
 providers/azure/iam DeletePolicyVersion | FailedPrecondition |  | table of server/azure/iam | cannot delete the default version %q of policy %q
