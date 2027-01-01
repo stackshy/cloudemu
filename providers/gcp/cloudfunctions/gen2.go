@@ -309,8 +309,8 @@ func (m *Mock) patchedSource(
 
 	changed = !reflect.DeepEqual(orEmpty(cur.BuildConfig).Source, orEmpty(next.BuildConfig).Source)
 	if changed {
-		if err = checkGen2Source(next); err != nil {
-			return nil, false, err
+		if srcErr := checkGen2Source(next); srcErr != nil {
+			return nil, false, srcErr
 		}
 	}
 
