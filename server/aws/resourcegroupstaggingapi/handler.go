@@ -82,11 +82,16 @@ func (h *Handler) getResources(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ResourceTypeFilters []string    `json:"ResourceTypeFilters"`
 		TagFilters          []tagFilter `json:"TagFilters"`
-		ResourcesPerPage    int         `json:"ResourcesPerPage"`
+		ResourcesPerPage    *int        `json:"ResourcesPerPage"`
 		PaginationToken     string      `json:"PaginationToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	size, ok := resourcesPerPage(w, req.ResourcesPerPage)
+	if !ok {
 		return
 	}
 
@@ -105,7 +110,10 @@ func (h *Handler) getResources(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	from, to, next := page(len(matched), req.PaginationToken, req.ResourcesPerPage)
+	from, to, next, ok := page(w, len(matched), req.PaginationToken, size)
+	if !ok {
+		return
+	}
 
 	out := make([]map[string]any, 0, to-from)
 	for _, res := range matched[from:to] {
@@ -136,7 +144,10 @@ func (h *Handler) getTagKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	from, to, next := page(len(keys), req.PaginationToken, tagPageSize)
+	from, to, next, ok := page(w, len(keys), req.PaginationToken, tagPageSize)
+	if !ok {
+		return
+	}
 
 	wire.WriteJSON(w, map[string]any{
 		"TagKeys":         keys[from:to],
@@ -160,7 +171,10 @@ func (h *Handler) getTagValues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	from, to, next := page(len(vals), req.PaginationToken, tagPageSize)
+	from, to, next, ok := page(w, len(vals), req.PaginationToken, tagPageSize)
+	if !ok {
+		return
+	}
 
 	wire.WriteJSON(w, map[string]any{
 		"TagValues":       vals[from:to],
