@@ -133,8 +133,14 @@ func TestRender(t *testing.T) {
 // A changed page layout stops the run instead of writing a partial catalog.
 func TestReadRejectsUnknownLayout(t *testing.T) {
 	for name, page := range map[string]string{
-		"no permissions": strings.ReplaceAll(storagePage, "role-permissions", "other"),
-		"unknown stage":  strings.ReplaceAll(storagePage, "Beta", "Alpha"),
+		"no permissions":          strings.ReplaceAll(storagePage, "role-permissions", "other"),
+		"unknown stage":           strings.ReplaceAll(storagePage, "Beta", "Alpha"),
+		"empty page":              "",
+		"renamed role title":      strings.ReplaceAll(storagePage, "role-title", "new-role-title"),
+		"renamed permission name": strings.ReplaceAll(storagePage, "permission-name", "new-permission-name"),
+		// The role has as many objects verbs as the catalog, but not the same.
+		"permission not in the catalog": strings.ReplaceAll(storagePage, "objects.<wbr>list", "objects.delete"),
+		"page over the size limit":      storagePage + strings.Repeat(" ", maxPageBytes),
 	} {
 		if _, err := read(writePages(t, page)); !errors.Is(err, errParse) {
 			t.Errorf("%s: err = %v, want errParse", name, err)
@@ -152,5 +158,19 @@ func TestReadRejectsUnknownLayout(t *testing.T) {
 
 	if _, err := read(filepath.Join(dir, "missing")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("missing dir: err = %v, want os.ErrNotExist", err)
+	}
+}
+
+// A service with no roles or no permissions says so, and is not refused.
+func TestReadAcceptsEmptySections(t *testing.T) {
+	roles, permission, _ := strings.Cut(storagePage, "<tr>\n<td><h4")
+
+	for name, page := range map[string]string{
+		"no roles":       "<p>" + noRolesNote + ".</p><table><tr>\n<td><h4" + permission,
+		"no permissions": roles + "</table><p>" + noPermissionsNote + ".</p>",
+	} {
+		if _, err := read(writePages(t, page)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

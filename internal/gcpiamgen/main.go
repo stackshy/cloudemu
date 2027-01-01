@@ -58,6 +58,13 @@ const (
 
 	maxPageBytes = 64 << 20
 
+	// A service page says so when a section has no table.
+	noRolesNote       = "There are no IAM roles for this service"
+	noPermissionsNote = "There are no IAM permissions for this service"
+	// rolesOnlyService is the page of the job function roles, which has no
+	// permissions section.
+	rolesOnlyService = "jobfunctions"
+
 	stageGA   = "GA"
 	stageBeta = "BETA"
 
@@ -179,7 +186,25 @@ func read(dir string) (*catalog, error) {
 		return nil, err
 	}
 
+	if err := c.checkRolePermissions(); err != nil {
+		return nil, err
+	}
+
 	return c, nil
+}
+
+// checkRolePermissions refuses a role with a permission the support level page
+// does not list: the pages disagree, and "*" would stand for another set.
+func (c *catalog) checkRolePermissions() error {
+	for _, name := range slices.Sorted(maps.Keys(c.roles)) {
+		for _, p := range c.roles[name].permissions {
+			if _, ok := c.support[p]; !ok {
+				return fmt.Errorf("%w: %s has permission %q, which %s does not list", errParse, name, p, supportFile)
+			}
+		}
+	}
+
+	return nil
 }
 
 func serviceSlugs(index string) []string {
@@ -198,7 +223,7 @@ func (c *catalog) loadServices(root *os.Root, services []string) error {
 			return err
 		}
 
-		if err := c.addService(page); err != nil {
+		if err := c.addService(s, page); err != nil {
 			return fmt.Errorf("%s: %w", s, err)
 		}
 	}
@@ -214,19 +239,28 @@ func readPage(root *os.Root, name string) (string, error) {
 	}
 	defer f.Close()
 
-	body, err := io.ReadAll(io.LimitReader(f, maxPageBytes))
+	// The extra byte shows that a page is over the limit and would be cut.
+	body, err := io.ReadAll(io.LimitReader(f, maxPageBytes+1))
 	if err != nil {
 		return "", err
+	}
+
+	if len(body) > maxPageBytes {
+		return "", fmt.Errorf("%w: %s is larger than %d bytes", errParse, name, maxPageBytes)
 	}
 
 	return strings.ReplaceAll(string(body), "<wbr>", ""), nil
 }
 
 // addService adds the roles and the basic role grants of one service page.
-func (c *catalog) addService(page string) error {
+func (c *catalog) addService(service, page string) error {
+	var roles, permissions int
+
 	for _, row := range strings.Split(page, "<tr")[1:] {
 		if m := permissionName.FindStringSubmatch(row); m != nil {
 			c.addBasicRoles(m[1], row)
+			permissions++
+
 			continue
 		}
 
@@ -240,6 +274,16 @@ func (c *catalog) addService(page string) error {
 		}
 
 		c.roles[r.name] = r
+		roles++
+	}
+
+	// Without its note, a section with nothing parsed has a changed layout.
+	if roles == 0 && !strings.Contains(page, noRolesNote) {
+		return fmt.Errorf("%w: no roles", errParse)
+	}
+
+	if permissions == 0 && service != rolesOnlyService && !strings.Contains(page, noPermissionsNote) {
+		return fmt.Errorf("%w: no permissions", errParse)
 	}
 
 	return nil
