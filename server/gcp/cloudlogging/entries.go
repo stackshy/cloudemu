@@ -193,8 +193,6 @@ func writeEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 // writePartialError reports the rejected entries of a partialSuccess write in
 // the WriteLogEntriesPartialErrors detail.
 func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryFailures) {
-	const rpcInvalidArgument = 3
-
 	indexes := make([]int, 0, len(failed.Entries))
 	for i := range failed.Entries {
 		indexes = append(indexes, i)
@@ -204,10 +202,12 @@ func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryF
 
 	details := map[string]any{}
 	for _, i := range indexes {
-		details[strconv.Itoa(i)] = map[string]any{codeKey: rpcInvalidArgument, messageKey: cerrors.Message(failed.Entries[i])}
+		_, rpc := entryStatus(failed.Entries[i])
+		details[strconv.Itoa(i)] = map[string]any{codeKey: rpc, messageKey: cerrors.Message(failed.Entries[i])}
 	}
 
-	e := gcprest.Errors().Codes[cerrors.InvalidArgument]
+	code, _ := entryStatus(err)
+	e := gcprest.Errors().Codes[code]
 	gcprest.WriteJSON(w, e.HTTP, map[string]any{"error": map[string]any{
 		codeKey:    e.HTTP,
 		messageKey: cerrors.Message(err),
@@ -217,6 +217,18 @@ func writePartialError(w http.ResponseWriter, err error, failed logdriver.EntryF
 			"logEntryErrors": details,
 		}},
 	}})
+}
+
+// entryStatus is the code of a rejected entry and its number in google.rpc.Code.
+// An entry is refused for its project or for its content.
+func entryStatus(err error) (code cerrors.Code, rpcCode int) {
+	const rpcInvalidArgument, rpcPermissionDenied = 3, 7
+
+	if cerrors.IsPermissionDenied(err) {
+		return cerrors.PermissionDenied, rpcPermissionDenied
+	}
+
+	return cerrors.InvalidArgument, rpcInvalidArgument
 }
 
 func listEntries(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging) {

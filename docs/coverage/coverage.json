@@ -204,6 +204,10 @@
         "doc": "ListClustersByResourceGroup returns all clusters in a resource group,"
       },
       {
+        "name": "ListKubernetesVersions",
+        "doc": "ListKubernetesVersions returns the versions a cluster can run in a location."
+      },
+      {
         "name": "ListMaintenanceConfigs",
         "doc": "ListMaintenanceConfigs returns all maintenance configs on a cluster."
       },
@@ -1287,6 +1291,10 @@
     "interface": "ConfigurationStores",
     "operations": [
       {
+        "name": "CheckName",
+        "doc": "CheckName reports whether a new store can take the name."
+      },
+      {
         "name": "CreateOrUpdate",
         "doc": "CreateOrUpdate writes a store and reports whether it is new."
       },
@@ -1298,10 +1306,22 @@
         "name": "Get"
       },
       {
+        "name": "GetDeleted",
+        "doc": "GetDeleted returns a soft-deleted store, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup"
       },
       {
         "name": "ListBySubscription"
+      },
+      {
+        "name": "ListDeleted",
+        "doc": "ListDeleted returns the soft-deleted stores of a subscription."
+      },
+      {
+        "name": "PurgeDeleted",
+        "doc": "PurgeDeleted removes a soft-deleted store for good."
       },
       {
         "name": "RegenerateKey",
@@ -1849,10 +1869,19 @@
         "name": "CreateAlertManagerDefinition"
       },
       {
+        "name": "CreateAnomalyDetector"
+      },
+      {
         "name": "CreateLoggingConfiguration"
       },
       {
+        "name": "CreateQueryLoggingConfiguration"
+      },
+      {
         "name": "CreateRuleGroupsNamespace"
+      },
+      {
+        "name": "CreateScraper"
       },
       {
         "name": "CreateWorkspace"
@@ -1861,10 +1890,25 @@
         "name": "DeleteAlertManagerDefinition"
       },
       {
+        "name": "DeleteAnomalyDetector"
+      },
+      {
         "name": "DeleteLoggingConfiguration"
       },
       {
+        "name": "DeleteQueryLoggingConfiguration"
+      },
+      {
+        "name": "DeleteResourcePolicy"
+      },
+      {
         "name": "DeleteRuleGroupsNamespace"
+      },
+      {
+        "name": "DeleteScraper"
+      },
+      {
+        "name": "DeleteScraperLoggingConfiguration"
       },
       {
         "name": "DeleteWorkspace"
@@ -1873,16 +1917,43 @@
         "name": "DescribeAlertManagerDefinition"
       },
       {
+        "name": "DescribeAnomalyDetector"
+      },
+      {
         "name": "DescribeLoggingConfiguration"
+      },
+      {
+        "name": "DescribeQueryLoggingConfiguration"
+      },
+      {
+        "name": "DescribeResourcePolicy"
       },
       {
         "name": "DescribeRuleGroupsNamespace"
       },
       {
+        "name": "DescribeScraper"
+      },
+      {
+        "name": "DescribeScraperLoggingConfiguration"
+      },
+      {
         "name": "DescribeWorkspace"
       },
       {
+        "name": "DescribeWorkspaceConfiguration"
+      },
+      {
+        "name": "GetDefaultScraperConfiguration"
+      },
+      {
+        "name": "ListAnomalyDetectors"
+      },
+      {
         "name": "ListRuleGroupsNamespaces"
+      },
+      {
+        "name": "ListScrapers"
       },
       {
         "name": "ListTagsForResource"
@@ -1892,6 +1963,12 @@
       },
       {
         "name": "PutAlertManagerDefinition"
+      },
+      {
+        "name": "PutAnomalyDetector"
+      },
+      {
+        "name": "PutResourcePolicy"
       },
       {
         "name": "PutRuleGroupsNamespace"
@@ -1906,7 +1983,19 @@
         "name": "UpdateLoggingConfiguration"
       },
       {
+        "name": "UpdateQueryLoggingConfiguration"
+      },
+      {
+        "name": "UpdateScraper"
+      },
+      {
+        "name": "UpdateScraperLoggingConfiguration"
+      },
+      {
         "name": "UpdateWorkspaceAlias"
+      },
+      {
+        "name": "UpdateWorkspaceConfiguration"
       }
     ],
     "providers": {
@@ -2193,6 +2282,10 @@
         "doc": "Accounts."
       },
       {
+        "name": "CreateAccountConnection",
+        "doc": "Account connections (accounts/connections)."
+      },
+      {
         "name": "CreateAsset",
         "doc": "Versioned assets (models / data / environments / components / featuresets)."
       },
@@ -2247,6 +2340,10 @@
         "doc": "Projects (accounts/projects)."
       },
       {
+        "name": "CreateProjectConnection",
+        "doc": "Project connections (accounts/projects/connections)."
+      },
+      {
         "name": "CreateRaiBlocklist",
         "doc": "RAI blocklists and items (accounts/raiBlocklists)."
       },
@@ -2269,6 +2366,9 @@
       },
       {
         "name": "DeleteAccount"
+      },
+      {
+        "name": "DeleteAccountConnection"
       },
       {
         "name": "DeleteAsset"
@@ -2310,6 +2410,9 @@
         "name": "DeleteProject"
       },
       {
+        "name": "DeleteProjectConnection"
+      },
+      {
         "name": "DeleteRaiBlocklist"
       },
       {
@@ -2331,6 +2434,9 @@
         "name": "GetAccount"
       },
       {
+        "name": "GetAccountConnection"
+      },
+      {
         "name": "GetAsset"
       },
       {
@@ -2347,6 +2453,9 @@
       },
       {
         "name": "GetDatastore"
+      },
+      {
+        "name": "GetDeletedAccount"
       },
       {
         "name": "GetDeployment"
@@ -2373,6 +2482,9 @@
         "name": "GetProject"
       },
       {
+        "name": "GetProjectConnection"
+      },
+      {
         "name": "GetRaiBlocklist"
       },
       {
@@ -2389,6 +2501,9 @@
       },
       {
         "name": "GetThread"
+      },
+      {
+        "name": "ListAccountConnections"
       },
       {
         "name": "ListAccountKeys"
@@ -2430,6 +2545,9 @@
         "name": "ListDatastores"
       },
       {
+        "name": "ListDeletedAccounts"
+      },
+      {
         "name": "ListDeployments"
       },
       {
@@ -2457,6 +2575,9 @@
         "name": "ListPrivateEndpointConnections"
       },
       {
+        "name": "ListProjectConnections"
+      },
+      {
         "name": "ListProjects"
       },
       {
@@ -2470,6 +2591,9 @@
       },
       {
         "name": "ListRegistries"
+      },
+      {
+        "name": "PurgeDeletedAccount"
       },
       {
         "name": "PutPrivateEndpointConnection",
@@ -2495,7 +2619,13 @@
         "name": "UpdateAccount"
       },
       {
+        "name": "UpdateAccountConnection"
+      },
+      {
         "name": "UpdateMLWorkspace"
+      },
+      {
+        "name": "UpdateProjectConnection"
       }
     ],
     "optionalCapabilities": [
@@ -2514,6 +2644,10 @@
             "doc": "Accounts."
           },
           {
+            "name": "CreateAccountConnection",
+            "doc": "Account connections (accounts/connections)."
+          },
+          {
             "name": "CreateCommitmentPlan",
             "doc": "Commitment plans (accounts/commitmentPlans)."
           },
@@ -2524,6 +2658,10 @@
           {
             "name": "CreateProject",
             "doc": "Projects (accounts/projects)."
+          },
+          {
+            "name": "CreateProjectConnection",
+            "doc": "Project connections (accounts/projects/connections)."
           },
           {
             "name": "CreateRaiBlocklist",
@@ -2540,6 +2678,9 @@
             "name": "DeleteAccount"
           },
           {
+            "name": "DeleteAccountConnection"
+          },
+          {
             "name": "DeleteCommitmentPlan"
           },
           {
@@ -2550,6 +2691,9 @@
           },
           {
             "name": "DeleteProject"
+          },
+          {
+            "name": "DeleteProjectConnection"
           },
           {
             "name": "DeleteRaiBlocklist"
@@ -2564,7 +2708,13 @@
             "name": "GetAccount"
           },
           {
+            "name": "GetAccountConnection"
+          },
+          {
             "name": "GetCommitmentPlan"
+          },
+          {
+            "name": "GetDeletedAccount"
           },
           {
             "name": "GetDeployment"
@@ -2576,6 +2726,9 @@
             "name": "GetProject"
           },
           {
+            "name": "GetProjectConnection"
+          },
+          {
             "name": "GetRaiBlocklist"
           },
           {
@@ -2583,6 +2736,9 @@
           },
           {
             "name": "GetRaiPolicy"
+          },
+          {
+            "name": "ListAccountConnections"
           },
           {
             "name": "ListAccountKeys"
@@ -2606,10 +2762,16 @@
             "name": "ListCommitmentPlans"
           },
           {
+            "name": "ListDeletedAccounts"
+          },
+          {
             "name": "ListDeployments"
           },
           {
             "name": "ListPrivateEndpointConnections"
+          },
+          {
+            "name": "ListProjectConnections"
           },
           {
             "name": "ListProjects"
@@ -2624,6 +2786,9 @@
             "name": "ListRaiPolicies"
           },
           {
+            "name": "PurgeDeletedAccount"
+          },
+          {
             "name": "PutPrivateEndpointConnection",
             "doc": "Private-endpoint connections (accounts/privateEndpointConnections)."
           },
@@ -2632,6 +2797,12 @@
           },
           {
             "name": "UpdateAccount"
+          },
+          {
+            "name": "UpdateAccountConnection"
+          },
+          {
+            "name": "UpdateProjectConnection"
           }
         ]
       },
@@ -2961,6 +3132,9 @@
         "name": "AutocompleteDocuments"
       },
       {
+        "name": "CheckNameAvailability"
+      },
+      {
         "name": "CountDocuments"
       },
       {
@@ -3042,6 +3216,9 @@
         "name": "GetIndexerStatus"
       },
       {
+        "name": "GetNSPConfiguration"
+      },
+      {
         "name": "GetPrivateEndpointConnection"
       },
       {
@@ -3059,6 +3236,9 @@
       },
       {
         "name": "GetSynonymMap"
+      },
+      {
+        "name": "GetUsageBySubscriptionSKU"
       },
       {
         "name": "IndexDocuments",
@@ -3080,7 +3260,13 @@
         "name": "ListIndexes"
       },
       {
+        "name": "ListNSPConfigurations"
+      },
+      {
         "name": "ListPrivateEndpointConnections"
+      },
+      {
+        "name": "ListPrivateLinkResources"
       },
       {
         "name": "ListQueryKeys"
@@ -3101,6 +3287,9 @@
         "name": "ListSynonymMaps"
       },
       {
+        "name": "ListUsagesBySubscription"
+      },
+      {
         "name": "PatchService"
       },
       {
@@ -3108,6 +3297,9 @@
       },
       {
         "name": "PutSharedPrivateLink"
+      },
+      {
+        "name": "ReconcileNSPConfiguration"
       },
       {
         "name": "RegenerateAdminKey"
@@ -3126,6 +3318,12 @@
       },
       {
         "name": "UpdateService"
+      },
+      {
+        "name": "UpgradeService"
+      },
+      {
+        "name": "UpsertPrivateEndpointConnection"
       }
     ],
     "optionalCapabilities": [
@@ -3133,6 +3331,9 @@
         "name": "SearchControl",
         "doc": "SearchControl is the Microsoft.Search ARM control-plane surface.",
         "operations": [
+          {
+            "name": "CheckNameAvailability"
+          },
           {
             "name": "CreateQueryKey"
           },
@@ -3152,6 +3353,9 @@
             "name": "DeleteSharedPrivateLink"
           },
           {
+            "name": "GetNSPConfiguration"
+          },
+          {
             "name": "GetPrivateEndpointConnection"
           },
           {
@@ -3161,10 +3365,19 @@
             "name": "GetSharedPrivateLink"
           },
           {
+            "name": "GetUsageBySubscriptionSKU"
+          },
+          {
             "name": "ListAdminKeys"
           },
           {
+            "name": "ListNSPConfigurations"
+          },
+          {
             "name": "ListPrivateEndpointConnections"
+          },
+          {
+            "name": "ListPrivateLinkResources"
           },
           {
             "name": "ListQueryKeys"
@@ -3179,6 +3392,9 @@
             "name": "ListSharedPrivateLinks"
           },
           {
+            "name": "ListUsagesBySubscription"
+          },
+          {
             "name": "PatchService"
           },
           {
@@ -3188,10 +3404,19 @@
             "name": "PutSharedPrivateLink"
           },
           {
+            "name": "ReconcileNSPConfiguration"
+          },
+          {
             "name": "RegenerateAdminKey"
           },
           {
             "name": "UpdateService"
+          },
+          {
+            "name": "UpgradeService"
+          },
+          {
+            "name": "UpsertPrivateEndpointConnection"
           }
         ]
       },
@@ -3321,6 +3546,10 @@
     "interface": "Backup",
     "operations": [
       {
+        "name": "CancelLegalHold",
+        "doc": "CancelLegalHold releases a hold."
+      },
+      {
         "name": "CreateBackupPlan",
         "doc": "Plans."
       },
@@ -3331,6 +3560,21 @@
       {
         "name": "CreateBackupVault",
         "doc": "Vaults."
+      },
+      {
+        "name": "CreateFramework"
+      },
+      {
+        "name": "CreateLegalHold"
+      },
+      {
+        "name": "CreateReportPlan"
+      },
+      {
+        "name": "CreateRestoreTestingPlan"
+      },
+      {
+        "name": "CreateRestoreTestingSelection"
       },
       {
         "name": "DeleteBackupPlan"
@@ -3351,10 +3595,60 @@
         "name": "DeleteBackupVaultNotifications"
       },
       {
+        "name": "DeleteFramework"
+      },
+      {
+        "name": "DeleteRecoveryPoint"
+      },
+      {
+        "name": "DeleteReportPlan"
+      },
+      {
+        "name": "DeleteRestoreTestingPlan"
+      },
+      {
+        "name": "DeleteRestoreTestingSelection"
+      },
+      {
+        "name": "DescribeBackupJob"
+      },
+      {
         "name": "DescribeBackupVault"
       },
       {
+        "name": "DescribeCopyJob"
+      },
+      {
+        "name": "DescribeFramework"
+      },
+      {
+        "name": "DescribeGlobalSettings"
+      },
+      {
+        "name": "DescribeProtectedResource"
+      },
+      {
+        "name": "DescribeRecoveryPoint"
+      },
+      {
+        "name": "DescribeRegionSettings"
+      },
+      {
+        "name": "DescribeReportPlan"
+      },
+      {
+        "name": "DescribeRestoreJob"
+      },
+      {
+        "name": "ExportBackupPlanTemplate",
+        "doc": "ExportBackupPlanTemplate returns a plan's current version as a document"
+      },
+      {
         "name": "GetBackupPlan"
+      },
+      {
+        "name": "GetBackupPlanFromJSON",
+        "doc": "GetBackupPlanFromJSON validates a plan document without storing it."
       },
       {
         "name": "GetBackupSelection"
@@ -3364,6 +3658,30 @@
       },
       {
         "name": "GetBackupVaultNotifications"
+      },
+      {
+        "name": "GetLegalHold"
+      },
+      {
+        "name": "GetRecoveryPointRestoreMetadata",
+        "doc": "GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata."
+      },
+      {
+        "name": "GetRestoreJobMetadata",
+        "doc": "GetRestoreJobMetadata returns the metadata StartRestoreJob was called with."
+      },
+      {
+        "name": "GetRestoreTestingPlan"
+      },
+      {
+        "name": "GetRestoreTestingSelection"
+      },
+      {
+        "name": "GetSupportedResourceTypes",
+        "doc": "GetSupportedResourceTypes lists the resource types AWS Backup supports."
+      },
+      {
+        "name": "ListBackupJobs"
       },
       {
         "name": "ListBackupPlanVersions"
@@ -3376,6 +3694,46 @@
       },
       {
         "name": "ListBackupVaults"
+      },
+      {
+        "name": "ListCopyJobs"
+      },
+      {
+        "name": "ListFrameworks"
+      },
+      {
+        "name": "ListLegalHolds"
+      },
+      {
+        "name": "ListProtectedResources"
+      },
+      {
+        "name": "ListProtectedResourcesByBackupVault"
+      },
+      {
+        "name": "ListRecoveryPointsByBackupVault"
+      },
+      {
+        "name": "ListRecoveryPointsByLegalHold"
+      },
+      {
+        "name": "ListRecoveryPointsByResource"
+      },
+      {
+        "name": "ListReportPlans"
+      },
+      {
+        "name": "ListRestoreJobs"
+      },
+      {
+        "name": "ListRestoreJobsByProtectedResource",
+        "doc": "ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn."
+      },
+      {
+        "name": "ListRestoreTestingPlans"
+      },
+      {
+        "name": "ListRestoreTestingSelections"
       },
       {
         "name": "ListTags"
@@ -3393,6 +3751,18 @@
         "doc": "Vault notifications."
       },
       {
+        "name": "StartBackupJob"
+      },
+      {
+        "name": "StartCopyJob"
+      },
+      {
+        "name": "StartRestoreJob"
+      },
+      {
+        "name": "StopBackupJob"
+      },
+      {
         "name": "TagResource",
         "doc": "Tagging."
       },
@@ -3401,6 +3771,223 @@
       },
       {
         "name": "UpdateBackupPlan"
+      },
+      {
+        "name": "UpdateFramework"
+      },
+      {
+        "name": "UpdateGlobalSettings"
+      },
+      {
+        "name": "UpdateRecoveryPointLifecycle"
+      },
+      {
+        "name": "UpdateRegionSettings"
+      },
+      {
+        "name": "UpdateReportPlan"
+      },
+      {
+        "name": "UpdateRestoreTestingPlan"
+      },
+      {
+        "name": "UpdateRestoreTestingSelection"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Audit",
+        "doc": "Audit is the framework and report plan surface of AWS Backup Audit Manager.",
+        "operations": [
+          {
+            "name": "CreateFramework"
+          },
+          {
+            "name": "CreateReportPlan"
+          },
+          {
+            "name": "DeleteFramework"
+          },
+          {
+            "name": "DeleteReportPlan"
+          },
+          {
+            "name": "DescribeFramework"
+          },
+          {
+            "name": "DescribeReportPlan"
+          },
+          {
+            "name": "ListFrameworks"
+          },
+          {
+            "name": "ListReportPlans"
+          },
+          {
+            "name": "UpdateFramework"
+          },
+          {
+            "name": "UpdateReportPlan"
+          }
+        ]
+      },
+      {
+        "name": "Jobs",
+        "doc": "Jobs is the backup, copy and restore job surface.",
+        "operations": [
+          {
+            "name": "DescribeBackupJob"
+          },
+          {
+            "name": "DescribeCopyJob"
+          },
+          {
+            "name": "DescribeRestoreJob"
+          },
+          {
+            "name": "GetRestoreJobMetadata",
+            "doc": "GetRestoreJobMetadata returns the metadata StartRestoreJob was called with."
+          },
+          {
+            "name": "ListBackupJobs"
+          },
+          {
+            "name": "ListCopyJobs"
+          },
+          {
+            "name": "ListRestoreJobs"
+          },
+          {
+            "name": "ListRestoreJobsByProtectedResource",
+            "doc": "ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn."
+          },
+          {
+            "name": "StartBackupJob"
+          },
+          {
+            "name": "StartCopyJob"
+          },
+          {
+            "name": "StartRestoreJob"
+          },
+          {
+            "name": "StopBackupJob"
+          }
+        ]
+      },
+      {
+        "name": "LegalHolds",
+        "doc": "LegalHolds is the legal hold surface.",
+        "operations": [
+          {
+            "name": "CancelLegalHold",
+            "doc": "CancelLegalHold releases a hold."
+          },
+          {
+            "name": "CreateLegalHold"
+          },
+          {
+            "name": "GetLegalHold"
+          },
+          {
+            "name": "ListLegalHolds"
+          },
+          {
+            "name": "ListRecoveryPointsByLegalHold"
+          }
+        ]
+      },
+      {
+        "name": "RecoveryPoints",
+        "doc": "RecoveryPoints is the recovery point and protected resource surface.",
+        "operations": [
+          {
+            "name": "DeleteRecoveryPoint"
+          },
+          {
+            "name": "DescribeProtectedResource"
+          },
+          {
+            "name": "DescribeRecoveryPoint"
+          },
+          {
+            "name": "GetRecoveryPointRestoreMetadata",
+            "doc": "GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata."
+          },
+          {
+            "name": "GetSupportedResourceTypes",
+            "doc": "GetSupportedResourceTypes lists the resource types AWS Backup supports."
+          },
+          {
+            "name": "ListProtectedResources"
+          },
+          {
+            "name": "ListProtectedResourcesByBackupVault"
+          },
+          {
+            "name": "ListRecoveryPointsByBackupVault"
+          },
+          {
+            "name": "ListRecoveryPointsByResource"
+          },
+          {
+            "name": "UpdateRecoveryPointLifecycle"
+          }
+        ]
+      },
+      {
+        "name": "RestoreTesting",
+        "doc": "RestoreTesting is the restore testing plan and selection surface.",
+        "operations": [
+          {
+            "name": "CreateRestoreTestingPlan"
+          },
+          {
+            "name": "CreateRestoreTestingSelection"
+          },
+          {
+            "name": "DeleteRestoreTestingPlan"
+          },
+          {
+            "name": "DeleteRestoreTestingSelection"
+          },
+          {
+            "name": "GetRestoreTestingPlan"
+          },
+          {
+            "name": "GetRestoreTestingSelection"
+          },
+          {
+            "name": "ListRestoreTestingPlans"
+          },
+          {
+            "name": "ListRestoreTestingSelections"
+          },
+          {
+            "name": "UpdateRestoreTestingPlan"
+          },
+          {
+            "name": "UpdateRestoreTestingSelection"
+          }
+        ]
+      },
+      {
+        "name": "Settings",
+        "doc": "Settings is the account and Region settings surface. Updates merge into the",
+        "operations": [
+          {
+            "name": "DescribeGlobalSettings"
+          },
+          {
+            "name": "DescribeRegionSettings"
+          },
+          {
+            "name": "UpdateGlobalSettings"
+          },
+          {
+            "name": "UpdateRegionSettings"
+          }
+        ]
       }
     ],
     "providers": {
@@ -4753,6 +5340,10 @@
             "doc": "CheckKeyRequest refuses a key rotation of an unknown key, or of a cache"
           },
           {
+            "name": "ForceRebootCache",
+            "doc": "ForceRebootCache reboots nodes of a cache of the resource group, which"
+          },
+          {
             "name": "GetCacheInScope",
             "doc": "GetCacheInScope returns the cache when it lives in the resource group."
           },
@@ -4761,8 +5352,12 @@
             "doc": "ParentCache is GetCacheInScope for a request about a child of the cache."
           },
           {
+            "name": "ReplaceCacheInScope",
+            "doc": "ReplaceCacheInScope replaces the cache's mutable state with cfg when the"
+          },
+          {
             "name": "UpdateCacheInScope",
-            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope."
+            "doc": "UpdateCacheInScope updates the cache when it lives in cfg.Scope, merging"
           }
         ]
       },
@@ -5005,12 +5600,20 @@
         "doc": "Get returns the resource, or a NotFound error."
       },
       {
+        "name": "GetTargetType",
+        "doc": "GetTargetType returns one target type, or NotFound."
+      },
+      {
         "name": "ListByResourceGroup",
         "doc": "ListByResourceGroup returns every resource in the group, sorted by name."
       },
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "ListTargetTypes",
+        "doc": "ListTargetTypes returns the kinds of resource a location's faults act on."
       }
     ],
     "providers": {
@@ -6447,6 +7050,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "RegenerateKey",
+        "doc": "RegenerateKey rotates either the Primary or Secondary access key of an"
       }
     ],
     "providers": {
@@ -6476,6 +7083,10 @@
       {
         "name": "ListEnvironments",
         "doc": "ListEnvironments returns every environment in a project+location."
+      },
+      {
+        "name": "ListImageVersions",
+        "doc": "ListImageVersions lists the images offered in a location."
       },
       {
         "name": "UpdateEnvironment",
@@ -6805,6 +7416,16 @@
         ]
       },
       {
+        "name": "AzureLocations",
+        "doc": "AzureLocations knows the region an Azure resource is in.",
+        "operations": [
+          {
+            "name": "ResourceLocation",
+            "doc": "ResourceLocation returns requested, or the default region when it is empty."
+          }
+        ]
+      },
+      {
         "name": "AzureNamedStorage",
         "doc": "AzureNamedStorage are the Azure calls that find a disk, snapshot or image by",
         "operations": [
@@ -6837,6 +7458,16 @@
         "operations": [
           {
             "name": "FindVM"
+          }
+        ]
+      },
+      {
+        "name": "AzureOperations",
+        "doc": "AzureOperations exposes the Microsoft.Compute provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Compute provider operations catalog."
           }
         ]
       },
@@ -6883,6 +7514,19 @@
         ]
       },
       {
+        "name": "AzureRunCommands",
+        "doc": "AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "GetRunCommand",
+            "doc": "GetRunCommand returns one command with its script, or NotFound."
+          },
+          {
+            "name": "ListRunCommands"
+          }
+        ]
+      },
+      {
         "name": "AzureSSHKeyUpdater",
         "doc": "AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys",
         "operations": [
@@ -6914,7 +7558,8 @@
             "name": "GetKeyPairScoped"
           },
           {
-            "name": "UpdateKeyPairScoped"
+            "name": "UpdateKeyPairScoped",
+            "doc": "UpdateKeyPairScoped updates the key and/or replaces its tags. A nil"
           }
         ]
       },
@@ -6996,6 +7641,24 @@
         "operations": [
           {
             "name": "DeleteInstances"
+          }
+        ]
+      },
+      {
+        "name": "AzureVMDeployment",
+        "doc": "AzureVMDeployment are the rules of an ARM virtual machine call that a plain",
+        "operations": [
+          {
+            "name": "CaptureDisk",
+            "doc": "CaptureDisk fills in the VHD prefix and OS type of a capture template."
+          },
+          {
+            "name": "CheckVMBody",
+            "doc": "CheckVMBody refuses a body without a required property."
+          },
+          {
+            "name": "VMDiskConfig",
+            "doc": "VMDiskConfig is the volume to create for one disk of a VM. An Attach"
           }
         ]
       },
@@ -8824,6 +9487,24 @@
         ]
       },
       {
+        "name": "GCPSettings",
+        "doc": "GCPSettings reads and writes the settings of a location.",
+        "operations": [
+          {
+            "name": "LocationSettings",
+            "doc": "LocationSettings returns the settings, empty until they are set."
+          },
+          {
+            "name": "UpdateProjectConfig",
+            "doc": "UpdateProjectConfig writes the platform logs fields of in that mask"
+          },
+          {
+            "name": "UpdateVPCSCConfig",
+            "doc": "UpdateVPCSCConfig writes the policy of in that mask names."
+          }
+        ]
+      },
+      {
         "name": "GCPTagCreator",
         "doc": "GCPTagCreator is packages.tags.create, which refuses a tag that exists.",
         "operations": [
@@ -9571,7 +10252,11 @@
           },
           {
             "name": "ListBackups",
-            "doc": "ListBackups returns every backup, or only those of tableName when it is"
+            "doc": "ListBackups returns the USER backups, or only those of tableName when it is"
+          },
+          {
+            "name": "ListBackupsFiltered",
+            "doc": "ListBackupsFiltered returns the backups filter selects, ordered by"
           },
           {
             "name": "RestoreTableFromBackup",
@@ -10836,6 +11521,16 @@
         ]
       },
       {
+        "name": "WorkspaceExportFormats",
+        "doc": "WorkspaceExportFormats knows the format a workspace export is in.",
+        "operations": [
+          {
+            "name": "ExportFormat",
+            "doc": "ExportFormat returns requested, or SOURCE when it is empty."
+          }
+        ]
+      },
+      {
         "name": "WorkspaceFiles",
         "doc": "WorkspaceFiles is the tree of notebooks, files and directories of a",
         "operations": [
@@ -10954,16 +11649,44 @@
     "interface": "Factories",
     "operations": [
       {
+        "name": "CreateOrUpdateDataset",
+        "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+      },
+      {
         "name": "CreateOrUpdateFactory",
         "doc": "CreateOrUpdateFactory stores the factory as a full replace and reports"
+      },
+      {
+        "name": "CreateOrUpdateLinkedService",
+        "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+      },
+      {
+        "name": "DeleteDataset",
+        "doc": "DeleteDataset removes a dataset and reports whether it existed."
       },
       {
         "name": "DeleteFactory",
         "doc": "DeleteFactory removes the factory, returning NotFound if it does not exist."
       },
       {
+        "name": "DeleteLinkedService",
+        "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+      },
+      {
+        "name": "GetDataset",
+        "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+      },
+      {
         "name": "GetFactory",
         "doc": "GetFactory returns the factory identified by (resourceGroup, name), or"
+      },
+      {
+        "name": "GetLinkedService",
+        "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+      },
+      {
+        "name": "ListDatasetsByFactory",
+        "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
       },
       {
         "name": "ListFactories",
@@ -10974,8 +11697,66 @@
         "doc": "ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered"
       },
       {
+        "name": "ListLinkedServicesByFactory",
+        "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.DataFactory provider operations catalog."
+      },
+      {
+        "name": "PatchFactory",
+        "doc": "PatchFactory applies a PATCH (Factories_Update) with optional"
+      },
+      {
         "name": "UpdateFactory",
         "doc": "UpdateFactory applies a PATCH (Factories_Update): it REPLACES tags and"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Datasets",
+        "doc": "Datasets manages the datasets of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateDataset",
+            "doc": "CreateOrUpdateDataset creates or replaces a dataset under an existing factory."
+          },
+          {
+            "name": "DeleteDataset",
+            "doc": "DeleteDataset removes a dataset and reports whether it existed."
+          },
+          {
+            "name": "GetDataset",
+            "doc": "GetDataset returns one dataset and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListDatasetsByFactory",
+            "doc": "ListDatasetsByFactory lists the datasets of a factory, ordered by ID."
+          }
+        ]
+      },
+      {
+        "name": "LinkedServices",
+        "doc": "LinkedServices manages the linked services of a Data Factory.",
+        "operations": [
+          {
+            "name": "CreateOrUpdateLinkedService",
+            "doc": "CreateOrUpdateLinkedService creates or replaces a linked service under an existing factory."
+          },
+          {
+            "name": "DeleteLinkedService",
+            "doc": "DeleteLinkedService removes a linked service and reports whether it existed."
+          },
+          {
+            "name": "GetLinkedService",
+            "doc": "GetLinkedService returns one linked service and reports whether If-None-Match matched."
+          },
+          {
+            "name": "ListLinkedServicesByFactory",
+            "doc": "ListLinkedServicesByFactory lists the linked services of a factory, ordered by ID."
+          }
+        ]
       }
     ],
     "providers": {
@@ -10993,6 +11774,10 @@
         "name": "DeleteRepository"
       },
       {
+        "name": "GetConfig",
+        "doc": "GetConfig returns the settings of a location, empty until they are set."
+      },
+      {
         "name": "GetRepository"
       },
       {
@@ -11007,6 +11792,10 @@
       },
       {
         "name": "PatchRepository"
+      },
+      {
+        "name": "UpdateConfig",
+        "doc": "UpdateConfig writes the fields of cfg that mask names, all when empty."
       }
     ],
     "providers": {
@@ -11159,6 +11948,10 @@
       },
       {
         "name": "DeleteStream"
+      },
+      {
+        "name": "FetchStaticIPs",
+        "doc": "FetchStaticIPs lists the addresses Datastream connects from in a location."
       },
       {
         "name": "GetConnectionProfile"
@@ -12736,6 +13529,16 @@
           {
             "name": "UpdateScopedSubscription",
             "doc": "UpdateScopedSubscription merges patch into the properties."
+          }
+        ]
+      },
+      {
+        "name": "EventGridBatches",
+        "doc": "EventGridBatches knows how large a batch of published events may be.",
+        "operations": [
+          {
+            "name": "CheckBatchSize",
+            "doc": "CheckBatchSize refuses a batch of size bytes that is over the limit."
           }
         ]
       },
@@ -15553,6 +16356,20 @@
         ]
       },
       {
+        "name": "GCPKeyMaker",
+        "doc": "GCPKeyMaker makes the RSA keys of GCP service accounts.",
+        "operations": [
+          {
+            "name": "CreatedServiceAccountKey",
+            "doc": "CreatedServiceAccountKey picks the key just stored out of the account's"
+          },
+          {
+            "name": "NewServiceAccountKeyMaterial",
+            "doc": "NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the"
+          }
+        ]
+      },
+      {
         "name": "GCPSigningKeys",
         "doc": "GCPSigningKeys is the lookup the auth gate makes before a request runs: the",
         "operations": [
@@ -17217,11 +18034,19 @@
             "name": "DestroyCryptoKeyVersion"
           },
           {
+            "name": "EffectiveAutokeyConfig",
+            "doc": "EffectiveAutokeyConfig returns the settings that apply to parent: its"
+          },
+          {
             "name": "Encrypt",
             "doc": "Encrypt uses the version ref names, or the key's primary version."
           },
           {
             "name": "GenerateRandomBytes"
+          },
+          {
+            "name": "GetAutokeyConfig",
+            "doc": "GetAutokeyConfig returns the Autokey settings of a folder or project,"
           },
           {
             "name": "GetCryptoKey"
@@ -17252,6 +18077,10 @@
           },
           {
             "name": "RestoreCryptoKeyVersion"
+          },
+          {
+            "name": "UpdateAutokeyConfig",
+            "doc": "UpdateAutokeyConfig writes the fields of cfg that mask names."
           },
           {
             "name": "UpdateCryptoKey"
@@ -17442,10 +18271,16 @@
         "name": "DestroyCryptoKeyVersion"
       },
       {
+        "name": "EffectiveAutokeyConfig"
+      },
+      {
         "name": "Encrypt"
       },
       {
         "name": "GenerateRandomBytes"
+      },
+      {
+        "name": "GetAutokeyConfig"
       },
       {
         "name": "GetCryptoKey"
@@ -17481,6 +18316,9 @@
         "name": "RestoreCryptoKeyVersion"
       },
       {
+        "name": "UpdateAutokeyConfig"
+      },
+      {
         "name": "UpdateCryptoKey"
       },
       {
@@ -17498,6 +18336,14 @@
     "service": "kusto",
     "interface": "Kusto",
     "operations": [
+      {
+        "name": "CheckClusterName",
+        "doc": "CheckClusterName reports whether a new cluster in location can take name."
+      },
+      {
+        "name": "CheckDatabaseName",
+        "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+      },
       {
         "name": "CreateOrUpdateCluster",
         "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
@@ -17565,6 +18411,10 @@
         "doc": "Clusters manages Kusto clusters.",
         "operations": [
           {
+            "name": "CheckClusterName",
+            "doc": "CheckClusterName reports whether a new cluster in location can take name."
+          },
+          {
             "name": "CreateOrUpdateCluster",
             "doc": "CreateOrUpdateCluster creates a cluster, or replaces the settings of an"
           },
@@ -17598,6 +18448,10 @@
         "name": "Databases",
         "doc": "Databases manages the databases of a cluster.",
         "operations": [
+          {
+            "name": "CheckDatabaseName",
+            "doc": "CheckDatabaseName reports whether a new database of the cluster can take"
+          },
           {
             "name": "CreateOrUpdateDatabase",
             "doc": "CreateOrUpdateDatabase creates or replaces a database."
@@ -18530,6 +19384,10 @@
           {
             "name": "PutWorkspaceChild",
             "doc": "PutWorkspaceChild creates or replaces a child of a workspace."
+          },
+          {
+            "name": "UpdateWorkspace",
+            "doc": "UpdateWorkspace changes the set fields of an existing workspace, like an ARM PATCH."
           }
         ]
       },
@@ -19379,6 +20237,16 @@
           },
           {
             "name": "UpdateNamespace"
+          }
+        ]
+      },
+      {
+        "name": "AzureQueueAccounts",
+        "doc": "AzureQueueAccounts knows the storage account queues are in.",
+        "operations": [
+          {
+            "name": "AccountName",
+            "doc": "AccountName returns account, or the name of the default account when it"
           }
         ]
       },
@@ -21018,6 +21886,10 @@
           },
           {
             "name": "FindAzureVNet"
+          },
+          {
+            "name": "FindAzureVNetByID",
+            "doc": "FindAzureVNetByID finds the network an ARM id refers to, which can be in"
           }
         ]
       },
@@ -21257,6 +22129,15 @@
           {
             "name": "SetAzureSubnetNSG",
             "doc": "SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; \"\" removes it."
+          }
+        ]
+      },
+      {
+        "name": "AzureServiceTags",
+        "doc": "AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the",
+        "operations": [
+          {
+            "name": "ListServiceTags"
           }
         ]
       },
@@ -23269,6 +24150,10 @@
         "doc": "DeleteOperation removes the record, or returns a NotFound error."
       },
       {
+        "name": "FirstOperation",
+        "doc": "FirstOperation returns the first record of the request the client gave"
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation returns the record named name, or a NotFound error."
       },
@@ -23299,6 +24184,10 @@
           {
             "name": "DeleteOperation",
             "doc": "DeleteOperation removes the record, or returns a NotFound error."
+          },
+          {
+            "name": "FirstOperation",
+            "doc": "FirstOperation returns the first record of the request the client gave"
           },
           {
             "name": "GetOperation",
@@ -23697,8 +24586,16 @@
         "doc": "CreateOrUpdateVirtualNetworkLink stores link as a full replace under an"
       },
       {
+        "name": "CreatePrivateZoneIfAbsent",
+        "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
+      },
+      {
+        "name": "CreateRecordSetIfAbsent",
+        "doc": "CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
-        "doc": "DeletePrivateZone removes the zone and cascades to its links and records,"
+        "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
       {
         "name": "DeleteRecordSet",
@@ -23797,6 +24694,10 @@
       {
         "name": "ListKeys",
         "doc": "ListKeys returns the deterministic Atlas Kafka connection strings for the account, or a NotFound error."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Purview provider operations catalog."
       }
     ],
     "providers": {
@@ -24163,6 +25064,10 @@
           },
           {
             "name": "RestartInstance"
+          },
+          {
+            "name": "SupportedDatabaseFlags",
+            "doc": "SupportedDatabaseFlags lists the flags an instance can set."
           },
           {
             "name": "UpdateAlloyDBBackup",
@@ -25382,6 +26287,15 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "GroupRequirer",
+        "doc": "GroupRequirer refuses a request on a resource group that does not exist. Like",
+        "operations": [
+          {
+            "name": "RequireResourceGroup"
+          }
+        ]
+      },
       {
         "name": "Membership",
         "doc": "Membership is what the server reads on requests that are no resource group",
@@ -27529,7 +28443,11 @@
           },
           {
             "name": "GetSecretIAMPolicy",
-            "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+            "doc": "GetSecretIAMPolicy returns the default version 1 view of the policy."
+          },
+          {
+            "name": "GetSecretIAMPolicyVersion",
+            "doc": "GetSecretIAMPolicyVersion returns the policy with up to the requested"
           },
           {
             "name": "GetSecretLocation"
@@ -27541,6 +28459,10 @@
           {
             "name": "ListSecretLocations",
             "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
+            "name": "ListSecretLocationsFiltered",
+            "doc": "ListSecretLocationsFiltered applies a Secret Manager list filter before pagination."
           },
           {
             "name": "PatchSecret",
@@ -30710,6 +31632,15 @@
         ]
       },
       {
+        "name": "GCSServiceAccount",
+        "doc": "GCSServiceAccount names the Cloud Storage service account of a project.",
+        "operations": [
+          {
+            "name": "ServiceAccountEmailGCS"
+          }
+        ]
+      },
+      {
         "name": "GCSSoftDelete",
         "doc": "GCSSoftDelete is the soft delete policy of a bucket, and reading and restoring",
         "operations": [
@@ -31664,6 +32595,10 @@
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
       {
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
+      },
+      {
         "name": "ListSQLPools",
         "doc": "ListSQLPools returns the SQL pools of a workspace, ordered by name."
       },
@@ -31788,6 +32723,16 @@
           {
             "name": "StopIntegrationRuntime",
             "doc": "StopIntegrationRuntime stops an integration runtime."
+          }
+        ]
+      },
+      {
+        "name": "Operations",
+        "doc": "Operations exposes the Microsoft.Synapse provider operations catalog.",
+        "operations": [
+          {
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
           }
         ]
       },
@@ -32339,6 +33284,9 @@
         "name": "GetBatchPredictionJob"
       },
       {
+        "name": "GetCacheConfig"
+      },
+      {
         "name": "GetCachedContent"
       },
       {
@@ -32397,6 +33345,9 @@
       },
       {
         "name": "GetPipelineJob"
+      },
+      {
+        "name": "GetRAGEngineConfig"
       },
       {
         "name": "GetSchedule"
@@ -32535,6 +33486,12 @@
       },
       {
         "name": "UndeployModel"
+      },
+      {
+        "name": "UpdateCacheConfig"
+      },
+      {
+        "name": "UpdateRAGEngineConfig"
       },
       {
         "name": "UploadModel"
@@ -33275,6 +34232,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "Restart",
+        "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
     ],
     "providers": {

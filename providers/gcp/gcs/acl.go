@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -33,8 +34,6 @@ const (
 	entityAllAuthenticated = "allAuthenticatedUsers"
 	aclEtag                = "CAE="
 
-	// aclProjectNumber matches the projectNumber every cloudemu bucket reports.
-	aclProjectNumber = "123456789012"
 	// aclOwnerEmail stands in for the uploading principal, whose identity the
 	// emulator does not track.
 	aclOwnerEmail = "cloudemu@cloudemu.iam.gserviceaccount.com"
@@ -71,8 +70,8 @@ var _ interface {
 	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
 } = (*Mock)(nil)
 
-func projectEntity(team string) string {
-	return "project-" + team + "-" + aclProjectNumber
+func projectEntity(team, number string) string {
+	return "project-" + team + "-" + number
 }
 
 func newEntry(entity, role string) aclEntry {
@@ -87,11 +86,44 @@ func newEntry(entity, role string) aclEntry {
 		e.Domain = strings.TrimPrefix(entity, "domain-")
 	case strings.HasPrefix(entity, "project-"):
 		if team, ok := splitProjectEntity(entity); ok {
-			e.ProjectTeam = &aclProjectTeam{ProjectNumber: aclProjectNumber, Team: team}
+			e.ProjectTeam = &aclProjectTeam{ProjectNumber: entityNumber(entity), Team: team}
 		}
 	}
 
 	return e
+}
+
+// entityNumber is the project number a project entity names. One written with a
+// project ID gets the fallback until numberEntities looks the project up.
+func entityNumber(entity string) string {
+	project := entityProject(entity)
+	if _, err := strconv.ParseUint(project, 10, 64); err != nil {
+		return fallbackProjectNumber
+	}
+
+	return project
+}
+
+// entityProject is the ID or number in project-{team}-{project}.
+func entityProject(entity string) string {
+	_, project, _ := strings.Cut(strings.TrimPrefix(entity, "project-"), "-")
+
+	return project
+}
+
+// numberEntities gives the entries that name a project by its ID that
+// project's number.
+func (m *Mock) numberEntities(entries []aclEntry) {
+	for i := range entries {
+		if entries[i].ProjectTeam == nil {
+			continue
+		}
+
+		project := entityProject(entries[i].Entity)
+		if _, err := strconv.ParseUint(project, 10, 64); err != nil {
+			entries[i].ProjectTeam = &aclProjectTeam{ProjectNumber: m.projectNumber(project), Team: entries[i].ProjectTeam.Team}
+		}
+	}
 }
 
 // splitProjectEntity parses project-{owners|editors|viewers}-{projectId}.
@@ -141,11 +173,11 @@ func validRole(scope, role string) bool {
 
 // projectPrivateACL is what a new bucket (and its default object ACL) starts
 // with when no predefined ACL is requested.
-func projectPrivateACL() []aclEntry {
+func projectPrivateACL(number string) []aclEntry {
 	return []aclEntry{
-		newEntry(projectEntity("owners"), roleOwner),
-		newEntry(projectEntity("editors"), roleOwner),
-		newEntry(projectEntity("viewers"), roleReader),
+		newEntry(projectEntity("owners", number), roleOwner),
+		newEntry(projectEntity("editors", number), roleOwner),
+		newEntry(projectEntity("viewers", number), roleReader),
 	}
 }
 
@@ -153,9 +185,9 @@ func projectPrivateACL() []aclEntry {
 // its entries. The bucket and object tables differ: "private" grants the project
 // owners on a bucket but the uploading principal on an object, and
 // publicReadWrite / bucketOwner* each exist for only one of them.
-func predefinedACL(scope, name string) ([]aclEntry, bool) {
+func predefinedACL(scope, name, number string) ([]aclEntry, bool) {
 	if scope == aclScopeBucket {
-		return predefinedBucketACL(name)
+		return predefinedBucketACL(name, number)
 	}
 
 	owner := newEntry("user-"+aclOwnerEmail, roleOwner)
@@ -164,28 +196,28 @@ func predefinedACL(scope, name string) ([]aclEntry, bool) {
 	case predPrivate:
 		return []aclEntry{owner}, true
 	case predProjectPrivate:
-		return append([]aclEntry{owner}, projectPrivateACL()...), true
+		return append([]aclEntry{owner}, projectPrivateACL(number)...), true
 	case predAuthenticatedRead:
 		return []aclEntry{owner, newEntry(entityAllAuthenticated, roleReader)}, true
 	case predPublicRead:
 		return []aclEntry{owner, newEntry(entityAllUsers, roleReader)}, true
 	case "bucketOwnerRead":
-		return []aclEntry{owner, newEntry(projectEntity("owners"), roleReader)}, true
+		return []aclEntry{owner, newEntry(projectEntity("owners", number), roleReader)}, true
 	case "bucketOwnerFullControl":
-		return []aclEntry{owner, newEntry(projectEntity("owners"), roleOwner)}, true
+		return []aclEntry{owner, newEntry(projectEntity("owners", number), roleOwner)}, true
 	}
 
 	return nil, false
 }
 
-func predefinedBucketACL(name string) ([]aclEntry, bool) {
-	owners := newEntry(projectEntity("owners"), roleOwner)
+func predefinedBucketACL(name, number string) ([]aclEntry, bool) {
+	owners := newEntry(projectEntity("owners", number), roleOwner)
 
 	switch name {
 	case predPrivate:
 		return []aclEntry{owners}, true
 	case predProjectPrivate:
-		return projectPrivateACL(), true
+		return projectPrivateACL(number), true
 	case predAuthenticatedRead:
 		return []aclEntry{owners, newEntry(entityAllAuthenticated, roleReader)}, true
 	case predPublicRead:
@@ -378,6 +410,9 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 
 	var out aclEntry
 
+	named := []aclEntry{newEntry(in.Entity, in.Role)}
+	m.numberEntities(named)
+
 	err := m.editACL(ctx, bucket, scope, object, mode, func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
 		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
 
@@ -392,7 +427,8 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 			return nil, cerrors.New(cerrors.InvalidArgument, "Required: role")
 		}
 
-		out = newEntry(in.Entity, role)
+		out = named[0]
+		out.Role = role
 
 		if err := publicACLBlocked(s, []aclEntry{out}); err != nil {
 			return nil, err
@@ -425,6 +461,8 @@ func (m *Mock) ReplaceACLGCS(ctx context.Context, bucket, scope, object string, 
 	if err != nil {
 		return err
 	}
+
+	m.numberEntities(out)
 
 	return m.replaceACL(ctx, bucket, scope, object, out)
 }
@@ -480,7 +518,7 @@ func (m *Mock) DeleteACLGCS(ctx context.Context, bucket, scope, object, entity s
 // ValidatePredefinedACLGCS checks, without writing anything, that predefined is a
 // known value for the scope and that the bucket exists and accepts legacy ACLs.
 func (m *Mock) ValidatePredefinedACLGCS(_ context.Context, bucket, scope, predefined string) error {
-	if _, ok := predefinedACL(scope, predefined); !ok {
+	if _, ok := predefinedACL(scope, predefined, ""); !ok {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", predefined)
 	}
 
@@ -498,7 +536,12 @@ func (m *Mock) ValidatePredefinedACLGCS(_ context.Context, bucket, scope, predef
 
 // ApplyPredefinedACLGCS replaces the scope's ACL with a predefined set.
 func (m *Mock) ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error {
-	entries, ok := predefinedACL(scope, predefined)
+	project, err := m.BucketProject(ctx, bucket)
+	if err != nil {
+		return err
+	}
+
+	entries, ok := predefinedACL(scope, predefined, m.projectNumber(project))
 	if !ok {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", predefined)
 	}
@@ -510,9 +553,9 @@ func (m *Mock) ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object,
 // caller's predefinedAcl or explicit acl when given, else a snapshot of the
 // bucket's default object ACL taken now. A bucket with UBLA enabled has no
 // legacy ACLs, so an explicit ACL request is rejected and nothing is stored.
-func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, error) {
+func (*Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs, named namedACL) ([]aclEntry, error) {
 	s := bkt.settings.Load()
-	requested := attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0
+	requested := asksForACL(attrs)
 
 	if s.ublaEnabled {
 		if requested {
@@ -526,21 +569,42 @@ func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, er
 		return cloneACL(s.defaultObjectACL), nil
 	}
 
-	entries, err := requestedObjectACL(attrs)
-	if err != nil {
+	if named.err != nil {
+		return nil, named.err
+	}
+
+	if err := publicACLBlocked(s, named.entries); err != nil {
 		return nil, err
 	}
 
-	if err := publicACLBlocked(s, entries); err != nil {
-		return nil, err
-	}
-
-	return entries, nil
+	return named.entries, nil
 }
 
-func requestedObjectACL(attrs *driver.GCSObjectAttrs) ([]aclEntry, error) {
+// namedACL is the ACL a write asks for, built before the write takes the object
+// so that no project is looked up while it holds it.
+type namedACL struct {
+	entries []aclEntry
+	err     error
+}
+
+func asksForACL(attrs *driver.GCSObjectAttrs) bool {
+	return attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0
+}
+
+func (m *Mock) buildNamedACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) namedACL {
+	if !asksForACL(attrs) {
+		return namedACL{}
+	}
+
+	entries, err := requestedObjectACL(attrs, m.projectNumber(bkt.Project))
+	m.numberEntities(entries)
+
+	return namedACL{entries: entries, err: err}
+}
+
+func requestedObjectACL(attrs *driver.GCSObjectAttrs, number string) ([]aclEntry, error) {
 	if attrs.PredefinedACL != "" {
-		entries, ok := predefinedACL(aclScopeObject, attrs.PredefinedACL)
+		entries, ok := predefinedACL(aclScopeObject, attrs.PredefinedACL, number)
 		if !ok {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", attrs.PredefinedACL)
 		}

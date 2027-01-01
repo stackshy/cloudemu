@@ -137,7 +137,7 @@ func (m *Mock) newSettings(
 
 	project := m.project(ctx)
 
-	topicProject, topic := resourceRef(project, settings.Topic)
+	topicProject, topic := m.resourceRef(project, settings.Topic)
 	if !m.hasTopic(topicProject, topic) {
 		return nil, "", nil, cerrors.Newf(cerrors.NotFound, "%s not found", topic)
 	}
@@ -551,14 +551,4 @@ func orEmpty[V any](m map[int]V) map[int]V {
 
 func subscriptionName(project, name string) string {
 	return idgen.GCPID(project, "subscriptions", name)
-}
-
-// resourceRef splits a resource reference: a full name names its own project, a
-// short one is in project.
-func resourceRef(project, ref string) (refProject, name string) {
-	if p := scope.FromPath(ref); p != "" {
-		project = p
-	}
-
-	return project, shortName(ref)
 }

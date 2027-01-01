@@ -22,7 +22,15 @@ import (
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
-const segment = "workRequests"
+const (
+	segment = "workRequests"
+
+	// nosqlVersion is the API version of NoSQL, whose SDK reads the lists of
+	// work requests from a collection. The other services served here send a
+	// bare array.
+	// https://docs.oracle.com/en-us/iaas/api/#/en/nosql-database/20190828/WorkRequestCollection
+	nosqlVersion = "20190828"
+)
 
 // Handler serves work request polls for every OCI service.
 type Handler struct{ operations opdriver.Operations }
@@ -89,28 +97,81 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// writes logs.
 	switch sub {
 	case "errors":
-		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequestErrors(op))
+		ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, ocirest.WorkRequestErrors(op)))
 	case "logs":
-		ocirest.WriteJSON(w, r, http.StatusOK, []any{})
+		ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, []any{}))
 	default:
 		ocirest.WriteJSON(w, r, http.StatusOK, ocirest.WorkRequest(op))
 	}
 }
 
-// list answers the work requests of one compartment, oldest first.
+// list answers a page of the work requests of one compartment, oldest first,
+// narrowed to one resource when the query names a resourceId.
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, compartmentID string) {
-	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{Kind: opdriver.KindWorkRequest})
+	ops, err := h.operations.ListOperations(r.Context(), compartmentID, opdriver.Filter{
+		Kind: opdriver.KindWorkRequest,
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	out := make([]ocirest.WorkRequestBody, 0, len(ops))
-	for i := range ops {
-		out = append(out, ocirest.WorkRequest(&ops[i]))
+	ops = forResource(ops, r.URL.Query().Get("resourceId"))
+
+	page, ok := ocirest.Paginate(w, r, ops, "is not a page token this listing issued")
+	if !ok {
+		return
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, out)
+	out := make([]ocirest.WorkRequestBody, 0, len(page))
+	for i := range page {
+		out = append(out, ocirest.WorkRequest(&page[i]))
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, listBody(r, out))
+}
+
+// listBody shapes a list the way the service of the request's version sends it.
+func listBody(r *http.Request, items any) any {
+	if version, _, _ := strings.Cut(strings.Trim(r.URL.Path, "/"), "/"); version == nosqlVersion {
+		return map[string]any{"items": items}
+	}
+
+	return items
+}
+
+// forResource keeps the work requests that name resourceID. An OCI work
+// request stores only its first resource in Target, so every resource id is
+// checked. An empty resourceID keeps the whole list.
+func forResource(ops []opdriver.Operation, resourceID string) []opdriver.Operation {
+	if resourceID == "" {
+		return ops
+	}
+
+	kept := ops[:0]
+
+	for i := range ops {
+		if namesResource(&ops[i], resourceID) {
+			kept = append(kept, ops[i])
+		}
+	}
+
+	return kept
+}
+
+// namesResource reports whether op worked on resourceID.
+func namesResource(op *opdriver.Operation, resourceID string) bool {
+	if op.Target == resourceID {
+		return true
+	}
+
+	for _, resource := range op.Resources {
+		if resource.ID == resourceID {
+			return true
+		}
+	}
+
+	return false
 }
 
 // parse splits /{version}/workRequests[/{id}[/{sub}]], or the unversioned

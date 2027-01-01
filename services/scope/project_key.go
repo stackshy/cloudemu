@@ -30,3 +30,26 @@ func FromPath(p string) string {
 
 	return ""
 }
+
+// ByProjectID returns a resource name that starts with "projects/{number}" with
+// the project's ID in place of the number. idForNumber finds the ID; without it,
+// or for a name that starts any other way, the name comes back as it is.
+func ByProjectID(name string, idForNumber func(number string) (string, bool)) string {
+	rest, ok := strings.CutPrefix(name, "projects/")
+	if !ok || idForNumber == nil {
+		return name
+	}
+
+	number, tail, hasTail := strings.Cut(rest, "/")
+
+	id, ok := idForNumber(number)
+	if !ok {
+		return name
+	}
+
+	if hasTail {
+		id += "/" + tail
+	}
+
+	return "projects/" + id
+}

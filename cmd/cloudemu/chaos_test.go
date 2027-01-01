@@ -6,10 +6,14 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"cloud.google.com/go/storage"
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
 )
@@ -27,6 +31,10 @@ func TestServeChaos(t *testing.T) {
 		{
 			Name: "serve/chaos-gcs-latency", Leg: servetest.LegGCP, Opts: []servetest.Option{servetest.WithProviders(servetest.GCP)},
 			Run: chaosGCSLatency,
+		},
+		{
+			Name: "serve/chaos-one-operation", Leg: servetest.LegAWS, Opts: []servetest.Option{servetest.WithProviders(servetest.AWS)},
+			Run: chaosOneOperation,
 		},
 	})
 }
@@ -86,6 +94,57 @@ func chaosGCSLatency(t *testing.T, inst *servetest.Instance) error {
 
 	if fastest >= chaosLatency {
 		return fmt.Errorf("%w: a GCS read still takes %v or more after the scenario expired", errUnexpected, chaosLatency)
+	}
+
+	return nil
+}
+
+// chaosOneOperation: an outage of PutObject fails an S3 upload and leaves the
+// download working.
+func chaosOneOperation(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	s3c := awsS3(inst)
+	bucket, key := aws.String("chaos-operation"), aws.String("k")
+
+	put := func() error {
+		_, err := s3c.PutObject(ctx, &s3.PutObjectInput{Bucket: bucket, Key: key, Body: strings.NewReader("body")},
+			func(o *s3.Options) { o.RetryMaxAttempts = 1 })
+
+		return err
+	}
+
+	if _, err := s3c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: bucket}); err != nil {
+		return err
+	}
+
+	if err := put(); err != nil {
+		return err
+	}
+
+	if _, err := inst.Admin().Chaos(ctx, &servetest.Scenario{
+		Scenario: "outage", Native: "s3", Operation: "PutObject", Duration: "1m",
+	}); err != nil {
+		return err
+	}
+
+	if err := wantAPIError("PutObject", put(), http.StatusServiceUnavailable, "ServiceUnavailable"); err != nil {
+		return err
+	}
+
+	out, err := s3c.GetObject(ctx, &s3.GetObjectInput{Bucket: bucket, Key: key})
+	if err != nil {
+		return err
+	}
+
+	defer out.Body.Close()
+
+	got, err := io.ReadAll(out.Body)
+	if err != nil {
+		return err
+	}
+
+	if string(got) != "body" {
+		return fmt.Errorf("%w: GetObject returned %q, want %q", errUnexpected, got, "body")
 	}
 
 	return nil

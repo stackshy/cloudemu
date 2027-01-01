@@ -294,6 +294,21 @@ func New(opts ...config.Option) *Provider {
 	p.Memorystore.SetStorage(p.GCS.Mock)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.CloudLogging.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
+	p.GCS.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
+	p.KMS.SetAncestry(p.ResourceManager.Mock.GetAncestry)
+	// State does not find a project that was purged, NumberForID still does.
+	p.KMS.SetProjects(func(ctx context.Context, ref string) bool {
+		_, ok := p.ResourceManager.Mock.State(ctx, scope.Scope{Project: ref})
+		return ok
+	})
+	p.GCE.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudTasks.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.Spanner.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudMonitoring.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.PubSub.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.Eventarc.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudRun.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudLogging.SetProjects(p.ResourceManager.Mock)
 	p.FCM.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
 	p.Eventarc.SetMonitoring(p.CloudMonitoring.Mock.AutoMetrics())
@@ -368,7 +383,8 @@ func (p *Provider) projectMembers() []scope.Purger {
 		p.BackupDR.Mock, p.SecureSourceManager.Mock, p.NetworkConnectivity.Mock, p.Composer.Mock, p.CloudDeploy.Mock,
 		p.Workflows.Mock, p.Scheduler.Mock, p.CloudTasks.Mock, p.BinaryAuthorization.Mock, p.ServiceDirectory.Mock,
 		p.Dataform.Mock, p.APIGateway.Mock, p.DataCatalog.Mock, p.GKEBackup.Mock, p.GKEHub.Mock, p.DataFusion.Mock,
-		p.Filestore.Mock, p.CloudBilling.Mock, p.ServiceNetworking.Mock, p.ServiceUsage.Mock, p.CloudAsset.Mock, p.ResourceIAM.Mock,
+		p.Filestore.Mock, p.ArtifactRegistry.Mock, p.CloudBilling.Mock, p.ServiceNetworking.Mock, p.ServiceUsage.Mock,
+		p.CloudAsset.Mock, p.ResourceIAM.Mock,
 	}
 }
 

@@ -27,7 +27,7 @@ func (m *Mock) PutAzurePrivateDNSZoneGroup(
 		return driver.AzurePrivateDNSZoneGroup{}, false, err
 	}
 
-	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(resourceGroup, endpoint))
+	pe, ok := m.azurePrivateEndpoints.Get(m.endpointKey(ctx, resourceGroup, endpoint))
 	if !ok {
 		return driver.AzurePrivateDNSZoneGroup{}, false, privateEndpointNotFound(endpoint)
 	}
@@ -77,9 +77,9 @@ func validateDNSZoneGroup(group *driver.AzurePrivateDNSZoneGroup) error {
 
 // GetAzurePrivateDNSZoneGroup returns one DNS zone group of an endpoint.
 func (m *Mock) GetAzurePrivateDNSZoneGroup(
-	_ context.Context, resourceGroup, endpoint, name string,
+	ctx context.Context, resourceGroup, endpoint, name string,
 ) (driver.AzurePrivateDNSZoneGroup, error) {
-	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(resourceGroup, endpoint))
+	pe, ok := m.azurePrivateEndpoints.Get(m.endpointKey(ctx, resourceGroup, endpoint))
 	if !ok {
 		return driver.AzurePrivateDNSZoneGroup{}, privateEndpointNotFound(endpoint)
 	}
@@ -99,7 +99,8 @@ func (m *Mock) GetAzurePrivateDNSZoneGroup(
 //
 //cloudemu:operation arm
 func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) (err error) {
-	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.Network/privateEndpoints/privateDnsZoneGroups", endpoint, name)
+	sub := m.subOf(ctx, m.azurePrivateEndpoints, groupKey(resourceGroup, endpoint))
+	defer m.Extensions().Deleted(ctx, &err, sub, resourceGroup, "Microsoft.Network/privateEndpoints/privateDnsZoneGroups", endpoint, name)
 
 	prev, err := m.changeZoneGroup(ctx, resourceGroup, endpoint, name, nil)
 	if err != nil {
@@ -115,9 +116,9 @@ func (m *Mock) DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup
 
 // ListAzurePrivateDNSZoneGroups returns an endpoint's DNS zone groups.
 func (m *Mock) ListAzurePrivateDNSZoneGroups(
-	_ context.Context, resourceGroup, endpoint string,
+	ctx context.Context, resourceGroup, endpoint string,
 ) ([]driver.AzurePrivateDNSZoneGroup, error) {
-	pe, ok := m.azurePrivateEndpoints.Get(privateLinkKey(resourceGroup, endpoint))
+	pe, ok := m.azurePrivateEndpoints.Get(m.endpointKey(ctx, resourceGroup, endpoint))
 	if !ok {
 		return nil, privateEndpointNotFound(endpoint)
 	}

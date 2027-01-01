@@ -94,33 +94,41 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // buckets a granular query spreads across. Filters are accepted and ignored
 // because the emulator holds a single point-in-time estate.
 type queryDefinition struct {
-	Type       string      `json:"type"`
-	Timeframe  string      `json:"timeframe"`
-	TimePeriod *timePeriod `json:"timePeriod"`
-	Dataset    struct {
-		Granularity string                     `json:"granularity"`
-		Aggregation map[string]aggregationSpec `json:"aggregation"`
-		Grouping    []groupingSpec             `json:"grouping"`
-	} `json:"dataset"`
+	Type       string        `json:"type"`
+	Timeframe  string        `json:"timeframe"`
+	TimePeriod *timePeriod   `json:"timePeriod"`
+	Dataset    *queryDataset `json:"dataset"`
+}
+
+// queryDataset is the dataset object of a query. A nil Dataset means the
+// request omitted it, which Azure refuses.
+type queryDataset struct {
+	Granularity string                     `json:"granularity"`
+	Aggregation map[string]aggregationSpec `json:"aggregation"`
+	Grouping    []groupingSpec             `json:"grouping"`
 }
 
 // query returns the definition as the driver takes it.
 func (d *queryDefinition) query() *driver.QueryDefinition {
 	out := &driver.QueryDefinition{
-		Type: d.Type, Timeframe: d.Timeframe, Granularity: d.Dataset.Granularity,
-		Aggregation: make(map[string]driver.Aggregation, len(d.Dataset.Aggregation)),
+		Type: d.Type, Timeframe: d.Timeframe, DatasetPresent: d.Dataset != nil,
 	}
 
 	if d.TimePeriod != nil {
 		out.From, out.To = d.TimePeriod.From, d.TimePeriod.To
 	}
 
-	for alias, a := range d.Dataset.Aggregation {
-		out.Aggregation[alias] = driver.Aggregation(a)
-	}
+	if d.Dataset != nil {
+		out.Granularity = d.Dataset.Granularity
+		out.Aggregation = make(map[string]driver.Aggregation, len(d.Dataset.Aggregation))
 
-	for _, g := range d.Dataset.Grouping {
-		out.Grouping = append(out.Grouping, driver.Grouping(g))
+		for alias, a := range d.Dataset.Aggregation {
+			out.Aggregation[alias] = driver.Aggregation(a)
+		}
+
+		for _, g := range d.Dataset.Grouping {
+			out.Grouping = append(out.Grouping, driver.Grouping(g))
+		}
 	}
 
 	return out

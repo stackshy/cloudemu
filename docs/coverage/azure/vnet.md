@@ -138,6 +138,7 @@ AzureNetworkLookup is an OPTIONAL, type-asserted capability implemented by
 - `FindAzureRouteTable`
 - `FindAzureSubnet`: FindAzureSubnet takes the driver id of the network and the subnet's name.
 - `FindAzureVNet`
+- `FindAzureVNetByID`: FindAzureVNetByID finds the network an ARM id refers to, which can be in
 
 ### AzureNetworkMetadata
 
@@ -224,6 +225,12 @@ AzureSecurityGroupLinks is implemented by the Azure networking provider.
 
 - `ListAzureEffectiveNSGs`
 - `SetAzureSubnetNSG`: SetAzureSubnetNSG puts the group with ARM id nsgID on a subnet; "" removes it.
+
+### AzureServiceTags
+
+AzureServiceTags is an OPTIONAL capability, discovered by type assertion: the
+
+- `ListServiceTags`
 
 ### AzureSubnetRules
 

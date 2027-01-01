@@ -197,6 +197,30 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 	}
 }
 
+// TestUserNamesAllowPlusAndAt covers issue #2336: OCI lets a user name carry
+// '+' and '@' so an email address can be a user name, while a group name keeps
+// the stricter set. A space or a slash is refused for both.
+func TestUserNamesAllowPlusAndAt(t *testing.T) {
+	ctx := t.Context()
+
+	for _, name := range []string{"jane@example.com", "jane+test"} {
+		m := newMock(t)
+
+		user, err := m.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: name})
+		require.NoError(t, err, name)
+		assert.Equal(t, name, user.Name)
+
+		_, err = m.CreateOCIGroup(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: name})
+		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
+	}
+
+	for _, bad := range []string{"has a space", "slash/name", "jane+test@example.com bad"} {
+		m := newMock(t)
+		_, err := m.CreateOCIUser(ctx, driver.OCIPrincipalSpec{CompartmentID: tenancy, Name: bad})
+		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), bad)
+	}
+}
+
 func TestDeleteCompartmentSeesADynamicGroup(t *testing.T) {
 	m := newMock(t)
 	dev := newCompartment(t, m, tenancy, devName)

@@ -12,6 +12,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // A private endpoint's DNS records: ARM writes an A record with a 10 second
@@ -25,20 +26,22 @@ const (
 )
 
 // dnsRecord addresses the A record a private endpoint keeps in one zone.
-type dnsRecord struct{ rg, zone, name string }
+type dnsRecord struct{ sub, rg, zone, name string }
 
-func (r dnsRecord) same(o dnsRecord) bool {
-	return strings.EqualFold(r.rg, o.rg) && strings.EqualFold(r.zone, o.zone) && strings.EqualFold(r.name, o.name)
+// same reports whether two records are one.
+func (r *dnsRecord) same(o *dnsRecord) bool {
+	return strings.EqualFold(r.sub, o.sub) && strings.EqualFold(r.rg, o.rg) &&
+		strings.EqualFold(r.zone, o.zone) && strings.EqualFold(r.name, o.name)
 }
 
-// zoneOf splits a private DNS zone id into its resource group and name.
-func zoneOf(zoneID string) (rg, name string, ok bool) {
-	ref, ok := driver.ParseAzureResourceID(zoneID)
+// zoneOf parses a private DNS zone id.
+func zoneOf(zoneID string) (ref driver.AzureResourceID, ok bool) {
+	ref, ok = driver.ParseAzureResourceID(zoneID)
 	if !ok || ref.Child != "" || !strings.EqualFold(ref.Type, "privateDnsZones") {
-		return "", "", false
+		return driver.AzureResourceID{}, false
 	}
 
-	return ref.ResourceGroup, ref.Name, true
+	return ref, true
 }
 
 // endpointRecordName is the record name of pe: the resource it connects to.
@@ -76,14 +79,16 @@ func (m *Mock) endpointIP(pe *driver.AzurePrivateEndpoint) string {
 	return out.String()
 }
 
-// recordsOf returns the records the zone groups keep under name.
-func recordsOf(name string, groups []driver.AzurePrivateDNSZoneGroup) []dnsRecord {
+// recordsOf returns the records that zone groups of pe keep under name.
+func (m *Mock) recordsOf(pe *driver.AzurePrivateEndpoint, name string, groups []driver.AzurePrivateDNSZoneGroup) []dnsRecord {
 	var out []dnsRecord
 
 	for i := range groups {
 		for _, c := range groups[i].Configs {
-			if rg, zone, ok := zoneOf(c.PrivateDNSZoneID); ok {
-				out = append(out, dnsRecord{rg: rg, zone: zone, name: name})
+			if ref, ok := zoneOf(c.PrivateDNSZoneID); ok {
+				out = append(out, dnsRecord{
+					sub: m.means(ref.Subscription, pe.Subscription), rg: ref.ResourceGroup, zone: ref.Name, name: name,
+				})
 			}
 		}
 	}
@@ -107,9 +112,9 @@ func (m *Mock) withRecordSets(pe *driver.AzurePrivateEndpoint, groups []driver.A
 		for j := range out[i].Configs {
 			c := &out[i].Configs[j]
 
-			if _, zone, ok := zoneOf(c.PrivateDNSZoneID); ok {
+			if ref, ok := zoneOf(c.PrivateDNSZoneID); ok {
 				c.RecordSets = []driver.AzurePrivateDNSRecordSet{{
-					RecordType: pddriver.RecordTypeA, Name: name, FQDN: name + "." + zone,
+					RecordType: pddriver.RecordTypeA, Name: name, FQDN: name + "." + ref.Name,
 					TTL: endpointRecordTTL, IPAddresses: []string{ip},
 				}}
 			}
@@ -127,9 +132,9 @@ func (m *Mock) checkDNSZones(ctx context.Context, pe *driver.AzurePrivateEndpoin
 	}
 
 	for _, c := range group.Configs {
-		rg, zone, ok := zoneOf(c.PrivateDNSZoneID)
+		ref, ok := zoneOf(c.PrivateDNSZoneID)
 		if ok {
-			_, err := m.privateDNS.GetPrivateZone(ctx, rg, zone)
+			_, err := m.privateDNS.GetPrivateZone(m.refCtx(ctx, &ref), ref.ResourceGroup, ref.Name)
 			ok = err == nil
 		}
 
@@ -195,8 +200,8 @@ func (m *Mock) settleRecord(ctx context.Context, owner string, r dnsRecord) erro
 // it still keeps r, else that of another endpoint that does, else "".
 func (m *Mock) wantedIP(owner string, r dnsRecord) string {
 	keeps := func(pe *driver.AzurePrivateEndpoint) bool {
-		for _, have := range recordsOf(endpointRecordName(pe), pe.DNSZoneGroups) {
-			if have.same(r) {
+		for _, have := range m.recordsOf(pe, endpointRecordName(pe), pe.DNSZoneGroups) {
+			if have.same(&r) {
 				return true
 			}
 		}
@@ -220,6 +225,8 @@ func (m *Mock) wantedIP(owner string, r dnsRecord) string {
 
 // writeRecord sets record r to ip, or removes it when ip is empty.
 func (m *Mock) writeRecord(ctx context.Context, r dnsRecord, ip string) error {
+	ctx = scope.WithSubscription(ctx, r.sub)
+
 	if ip == "" {
 		if err := m.privateDNS.DeleteRecordSet(ctx, r.rg, r.zone, pddriver.RecordTypeA, r.name); err != nil && !cerrors.IsNotFound(err) {
 			return err
@@ -245,7 +252,7 @@ func (m *Mock) writeRecord(ctx context.Context, r dnsRecord, ip string) error {
 func (m *Mock) changeZoneGroup(
 	ctx context.Context, resourceGroup, endpoint, name string, next *driver.AzurePrivateDNSZoneGroup,
 ) (prev *driver.AzurePrivateDNSZoneGroup, err error) {
-	key := privateLinkKey(resourceGroup, endpoint)
+	key := m.endpointKey(ctx, resourceGroup, endpoint)
 
 	pe, prev, ok := m.swapZoneGroup(key, name, next, nil)
 	if !ok {
@@ -264,7 +271,7 @@ func (m *Mock) changeZoneGroup(
 		touched = append(touched, *next)
 	}
 
-	records := recordsOf(endpointRecordName(&pe), touched)
+	records := m.recordsOf(&pe, endpointRecordName(&pe), touched)
 
 	if err = m.settleRecords(ctx, key, records); err != nil {
 		m.swapZoneGroup(key, name, prev, next)
@@ -286,9 +293,9 @@ func (m *Mock) moveEndpointRecords(ctx context.Context, key string, prev, next *
 		return
 	}
 
-	records := recordsOf(oldName, prev.DNSZoneGroups)
+	records := m.recordsOf(prev, oldName, prev.DNSZoneGroups)
 	if ip != "" && !strings.EqualFold(oldName, name) {
-		records = append(records, recordsOf(name, next.DNSZoneGroups)...)
+		records = append(records, m.recordsOf(next, name, next.DNSZoneGroups)...)
 	}
 
 	_ = m.settleRecords(ctx, key, records)

@@ -18,12 +18,15 @@ type routeTableData struct {
 	VPCID  string
 	Routes []driver.Route
 	Tags   map[string]string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // CreateRouteTable creates a route table for the specified VNet.
 //
 //cloudemu:operation arm
-func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
+func (m *Mock) CreateRouteTable(ctx context.Context, cfg driver.RouteTableConfig) (*driver.RouteTable, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VNet ID is required")
 	}
@@ -42,10 +45,11 @@ func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) 
 	}
 
 	rt := &routeTableData{
-		ID:     id,
-		VPCID:  cfg.VPCID,
-		Routes: []driver.Route{localRoute},
-		Tags:   copyTags(cfg.Tags),
+		Subscription: m.newSub(ctx),
+		ID:           id,
+		VPCID:        cfg.VPCID,
+		Routes:       []driver.Route{localRoute},
+		Tags:         copyTags(cfg.Tags),
 	}
 	m.routeTables.Set(id, rt)
 
@@ -76,8 +80,8 @@ func (m *Mock) deleteRouteTable(ctx context.Context, id string) (err error) {
 }
 
 // DescribeRouteTables returns route tables matching the given IDs, or all if empty.
-func (m *Mock) DescribeRouteTables(_ context.Context, ids []string) ([]driver.RouteTable, error) {
-	return describeResources(m.routeTables, ids, toRouteTableInfo), nil
+func (m *Mock) DescribeRouteTables(ctx context.Context, ids []string) ([]driver.RouteTable, error) {
+	return describeScoped(ctx, m.routeTables, ids, func(v *routeTableData) string { return v.Subscription }, toRouteTableInfo), nil
 }
 
 // CreateRoute adds a route to the specified route table, copy-on-write: the

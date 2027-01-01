@@ -5,6 +5,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
 // defaultPageSize is the page size ELBv2 describe operations use when PageSize
@@ -31,7 +32,7 @@ func pageWindow(marker string, pageSize, total int) (start, end int, nextMarker 
 		size = defaultPageSize
 	}
 
-	end = start + size
+	end = pagination.End(start, size, total)
 	if end >= total {
 		return start, total, "", nil
 	}

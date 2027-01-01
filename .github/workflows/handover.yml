@@ -1,10 +1,15 @@
 name: Hand over
 
-# Gives a pull request to one maintainer once CodeRabbit is done with it.
+# Asks one maintainer to review a pull request once CodeRabbit is done with it.
 #
-# On a schedule, because GitHub starts no workflow when a comment is resolved. It
-# runs our own script on development and never the code of a pull request.
+# After the CI of any pull request it looks at all of them. The timer is for the quiet
+# hours: GitHub starts no workflow when a comment is resolved, and it starts timers
+# late. Its token may write, so it runs our own script on development and never the
+# code of a pull request.
 on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
@@ -17,6 +22,7 @@ concurrency:
 jobs:
   handover:
     name: Hand over
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

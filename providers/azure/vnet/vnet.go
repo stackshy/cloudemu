@@ -3,6 +3,8 @@ package vnet
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Time format and mock constants.
@@ -28,6 +31,9 @@ type vpcData struct {
 	CIDRBlock string
 	State     string
 	Tags      map[string]string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 type subnetData struct {
@@ -49,6 +55,9 @@ type sgData struct {
 	IngressRules []driver.SecurityRule
 	EgressRules  []driver.SecurityRule
 	Tags         map[string]string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Mock is an in-memory mock implementation of the Azure Virtual Network service.
@@ -126,6 +135,8 @@ type Mock struct {
 	// nextPrefixBlock is the monotonic /24 block index the CIDR allocator hands out.
 	nextPrefixBlock uint32
 	opts            *config.Options
+	// subscriptionExists is the configuration until the factory wires the store.
+	subscriptionExists func(subscription string) bool
 	// The services the network rules in links.go read and write; nil until the
 	// provider factory wires them. No lock is held while calling them.
 	loadBalancers LoadBalancers
@@ -164,6 +175,8 @@ func New(opts *config.Options) *Mock {
 		azureNetResources:        memstore.New[driver.AzureNetworkResource](),
 
 		opts: opts,
+
+		subscriptionExists: scope.OneOf(opts.AccountID, opts.AzureSubscriptions),
 	}
 }
 
@@ -201,7 +214,7 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 // CreateVPC creates a new virtual network with the given configuration.
 //
 //cloudemu:operation arm
-func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
+func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	if cfg.CIDRBlock == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
 	}
@@ -211,10 +224,11 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 	tags := copyTags(cfg.Tags)
 
 	v := &vpcData{
-		ID:        id,
-		CIDRBlock: cfg.CIDRBlock,
-		State:     "available",
-		Tags:      tags,
+		Subscription: m.newSub(ctx),
+		ID:           id,
+		CIDRBlock:    cfg.CIDRBlock,
+		State:        "available", //nolint:goconst // a network state, not a NAT state
+		Tags:         tags,
 	}
 	m.vpcs.Set(id, v)
 
@@ -224,10 +238,12 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 }
 
 // DeleteVPC deletes the virtual network with the given ID, cascade-deleting its
-// child subnets. Real Azure removes a VNet's subnets along with it (they are
-// child resources of the VNet), so a caller that reaches the driver directly
-// (the typed Go API or the in-process library) gets the same cascade the ARM
-// wire performs, rather than leaving globally-addressable subnet rows orphaned.
+// child subnets and the private DNS links that point at it. Real Azure removes
+// a VNet's subnets along with it (they are child resources of the VNet), and
+// removes its private DNS virtual network links with it too, so a caller that
+// reaches the driver directly (the typed Go API or the in-process library)
+// gets the same cascade the ARM wire performs, rather than leaving
+// globally-addressable subnet rows (or links to a gone network) orphaned.
 //
 // The subnet scan reads the subnets store while the delete writes the vnets
 // store: two independent memstores whose per-store locks cannot span both, so a
@@ -256,6 +272,10 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 		return cerrors.Newf(cerrors.NotFound, "vnet %q not found", id)
 	}
 
+	// Resolve the ARM id while the vnet still exists: private DNS links
+	// point at it by that id (by the driver id when set directly).
+	armID := m.vnetID(ctx, id)
+
 	for sid, s := range m.subnets.All() {
 		if s.VPCID == id {
 			m.subnets.Delete(sid)
@@ -264,12 +284,57 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 
 	m.vpcs.Delete(id)
 
+	m.removePrivateDNSLinks(ctx, armID, id)
+
 	return nil
 }
 
+// removePrivateDNSLinks removes every private DNS link that points at one
+// of the given networks (ARM id and driver id, case-insensitive), as Azure
+// removes a deleted network's links with it: a later zone delete then sees
+// only links to live networks instead of refusing over a dead one. It runs
+// after the network itself is deleted, and a link create re-checks its
+// network after storing it, outside the private DNS store locks, so a link
+// created for this network either landed before the sweep (and is removed
+// here) or is refused and taken back out. Individual failures are ignored:
+// a link deleted concurrently is already gone, which is the state the
+// cascade wants.
+func (m *Mock) removePrivateDNSLinks(ctx context.Context, virtualNetworkIDs ...string) {
+	if m.privateDNS == nil {
+		return
+	}
+
+	// A network can be linked to a zone of another subscription.
+	zones, err := m.privateDNS.ListPrivateZones(scope.AllSubscriptions(ctx), "")
+	if err != nil {
+		return
+	}
+
+	for _, zone := range zones {
+		zctx := scope.WithSubscription(ctx, zone.Subscription)
+
+		links, err := m.privateDNS.ListVirtualNetworkLinks(zctx, zone.ResourceGroup, zone.Name)
+		if err != nil {
+			continue
+		}
+
+		for _, link := range links {
+			if link.VirtualNetworkID == "" {
+				continue
+			}
+
+			if slices.ContainsFunc(virtualNetworkIDs, func(id string) bool {
+				return id != "" && strings.EqualFold(link.VirtualNetworkID, id)
+			}) {
+				_ = m.privateDNS.DeleteVirtualNetworkLink(zctx, link.ResourceGroup, link.ZoneName, link.Name)
+			}
+		}
+	}
+}
+
 // DescribeVPCs returns virtual networks matching the given IDs, or all if ids is empty.
-func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, error) {
-	return describeResources(m.vpcs, ids, toVPCInfo), nil
+func (m *Mock) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo, error) {
+	return describeScoped(ctx, m.vpcs, ids, func(v *vpcData) string { return v.Subscription }, toVPCInfo), nil
 }
 
 // CreateSubnet creates a new subnet within a virtual network.
@@ -348,7 +413,7 @@ func (m *Mock) DescribeSubnets(_ context.Context, ids []string) ([]driver.Subnet
 // CreateSecurityGroup creates a new network security group.
 //
 //cloudemu:operation arm
-func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "security group name is required")
 	}
@@ -366,6 +431,7 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 	tags := copyTags(cfg.Tags)
 
 	sg := &sgData{
+		Subscription: m.newSub(ctx),
 		ID:           id,
 		Name:         cfg.Name,
 		Description:  cfg.Description,
@@ -403,8 +469,8 @@ func (m *Mock) deleteSecurityGroup(ctx context.Context, id string) (err error) {
 }
 
 // DescribeSecurityGroups returns security groups matching the given IDs, or all if ids is empty.
-func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
-	return describeResources(m.securityGroups, ids, toSGInfo), nil
+func (m *Mock) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
+	return describeScoped(ctx, m.securityGroups, ids, func(v *sgData) string { return v.Subscription }, toSGInfo), nil
 }
 
 // AddIngressRule adds an inbound security rule to the specified network security group.

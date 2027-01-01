@@ -40,6 +40,9 @@ type AzureFrontDoorProfile struct {
 	Tags          map[string]string
 	OtherProps    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureFrontDoorProfileUpdate is the partial-update payload for an Azure Front
@@ -62,6 +65,9 @@ type AzureFrontDoorEndpoint struct {
 	Tags          map[string]string
 	Properties    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureFrontDoorOriginGroup is the natively-stored originGroups child. It has no
@@ -75,6 +81,9 @@ type AzureFrontDoorOriginGroup struct {
 	Profile       string
 	Properties    map[string]any //clonegen:tree
 	ETag          string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzureFrontDoorProfiles is the Azure-only Front Door store. CreateOrUpdate is a

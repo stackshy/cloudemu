@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -282,4 +283,14 @@ func checkStorageVisibility(seconds int) error {
 	}
 
 	return nil
+}
+
+// defaultAccountName names the storage account of a request that names none.
+const defaultAccountName = "cloudemu"
+
+// AccountName returns account, or the default account name when it is empty.
+//
+//cloudemu:nointercept reads no state, so there is nothing to record or fail
+func (*Mock) AccountName(account string) string {
+	return cmp.Or(account, defaultAccountName)
 }

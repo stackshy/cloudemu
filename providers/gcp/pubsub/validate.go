@@ -72,7 +72,7 @@ func (m *Mock) checkDeadLetter(project string, p *driver.PubSubDeadLetterPolicy)
 		return nil
 	}
 
-	if topicProject, topic := resourceRef(project, p.DeadLetterTopic); !m.hasTopic(topicProject, topic) {
+	if topicProject, topic := m.resourceRef(project, p.DeadLetterTopic); !m.hasTopic(topicProject, topic) {
 		return cerrors.Newf(cerrors.NotFound, "dead letter topic %s not found", topic)
 	}
 

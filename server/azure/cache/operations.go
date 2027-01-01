@@ -38,7 +38,19 @@ func (h *Handler) createOrUpdateCache(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	info, err := redis.UpdateCacheInScope(r.Context(), cacheConfigFromBody(rp, &body))
+	// A PUT carries the whole desired state and replaces it; a PATCH merges the
+	// fields it supplies into the stored cache.
+	cfg := cacheConfigFromBody(rp, &body)
+
+	var info *cachedriver.CacheInfo
+
+	var err error
+	if r.Method == http.MethodPatch {
+		info, err = redis.UpdateCacheInScope(r.Context(), cfg)
+	} else {
+		info, err = redis.ReplaceCacheInScope(r.Context(), cfg)
+	}
+
 	if cerrors.IsNotFound(err) && r.Method != http.MethodPatch {
 		h.createNewCache(w, r, rp, &body)
 		return

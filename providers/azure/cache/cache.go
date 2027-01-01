@@ -339,6 +339,58 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	return &result, nil
 }
 
+// cloneCacheInfo copies the mutable fields of info, so a caller that edits what
+// it is given back cannot change the stored cache without a counted write.
+func cloneCacheInfo(info *driver.CacheInfo) driver.CacheInfo {
+	out := *info
+	out.Tags = maps.Clone(info.Tags)
+	out.Zones = slices.Clone(info.Zones)
+	out.RedisConfiguration = cloneStringMap(info.RedisConfiguration)
+
+	if info.EnableNonSSLPort != nil {
+		v := *info.EnableNonSSLPort
+		out.EnableNonSSLPort = &v
+	}
+
+	return out
+}
+
+// replaceCacheConfig writes every mutable field of info from cfg, so a setting
+// the request omits returns to its create-time default rather than keeping the
+// stored value. That is the whole difference between a PUT and a PATCH here. An
+// omitted identity is the exception: like real Azure, a PUT without one leaves
+// the stored managed identity in place rather than removing it.
+func replaceCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	info.NodeType = cmp.Or(requestedNodeType(cfg), "Standard_C1")
+	info.SKUFamily = cfg.SKUFamily
+	info.SKUCapacity = cfg.SKUCapacity
+	info.ShardCount = cfg.ShardCount
+	info.ReplicasPerPrimary = cfg.ReplicasPerPrimary
+
+	info.RedisConfiguration = cloneStringMap(cfg.RedisConfiguration)
+
+	nonSSL := defaultEnableNonSSLPort
+	if cfg.EnableNonSSLPort != nil {
+		nonSSL = *cfg.EnableNonSSLPort
+	}
+
+	info.EnableNonSSLPort = &nonSSL
+
+	info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	info.PublicNetworkAccess = cmp.Or(cfg.PublicNetworkAccess, defaultPublicNetworkAccess)
+	info.RedisVersion = cmp.Or(cfg.RedisVersion, defaultRedisVersion)
+	info.Zones = slices.Clone(cfg.Zones)
+	info.Tags = maps.Clone(cfg.Tags)
+
+	if cfg.Identity != nil {
+		info.Identity = azureidentity.Resolve(cfg.Identity, cacheResourceID(&info.Scope, info.Name))
+	}
+
+	if !cfg.Scope.IsZero() {
+		info.Scope = cfg.Scope
+	}
+}
+
 // Access key names accepted by RegenerateCacheKey.
 const (
 	keyPrimary   = "Primary"

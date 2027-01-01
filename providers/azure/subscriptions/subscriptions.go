@@ -42,6 +42,10 @@ type Mock struct {
 	store *memstore.Store[driver.Subscription]
 	opts  *config.Options
 
+	// tagsAtScope reads the tag set at an ARM scope, for the tags of a
+	// subscription. Nil when nothing wired it.
+	tagsAtScope func(scope string) map[string]string
+
 	writes *memstore.Counter // of the whole state, for Generation
 }
 
@@ -95,7 +99,28 @@ func (m *Mock) CreateSubscription(_ context.Context, id string) (*driver.Subscri
 	return &s, nil
 }
 
-// GetSubscription returns the subscription id.
+// SetTagsAtScope wires the tag-set store the subscription tags are read
+// from: the set at subscriptions/{id}, where a tags/default PUT puts them.
+func (m *Mock) SetTagsAtScope(get func(scope string) map[string]string) {
+	m.tagsAtScope = get
+}
+
+// withTags fills s.Tags from the tag set at the subscription's scope.
+func (m *Mock) withTags(s *driver.Subscription) {
+	if m.tagsAtScope == nil {
+		return
+	}
+
+	if tags := m.tagsAtScope("subscriptions/" + s.ID); len(tags) > 0 {
+		s.Tags = tags
+	}
+}
+
+// Exists reports whether the cloud has subscription id. It takes only the lock
+// of the store, so other services may ask it while they hold theirs.
+func (m *Mock) Exists(id string) bool { return m.store.Has(key(id)) }
+
+// GetSubscription returns the subscription id, with its tags.
 func (m *Mock) GetSubscription(_ context.Context, id string) (*driver.Subscription, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -104,6 +129,8 @@ func (m *Mock) GetSubscription(_ context.Context, id string) (*driver.Subscripti
 	if !ok {
 		return nil, driver.NotFound(id)
 	}
+
+	m.withTags(&s)
 
 	return &s, nil
 }
@@ -127,6 +154,7 @@ func (m *Mock) ListSubscriptions(_ context.Context) ([]driver.Subscription, erro
 
 	out := make([]driver.Subscription, 0, m.store.Len())
 	for _, s := range m.store.All() {
+		m.withTags(&s)
 		out = append(out, s)
 	}
 

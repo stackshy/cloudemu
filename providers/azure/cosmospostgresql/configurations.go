@@ -122,11 +122,11 @@ func (m *Mock) storedOrDefault(rg, cluster, role, name string) (value, source st
 }
 
 // ListConfigurations returns the cluster-wide parameters with per-role values.
-func (m *Mock) ListConfigurations(_ context.Context, rg, cluster string) ([]cpgdriver.Configuration, error) {
+func (m *Mock) ListConfigurations(ctx context.Context, rg, cluster string) ([]cpgdriver.Configuration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 
@@ -141,11 +141,11 @@ func (m *Mock) ListConfigurations(_ context.Context, rg, cluster string) ([]cpgd
 }
 
 // GetConfiguration returns a single cluster-wide parameter.
-func (m *Mock) GetConfiguration(_ context.Context, rg, cluster, name string) (*cpgdriver.Configuration, error) {
+func (m *Mock) GetConfiguration(ctx context.Context, rg, cluster, name string) (*cpgdriver.Configuration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 
@@ -181,20 +181,20 @@ func (m *Mock) configuration(rg, cluster, name string) cpgdriver.Configuration {
 }
 
 // GetCoordinatorConfiguration returns a parameter's coordinator-role value.
-func (m *Mock) GetCoordinatorConfiguration(_ context.Context, rg, cluster, name string) (*cpgdriver.ServerConfiguration, error) {
-	return m.getServerConfig(rg, cluster, cpgdriver.RoleCoordinator, name)
+func (m *Mock) GetCoordinatorConfiguration(ctx context.Context, rg, cluster, name string) (*cpgdriver.ServerConfiguration, error) {
+	return m.getServerConfig(ctx, rg, cluster, cpgdriver.RoleCoordinator, name)
 }
 
 // GetNodeConfiguration returns a parameter's node-role value.
-func (m *Mock) GetNodeConfiguration(_ context.Context, rg, cluster, name string) (*cpgdriver.ServerConfiguration, error) {
-	return m.getServerConfig(rg, cluster, cpgdriver.RoleWorker, name)
+func (m *Mock) GetNodeConfiguration(ctx context.Context, rg, cluster, name string) (*cpgdriver.ServerConfiguration, error) {
+	return m.getServerConfig(ctx, rg, cluster, cpgdriver.RoleWorker, name)
 }
 
-func (m *Mock) getServerConfig(rg, cluster, role, name string) (*cpgdriver.ServerConfiguration, error) {
+func (m *Mock) getServerConfig(ctx context.Context, rg, cluster, role, name string) (*cpgdriver.ServerConfiguration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 
@@ -222,11 +222,11 @@ func (m *Mock) getServerConfig(rg, cluster, role, name string) (*cpgdriver.Serve
 }
 
 // ListServerConfigurations returns the parameters for a specific node.
-func (m *Mock) ListServerConfigurations(_ context.Context, rg, cluster, server string) ([]cpgdriver.ServerConfiguration, error) {
+func (m *Mock) ListServerConfigurations(ctx context.Context, rg, cluster, server string) ([]cpgdriver.ServerConfiguration, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 
@@ -261,20 +261,22 @@ func (m *Mock) ListServerConfigurations(_ context.Context, rg, cluster, server s
 }
 
 // UpdateCoordinatorConfiguration sets a parameter's coordinator-role value.
-func (m *Mock) UpdateCoordinatorConfiguration(_ context.Context, rg, cluster, name, value string) (*cpgdriver.ServerConfiguration, error) {
-	return m.updateServerConfig(rg, cluster, cpgdriver.RoleCoordinator, name, value)
+func (m *Mock) UpdateCoordinatorConfiguration(
+	ctx context.Context, rg, cluster, name, value string,
+) (*cpgdriver.ServerConfiguration, error) {
+	return m.updateServerConfig(ctx, rg, cluster, cpgdriver.RoleCoordinator, name, value)
 }
 
 // UpdateNodeConfiguration sets a parameter's node-role value.
-func (m *Mock) UpdateNodeConfiguration(_ context.Context, rg, cluster, name, value string) (*cpgdriver.ServerConfiguration, error) {
-	return m.updateServerConfig(rg, cluster, cpgdriver.RoleWorker, name, value)
+func (m *Mock) UpdateNodeConfiguration(ctx context.Context, rg, cluster, name, value string) (*cpgdriver.ServerConfiguration, error) {
+	return m.updateServerConfig(ctx, rg, cluster, cpgdriver.RoleWorker, name, value)
 }
 
-func (m *Mock) updateServerConfig(rg, cluster, role, name, value string) (*cpgdriver.ServerConfiguration, error) {
+func (m *Mock) updateServerConfig(ctx context.Context, rg, cluster, role, name, value string) (*cpgdriver.ServerConfiguration, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.clusters.Has(clusterKey(rg, cluster)) {
+	if !m.found(ctx, rg, cluster) {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cluster)
 	}
 

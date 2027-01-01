@@ -27,6 +27,12 @@ func (a versionAdmitter) Admit(r *http.Request, c *server.Call) error {
 	switch versionRule(r.URL.Path, c.Route) {
 	case server.APIVersionDated:
 		return a.checkDated(version, r.URL.Path, c.Internal)
+	case server.APIVersionDatedOptional:
+		if version == "" {
+			return nil
+		}
+
+		return a.checkDated(version, r.URL.Path, c.Internal)
 	case server.APIVersionPresent:
 		// A caller without a token gets the bearer challenge of the vault first.
 		if version == "" && r.Header.Get("Authorization") != "" {

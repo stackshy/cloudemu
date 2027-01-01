@@ -3,6 +3,7 @@ package glue_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"testing"
 
@@ -241,6 +242,55 @@ func TestSDKGetJobHonoursExplicitValues(t *testing.T) {
 	if aws.ToString(got.Job.GlueVersion) != "4.0" || aws.ToInt32(got.Job.Timeout) != 60 {
 		t.Fatalf("GlueVersion=%q Timeout=%d, want 4.0/60",
 			aws.ToString(got.Job.GlueVersion), aws.ToInt32(got.Job.Timeout))
+	}
+}
+
+// TestSDKConnectionHidePassword verifies HidePassword leaves only the password
+// out of the answer, and that the stored connection keeps it.
+func TestSDKConnectionHidePassword(t *testing.T) {
+	ctx := context.Background()
+	c := newGlueClient(t)
+
+	if _, err := c.CreateConnection(ctx, &awsglue.CreateConnectionInput{
+		ConnectionInput: &gluetypes.ConnectionInput{
+			Name: aws.String("c1"), ConnectionType: gluetypes.ConnectionTypeJdbc,
+			ConnectionProperties: map[string]string{
+				"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u", "PASSWORD": "example",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+
+	hidden := map[string]string{"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u"}
+	full := map[string]string{"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u", "PASSWORD": "example"}
+
+	// The flag comes first: the later request without it must still return the password.
+	for _, tc := range []struct {
+		hide bool
+		want map[string]string
+	}{{hide: true, want: hidden}, {hide: false, want: full}} {
+		one, err := c.GetConnection(ctx, &awsglue.GetConnectionInput{Name: aws.String("c1"), HidePassword: tc.hide})
+		if err != nil {
+			t.Fatalf("GetConnection(HidePassword=%t): %v", tc.hide, err)
+		}
+
+		if got := one.Connection.ConnectionProperties; !maps.Equal(got, tc.want) {
+			t.Errorf("GetConnection(HidePassword=%t) properties = %v, want %v", tc.hide, got, tc.want)
+		}
+
+		list, err := c.GetConnections(ctx, &awsglue.GetConnectionsInput{HidePassword: tc.hide})
+		if err != nil {
+			t.Fatalf("GetConnections(HidePassword=%t): %v", tc.hide, err)
+		}
+
+		if len(list.ConnectionList) != 1 {
+			t.Fatalf("GetConnections(HidePassword=%t) = %d connections, want 1", tc.hide, len(list.ConnectionList))
+		}
+
+		if got := list.ConnectionList[0].ConnectionProperties; !maps.Equal(got, tc.want) {
+			t.Errorf("GetConnections(HidePassword=%t) properties = %v, want %v", tc.hide, got, tc.want)
+		}
 	}
 }
 
@@ -557,3 +607,49 @@ func TestSDKJobFieldsRoundTrip(t *testing.T) {
 
 // smithyAPIError is asserted to ensure our error type is a modeled smithy error.
 var _ smithy.APIError = (*gluetypes.EntityNotFoundException)(nil)
+
+// A malformed AVRO or JSON definition is a 200 with Valid false and the reason
+// in Error, which the SDK decodes into its own output; Protobuf is not JSON and
+// keeps its definition accepted. The answer must not be an error response.
+func TestSDKCheckSchemaVersionValidity(t *testing.T) {
+	ctx := context.Background()
+	c := newGlueClient(t)
+
+	const jsonSchema = `{"type":"record","name":"a","fields":[]}`
+
+	cases := []struct {
+		name, definition string
+		format           gluetypes.DataFormat
+		valid            bool
+	}{
+		{"avro not json", "{not json", gluetypes.DataFormatAvro, false},
+		{"json not json", "{not json", gluetypes.DataFormatJson, false},
+		{"avro json", jsonSchema, gluetypes.DataFormatAvro, true},
+		{"json json", jsonSchema, gluetypes.DataFormatJson, true},
+		{"protobuf not json", "{not json", gluetypes.DataFormatProtobuf, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := c.CheckSchemaVersionValidity(ctx, &awsglue.CheckSchemaVersionValidityInput{
+				DataFormat:       tc.format,
+				SchemaDefinition: aws.String(tc.definition),
+			})
+			if err != nil {
+				t.Fatalf("CheckSchemaVersionValidity: %v", err)
+			}
+
+			if out.Valid != tc.valid {
+				t.Fatalf("Valid = %v (%q), want %v", out.Valid, aws.ToString(out.Error), tc.valid)
+			}
+
+			if tc.valid && aws.ToString(out.Error) != "" {
+				t.Fatalf("accepted definition carries reason %q", aws.ToString(out.Error))
+			}
+
+			if !tc.valid && aws.ToString(out.Error) == "" {
+				t.Fatal("refused definition carries no reason")
+			}
+		})
+	}
+}

@@ -22,6 +22,9 @@ type pushMessage struct {
 	Attributes  map[string]string `json:"attributes"`
 	MessageID   string            `json:"messageId"`
 	PublishTime string            `json:"publishTime"`
+
+	MessageIDSnake   string `json:"message_id"`
+	PublishTimeSnake string `json:"publish_time"`
 }
 
 type pushBody struct {
@@ -105,6 +108,13 @@ func TestPushSubscriptionDeliversEnvelope(t *testing.T) {
 
 	if got[0].Message.MessageID == "" {
 		t.Error("messageId empty")
+	}
+
+	// A receiver can read either spelling, as from Google.
+	msg := got[0].Message
+	if msg.MessageIDSnake != msg.MessageID || msg.PublishTime == "" || msg.PublishTimeSnake != msg.PublishTime {
+		t.Errorf("message_id = %q, publish_time = %q, want %q and %q",
+			msg.MessageIDSnake, msg.PublishTimeSnake, msg.MessageID, msg.PublishTime)
 	}
 }
 

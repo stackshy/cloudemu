@@ -32,6 +32,7 @@ func refusalFixture(t *testing.T) (*ec2server.Handler, *strings.Replacer) {
 
 	opts := config.NewOptions()
 	compute, network := ec2provider.New(opts), vpcprovider.New(opts)
+	network.SetInstanceResolver(compute) // as the AWS factory wires them
 	ctx := t.Context()
 
 	vpc, err := network.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
@@ -114,7 +115,7 @@ func TestRefusals(t *testing.T) {
 			`InvalidInternetGatewayID.NotFound: InvalidInternetGatewayID.NotFound: internet gateway "igw-gone" does not exist`},
 		{ingress + "&IpPermissions.1.IpRanges.1.CidrIp=10.0.0.0/8",
 			"InvalidPermission.Duplicate: the specified rule already exists"},
-		{ingress + "&IpPermissions.1.IpRanges.1.CidrIp=10.0.0.0/8&IpPermissions.1.IpRanges.2.CidrIp=nope",
+		{ingress + "&IpPermissions.1.IpRanges.1.CidrIp=10.0.0.0/8&IpPermissions.1.IpRanges.2.CidrIp=192.168.0.0/16",
 			"InvalidPermission.Duplicate: the specified rule already exists"},
 		{strings.Replace(ingress, "{sg}", "sg-gone", 1) + "&IpPermissions.1.IpRanges.1.CidrIp=10.0.0.0/8",
 			`InvalidGroup.NotFound: security group "sg-gone" not found`},

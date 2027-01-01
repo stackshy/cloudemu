@@ -40,6 +40,8 @@ type vertexaiSnapshot struct {
 	Schedules      json.RawMessage `json:"schedules,omitempty"`
 	NBTemplates    json.RawMessage `json:"nbTemplates,omitempty"`
 	NBRuntimes     json.RawMessage `json:"nbRuntimes,omitempty"`
+	CacheConfigs   json.RawMessage `json:"cacheConfigs,omitempty"`
+	RAGConfigs     json.RawMessage `json:"ragEngineConfigs,omitempty"`
 }
 
 // Generation counts the writes of the whole state.
@@ -86,6 +88,8 @@ func (m *Mock) snapshotStores(snap *vertexaiSnapshot) error {
 		{&snap.Schedules, m.schedules.Snapshot},
 		{&snap.NBTemplates, m.nbTemplates.Snapshot},
 		{&snap.NBRuntimes, m.nbRuntimes.Snapshot},
+		{&snap.CacheConfigs, m.cacheConfigs.Snapshot},
+		{&snap.RAGConfigs, m.ragConfigs.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -141,6 +145,8 @@ func (m *Mock) restoreStores(snap *vertexaiSnapshot) error {
 		{snap.Schedules, m.schedules.LoadSnapshot},
 		{snap.NBTemplates, m.nbTemplates.LoadSnapshot},
 		{snap.NBRuntimes, m.nbRuntimes.LoadSnapshot},
+		{snap.CacheConfigs, m.cacheConfigs.LoadSnapshot},
+		{snap.RAGConfigs, m.ragConfigs.LoadSnapshot},
 	}
 
 	for _, l := range loads {

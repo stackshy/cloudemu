@@ -42,6 +42,9 @@ type AzurePrivateEndpoint struct {
 	// PutAzurePrivateEndpoint keeps the stored groups: they change only through
 	// AzurePrivateDNSZoneGroups.
 	DNSZoneGroups []AzurePrivateDNSZoneGroup
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzurePrivateDNSZoneConfig is one privateDnsZoneConfigs entry of a DNS zone
@@ -104,6 +107,9 @@ type AzurePrivateLinkService struct {
 	AutoApprovalSubs        []string
 	EnableProxyProtocol     bool
 	Fqdns                   []string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzurePrivateLink is the Azure-only Private Link surface. Each resource type is

@@ -232,6 +232,7 @@ func (m *Mock) PublishEvent(ctx context.Context, project, topic string, msg *dri
 		project = m.opts.ProjectID
 	}
 
+	project = m.projectByID(project)
 	added := m.AppendMessages(project, topic, withDepth(ctx, []driver.PubSubMessage{*msg}))
 
 	lifecycle.Defer(ctx, func(ctx context.Context) { m.deliverAdded(ctx, project, topic, &added) })
@@ -257,7 +258,7 @@ func withDepth(ctx context.Context, msgs []driver.PubSubMessage) []driver.PubSub
 //
 //cloudemu:nointercept Cloud Monitoring publishes through it; the client publish is PublishMessages
 func (m *Mock) PublishIncident(ctx context.Context, topic string, data []byte) {
-	project, name := resourceRef(m.opts.ProjectID, topic)
+	project, name := m.resourceRef(m.opts.ProjectID, topic)
 
 	m.PublishEvent(ctx, project, name, &driver.PubSubMessage{Data: string(data)})
 }
@@ -427,10 +428,10 @@ func nextPolicy(old, policy *driver.PubSubIAMPolicy) (*driver.PubSubIAMPolicy, e
 
 // forgetSchema is the edit that points a topic of project at the deleted schema
 // marker when it uses the schema with that store key.
-func forgetSchema(project, key string) func(*topicState) error {
+func (m *Mock) forgetSchema(project, key string) func(*topicState) error {
 	return func(t *topicState) error {
 		s := t.Settings.SchemaSettings
-		if s == nil || s.Schema == "" || schemaKey(project, s.Schema) != key {
+		if s == nil || s.Schema == "" || m.schemaKey(project, s.Schema) != key {
 			return nil
 		}
 

@@ -7,6 +7,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
 )
 
 // defaultVersionUpgradeOption is the Cognitive Services default when a
@@ -117,6 +118,30 @@ func (m *Mock) ListDeployments(_ context.Context, resourceGroup, account string)
 
 // --- Projects (AI Foundry) ---
 
+// normalizeIdentityType canonicalizes a ManagedServiceIdentityType value for
+// comparison regardless of letter case or surrounding/internal whitespace.
+func normalizeIdentityType(t string) string {
+	return strings.ToLower(strings.Join(strings.Fields(t), ""))
+}
+
+// validateIdentity rejects managed identity types outside Azure's documented
+// ManagedServiceIdentityType enum (None, SystemAssigned, UserAssigned, and
+// their combined form). A nil identity means "omitted" and is accepted; a
+// non-nil identity with an empty type (identity: {}) is rejected so it cannot
+// silently clear a stored identity.
+func validateIdentity(id *azureidentity.Identity) error {
+	if id == nil {
+		return nil
+	}
+
+	switch normalizeIdentityType(id.Type) {
+	case "none", "systemassigned", "userassigned", "systemassigned,userassigned", "userassigned,systemassigned":
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "unsupported managed identity type %q", id.Type)
+	}
+}
+
 //nolint:gocritic // cfg matches the driver signature; copied once on entry.
 func (m *Mock) CreateProject(_ context.Context, cfg driver.ProjectConfig) (*driver.Project, error) {
 	if err := m.requireAccount(cfg.ResourceGroup, cfg.Account); err != nil {
@@ -127,17 +152,47 @@ func (m *Mock) CreateProject(_ context.Context, cfg driver.ProjectConfig) (*driv
 		return nil, errors.New(errors.InvalidArgument, "project name is required")
 	}
 
+	if err := validateIdentity(cfg.Identity); err != nil {
+		return nil, err
+	}
+
+	k := childKey(cfg.ResourceGroup, cfg.Account, "projects", cfg.Name)
+
+	var result *driver.Project
+	if m.projects.Update(k, func(existing *driver.Project) *driver.Project {
+		updated := *existing
+		if cfg.Location != "" {
+			updated.Location = cfg.Location
+		}
+
+		updated.DisplayName = cfg.DisplayName
+		updated.Description = cfg.Description
+		updated.Tags = copyMap(cfg.Tags)
+
+		if cfg.Identity != nil {
+			updated.Identity = azureidentity.Resolve(cfg.Identity, updated.ID)
+		}
+
+		result = cloneProject(&updated)
+
+		return &updated
+	}) {
+		return result, nil
+	}
+
+	id := m.subResourceID(cfg.ResourceGroup, cfg.Account, "projects", cfg.Name)
 	p := &driver.Project{
-		ID:                m.subResourceID(cfg.ResourceGroup, cfg.Account, "projects", cfg.Name),
+		ID:                id,
 		Name:              cfg.Name,
 		Location:          cfg.Location,
 		DisplayName:       cfg.DisplayName,
 		Description:       cfg.Description,
 		ProvisioningState: driver.StateSucceeded,
 		Tags:              copyMap(cfg.Tags),
+		Identity:          azureidentity.Resolve(cfg.Identity, id),
 		CreatedAt:         m.now(),
 	}
-	m.projects.Set(childKey(cfg.ResourceGroup, cfg.Account, "projects", cfg.Name), p)
+	m.projects.Set(k, p)
 
 	return cloneProject(p), nil
 }
@@ -145,6 +200,7 @@ func (m *Mock) CreateProject(_ context.Context, cfg driver.ProjectConfig) (*driv
 func cloneProject(p *driver.Project) *driver.Project {
 	out := *p
 	out.Tags = copyMap(p.Tags)
+	out.Identity = p.Identity.Clone()
 
 	return &out
 }
@@ -163,6 +219,13 @@ func (m *Mock) DeleteProject(ctx context.Context, resourceGroup, account, name s
 
 	if !m.projects.Delete(childKey(resourceGroup, account, "projects", name)) {
 		return errors.Newf(errors.NotFound, "project %q not found", name)
+	}
+
+	prefix := projectConnectionPrefix(resourceGroup, account, name)
+	for _, k := range m.projectConnections.Keys() {
+		if strings.HasPrefix(k, prefix) {
+			m.projectConnections.Delete(k)
+		}
 	}
 
 	return nil

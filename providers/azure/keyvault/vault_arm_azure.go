@@ -49,7 +49,9 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	applyVaultPropertyDefaults(&info.Properties)
 	info.Properties.CreateMode = ""
 
-	m.armVaults.Set(cfg.Name, info)
+	if err := m.putVault(info); err != nil {
+		return nil, err
+	}
 
 	if recovered != nil && cfg.Name != defaultVault {
 		m.vaults.Delete(cfg.Name)
@@ -60,6 +62,45 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	}
 
 	return cloneVaultInfo(info), nil
+}
+
+// putVault stores info as a full replace. The purge protection of a stored
+// vault is compared in the same step as the write.
+func (m *Mock) putVault(info *driver.KVVaultInfo) error {
+	var err error
+
+	found := m.armVaults.Update(info.Name, func(stored *driver.KVVaultInfo) *driver.KVVaultInfo {
+		if err = keepPurgeProtection(&stored.Properties, &info.Properties); err != nil {
+			return stored
+		}
+
+		return info
+	})
+	if !found {
+		m.armVaults.Set(info.Name, info)
+	}
+
+	return err
+}
+
+// keepPurgeProtection carries the purge protection of a stored vault over to
+// its new properties. Once on it stays on: Azure refuses false, and properties
+// that leave it out do not turn it off.
+// https://learn.microsoft.com/en-us/rest/api/keyvault/keyvault/vaults/update
+func keepPurgeProtection(stored, next *driver.KVVaultProperties) error {
+	if stored.EnablePurgeProtection == nil || !*stored.EnablePurgeProtection {
+		return nil
+	}
+
+	if next.EnablePurgeProtection != nil && !*next.EnablePurgeProtection {
+		return errors.NewReason(errors.InvalidArgument, "BadRequest",
+			`The property "enablePurgeProtection" cannot be set to false. `+
+				"Enabling the purge protection for a vault is an irreversible action.")
+	}
+
+	next.EnablePurgeProtection = copyBool(stored.EnablePurgeProtection)
+
+	return nil
 }
 
 // defaultLocation is the region of a vault whose create named none.

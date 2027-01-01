@@ -32,6 +32,9 @@ type eipData struct {
 	ResourceGUID string
 	// Location is the region the public IP was created in (ARM location).
 	Location string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 const typePublicIPs = "publicIPAddresses"
@@ -158,6 +161,7 @@ func (m *Mock) AllocateAddress(
 	defer m.pipMu.Unlock()
 
 	eip := &eipData{
+		Subscription:       m.newSub(ctx),
 		AllocationID:       allocID,
 		PublicIP:           m.publicAddress(allocID, cfg.IPVersion),
 		Tags:               copyTags(cfg.Tags),
@@ -187,7 +191,7 @@ func (m *Mock) checkPublicIPAllocation(ctx context.Context, cfg *driver.ElasticI
 		return nil
 	}
 
-	id := m.taggedID(ctx, cfg.Tags, tagPublicIPGroup, tagPublicIPName, typePublicIPs)
+	id := m.taggedID(ctx, m.newSub(ctx), cfg.Tags, tagPublicIPGroup, tagPublicIPName, typePublicIPs)
 
 	return cerrors.NewReason(cerrors.InvalidArgument, driver.AzureCodeStandardSkuPublicIPAddressesCannotBeDynamic,
 		"Standard sku publicIp "+id+" must have AllocationMethod set to Static.")
@@ -294,9 +298,9 @@ func (m *Mock) releaseAddress(ctx context.Context, allocationID string) (err err
 // DescribeAddresses returns public IPs matching the given
 // allocation IDs, or all if ids is empty.
 func (m *Mock) DescribeAddresses(
-	_ context.Context, ids []string,
+	ctx context.Context, ids []string,
 ) ([]driver.ElasticIP, error) {
-	return describeResources(m.eips, ids, toEIPInfo), nil
+	return describeScoped(ctx, m.eips, ids, func(v *eipData) string { return v.Subscription }, toEIPInfo), nil
 }
 
 // AssociateAddress associates a public IP with an instance.

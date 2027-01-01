@@ -125,6 +125,10 @@ func parseScope(parts []string, providerIdx int) kustoPath {
 
 // claims accepts Kusto ARM paths.
 func (*Handler) claims(r *http.Request) bool {
+	if _, ok := nameCheckLocation(r.URL.Path); ok {
+		return true
+	}
+
 	_, ok := parseKustoPath(r.URL.Path)
 
 	return ok
@@ -132,11 +136,16 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, segClusters)
+	return server.ARMRoutes(providerName, h.claims, segClusters, segLocations)
 }
 
 // ServeHTTP routes by URL shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if location, ok := nameCheckLocation(r.URL.Path); ok {
+		h.checkClusterName(w, r, location)
+		return
+	}
+
 	kp, ok := parseKustoPath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
@@ -156,6 +165,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // serveClusterChild dispatches the routes under a cluster.
 func (h *Handler) serveClusterChild(w http.ResponseWriter, r *http.Request, kp kustoPath) {
 	switch {
+	case eq(kp.segs[0], segCheckName) && len(kp.segs) == 1:
+		h.checkDatabaseName(w, r, kp)
 	case eq(kp.segs[0], segStart):
 		h.setClusterState(w, r, kp, h.kusto.StartCluster)
 	case eq(kp.segs[0], segStop):

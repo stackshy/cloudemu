@@ -6,17 +6,16 @@
 // selection, Vault Lock, access-policy, notification and tagging operations
 // work end-to-end against an in-memory driver.
 //
-// AWS Backup routes by HTTP verb + path (e.g. PUT /backup-vaults/{name},
-// POST /backup/plans, GET /backup/plans/{id}/versions); there is no
-// X-Amz-Target header and no version prefix. The route claims the /backup-vaults
-// and /backup/plans trees (distinctive to AWS Backup) and the shared /tags
-// and /untag paths only when the ARN names a Backup (:backup:) resource, so it
-// runs before the S3 catch-all and never shadows a sibling service's tag
-// operations.
+// So do backup, copy and restore jobs, recovery points, protected resources,
+// account settings, legal holds, frameworks, report plans and restore testing
+// plans.
 //
-// This is a control-plane-only surface: there is NO backup-job / recovery-point
-// data plane (StartBackupJob, StartRestoreJob and recovery points are out of
-// scope).
+// AWS Backup routes by HTTP verb + path (e.g. PUT /backup-vaults/{name},
+// POST /backup/plans, PUT /backup-jobs); there is no X-Amz-Target header and no
+// version prefix. The routes claim the /backup-vaults and /backup/plans trees
+// (distinctive to AWS Backup). The other roots, such as /resources, could be S3
+// buckets, so they are claimed only for requests signed for AWS Backup, and the
+// shared /tags and /untag paths for those or for a Backup (:backup:) ARN.
 package backup
 
 import (
@@ -27,6 +26,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
 )
 
@@ -69,8 +69,8 @@ func New(d driver.Backup) *Handler {
 const signingName = "backup"
 
 // Routes declares the AWS Backup REST API. /tags and /untag are shared with
-// other services, so a tag call is a predicate the router tries in declared
-// order.
+// other services and the roots of signedRoot with S3 bucket names, so those
+// calls are a predicate the router tries in declared order.
 func (*Handler) Routes() []server.Route {
 	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
 		{Service: signingName, Match: server.Match{Template: "/" + rootVaults + "/**"}, Owns: claimsRequest},
@@ -79,20 +79,47 @@ func (*Handler) Routes() []server.Route {
 	})
 }
 
-// claimsRequest reports whether r is a request this handler serves.
+// claimsRequest reports whether r is a request this handler serves. The
+// /backup-vaults and /backup/plans trees are distinctive to Backup. Every other
+// root is shared with S3 bucket names or other restJson1 services, so it takes a
+// request signed for Backup; /tags and /untag are also claimed for Backup ARNs.
 func claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
 	}
 
+	hasSub := len(segs) > 1
+	signed := signedForBackup(r)
+
 	switch segs[0] {
 	case rootVaults:
 		return true
 	case rootBackup:
-		return len(segs) >= 2 && segs[1] == segPlans
+		return hasSub && (segs[1] == segPlans || (signed && segs[1] == segTemplate))
 	case rootTags, rootUntag:
-		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), arnMarker)
+		return hasSub && tagsBackup(r)
+	default:
+		return signed && signedRoot(segs[0])
+	}
+}
+
+func signedForBackup(r *http.Request) bool {
+	return sigv4.Service(r) == signingName
+}
+
+// tagsBackup reports whether a /tags or /untag request is for AWS Backup.
+func tagsBackup(r *http.Request) bool {
+	return signedForBackup(r) || strings.Contains(r.URL.Path, arnMarker)
+}
+
+// signedRoot reports whether a root is one of those claimed only for requests
+// signed for AWS Backup.
+func signedRoot(root string) bool {
+	switch root {
+	case rootBackupJobs, rootCopyJobs, rootRestoreJobs, rootResources, rootGlobalSettings, rootRegionSettings,
+		rootSupportedTypes, rootAudit, rootLegalHolds, rootRestoreTesting:
+		return true
 	default:
 		return false
 	}
@@ -100,6 +127,10 @@ func claimsRequest(r *http.Request) bool {
 
 // ServeHTTP dispatches an AWS Backup request on its path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.serveRoute(w, r) {
+		return
+	}
+
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		notFoundPath(w, r.URL.Path)
@@ -132,9 +163,7 @@ func (h *Handler) serveBackup(w http.ResponseWriter, r *http.Request, rest []str
 	h.servePlans(w, r, rest[1:])
 }
 
-// splitPath splits a decoded URL path into its non-empty segments. AWS Backup
-// resource ARNs use only colons (no slashes) in their resource part, so an ARN
-// on the /tags or /untag path arrives as a single segment.
+// splitPath splits a URL path into its segments.
 func splitPath(p string) []string {
 	p = strings.Trim(p, "/")
 	if p == "" {

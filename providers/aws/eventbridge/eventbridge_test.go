@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -13,7 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const testPattern = `{"source":["my.app"]}`
+const (
+	testPattern   = `{"source":["my.app"]}`
+	testTargetARN = "arn:aws:sqs:us-east-1:123:my-queue"
+)
 
 func newTestMock() (*Mock, *config.FakeClock) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
@@ -465,17 +469,124 @@ func TestPutTargets(t *testing.T) {
 
 	t.Run("rule not found", func(t *testing.T) {
 		err := m.PutTargets(ctx, "", "nonexistent", []driver.Target{
-			{ID: "t1", ARN: "arn"},
+			{ID: "t1", ARN: testTargetARN},
 		})
-		require.Error(t, err)
+		require.True(t, cerrors.IsNotFound(err), "got %v", err)
+		assert.Contains(t, err.Error(), `rule "nonexistent" not found`)
 	})
 
 	t.Run("bus not found", func(t *testing.T) {
 		err := m.PutTargets(ctx, "nonexistent", "my-rule", []driver.Target{
-			{ID: "t1", ARN: "arn"},
+			{ID: "t1", ARN: testTargetARN},
 		})
-		require.Error(t, err)
+		require.True(t, cerrors.IsNotFound(err), "got %v", err)
+		assert.Contains(t, err.Error(), `event bus "nonexistent" not found`)
 	})
+}
+
+func TestPutTargetsRejectsInvalidARN(t *testing.T) {
+	for _, arn := range []string{
+		"not-an-arn", "arn", "", "arn:aws:sqs:us-east-1:123", "arn:aws:sqs:us-east-1:123:",
+		"arn::sqs:us-east-1:123:q", "arn:aws::us-east-1:123:q", "urn:aws:sqs:us-east-1:123:q",
+	} {
+		t.Run(arn, func(t *testing.T) {
+			m, _ := newTestMock()
+			createTestRule(t, m, "", "my-rule")
+
+			err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "bad", ARN: arn}})
+			require.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+			assert.Empty(t, targetARNs(t, m, "my-rule"))
+		})
+	}
+
+	t.Run("valid target in the same request is not stored", func(t *testing.T) {
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "good", ARN: testTargetARN},
+			{ID: "bad", ARN: "not-an-arn"},
+		})
+		require.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+		assert.Empty(t, targetARNs(t, m, "my-rule"))
+	})
+}
+
+func TestPutTargetsLimit(t *testing.T) {
+	const updatedARN = "arn:aws:lambda:us-east-1:123:function:updated"
+
+	full := map[string]string{
+		"t1": testTargetARN, "t2": testTargetARN, "t3": testTargetARN, "t4": testTargetARN, "t5": testTargetARN,
+	}
+
+	setup := func(t *testing.T) *Mock {
+		t.Helper()
+
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		for id, arn := range full {
+			require.NoError(t, m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: id, ARN: arn}}))
+		}
+
+		return m
+	}
+
+	t.Run("sixth target is refused", func(t *testing.T) {
+		m := setup(t)
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "t6", ARN: testTargetARN}})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Equal(t, full, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("update in a refused request is not stored", func(t *testing.T) {
+		m := setup(t)
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "t1", ARN: updatedARN},
+			{ID: "t6", ARN: testTargetARN},
+		})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Equal(t, full, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("six targets in one request are refused", func(t *testing.T) {
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "t1", ARN: testTargetARN}, {ID: "t2", ARN: testTargetARN}, {ID: "t3", ARN: testTargetARN},
+			{ID: "t4", ARN: testTargetARN}, {ID: "t5", ARN: testTargetARN}, {ID: "t6", ARN: testTargetARN},
+		})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Empty(t, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("existing target can be updated", func(t *testing.T) {
+		m := setup(t)
+
+		require.NoError(t, m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "t1", ARN: updatedARN}}))
+
+		got := targetARNs(t, m, "my-rule")
+		assert.Len(t, got, 5)
+		assert.Equal(t, updatedARN, got["t1"])
+	})
+}
+
+// targetARNs returns the ARN of each target of a rule on the default bus, by ID.
+func targetARNs(t *testing.T, m *Mock, rule string) map[string]string {
+	t.Helper()
+
+	targets, err := m.ListTargets(context.Background(), "", rule)
+	require.NoError(t, err)
+
+	arns := make(map[string]string, len(targets))
+	for i := range targets {
+		arns[targets[i].ID] = targets[i].ARN
+	}
+
+	return arns
 }
 
 func TestRemoveTargets(t *testing.T) {

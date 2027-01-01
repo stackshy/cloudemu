@@ -151,16 +151,16 @@ GET /compute/v1/projects/never-created/global/frobs
 GET /compute/v1/projects/deleted-project/global/frobs
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
 
-*compute.Handler
-GET /compute/v1/projects/never-created/zones/us-central1-a/instances
-  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
-GET /compute/v1/projects/deleted-project/zones/us-central1-a/instances
-  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
-
 *compute.OperationsHandler
 GET /compute/v1/projects/never-created/global/operations/op-1
   404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
 GET /compute/v1/projects/deleted-project/global/operations/op-1
+  403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
+
+*compute.Retries
+GET /compute/v1/projects/never-created/zones/us-central1-a/instances
+  404 {"error":{"code":404,"message":"The resource 'projects/never-created' was not found","errors":[{"message":"The resource 'projects/never-created' was not found","domain":"global","reason":"notFound"}]}}
+GET /compute/v1/projects/deleted-project/zones/us-central1-a/instances
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}]}}
 
 *datacatalog.Handler
@@ -386,10 +386,10 @@ GET /v1/projects/deleted-project/locations/us-central1/workflows
   403 {"error":{"code":403,"message":"Project #<number> has been deleted.","errors":[{"message":"Project #<number> has been deleted.","domain":"global","reason":"forbidden"}],"status":"PERMISSION_DENIED","details":[{"@type":"type.googleapis.com/google.rpc.ErrorInfo","domain":"googleapis.com","metadata":{"consumer":"projects/deleted-project","service":"workflows.googleapis.com"},"reason":"CONSUMER_INVALID"}]}}
 
 <nil>
-GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/never-created/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
-GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags
-  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","errors":[{"message":"cloudemu does not implement GET /v1/projects/deleted-project/locations/us-central1/supportedDatabaseFlags.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/never-created/aggregated/usableSubnetworks
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/never-created/aggregated/usableSubnetworks.","errors":[{"message":"cloudemu does not implement GET /v1/projects/never-created/aggregated/usableSubnetworks.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
+GET /v1/projects/deleted-project/aggregated/usableSubnetworks
+  501 {"error":{"code":501,"message":"cloudemu does not implement GET /v1/projects/deleted-project/aggregated/usableSubnetworks.","errors":[{"message":"cloudemu does not implement GET /v1/projects/deleted-project/aggregated/usableSubnetworks.","reason":"notImplemented"}],"status":"UNIMPLEMENTED"}}
 
 buckets
 GET /storage/v1/b?project=never-created

@@ -319,6 +319,19 @@ func (a *API) ListIntegrationRuntimes(ctx context.Context, ws driver.WorkspaceRe
 		})
 }
 
+func (a *API) ListOperations(ctx context.Context) ([]driver.Operation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "synapse", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.Operation, error) { return a.Mock.ListOperations(ctx) })
+}
+
 func (a *API) ListSQLPools(ctx context.Context, ws driver.WorkspaceRef) ([]driver.SQLPool, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

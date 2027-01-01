@@ -240,10 +240,19 @@ func TestSecretVersionScheduledDeletionAndCancellation(t *testing.T) {
 	m := newTestMock()
 	s := newSecret(t, m, testCompartment, "versioned", "one")
 	addVersion(t, m, s.ID, "two", "", StageCurrent)
+	addVersion(t, m, s.ID, "three", "", StageCurrent)
+	addVersion(t, m, s.ID, "four", "", StagePending)
 
-	// The CURRENT version cannot be scheduled: it would leave the secret unreadable.
-	_, err := m.ScheduleSecretVersionDeletion(ctx, s.ID, 2, "", "")
-	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
+	// Only version 1 is DEPRECATED; the others are still in use.
+	for number, stage := range map[int64]string{2: StagePrevious, 3: StageCurrent, 4: StagePending} {
+		_, err := m.ScheduleSecretVersionDeletion(ctx, s.ID, number, "", "")
+		assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err), stage)
+
+		kept, err := m.GetOCISecretVersion(ctx, s.ID, number)
+		require.NoError(t, err)
+		assert.Contains(t, kept.Stages, stage)
+		assert.Empty(t, kept.TimeOfDeletion, stage)
+	}
 
 	scheduled, err := m.ScheduleSecretVersionDeletion(ctx, s.ID, 1, "", "")
 	require.NoError(t, err)

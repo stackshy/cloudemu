@@ -201,12 +201,12 @@ func TestPutTargetsInputModesMutuallyExclusive(t *testing.T) {
 		name   string
 		target driver.Target
 	}{
-		{name: "input and input path", target: driver.Target{ID: "t1", ARN: "arn", Input: "{}", InputPath: "$.detail"}},
-		{name: "input and transformer", target: driver.Target{ID: "t1", ARN: "arn", Input: "{}", InputTransformer: transformer}},
-		{name: "input path and transformer", target: driver.Target{ID: "t1", ARN: "arn", InputPath: "$.detail", InputTransformer: transformer}},
+		{name: "input and input path", target: driver.Target{ID: "t1", ARN: testTargetARN, Input: "{}", InputPath: "$.detail"}},
+		{name: "input and transformer", target: driver.Target{ID: "t1", ARN: testTargetARN, Input: "{}", InputTransformer: transformer}},
+		{name: "input path and transformer", target: driver.Target{ID: "t1", ARN: testTargetARN, InputPath: "$.detail", InputTransformer: transformer}},
 		{
 			name:   "all three",
-			target: driver.Target{ID: "t1", ARN: "arn", Input: "{}", InputPath: "$.detail", InputTransformer: transformer},
+			target: driver.Target{ID: "t1", ARN: testTargetARN, Input: "{}", InputPath: "$.detail", InputTransformer: transformer},
 		},
 	}
 
@@ -216,7 +216,7 @@ func TestPutTargetsInputModesMutuallyExclusive(t *testing.T) {
 			ctx := context.Background()
 			createTestRule(t, m, "", "r1")
 
-			err := m.PutTargets(ctx, "", "r1", []driver.Target{{ID: "ok", ARN: "arn", Input: "{}"}, tc.target})
+			err := m.PutTargets(ctx, "", "r1", []driver.Target{{ID: "ok", ARN: testTargetARN, Input: "{}"}, tc.target})
 			require.Error(t, err)
 			assert.True(t, cerrors.IsInvalidArgument(err))
 			assert.Equal(t, "Only one of Input, InputPath, or InputTransformer must be provided for target t1.", cerrors.Message(err))
@@ -232,10 +232,10 @@ func TestPutTargetsInputModesMutuallyExclusive(t *testing.T) {
 		createTestRule(t, m, "", "r1")
 
 		err := m.PutTargets(context.Background(), "", "r1", []driver.Target{
-			{ID: "a", ARN: "arn", Input: "{}"},
-			{ID: "b", ARN: "arn", InputPath: "$.detail"},
-			{ID: "c", ARN: "arn", InputTransformer: transformer},
-			{ID: "d", ARN: "arn"},
+			{ID: "a", ARN: testTargetARN, Input: "{}"},
+			{ID: "b", ARN: testTargetARN, InputPath: "$.detail"},
+			{ID: "c", ARN: testTargetARN, InputTransformer: transformer},
+			{ID: "d", ARN: testTargetARN},
 		})
 		require.NoError(t, err)
 	})

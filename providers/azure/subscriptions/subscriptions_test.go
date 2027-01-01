@@ -1,6 +1,7 @@
 package subscriptions
 
 import (
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -51,7 +52,7 @@ func TestDefaultIDsPreCreated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if want := enabled("sub-a"); *s != want {
+	if want := enabled("sub-a"); !reflect.DeepEqual(*s, want) {
 		t.Errorf("GetSubscription = %+v, want %+v", *s, want)
 	}
 }

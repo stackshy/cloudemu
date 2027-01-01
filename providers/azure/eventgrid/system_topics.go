@@ -156,22 +156,35 @@ func (d *systemTopicData) ref() driver.EventGridRef {
 
 // PutSystemTopicSubscription creates or replaces an event subscription and
 // delivers the matching events of the topic's source from then on.
-func (m *Mock) PutSystemTopicSubscription(_ context.Context, topic driver.EventGridRef, sub driver.EventGridSubscription) error {
+func (m *Mock) PutSystemTopicSubscription(ctx context.Context, topic driver.EventGridRef, sub driver.EventGridSubscription) error {
 	if sub.Name == "" {
 		return errors.New(errors.InvalidArgument, "subscription name is required")
 	}
 
+	source, err := m.storeSystemSubscription(topic, sub)
+	if err != nil {
+		return err
+	}
+
+	m.validateSubscription(ctx, sub.Name, source, string(sub.Properties))
+
+	return nil
+}
+
+// storeSystemSubscription saves sub with its delivery rule and returns the
+// topic's source.
+func (m *Mock) storeSystemSubscription(topic driver.EventGridRef, sub driver.EventGridSubscription) (string, error) {
 	m.resourceMu.Lock()
 	defer m.resourceMu.Unlock()
 
 	out, err := m.editSystemTopic(topic, func(d *systemTopicData) { d.Subscriptions[sub.Name] = slices.Clone(sub.Properties) })
 	if err != nil {
-		return err
+		return "", err
 	}
 
 	m.putDeliveryRule(deliveryBusName(out.Source), systemRuleKey(topic, sub.Name), string(sub.Properties))
 
-	return nil
+	return out.Source, nil
 }
 
 // GetSystemTopicSubscription returns one event subscription.

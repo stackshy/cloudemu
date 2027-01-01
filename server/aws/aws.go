@@ -809,7 +809,7 @@ func handlers(d Drivers) []server.Handler {
 	// Cost Explorer's Savings Plans coverage/utilization operations read the
 	// account's plans.
 	if d.CostExplorer != nil {
-		var ceOpts []costexplorersrv.Option
+		ceOpts := []costexplorersrv.Option{costexplorersrv.WithAccountID(d.AccountID)}
 		if d.SavingsPlans != nil {
 			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(d.SavingsPlans, d.AccountID))
 		}
@@ -905,7 +905,9 @@ func handlers(d Drivers) []server.Handler {
 	}
 
 	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g. PUT
-	// /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}).
+	// /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}). Its
+	// generic roots (/backup-jobs, /resources, /audit, ...) could be S3 buckets,
+	// so it claims those only when the request is signed for Backup.
 	if d.Backup != nil {
 		hs = append(hs, backupsrv.New(d.Backup))
 	}
@@ -933,7 +935,9 @@ func handlers(d Drivers) []server.Handler {
 
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
 	// routing at the root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
-	// /workspaces/{id}/rulegroupsnamespaces/{name}).
+	// /workspaces/{id}/rulegroupsnamespaces/{name}). It claims the /workspaces
+	// tree, the /scrapers tree when signed for APS, and the /tags paths that carry
+	// an APS ARN or are signed for APS.
 	if d.APS != nil {
 		hs = append(hs, apssrv.New(d.APS))
 	}

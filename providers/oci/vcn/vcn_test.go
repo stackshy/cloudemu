@@ -941,6 +941,31 @@ func TestInternetGatewayAttachment(t *testing.T) {
 	require.NoError(t, m.DeleteInternetGateway(ctx, igw.ID))
 }
 
+func TestOneInternetGatewayPerVCN(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	first := newVCN(t, m, vcnCIDR)
+	second := newVCN(t, m, vcnCIDR)
+
+	firstGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	secondGW, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	err = m.AttachInternetGateway(ctx, secondGW.ID, first.ID)
+	require.Error(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	require.NoError(t, m.AttachInternetGateway(ctx, secondGW.ID, second.ID))
+
+	require.NoError(t, m.DetachInternetGateway(ctx, firstGW.ID, first.ID))
+
+	replacement, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, replacement.ID, first.ID))
+}
+
 func TestPublicIPAssignment(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
@@ -976,6 +1001,49 @@ func TestPublicIPAssignment(t *testing.T) {
 
 	require.NoError(t, m.DisassociateAddress(ctx, privateIPs[0].ID))
 	require.NoError(t, m.ReleaseAddress(ctx, ip.AllocationID))
+}
+
+// TestRoutedGatewayStays: no gateway that a route rule targets can be detached
+// or deleted, until the rule is gone.
+func TestRoutedGatewayStays(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	parent := newVCN(t, m, vcnCIDR)
+
+	igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	require.NoError(t, err)
+	require.NoError(t, m.AttachInternetGateway(ctx, igw.ID, parent.ID))
+
+	nat, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: parent.ID})
+	require.NoError(t, err)
+
+	service, err := m.CreateVPCEndpoint(ctx, driver.VPCEndpointConfig{
+		VPCID: parent.ID, ServiceName: "ocid1.service.oc1..objectstorage",
+	})
+	require.NoError(t, err)
+
+	table, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: parent.ID})
+	require.NoError(t, err)
+
+	for _, tc := range []struct {
+		name, id string
+		remove   func() error
+	}{
+		{"internet gateway", igw.ID, func() error { return m.DetachInternetGateway(ctx, igw.ID, parent.ID) }},
+		{"NAT gateway", nat.ID, func() error { return m.DeleteNATGateway(ctx, nat.ID) }},
+		{"service gateway", service.ID, func() error { return m.DeleteVPCEndpoint(ctx, service.ID) }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			require.NoError(t, m.CreateRoute(ctx, table.ID, "0.0.0.0/0", tc.id, ""))
+
+			err := tc.remove()
+			require.Error(t, err)
+			assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
+
+			require.NoError(t, m.DeleteRoute(ctx, table.ID, "0.0.0.0/0"))
+			require.NoError(t, tc.remove())
+		})
+	}
 }
 
 func TestPrivateIPs(t *testing.T) {

@@ -1,10 +1,13 @@
 package loganalytics
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -29,6 +32,8 @@ const (
 type ARMState struct {
 	meta     *memstore.Store[*driver.WorkspaceMeta]
 	children *memstore.Store[*driver.ChildResource]
+	// writeMu keeps the read and the write of a workspace's settings together.
+	writeMu sync.Mutex
 }
 
 // NewARMState returns empty ARM state.
@@ -66,6 +71,9 @@ func ValidateWorkspace(sku string, retention int) error {
 // in the scope. The settings are replaced, as a PUT does; an empty location,
 // SKU or tag map and a zero retention keep the stored value.
 func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
 	key := m.groupKey(cfg.Scope, cfg.Name)
 
 	sku := cfg.SKU
@@ -92,6 +100,59 @@ func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.Workspac
 	meta := m.arm.UpsertMeta(key, info.ResourceID, cfg.Location, cfg.SKU, cfg.Settings)
 
 	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, created, nil
+}
+
+// UpdateWorkspace changes an existing workspace, or returns NotFound. Only the
+// fields cfg sets are changed. A workspace never moves, so a location is ignored.
+func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	cur, err := m.GetWorkspace(ctx, cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg.SKU != "" || cfg.RetentionDays != 0 {
+		err = ValidateWorkspace(cmp.Or(cfg.SKU, cur.Meta.SKU), cmp.Or(cfg.RetentionDays, cur.RetentionDays))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	info, err := m.UpdateLogGroup(ctx, cfg.LogGroupConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	key := m.groupKey(cfg.Scope, cfg.Name)
+	settings := mergeSettings(&cur.Meta.Settings, &cfg.Settings)
+	meta := m.arm.UpsertMeta(key, info.ResourceID, "", cfg.SKU, settings)
+
+	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, nil
+}
+
+// mergeSettings lays the settings set in patch over old. Features are merged
+// key by key.
+func mergeSettings(old, patch *driver.WorkspaceSettings) driver.WorkspaceSettings {
+	out := *old
+
+	if len(patch.Features) > 0 {
+		features := maps.Clone(old.Features)
+		if features == nil {
+			features = map[string]any{}
+		}
+
+		maps.Copy(features, patch.Features)
+		out.Features = features
+	}
+
+	out.IngestionAccess = cmp.Or(patch.IngestionAccess, old.IngestionAccess)
+	out.QueryAccess = cmp.Or(patch.QueryAccess, old.QueryAccess)
+	out.ForceCmk = cmp.Or(patch.ForceCmk, old.ForceCmk)
+	out.DailyQuotaGb = cmp.Or(patch.DailyQuotaGb, old.DailyQuotaGb)
+
+	return out
 }
 
 // GetWorkspace returns the workspace of that name in the resource group, or
@@ -127,12 +188,19 @@ func (m *Mock) withMeta(info *driver.LogGroupInfo) *driver.Workspace {
 
 // DeleteWorkspace deletes a workspace with its metadata and child resources,
 // or returns NotFound.
-func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) error {
-	if err := m.DeleteLogGroupScoped(ctx, subscription, resourceGroup, name); err != nil {
-		return err
+func (m *Mock) DeleteWorkspace(ctx context.Context, subscription, resourceGroup, name string) (err error) {
+	// Deferred before the lock, so it runs after the unlock.
+	defer m.Extensions().Deleted(ctx, &err, subscription, resourceGroup, "Microsoft.OperationalInsights/workspaces", name)
+
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	key := m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name)
+	if !m.groups.Delete(key) {
+		return cerrors.Newf(cerrors.NotFound, "log group %q not found", name)
 	}
 
-	m.arm.DeleteWorkspace(m.groupKey(scope.Scope{Subscription: subscription, ResourceGroup: resourceGroup}, name))
+	m.arm.DeleteWorkspace(key)
 
 	return nil
 }
@@ -162,12 +230,24 @@ func (s *ARMState) UpsertMeta(key, resourceID, location, sku string, settings dr
 	return meta
 }
 
-// cloneMeta returns a copy that shares no map with meta.
+// cloneMeta returns a copy that shares no map or pointer with meta.
 func cloneMeta(meta *driver.WorkspaceMeta) *driver.WorkspaceMeta {
 	out := *meta
 	out.Settings.Features, _ = memstore.CloneTree(meta.Settings.Features).(map[string]any)
+	out.Settings.ForceCmk = clonePtr(meta.Settings.ForceCmk)
+	out.Settings.DailyQuotaGb = clonePtr(meta.Settings.DailyQuotaGb)
 
 	return &out
+}
+
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+
+	v := *p
+
+	return &v
 }
 
 // Meta returns a workspace's metadata, synthesizing defaults for one created

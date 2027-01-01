@@ -7,12 +7,12 @@ These are the AWS services CloudEmu has. Follow a link to see the operations. Th
 - [AOSS](./aoss.md): 29 operations
 - [APIGateway](./apigateway.md): 58 operations
 - [APIGatewayV2](./apigatewayv2.md): 34 operations
-- [APS](./aps.md): 21 operations
+- [APS](./aps.md): 44 operations
 - [AppFlow](./appflow.md): 24 operations
 - [AppRunner](./apprunner.md): 27 operations
 - [AppSync](./appsync.md): 49 operations
 - [Athena](./athena.md): 38 operations
-- [Backup](./backup.md): 25 operations
+- [Backup](./backup.md): 78 operations
 - [Batch](./batch.md): 24 operations
 - [Bedrock](./bedrock.md): 65 operations
 - [BedrockAgent](./bedrockagent.md): 32 operations

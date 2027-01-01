@@ -1,6 +1,10 @@
 package driver
 
-import "context"
+import (
+	"context"
+
+	"github.com/stackshy/cloudemu/v2/services/azureidentity"
+)
 
 // MLWorkspaceConfig describes an Azure ML workspace to create or update.
 type MLWorkspaceConfig struct {
@@ -13,16 +17,20 @@ type MLWorkspaceConfig struct {
 	SKUName       string // Basic when empty
 	SKUTier       string // the SKU name when empty
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing workspace
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // MLWorkspaceUpdate carries the mutable fields of a workspace PATCH. A nil
 // pointer means "field absent from the request body", so leave it unchanged.
 type MLWorkspaceUpdate struct {
-	Tags         *map[string]string // nil = no change; non-nil = replace existing tags
-	FriendlyName *string            // nil = no change
-	Description  *string            // nil = no change
-	SKUName      *string            // nil = no change
-	SKUTier      *string            // nil = no change
+	Tags         *map[string]string      // nil = no change; non-nil = replace existing tags
+	FriendlyName *string                 // nil = no change
+	Description  *string                 // nil = no change
+	SKUName      *string                 // nil = no change
+	SKUTier      *string                 // nil = no change
+	Identity     *azureidentity.Identity // nil = no change; type None removes it
 }
 
 // MLWorkspace is a Microsoft.MachineLearningServices/workspaces resource.
@@ -39,6 +47,7 @@ type MLWorkspace struct {
 	DiscoveryURL      string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
@@ -74,6 +83,9 @@ type EndpointConfig struct {
 	Kind          string // online | batch
 	AuthMode      string // Key | AMLToken | AADToken
 	Description   string
+	// Identity is the managed identity; nil on a PUT of an existing endpoint
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // Endpoint is a workspaces/{online,batch}Endpoints resource.
@@ -86,6 +98,7 @@ type Endpoint struct {
 	ScoringURI        string
 	ProvisioningState string
 	Traffic           map[string]int
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
@@ -223,6 +236,9 @@ type RegistryConfig struct {
 	Location      string
 	Description   string
 	Tags          map[string]string
+	// Identity is the managed identity; nil on a PUT of an existing registry
+	// keeps the stored one.
+	Identity *azureidentity.Identity
 }
 
 // Registry is a Microsoft.MachineLearningServices/registries resource.
@@ -233,6 +249,7 @@ type Registry struct {
 	Description       string
 	ProvisioningState string
 	Tags              map[string]string
+	Identity          *azureidentity.Identity `json:",omitempty"`
 	CreatedAt         string
 }
 
