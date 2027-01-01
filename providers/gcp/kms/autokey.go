@@ -2,6 +2,8 @@ package kms
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"slices"
 	"strings"
 
@@ -39,14 +41,11 @@ func autokeyName(parent string) string { return parent + "/autokeyConfig" }
 
 // GetAutokeyConfig returns the settings of parent, unset ones until written.
 func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAutokeyConfig, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	cfg := m.storedAutokey(parent)
+	m.mu.RUnlock()
 
-	cfg, ok := m.autokeys.Get(autokeyName(parent))
-	if !ok {
-		cfg = driver.GCPAutokeyConfig{Parent: parent, State: autokeyStateUninitialized}
-	}
-
+	// The project check asks Resource Manager, so it runs outside the lock.
 	if cfg.KeyProject != "" && !m.keyProjectExists(cfg.KeyProject) {
 		cfg.State = autokeyStateKeyGone
 	}
@@ -54,8 +53,27 @@ func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAut
 	return cfg, nil
 }
 
+// storedAutokey is the config of parent with its etag. The caller holds m.mu.
+func (m *Mock) storedAutokey(parent string) driver.GCPAutokeyConfig {
+	cfg, ok := m.autokeys.Get(autokeyName(parent))
+	if !ok {
+		cfg = driver.GCPAutokeyConfig{Parent: parent, State: autokeyStateUninitialized}
+	}
+
+	cfg.Etag = autokeyEtag(&cfg)
+
+	return cfg
+}
+
+// autokeyEtag is a checksum of what a caller can set.
+func autokeyEtag(cfg *driver.GCPAutokeyConfig) string {
+	sum := sha256.Sum256([]byte(cfg.Parent + "\n" + cfg.KeyProject + "\n" + cfg.ResolutionMode))
+
+	return base64.StdEncoding.EncodeToString(sum[:12])
+}
+
 // UpdateAutokeyConfig writes the key project and resolution mode that mask
-// names.
+// names. An etag in in must be the one of the stored config.
 func (m *Mock) UpdateAutokeyConfig(
 	_ context.Context, in *driver.GCPAutokeyConfig, mask []string,
 ) (driver.GCPAutokeyConfig, error) {
@@ -63,25 +81,43 @@ func (m *Mock) UpdateAutokeyConfig(
 		return driver.GCPAutokeyConfig{}, err
 	}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	// The project check asks Resource Manager, so it runs outside the lock and
+	// again when the stored config changed meanwhile.
+	for {
+		m.mu.RLock()
+		before := m.storedAutokey(in.Parent)
+		m.mu.RUnlock()
 
-	cfg, _ := m.autokeys.Get(autokeyName(in.Parent))
-	cfg.Parent = in.Parent
+		next, err := nextAutokey(before, in, mask)
+		if err != nil {
+			return driver.GCPAutokeyConfig{}, err
+		}
+
+		// Real Cloud KMS checks the caller's permission on the key project,
+		// which no one has on a project that is not there.
+		if next.KeyProject != "" && !m.keyProjectExists(next.KeyProject) {
+			return driver.GCPAutokeyConfig{}, cerrors.Newf(cerrors.PermissionDenied,
+				"Permission 'cloudkms.cryptoKeys.setIamPolicy' denied on %s (or it may not exist)", next.KeyProject)
+		}
+
+		if m.swapAutokey(before.Etag, &next) {
+			return next, nil
+		}
+	}
+}
+
+// nextAutokey is cfg with the fields mask names taken from in.
+func nextAutokey(cfg driver.GCPAutokeyConfig, in *driver.GCPAutokeyConfig, mask []string) (driver.GCPAutokeyConfig, error) {
+	if in.Etag != "" && in.Etag != cfg.Etag {
+		return cfg, cerrors.Newf(cerrors.Aborted, "etag mismatch on %s", autokeyName(in.Parent))
+	}
 
 	if err := applyAutokeyMask(&cfg, in, mask); err != nil {
-		return driver.GCPAutokeyConfig{}, err
+		return cfg, err
 	}
 
 	if cfg.ResolutionMode == autokeyResourceProject && cfg.KeyProject != "" {
-		return driver.GCPAutokeyConfig{}, invalid("key_project must not be set with RESOURCE_PROJECT")
-	}
-
-	// Real Cloud KMS checks the caller's permission on the key project, which
-	// no one has on a project that is not there.
-	if cfg.KeyProject != "" && !m.keyProjectExists(cfg.KeyProject) {
-		return driver.GCPAutokeyConfig{}, cerrors.Newf(cerrors.PermissionDenied,
-			"Permission 'cloudkms.cryptoKeys.setIamPolicy' denied on %s (or it may not exist)", cfg.KeyProject)
+		return cfg, invalid("key_project must not be set with RESOURCE_PROJECT")
 	}
 
 	cfg.State = autokeyStateUninitialized
@@ -89,9 +125,23 @@ func (m *Mock) UpdateAutokeyConfig(
 		cfg.State = autokeyStateActive
 	}
 
-	m.autokeys.Set(autokeyName(in.Parent), cfg)
+	cfg.Etag = autokeyEtag(&cfg)
 
 	return cfg, nil
+}
+
+// swapAutokey stores next unless the config changed since it had etag.
+func (m *Mock) swapAutokey(etag string, next *driver.GCPAutokeyConfig) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.storedAutokey(next.Parent).Etag != etag {
+		return false
+	}
+
+	m.autokeys.Set(autokeyName(next.Parent), *next)
+
+	return true
 }
 
 // checkAutokeyUpdate checks the request itself, before the stored config.
@@ -100,7 +150,8 @@ func checkAutokeyUpdate(in *driver.GCPAutokeyConfig, mask []string) error {
 		return invalid("update_mask is required")
 	}
 
-	if in.KeyProject != "" && !strings.HasPrefix(in.KeyProject, "projects/") {
+	project, ok := strings.CutPrefix(in.KeyProject, "projects/")
+	if in.KeyProject != "" && (!ok || project == "" || strings.Contains(project, "/")) {
 		return invalid("key_project must be in the form projects/{project}")
 	}
 
@@ -129,7 +180,7 @@ func applyAutokeyMask(cfg, in *driver.GCPAutokeyConfig, mask []string) error {
 }
 
 // EffectiveAutokeyConfig returns the settings of parent, else those of the
-// folder a project is in.
+// nearest folder above a project that has settings.
 func (m *Mock) EffectiveAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
 	cfg, err := m.GetAutokeyConfig(ctx, parent)
 	if err != nil || cfg.State != autokeyStateUninitialized {
@@ -151,7 +202,10 @@ func (m *Mock) EffectiveAutokeyConfig(ctx context.Context, parent string) (drive
 			continue
 		}
 
-		return m.GetAutokeyConfig(ctx, "folders/"+r.ID)
+		inherited, err := m.GetAutokeyConfig(ctx, "folders/"+r.ID)
+		if err != nil || inherited.State != autokeyStateUninitialized {
+			return inherited, err
+		}
 	}
 
 	return cfg, nil

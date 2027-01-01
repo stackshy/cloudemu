@@ -22,11 +22,17 @@ type autokeyConfigWire struct {
 	KeyProject               string `json:"keyProject,omitempty"`
 	KeyProjectResolutionMode string `json:"keyProjectResolutionMode,omitempty"`
 	State                    string `json:"state,omitempty"`
+	Etag                     string `json:"etag,omitempty"`
 }
 
 type effectiveAutokeyWire struct {
-	KeyProject               string `json:"keyProject,omitempty"`
-	KeyProjectResolutionMode string `json:"keyProjectResolutionMode,omitempty"`
+	KeyProject               string         `json:"keyProject,omitempty"`
+	KeyProjectResolutionMode string         `json:"keyProjectResolutionMode,omitempty"`
+	Source                   *autokeySource `json:"source,omitempty"`
+}
+
+type autokeySource struct {
+	Name string `json:"name"`
 }
 
 // autokeyParent reads "/v1/{projects|folders}/{id}/autokeyConfig" and
@@ -79,15 +85,20 @@ func (h *Handler) serveAutokey(w http.ResponseWriter, r *http.Request, parent st
 	}
 
 	if effective {
-		gcprest.WriteJSON(w, http.StatusOK,
-			effectiveAutokeyWire{KeyProject: cfg.KeyProject, KeyProjectResolutionMode: cfg.ResolutionMode})
+		out := effectiveAutokeyWire{KeyProject: cfg.KeyProject, KeyProjectResolutionMode: cfg.ResolutionMode}
+		// Only a config someone wrote is a source.
+		if cfg.KeyProject != "" || cfg.ResolutionMode != "" {
+			out.Source = &autokeySource{Name: cfg.Parent + "/" + autokeySeg}
+		}
+
+		gcprest.WriteJSON(w, http.StatusOK, out)
 
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, autokeyConfigWire{
 		Name: cfg.Parent + "/" + autokeySeg, KeyProject: cfg.KeyProject,
-		KeyProjectResolutionMode: cfg.ResolutionMode, State: cfg.State,
+		KeyProjectResolutionMode: cfg.ResolutionMode, State: cfg.State, Etag: cfg.Etag,
 	})
 }
 
@@ -106,7 +117,7 @@ func (h *Handler) patchAutokey(
 	}
 
 	cfg, err = h.kms.UpdateAutokeyConfig(r.Context(), &kmsdriver.GCPAutokeyConfig{
-		Parent: parent, KeyProject: body.KeyProject, ResolutionMode: body.KeyProjectResolutionMode,
+		Parent: parent, KeyProject: body.KeyProject, ResolutionMode: body.KeyProjectResolutionMode, Etag: body.Etag,
 	}, mask)
 
 	return cfg, true, err

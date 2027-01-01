@@ -128,6 +128,7 @@ type GCPAutokeyConfig struct {
 	KeyProject     string // "projects/{id}"
 	ResolutionMode string
 	State          string
+	Etag           string // checksum of the settings; an update may send it back
 }
 
 // CloudKMS is the cloudkms.googleapis.com v1 surface, implemented by the GCP

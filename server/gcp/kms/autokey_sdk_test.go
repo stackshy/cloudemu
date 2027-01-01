@@ -2,11 +2,14 @@ package kms_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"google.golang.org/api/cloudkms/v1"
 	cloudresourcemanager "google.golang.org/api/cloudresourcemanager/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -87,6 +90,21 @@ func TestSDKAutokeyConfig(t *testing.T) {
 	effective, err := svc.Projects.ShowEffectiveAutokeyConfig("projects/in-folder").Do()
 	if err != nil || effective.KeyProject != "projects/demo" {
 		t.Errorf("effective = %+v, %v; want the folder's", effective, err)
+	} else if effective.Source == nil || effective.Source.Name != folder {
+		t.Errorf("effective source = %+v, want %s", effective.Source, folder)
+	}
+
+	_, err = svc.Folders.UpdateAutokeyConfig(folder, &cloudkms.AutokeyConfig{KeyProject: "projects/demo", Etag: "stale"}).
+		UpdateMask("keyProject").Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict {
+		t.Errorf("update with a stale etag = %v, want 409", err)
+	}
+
+	if _, err := svc.Folders.UpdateAutokeyConfig(folder, &cloudkms.AutokeyConfig{KeyProject: "projects/demo", Etag: set.Etag}).
+		UpdateMask("keyProject").Do(); err != nil || set.Etag == "" {
+		t.Errorf("update with etag %q: %v", set.Etag, err)
 	}
 
 	// The project itself still resolves as a Resource Manager project.
