@@ -166,6 +166,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, errors.Newf(errors.InvalidArgument, "user name is required")
 	}
 
+	if err := checkName("userName", cfg.Name, maxUserNameLen); err != nil {
+		return nil, err
+	}
+
 	if m.users.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "user %q already exists", cfg.Name)
 	}
@@ -282,6 +286,10 @@ func (m *Mock) ListUsers(_ context.Context) ([]driver.UserInfo, error) {
 func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.RoleInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.Newf(errors.InvalidArgument, "role name is required")
+	}
+
+	if err := checkName("roleName", cfg.Name, maxRoleNameLen); err != nil {
+		return nil, err
 	}
 
 	if m.roles.Has(cfg.Name) {
@@ -1029,6 +1037,10 @@ func (m *Mock) CreateGroup(
 		return nil, errors.Newf(
 			errors.InvalidArgument, "group name is required",
 		)
+	}
+
+	if err := checkName("groupName", cfg.Name, maxGroupNameLen); err != nil {
+		return nil, err
 	}
 
 	if m.groups.Has(cfg.Name) {
