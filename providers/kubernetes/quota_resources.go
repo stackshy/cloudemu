@@ -206,7 +206,12 @@ func pvcStorageRequest(obj *unstructured.Unstructured) (qty resource.Quantity, s
 }
 
 func pvcStorageClassName(obj *unstructured.Unstructured) string {
+	if sc, found := obj.GetAnnotations()[corev1.BetaStorageClassAnnotation]; found {
+		return sc
+	}
+
 	sc, _, _ := unstructured.NestedString(obj.Object, "spec", "storageClassName")
+
 	return sc
 }
 

@@ -1258,6 +1258,63 @@ func TestResourceQuota_PVCStorageAndStorageClass(t *testing.T) {
 	})
 }
 
+func TestResourceQuota_PVCBetaStorageClassAnnotation(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	const (
+		pvcsURL        = "/api/v1/namespaces/default/persistentvolumeclaims"
+		fastStorageKey = corev1.ResourceName("fast.storageclass.storage.k8s.io/requests.storage")
+		fastPVCsKey    = corev1.ResourceName("fast.storageclass.storage.k8s.io/persistentvolumeclaims")
+	)
+
+	hard := map[corev1.ResourceName]string{
+		fastStorageKey: "5Gi",
+		fastPVCsKey:    "2",
+	}
+	createObject(t, base+quotasPath, newQuota(corev1.ResourceList{
+		fastStorageKey: resource.MustParse("5Gi"),
+		fastPVCsKey:    resource.MustParse("2"),
+	}))
+
+	// Beta annotation alone counts against the fast storage-class quota.
+	betaOnly := newPVC("beta-only", "", "3Gi")
+	betaOnly.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+	createObject(t, base+pvcsURL, betaOnly)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		fastStorageKey: "3Gi",
+		fastPVCsKey:    "1",
+	})
+
+	// Beta annotation takes precedence over spec.storageClassName.
+	betaOverrides := newPVC("beta-overrides-spec", "slow", "3Gi")
+	betaOverrides.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+	wantForbiddenMsg(t, base+pvcsURL, betaOverrides,
+		"exceeded quota: q, requested: fast.storageclass.storage.k8s.io/requests.storage=3Gi")
+
+	// Resizing beta-only over the fast class quota is refused.
+	betaResized := newPVC("beta-only", "", "6Gi")
+	betaResized.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+
+	resp := do(t, http.MethodPut, base+pvcsURL+"/beta-only", mustJSON(t, betaResized))
+	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+
+	var denied metav1.Status
+	mustDecode(t, resp.Body, &denied)
+	resp.Body.Close()
+	assert.Equal(t, metav1.StatusReasonForbidden, denied.Reason)
+	assert.Contains(t, denied.Message, "exceeded quota: q")
+
+	// Empty beta annotation overrides spec.storageClassName (matches Kubernetes helper.GetPersistentVolumeClaimClass).
+	betaEmpty := newPVC("beta-empty-overrides-spec", "fast", "3Gi")
+	betaEmpty.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: ""}
+	createObject(t, base+pvcsURL, betaEmpty)
+	wantQuotaStatus(t, base, hard, map[corev1.ResourceName]string{
+		fastStorageKey: "3Gi",
+		fastPVCsKey:    "1",
+	})
+}
+
 func TestResourceQuota_ClientGoPVCExpansion(t *testing.T) {
 	f := newDelFixture(t)
 	ctx := context.Background()
