@@ -67,6 +67,12 @@ func TestSDKPostgresFlexDatabases(t *testing.T) {
 		t.Fatalf("charset: got %v, want UTF8", got.Properties)
 	}
 
+	// GET on the default postgres database succeeds on a new server: Azure
+	// creates postgres and azure_maintenance with every server.
+	if _, err := dbs.Get(ctx, "rg-1", "srv1", "postgres", nil); err != nil {
+		t.Fatalf("Get postgres: %v", err)
+	}
+
 	pager := dbs.NewListByServerPager("rg-1", "srv1", nil)
 
 	page, err := pager.NextPage(ctx)
@@ -74,8 +80,17 @@ func TestSDKPostgresFlexDatabases(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 
-	if len(page.Value) != 1 {
-		t.Fatalf("got %d databases, want 1", len(page.Value))
+	// The list holds appdb plus the two default databases.
+	names := make(map[string]bool, len(page.Value))
+	for _, db := range page.Value {
+		if db.Name != nil {
+			names[*db.Name] = true
+		}
+	}
+	for _, want := range []string{"postgres", "azure_maintenance", "appdb"} {
+		if !names[want] {
+			t.Errorf("database %q missing from list; got %v", want, names)
+		}
 	}
 
 	delPoller, err := dbs.BeginDelete(ctx, "rg-1", "srv1", "appdb", nil)
