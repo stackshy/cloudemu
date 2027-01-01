@@ -1022,6 +1022,8 @@ services/cache/driver.RedisInstances.CheckKeyRequest(context.Context, string, sc
 services/cache/driver.RedisInstances.GetCacheInScope(context.Context, string, scope.Scope) (*CacheInfo, error)
 services/cache/driver.RedisInstances.ParentCache(context.Context, string, scope.Scope) (*CacheInfo, error)
 services/cache/driver.RedisInstances.UpdateCacheInScope(context.Context, CacheConfig) (*CacheInfo, error)
+services/cache/driver.RedisLocations.GetRedisLocation(context.Context, string) (*RedisLocation, error)
+services/cache/driver.RedisLocations.ListRedisLocations(context.Context) ([]RedisLocation, error)
 services/cache/driver.ReplicationGroupDescriptionModifier.ModifyReplicationGroupDescription(context.Context, string, string) (*ReplicationGroup, error)
 services/cache/driver.ReplicationGroupParameterGroupModifier.ModifyReplicationGroupParameterGroup(context.Context, string, string) (*ReplicationGroup, error)
 services/cache/driver.ReplicationGroupSettingsChecker.CheckReplicationGroupSettings(context.Context, ReplicationGroupSettings) error
