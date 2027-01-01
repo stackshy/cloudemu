@@ -1,0 +1,63 @@
+== unknown HA mode on a create
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"invalid highAvailability.mode: Bogus"}}
+== create without an HA mode
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv","name":"srv","type":"Microsoft.DBforPostgreSQL/flexibleServers","location":"eastus","sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"administratorLogin":"adm","state":"Ready","fullyQualifiedDomainName":"srv.postgres.database.azure.com","storage":{"storageSizeGB":32},"backup":{"backupRetentionDays":7},"highAvailability":{"mode":"Disabled","state":"NotEnabled"},"createMode":null,"sourceServerResourceId":null,"network":{"publicNetworkAccess":"Enabled"},"replicationRole":"Primary","replicaCapacity":5,"replica":{"role":"Primary","capacity":5}}}
+== get the default HA mode
+200 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv","name":"srv","type":"Microsoft.DBforPostgreSQL/flexibleServers","location":"eastus","sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"administratorLogin":"adm","state":"Ready","fullyQualifiedDomainName":"srv.postgres.database.azure.com","storage":{"storageSizeGB":32},"backup":{"backupRetentionDays":7},"highAvailability":{"mode":"Disabled","state":"NotEnabled"},"createMode":null,"sourceServerResourceId":null,"network":{"publicNetworkAccess":"Enabled"},"replicationRole":"Primary","replicaCapacity":5,"replica":{"role":"Primary","capacity":5}}}
+== create with a name of another resource group
+409 application/json
+{"error":{"code":"ServerNameAlreadyExists","message":"Specified server name is already used."}}
+== unknown HA mode with a name of another resource group
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"invalid highAvailability.mode: Bogus"}}
+== unknown HA mode on an update
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"invalid highAvailability.mode: Bogus"}}
+== unknown HA mode on an update of a missing server
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"invalid highAvailability.mode: Bogus"}}
+== update a missing server
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"Postgres Flex server \"ghost\" not found"}}
+== update from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== put the server again
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv","name":"srv","type":"Microsoft.DBforPostgreSQL/flexibleServers","location":"eastus","tags":{"a":"b"},"sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"administratorLogin":"adm","state":"Ready","fullyQualifiedDomainName":"srv.postgres.database.azure.com","storage":{"storageSizeGB":32},"backup":{"backupRetentionDays":7},"highAvailability":{"mode":"SameZone","state":"Healthy"},"createMode":null,"sourceServerResourceId":null,"network":{"publicNetworkAccess":"Enabled"},"replicationRole":"Primary","replicaCapacity":5,"replica":{"role":"Primary","capacity":5}}}
+== disable HA
+202 application/json
+{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv","name":"srv","type":"Microsoft.DBforPostgreSQL/flexibleServers","location":"eastus","tags":{"a":"b"},"sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"administratorLogin":"adm","state":"Ready","fullyQualifiedDomainName":"srv.postgres.database.azure.com","storage":{"storageSizeGB":32},"backup":{"backupRetentionDays":7},"highAvailability":{"mode":"Disabled","state":"NotEnabled"},"createMode":null,"sourceServerResourceId":null,"network":{"publicNetworkAccess":"Enabled"},"replicationRole":"Primary","replicaCapacity":5,"replica":{"role":"Primary","capacity":5}}}
+== get a missing server
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"Postgres Flex server \"ghost\" not found"}}
+== get from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== start from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== stop a missing server
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"Postgres Flex server \"ghost\" not found"}}
+== restart from another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== databases of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== firewall rules of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== configurations of another resource group
+404 application/json
+{"error":{"code":"ResourceNotFound","message":"server srv not found"}}
+== list
+200 application/json
+{"value":[{"id":"/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/rg/providers/Microsoft.DBforPostgreSQL/flexibleServers/srv","name":"srv","type":"Microsoft.DBforPostgreSQL/flexibleServers","location":"eastus","tags":{"a":"b"},"sku":{"name":"Standard_B1ms","tier":"Burstable"},"properties":{"administratorLogin":"adm","state":"Ready","fullyQualifiedDomainName":"srv.postgres.database.azure.com","storage":{"storageSizeGB":32},"backup":{"backupRetentionDays":7},"highAvailability":{"mode":"Disabled","state":"NotEnabled"},"createMode":null,"sourceServerResourceId":null,"network":{"publicNetworkAccess":"Enabled"},"replicationRole":"Primary","replicaCapacity":5,"replica":{"role":"Primary","capacity":5}}}]}
+== unknown HA mode on a restore
+400 application/json
+{"error":{"code":"InvalidParameterValue","message":"invalid highAvailability.mode: Bogus"}}

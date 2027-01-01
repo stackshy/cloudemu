@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -135,7 +137,7 @@ func TestChildrenFollowServerAndSnapshot(t *testing.T) {
 		requireNoError(t, err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	m := newTestMock()
@@ -161,7 +163,7 @@ func TestCheckServerName(t *testing.T) {
 	m := serversMock(t, "taken")
 
 	for name, want := range map[string]string{"free": "", "taken": "AlreadyExists", "ab": "Invalid", "Upper": "Invalid"} {
-		res, err := m.CheckServerName(context.Background(), name)
+		res, err := m.CheckServerName(context.Background(), name, "Microsoft.DBforPostgreSQL/flexibleServers")
 		requireNoError(t, err)
 
 		if res.Reason != want || res.Available != (want == "") {
@@ -188,7 +190,7 @@ func TestConcurrentChildren(t *testing.T) {
 			_, _ = m.ListVirtualEndpoints(ctx, "main")
 			_, _ = m.ListConfigurations(ctx, "main")
 			_, _ = m.ListServerAdministrators(ctx, "main")
-			_, _ = m.Snapshot(ctx, true)
+			_, _ = snapshottest.Take(ctx, m, snapshot.Options{})
 			_ = m.RebootInstance(ctx, "main")
 
 			if i == 8 {

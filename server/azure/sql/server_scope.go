@@ -1,9 +1,7 @@
 package sql
 
 import (
-	"errors"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -11,10 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const (
-	resourceCheckName = "checkNameAvailability"
-	serverNameType    = providerName + "/" + resourceServers
-)
+const resourceCheckName = "checkNameAvailability"
 
 func requestScope(rp *azurearm.ResourcePath) scope.Scope {
 	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
@@ -36,28 +31,20 @@ func ownPath(rp *azurearm.ResourcePath, owner scope.Scope, name string) *azurear
 // findServer returns the server rp names, or a NotFound error when there is
 // none in the request's resource group.
 func (h *Handler) findServer(r *http.Request, rp *azurearm.ResourcePath) (*rdsdriver.Cluster, error) {
+	if sc, ok := h.db.(rdsdriver.ScopedClusters); ok {
+		return sc.GetClusterInScope(r.Context(), rp.ResourceName, requestScope(rp))
+	}
+
 	clusters, err := h.db.DescribeClusters(r.Context(), []string{rp.ResourceName})
 	if err != nil {
 		return nil, err
 	}
 
-	if len(clusters) == 0 || !clusters[0].Scope.VisibleIn(requestScope(rp)) {
+	if len(clusters) == 0 {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", rp.ResourceName)
 	}
 
 	return &clusters[0], nil
-}
-
-// writeErr writes err with the ARM code it names, or with the default code of
-// its canonical error. Azure answers a taken name with 400.
-func writeErr(w http.ResponseWriter, err error) {
-	var ae *rdsdriver.AzureServerError
-	if errors.As(err, &ae) {
-		azurearm.WriteError(w, http.StatusBadRequest, ae.Code, cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
 }
 
 // writeDeleted answers a DELETE: 200, or 204 when there was nothing to delete.
@@ -68,7 +55,7 @@ func writeDeleted(w http.ResponseWriter, err error) {
 	case cerrors.IsNotFound(err):
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 	}
 }
 
@@ -103,16 +90,9 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !strings.EqualFold(body.Type, serverNameType) {
-		azurearm.WriteError(w, http.StatusBadRequest, "UnknownNameType",
-			"An unknown name type was encountered during a name availability check.")
-
-		return
-	}
-
-	res, err := checker.CheckServerName(r.Context(), body.Name)
+	res, err := checker.CheckServerName(r.Context(), body.Name, body.Type)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

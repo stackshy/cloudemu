@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -28,7 +30,7 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	_, err := m.CreateManagedDatabase(ctx, rdsdriver.ManagedDatabaseConfig{Instance: "mi-gone", Name: "db1"})
 	requireNoError(t, err)
 
-	requireNoError(t, m.PurgeResourceGroup(ctx, "S1", "rg1"))
+	requireNoError(t, m.Purge(ctx, scope.Scope{Subscription: "S1", ResourceGroup: "rg1"}))
 
 	tests := []struct {
 		name string
@@ -49,36 +51,29 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	}
 }
 
-// TestRestoreKeepsManagedInstanceScopeUnknown covers a snapshot taken before
-// managed instances recorded their scope. The network of an instance may live in
-// another resource group, so a purge of the network's group must not take it.
-func TestRestoreKeepsManagedInstanceScopeUnknown(t *testing.T) {
+// A restored managed instance keeps its scope, so deleting its resource group
+// still takes it.
+func TestPurgeRestoredManagedInstance(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
+	in := scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}
 
-	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", SubnetID: subnetIn("net-rg")})
+	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "mi", SubnetID: subnetIn("rg1"), Scope: in})
 	requireNoError(t, err)
 
-	data, err := src.Snapshot(ctx, true)
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()
-	requireNoError(t, dst.Restore(ctx, data))
-	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "net-rg"))
+	requireNoError(t, dst.Restore(ctx, seg))
 
-	mi, err := dst.GetManagedInstance(ctx, "legacy")
+	mi, err := dst.GetManagedInstance(ctx, "mi")
 	requireNoError(t, err)
-	assertEqual(t, scope.Scope{}, mi.Scope)
+	assertEqual(t, in, mi.Scope)
 
-	// The first group that writes to it owns it, and its purge removes it.
-	app := scope.Scope{Subscription: "s1", ResourceGroup: "app-rg"}
+	requireNoError(t, dst.Purge(ctx, in))
 
-	mi, err = dst.UpdateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", Scope: app})
-	requireNoError(t, err)
-	assertEqual(t, app, mi.Scope)
-	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "app-rg"))
-
-	if _, err := dst.GetManagedInstance(ctx, "legacy"); err == nil {
-		t.Error("claimed instance survived its group's purge")
+	if _, err := dst.GetManagedInstance(ctx, "mi"); err == nil {
+		t.Error("restored instance survived its group's purge")
 	}
 }

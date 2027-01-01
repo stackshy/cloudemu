@@ -60,9 +60,9 @@ func (h *Handler) createSelection(w http.ResponseWriter, r *http.Request, planID
 	}
 
 	writeJSON(w, map[string]any{
-		"BackupPlanId": s.BackupPlanID,
-		"CreationDate": epochSeconds(s.CreationDate),
-		"SelectionId":  s.SelectionID,
+		fieldBackupPlanID: s.BackupPlanID,
+		fieldCreationDate: epochSeconds(s.CreationDate),
+		fieldSelectionID:  s.SelectionID,
 	})
 }
 
@@ -75,9 +75,9 @@ func (h *Handler) getSelection(w http.ResponseWriter, r *http.Request, planID, s
 	}
 
 	body := map[string]any{
-		"BackupPlanId":    s.BackupPlanID,
-		"SelectionId":     s.SelectionID,
-		"CreationDate":    epochSeconds(s.CreationDate),
+		fieldBackupPlanID: s.BackupPlanID,
+		fieldSelectionID:  s.SelectionID,
+		fieldCreationDate: epochSeconds(s.CreationDate),
 		"BackupSelection": toSelectionBody(&s.Body),
 	}
 	putString(body, "CreatorRequestId", s.CreatorRequestID)
@@ -91,7 +91,7 @@ func (h *Handler) deleteSelection(w http.ResponseWriter, r *http.Request, planID
 		return
 	}
 
-	writeJSON(w, map[string]any{"BackupPlanId": planID, "SelectionId": selectionID})
+	writeJSON(w, map[string]any{fieldBackupPlanID: planID, fieldSelectionID: selectionID})
 }
 
 func (h *Handler) listSelections(w http.ResponseWriter, r *http.Request, planID string) {
@@ -106,12 +106,12 @@ func (h *Handler) listSelections(w http.ResponseWriter, r *http.Request, planID 
 
 	for _, s := range selections {
 		item := map[string]any{
-			"SelectionId":  s.SelectionID,
-			"BackupPlanId": s.BackupPlanID,
-			"CreationDate": epochSeconds(s.CreationDate),
+			fieldSelectionID:  s.SelectionID,
+			fieldBackupPlanID: s.BackupPlanID,
+			fieldCreationDate: epochSeconds(s.CreationDate),
 		}
 		putString(item, "SelectionName", s.Body.SelectionName)
-		putString(item, "IamRoleArn", s.Body.IamRoleArn)
+		putString(item, fieldIamRoleArn, s.Body.IamRoleArn)
 		putString(item, "CreatorRequestId", s.CreatorRequestID)
 		list = append(list, item)
 	}

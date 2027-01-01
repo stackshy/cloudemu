@@ -2,6 +2,7 @@ package databricks_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -173,6 +174,37 @@ func TestSDKJobLifecycle(t *testing.T) {
 
 	if err = w.Jobs.DeleteByJobId(ctx, created.JobId); err != nil {
 		t.Fatalf("Delete: %v", err)
+	}
+}
+
+// TestSDKJobReset covers Jobs.Reset: the new settings replace the old ones
+// whole, and an unknown job is RESOURCE_DOES_NOT_EXIST.
+func TestSDKJobReset(t *testing.T) {
+	w := newWorkspace(t)
+	ctx := context.Background()
+
+	created, err := w.Jobs.Create(ctx, jobs.CreateJob{Name: "job-1", MaxConcurrentRuns: 3})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	next := jobs.JobSettings{Name: "job-2", TimeoutSeconds: 60}
+	if err = w.Jobs.Reset(ctx, jobs.ResetJob{JobId: created.JobId, NewSettings: next}); err != nil {
+		t.Fatalf("Reset: %v", err)
+	}
+
+	got, err := w.Jobs.GetByJobId(ctx, created.JobId)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if s := got.Settings; s == nil || s.Name != "job-2" || s.TimeoutSeconds != 60 || s.MaxConcurrentRuns == 3 {
+		t.Fatalf("settings after reset: %+v, want name job-2, timeout 60 and no max_concurrent_runs 3", s)
+	}
+
+	err = w.Jobs.Reset(ctx, jobs.ResetJob{JobId: created.JobId + 1, NewSettings: next})
+	if !errors.Is(err, databricks.ErrResourceDoesNotExist) {
+		t.Fatalf("Reset of an unknown job: %v, want RESOURCE_DOES_NOT_EXIST", err)
 	}
 }
 

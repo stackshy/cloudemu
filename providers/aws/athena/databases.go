@@ -22,8 +22,6 @@ func (m *Mock) GetDatabase(ctx context.Context, catalogName, databaseName string
 		return nil, err
 	}
 
-	m.importLegacyDatabases(ctx)
-
 	db, err := m.catalog.GetDatabase(ctx, catalogID, databaseName)
 	if err != nil {
 		if cerrors.IsNotFound(err) {
@@ -49,8 +47,6 @@ func (m *Mock) ListDatabases(ctx context.Context, catalogName string, page drive
 		return nil, "", err
 	}
 
-	m.importLegacyDatabases(ctx)
-
 	dbs, err := allDatabases(ctx, m.catalog, catalogID)
 	if err != nil {
 		return nil, "", catalogFailure(err)
@@ -70,8 +66,6 @@ func (m *Mock) GetTableMetadata(ctx context.Context, catalogName, databaseName, 
 	if err != nil {
 		return nil, err
 	}
-
-	m.importLegacyDatabases(ctx)
 
 	tbl, err := m.catalog.GetTable(ctx, catalogID, databaseName, tableName)
 	if err != nil {
@@ -101,8 +95,6 @@ func (m *Mock) ListTableMetadata(
 	if err != nil {
 		return nil, "", err
 	}
-
-	m.importLegacyDatabases(ctx)
 
 	tables, err := allTables(ctx, m.catalog, catalogID, databaseName)
 	if err != nil {
@@ -173,7 +165,7 @@ func catalogFailure(err error) error {
 		ex = driver.ExInvalidRequest
 	}
 
-	return &driver.APIError{Exception: ex, Err: cerrors.New(code, cerrors.Message(err))}
+	return cerrors.NewReason(code, ex, cerrors.Message(err))
 }
 
 func databaseFromGlue(db *gluedriver.Database) driver.Database {

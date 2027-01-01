@@ -1,16 +1,18 @@
 package s3
 
 import (
+	"cmp"
 	"context"
 	"crypto/md5" //nolint:gosec // S3 object ETags are defined as MD5 digests, not a security primitive
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
-	"net/http"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -29,19 +31,29 @@ const (
 	s3DefaultMaxKeys       = 1000
 	s3TimeFormat           = "2006-01-02T15:04:05Z"
 	hoursPerDay            = 24
-	// s3DefaultContentType is the Content-Type S3 assigns when a CopyObject with
-	// REPLACE metadata supplies none. Real S3 uses "binary/octet-stream".
+	// s3DefaultContentType is the Content-Type of an object stored without one.
+	// S3 uses "binary/octet-stream", not "application/octet-stream".
 	s3DefaultContentType = "binary/octet-stream"
+
+	reasonMalformedXML = "MalformedXML"
+
+	// reasonMalformedPolicy is the S3 error of a bucket policy S3 cannot read.
+	reasonMalformedPolicy = "MalformedPolicy"
+	// rawConfigPolicy is the RawBucketConfig sub-resource of a bucket policy,
+	// the one configuration document S3 requires to be JSON.
+	rawConfigPolicy = "policy"
 )
 
 var (
-	_ driver.Bucket            = (*Mock)(nil)
-	_ driver.VersionedBucket   = (*Mock)(nil)
-	_ driver.RawBucketConfig   = (*Mock)(nil)
-	_ driver.ObjectCopier      = (*Mock)(nil)
-	_ driver.RegionalBucket    = (*Mock)(nil)
-	_ driver.SystemPropsBucket = (*Mock)(nil)
-	_ driver.ObjectLockBucket  = (*Mock)(nil)
+	_ driver.Bucket              = (*Mock)(nil)
+	_ driver.VersionedBucket     = (*Mock)(nil)
+	_ driver.RawBucketConfig     = (*Mock)(nil)
+	_ driver.ObjectCopier        = (*Mock)(nil)
+	_ driver.RegionalBucket      = (*Mock)(nil)
+	_ driver.SystemPropsBucket   = (*Mock)(nil)
+	_ driver.ObjectLockBucket    = (*Mock)(nil)
+	_ driver.MultipartTagger     = (*Mock)(nil)
+	_ driver.BucketNotifications = (*Mock)(nil)
 )
 
 // objectLock is the S3 Object Lock state carried by a single object version: a
@@ -84,11 +96,8 @@ func (l objectLock) blocksDelete(now time.Time, bypassGovernance bool) bool {
 }
 
 type s3Object struct {
-	Key string
-	// Data is the in-memory object bytes, or nil when a StorageEngine holds the
-	// bytes instead. Size is tracked independently so metadata (Head/List) stays
-	// correct once Data has been offloaded to the engine.
-	Data         []byte
+	Key          string
+	Data         memstore.Body
 	Size         int64
 	ContentType  string
 	ETag         string
@@ -111,15 +120,17 @@ type s3Object struct {
 }
 
 // s3Version is one entry in a key's version history (a stored object or a
-// delete marker), oldest-first within bucketMeta.versions.
+// delete marker), oldest-first within versionState.versions.
 type s3Version struct {
 	versionID    string
-	data         []byte
+	data         memstore.Body
 	size         int64
 	contentType  string
 	etag         string
 	lastModified string
 	metadata     map[string]string
+	// tags are the version's object tags. Each version keeps its own.
+	tags         map[string]string
 	deleteMarker bool
 	// systemProps are the version's S3 system-defined properties and storage
 	// class, so a version that becomes current again keeps them.
@@ -139,74 +150,76 @@ type multipartUpload struct {
 	// tags is the create-time object tag set (S3 x-amz-tagging on
 	// CreateMultipartUpload), applied to the object when the upload completes.
 	tags map[string]string
-	// mu guards parts: the SDK uploader sends parts concurrently (UploadPart
-	// writes) while ListParts/CompleteMultipartUpload read them.
-	mu        sync.Mutex
-	parts     map[int][]byte
+	// parts holds each part's bytes keyed by part number: the SDK uploader
+	// sends parts concurrently while ListParts/CompleteMultipartUpload read them.
+	parts     *memstore.Store[[]byte] //clonegen:share
 	createdAt string
 }
 
+// bucketMeta is a stored bucket. Its own fields never change after create;
+// everything that does lives behind objects, multiparts, config and vers.
 type bucketMeta struct {
 	Name       string
 	Region     string
 	CreatedAt  string
-	objects    *memstore.Store[*s3Object]
-	lifecycle  *driver.LifecycleConfig
-	multiparts *memstore.Store[*multipartUpload]
-	// objectLockEnabled records whether the bucket was created with S3 Object
-	// Lock enabled (x-amz-bucket-object-lock-enabled), which also forces
-	// versioning on. Guarded by versionsMu (set alongside versionStatus).
-	objectLockEnabled bool
-	// lockDefault is the bucket's default Object Lock retention (nil = none),
-	// applied to new versions written without an explicit retention. Guarded by
-	// versionsMu.
-	lockDefault *objectLockDefault
-	// versionStatus is "" (never configured), "Enabled", or "Suspended".
-	// versionsMu guards versionStatus and the versions history map; versions
-	// maps a key to its ordered (oldest-first) version chain.
-	versionStatus string
-	versionsMu    sync.Mutex
-	versions      map[string][]*s3Version
-	// removed keeps the seq of each permanently deleted version ID, so a listing
-	// can resume after it. versionSeq is the last seq handed out. Both are
-	// guarded by versionsMu.
-	removed       map[string]map[string]uint64
-	versionSeq    uint64
-	policy        *driver.BucketPolicy
-	corsConfig    *driver.CORSConfig
-	encryption    *driver.EncryptionConfig
+	objects    *memstore.Store[*s3Object]        //clonegen:share
+	multiparts *memstore.Store[*multipartUpload] //clonegen:share
+	config     *memstore.Cell[bucketConfig]      //clonegen:share
+	// vers holds the versioning settings and the version history. Every writer
+	// of objects runs inside vers.Mutate, so a check of the current object and
+	// the write that depends on it cannot be split by another writer.
+	vers *memstore.Cell[versionState] //clonegen:share
+}
+
+// bucketConfig is a bucket's configuration sub-resources. The config documents
+// are replaced, never edited in place, so clones share them.
+type bucketConfig struct {
+	lifecycle     *driver.LifecycleConfig  //clonegen:share
+	policy        *driver.BucketPolicy     //clonegen:share
+	corsConfig    *driver.CORSConfig       //clonegen:share
+	encryption    *driver.EncryptionConfig //clonegen:share
 	tags          map[string]string
-	notifications []BucketNotification
+	notifications []driver.BucketNotification
+	// metrics holds the request metrics configurations, sorted by ID.
+	metrics []driver.MetricsConfiguration //clonegen:share
 	// rawConfigs holds opaque configuration sub-resource documents (policy, cors,
 	// encryption, lifecycle, website, …) exactly as written, so the wire handler
-	// can echo them back byte-for-byte. Guarded by rawConfigMu.
-	rawConfigMu sync.Mutex
-	rawConfigs  map[string][]byte
+	// can echo them back byte-for-byte.
+	rawConfigs map[string][]byte
 }
 
-// Notification target kinds for a bucket-notification configuration.
-const (
-	NotifyQueue  = "queue"
-	NotifyTopic  = "topic"
-	NotifyLambda = "lambda"
-)
-
-// NotificationFilterRule is one S3Key name-filter rule of a bucket notification:
-// Name is "prefix" or "suffix", Value the object-key fragment to match.
-type NotificationFilterRule struct {
-	Name  string
-	Value string
+// versionState is a bucket's versioning settings and version history.
+type versionState struct {
+	// objectLockEnabled records whether the bucket was created with S3 Object
+	// Lock enabled (x-amz-bucket-object-lock-enabled), which also forces
+	// versioning on.
+	objectLockEnabled bool
+	// lockDefault is the bucket's default Object Lock retention (nil = none),
+	// applied to new versions written without an explicit retention.
+	lockDefault *objectLockDefault
+	// versionStatus is "" (never configured), "Enabled", or "Suspended".
+	versionStatus string
+	// versions maps a key to its ordered (oldest-first) version chain.
+	versions map[string][]*s3Version
+	// keys orders the keys of versions for the listings.
+	keys *memstore.Store[struct{}] //clonegen:share
+	// removed keeps the seq of each permanently deleted version ID, so a listing
+	// can resume after it. versionSeq is the last seq handed out.
+	removed    map[string]map[string]uint64
+	versionSeq uint64
 }
 
-// BucketNotification is one S3 bucket-notification target: an SQS queue, SNS
-// topic, or Lambda function that receives events whose names match one of Events
-// and whose object key satisfies every S3Key filter rule.
-type BucketNotification struct {
-	ID      string
-	Target  string // NotifyQueue / NotifyTopic / NotifyLambda
-	ARN     string
-	Events  []string
-	Filters []NotificationFilterRule
+// newBucket returns an empty bucket record.
+func newBucket(name, region, createdAt string) *bucketMeta {
+	return &bucketMeta{
+		Name:       name,
+		Region:     region,
+		CreatedAt:  createdAt,
+		objects:    memstore.New[*s3Object](),
+		multiparts: memstore.New[*multipartUpload](),
+		config:     memstore.NewCell(bucketConfig{}),
+		vers:       memstore.NewCell(versionState{keys: memstore.New[struct{}]()}),
+	}
 }
 
 // SQSDeliverer delivers an S3 event notification into an SQS queue by ARN. The
@@ -277,50 +290,70 @@ func (m *Mock) SetLambdaInvoker(i LambdaInvoker) {
 	m.lambda = i
 }
 
-// SetMonitoring sets the monitoring backend for auto-metric generation.
+// SetMonitoring sets the monitoring backend that gets the request metrics.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, unit string, dims map[string]string) {
-	if m.monitoring == nil {
-		return
-	}
-
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: "AWS/S3", MetricName: metricName, Value: value, Unit: unit,
-		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
-	}})
+// engineRef addresses the bytes of an object in the storage engine.
+func (m *Mock) engineRef(bucket, key string) config.StorageRef {
+	return config.StorageRef{Namespace: "aws/s3/" + m.opts.AccountID, Bucket: bucket, Key: key}
 }
 
-// engineStore persists an object's bytes to the configured StorageEngine. It is
-// a no-op (nil) when no engine is wired, so the in-memory Data stays the source
-// of truth.
-func (m *Mock) engineStore(ctx context.Context, bucket, key, version, contentType string, data []byte, metadata map[string]string) error {
-	return storageengine.Put(ctx, m.opts.StorageEngine, config.StorageObject{
-		Bucket: bucket, Key: key, Version: version, Data: data,
+// newBody returns the body of an object about to be stored, in the storage
+// engine when one is configured.
+func (m *Mock) newBody(
+	ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string,
+) (memstore.Body, error) {
+	ref := m.engineRef(bucket, key)
+
+	return storageengine.Store(ctx, m.opts.StorageEngine, config.StorageObject{
+		Namespace: ref.Namespace, Bucket: ref.Bucket, Key: ref.Key, Data: data,
 		ContentType: contentType, Metadata: metadata,
 	})
 }
 
-// engineLoad returns the object bytes to serve, preferring the in-memory copy
-// and falling back to the StorageEngine only when the bytes have been offloaded
-// (inMemory == nil). With no engine wired it returns inMemory unchanged.
-func (m *Mock) engineLoad(ctx context.Context, ref config.StorageRef, inMemory []byte) ([]byte, error) {
-	if m.opts.StorageEngine == nil || inMemory != nil {
-		return inMemory, nil
+// editKey runs fn, which changes the object or the versions of key, inside
+// vers.Mutate. The bodies no version uses after it leave the storage engine.
+func (m *Mock) editKey(ctx context.Context, bkt *bucketMeta, key string, fn func(vs *versionState) error) error {
+	if m.opts.StorageEngine == nil {
+		return bkt.vers.Mutate(fn)
 	}
 
-	loaded, ok, err := storageengine.Get(ctx, m.opts.StorageEngine, ref)
-	if err != nil {
-		return nil, err
+	var gone []memstore.Body
+
+	err := bkt.vers.Mutate(func(vs *versionState) error {
+		before := bodiesLocked(bkt, vs, key)
+
+		if err := fn(vs); err != nil {
+			return err
+		}
+
+		gone = storageengine.Dropped(before, bodiesLocked(bkt, vs, key))
+
+		return nil
+	})
+	if err == nil {
+		storageengine.Retire(ctx, m.opts.StorageEngine, gone...)
 	}
 
-	if ok {
-		return loaded, nil
+	return err
+}
+
+// bodiesLocked returns the bodies of key's current object and versions. Callers
+// run it inside bkt.vers.Mutate.
+func bodiesLocked(bkt *bucketMeta, vs *versionState, key string) []memstore.Body {
+	var out []memstore.Body
+
+	if obj, ok := bkt.objects.Get(key); ok {
+		out = append(out, obj.Data)
 	}
 
-	return inMemory, nil
+	for _, v := range vs.versions[key] {
+		out = append(out, v.data)
+	}
+
+	return out
 }
 
 // New creates a new S3 mock.
@@ -350,21 +383,16 @@ func (m *Mock) CreateBucketInRegion(_ context.Context, name, region string) erro
 	// Enforce the global S3 name namespace: a name held in ANY region blocks the
 	// create with BucketAlreadyExists, matching real S3. Reserving before the
 	// local Set also guards two concurrent regions racing the same name.
-	if !m.bucketNames.reserve(name) {
+	createdAt := m.opts.Clock.Now().UTC().Format(s3TimeFormat)
+	if !m.bucketNames.reserve(driver.BucketInfo{Name: name, Region: m.opts.Region, CreatedAt: createdAt}) {
 		return cerrors.Newf(cerrors.AlreadyExists, "bucket %q already exists", name)
 	}
 
-	if region == "" {
+	if region = bucketRegion(region); region == "" {
 		region = m.opts.Region
 	}
 
-	m.buckets.Set(name, &bucketMeta{
-		Name:       name,
-		Region:     region,
-		CreatedAt:  m.opts.Clock.Now().UTC().Format(s3TimeFormat),
-		objects:    memstore.New[*s3Object](),
-		multiparts: memstore.New[*multipartUpload](),
-	})
+	m.buckets.Set(name, newBucket(name, region, createdAt))
 
 	return nil
 }
@@ -398,10 +426,7 @@ func (m *Mock) DeleteBucket(_ context.Context, name string) error {
 // hasVersionHistory reports whether the bucket retains any object version or
 // delete marker in its version history.
 func (b *bucketMeta) hasVersionHistory() bool {
-	b.versionsMu.Lock()
-	defer b.versionsMu.Unlock()
-
-	for _, chain := range b.versions {
+	for _, chain := range b.vers.Load().versions {
 		if len(chain) > 0 {
 			return true
 		}
@@ -481,23 +506,29 @@ func (m *Mock) putObject(
 	ctx context.Context, bkt *bucketMeta, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, props *driver.ObjectSystemProps, lock objectLock,
 ) error {
-	obj := m.newObject(key, data, contentType, metadata)
+	obj, err := m.newObject(ctx, bucket, key, data, contentType, metadata)
+	if err != nil {
+		return err
+	}
+
 	if props != nil {
 		obj.SystemProps = *props
 	}
 
 	obj.lock = lock
 
-	if err := m.storeObject(bkt, key, obj); err != nil {
+	if err := m.storeObject(ctx, bkt, key, obj); err != nil {
 		return err
 	}
 
-	return m.afterPut(ctx, bkt, bucket, key, obj, data, contentType, metadata)
+	m.notifyObjectCreated(ctx, bkt, bucket, key, obj.Size, obj.ETag, obj.VersionID)
+
+	return nil
 }
 
 // PutObjectConditional implements driver.ConditionalBucket: it writes the object
 // only if the If-None-Match / If-Match precondition holds, evaluating the guard
-// and the store atomically under versionsMu so concurrent create-if-absent
+// and the store atomically inside vers.Mutate so concurrent create-if-absent
 // writers cannot both win. A failed precondition returns a FailedPrecondition
 // error (mapped to 412 by the wire handler) and leaves any existing object
 // untouched.
@@ -510,14 +541,16 @@ func (m *Mock) PutObjectConditional(
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	obj := m.newObject(key, data, contentType, metadata)
-	if err := m.storeObjectConditional(bkt, key, obj, pre); err != nil {
+	obj, err := m.newObject(ctx, bucket, key, data, contentType, metadata)
+	if err != nil {
 		return nil, err
 	}
 
-	if err := m.afterPut(ctx, bkt, bucket, key, obj, data, contentType, metadata); err != nil {
+	if err := m.storeObjectConditional(ctx, bkt, key, obj, pre); err != nil {
 		return nil, err
 	}
+
+	m.notifyObjectCreated(ctx, bkt, bucket, key, obj.Size, obj.ETag, obj.VersionID)
 
 	return &driver.ObjectInfo{
 		Key:          key,
@@ -532,45 +565,25 @@ func (m *Mock) PutObjectConditional(
 
 // newObject builds a fresh current-object record from a PutObject body, copying
 // the bytes so a later caller mutation cannot alias stored data.
-func (m *Mock) newObject(key string, data []byte, contentType string, metadata map[string]string) *s3Object {
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
+func (m *Mock) newObject(
+	ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string,
+) (*s3Object, error) {
+	contentType = cmp.Or(contentType, s3DefaultContentType)
+
+	body, err := m.newBody(ctx, bucket, key, data, contentType, metadata)
+	if err != nil {
+		return nil, err
+	}
 
 	return &s3Object{
 		Key:          key,
-		Data:         dataCopy,
+		Data:         body,
 		Size:         int64(len(data)),
 		ContentType:  contentType,
 		ETag:         md5Hex(data),
 		LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
 		Metadata:     maps.Clone(metadata),
-	}
-}
-
-// afterPut runs the side effects shared by every PutObject variant: persist the
-// bytes to a configured storage engine, emit request metrics, and fire the
-// s3:ObjectCreated notification. storeObject has already stamped obj.VersionID,
-// so the engine ref matches what GetObject reads back.
-func (m *Mock) afterPut(
-	ctx context.Context, bkt *bucketMeta, bucket, key string, obj *s3Object,
-	data []byte, contentType string, metadata map[string]string,
-) error {
-	if err := m.engineStore(ctx, bucket, key, obj.VersionID, contentType, data, metadata); err != nil {
-		return err
-	}
-
-	if m.opts.StorageEngine != nil {
-		obj.Data = nil
-	}
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("PutRequests", 1, "Count", dims)
-	m.emitMetric("BytesUploaded", float64(len(data)), "Bytes", dims)
-
-	m.notifyObjectCreated(ctx, bkt, bucket, key, int64(len(data)), obj.ETag, obj.VersionID)
-
-	return nil
+	}, nil
 }
 
 // Versioning status constants and the reserved id for the pre-/non-versioned
@@ -583,31 +596,35 @@ const (
 
 func newVersionID() string { return idgen.GenerateID("") }
 
-// storeObject records key's current object under versionsMu (see
+// storeObject records key's current object inside vers.Mutate (see
 // storeObjectLocked for the versioning behavior).
-func (m *Mock) storeObject(bkt *bucketMeta, key string, obj *s3Object) error {
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	return m.storeObjectLocked(bkt, key, obj)
+func (m *Mock) storeObject(ctx context.Context, bkt *bucketMeta, key string, obj *s3Object) error {
+	return m.storeObjectConditional(ctx, bkt, key, obj, driver.S3PutPrecondition{})
 }
 
 // storeObjectConditional evaluates an If-None-Match / If-Match precondition
-// against the current object and, only if it holds, stores obj, both under a
-// single versionsMu hold so the check and the write are atomic.
-func (m *Mock) storeObjectConditional(bkt *bucketMeta, key string, obj *s3Object, pre driver.S3PutPrecondition) error {
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+// against the current object and, only if it holds, stores obj, both in one
+// vers.Mutate so the check and the write are atomic. The bytes of an object
+// that is not stored leave the storage engine again.
+func (m *Mock) storeObjectConditional(
+	ctx context.Context, bkt *bucketMeta, key string, obj *s3Object, pre driver.S3PutPrecondition,
+) error {
+	err := m.editKey(ctx, bkt, key, func(vs *versionState) error {
+		if err := evalPutPrecondition(bkt, key, pre); err != nil {
+			return err
+		}
 
-	if err := evalPutPrecondition(bkt, key, pre); err != nil {
-		return err
+		return m.storeObjectLocked(bkt, vs, key, obj)
+	})
+	if err != nil {
+		storageengine.Retire(ctx, m.opts.StorageEngine, obj.Data)
 	}
 
-	return m.storeObjectLocked(bkt, key, obj)
+	return err
 }
 
-// storeObjectLocked records key's current object; the caller must hold
-// versionsMu. On a versioned bucket it also appends/overwrites the version
+// storeObjectLocked records key's current object; the caller runs it inside
+// bkt.vers.Mutate with vs. On a versioned bucket it also appends/overwrites the version
 // history (stamping obj.VersionID). Enabled appends a fresh version; Suspended
 // overwrites the reusable "null" version; an unversioned bucket keeps no history.
 //
@@ -616,26 +633,22 @@ func (m *Mock) storeObjectConditional(bkt *bucketMeta, key string, obj *s3Object
 // unexpired retention) the overwrite is refused. On an Enabled bucket every
 // write is a fresh version and the protected version is preserved, so no check
 // is needed.
-func (m *Mock) storeObjectLocked(bkt *bucketMeta, key string, obj *s3Object) error {
-	// When an engine holds the bytes, the version record keeps only metadata +
-	// size; its bytes live in the engine under the version id (dropData).
-	dropData := m.opts.StorageEngine != nil
-
+func (m *Mock) storeObjectLocked(bkt *bucketMeta, vs *versionState, key string, obj *s3Object) error {
 	// Every new version on a bucket with a default retention gets it, unless the
 	// write set an explicit retention.
-	m.applyDefaultRetentionLocked(bkt, obj)
+	m.applyDefaultRetentionLocked(vs, obj)
 
-	switch bkt.versionStatus {
+	switch vs.versionStatus {
 	case versioningEnabled:
 		obj.VersionID = newVersionID()
-		bkt.appendVersion(key, versionFromObject(obj, dropData))
+		vs.appendVersion(key, versionFromObject(obj))
 	case versioningSuspended:
 		if err := m.checkOverwriteLocked(bkt, key); err != nil {
 			return err
 		}
 
 		obj.VersionID = nullVersionID
-		bkt.replaceNullVersion(key, versionFromObject(obj, dropData))
+		vs.replaceNullVersion(key, versionFromObject(obj))
 	default:
 		if err := m.checkOverwriteLocked(bkt, key); err != nil {
 			return err
@@ -648,7 +661,7 @@ func (m *Mock) storeObjectLocked(bkt *bucketMeta, key string, obj *s3Object) err
 }
 
 // checkOverwriteLocked refuses an in-place overwrite that would destroy a
-// protected current object's bytes. Callers hold versionsMu.
+// protected current object's bytes. Callers run inside bkt.vers.Mutate.
 func (m *Mock) checkOverwriteLocked(bkt *bucketMeta, key string) error {
 	cur, ok := bkt.objects.Get(key)
 	if !ok {
@@ -677,7 +690,7 @@ func objectLockMissingError() error {
 }
 
 // evalPutPrecondition reports whether a conditional PutObject may proceed. It
-// runs under versionsMu, reading the current object (a delete marker leaves no
+// runs inside bkt.vers.Mutate, reading the current object (a delete marker leaves no
 // current object, so the key reads as absent). If-None-Match: "*" requires the
 // object be absent; a specific ETag requires no current object with that ETag;
 // If-Match requires a current object whose ETag matches. A violated condition
@@ -706,70 +719,69 @@ func failedPrecondition() error {
 	return cerrors.New(cerrors.FailedPrecondition, "At least one of the preconditions you specified did not hold")
 }
 
-func versionFromObject(obj *s3Object, dropData bool) *s3Version {
-	data := obj.Data
-	if dropData {
-		data = nil
-	}
-
+func versionFromObject(obj *s3Object) *s3Version {
 	return &s3Version{
 		versionID:    obj.VersionID,
-		data:         data,
+		data:         obj.Data,
 		size:         obj.Size,
 		contentType:  obj.ContentType,
 		etag:         obj.ETag,
 		lastModified: obj.LastModified,
 		metadata:     obj.Metadata,
+		tags:         maps.Clone(obj.Tags),
 		systemProps:  obj.SystemProps,
 		lock:         obj.lock,
 		restore:      obj.restore,
 	}
 }
 
-// appendVersion / replaceNullVersion mutate the history map; callers hold
-// versionsMu.
-func (b *bucketMeta) appendVersion(key string, v *s3Version) {
-	if b.versions == nil {
-		b.versions = make(map[string][]*s3Version)
+// appendVersion / replaceNullVersion edit the history map; callers run them
+// inside bkt.vers.Mutate.
+func (vs *versionState) appendVersion(key string, v *s3Version) {
+	if vs.versions == nil {
+		vs.versions = make(map[string][]*s3Version)
 	}
 
-	b.number(v)
-	b.versions[key] = append(b.versions[key], v)
+	vs.number(v)
+	vs.versions[key] = append(vs.versions[key], v)
+	vs.keys.Set(key, struct{}{})
 }
 
 // number gives v the next place in the bucket's write order.
-func (b *bucketMeta) number(v *s3Version) {
-	b.versionSeq++
-	v.seq = b.versionSeq
+func (vs *versionState) number(v *s3Version) {
+	vs.versionSeq++
+	v.seq = vs.versionSeq
 }
 
 // forget records a permanently deleted version's place in the write order.
-func (b *bucketMeta) forget(key string, v *s3Version) {
-	if b.removed == nil {
-		b.removed = make(map[string]map[string]uint64)
+func (vs *versionState) forget(key string, v *s3Version) {
+	if vs.removed == nil {
+		vs.removed = make(map[string]map[string]uint64)
 	}
 
-	if b.removed[key] == nil {
-		b.removed[key] = make(map[string]uint64)
+	if vs.removed[key] == nil {
+		vs.removed[key] = make(map[string]uint64)
 	}
 
-	b.removed[key][v.versionID] = v.seq
+	vs.removed[key][v.versionID] = v.seq
 }
 
-func (b *bucketMeta) replaceNullVersion(key string, v *s3Version) {
-	if b.versions == nil {
-		b.versions = make(map[string][]*s3Version)
+func (vs *versionState) replaceNullVersion(key string, v *s3Version) {
+	if vs.versions == nil {
+		vs.versions = make(map[string][]*s3Version)
 	}
 
-	kept := make([]*s3Version, 0, len(b.versions[key])+1)
-	for _, ex := range b.versions[key] {
+	kept := make([]*s3Version, 0, len(vs.versions[key])+1)
+
+	for _, ex := range vs.versions[key] {
 		if ex.versionID != nullVersionID {
 			kept = append(kept, ex)
 		}
 	}
 
-	b.number(v)
-	b.versions[key] = append(kept, v)
+	vs.number(v)
+	vs.versions[key] = append(kept, v)
+	vs.keys.Set(key, struct{}{})
 }
 
 func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Object, error) {
@@ -778,29 +790,19 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, missingObjectErr(bkt, key)
-	}
-
 	now := m.opts.Clock.Now()
 
-	if err := checkReadable(obj.SystemProps.StorageClass, obj.restore, now); err != nil {
-		return nil, err
-	}
+	obj, data, err := storageengine.Read(ctx, m.opts.StorageEngine, func() (*s3Object, memstore.Body, error) {
+		obj, ok := bkt.objects.Get(key)
+		if !ok {
+			return nil, memstore.Body{}, missingObjectErr(bkt, key)
+		}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: bucket, Key: key, Version: obj.VersionID}, obj.Data)
+		return obj, obj.Data, checkReadable(obj.SystemProps.StorageClass, obj.restore, now)
+	})
 	if err != nil {
 		return nil, err
 	}
-
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("GetRequests", 1, "Count", dims)
-	m.emitMetric("BytesDownloaded", float64(obj.Size), "Bytes", dims)
 
 	info := driver.ObjectInfo{
 		Key: obj.Key, Size: obj.Size, ContentType: obj.ContentType,
@@ -809,7 +811,7 @@ func (m *Mock) GetObject(ctx context.Context, bucket, key string) (*driver.Objec
 	}
 	applyObjectSystemProps(&info, obj, now)
 
-	return &driver.Object{Info: info, Data: dataCopy}, nil
+	return &driver.Object{Info: info, Data: data}, nil
 }
 
 func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
@@ -818,11 +820,18 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	vid, deleteMarker, existed, err := m.deleteTopLevelLocked(bkt, key, false)
-	bkt.versionsMu.Unlock()
+	var (
+		vid                   string
+		deleteMarker, existed bool
+	)
 
-	if err != nil {
+	if err := m.editKey(ctx, bkt, key, func(vs *versionState) error {
+		var err error
+
+		vid, deleteMarker, existed, err = m.deleteTopLevelLocked(bkt, vs, key, false)
+
+		return err
+	}); err != nil {
 		return err
 	}
 
@@ -832,20 +841,6 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	if !existed {
 		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
 	}
-
-	// Purge the removed object's bytes from the engine, keyed by the version that
-	// held them: unversioned (vid "", deleteMarker false) and suspended (vid
-	// "null", replacing the null object) both remove real bytes; Enabled only
-	// appends a delete marker (a real new vid) while prior versions keep their
-	// bytes, so it is skipped. Best-effort: the in-memory delete already
-	// succeeded and byte cleanup must not fail an idempotent delete.
-	if !deleteMarker || vid == nullVersionID {
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key, Version: vid})
-	}
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("DeleteRequests", 1, "Count", dims)
 
 	m.notifyObjectRemoved(ctx, bkt, bucket, key, vid, deleteMarker)
 
@@ -860,17 +855,17 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 // they honor Object Lock: a protected current object cannot be removed (bypass
 // lifts only a GOVERNANCE retention). Returns the affected version id, whether a
 // delete marker was created, whether anything existed to delete (always true
-// when a marker is recorded), and an Object-Lock denial error. Callers hold
-// versionsMu.
+// when a marker is recorded), and an Object-Lock denial error. Callers run it
+// inside bkt.vers.Mutate.
 func (m *Mock) deleteTopLevelLocked(
-	bkt *bucketMeta, key string, bypassGovernance bool,
+	bkt *bucketMeta, vs *versionState, key string, bypassGovernance bool,
 ) (versionID string, deleteMarker, existed bool, err error) {
 	now := m.opts.Clock.Now().UTC().Format(s3TimeFormat)
 
-	switch bkt.versionStatus {
+	switch vs.versionStatus {
 	case versioningEnabled:
 		vid := newVersionID()
-		bkt.appendVersion(key, &s3Version{versionID: vid, deleteMarker: true, lastModified: now})
+		vs.appendVersion(key, &s3Version{versionID: vid, deleteMarker: true, lastModified: now})
 		bkt.objects.Delete(key)
 
 		return vid, true, true, nil
@@ -879,7 +874,7 @@ func (m *Mock) deleteTopLevelLocked(
 			return "", false, false, err
 		}
 
-		bkt.replaceNullVersion(key, &s3Version{versionID: nullVersionID, deleteMarker: true, lastModified: now})
+		vs.replaceNullVersion(key, &s3Version{versionID: nullVersionID, deleteMarker: true, lastModified: now})
 		bkt.objects.Delete(key)
 
 		return nullVersionID, true, true, nil
@@ -900,7 +895,7 @@ func (m *Mock) deleteTopLevelLocked(
 
 // checkTopLevelDeleteLocked refuses a top-level delete that would destroy a
 // protected current object's bytes (Suspended null version / unversioned
-// object). Callers hold versionsMu.
+// object). Callers run it inside bkt.vers.Mutate.
 func (m *Mock) checkTopLevelDeleteLocked(bkt *bucketMeta, key string, bypassGovernance bool) error {
 	cur, ok := bkt.objects.Get(key)
 	if !ok {
@@ -936,22 +931,19 @@ func (m *Mock) HeadObject(_ context.Context, bucket, key string) (*driver.Object
 }
 
 // missingObjectErr is the error for a GET/HEAD of a key with no current object.
-// When the key's newest version is a delete marker it is a DeleteMarkerError
+// When the key's newest version is a delete marker it is an ErrDeleteMarker
 // carrying the marker's id and timestamp (S3 answers 404 with
 // x-amz-delete-marker: true and the marker's x-amz-version-id); otherwise it is
 // a plain NotFound.
 func missingObjectErr(bkt *bucketMeta, key string) error {
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	return missingObjectErrLocked(bkt, key)
+	return missingObjectErrLocked(bkt, bkt.vers.Load(), key)
 }
 
-// missingObjectErrLocked is missingObjectErr for a caller holding versionsMu.
-func missingObjectErrLocked(bkt *bucketMeta, key string) error {
-	if chain := bkt.versions[key]; len(chain) > 0 {
+// missingObjectErrLocked is missingObjectErr against the version state vs.
+func missingObjectErrLocked(bkt *bucketMeta, vs versionState, key string) error {
+	if chain := vs.versions[key]; len(chain) > 0 {
 		if latest := chain[len(chain)-1]; latest.deleteMarker {
-			return &driver.DeleteMarkerError{LastModified: latest.lastModified, VersionID: latest.versionID}
+			return driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: latest.lastModified, VersionID: latest.versionID})
 		}
 	}
 
@@ -982,12 +974,8 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return cerrors.Newf(cerrors.NotFound, "source bucket %q not found", src.Bucket)
 	}
 
-	srcObj, ok := srcBkt.objects.Get(src.Key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "source object %q not found", src.Key)
-	}
-
-	if err := checkReadable(srcObj.SystemProps.StorageClass, srcObj.restore, m.opts.Clock.Now()); err != nil {
+	srcObj, data, err := m.readCurrent(ctx, srcBkt, src.Key)
+	if err != nil {
 		return err
 	}
 
@@ -996,44 +984,44 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		return cerrors.Newf(cerrors.NotFound, "destination bucket %q not found", dstBucket)
 	}
 
-	dataCopy := make([]byte, len(srcObj.Data))
-	copy(dataCopy, srcObj.Data)
-
 	meta := make(map[string]string, len(srcObj.Metadata))
 	for k, v := range srcObj.Metadata {
 		meta[k] = v
+	}
+
+	body, err := m.newBody(ctx, dstBucket, dstKey, data, srcObj.ContentType, meta)
+	if err != nil {
+		return err
 	}
 
 	// The destination is a fresh single-PUT object, not a multipart upload, so its
 	// ETag is always the plain MD5 of the copied bytes, even when the source's
 	// ETag carries a multipart "-N" suffix.
 	dstObj := &s3Object{
-		Key: dstKey, Data: dataCopy, Size: srcObj.Size, ContentType: srcObj.ContentType,
-		ETag: md5Hex(dataCopy), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
+		Key: dstKey, Data: body, Size: srcObj.Size, ContentType: srcObj.ContentType,
+		ETag: md5Hex(data), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
 		Metadata: meta, Tags: maps.Clone(srcObj.Tags), SystemProps: srcObj.SystemProps,
 	}
 
-	if err := m.storeObject(dstBkt, dstKey, dstObj); err != nil {
+	if err := m.storeObject(ctx, dstBkt, dstKey, dstObj); err != nil {
 		return err
 	}
-
-	if m.opts.StorageEngine != nil {
-		if err := storageengine.Copy(ctx, m.opts.StorageEngine,
-			config.StorageRef{Bucket: dstBucket, Key: dstKey, Version: dstObj.VersionID},
-			config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: srcObj.VersionID}); err != nil {
-			return err
-		}
-
-		dstObj.Data = nil
-	}
-
-	dims := map[string]string{"BucketName": dstBucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("CopyRequests", 1, "Count", dims)
 
 	m.notifyObjectCreated(ctx, dstBkt, dstBucket, dstKey, srcObj.Size, dstObj.ETag, dstObj.VersionID)
 
 	return nil
+}
+
+// readCurrent returns the current object of a copy source and its bytes.
+func (m *Mock) readCurrent(ctx context.Context, bkt *bucketMeta, key string) (*s3Object, []byte, error) {
+	return storageengine.Read(ctx, m.opts.StorageEngine, func() (*s3Object, memstore.Body, error) {
+		obj, ok := bkt.objects.Get(key)
+		if !ok {
+			return nil, memstore.Body{}, cerrors.Newf(cerrors.NotFound, "source object %q not found", key)
+		}
+
+		return obj, obj.Data, checkReadable(obj.SystemProps.StorageClass, obj.restore, m.opts.Clock.Now())
+	})
 }
 
 // copySrcSnapshot is the resolved source object for a server-side copy.
@@ -1072,6 +1060,10 @@ func copyDstSystemProps(req *driver.CopyObjectRequest, src *copySrcSnapshot) dri
 // MD5 of the copied bytes rather than inherited from the source, matching
 // real S3 even when the source was uploaded via multipart (a "...-N" ETag).
 func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) (*driver.CopyObjectResult, error) {
+	if err := m.CheckCopy(req); err != nil {
+		return nil, err
+	}
+
 	if req.ReplaceTags {
 		if err := validateObjectTags(req.Tags); err != nil {
 			return nil, err
@@ -1102,9 +1094,6 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 		}
 	}
 
-	dataCopy := make([]byte, len(src.data))
-	copy(dataCopy, src.data)
-
 	// COPY tagging directive (the default) inherits the source object's tags;
 	// REPLACE takes the request's x-amz-tagging tag set instead.
 	tags := src.tags
@@ -1112,31 +1101,24 @@ func (m *Mock) CopyObjectV2(ctx context.Context, req *driver.CopyObjectRequest) 
 		tags = req.Tags
 	}
 
+	body, err := m.newBody(ctx, req.DstBucket, req.DstKey, src.data, contentType, metadata)
+	if err != nil {
+		return nil, err
+	}
+
 	// The destination is a fresh single-PUT object, not a multipart upload, so its
 	// ETag is always the plain MD5 of the copied bytes, even when the source's
 	// ETag carries a multipart "-N" suffix (copy-source preconditions above already
 	// matched against the source's own ETag, so this doesn't affect them).
 	dstObj := &s3Object{
-		Key: req.DstKey, Data: dataCopy, Size: src.size, ContentType: contentType,
-		ETag: md5Hex(dataCopy), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
+		Key: req.DstKey, Data: body, Size: src.size, ContentType: contentType,
+		ETag: md5Hex(src.data), LastModified: m.opts.Clock.Now().UTC().Format(s3TimeFormat),
 		Metadata: maps.Clone(metadata), Tags: maps.Clone(tags), SystemProps: copyDstSystemProps(req, src),
 	}
 
-	if err := m.storeObject(dstBkt, req.DstKey, dstObj); err != nil {
+	if err := m.storeObject(ctx, dstBkt, req.DstKey, dstObj); err != nil {
 		return nil, err
 	}
-
-	if err := m.engineStore(ctx, req.DstBucket, req.DstKey, dstObj.VersionID, contentType, dataCopy, metadata); err != nil {
-		return nil, err
-	}
-
-	if m.opts.StorageEngine != nil {
-		dstObj.Data = nil
-	}
-
-	dims := map[string]string{"BucketName": req.DstBucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("CopyRequests", 1, "Count", dims)
 
 	m.notifyObjectCreated(ctx, dstBkt, req.DstBucket, req.DstKey, src.size, dstObj.ETag, dstObj.VersionID)
 
@@ -1159,16 +1141,7 @@ func (m *Mock) resolveCopySource(ctx context.Context, src driver.CopySource, ver
 		return m.resolveCopySourceVersion(ctx, srcBkt, src, versionID)
 	}
 
-	srcObj, ok := srcBkt.objects.Get(src.Key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "source object %q not found", src.Key)
-	}
-
-	if err := checkReadable(srcObj.SystemProps.StorageClass, srcObj.restore, m.opts.Clock.Now()); err != nil {
-		return nil, err
-	}
-
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: srcObj.VersionID}, srcObj.Data)
+	srcObj, data, err := m.readCurrent(ctx, srcBkt, src.Key)
 	if err != nil {
 		return nil, err
 	}
@@ -1183,9 +1156,7 @@ func (m *Mock) resolveCopySource(ctx context.Context, src driver.CopySource, ver
 func (m *Mock) resolveCopySourceVersion(
 	ctx context.Context, srcBkt *bucketMeta, src driver.CopySource, versionID string,
 ) (*copySrcSnapshot, error) {
-	srcBkt.versionsMu.Lock()
-	v := findVersion(srcBkt, src.Key, versionID)
-	srcBkt.versionsMu.Unlock()
+	v := findVersion(srcBkt.vers.Load(), src.Key, versionID)
 
 	if v == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "source version %q of %q not found", versionID, src.Key)
@@ -1199,14 +1170,14 @@ func (m *Mock) resolveCopySourceVersion(
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: src.Bucket, Key: src.Key, Version: versionID}, v.data)
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, v.data)
 	if err != nil {
 		return nil, err
 	}
 
 	return &copySrcSnapshot{
 		data: data, size: v.size, contentType: v.contentType, etag: v.etag,
-		lastModified: v.lastModified, metadata: v.metadata, versionID: versionID,
+		lastModified: v.lastModified, metadata: v.metadata, tags: v.tags, versionID: versionID,
 		systemProps: v.systemProps,
 	}, nil
 }
@@ -1280,7 +1251,7 @@ func etagMatches(header, etag string) bool {
 // GeneratePresignedURL generates a mock presigned URL.
 // Note: expiry is tracked in the URL but not enforced on use: this is a mock limitation.
 func (m *Mock) GeneratePresignedURL(_ context.Context, req driver.PresignedURLRequest) (*driver.PresignedURL, error) {
-	if req.Method != http.MethodGet && req.Method != http.MethodPut {
+	if req.Method != driver.PresignedMethodGet && req.Method != driver.PresignedMethodPut {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "method must be GET or PUT, got %q", req.Method)
 	}
 
@@ -1318,9 +1289,12 @@ func (m *Mock) PutLifecycleConfig(_ context.Context, bucket string, cfg driver.L
 
 	cfgCopy := driver.LifecycleConfig{Rules: make([]driver.LifecycleRule, len(cfg.Rules))}
 	copy(cfgCopy.Rules, cfg.Rules)
-	bkt.lifecycle = &cfgCopy
 
-	return nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.lifecycle = &cfgCopy
+
+		return nil
+	})
 }
 
 func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.LifecycleConfig, error) {
@@ -1329,11 +1303,12 @@ func (m *Mock) GetLifecycleConfig(_ context.Context, bucket string) (*driver.Lif
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.lifecycle == nil {
+	lc := bkt.config.Load().lifecycle
+	if lc == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no lifecycle configuration for bucket %q", bucket)
 	}
 
-	return bkt.lifecycle, nil
+	return &driver.LifecycleConfig{Rules: slices.Clone(lc.Rules)}, nil
 }
 
 func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, error) {
@@ -1342,18 +1317,19 @@ func (m *Mock) EvaluateLifecycle(_ context.Context, bucket string) ([]string, er
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.lifecycle == nil {
+	lc := bkt.config.Load().lifecycle
+	if lc == nil {
 		return nil, nil
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	expired := collectExpiredKeys(bkt, now)
+	expired := collectExpiredKeys(bkt, lc, now)
 	sort.Strings(expired)
 
 	return expired, nil
 }
 
-func collectExpiredKeys(bkt *bucketMeta, now time.Time) []string {
+func collectExpiredKeys(bkt *bucketMeta, lc *driver.LifecycleConfig, now time.Time) []string {
 	var result []string
 
 	for _, key := range bkt.objects.Keys() {
@@ -1362,7 +1338,7 @@ func collectExpiredKeys(bkt *bucketMeta, now time.Time) []string {
 			continue
 		}
 
-		if objectExpired(obj, bkt.lifecycle, now) {
+		if objectExpired(obj, lc, now) {
 			result = append(result, key)
 		}
 	}
@@ -1419,9 +1395,9 @@ func (m *Mock) CreateMultipartUploadWithTagging(
 	bkt.multiparts.Set(uploadID, &multipartUpload{
 		id:          uploadID,
 		key:         key,
-		contentType: contentType,
+		contentType: cmp.Or(contentType, s3DefaultContentType),
 		tags:        maps.Clone(tags),
-		parts:       make(map[int][]byte),
+		parts:       memstore.New[[]byte](),
 		createdAt:   now,
 	})
 
@@ -1445,6 +1421,10 @@ func uploadFor(bkt *bucketMeta, key, uploadID string) (*multipartUpload, error) 
 }
 
 func (m *Mock) UploadPart(_ context.Context, bucket, key, uploadID string, partNumber int, data []byte) (*driver.UploadPart, error) {
+	if err := m.CheckPartNumber(partNumber); err != nil {
+		return nil, err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -1458,9 +1438,7 @@ func (m *Mock) UploadPart(_ context.Context, bucket, key, uploadID string, partN
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
-	mp.mu.Lock()
-	mp.parts[partNumber] = dataCopy
-	mp.mu.Unlock()
+	mp.parts.Set(strconv.Itoa(partNumber), dataCopy)
 
 	etag := md5Hex(data)
 
@@ -1483,18 +1461,17 @@ func (m *Mock) ListParts(_ context.Context, bucket, key, uploadID string) ([]dri
 		return nil, err
 	}
 
-	mp.mu.Lock()
-	defer mp.mu.Unlock()
+	parts := partsByNumber(mp)
 
-	nums := make([]int, 0, len(mp.parts))
-	for n := range mp.parts {
+	nums := make([]int, 0, len(parts))
+	for n := range parts {
 		nums = append(nums, n)
 	}
 	sort.Ints(nums)
 
 	out := make([]driver.UploadPart, 0, len(nums))
 	for _, n := range nums {
-		data := mp.parts[n]
+		data := parts[n]
 		out = append(out, driver.UploadPart{
 			PartNumber: n,
 			ETag:       md5Hex(data),
@@ -1516,7 +1493,7 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 		return err
 	}
 
-	ordered, err := validateAndOrderParts(mp, parts, uploadID)
+	ordered, err := checkedParts(mp, parts, uploadID)
 	if err != nil {
 		return err
 	}
@@ -1526,11 +1503,16 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 		data = append(data, p...)
 	}
 
+	body, err := m.newBody(ctx, bucket, key, data, mp.contentType, nil)
+	if err != nil {
+		return err
+	}
+
 	// storeObject (not a bare objects.Set) so a completed multipart upload is
 	// versioned like a PutObject on a versioning-enabled bucket.
 	obj := &s3Object{
 		Key:          key,
-		Data:         data,
+		Data:         body,
 		Size:         int64(len(data)),
 		ContentType:  mp.contentType,
 		ETag:         multipartETag(ordered),
@@ -1539,42 +1521,38 @@ func (m *Mock) CompleteMultipartUpload(ctx context.Context, bucket, key, uploadI
 		Tags:         maps.Clone(mp.tags),
 	}
 
-	if err := m.storeObject(bkt, key, obj); err != nil {
+	if err := m.storeObject(ctx, bkt, key, obj); err != nil {
 		return err
-	}
-
-	// Only the assembled object goes to the engine; the individual parts stay in
-	// memory until the upload completes.
-	if err := m.engineStore(ctx, bucket, key, obj.VersionID, mp.contentType, data, obj.Metadata); err != nil {
-		return err
-	}
-
-	if m.opts.StorageEngine != nil {
-		obj.Data = nil
 	}
 
 	bkt.multiparts.Delete(uploadID)
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("PutRequests", 1, "Count", dims)
-	m.emitMetric("BytesUploaded", float64(len(data)), "Bytes", dims)
 
 	m.notifyObjectCreated(ctx, bkt, bucket, key, int64(len(data)), obj.ETag, obj.VersionID)
 
 	return nil
 }
 
-// validateAndOrderParts checks every requested part exists and (when the caller
-// supplied an ETag) matches the stored part, then returns the parts' bytes in
-// ascending PartNumber order. It holds mp.mu for the duration so a concurrent
-// UploadPart cannot race the validation.
-func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
-	mp.mu.Lock()
-	defer mp.mu.Unlock()
+// checkedParts returns the bytes of the requested parts, which have to be in
+// ascending order, uploaded, and (when the caller supplied an ETag) the same as
+// the stored part. It works on one read of the parts, so a concurrent
+// UploadPart cannot change them between the check and the assembly.
+func checkedParts(mp *multipartUpload, parts []driver.UploadPart, uploadID string) ([][]byte, error) {
+	if err := checkPartsListed(parts); err != nil {
+		return nil, err
+	}
+
+	for i := 1; i < len(parts); i++ {
+		if parts[i].PartNumber <= parts[i-1].PartNumber {
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, "InvalidPartOrder", "The list of parts was not in ascending order. "+
+				"The parts list must be specified in order by part number.")
+		}
+	}
+
+	all := partsByNumber(mp)
+	out := make([][]byte, 0, len(parts))
 
 	for _, p := range parts {
-		stored, exists := mp.parts[p.PartNumber]
+		stored, exists := all[p.PartNumber]
 		if !exists {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "part %d not found in upload %q", p.PartNumber, uploadID)
 		}
@@ -1587,22 +1565,22 @@ func validateAndOrderParts(mp *multipartUpload, parts []driver.UploadPart, uploa
 			return nil, cerrors.Newf(cerrors.InvalidArgument,
 				"part %d ETag does not match the uploaded part in upload %q", p.PartNumber, uploadID)
 		}
+
+		out = append(out, stored)
 	}
 
-	return orderedPartData(mp.parts, parts), nil
+	return out, nil
 }
 
-// orderedPartData returns each requested part's bytes in ascending PartNumber
-// order. S3 assembles (and hashes) parts by ascending PartNumber regardless of
-// the order the client lists them in CompleteMultipartUpload; sorting keeps an
-// out-of-order (or unsorted-SDK) Complete from corrupting the object or ETag.
-func orderedPartData(allParts map[int][]byte, parts []driver.UploadPart) [][]byte {
-	ordered := append([]driver.UploadPart(nil), parts...)
-	sort.Slice(ordered, func(i, j int) bool { return ordered[i].PartNumber < ordered[j].PartNumber })
+// partsByNumber reads the upload's parts keyed by part number.
+func partsByNumber(mp *multipartUpload) map[int][]byte {
+	all := mp.parts.All()
+	out := make(map[int][]byte, len(all))
 
-	out := make([][]byte, 0, len(ordered))
-	for _, p := range ordered {
-		out = append(out, allParts[p.PartNumber])
+	for k, data := range all {
+		if n, err := strconv.Atoi(k); err == nil {
+			out[n] = data
+		}
 	}
 
 	return out
@@ -1651,17 +1629,17 @@ func (m *Mock) ListMultipartUploads(_ context.Context, bucket string) ([]driver.
 // SetBucketVersioning enables (Enabled) or, when disabled, suspends versioning.
 // Real S3 has no "off" once configured, only Suspended. Prefer
 // SetVersioningStatus for the full tri-state.
-func (m *Mock) SetBucketVersioning(_ context.Context, bucket string, enabled bool) error {
+func (m *Mock) SetBucketVersioning(ctx context.Context, bucket string, enabled bool) error {
 	status := versioningSuspended
 	if enabled {
 		status = versioningEnabled
 	}
 
-	return m.SetVersioningStatus(context.Background(), bucket, status)
+	return m.SetVersioningStatus(ctx, bucket, status)
 }
 
-func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, error) {
-	status, err := m.VersioningStatus(context.Background(), bucket)
+func (m *Mock) GetBucketVersioning(ctx context.Context, bucket string) (bool, error) {
+	status, err := m.VersioningStatus(ctx, bucket)
 	if err != nil {
 		return false, err
 	}
@@ -1673,7 +1651,8 @@ func (m *Mock) GetBucketVersioning(_ context.Context, bucket string) (bool, erro
 // "Suspended"), retaining any existing version history.
 func (m *Mock) SetVersioningStatus(_ context.Context, bucket, status string) error {
 	if status != versioningEnabled && status != versioningSuspended {
-		return cerrors.Newf(cerrors.InvalidArgument, "invalid versioning status %q", status)
+		return cerrors.NewReason(cerrors.InvalidArgument, "IllegalVersioningConfigurationException",
+			"the versioning status must be Enabled or Suspended")
 	}
 
 	bkt, ok := m.buckets.Get(bucket)
@@ -1681,19 +1660,18 @@ func (m *Mock) SetVersioningStatus(_ context.Context, bucket, status string) err
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	return bkt.vers.Mutate(func(vs *versionState) error {
+		// Object Lock requires versioning to stay Enabled; real S3 rejects a suspend
+		// on a lock-enabled bucket with InvalidBucketState.
+		if vs.objectLockEnabled && status == versioningSuspended {
+			return cerrors.New(cerrors.FailedPrecondition,
+				"An Object Lock configuration is present on this bucket, so the versioning state cannot be changed.")
+		}
 
-	// Object Lock requires versioning to stay Enabled; real S3 rejects a suspend
-	// on a lock-enabled bucket with InvalidBucketState.
-	if bkt.objectLockEnabled && status == versioningSuspended {
-		return cerrors.New(cerrors.FailedPrecondition,
-			"An Object Lock configuration is present on this bucket, so the versioning state cannot be changed.")
-	}
+		vs.versionStatus = status
 
-	bkt.versionStatus = status
-
-	return nil
+		return nil
+	})
 }
 
 // VersioningStatus returns "Enabled", "Suspended", or "" (never configured).
@@ -1703,10 +1681,7 @@ func (m *Mock) VersioningStatus(_ context.Context, bucket string) (string, error
 		return "", cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	return bkt.versionStatus, nil
+	return bkt.vers.Load().versionStatus, nil
 }
 
 // GetObjectVersion returns a specific version (versionID != "") or the current
@@ -1721,16 +1696,13 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	v := findVersion(bkt, key, versionID)
-	bkt.versionsMu.Unlock()
-
+	v := findVersion(bkt.vers.Load(), key, versionID)
 	if v == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
 	if v.deleteMarker {
-		return nil, &driver.DeleteMarkerError{LastModified: v.lastModified, VersionID: v.versionID}
+		return nil, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: v.lastModified, VersionID: v.versionID})
 	}
 
 	now := m.opts.Clock.Now()
@@ -1739,15 +1711,12 @@ func (m *Mock) GetObjectVersion(ctx context.Context, bucket, key, versionID stri
 		return nil, err
 	}
 
-	data, err := m.engineLoad(ctx, config.StorageRef{Bucket: bucket, Key: key, Version: versionID}, v.data)
+	data, err := storageengine.Load(ctx, m.opts.StorageEngine, v.data)
 	if err != nil {
 		return nil, err
 	}
 
-	dataCopy := make([]byte, len(data))
-	copy(dataCopy, data)
-
-	return &driver.Object{Info: infoFromVersion(key, v, now), Data: dataCopy}, nil
+	return &driver.Object{Info: infoFromVersion(key, v, now), Data: data}, nil
 }
 
 // HeadObjectVersion returns metadata for a specific version.
@@ -1761,16 +1730,13 @@ func (m *Mock) HeadObjectVersion(ctx context.Context, bucket, key, versionID str
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	v := findVersion(bkt, key, versionID)
-	bkt.versionsMu.Unlock()
-
+	v := findVersion(bkt.vers.Load(), key, versionID)
 	if v == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
 	if v.deleteMarker {
-		return nil, &driver.DeleteMarkerError{LastModified: v.lastModified, VersionID: v.versionID}
+		return nil, driver.ErrDeleteMarker.WithDetails(driver.DeleteMarkerDetail{LastModified: v.lastModified, VersionID: v.versionID})
 	}
 
 	info := infoFromVersion(key, v, m.opts.Clock.Now())
@@ -1804,29 +1770,66 @@ func (m *Mock) deleteObjectVersion(
 		return "", false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
 	if versionID == "" {
-		vid, marker, existed, err := m.deleteTopLevelLocked(bkt, key, bypassGovernance)
-		if err != nil {
-			return "", false, err
-		}
-
-		if !existed {
-			// Unversioned bucket, key never existed: a no-op idempotent delete,
-			// matching real S3. Nothing was removed, so no event fires.
-			return "", false, nil
-		}
-
-		_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key})
-
-		m.notifyObjectRemoved(ctx, bkt, bucket, key, vid, marker)
-
-		return vid, marker, nil
+		return m.deleteTopLevel(ctx, bkt, bucket, key, bypassGovernance)
 	}
 
-	chain := bkt.versions[key]
+	var wasMarker bool
+
+	if err := m.editKey(ctx, bkt, key, func(vs *versionState) error {
+		var err error
+
+		wasMarker, err = m.removeVersionLocked(bkt, vs, key, versionID, bypassGovernance)
+
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+
+	// An explicit versionId always permanently removes that version, even when
+	// the removed version was itself a delete marker, so this always fires
+	// ObjectRemoved:Delete, never DeleteMarkerCreated.
+	m.notifyObjectRemoved(ctx, bkt, bucket, key, versionID, false)
+
+	return versionID, wasMarker, nil
+}
+
+// deleteTopLevel is DeleteObjectVersion without a versionId.
+func (m *Mock) deleteTopLevel(
+	ctx context.Context, bkt *bucketMeta, bucket, key string, bypassGovernance bool,
+) (deletedID string, deleteMarker bool, err error) {
+	var (
+		vid             string
+		marker, existed bool
+	)
+
+	if err := m.editKey(ctx, bkt, key, func(vs *versionState) error {
+		var err error
+
+		vid, marker, existed, err = m.deleteTopLevelLocked(bkt, vs, key, bypassGovernance)
+
+		return err
+	}); err != nil {
+		return "", false, err
+	}
+
+	if !existed {
+		// Unversioned bucket, key never existed: a no-op idempotent delete,
+		// matching real S3. Nothing was removed, so no event fires.
+		return "", false, nil
+	}
+
+	m.notifyObjectRemoved(ctx, bkt, bucket, key, vid, marker)
+
+	return vid, marker, nil
+}
+
+// removeVersionLocked permanently removes version versionID of key and reports
+// whether it was a delete marker. Callers run it inside bkt.vers.Mutate.
+func (m *Mock) removeVersionLocked(
+	bkt *bucketMeta, vs *versionState, key, versionID string, bypassGovernance bool,
+) (bool, error) {
+	chain := vs.versions[key]
 	idx := -1
 
 	var removed *s3Version
@@ -1839,30 +1842,38 @@ func (m *Mock) deleteObjectVersion(
 	}
 
 	if idx < 0 {
-		return "", false, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
+		// A key with no history is listed as its "null" version (see
+		// keyVersions), so deleting that version removes the object.
+		if versionID == nullVersionID && len(chain) == 0 && bkt.objects.Has(key) {
+			if err := m.checkTopLevelDeleteLocked(bkt, key, bypassGovernance); err != nil {
+				return false, err
+			}
+
+			bkt.objects.Delete(key)
+
+			return false, nil
+		}
+
+		return false, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
 	// Object Lock: a protected version cannot be permanently removed.
 	if removed.lock.blocksDelete(m.opts.Clock.Now(), bypassGovernance) {
-		return "", false, objectLockDeniedError()
+		return false, objectLockDeniedError()
 	}
 
-	bkt.forget(key, removed)
-	bkt.versions[key] = append(chain[:idx], chain[idx+1:]...)
-	if len(bkt.versions[key]) == 0 {
-		delete(bkt.versions, key)
+	vs.forget(key, removed)
+
+	vs.versions[key] = append(chain[:idx], chain[idx+1:]...)
+
+	if len(vs.versions[key]) == 0 {
+		delete(vs.versions, key)
+		vs.keys.Delete(key)
 	}
 
-	m.recomputeCurrentLocked(bkt, key)
+	recomputeCurrentLocked(bkt, vs, key)
 
-	_ = storageengine.Delete(ctx, m.opts.StorageEngine, config.StorageRef{Bucket: bucket, Key: key, Version: versionID})
-
-	// An explicit versionId always permanently removes that version, even when
-	// the removed version was itself a delete marker, so this always fires
-	// ObjectRemoved:Delete, never DeleteMarkerCreated.
-	m.notifyObjectRemoved(ctx, bkt, bucket, key, versionID, false)
-
-	return versionID, removed.deleteMarker, nil
+	return removed.deleteMarker, nil
 }
 
 // ObjectLockEnabled implements driver.ObjectLockBucket: reports whether the
@@ -1873,10 +1884,7 @@ func (m *Mock) ObjectLockEnabled(_ context.Context, bucket string) (bool, error)
 		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	return bkt.objectLockEnabled, nil
+	return bkt.vers.Load().objectLockEnabled, nil
 }
 
 // EnableObjectLock implements driver.ObjectLockBucket: marks the bucket
@@ -1887,20 +1895,18 @@ func (m *Mock) EnableObjectLock(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	return bkt.vers.Mutate(func(vs *versionState) error {
+		vs.objectLockEnabled = true
+		vs.versionStatus = versioningEnabled
 
-	bkt.objectLockEnabled = true
-	bkt.versionStatus = versioningEnabled
-
-	return nil
+		return nil
+	})
 }
 
-// currentVersionLocked returns key's current (latest non-delete-marker) version,
-// or nil when the newest version is a delete marker or no history exists.
-// Callers hold versionsMu.
-func currentVersionLocked(bkt *bucketMeta, key string) *s3Version {
-	chain := bkt.versions[key]
+// currentVersionLocked returns key's current (latest non-delete-marker) version
+// in vs, or nil when the newest version is a delete marker or no history exists.
+func currentVersionLocked(vs versionState, key string) *s3Version {
+	chain := vs.versions[key]
 	if len(chain) == 0 {
 		return nil
 	}
@@ -1914,27 +1920,41 @@ func currentVersionLocked(bkt *bucketMeta, key string) *s3Version {
 }
 
 // lockTargetLocked resolves the lock state of the version a retention/legal-hold
-// op addresses (the current version when versionID==""), returning a pointer to
-// mutate and whether the target lives in the version history (so the caller can
-// refresh the current object). Callers hold versionsMu.
-func lockTargetLocked(bkt *bucketMeta, key, versionID string) (lock *objectLock, inHistory bool, err error) {
+// op addresses (the current version when versionID==""). The lock lives in
+// vs's history, or, on an unversioned bucket, in obj: a copy of the current
+// object that a writer stores back after editing the lock (see storeLockTarget).
+func lockTargetLocked(bkt *bucketMeta, vs versionState, key, versionID string) (lock *objectLock, obj *s3Object, err error) {
 	if versionID != "" {
-		if v := findVersion(bkt, key, versionID); v != nil && !v.deleteMarker {
-			return &v.lock, true, nil
+		if v := findVersion(vs, key, versionID); v != nil && !v.deleteMarker {
+			return &v.lock, nil, nil
 		}
 
-		return nil, false, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
+		return nil, nil, cerrors.Newf(cerrors.NotFound, "version %q of %q not found", versionID, key)
 	}
 
-	if v := currentVersionLocked(bkt, key); v != nil {
-		return &v.lock, true, nil
+	if v := currentVersionLocked(vs, key); v != nil {
+		return &v.lock, nil, nil
 	}
 
-	if obj, ok := bkt.objects.Get(key); ok {
-		return &obj.lock, false, nil
+	if cur, ok := bkt.objects.Get(key); ok {
+		cp := *cur
+
+		return &cp.lock, &cp, nil
 	}
 
-	return nil, false, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
+	return nil, nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
+}
+
+// storeLockTarget stores an edited lock: obj when lockTargetLocked returned
+// one, otherwise the current object is refreshed from the edited history.
+// Callers run it inside bkt.vers.Mutate.
+func storeLockTarget(bkt *bucketMeta, vs *versionState, key string, obj *s3Object) {
+	if obj != nil {
+		bkt.objects.Set(key, obj)
+		return
+	}
+
+	recomputeCurrentLocked(bkt, vs, key)
 }
 
 // GetObjectRetention implements driver.ObjectLockBucket.
@@ -1944,10 +1964,7 @@ func (m *Mock) GetObjectRetention(_ context.Context, bucket, key, versionID stri
 		return driver.ObjectRetention{}, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	lock, _, err := lockTargetLocked(bkt, key, versionID)
+	lock, _, err := lockTargetLocked(bkt, bkt.vers.Load(), key, versionID)
 	if err != nil {
 		return driver.ObjectRetention{}, err
 	}
@@ -1967,31 +1984,28 @@ func (m *Mock) PutObjectRetention(
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	return bkt.vers.Mutate(func(vs *versionState) error {
+		if !vs.objectLockEnabled {
+			return objectLockMissingError()
+		}
 
-	if !bkt.objectLockEnabled {
-		return objectLockMissingError()
-	}
+		lock, obj, err := lockTargetLocked(bkt, *vs, key, versionID)
+		if err != nil {
+			return err
+		}
 
-	lock, inHistory, err := lockTargetLocked(bkt, key, versionID)
-	if err != nil {
-		return err
-	}
+		existing := driver.ObjectRetention{Mode: lock.retentionMode, RetainUntilDate: lock.retainUntil}
+		if !retentionChangeAllowed(existing, ret, m.opts.Clock.Now(), bypassGovernance) {
+			return objectLockDeniedError()
+		}
 
-	existing := driver.ObjectRetention{Mode: lock.retentionMode, RetainUntilDate: lock.retainUntil}
-	if !retentionChangeAllowed(existing, ret, m.opts.Clock.Now(), bypassGovernance) {
-		return objectLockDeniedError()
-	}
+		lock.retentionMode = ret.Mode
+		lock.retainUntil = ret.RetainUntilDate
 
-	lock.retentionMode = ret.Mode
-	lock.retainUntil = ret.RetainUntilDate
+		storeLockTarget(bkt, vs, key, obj)
 
-	if inHistory {
-		m.recomputeCurrentLocked(bkt, key)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // retentionChangeAllowed applies the S3 Object Lock retention-modification rules.
@@ -2018,10 +2032,7 @@ func (m *Mock) GetObjectLegalHold(_ context.Context, bucket, key, versionID stri
 		return false, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	lock, _, err := lockTargetLocked(bkt, key, versionID)
+	lock, _, err := lockTargetLocked(bkt, bkt.vers.Load(), key, versionID)
 	if err != nil {
 		return false, err
 	}
@@ -2036,32 +2047,29 @@ func (m *Mock) PutObjectLegalHold(_ context.Context, bucket, key, versionID stri
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
+	return bkt.vers.Mutate(func(vs *versionState) error {
+		if !vs.objectLockEnabled {
+			return objectLockMissingError()
+		}
 
-	if !bkt.objectLockEnabled {
-		return objectLockMissingError()
-	}
+		lock, obj, err := lockTargetLocked(bkt, *vs, key, versionID)
+		if err != nil {
+			return err
+		}
 
-	lock, inHistory, err := lockTargetLocked(bkt, key, versionID)
-	if err != nil {
-		return err
-	}
+		lock.legalHold = on
 
-	lock.legalHold = on
+		storeLockTarget(bkt, vs, key, obj)
 
-	if inHistory {
-		m.recomputeCurrentLocked(bkt, key)
-	}
-
-	return nil
+		return nil
+	})
 }
 
 // recomputeCurrentLocked resets key's current object to its newest non-delete
 // version, or removes it if the newest is a delete marker (or none remain).
-// Callers hold versionsMu.
-func (m *Mock) recomputeCurrentLocked(bkt *bucketMeta, key string) {
-	chain := bkt.versions[key]
+// Callers run it inside bkt.vers.Mutate.
+func recomputeCurrentLocked(bkt *bucketMeta, vs *versionState, key string) {
+	chain := vs.versions[key]
 	if len(chain) == 0 {
 		bkt.objects.Delete(key)
 		return
@@ -2076,8 +2084,8 @@ func (m *Mock) recomputeCurrentLocked(bkt *bucketMeta, key string) {
 	bkt.objects.Set(key, objectFromVersion(key, latest))
 }
 
-func findVersion(bkt *bucketMeta, key, versionID string) *s3Version {
-	for _, v := range bkt.versions[key] {
+func findVersion(vs versionState, key, versionID string) *s3Version {
+	for _, v := range vs.versions[key] {
 		if v.versionID == versionID {
 			return v
 		}
@@ -2091,6 +2099,7 @@ func objectFromVersion(key string, v *s3Version) *s3Object {
 		Key: key, Data: v.data, Size: v.size, ContentType: v.contentType,
 		ETag: v.etag, LastModified: v.lastModified, Metadata: maps.Clone(v.metadata),
 		VersionID: v.versionID, SystemProps: v.systemProps, lock: v.lock, restore: v.restore,
+		Tags: maps.Clone(v.tags),
 	}
 }
 
@@ -2113,9 +2122,12 @@ func (m *Mock) PutBucketPolicy(_ context.Context, bucket string, policy driver.B
 	}
 
 	p := policy
-	bkt.policy = &p
 
-	return nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.policy = &p
+
+		return nil
+	})
 }
 
 // GetBucketPolicy returns the bucket policy.
@@ -2125,11 +2137,12 @@ func (m *Mock) GetBucketPolicy(_ context.Context, bucket string) (*driver.Bucket
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.policy == nil {
+	cur := bkt.config.Load().policy
+	if cur == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no policy set for bucket %q", bucket)
 	}
 
-	p := *bkt.policy
+	p := *cur
 
 	return &p, nil
 }
@@ -2141,9 +2154,11 @@ func (m *Mock) DeleteBucketPolicy(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.policy = nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.policy = nil
 
-	return nil
+		return nil
+	})
 }
 
 // PutCORSConfig sets the CORS configuration for a bucket.
@@ -2154,9 +2169,12 @@ func (m *Mock) PutCORSConfig(_ context.Context, bucket string, cfg driver.CORSCo
 	}
 
 	c := cfg
-	bkt.corsConfig = &c
 
-	return nil
+	return bkt.config.Mutate(func(bc *bucketConfig) error {
+		bc.corsConfig = &c
+
+		return nil
+	})
 }
 
 // GetCORSConfig returns the CORS configuration for a bucket.
@@ -2166,11 +2184,12 @@ func (m *Mock) GetCORSConfig(_ context.Context, bucket string) (*driver.CORSConf
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.corsConfig == nil {
+	cur := bkt.config.Load().corsConfig
+	if cur == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no CORS config set for bucket %q", bucket)
 	}
 
-	c := *bkt.corsConfig
+	c := *cur
 
 	return &c, nil
 }
@@ -2182,9 +2201,11 @@ func (m *Mock) DeleteCORSConfig(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.corsConfig = nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.corsConfig = nil
 
-	return nil
+		return nil
+	})
 }
 
 // PutEncryptionConfig sets the default encryption for a bucket.
@@ -2195,9 +2216,12 @@ func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.
 	}
 
 	e := cfg
-	bkt.encryption = &e
 
-	return nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.encryption = &e
+
+		return nil
+	})
 }
 
 // GetEncryptionConfig returns the default encryption for a bucket.
@@ -2207,81 +2231,14 @@ func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.En
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.encryption == nil {
+	cur := bkt.config.Load().encryption
+	if cur == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "no encryption config set for bucket %q", bucket)
 	}
 
-	e := *bkt.encryption
+	e := *cur
 
 	return &e, nil
-}
-
-// PutObjectTagging sets tags on an object.
-func (m *Mock) PutObjectTagging(_ context.Context, bucket, key string, tags map[string]string) error {
-	if err := validateObjectTags(tags); err != nil {
-		return err
-	}
-
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, maps.Clone(tags))
-}
-
-// setObjectTags replaces key's current object with a copy carrying tags. It
-// runs under versionsMu like every other writer of the current object (put,
-// copy, restore, lock changes), so no update is lost, and readers holding the
-// previous record never see it change.
-func setObjectTags(bkt *bucketMeta, key string, tags map[string]string) error {
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bkt.Name)
-	}
-
-	cp := *obj
-	cp.Tags = tags
-	bkt.objects.Set(key, &cp)
-
-	return nil
-}
-
-// GetObjectTagging returns tags for an object.
-func (m *Mock) GetObjectTagging(_ context.Context, bucket, key string) (map[string]string, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	obj, ok := bkt.objects.Get(key)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "object %q not found in bucket %q", key, bucket)
-	}
-
-	if obj.Tags == nil {
-		return map[string]string{}, nil
-	}
-
-	copied := make(map[string]string, len(obj.Tags))
-	for k, v := range obj.Tags {
-		copied[k] = v
-	}
-
-	return copied, nil
-}
-
-// DeleteObjectTagging removes all tags from an object.
-func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	return setObjectTags(bkt, key, nil)
 }
 
 // PutBucketConfig stores an opaque bucket-configuration document (policy, cors,
@@ -2292,34 +2249,53 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	if name == rawConfigPolicy {
+		if err := checkBucketPolicy(body); err != nil {
+			return err
+		}
+	}
+
 	stored := make([]byte, len(body))
 	copy(stored, body)
 
-	bkt.rawConfigMu.Lock()
-	if bkt.rawConfigs == nil {
-		bkt.rawConfigs = make(map[string][]byte)
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		if c.rawConfigs == nil {
+			c.rawConfigs = make(map[string][]byte)
+		}
+
+		c.rawConfigs[name] = stored
+
+		return nil
+	})
+}
+
+// checkBucketPolicy refuses a bucket policy S3 cannot read: the document must
+// be a JSON object carrying a Statement. A full policy grammar is not checked;
+// S3 itself answers MalformedPolicy when it cannot read the policy.
+func checkBucketPolicy(body []byte) error {
+	var doc struct {
+		Statement json.RawMessage `json:"Statement"`
 	}
 
-	bkt.rawConfigs[name] = stored
-	bkt.rawConfigMu.Unlock()
+	if json.Unmarshal(body, &doc) != nil || len(doc.Statement) == 0 || string(doc.Statement) == "null" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonMalformedPolicy,
+			"The bucket policy is not a valid JSON document with a Statement")
+	}
 
 	return nil
 }
 
-// GetBucketConfig returns a stored configuration document, or NotFound when the
-// sub-resource was never configured.
+// GetBucketConfig returns a stored configuration document, or
+// driver.ErrNoBucketConfig when the sub-resource was never configured.
 func (m *Mock) GetBucketConfig(_ context.Context, bucket, name string) ([]byte, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.rawConfigMu.Lock()
-	defer bkt.rawConfigMu.Unlock()
-
-	body, ok := bkt.rawConfigs[name]
+	body, ok := bkt.config.Load().rawConfigs[name]
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "no %s configuration for bucket %q", name, bucket)
+		return nil, driver.ErrNoBucketConfig
 	}
 
 	out := make([]byte, len(body))
@@ -2335,11 +2311,11 @@ func (m *Mock) DeleteBucketConfig(_ context.Context, bucket, name string) error 
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.rawConfigMu.Lock()
-	delete(bkt.rawConfigs, name)
-	bkt.rawConfigMu.Unlock()
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		delete(c.rawConfigs, name)
 
-	return nil
+		return nil
+	})
 }
 
 // PutBucketTagging sets tags on a bucket.
@@ -2358,9 +2334,11 @@ func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[strin
 		copied[k] = v
 	}
 
-	bkt.tags = copied
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.tags = copied
 
-	return nil
+		return nil
+	})
 }
 
 // GetBucketTagging returns tags for a bucket.
@@ -2370,12 +2348,13 @@ func (m *Mock) GetBucketTagging(_ context.Context, bucket string) (map[string]st
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if bkt.tags == nil {
+	tags := bkt.config.Load().tags
+	if tags == nil {
 		return map[string]string{}, nil
 	}
 
-	copied := make(map[string]string, len(bkt.tags))
-	for k, v := range bkt.tags {
+	copied := make(map[string]string, len(tags))
+	for k, v := range tags {
 		copied[k] = v
 	}
 
@@ -2389,9 +2368,11 @@ func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	bkt.tags = nil
+	return bkt.config.Mutate(func(c *bucketConfig) error {
+		c.tags = nil
 
-	return nil
+		return nil
+	})
 }
 
 // BucketExists reports whether a bucket with this name exists in this region or,

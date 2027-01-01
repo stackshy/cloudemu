@@ -182,6 +182,10 @@ func validateDimensions(cfg *driver.MetricFilterConfig, pattern *filterpattern.P
 func (m *Mock) DescribeAWSMetricFilters(
 	_ context.Context, in driver.DescribeMetricFiltersInput,
 ) ([]driver.MetricFilterInfo, error) {
+	if err := checkPageSize("limit", in.PageSize, maxDescribeMetricFiltersLimit); err != nil {
+		return nil, err
+	}
+
 	if (in.MetricName == "") != (in.MetricNamespace == "") {
 		return nil, errors.New(errors.InvalidArgument,
 			"metricName and metricNamespace must be specified together")
@@ -247,7 +251,7 @@ func filterPeriodKey(group, filter string) string { return group + "\x00" + filt
 
 // evaluateMetricFilters turns the events of one PutLogEvents batch into
 // CloudWatch metric data, one PutMetricData call per metric filter.
-func (m *Mock) evaluateMetricFilters(g *logGroup, events []driver.LogEvent) {
+func (m *Mock) evaluateMetricFilters(ctx context.Context, g *logGroup, events []driver.LogEvent) {
 	if m.monitoring == nil {
 		return
 	}
@@ -262,7 +266,7 @@ func (m *Mock) evaluateMetricFilters(g *logGroup, events []driver.LogEvent) {
 		}
 
 		if len(data) > 0 {
-			_ = m.monitoring.PutMetricData(context.Background(), data)
+			_ = m.monitoring.PutMetricData(ctx, data)
 		}
 	}
 }
@@ -308,8 +312,8 @@ func (m *Mock) trackPeriod(key string, now time.Time, matched, hasDefault bool) 
 func metricFilterData(
 	mf *driver.MetricFilterInfo, events []driver.LogEvent, now time.Time,
 ) (data []mondriver.MetricDatum, matched bool) {
-	// Patterns are validated when the filter is put; one that no longer
-	// parses (restored from an older snapshot) emits nothing.
+	// Patterns are validated when the filter is put. Restore does not check
+	// them again, so one that does not parse emits nothing.
 	pattern, err := filterpattern.Parse(mf.FilterPattern)
 	if err != nil {
 		return nil, false

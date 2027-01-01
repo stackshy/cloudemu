@@ -10,6 +10,7 @@ import (
 	sm "google.golang.org/api/secretmanager/v1"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
@@ -19,7 +20,7 @@ import (
 // onto the portable "secrets" driver, so operation names match AWS Secrets
 // Manager's in docs/coverage/coverage.json.
 func TestGCPSecretsCompat(t *testing.T) {
-	provider := cloudemu.NewGCP()
+	provider := cloudemu.NewGCP(config.WithGCPProjects(compat.GCPProject))
 	sess := compat.BootGCP(t, gcpserver.Drivers{SecretManager: provider.SecretManager})
 	ctx := context.Background()
 

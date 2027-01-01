@@ -23,7 +23,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	"github.com/stackshy/cloudemu/v2/server/azure/cosmosdb"
 )
 
 // mongoEnv bundles the Mongo + account ARM clients and the live server.
@@ -36,8 +38,15 @@ type mongoEnv struct {
 func newMongoEnv(t *testing.T) mongoEnv {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{CosmosDB: cloudP.CosmosDB})
+	return newMongoEnvWith(t, cloudemu.NewAzure().CosmosDB)
+}
+
+// newMongoEnvWith is newMongoEnv over a given Cosmos backend, so a test can
+// serve a restored provider.
+func newMongoEnvWith(t *testing.T, cosmos cosmosdb.Backend) mongoEnv {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{CosmosDB: cosmos})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -57,10 +66,10 @@ func newMongoEnv(t *testing.T) mongoEnv {
 		},
 	}
 
-	mongoClient, err := armcosmos.NewMongoDBResourcesClient("sub-1", armFakeCred{}, opts)
+	mongoClient, err := armcosmos.NewMongoDBResourcesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", armFakeCred{}, opts)
+	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return mongoEnv{mongo: mongoClient, acct: acctClient, ts: ts}

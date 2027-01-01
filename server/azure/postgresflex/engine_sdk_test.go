@@ -8,6 +8,7 @@ import (
 	pgv4 "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers/v4"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 type passwordEngine struct{ passwords []string }
@@ -26,7 +27,7 @@ func TestSDKPasswordUpdateReachesEngine(t *testing.T) {
 	ctx := context.Background()
 	eng := &passwordEngine{}
 
-	cf, err := pgv4.NewClientFactory(subID, fakeCred{}, newClientOpts(t, config.WithDatabaseEngine(eng)))
+	cf, err := pgv4.NewClientFactory(subID, sdkconfig.AzureCredential(), newClientOpts(t, config.WithDatabaseEngine(eng)))
 	if err != nil {
 		t.Fatal(err)
 	}

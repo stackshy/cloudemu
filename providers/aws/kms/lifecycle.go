@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -16,7 +15,7 @@ const symmetricKeyBytes = 32 // AES-256
 // CreateKey creates a customer master key, generating its material.
 //
 //nolint:gocritic // in is the public CreateKey input, taken by value to match the driver API
-func (m *Mock) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver.KeyMetadata, error) {
+func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.KeyMetadata, error) {
 	usage := in.KeyUsage
 	if usage == "" {
 		usage = driver.UsageEncryptDecrypt
@@ -60,7 +59,7 @@ func (m *Mock) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver
 	kd := &keyData{
 		meta: driver.KeyMetadata{
 			KeyID:        id,
-			ARN:          m.keyARN(ctx, id),
+			ARN:          m.keyARN(id),
 			AWSAccountID: m.opts.AccountID,
 			Description:  in.Description,
 			Enabled:      true,
@@ -80,7 +79,7 @@ func (m *Mock) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver
 
 	if in.MultiRegion {
 		kd.meta.MultiRegionKeyType = "PRIMARY"
-		kd.meta.PrimaryRegion = regionctx.RegionOr(ctx, m.opts.Region)
+		kd.meta.PrimaryRegion = m.opts.Region
 	}
 
 	if err := populateKeyMaterial(kd, spec, origin); err != nil {
@@ -209,9 +208,6 @@ func (m *Mock) DescribeKey(_ context.Context, keyID string) (*driver.KeyMetadata
 		return nil, err
 	}
 
-	kd.mu.RLock()
-	defer kd.mu.RUnlock()
-
 	out := m.keyMetadata(kd)
 
 	return &out, nil
@@ -223,9 +219,7 @@ func (m *Mock) ListKeys(_ context.Context) ([]driver.KeyMetadata, error) {
 	out := make([]driver.KeyMetadata, 0, len(all))
 
 	for _, kd := range all {
-		kd.mu.RLock()
 		out = append(out, m.keyMetadata(kd))
-		kd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -334,17 +328,20 @@ func (m *Mock) CancelKeyDeletion(_ context.Context, keyID string) (*driver.KeyMe
 	return &out, nil
 }
 
-// mutateKey resolves a key and runs fn under its write lock.
+// mutateKey resolves a key and runs fn on a clone of it under the store's
+// lock; the clone replaces the stored key when fn succeeds.
 func (m *Mock) mutateKey(keyID string, fn func(*keyData) error) error {
-	kd, err := m.getKey(keyID)
+	id, err := m.resolveKeyID(keyID)
 	if err != nil {
 		return err
 	}
 
-	kd.mu.Lock()
-	defer kd.mu.Unlock()
+	found, err := m.keys.Mutate(id, func(kd **keyData) error { return fn(*kd) })
+	if !found {
+		return errors.Newf(errors.NotFound, "key %q not found", keyID)
+	}
 
-	return fn(kd)
+	return err
 }
 
 func copyTags(in map[string]string) map[string]string {

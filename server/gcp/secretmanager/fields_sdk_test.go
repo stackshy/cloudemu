@@ -3,14 +3,17 @@ package secretmanager_test
 import (
 	"context"
 	"hash/crc32"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	sm "cloud.google.com/go/secretmanager/apiv1"
 	smpb "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,7 +32,7 @@ const parent = "projects/demo"
 func newParityClient(t *testing.T) (context.Context, *sm.Client) {
 	t.Helper()
 
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b")))))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -186,7 +189,7 @@ func TestSDKDelayedDestroyAndVersionFilter(t *testing.T) {
 }
 
 func TestSDKLocations(t *testing.T) {
-	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo", "p", "p-a", "p-b")))))
 	t.Cleanup(ts.Close)
 
 	// Locations are served only when the request names this API.
@@ -219,4 +222,68 @@ func TestSDKLocations(t *testing.T) {
 
 	_, err = c.GetLocation(ctx, &locationpb.GetLocationRequest{Name: parent + "/locations/moon-1"})
 	assert.Equal(t, codes.NotFound, status.Code(err), "%v", err)
+}
+
+// TestSDKLocationsFilter: locations.list narrows by filter before paging (GCP-225).
+func TestSDKLocationsFilter(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	c, err := sm.NewRESTClient(ctx, option.WithEndpoint(ts.URL+"/secretmanager.googleapis.com"),
+		option.WithoutAuthentication())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
+
+	list := func(filter string) ([]string, error) {
+		it := c.ListLocations(ctx, &locationpb.ListLocationsRequest{Name: parent, Filter: filter, PageSize: 1})
+
+		var ids []string
+
+		for {
+			l, err := it.Next()
+			if err == iterator.Done {
+				return ids, nil
+			}
+
+			if err != nil {
+				return nil, err
+			}
+
+			ids = append(ids, l.LocationId)
+		}
+	}
+
+	for filter, want := range map[string][]string{
+		"locationId=us-central1":                       {"us-central1"},
+		"displayName=tokyo":                            {"asia-northeast1"},
+		"locationId:us-east*":                          {"us-east1", "us-east4"},
+		`name="projects/demo/locations/europe-west1"`:  {"europe-west1"},
+		"locationId=moon-1":                            nil,
+		"displayName=Iowa OR location_id=europe-west1": {"europe-west1", "us-central1"},
+	} {
+		got, err := list(filter)
+		require.NoError(t, err, filter)
+		assert.Equal(t, want, got, filter)
+	}
+
+	_, err = list("((")
+	assert.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+}
+
+// TestLocationsFilterNoMatchBody: a filter that matches nothing leaves the
+// locations out of the body instead of sending null, which the SDK hides (GCP-225).
+func TestLocationsFilterNoMatchBody(t *testing.T) {
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP(config.WithGCPProjects("demo")))))
+	t.Cleanup(ts.Close)
+
+	resp, err := http.Get(ts.URL + "/secretmanager.googleapis.com/v1/" + parent + "/locations?filter=locationId%3Dmoon-1")
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "{}", strings.TrimSpace(string(body)))
 }

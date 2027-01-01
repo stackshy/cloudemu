@@ -2,7 +2,6 @@ package sql
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,14 +14,7 @@ import (
 
 func group(rg string) scope.Scope { return scope.Scope{Subscription: "s1", ResourceGroup: rg} }
 
-func armCode(err error) string {
-	var ae *rdsdriver.AzureServerError
-	if errors.As(err, &ae) {
-		return ae.ARMCode()
-	}
-
-	return ""
-}
+func armCode(err error) string { return cerrors.ReasonOf(err) }
 
 func TestServerNameTakenByAnotherGroup(t *testing.T) {
 	ctx := context.Background()
@@ -32,7 +24,7 @@ func TestServerNameTakenByAnotherGroup(t *testing.T) {
 	requireNoError(t, err)
 
 	_, err = m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "srv", Scope: group("rg2")})
-	if !cerrors.IsAlreadyExists(err) || armCode(err) != "NameAlreadyExists" {
+	if !cerrors.IsFailedPrecondition(err) || armCode(err) != "NameAlreadyExists" {
 		t.Errorf("create in rg2 = %v, want NameAlreadyExists", err)
 	}
 
@@ -96,7 +88,7 @@ func TestCheckServerName(t *testing.T) {
 		"free": "", "a": "", "taken": "AlreadyExists", "Upper": "Invalid", "has.dot": "Invalid", "has_under": "Invalid",
 		"-lead": "Invalid", "trail-": "Invalid", "": "Invalid", strings.Repeat("a", 63): "", strings.Repeat("a", 64): "Invalid",
 	} {
-		res, err := m.CheckServerName(ctx, name)
+		res, err := m.CheckServerName(ctx, name, "Microsoft.Sql/servers")
 		requireNoError(t, err)
 
 		if res.Reason != want || res.Available != (want == "") {

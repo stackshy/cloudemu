@@ -2,6 +2,7 @@ package postgresflex
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -39,6 +40,8 @@ func endpointKey(server, name string) string { return childKey(server, strings.T
 // SetVirtualEndpoint creates a virtual endpoint on a primary server, or
 // replaces the one with the same name. A server has at most one, and its name
 // is a DNS name, so it is unique across servers.
+//
+//cloudemu:operation arm
 func (m *Mock) SetVirtualEndpoint(
 	_ context.Context, cfg rdsdriver.VirtualEndpointConfig,
 ) (*rdsdriver.VirtualEndpoint, error) {
@@ -85,6 +88,8 @@ func (m *Mock) endpointTakenLocked(cfg *rdsdriver.VirtualEndpointConfig) error {
 
 // UpdateVirtualEndpoint changes the endpoint type or the read-only target of an
 // existing virtual endpoint. Fields left empty keep their value.
+//
+//cloudemu:operation arm
 func (m *Mock) UpdateVirtualEndpoint(
 	_ context.Context, cfg rdsdriver.VirtualEndpointConfig,
 ) (*rdsdriver.VirtualEndpoint, error) {
@@ -146,8 +151,12 @@ func (m *Mock) storeEndpointLocked(cfg *rdsdriver.VirtualEndpointConfig) (*rdsdr
 	return cloneEndpoint(&e), nil
 }
 
+func invalidRequest(format string, args ...any) error {
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
+}
+
 func invalidEndpoint(format string, args ...any) error {
-	return rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue, format, args...)
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
 }
 
 func endpointNotFound(server, name string) error {
@@ -202,6 +211,8 @@ func (m *Mock) ListVirtualEndpoints(_ context.Context, server string) ([]rdsdriv
 }
 
 // DeleteVirtualEndpoint removes one virtual endpoint.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteVirtualEndpoint(_ context.Context, server, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -220,7 +231,13 @@ func validServerName(name string) bool {
 }
 
 // CheckServerName reports whether a new flexible server can take name.
-func (m *Mock) CheckServerName(_ context.Context, name string) (*rdsdriver.NameAvailability, error) {
+func (m *Mock) CheckServerName(
+	_ context.Context, name, resourceType string,
+) (*rdsdriver.NameAvailability, error) {
+	if !strings.EqualFold(resourceType, armProvider+"/"+armResourceType) {
+		return nil, invalidRequest("type must be %s/%s", armProvider, armResourceType)
+	}
+
 	if !validServerName(name) {
 		return &rdsdriver.NameAvailability{Name: name, Reason: "Invalid", Message: invalidNameMessage}, nil
 	}

@@ -282,3 +282,45 @@ func TestWireList(t *testing.T) {
 		t.Errorf("list len = %d, want 2", len(out.Value))
 	}
 }
+
+func TestWireRestart(t *testing.T) {
+	srv := newServer(t)
+	path := basePath + "wps1" + apiVer
+	restartPath := basePath + "wps1/restart" + apiVer
+
+	if code, raw := do(t, srv, http.MethodPost, restartPath, ""); code != http.StatusNotFound {
+		t.Errorf("restart missing: %d (%s), want 404", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
+		t.Fatalf("create: %d (%s)", code, raw)
+	}
+
+	_, before := do(t, srv, http.MethodGet, path, "")
+
+	code, raw := do(t, srv, http.MethodPost, restartPath, "")
+	if code != http.StatusNoContent {
+		t.Errorf("restart: %d (%s), want 204", code, raw)
+	}
+
+	if len(raw) != 0 && code == http.StatusNoContent {
+		t.Errorf("restart returned a body: %s", raw)
+	}
+
+	_, after := do(t, srv, http.MethodGet, path, "")
+	if !bytes.Equal(before, after) {
+		t.Errorf("restart changed the resource:\n before: %s\n after: %s", before, after)
+	}
+
+	if code, raw := do(t, srv, http.MethodGet, restartPath, ""); code == http.StatusNoContent || code == http.StatusOK {
+		t.Errorf("GET restart: %d (%s), want an error", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodDelete, path, ""); code != http.StatusOK {
+		t.Fatalf("delete: %d (%s)", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodPost, restartPath, ""); code != http.StatusNotFound {
+		t.Errorf("restart deleted resource: %d (%s), want 404", code, raw)
+	}
+}

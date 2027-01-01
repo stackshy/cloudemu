@@ -11,6 +11,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	pgv4 "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers/v4"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const adminOID = "11111111-2222-3333-4444-555555555555"
@@ -18,7 +20,7 @@ const adminOID = "11111111-2222-3333-4444-555555555555"
 func newV4Factory(t *testing.T) *pgv4.ClientFactory {
 	t.Helper()
 
-	cf, err := pgv4.NewClientFactory(subID, fakeCred{}, newClientOpts(t))
+	cf, err := pgv4.NewClientFactory(subID, sdkconfig.AzureCredential(), newClientOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}

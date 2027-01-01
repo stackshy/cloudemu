@@ -1,8 +1,6 @@
 package postgresflex
 
 import (
-	"cmp"
-
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -93,10 +91,10 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 		FullyQualifiedDomainName: inst.Endpoint,
 		AvailabilityZone:         inst.AvailabilityZone,
 		HighAvailability:         highAvailability(inst),
-		Network:                  &armNetwork{PublicNetworkAccess: cmp.Or(inst.PublicNetworkAccess, publicNetworkEnabled)},
+		Network:                  &armNetwork{PublicNetworkAccess: inst.PublicNetworkAccess},
 	}
 
-	addReplication(props, inst)
+	addReplication(props, inst, subscription, resourceGroup)
 
 	if inst.AllocatedStorage > 0 {
 		props.Storage = &armStorage{StorageSizeGB: inst.AllocatedStorage}
@@ -121,22 +119,16 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 }
 
 // highAvailability renders the server's HA configuration for an ARM response.
-// The mode defaults to Disabled so GET always reports HA faithfully; State is
-// Healthy while a standby is active (the mock provisions synchronously) and
-// NotEnabled otherwise.
+// State is Healthy while a standby is active (the mock provisions
+// synchronously) and NotEnabled otherwise.
 func highAvailability(inst *rdsdriver.Instance) *armHighAvailability {
-	mode := inst.HighAvailabilityMode
-	if mode == "" {
-		mode = rdsdriver.HAModeDisabled
-	}
-
 	state := "NotEnabled"
-	if rdsdriver.HAEnabled(mode) {
+	if rdsdriver.HAEnabled(inst.HighAvailabilityMode) {
 		state = "Healthy"
 	}
 
 	return &armHighAvailability{
-		Mode:                    mode,
+		Mode:                    inst.HighAvailabilityMode,
 		StandbyAvailabilityZone: inst.StandbyAvailabilityZone,
 		State:                   state,
 	}

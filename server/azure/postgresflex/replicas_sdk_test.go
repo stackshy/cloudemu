@@ -9,6 +9,7 @@ import (
 	pgv4 "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers/v4"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -139,7 +140,7 @@ func TestSDKReplicaSource(t *testing.T) {
 	}
 
 	_, err = servers.BeginDelete(ctx, "rg-team-a", "main", nil)
-	wantARMError(t, "delete a primary with a replica", err, http.StatusConflict, "PreconditionFailed")
+	wantARMError(t, "delete a primary with a replica", err, http.StatusConflict, "Conflict")
 }
 
 // Resource group names ignore case in every request.
@@ -183,11 +184,11 @@ func TestSDKNetworkDefault(t *testing.T) {
 	}
 
 	restored, err := provider.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{NewInstanceID: "old", SnapshotID: snap.ID})
-	if err != nil || restored.PublicNetworkAccess != "" {
-		t.Fatalf("restored = %+v, %v, want no network setting", restored, err)
+	if err != nil || restored.PublicNetworkAccess != "Enabled" {
+		t.Fatalf("restored = %+v, %v, want public access", restored, err)
 	}
 
-	client, err := pgv4.NewServersClient(subID, fakeCred{}, clientOptsFor(t, provider))
+	client, err := pgv4.NewServersClient(subID, sdkconfig.AzureCredential(), clientOptsFor(t, provider))
 	if err != nil {
 		t.Fatal(err)
 	}

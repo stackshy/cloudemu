@@ -19,11 +19,12 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func TestDataprocComputeRegionsShadow(t *testing.T) {
-	srv := gcpserver.NewFromProvider(cloudemu.NewGCP())
+	srv := gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithGCPProjects("demo")))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 

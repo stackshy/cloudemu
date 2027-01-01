@@ -2,7 +2,6 @@ package cache
 
 import (
 	"net/http"
-	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -10,47 +9,53 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// requestScope is the resource scope carried by the request path.
+func requestScope(rp *azurearm.ResourcePath) scope.Scope {
+	return scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
+}
+
+// redis returns the ARM view of the backend, or writes that it has none.
+func (h *Handler) redis(w http.ResponseWriter) (cachedriver.RedisInstances, bool) {
+	redis, ok := h.cache.(cachedriver.RedisInstances)
+	if !ok {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "resource groups are not supported by this backend"))
+	}
+
+	return redis, ok
+}
+
 // createOrUpdateCache handles PUT (Redis.BeginCreate) and PATCH (Redis.Update).
-// The LRO completes inline: returning 201/200 with the resource body terminates
-// the SDK's poller on the first response.
-//
-// A cache found by name is only treated as "this request's resource" when its
-// recorded scope matches the request path's subscription+resourceGroup: Redis
-// cache names are globally unique (they get a public DNS hostname), so a name
-// that already exists under a DIFFERENT resource group is not this scope's
-// cache. PATCH never creates: real Azure's Update requires the cache to
-// already exist here, so a missing or wrong-scope name is a 404. PUT keeps
-// upsert semantics; a wrong-scope name falls through to CreateCache, whose
-// existing AlreadyExists check already answers "name taken" (409 Conflict).
+// Only a PUT creates the cache; when another resource group has the name, the
+// create answers 409.
 func (h *Handler) createOrUpdateCache(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body redisJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	if rejectClusteringOnNonPremium(w, &body) {
+	redis, ok := h.redis(w)
+	if !ok {
 		return
 	}
 
-	reqScope := scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}
+	// A PUT carries the whole desired state and replaces it; a PATCH merges the
+	// fields it supplies into the stored cache.
+	cfg := cacheConfigFromBody(rp, &body)
 
-	existing, err := h.cache.GetCache(r.Context(), rp.ResourceName)
+	var info *cachedriver.CacheInfo
 
-	switch {
-	case err == nil && existing.Scope.Matches(reqScope):
-		h.updateExistingCache(w, r, rp, &body)
-	case r.Method == http.MethodPatch:
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"cache "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
-	default:
-		h.createNewCache(w, r, rp, &body)
+	var err error
+	if r.Method == http.MethodPatch {
+		info, err = redis.UpdateCacheInScope(r.Context(), cfg)
+	} else {
+		info, err = redis.ReplaceCacheInScope(r.Context(), cfg)
 	}
-}
 
-// updateExistingCache applies body's mutable fields to a cache already
-// confirmed to exist in the request's resource-group scope.
-func (h *Handler) updateExistingCache(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *redisJSON) {
-	info, err := h.cache.UpdateCache(r.Context(), cacheConfigFromBody(rp, body))
+	if cerrors.IsNotFound(err) && r.Method != http.MethodPatch {
+		h.createNewCache(w, r, rp, &body)
+		return
+	}
+
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -82,9 +87,10 @@ func cacheConfigFromBody(rp *azurearm.ResourcePath, body *redisJSON) cachedriver
 		Name:     rp.ResourceName,
 		Engine:   "redis",
 		Location: body.Location,
-		NodeType: nodeTypeFromBody(body),
 		Tags:     body.Tags,
-		Scope:    scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup},
+		Zones:    body.Zones,
+		Identity: body.Identity,
+		Scope:    requestScope(rp),
 	}
 	applySKUAndClustering(&cfg, body)
 	applyRedisProperties(&cfg, body)
@@ -106,34 +112,6 @@ func attachAccessKeys(out *redisJSON, info *cachedriver.CacheInfo) {
 	}
 }
 
-// skuNamePremium is the Redis SKU tier that supports clustering (shardCount /
-// replicasPerPrimary). Real Azure rejects those fields on Basic/Standard.
-const skuNamePremium = "Premium"
-
-// rejectClusteringOnNonPremium writes a 400 and returns true when the body sets
-// shardCount or replicasPerPrimary on a non-Premium SKU: clustering and
-// replicas are Premium-only features, and real Azure rejects them otherwise.
-func rejectClusteringOnNonPremium(w http.ResponseWriter, body *redisJSON) bool {
-	if body.Properties == nil {
-		return false
-	}
-
-	clustered := body.Properties.ShardCount > 0 ||
-		body.Properties.ReplicasPerPrimary > 0 || body.Properties.ReplicasPerMaster > 0
-	if !clustered {
-		return false
-	}
-
-	if body.Properties.SKU != nil && body.Properties.SKU.Name == skuNamePremium {
-		return false
-	}
-
-	azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameterValue",
-		"shardCount/replicasPerPrimary require a Premium SKU")
-
-	return true
-}
-
 // applySKUAndClustering copies the request's SKU family/capacity and the
 // Premium clustering fields (shardCount, replicasPerPrimary; replicasPerMaster
 // is accepted as the legacy alias) onto the driver config, so a clustered
@@ -144,6 +122,7 @@ func applySKUAndClustering(cfg *cachedriver.CacheConfig, body *redisJSON) {
 	}
 
 	if sku := body.Properties.SKU; sku != nil {
+		cfg.SKUName = sku.Name
 		cfg.SKUFamily = sku.Family
 		cfg.SKUCapacity = sku.Capacity
 	}
@@ -173,45 +152,11 @@ func applyRedisProperties(cfg *cachedriver.CacheConfig, body *redisJSON) {
 	cfg.RedisVersion = body.Properties.RedisVersion
 }
 
-// nodeTypeFromBody derives the driver's node-type string from the request SKU.
-// Azure node types look like "Standard_C1"; when the body carries a SKU we
-// reconstruct that shape, otherwise the driver's default applies.
-func nodeTypeFromBody(body *redisJSON) string {
-	if body.Properties == nil || body.Properties.SKU == nil {
-		return ""
-	}
-
-	sku := body.Properties.SKU
-	if sku.Name == "" {
-		return ""
-	}
-
-	family := sku.Family
-	if family == "" {
-		family = "C"
-	}
-
-	return sku.Name + "_" + family + strconv.Itoa(sku.Capacity)
-}
-
-// getCache handles GET on a single resource (Redis.Get). The driver keys caches
-// by name alone, so the handler enforces the request's resource-group scope: a
-// cache created in one group must not resolve under a different group in the URL
-// (real ARM answers 404, since the id would contradict the request path).
+// getCache handles GET on a single resource (Redis.Get).
 func (h *Handler) getCache(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	info, err := h.cache.GetCache(r.Context(), rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	if info, ok := h.cacheInScope(w, r, rp); ok {
+		azurearm.WriteJSON(w, http.StatusOK, toRedisJSON(rp, info))
 	}
-
-	if !info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"cache "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
-		return
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, toRedisJSON(rp, info))
 }
 
 // listKeys handles POST .../redis/{name}/listKeys (Redis.ListKeys). Returns the
@@ -219,11 +164,12 @@ func (h *Handler) getCache(w http.ResponseWriter, r *http.Request, rp *azurearm.
 func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	keys, ok := h.cache.(cachedriver.AccessKeys)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidAction", "access keys are not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidAction,
+			"access keys are not supported by this backend"))
 		return
 	}
 
-	if !h.cacheInScope(w, r, rp) {
+	if _, ok := h.cacheInScope(w, r, rp); !ok {
 		return
 	}
 
@@ -240,9 +186,14 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 // The body selects which key to rotate ("Primary" or "Secondary"); the response
 // carries both current keys.
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	redis, ok := h.redis(w)
+	if !ok {
+		return
+	}
+
 	keys, ok := h.cache.(cachedriver.AccessKeys)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidAction", "access keys are not supported by this backend")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "access keys are not supported by this cache driver"))
 		return
 	}
 
@@ -251,12 +202,8 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
-	if body.KeyType != "Primary" && body.KeyType != "Secondary" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameterValue", "keyType must be Primary or Secondary")
-		return
-	}
-
-	if !h.cacheInScope(w, r, rp) {
+	if err := redis.CheckKeyRequest(r.Context(), rp.ResourceName, requestScope(rp), body.KeyType); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -269,23 +216,21 @@ func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azur
 	azurearm.WriteJSON(w, http.StatusOK, accessKeysJSON{PrimaryKey: primary, SecondaryKey: secondary})
 }
 
-// cacheInScope resolves the cache and verifies it lives in the request's
-// resource group, writing a 404 (and returning false) when it does not. Used by
-// the key sub-actions, which address a cache by name under a scoped path.
-func (h *Handler) cacheInScope(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
-	info, err := h.cache.GetCache(r.Context(), rp.ResourceName)
+// cacheInScope returns the cache of the request's resource group, or writes why
+// there is none.
+func (h *Handler) cacheInScope(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) (*cachedriver.CacheInfo, bool) {
+	redis, ok := h.redis(w)
+	if !ok {
+		return nil, false
+	}
+
+	info, err := redis.GetCacheInScope(r.Context(), rp.ResourceName, requestScope(rp))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
-		return false
+		return nil, false
 	}
 
-	if !info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"cache "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
-		return false
-	}
-
-	return true
+	return info, true
 }
 
 // deleteCache handles DELETE (Redis.BeginDelete). Returning 200/204 completes
@@ -297,18 +242,17 @@ func (h *Handler) cacheInScope(w http.ResponseWriter, r *http.Request, rp *azure
 // group must not touch the resource that actually lives elsewhere; it is a
 // no-op success, exactly like deleting a name that never existed.
 func (h *Handler) deleteCache(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	info, err := h.cache.GetCache(r.Context(), rp.ResourceName)
-	if err != nil {
-		writeDeleteStatus(w, err)
+	redis, ok := h.redis(w)
+	if !ok {
 		return
 	}
 
-	if !info.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		w.WriteHeader(http.StatusNoContent)
-		return
+	_, err := redis.GetCacheInScope(r.Context(), rp.ResourceName, requestScope(rp))
+	if err == nil {
+		err = h.cache.DeleteCache(r.Context(), rp.ResourceName)
 	}
 
-	writeDeleteStatus(w, h.cache.DeleteCache(r.Context(), rp.ResourceName))
+	writeDeleteStatus(w, err)
 }
 
 // writeDeleteStatus maps a delete result to the ARM idempotent-DELETE

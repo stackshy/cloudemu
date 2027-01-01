@@ -25,12 +25,11 @@
 //
 // Location-scoped operations: Certificate Manager's operations live under
 // /v1/projects/{p}/locations/{l}/operations, the same space the shared GCP LRO
-// poller owns. Matches returns false for operation paths when a shared registry
-// is wired, letting that poller win; a standalone package server (no registry)
-// serves its own polls. The certificates/certificateMaps/dnsAuthorizations
-// resource-type guard keeps this handler disjoint from every other
-// /v1/projects/ handler (Composer's environments, Cloud Deploy's pipelines/
-// targets, Datastream's streams, Scheduler's jobs, …).
+// poller owns. This handler never claims them. The
+// certificates/certificateMaps/dnsAuthorizations resource-type guard keeps
+// this handler disjoint from every other /v1/projects/ handler (Composer's
+// environments, Cloud Deploy's pipelines/ targets, Datastream's streams,
+// Scheduler's jobs, …).
 package certificatemanager
 
 import (
@@ -39,7 +38,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
 )
@@ -48,7 +49,6 @@ const (
 	pathPrefix       = "/v1/projects/"
 	projectsSeg      = "projects"
 	locationsSeg     = "locations"
-	operationsSeg    = "operations"
 	certificatesColl = "certificates"
 	certMapsColl     = "certificateMaps"
 	dnsAuthsColl     = "dnsAuthorizations"
@@ -76,9 +76,6 @@ type collection struct {
 	idParam string // "certificateId" | "certificateMapId" | "dnsAuthorizationId"
 	typeURL string
 
-	// validate rejects a create body that violates a collection invariant (a
-	// certificate's managed/self_managed oneof). Nil where none applies.
-	validate func(map[string]json.RawMessage) error
 	// seed injects computed body values minted once at create so a later GET
 	// reports them stably (a dnsAuthorization's dnsResourceRecord, a managed
 	// certificate's state). Nil where none applies.
@@ -117,20 +114,10 @@ func flatList(
 // CertificateManager driver.
 type Handler struct {
 	db cmdriver.CertificateManager
-
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
 }
 
 // New returns a Certificate Manager handler backed by db.
 func New(db cmdriver.CertificateManager) *Handler { return &Handler{db: db} }
-
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // collections binds the three resource collections to h's driver method values,
 // keyed by their path segment.
@@ -138,7 +125,7 @@ func (h *Handler) collections() map[string]*collection {
 	return map[string]*collection{
 		certificatesColl: {
 			seg: certificatesColl, idParam: "certificateId", typeURL: certificateTypeURL,
-			validate: validateCertificate, seed: seedCertificate, stripOutput: stripCertificate,
+			seed: seedCertificate, stripOutput: stripCertificate,
 			create: h.db.CreateCertificate, get: flat(h.db.GetCertificate), list: flatList(h.db.ListCertificates),
 			patch: h.db.PatchCertificate, del: flat(h.db.DeleteCertificate),
 		},
@@ -174,14 +161,14 @@ func (h *Handler) collections() map[string]*collection {
 type route struct {
 	project  string
 	location string
-	resource string // "certificates" | "certificateMaps" | "certificateMapEntries" | "dnsAuthorizations" | "operations"
+	resource string // "certificates" | "certificateMaps" | "certificateMapEntries" | "dnsAuthorizations"
 	parent   string // owning certificate map id, for certificateMapEntries
-	name     string // resource id or operation id; empty for the collection
+	name     string // resource id; empty for the collection
 }
 
 // parseRoute extracts the components of a Certificate Manager v1 path. It
-// recognizes only the certificates, certificateMaps, dnsAuthorizations, and
-// operations resources under a locations scope.
+// recognizes only the certificates, certificateMaps and dnsAuthorizations
+// resources under a locations scope.
 func parseRoute(urlPath string) (route, bool) {
 	if !strings.HasPrefix(urlPath, pathPrefix) {
 		return route{}, false
@@ -227,7 +214,7 @@ func parseEntryRoute(project, location string, rest []string) (route, bool) {
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
-	return seg == certificatesColl || seg == certMapsColl || seg == dnsAuthsColl || seg == operationsSeg
+	return seg == certificatesColl || seg == certMapsColl || seg == dnsAuthsColl
 }
 
 // nameFor builds the full resource name of a rendered resource of collection c.
@@ -239,43 +226,36 @@ func (c *collection) nameFor(r *cmdriver.Resource) string {
 	return resourceName(c.seg, r.Project, r.Location, r.ID)
 }
 
-// Matches claims /v1/projects/{p}/locations/{l}/{certificates|certificateMaps|
-// dnsAuthorizations|operations}[/…] paths. The resource-segment guard keeps it
-// disjoint from the other /v1/projects/ handlers. An operations path is claimed
-// only when this handler has no shared LRO registry (a standalone package
-// server); in an assembled server the shared poller owns it.
-func (h *Handler) Matches(r *http.Request) bool {
-	rt, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
+// serviceLabel is the googleapis host label of the API.
+const serviceLabel = "certificatemanager"
 
-	if rt.resource == operationsSeg && h.ops != nil {
-		return false
-	}
+// claims accepts /v1/projects/{p}/locations/{l}/{certificates|certificateMaps|
+// dnsAuthorizations}[/…] paths. The resource-segment guard keeps it disjoint
+// from the other /v1/projects/ handlers. The shared poller (server/gcp/lro)
+// serves the operations.
+func (*Handler) claims(r *http.Request) bool {
+	_, ok := parseRoute(r.URL.Path)
 
-	return true
+	return ok
+}
+
+// Routes declares the certificate resources.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform,
+		append(sharedpath.LocationRoutes(serviceLabel, h.claims, certificatesColl, certMapsColl, dnsAuthsColl),
+			sharedpath.LocationOperations().Choose(serviceLabel, h.claims),
+		))
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Certificate Manager path")
-		return
-	}
-
-	if rt.resource == operationsSeg {
-		h.serveOperation(w, r)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unrecognized Certificate Manager path"))
 		return
 	}
 
 	col := h.collections()[rt.resource]
-	if col == nil {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported resource: "+rt.resource)
-		return
-	}
-
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
 		return
@@ -316,5 +296,5 @@ func resourceName(coll, project, location, id string) string {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }

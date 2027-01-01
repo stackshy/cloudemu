@@ -3,11 +3,12 @@ package postgresflex
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Replication roles of a flexible server.
@@ -16,8 +17,9 @@ const (
 	roleAsyncReplica    = "AsyncReplica"
 	roleGeoAsyncReplica = "GeoAsyncReplica"
 
-	publicNetworkEnabled = "Enabled"
-	tierBurstable        = "Burstable"
+	publicNetworkEnabled  = "Enabled"
+	publicNetworkDisabled = "Disabled"
+	tierBurstable         = "Burstable"
 
 	// maxReplicas is the number of replicas one server can be the source of.
 	maxReplicas = 5
@@ -28,7 +30,7 @@ const (
 var _ rdsdriver.ReplicaPromotion = (*Mock)(nil)
 
 func invalidReplica(format string, args ...any) error {
-	return rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue, format, args...)
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue, fmt.Sprintf(format, args...))
 }
 
 // replicasLocked returns the servers that replicate from source. The caller
@@ -88,8 +90,6 @@ func (m *Mock) checkCascadeLocked(source *rdsdriver.Instance) error {
 // source; the request can name another size. A replica in another region is a
 // geo replica. The caller holds the write lock.
 func (m *Mock) joinReplicationLocked(inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig) error {
-	inst.ReplicationRole = rolePrimary
-
 	if cfg.ReadReplicaSource == "" {
 		return nil
 	}
@@ -99,8 +99,8 @@ func (m *Mock) joinReplicationLocked(inst *rdsdriver.Instance, cfg *rdsdriver.In
 		return err
 	}
 
-	inst.ReplicationRole = roleAsyncReplica
-	inst.ReadReplicaSource = source.ID
+	inst.ReplicationRole, inst.ReplicaCapacity = roleAsyncReplica, 0
+	inst.ReadReplicaSource, inst.ReadReplicaSourceScope = source.ID, source.Scope
 
 	if !strings.EqualFold(source.Location, inst.Location) {
 		inst.ReplicationRole = roleGeoAsyncReplica
@@ -151,23 +151,30 @@ func engineDatabase(inst *rdsdriver.Instance) string {
 	return cmp.Or(inst.EngineDatabase, inst.ID)
 }
 
-// dropEngineDatabaseLocked removes the real database behind inst, unless another
-// server still uses it. The caller holds the write lock.
-func (m *Mock) dropEngineDatabaseLocked(ctx context.Context, inst *rdsdriver.Instance) error {
-	target := *inst
-	target.ID = engineDatabase(inst)
-
+// databaseUsedLocked reports whether a server uses the real database. The
+// caller holds the lock.
+func (m *Mock) databaseUsedLocked(database string) bool {
 	for _, id := range m.instances.Keys() {
-		if other, ok := m.instances.Get(id); ok && id != inst.ID && engineDatabase(&other) == target.ID {
-			return nil
+		if inst, ok := m.instances.Get(id); ok && engineDatabase(&inst) == database {
+			return true
 		}
 	}
 
-	return dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &target)
+	return false
 }
 
-// PromoteReplica turns a read replica into an independent server and drops it
-// from the virtual endpoints of its source.
+// promoteLocked makes a replica an independent server and drops it from the
+// virtual endpoints of its source. The caller holds the write lock.
+func (m *Mock) promoteLocked(inst *rdsdriver.Instance) {
+	inst.ReadReplicaSource, inst.ReadReplicaSourceScope = "", scope.Scope{}
+	inst.ReplicationRole, inst.ReplicaCapacity = rolePrimary, maxReplicas
+
+	m.dropMemberLocked(inst.ID)
+}
+
+// PromoteReplica turns a read replica into an independent server.
+//
+//cloudemu:operation arm
 func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
 	_, err := m.ModifyInstance(ctx, id, rdsdriver.ModifyInstanceInput{PromoteReplica: true})
 

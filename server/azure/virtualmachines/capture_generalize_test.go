@@ -65,6 +65,7 @@ func deallocateSDKVM(t *testing.T, client *armcompute.VirtualMachinesClient, nam
 // action returns a VirtualMachineCaptureResult template.
 func TestSDKGeneralizeAndCapture(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -127,6 +128,7 @@ func TestSDKGeneralizeAndCapture(t *testing.T) {
 // rejected with a 409 Conflict / OperationNotAllowed, matching real Azure.
 func TestSDKGeneralizeRunningVMConflict(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -162,6 +164,7 @@ func TestSDKGeneralizeRunningVMConflict(t *testing.T) {
 // returns an error.
 func TestSDKGeneralizeMissingVM(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
 
 	ts := httptest.NewTLSServer(srv)
@@ -179,6 +182,7 @@ func TestSDKGeneralizeMissingVM(t *testing.T) {
 // rejected rather than silently succeeding.
 func TestSDKCreateVMMissingNICFails(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
+	seedNICs(t, cloudP.VNet, "fixture-nic")
 	srv := azureserver.New(azureserver.Drivers{
 		VirtualMachines: cloudP.VirtualMachines,
 		Network:         cloudP.VNet,

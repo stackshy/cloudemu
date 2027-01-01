@@ -149,7 +149,7 @@ func TestDeletePrimaryWithReplicas(t *testing.T) {
 		t.Errorf("delete a primary with replicas: %v", err)
 	}
 
-	if err := m.PurgeResourceGroup(ctx, "s", "rg1"); !cerrors.IsFailedPrecondition(err) {
+	if err := m.Purge(ctx, scope.Scope{Subscription: "s", ResourceGroup: "rg1"}); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("purge with a replica in another group: %v", err)
 	}
 
@@ -158,7 +158,7 @@ func TestDeletePrimaryWithReplicas(t *testing.T) {
 	assertEqual(t, "[a-main far]", fmt.Sprint(left))
 
 	requireNoError(t, m.DeleteInstance(ctx, "far"))
-	requireNoError(t, m.PurgeResourceGroup(ctx, "s", "rg1"))
+	requireNoError(t, m.Purge(ctx, scope.Scope{Subscription: "s", ResourceGroup: "rg1"}))
 	assertEqual(t, 0, m.instances.Len())
 }
 

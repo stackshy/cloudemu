@@ -3,22 +3,16 @@ package postgresflex
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-func armCode(err error) string {
-	var ae *rdsdriver.AzureServerError
-	if errors.As(err, &ae) {
-		return ae.ARMCode()
-	}
-
-	return ""
-}
+func armCode(err error) string { return cerrors.ReasonOf(err) }
 
 func parameterServer(t *testing.T, cfg rdsdriver.InstanceConfig) *Mock { //nolint:gocritic // test literal
 	t.Helper()
@@ -173,16 +167,16 @@ func TestOlderSnapshotConfiguration(t *testing.T) {
 	ctx := context.Background()
 	src := parameterServer(t, rdsdriver.InstanceConfig{EngineVersion: "16"})
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	var snap map[string]json.RawMessage
-	requireNoError(t, json.Unmarshal(data, &snap))
+	requireNoError(t, json.Unmarshal(data.State, &snap))
 
 	snap["configurations"] = json.RawMessage(`{"srv/timezone":{"Server":"srv","Name":"timezone","Value":"Asia/Tokyo",` +
 		`"Source":"user-override","DataType":"String","DefaultValue":"UTC"}}`)
 
-	data, err = json.Marshal(snap)
+	data.State, err = json.Marshal(snap)
 	requireNoError(t, err)
 
 	m := newTestMock()

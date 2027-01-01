@@ -1,0 +1,268 @@
+[codes]
+## WriteError NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 404,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "NotFound",
+  "status": "Failure"
+}
+
+## WriteError AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 409,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "AlreadyExists",
+  "status": "Failure"
+}
+
+## WriteError InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 400,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "BadRequest",
+  "status": "Failure"
+}
+
+## WriteError FailedPrecondition
+status: 409
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 409,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "Conflict",
+  "status": "Failure"
+}
+
+## WriteError PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 403,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "Forbidden",
+  "status": "Failure"
+}
+
+## WriteError Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 429,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "TooManyRequests",
+  "status": "Failure"
+}
+
+## WriteError Internal
+status: 500
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 500,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "InternalError",
+  "status": "Failure"
+}
+
+## WriteError Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 501,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "NotImplemented",
+  "status": "Failure"
+}
+
+## WriteError ResourceExhausted
+status: 403
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 403,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "Forbidden",
+  "status": "Failure"
+}
+
+## WriteError Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 503,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "ServiceUnavailable",
+  "status": "Failure"
+}
+
+## WriteError Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 401,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "Unauthorized",
+  "status": "Failure"
+}
+
+## WriteError Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 409,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "Conflict",
+  "status": "Failure"
+}
+
+[pairs]
+## WriteBadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 400,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "BadRequest",
+  "status": "Failure"
+}
+
+## WriteMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 405,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "MethodNotAllowed",
+  "status": "Failure"
+}
+
+## WriteNotFound
+status: 404
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 404,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "NotFound",
+  "status": "Failure"
+}
+
+## WriteStatus 400 BadRequest
+status: 400
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 400,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "BadRequest",
+  "status": "Failure"
+}
+
+## WriteStatus 404 NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 404,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "NotFound",
+  "status": "Failure"
+}
+
+## WriteStatus 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 405,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "MethodNotAllowed",
+  "status": "Failure"
+}
+
+## WriteStatus 409 AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "apiVersion": "v1",
+  "code": 409,
+  "kind": "Status",
+  "message": "golden \"msg\" & <tag>",
+  "metadata": {},
+  "reason": "AlreadyExists",
+  "status": "Failure"
+}
+

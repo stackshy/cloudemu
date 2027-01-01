@@ -2,6 +2,7 @@ package sql
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -55,6 +56,8 @@ func (m *Mock) SetShortTermRetention(
 }
 
 // PatchShortTermRetention stores the fields in sets and keeps the others.
+//
+//cloudemu:name SetShortTermRetention
 func (m *Mock) PatchShortTermRetention(
 	_ context.Context, in *rdsdriver.ShortTermRetentionPolicy,
 ) (*rdsdriver.ShortTermRetentionPolicy, error) {
@@ -89,15 +92,15 @@ func (m *Mock) storeShortTermLocked(p rdsdriver.ShortTermRetentionPolicy) (*rdsd
 	}
 
 	if p.RetentionDays < minSTRDays || p.RetentionDays > maxDays {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidBackupRetentionPeriod,
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonInvalidBackupRetentionPeriod, fmt.Sprintf(
 			"The retention days of %d is not a valid configuration. Valid backup retention in days must be between %d and %d",
-			p.RetentionDays, minSTRDays, maxDays)
+			p.RetentionDays, minSTRDays, maxDays))
 	}
 
 	if p.DiffBackupIntervalInHours != defaultSTRDiffHours && p.DiffBackupIntervalInHours != 2*defaultSTRDiffHours {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidDiffBackupIntervalHours,
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonInvalidDiffBackupIntervalHours, fmt.Sprintf(
 			"The differential backup interval hours of %d is not a valid configuration. "+
-				"Valid differential backup interval must be 12 or 24 hours.", p.DiffBackupIntervalInHours)
+				"Valid differential backup interval must be 12 or 24 hours.", p.DiffBackupIntervalInHours))
 	}
 
 	m.str.Set(dbKey(p.Server, p.Database), p)
@@ -143,6 +146,8 @@ func (m *Mock) SetLongTermRetention(
 }
 
 // PatchLongTermRetention stores the fields in sets and keeps the others.
+//
+//cloudemu:name SetLongTermRetention
 func (m *Mock) PatchLongTermRetention(
 	_ context.Context, in *rdsdriver.LongTermRetentionPolicy,
 ) (*rdsdriver.LongTermRetentionPolicy, error) {
@@ -179,13 +184,13 @@ func (m *Mock) storeLongTermLocked(in *rdsdriver.LongTermRetentionPolicy) (*rdsd
 
 	for _, d := range []string{p.WeeklyRetention, p.MonthlyRetention, p.YearlyRetention} {
 		if !validLongTermRetention(d) {
-			return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeLongTermRetentionInvalid,
-				"Long Term Retention policy is invalid. %q is not an ISO 8601 duration between 7 days and 10 years.", d)
+			return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonLongTermRetentionInvalid, fmt.Sprintf(
+				"Long Term Retention policy is invalid. %q is not an ISO 8601 duration between 7 days and 10 years.", d))
 		}
 	}
 
 	if p.WeekOfYear < 0 || p.WeekOfYear > maxWeekOfYear || (p.WeekOfYear == 0 && !isZeroDuration(p.YearlyRetention)) {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeLongTermRetentionMissingWeek,
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonLongTermRetentionMissingWeek,
 			"WeekOfYear is required to be set between 1 and 52 in order to set yearly retention.")
 	}
 

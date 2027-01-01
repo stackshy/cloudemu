@@ -1,0 +1,91 @@
+[pairs]
+## gcprest.WriteError 400 badRequest
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "badRequest"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 400 invalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalidArgument"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeUnsupported
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "unsupported Binary Authorization operation",
+        "reason": "badRequest"
+      }
+    ],
+    "message": "unsupported Binary Authorization operation",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+

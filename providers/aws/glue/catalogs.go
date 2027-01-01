@@ -2,15 +2,13 @@ package glue
 
 import (
 	"context"
-	"sync"
 
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// catalogData is a catalog resource plus its own lock.
+// catalogData is a catalog resource.
 type catalogData struct {
 	cat driver.Catalog
-	mu  sync.RWMutex
 }
 
 // CreateCatalog creates a Data Catalog catalog, atomically.
@@ -57,9 +55,6 @@ func (m *Mock) GetCatalog(_ context.Context, catalogID string) (*driver.Catalog,
 		return nil, err
 	}
 
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
-
 	out := cd.cat
 
 	return &out, nil
@@ -69,21 +64,20 @@ func (m *Mock) GetCatalog(_ context.Context, catalogID string) (*driver.Catalog,
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
 func (m *Mock) UpdateCatalog(_ context.Context, catalogID string, c driver.Catalog) error {
-	cd, err := m.getCatalogData(catalogID)
+	_, err := m.getCatalogData(catalogID)
 	if err != nil {
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return edit(m.catalogs, catalogID, func(cd *catalogData) error {
+		created := cd.cat.CreateTime
+		cd.cat = c
+		cd.cat.CatalogID = catalogID
+		cd.cat.CreateTime = created
+		cd.cat.UpdateTime = m.now()
 
-	created := cd.cat.CreateTime
-	cd.cat = c
-	cd.cat.CatalogID = catalogID
-	cd.cat.CreateTime = created
-	cd.cat.UpdateTime = m.now()
-
-	return nil
+		return nil
+	})
 }
 
 // DeleteCatalog removes a catalog.
@@ -108,9 +102,7 @@ func (m *Mock) GetCatalogs(_ context.Context, page driver.TablePagination) ([]dr
 			continue
 		}
 
-		cd.mu.RLock()
 		all = append(all, cd.cat)
-		cd.mu.RUnlock()
 	}
 
 	return paginate(all, page)

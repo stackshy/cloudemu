@@ -1,7 +1,7 @@
 // Package postgresflex provides an in-memory mock of Microsoft.DBforPostgreSQL
 // (Azure Database for PostgreSQL, Flexible Server). It implements
 // relationaldb/driver.RelationalDB so the same backend serves both the
-// portable API (relationaldb.DB) and the SDK-compat HTTP layer.
+// typed Go API and the SDK-compat HTTP layer.
 //
 // Postgres Flex has a flat resource model: each flexible server is a
 // standalone managed Postgres instance; there is no Aurora-style cluster
@@ -24,6 +24,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -56,11 +59,13 @@ var (
 
 // Mock is the in-memory Azure Postgres Flex implementation.
 type Mock struct {
+	containers.Reporter
+
 	mu sync.RWMutex
 
-	// engineMu serializes password changes and deletes on the real engine. It is
-	// taken before mu.
-	engineMu sync.Mutex
+	// engineOps holds a server while its real database is created,
+	// changed or removed, so no engine call runs under mu.
+	engineOps idempotency.Keys
 
 	instances *memstore.Store[rdsdriver.Instance]
 	snapshots *memstore.Store[rdsdriver.Snapshot]
@@ -72,6 +77,10 @@ type Mock struct {
 	administrators *memstore.Store[rdsdriver.ServerAdministrator]
 	// virtualEndpoints key = "server/name"
 	virtualEndpoints *memstore.Store[rdsdriver.VirtualEndpoint]
+	// adminPasswords holds the administrator password of each real database, by
+	// the id the engine knows it by, to make that again after a restore. No
+	// operation returns it.
+	adminPasswords *memstore.Store[string]
 
 	// instSettle overlays a transient Starting / Updating window over a server's
 	// stored available state so create/modify/restart report the real Azure
@@ -82,18 +91,25 @@ type Mock struct {
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Postgres Flex mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		instances:        memstore.New[rdsdriver.Instance](),
-		snapshots:        memstore.New[rdsdriver.Snapshot](),
-		databases:        memstore.New[rdsdriver.Database](),
-		firewallRules:    memstore.New[rdsdriver.FirewallRule](),
-		configurations:   memstore.New[rdsdriver.Configuration](),
-		administrators:   memstore.New[rdsdriver.ServerAdministrator](),
-		virtualEndpoints: memstore.New[rdsdriver.VirtualEndpoint](),
+		writes:           writes,
+		instances:        memstore.New[rdsdriver.Instance](counted),
+		snapshots:        memstore.New[rdsdriver.Snapshot](counted),
+		databases:        memstore.New[rdsdriver.Database](counted),
+		firewallRules:    memstore.New[rdsdriver.FirewallRule](counted),
+		configurations:   memstore.New[rdsdriver.Configuration](counted),
+		administrators:   memstore.New[rdsdriver.ServerAdministrator](counted),
+		virtualEndpoints: memstore.New[rdsdriver.VirtualEndpoint](counted),
+		adminPasswords:   memstore.New[string](counted),
 		instSettle:       settle.NewSet(),
 		opts:             opts,
 	}
@@ -114,7 +130,7 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 // emitServerMetrics emits Microsoft.DBforPostgreSQL/flexibleServers-shaped
 // metrics. Real Azure Monitor exposes cpu_percent, memory_percent,
 // storage_percent, and active_connections at the server scope.
-func (m *Mock) emitServerMetrics(server string, cpu, conns float64) {
+func (m *Mock) emitServerMetrics(ctx context.Context, server string, cpu, conns float64) {
 	if m.monitoring == nil {
 		return
 	}
@@ -123,7 +139,7 @@ func (m *Mock) emitServerMetrics(server string, cpu, conns float64) {
 	resourceID := flexibleServerResourceID(m.opts.Region, server)
 	dims := map[string]string{"resourceId": resourceID}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	data := []mondriver.MetricDatum{
 		{Namespace: "Microsoft.DBforPostgreSQL/flexibleServers", MetricName: "cpu_percent",
 			Value: cpu, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.DBforPostgreSQL/flexibleServers", MetricName: "memory_percent",
@@ -132,7 +148,9 @@ func (m *Mock) emitServerMetrics(server string, cpu, conns float64) {
 			Value: storageMetric, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: "Microsoft.DBforPostgreSQL/flexibleServers", MetricName: "active_connections",
 			Value: conns, Unit: "Count", Dimensions: dims, Timestamp: now},
-	})
+	}
+
+	lifecycle.Defer(ctx, func(ctx context.Context) { _ = m.monitoring.PutMetricData(ctx, data) })
 }
 
 // flexibleServerResourceID constructs the canonical Azure resource ID for a
@@ -168,10 +186,15 @@ func copyTags(src map[string]string) map[string]string {
 // engine provisioning runs WITHOUT the lock so concurrent reads are never
 // blocked, and only the resulting reachable host:port is written back afterward.
 //
+//cloudemu:operation arm
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "server name is required")
+	}
+
+	if err := checkHAMode(cfg.HighAvailabilityMode); err != nil {
+		return nil, err
 	}
 
 	// Resolve the engine up front: Azure PostgreSQL Flex is always Postgres, and
@@ -180,11 +203,22 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		cfg.Engine = defaultEngine
 	}
 
+	// The source of a replica is held too, so its database is there before the
+	// replica takes its address.
+	keys := []string{cfg.ID}
+	if cfg.ReadReplicaSource != "" {
+		keys = append(keys, cfg.ReadReplicaSource)
+	}
+
+	release := m.engineOps.HoldKeys(ctx, keys...)
+	defer release()
+
 	inst, err := m.reserveInstance(cfg)
 	if err != nil {
 		return nil, err
 	}
 
+	// A replica that took its source's address has no database of its own.
 	if !hasEngineAddress(&inst) {
 		if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &cfg); err != nil {
 			m.rollbackReserved(cfg.ID)
@@ -203,7 +237,8 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	out.State = m.settleState(cfg.ID, out.State)
 
-	m.emitServerMetrics(cfg.ID, cpuMetricRunning, connRunning)
+	release()
+	m.emitServerMetrics(ctx, cfg.ID, cpuMetricRunning, connRunning)
 
 	return &out, nil
 }
@@ -216,13 +251,17 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.instances.Get(cfg.ID); ok {
+	if stored, ok := m.instances.Get(cfg.ID); ok {
+		if !stored.Scope.VisibleIn(cfg.Scope) {
+			return rdsdriver.Instance{}, nameInUse(cfg.ID)
+		}
+
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Postgres Flex server %q already exists", cfg.ID)
 	}
 
 	// Checked for new servers only: an older snapshot can hold other names.
 	if !validServerName(cfg.ID) {
-		return rdsdriver.Instance{}, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue, invalidNameMessage)
+		return rdsdriver.Instance{}, invalidServerName()
 	}
 
 	inst := m.newInstance(cfg)
@@ -232,6 +271,10 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	}
 
 	m.instances.Set(cfg.ID, inst)
+
+	if m.opts.DatabaseEngine != nil && inst.EngineDatabase == "" {
+		m.adminPasswords.Set(cfg.ID, cfg.MasterUserPassword)
+	}
 
 	return inst, nil
 }
@@ -276,6 +319,13 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		region = m.opts.Region
 	}
 
+	// A server placed in a virtual network has no public access unless the
+	// request says otherwise.
+	publicAccess := publicNetworkEnabled
+	if cfg.SubnetGroupName != "" {
+		publicAccess = publicNetworkDisabled
+	}
+
 	return rdsdriver.Instance{
 		ID:                      cfg.ID,
 		ARN:                     flexibleServerResourceID(region, cfg.ID),
@@ -297,12 +347,14 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		SubnetGroupName:         cfg.SubnetGroupName,
 		Location:                region,
 		AvailabilityZone:        cfg.AvailabilityZone,
-		HighAvailabilityMode:    cfg.HighAvailabilityMode,
+		HighAvailabilityMode:    rdsdriver.HAModeOr(cfg.HighAvailabilityMode, cfg.MultiAZ),
 		StandbyAvailabilityZone: cfg.StandbyAvailabilityZone,
-		PublicNetworkAccess:     cmp.Or(cfg.PublicNetworkAccess, publicNetworkEnabled),
 		CreatedAt:               m.opts.Clock.Now().UTC(),
 		Tags:                    copyTags(cfg.Tags),
 		Scope:                   cfg.Scope,
+		PublicNetworkAccess:     cmp.Or(cfg.PublicNetworkAccess, publicAccess),
+		ReplicationRole:         rolePrimary,
+		ReplicaCapacity:         maxReplicas,
 	}
 }
 
@@ -330,6 +382,7 @@ func (m *Mock) rollbackReserved(id string) {
 	defer m.mu.Unlock()
 
 	m.instances.Delete(id)
+	m.adminPasswords.Delete(id)
 }
 
 // DescribeInstances returns all servers if ids is empty, else only matching ones.
@@ -367,38 +420,74 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 // ModifyInstance applies the supplied changes.
 //
+//cloudemu:operation arm
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
-	if input.MasterUserPassword != "" {
-		m.engineMu.Lock()
-		defer m.engineMu.Unlock()
+	return m.ModifyInstanceInScope(ctx, id, input, scope.Scope{})
+}
+
+// GetInstanceInScope returns a server of filter.
+func (m *Mock) GetInstanceInScope(_ context.Context, id string, filter scope.Scope) (*rdsdriver.Instance, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	rotated, err := m.rotatePassword(ctx, id, &input)
-	if err != nil {
+	if !inst.Scope.VisibleIn(filter) {
+		return nil, outOfScope(id)
+	}
+
+	inst.State = m.settleState(inst.ID, inst.State)
+
+	return &inst, nil
+}
+
+// ModifyInstanceInScope applies the supplied changes to a server of filter.
+//
+//cloudemu:operation arm
+//nolint:gocritic // input matches the driver interface signature.
+func (m *Mock) ModifyInstanceInScope(
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput, filter scope.Scope,
+) (*rdsdriver.Instance, error) {
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
+		return nil, err
+	}
+
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	if inst, ok := m.instances.Get(id); ok {
+		if !inst.Scope.VisibleIn(filter) {
+			return nil, outOfScope(id)
+		}
+
+		// Checked before the engine is touched: a refused request changes nothing.
+		if err := checkModify(&inst, &input); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := m.rotatePassword(ctx, id, input.MasterUserPassword); err != nil {
 		return nil, err
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, err := m.modifiableLocked(id, &input)
-	if err != nil {
-		return nil, err
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
 	applyModify(&inst, &input)
 
-	if rotated != nil {
-		inst.Endpoint, inst.Port = rotated.Endpoint, rotated.Port
-	}
-
 	if input.PromoteReplica {
-		inst.ReadReplicaSource, inst.ReplicationRole = "", rolePrimary
-
-		m.dropMemberLocked(id)
+		m.promoteLocked(&inst)
 	}
 
 	m.instances.Set(id, inst)
@@ -414,47 +503,28 @@ func (m *Mock) ModifyInstance(
 	return &out, nil
 }
 
-// modifiableLocked returns the server when it can take input. The caller holds
-// the lock.
-func (m *Mock) modifiableLocked(id string, input *rdsdriver.ModifyInstanceInput) (rdsdriver.Instance, error) {
+// rotatePassword sets a new administrator password on the real database backing
+// the server, if any, so the new credential authenticates. An empty password is
+// a no-op. The caller holds the server's engine key and not mu: the engine can
+// take seconds.
+func (m *Mock) rotatePassword(ctx context.Context, id, password string) error {
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return rdsdriver.Instance{}, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	if err := checkModify(&inst, input); err != nil {
-		return rdsdriver.Instance{}, err
-	}
-
-	return inst, nil
-}
-
-// rotatePassword sets a new administrator password on the engine and returns the
-// address the engine gave, or nil when the request has no password. It leaves
-// the provider lock free during the engine call, so other requests go on. The
-// caller holds engineMu, which keeps a delete from running in between.
-func (m *Mock) rotatePassword(
-	ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput,
-) (*rdsdriver.Instance, error) {
-	if input.MasterUserPassword == "" {
-		return nil, nil //nolint:nilnil // nothing to change is not an error
-	}
-
-	m.mu.RLock()
-	inst, err := m.modifiableLocked(id, input)
-	m.mu.RUnlock()
-
-	if err != nil {
-		return nil, err
-	}
-
+	// A promoted replica still uses the database of its old source.
 	inst.ID = engineDatabase(&inst)
 
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
-		return nil, err
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, password); err != nil {
+		return err
 	}
 
-	return &inst, nil
+	if password != "" && m.opts.DatabaseEngine != nil {
+		m.adminPasswords.Set(inst.ID, password)
+	}
+
+	return nil
 }
 
 // applyModify overlays the non-empty fields of input onto inst; a zero-valued
@@ -483,6 +553,9 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 
 	if input.MultiAZ != nil {
 		inst.MultiAZ = *input.MultiAZ
+		if rdsdriver.HAEnabled(inst.HighAvailabilityMode) != inst.MultiAZ {
+			inst.HighAvailabilityMode = rdsdriver.HAModeOr("", inst.MultiAZ)
+		}
 	}
 
 	applyModifyHA(inst, input)
@@ -515,6 +588,8 @@ func applyModifyHA(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInpu
 }
 
 // DeleteInstance removes a flexible server.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	return m.deleteInstanceScoped(ctx, id, scope.Scope{})
 }
@@ -523,15 +598,17 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 // exists but was created under a different subscription/resource group.
 // Implements the optional rdsdriver.ScopedDelete capability so a cross-tenant
 // DELETE through the ARM handler can never remove another scope's server.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error {
 	return m.deleteInstanceScoped(ctx, id, filter)
 }
 
-// PurgeResourceGroup deletes every server recorded under the resource group,
-// with everything that belongs to it. It backs the ARM resource-group delete
+// Purge deletes every server recorded under the resource group, with
+// everything that belongs to it. It backs the ARM resource-group delete
 // cascade. An unscoped server is never selected. A server goes after its
 // replicas; one with a replica in another group stays and is an error.
-func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 	for {
 		var errs []error
 
@@ -539,7 +616,7 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 
 		for _, id := range m.instances.Keys() {
 			inst, ok := m.instances.Get(id)
-			if !ok || !inst.Scope.InResourceGroup(subscription, resourceGroup) {
+			if !ok || !inst.Scope.InResourceGroup(in.Subscription, in.ResourceGroup) {
 				continue
 			}
 
@@ -556,36 +633,61 @@ func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGro
 	}
 }
 
-// deleteInstanceScoped performs the get-check-delete under a single lock
-// acquisition so the scope check and the delete are atomic. A zero filter
-// matches any scope (see scope.Scope.VisibleIn), so DeleteInstance's unscoped
-// callers are unaffected.
-func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) error {
-	m.engineMu.Lock()
-	defer m.engineMu.Unlock()
+// deleteInstanceScoped removes the server, then tears the real database down
+// without holding mu. The engine key keeps a create, a password change or
+// another delete of the same server out meanwhile. A zero filter matches any
+// scope (see scope.Scope.VisibleIn), so DeleteInstance's unscoped callers are
+// unaffected.
+func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) (err error) {
+	at := m.serverScope(id)
+	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.DBforPostgreSQL/flexibleServers", id)
 
+	release := m.engineOps.HoldKeys(ctx, id)
+	defer release()
+
+	inst, unused, err := m.removeServer(id, filter)
+	if err != nil {
+		return err
+	}
+
+	// Tear down the real database backing the server, unless another server
+	// still uses it.
+	if unused {
+		inst.ID = engineDatabase(&inst)
+		dbengine.Release(ctx, m.opts.DatabaseEngine, &inst, m.opts.EngineTeardownFailed)
+	}
+
+	return nil
+}
+
+// removeServer checks and deletes the server under one lock. unused reports that
+// no other server uses its real database.
+func (m *Mock) removeServer(id string, filter scope.Scope) (inst rdsdriver.Instance, unused bool, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	inst, ok := m.instances.Get(id)
 	if !ok || !inst.Scope.VisibleIn(filter) {
-		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+		return rdsdriver.Instance{}, false, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
 	if replicas := m.replicasLocked(id); len(replicas) > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
+		return rdsdriver.Instance{}, false, cerrors.Newf(cerrors.FailedPrecondition,
 			"server %q has read replicas (%s): delete them first", id, strings.Join(replicas, ", "))
-	}
-
-	if err := m.dropEngineDatabaseLocked(ctx, &inst); err != nil {
-		return err
 	}
 
 	m.instances.Delete(id)
 	m.instSettle.Clear(id)
 	m.deleteChildren(id)
 
-	return nil
+	database := engineDatabase(&inst)
+	unused = !m.databaseUsedLocked(database)
+
+	if unused {
+		m.adminPasswords.Delete(database)
+	}
+
+	return inst, unused, nil
 }
 
 // deleteChildren removes everything that belongs to server id, matching Azure's
@@ -612,17 +714,23 @@ func deleteByPrefix[V any](store *memstore.Store[V], prefix string) {
 }
 
 // StartInstance moves a stopped server back to running.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
+//
+//cloudemu:operation arm
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
 }
 
 // StopInstance moves a running server to stopped.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+//
+//cloudemu:operation arm
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
 }
 
 // RebootInstance cycles a running server through restart.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -644,12 +752,12 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
-	m.emitServerMetrics(id, cpuMetricRunning, connRunning)
+	m.emitServerMetrics(ctx, id, cpuMetricRunning, connRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, conns float64, verb string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -678,7 +786,7 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb 
 	// new terminal state is observed immediately.
 	m.instSettle.Clear(id)
 
-	m.emitServerMetrics(id, cpu, conns)
+	m.emitServerMetrics(ctx, id, cpu, conns)
 
 	return nil
 }
@@ -804,12 +912,17 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 
 // RestoreInstanceFromSnapshot creates a new flexible server from a snapshot.
 //
+//cloudemu:operation arm
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new server name is required")
+	}
+
+	if err := checkHAMode(input.HighAvailabilityMode); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -823,6 +936,10 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	if _, ok := m.instances.Get(input.NewInstanceID); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists,
 			"Postgres Flex server %q already exists", input.NewInstanceID)
+	}
+
+	if !validServerName(input.NewInstanceID) {
+		return nil, invalidServerName()
 	}
 
 	sku := input.InstanceClass
@@ -851,8 +968,12 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		Port:                  defaultPort,
 		State:                 rdsdriver.StateAvailable,
 		Location:              m.opts.Region,
+		HighAvailabilityMode:  rdsdriver.HAModeDisabled,
 		CreatedAt:             now,
 		Tags:                  copyTags(input.Tags),
+		PublicNetworkAccess:   publicNetworkEnabled,
+		ReplicationRole:       rolePrimary,
+		ReplicaCapacity:       maxReplicas,
 	}
 
 	m.instances.Set(input.NewInstanceID, inst)
@@ -862,7 +983,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 	m.instSettle.Begin(input.NewInstanceID, rdsdriver.StateCreating, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultAzureDBSettle))
 
-	m.emitServerMetrics(input.NewInstanceID, cpuMetricRunning, connRunning)
+	m.emitServerMetrics(ctx, input.NewInstanceID, cpuMetricRunning, connRunning)
 
 	out := inst
 	out.State = m.settleState(input.NewInstanceID, out.State)

@@ -10,12 +10,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/cosmosforpostgresql/armcosmosforpostgresql"
 	_ "github.com/lib/pq"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestAzureCosmosPostgresE2E runs the real-user flow against Azure Cosmos DB for
@@ -36,7 +36,6 @@ func TestAzureCosmosPostgresE2E(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithDatabaseEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{CosmosPostgreSQL: cloudP.CosmosPostgreSQL}))
 	t.Cleanup(ts.Close)
-	rtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	factory, err := armcosmosforpostgresql.NewClientFactory("sub-1", rtest.AzureFakeCred{}, rtest.ARMOpts(ts))
 	if err != nil {
@@ -53,6 +52,8 @@ func TestAzureCosmosPostgresE2E(t *testing.T) {
 		pass    = "Sup3rs3cret1"
 		dbName  = "citus"
 	)
+
+	rtest.CreateResourceGroup(t, ts, "sub-1", rg)
 
 	cc := factory.NewClustersClient()
 

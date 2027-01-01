@@ -198,7 +198,7 @@ func (p *serverParameter) check(value string) error {
 		return nil
 	}
 
-	return rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue,
+	return cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue,
 		"Invalid value given for parameter configurationValue. Specify a valid parameter value.")
 }
 

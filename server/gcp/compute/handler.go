@@ -22,16 +22,14 @@ package compute
 import (
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Resource type names used in URL routing.
@@ -62,50 +60,37 @@ const (
 	verbUpdateDisplay      = "updatedisplaydevice"
 )
 
-// Handler serves GCP Compute Engine REST requests for instances and zone
-// operations.
+// Handler serves GCP Compute Engine REST requests for instances,
+// disks, images, snapshots and instance groups.
 type Handler struct {
 	compute computedriver.Compute
-	// net resolves the subnetwork an instance references to its CIDR so a
-	// launched instance gets a networkIP inside that range. May be nil (no
-	// networking driver wired), in which case IP allocation falls back to the
-	// compute provider's synthetic allocator.
-	net netdriver.Networking
-	// reserver, when set, reports subnet IPs held outside compute.
-	reserver ipalloc.Reserver
-	// ops stores the compute#operations this handler mints so get, wait, list
-	// and delete read them back. Shared with the networks and load-balancing
-	// handlers, which mint compute operations this handler's /operations route
-	// serves.
-	ops *gcprest.OperationRegistry
+	// gce is what Compute Engine adds to the portable driver, without which
+	// nothing is served.
+	gce gceDriver
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
-	// tmplMu serializes template delete against MIG insert/patch so the
-	// template-exists and template-in-use checks cannot interleave with the
-	// write they guard. It is always taken before any store lock.
-	tmplMu sync.Mutex
 }
 
-// New returns a Compute handler backed by c. net (may be nil) lets insert
-// allocate an instance's private networkIP from the referenced subnetwork's
-// CIDR.
-func New(c computedriver.Compute, net netdriver.Networking) *Handler {
-	return &Handler{compute: c, net: net, ops: gcprest.NewOperationRegistry(), iam: resourceiam.New()}
+// gceDriver has the rules of Compute Engine.
+type gceDriver interface {
+	computedriver.GCPDisks
+	computedriver.GCPResources
+	computedriver.GCPInstanceSettings
+	computedriver.GCPInstanceTemplates
+	computedriver.GCPCatalog
 }
 
-// SetIPReserver lets instance IP allocation avoid IPs held by other services
-// (internal forwarding rules).
-func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
+// New returns a Compute handler backed by c.
+func New(c computedriver.Compute) *Handler {
+	h := &Handler{compute: c}
+	h.gce, _ = c.(gceDriver)
 
-// SetOperationRegistry wires the shared compute-operation registry so this
-// handler records the operations it mints and 404s a poll for an operation name
-// that was never issued.
-func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
+	return h
+}
 
-// Matches returns true for /compute/v1/projects/... URLs targeting instances
-// or operations resources. Other resource types fall through so future
+// claims returns true for /compute/v1/projects/... URLs targeting instances. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	if _, _, ok := isScopeList(r.URL.Path); ok {
 		return true
 	}
@@ -120,7 +105,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceInstances, resourceOperations, resourceDisks, resourceSnapshots,
+	case resourceInstances, resourceDisks, resourceSnapshots,
 		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates:
 		return true
 	}
@@ -135,6 +120,23 @@ func (*Handler) Matches(r *http.Request) bool {
 	return false
 }
 
+// projectTemplate is the path template of a project.
+const projectTemplate = gcprest.BasePrefix + segProjects + "/{project}"
+
+// Routes declares the project, its zones and regions, and the instance, disk,
+// image and template resources.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.LegacyAPI, append(sharedpath.ComputeRoutes(h.claims,
+		resourceInstances, resourceDisks, resourceSnapshots, resourceImages,
+		resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates,
+	), sharedpath.Routes(sharedpath.Compute, h.claims,
+		projectTemplate,
+		projectTemplate+"/{method}",
+		projectTemplate+"/"+gcprest.ScopeZones+"/{zone?}",
+		projectTemplate+"/"+gcprest.ScopeRegions+"/{region?}",
+	)...))
+}
+
 // isScopeResource reports whether rp addresses a zone or region resource
 // itself (".../zones/{z}" / ".../regions/{r}" with no trailing resource type),
 // i.e. the zones.get / regions.get endpoint.
@@ -145,6 +147,13 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w = gcprest.Legacy(w)
+
+	if h.gce == nil {
+		writeNotImplemented(w, "Compute Engine on this driver")
+		return
+	}
+
 	if project, scope, ok := isScopeList(r.URL.Path); ok {
 		serveScopeList(w, r, project, scope)
 		return
@@ -157,11 +166,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed path"))
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rp.Project))
+	r = r.WithContext(scope.WithProject(r.Context(), rp.Project))
+	r = gcprest.WithComputeChange(r, &rp)
 
 	if rp.Scope == gcprest.ScopeAggregated {
 		h.serveAggregated(w, r, rp)
@@ -169,7 +179,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isScopeResource(&rp) {
-		serveScopeResource(w, r, rp)
+		h.serveScopeResource(w, r, rp)
 		return
 	}
 
@@ -207,14 +217,11 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceMIGs:
 			h.aggregatedListMIGs(w, r, rp)
 			return
-		case resourceOperations:
-			h.aggregatedListOperations(w, r, rp)
-			return
 		case resourceDiskTypes:
 			aggregatedListDiskTypes(w, r, rp)
 			return
 		case resourceTemplates:
-			if backend, ok := h.compute.(templateBackend); ok {
+			if backend, ok := h.compute.(computedriver.GCPInstanceTemplates); ok {
 				aggregatedListTemplates(w, r, rp, backend)
 				return
 			}
@@ -224,14 +231,12 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 	writeNotImplemented(w, r.Method+" "+r.URL.Path)
 }
 
-// routeResource dispatches the non-instance resource types (operations, disks,
+// routeResource dispatches the non-instance resource types (disks,
 // snapshots, images, machineTypes), returning true when it handled the request.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) bool {
 	switch rp.ResourceType {
-	case resourceOperations:
-		h.serveOperations(w, r, rp)
 	case resourceDisks:
 		h.serveDisksRoute(w, r, rp)
 	case resourceSnapshots:
@@ -239,9 +244,9 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 	case resourceImages:
 		h.serveImagesRoute(w, r, rp)
 	case resourceMachineTyp:
-		serveMachineTypesRoute(w, r, rp)
+		h.serveMachineTypesRoute(w, r, rp)
 	case resourceDiskTypes:
-		serveDiskTypesRoute(w, r, rp)
+		h.serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
@@ -285,8 +290,8 @@ func (h *Handler) serveSnapshotsRoute(w http.ResponseWriter, r *http.Request, rp
 
 //nolint:gocritic,dupl // rp is a request-scoped value; route shape is duplicate-by-design across resource types
 func (h *Handler) serveImagesRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if gcecompute.IsPublicImageProject(rp.Project) {
-		servePublicImages(w, r, rp)
+	if computedriver.IsGCPPublicImageProject(rp.Project) {
+		h.servePublicImages(w, r, rp)
 		return
 	}
 
@@ -523,7 +528,7 @@ var instanceMutationVerbs = map[string]instanceVerb{
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {
-	gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "not implemented: "+what)
+	gcprest.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+what))
 }
 
 // hostFromRequest returns the scheme://host of the incoming request, so

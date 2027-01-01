@@ -7,6 +7,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -29,8 +30,8 @@ var (
 // nameTaken is the error for a name another resource group already uses. Server
 // names are DNS names, so they are unique across Azure.
 func nameTaken(host string) error {
-	return rdsdriver.AzureErrorf(cerrors.AlreadyExists, rdsdriver.AzureCodeNameAlreadyExists,
-		"The name '%s' already exists. Choose a different name.", host)
+	return cerrors.NewReason(cerrors.FailedPrecondition, rdsdriver.ReasonNameAlreadyExists,
+		"The name '"+host+"' already exists. Choose a different name.")
 }
 
 func validServerName(name string) bool {
@@ -40,7 +41,14 @@ func validServerName(name string) bool {
 }
 
 // CheckServerName reports whether a new logical server can take name.
-func (m *Mock) CheckServerName(_ context.Context, name string) (*rdsdriver.NameAvailability, error) {
+func (m *Mock) CheckServerName(
+	_ context.Context, name, resourceType string,
+) (*rdsdriver.NameAvailability, error) {
+	if !strings.EqualFold(resourceType, armProvider+"/servers") {
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, rdsdriver.ReasonUnknownNameType,
+			"An unknown name type was encountered during a name availability check.")
+	}
+
 	if !validServerName(name) {
 		return &rdsdriver.NameAvailability{Name: name, Reason: "Invalid", Message: invalidNameMessage}, nil
 	}
@@ -56,4 +64,39 @@ func (m *Mock) CheckServerName(_ context.Context, name string) (*rdsdriver.NameA
 	}
 
 	return &rdsdriver.NameAvailability{Name: name, Available: true}, nil
+}
+
+// GetClusterInScope returns a server of filter.
+//
+//cloudemu:name DescribeClusters
+func (m *Mock) GetClusterInScope(_ context.Context, id string, filter scope.Scope) (*rdsdriver.Cluster, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	cluster, ok := m.clusters.Get(id)
+	if !ok || !cluster.Scope.VisibleIn(filter) {
+		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
+	}
+
+	out := cloneCluster(cluster)
+
+	return &out, nil
+}
+
+// GetManagedInstanceInScope returns a managed instance of filter.
+//
+//cloudemu:name GetManagedInstance
+func (m *Mock) GetManagedInstanceInScope(
+	ctx context.Context, name string, filter scope.Scope,
+) (*rdsdriver.ManagedInstance, error) {
+	out, err := m.GetManagedInstance(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+
+	if !out.Scope.VisibleIn(filter) {
+		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
+	}
+
+	return out, nil
 }

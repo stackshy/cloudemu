@@ -1,6 +1,9 @@
 package virtualmachines
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
 //
@@ -149,19 +152,6 @@ type imageReference struct {
 	Version   string `json:"version,omitempty"`
 }
 
-type networkProfile struct {
-	NetworkInterfaces []networkInterfaceRef `json:"networkInterfaces,omitempty"`
-	// NetworkAPIVersion and NetworkInterfaceConfigurations are the newer way to
-	// declare a VM's NICs inline (templates, VMSS Flex). The configurations are
-	// kept opaque and echoed back unchanged.
-	NetworkAPIVersion              string            `json:"networkApiVersion,omitempty"`
-	NetworkInterfaceConfigurations []json.RawMessage `json:"networkInterfaceConfigurations,omitempty"`
-}
-
-type networkInterfaceRef struct {
-	ID string `json:"id,omitempty"`
-}
-
 type osProfile struct {
 	ComputerName  string `json:"computerName,omitempty"`
 	AdminUsername string `json:"adminUsername,omitempty"`
@@ -170,6 +160,42 @@ type osProfile struct {
 	// driver's InstanceConfig.UserData (base64-decoded) so a real compute engine
 	// runs it as the boot script.
 	CustomData string `json:"customData,omitempty"`
+	// computerNameSet and adminUsernameSet record that the JSON body named the
+	// field. An omitted field and an explicit empty string both decode as "".
+	computerNameSet  bool
+	adminUsernameSet bool
+}
+
+// UnmarshalJSON keeps an omitted osProfile name distinct from an explicit
+// empty string, so PATCH can refuse the empty string and leave an omitted
+// field unchanged.
+func (o *osProfile) UnmarshalJSON(data []byte) error {
+	type plain osProfile
+
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+
+	*o = osProfile(decoded)
+	// encoding/json matches these keys without regard to case, so presence
+	// has to accept the same spellings the decoder accepts.
+	for key := range fields {
+		if strings.EqualFold(key, "computerName") {
+			o.computerNameSet = true
+		}
+
+		if strings.EqualFold(key, "adminUsername") {
+			o.adminUsernameSet = true
+		}
+	}
+
+	return nil
 }
 
 // bootDiagnosticsDataResult is the ARM response for

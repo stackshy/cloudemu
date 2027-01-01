@@ -14,18 +14,19 @@ var _ rdsdriver.ServerAdministrators = (*Mock)(nil)
 // SetServerAdministrator adds a Microsoft Entra administrator, or replaces the
 // one with the same object id.
 //
+//cloudemu:operation arm
 //nolint:gocritic // cfg matches the ServerAdministrators capability interface signature.
 func (m *Mock) SetServerAdministrator(
 	_ context.Context, cfg rdsdriver.ServerAdministratorConfig,
 ) (*rdsdriver.ServerAdministrator, error) {
 	if cfg.ObjectID == "" || cfg.PrincipalName == "" {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue,
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue,
 			"objectId and principalName are required")
 	}
 
 	if cfg.PrincipalType != "" && !slices.Contains([]string{"Unknown", "User", "Group", "ServicePrincipal"}, cfg.PrincipalType) {
-		return nil, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue,
-			"principalType %q is invalid: it must be User, Group or ServicePrincipal", cfg.PrincipalType)
+		return nil, cerrors.NewReason(cerrors.InvalidArgument, reasonInvalidParameterValue,
+			"principalType "+cfg.PrincipalType+" is invalid: it must be User, Group or ServicePrincipal")
 	}
 
 	m.mu.Lock()
@@ -87,6 +88,8 @@ func (m *Mock) ListServerAdministrators(_ context.Context, server string) ([]rds
 }
 
 // DeleteServerAdministrator removes one administrator.
+//
+//cloudemu:operation arm
 func (m *Mock) DeleteServerAdministrator(_ context.Context, server, objectID string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

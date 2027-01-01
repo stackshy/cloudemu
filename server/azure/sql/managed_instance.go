@@ -1,7 +1,6 @@
 package sql
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -74,7 +73,7 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 				return
 			}
 
-			writeErr(w, err)
+			azurearm.WriteCErr(w, err)
 
 			return
 		}
@@ -86,7 +85,7 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 	case rp.SubResource == subMIStart || rp.SubResource == subMIStop || rp.SubResource == subMIFailover:
 		h.serveManagedInstanceAction(w, r, rp, mi)
 	case rp.SubResource != "":
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported sub-resource: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported sub-resource: "+rp.SubResource))
 	case rp.ResourceName == "":
 		h.listManagedInstances(w, r, rp, mi)
 	default:
@@ -99,16 +98,11 @@ func (h *Handler) serveManagedInstanceRoute(w http.ResponseWriter, r *http.Reque
 func findManagedInstance(
 	r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances,
 ) (*rdsdriver.ManagedInstance, error) {
-	out, err := mi.GetManagedInstance(r.Context(), rp.ResourceName)
-	if err != nil {
-		return nil, err
+	if sc, ok := mi.(rdsdriver.ScopedManagedInstances); ok {
+		return sc.GetManagedInstanceInScope(r.Context(), rp.ResourceName, requestScope(rp))
 	}
 
-	if !out.Scope.VisibleIn(requestScope(rp)) {
-		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", rp.ResourceName)
-	}
-
-	return out, nil
+	return mi.GetManagedInstance(r.Context(), rp.ResourceName)
 }
 
 func deleteManagedInstance(r *http.Request, rp *azurearm.ResourcePath, mi rdsdriver.ManagedInstances) error {
@@ -218,10 +212,8 @@ func (*Handler) putManagedInstance(
 
 	out, err := mi.CreateManagedInstance(r.Context(), cfg)
 	if err != nil {
-		// A name taken by another resource group is an error, not an update.
-		var taken *rdsdriver.AzureServerError
-		if !cerrors.IsAlreadyExists(err) || errors.As(err, &taken) {
-			writeErr(w, err)
+		if !cerrors.IsAlreadyExists(err) {
+			azurearm.WriteCErr(w, err)
 			return
 		}
 
@@ -258,7 +250,7 @@ func (*Handler) getManagedInstance(
 ) {
 	out, err := findManagedInstance(r, rp, mi)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

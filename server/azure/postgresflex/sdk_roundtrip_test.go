@@ -6,7 +6,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -17,8 +16,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
@@ -48,12 +48,6 @@ func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
 	}
 }
 
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
-
 // subID is the subscription the SDK clients are constructed against.
 const subID = "sub-1"
 
@@ -66,7 +60,8 @@ func newClientOpts(t *testing.T, opts ...config.Option) *arm.ClientOptions {
 	return clientOptsFor(t, cloudemu.NewAzure(opts...).PostgresFlex)
 }
 
-func clientOptsFor(t *testing.T, provider *postgresflex.Mock) *arm.ClientOptions {
+// clientOptsFor serves provider over TLS with the test resource groups.
+func clientOptsFor(t *testing.T, provider rdsdriver.RelationalDB) *arm.ClientOptions {
 	t.Helper()
 
 	srv := azureserver.New(azureserver.Drivers{PostgresFlex: provider})
@@ -100,7 +95,7 @@ func clientOptsFor(t *testing.T, provider *postgresflex.Mock) *arm.ClientOptions
 func newSDKClient(t *testing.T) *armpostgresqlflexibleservers.ServersClient {
 	t.Helper()
 
-	c, err := armpostgresqlflexibleservers.NewServersClient(subID, fakeCred{}, newClientOpts(t))
+	c, err := armpostgresqlflexibleservers.NewServersClient(subID, sdkconfig.AzureCredential(), newClientOpts(t))
 	if err != nil {
 		t.Fatal(err)
 	}

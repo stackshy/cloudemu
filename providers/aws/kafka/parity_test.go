@@ -10,6 +10,9 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kafka"
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
@@ -48,8 +51,8 @@ func createThreeAZCluster(t *testing.T, m *kafka.Mock, name string) *driver.Clus
 func wantException(t *testing.T, err error, ex string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != ex {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != ex {
 		t.Fatalf("want %s, got %v", ex, err)
 	}
 }
@@ -289,7 +292,7 @@ func TestClusterMetricsPublishedByTick(t *testing.T) {
 		t.Fatalf("metrics published on create: %+v/%v", ids, err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published metrics for a CREATING cluster")
 	}
 
@@ -300,20 +303,20 @@ func TestClusterMetricsPublishedByTick(t *testing.T) {
 		t.Fatalf("CreateTopic: %v", err)
 	}
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published nothing for an ACTIVE cluster")
 	}
 
 	// A second tick inside the same minute is not due.
 	fc.Advance(30 * time.Second)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick republished within the 1-minute interval")
 	}
 
 	fc.Advance(30 * time.Second)
 
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not publish once the minute elapsed")
 	}
 
@@ -365,7 +368,7 @@ func TestTickSkipsDeletingAndServerless(t *testing.T) {
 		t.Fatalf("DeleteCluster: %v", err)
 	}
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published for a DELETING cluster")
 	}
 
@@ -380,13 +383,13 @@ func TestTickSkipsDeletingAndServerless(t *testing.T) {
 
 	// This tick removes the cluster whose DELETING window has ended (a change);
 	// the next one, with only the serverless cluster left, does nothing.
-	if !m.Tick(fc.Now()) {
+	if !m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick did not report removing the deleted cluster")
 	}
 
 	fc.Advance(time.Minute)
 
-	if m.Tick(fc.Now()) {
+	if m.Tick(context.Background(), fc.Now()) {
 		t.Fatal("Tick published for a serverless cluster")
 	}
 }
@@ -485,7 +488,7 @@ func TestSnapshotSettleStates(t *testing.T) {
 		t.Fatalf("CreateVpcConnection: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}

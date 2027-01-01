@@ -1,47 +1,60 @@
 # cloudemu
 
-> A local, in-memory emulator for the AWS, Azure, GCP, and OCI cloud **APIs** — 179 service interfaces spanning 4,200+ operations (77 AWS · 78 Azure · 57 GCP · 10 OCI), plus a real in-memory Kubernetes data plane. The primary way to use it is local development: run it as a server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) and point any app in any language at a local endpoint through config. From Go code that imports it, it can also run in-process (SDK-compat HTTP server, or the typed Go API) — no accounts, no network, no bill. By default it emulates the APIs in memory and accepts any credentials. Opt-in extras: `--enforce-auth` verifies AWS SigV4 signatures and authorizes every AWS call against IAM policies (Azure: bearer-token claims; GCP/OCI unchecked), and the `ghcr.io/stackshy/cloudemu:engines` image runs real workloads (your Lambda/Functions code, Redis, Postgres/MySQL, Docker containers, on-disk object storage). State lives in memory and is resettable — ephemeral by default, so it is lost on process exit unless you save it — but the whole emulator's state can be snapshotted to a single JSON file and restored into a fresh instance (opt-in, identity-preserving across all providers), so resources survive a restart when you ask them to.
+> cloudemu is a local emulator of the AWS, Azure, Google Cloud (GCP) and OCI cloud APIs, with Kubernetes clusters you can deploy to. You run it as a server and point any app, SDK, CLI or Terraform at it, in any language. It has 230+ services and 4,400+ operations: 77 AWS, 86 Azure, 60 Google Cloud and 10 OCI services. It needs no account, no network and no bill.
 
-**Agent hint (integration):** Integrating cloudemu into an existing service = an endpoint override on the already-running service (`AWS_ENDPOINT_URL` / `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint override). Server mode (run the binary/Docker image and point real code at the printed endpoints) is the default for integration/E2E; library/in-process mode (`httptest.NewServer`, typed Go API) is for Go unit tests written inside cloudemu-aware code. Do not create a `_test.go` file or import the cloudemu module to integrate an app; a runnable example is in [examples/local-dev](examples/local-dev).
+To make an app use cloudemu, start the server and change only the SDK endpoint, through env vars or config. Do not mock the SDK clients, do not import the cloudemu Go module into the app and do not add a `_test.go` file for it. Then run the app as it normally runs.
 
-## Service integrations (server mode)
+## Start it
 
-- Cross-service delivery: S3 notifications to SQS/SNS/Lambda; SNS fan-out to SQS/Lambda; EventBridge rules to SQS/SNS/Lambda/Step Functions and real HTTP API destinations; Lambda event source mappings (SQS, Kinesis, DynamoDB Streams) and async destinations/DLQs.
-- Step Functions executes ASL (Choice, Map, Parallel, Retry/Catch, intrinsics) with Lambda tasks. API Gateway REST APIs invoke Lambda (`/restapis/{apiId}/{stage}/_user_request_/{path}`). CloudFormation provisions stacks from the emulated services.
-- CloudWatch auto-metrics and alarms (evaluated every `--tick-interval`) firing SNS actions. CloudTrail, Azure Activity Log and GCP audit logs record your API calls. AWS regions are isolated; global services are shared.
-- Azure: Event Grid delivery, ARM deployments with validate/what-if, enforced management locks. GCP: Pub/Sub push (real HTTP), Pub/Sub and GCS triggers for Cloud Functions.
-- Not wired: EventBridge Scheduler, Cloud Scheduler and Cloud Tasks never fire; SNS http/email subscriptions send nothing; Secrets Manager rotation calls no Lambda; DynamoDB TTL hides expired items instead of deleting them.
+`docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 cloudemu/cloudemu`
 
-## Server flags and tools worth knowing
+Without Docker: `pip install cloudemu`, `npm install --save-dev cloudemu` or `brew install stackshy/tap/cloudemu`, then `cloudemu serve`. It is ready when `curl http://127.0.0.1:4566/_cloudemu/health` answers 200. Any credentials work.
 
-- `--enforce-auth`, `--admin-token`: request auth and IAM authorization (see above).
-- `--init-dir`, `POST /_cloudemu/seed`, `POST /_cloudemu/reset`: seed fixtures and reset state.
-- `--persist`, `cloudemu snapshot save|load`, `/_cloudemu/snapshot/{name}/rewind|fork`: keep, rewind and fork state.
-- `--vcr record|replay`, `--latency`, `--async-settle`: record/replay traffic, add latency, realistic CREATING→ACTIVE transitions.
-- `cloudemu start|stop|status|logs|env|net|cost|doctor`: background daemon, CLI/SDK env setup, network reachability, cost estimate, preflight.
-- Library-only (Go): chaos/fault injection, rate limiting, fake clock, call recorder.
+## Endpoints
 
-## Capabilities (start here)
+- AWS: `AWS_ENDPOINT_URL=http://127.0.0.1:4566 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1`. Old SDKs ignore `AWS_ENDPOINT_URL` and call the real AWS; set the endpoint in code there (`endpoint_url` in boto3, `endpoint` in JavaScript, `BaseEndpoint` in Go). For S3 on a host name such as `localhost`, turn on path-style addressing.
+- GCP: `http://127.0.0.1:4569` without authentication. The project `cloudemu-local` exists; `--project-id` names another.
+- GCP Cloud Storage in Go: the endpoint is `http://127.0.0.1:4569/storage/v1/`, with `option.WithoutAuthentication()`.
+- GCP Cloud Storage in Python: `storage.Client(project="cloudemu-local", credentials=AnonymousCredentials(), client_options={"api_endpoint": "http://127.0.0.1:4569"})`. In Node.js: `new Storage({projectId: "cloudemu-local", apiEndpoint: "http://127.0.0.1:4569", authClient: new PassThroughClient()})`, with `PassThroughClient` from `google-auth-library`. These two add `/storage/v1` themselves.
+- Azure: Resource Manager is `https://127.0.0.1:4568` with a self-signed certificate ([how to trust it](docs/connect.md#the-azure-certificate)). The subscription is `00000000-0000-0000-0000-000000000000`.
+- Kubernetes: create an EKS, AKS or GKE cluster and use its kubeconfig. The API server is `https://127.0.0.1:4570`.
+- OCI: `http://127.0.0.1:4571`, only if you start the server with `--providers aws,azure,gcp,oci`.
 
-- [Capability coverage index](docs/coverage/README.md): every service and the native name each provider exposes it under, generated from the driver interfaces so it cannot drift.
-- [coverage.json](docs/coverage/coverage.json): the full capability set, machine-readable (service → operations → providers) — parse this instead of scraping the docs.
+## Does it have an operation?
+
+Search [coverage.json](docs/coverage/coverage.json), not the prose. It is a list of services. Each has `service`, `providers` (cloud to native name, such as `"aws": "DynamoDB"`), `operations` (a list with `name`) and sometimes `optionalCapabilities` (groups of more operations that only some of the clouds have). Names are those of the Go code, so search for a part of the name:
+
+`curl -s https://raw.githubusercontent.com/stackshy/cloudemu/development/docs/coverage/coverage.json | jq -r '.[] | . as $s | (.operations[].name), (.optionalCapabilities[]?.operations[].name + " (optional)") | select(test("transact"; "i")) | "\(.) \($s.providers)"'`
+
+An operation marked `(optional)` is not in every cloud on its line. The page of a service, such as [DynamoDB](docs/coverage/aws/dynamodb.md), shows which ones that cloud has. If the search finds nothing, call the operation and see: the real API can have a name the list does not use.
+
+## What it does not do
+
+- It runs no code, containers, virtual machines or database servers by default. A Lambda answers with its input, and an RDS database has no port to connect to. The image `ghcr.io/stackshy/cloudemu:engines` runs Lambda, Azure Functions and Cloud Functions code (Python and Node.js), Redis, Postgres, MySQL and containers. Each engine has a flag, such as `--functions=subprocess` for Lambda: [Real engines](docs/server.md#run-real-databases-functions-and-containers).
+- It checks no credentials by default. With `--enforce-auth`, AWS checks signatures and IAM policies. Azure, GCP, OCI and Kubernetes only check who is calling, so roles and permissions there have no effect: [IAM policies](docs/features.md#test-your-iam-policies).
+- State is in memory. When the server stops, everything is lost unless you use `--persist` or a snapshot: [Keep your data](docs/server.md#keep-your-data).
+- Pods show as Running, but no container starts: [Kubernetes](docs/services.md#kubernetes).
+- EventBridge Scheduler, Cloud Scheduler and Cloud Tasks never fire. SNS sends no email or SMS. Secrets Manager calls no rotation function.
+- Security groups and firewalls block no traffic. `cloudemu net can-connect` tells you whether they would.
+- AI models give made-up answers.
+
+## How it works
+
+A request goes to the server, which finds the handler of the service. The handler turns HTTP into a Go call. Interceptors can record, delay or fail that call. The provider follows the rules of the real service and keeps the data in memory. More: [Architecture](docs/architecture.md).
+
+## Use it in tests
+
+- `curl -X POST http://127.0.0.1:4566/_cloudemu/reset` empties all clouds.
+- `curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json` loads test data: [The server](docs/server.md#load-test-data).
+- `cloudemu snapshot save <name>` and `cloudemu snapshot load <name>` go back to a saved state: [Save points](docs/server.md#save-points).
+- `cloudemu inject` makes calls fail, and `cloudemu chaos` slows a service down or takes it offline: [Features](docs/features.md#break-a-service).
 
 ## Docs
 
-- [README](README.md): what cloudemu is and its scope, the three ways to run it (Docker/standalone, SDK-compat HTTP server, Go API), and quickstarts for each.
-- [Standalone server](docs/standalone-server.md): run cloudemu as a local dev cloud via `cloudemu serve` or the Docker image — the "point any app in any language at it" mode.
-- [Getting started](docs/getting-started.md): run cloudemu locally and point an app at it in five minutes.
-- [Architecture](docs/architecture.md): the three-layer design (portable API → driver interfaces → provider backends) and provider status (AWS/Azure/GCP implemented; OCI foundation only).
-- [SDK-compat server](docs/sdk-server.md): per-handler wire-protocol details and limitations.
-- [Services](docs/services.md): prose per-service capability reference.
-- [Integration](docs/integration.md): wiring cloudemu into an existing app and test suite.
-
-## Behavior & features
-
-- [Features](docs/features.md): auto-metrics, alarm evaluation, IAM policy evaluation, FIFO dedup, error injection, fake clock.
-- [Chaos](docs/chaos.md): deliberately fail or slow services to test retry/timeout paths.
-- [Topology](docs/topology.md): network connectivity simulation across VPC, peering, security groups, ACLs.
-- [Persistence](docs/persistence.md): snapshot the whole emulator's state to JSON and restore it (opt-in `--persist`, named `snapshot save`/`load`, the `/_cloudemu/snapshot` endpoint, and the `persist` Go API).
-- [Service integrations](docs/service-integrations.md): which cross-service deliveries run in server mode, and which are not wired.
-- [Auth and IAM](docs/auth.md): `--enforce-auth`, seeding the first access key, what is checked per cloud.
-- [Real engines](docs/real-engines.md): the `:engines` image flags and what each engine runs.
+- [Getting started](docs/getting-started.md): the first run, in five minutes.
+- [The server](docs/server.md): start it, load test data, keep your data, run real databases.
+- [Connect your code](docs/connect.md#terraform): Terraform, OpenTofu and the Azure CLI.
+- [Examples](examples/local-dev): small apps in Python and Node.js, and a Terraform setup.
+- [Services](docs/services.md): what there is, which service triggers which, where they differ from the real cloud, and Oracle Cloud.
+- [Features](docs/features.md): alarms, failures on purpose, why one machine can't reach another, costs, IAM policies, and a clock you can move from Go.
+- [AGENTS.md](AGENTS.md): for agents that change cloudemu itself.

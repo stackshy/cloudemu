@@ -10,12 +10,12 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
 	_ "github.com/lib/pq"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestAzurePostgresFlexE2E runs the real-user flow against Azure Database for
@@ -31,7 +31,6 @@ func TestAzurePostgresFlexE2E(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithDatabaseEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{PostgresFlex: cloudP.PostgresFlex}))
 	t.Cleanup(ts.Close)
-	rtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	client, err := armpostgresqlflexibleservers.NewServersClient("sub-1", rtest.AzureFakeCred{}, rtest.ARMOpts(ts))
 	if err != nil {
@@ -46,6 +45,8 @@ func TestAzurePostgresFlexE2E(t *testing.T) {
 		user   = "pgadmin"
 		pass   = "Sup3rs3cret1"
 	)
+
+	rtest.CreateResourceGroup(t, ts, "sub-1", rg)
 
 	// 1. Create the server, like `az postgres flexible-server create`.
 	createPoller, err := client.BeginCreate(ctx, rg, server, armpostgresqlflexibleservers.Server{

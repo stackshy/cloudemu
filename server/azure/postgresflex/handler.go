@@ -21,10 +21,11 @@
 package postgresflex
 
 import (
-	"context"
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -52,41 +53,54 @@ const (
 // Handler serves Microsoft.DBforPostgreSQL ARM requests against a
 // relationaldb driver.
 type Handler struct {
-	db rdsdriver.RelationalDB
+	db                 rdsdriver.RelationalDB
+	nameCheckForwarded bool
 }
 
 // New returns a Postgres Flex handler backed by db.
-func New(db rdsdriver.RelationalDB) *Handler {
-	return &Handler{db: db}
+func New(db rdsdriver.RelationalDB, opts ...Option) *Handler {
+	h := &Handler{db: db}
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
-// PurgeResourceGroup deletes every flexible server in the resource group, with
-// its child resources, backing the resource-group cascade.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.db, subscription, resourceGroup)
+// Option changes which routes a Handler declares.
+type Option func(*Handler)
+
+// NameCheckForwarded leaves the checkNameAvailability route of the namespace to
+// Cosmos DB for PostgreSQL, which forwards flexible server names here.
+func NameCheckForwarded() Option {
+	return func(h *Handler) { h.nameCheckForwarded = true }
 }
 
-// Matches returns true for ARM Microsoft.DBforPostgreSQL/flexibleServers paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM Microsoft.DBforPostgreSQL/flexibleServers paths.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	return rp.Provider == providerName &&
-		(rp.ResourceType == resourceFlexibleServers || isAsyncStatusPath(&rp) || isNameCheck(&rp))
+	return rp.Provider == providerName && (rp.ResourceType == resourceFlexibleServers || isNameCheck(&rp))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	types := []string{resourceFlexibleServers, resourceTypeLocations}
+	if !h.nameCheckForwarded {
+		types = append(types, resourceCheckName)
+	}
+
+	return server.ARMRoutes(providerName, h.claims, types...)
 }
 
 // ServeHTTP routes the request based on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
-		return
-	}
-
-	if isAsyncStatusPath(&rp) {
-		serveAsyncStatus(w, r, &rp)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -175,10 +189,28 @@ func (h *Handler) serveLifecycleAction(w http.ResponseWriter, r *http.Request, r
 	case subResourceRestart:
 		h.restartServer(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unsupported action: "+rp.SubResource)
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonNotFound, "unsupported action: "+rp.SubResource))
 	}
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
+}
+
+// writeAccepted answers a mutating Flexible Server call the way real ARM does:
+// 202 Accepted with an Azure-AsyncOperation header. The current
+// Microsoft.DBforPostgreSQL API (2025-08-01, the version azurerm pins) lists
+// 202 as the only success code for PUT, PATCH, DELETE and the start, stop and
+// restart actions on servers and their databases, firewall rules and
+// configurations, so a 200 or 201 is rejected by go-azure-sdk. The SDK poller
+// then reads the resource with a GET. body is optional.
+func writeAccepted(w http.ResponseWriter, r *http.Request, body any) {
+	azurearm.AcceptAsync(w, r)
+
+	if body == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusAccepted, body)
 }

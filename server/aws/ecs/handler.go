@@ -6,9 +6,6 @@
 //
 // ECS uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on the
 // X-Amz-Target header with the prefix "AmazonEC2ContainerServiceV20141113.").
-// Its Matches predicate is scoped to that prefix so it never shadows the
-// catch-all S3 handler; registration order relative to other X-Amz-Target
-// services is unconstrained.
 package ecs
 
 import (
@@ -16,7 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -32,10 +31,12 @@ func New(e driver.ECS) *Handler {
 	return &Handler{ecs: e}
 }
 
-// Matches returns true for ECS-shaped requests, identified by an X-Amz-Target
-// header of "AmazonEC2ContainerServiceV20141113.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "ecs"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches ECS operations based on X-Amz-Target.
@@ -53,7 +54,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "ClientException", "unknown ECS operation: "+op)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unknown ECS operation: "+op))
 }
 
 // epoch converts a stored RFC3339 timestamp to Unix seconds for AWS JSON 1.1
@@ -70,4 +71,4 @@ func epoch(iso string) float64 {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "ecs" }
+func (*Handler) IAMService() string { return signingName }

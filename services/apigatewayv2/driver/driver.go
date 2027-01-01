@@ -381,6 +381,8 @@ type InvokeOutput struct {
 // Route, Integration, Authorizer, Stage and Deployment sub-collections, and resource
 // tagging; every list returns one page plus the next token, "" on the last) and the
 // InvokeAPI data-plane entry point for HTTP APIs.
+//
+//cloudemu:primary
 type APIGatewayV2 interface {
 	CreateAPI(ctx context.Context, in *CreateAPIInput) (*API, error)
 	GetAPI(ctx context.Context, apiID string) (*API, error)

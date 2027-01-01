@@ -17,6 +17,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -31,7 +32,7 @@ func newTwoGroupFactory(t *testing.T) *armsql.ClientFactory {
 	ensureRG(t, ts, "sub-1", "rg-1")
 	ensureRG(t, ts, "sub-1", "rg-2")
 
-	cf, err := armsql.NewClientFactory("sub-1", fakeCred{}, &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+	cf, err := armsql.NewClientFactory("sub-1", sdkconfig.AzureCredential(), &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
 		Cloud: cloud.Configuration{
 			ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 			Services: map[cloud.ServiceName]cloud.ServiceConfiguration{

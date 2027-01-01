@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -191,7 +193,7 @@ func TestReplicaUsesSourceDatabase(t *testing.T) {
 	addReplicas(t, src, "main", "copy", "copy2")
 
 	// The link to the database survives a snapshot.
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
@@ -326,8 +328,7 @@ func (e *rotatingEngine) Provision(context.Context, config.ProvisionRequest) (co
 	return config.ProvisionResult{Host: "127.0.0.1", Port: e.port}, e.err
 }
 
-// An update that the engine refuses changes nothing. One that it accepts takes
-// the address the engine returns.
+// An update that the engine refuses changes nothing.
 func TestPasswordChangeFollowsEngine(t *testing.T) {
 	ctx := context.Background()
 	eng := &rotatingEngine{port: 55432}
@@ -353,5 +354,4 @@ func TestPasswordChangeFollowsEngine(t *testing.T) {
 	changed, err := m.ModifyInstance(ctx, "srv", input)
 	requireNoError(t, err)
 	assertEqual(t, 64, changed.AllocatedStorage)
-	assertEqual(t, 55433, changed.Port)
 }

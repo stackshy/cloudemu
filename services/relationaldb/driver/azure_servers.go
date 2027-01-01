@@ -2,52 +2,30 @@ package driver
 
 import (
 	"context"
-	"fmt"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// ARM error codes of the Azure database services.
+// The reasons of the Azure database services. Each is the ARM error code.
 const (
-	AzureCodeNameAlreadyExists              = "NameAlreadyExists"
-	AzureCodeServerNameAlreadyExists        = "ServerNameAlreadyExists"
-	AzureCodeInvalidServerName              = "InvalidServerName"
-	AzureCodeInvalidParameterValue          = "InvalidParameterValue"
-	AzureCodeInvalidBackupRetentionPeriod   = "InvalidBackupRetentionPeriod"
-	AzureCodeInvalidDiffBackupIntervalHours = "InvalidDiffBackupIntervalHours"
-	AzureCodeLongTermRetentionMissingWeek   = "LongTermRetentionMissingWeekOfYear"
-	AzureCodeLongTermRetentionInvalid       = "LongTermRetentionPolicyInvalid"
-	AzureCodeFirewallRuleNotIPv4            = "FirewallRuleNotIPv4Address"
-	AzureCodeFirewallRuleInvalidRange       = "FirewallRuleInvalidRange"
+	ReasonNameAlreadyExists              = "NameAlreadyExists"
+	ReasonServerNameAlreadyExists        = "ServerNameAlreadyExists"
+	ReasonInvalidServerName              = "InvalidServerName"
+	ReasonInvalidBackupRetentionPeriod   = "InvalidBackupRetentionPeriod"
+	ReasonInvalidDiffBackupIntervalHours = "InvalidDiffBackupIntervalHours"
+	ReasonLongTermRetentionMissingWeek   = "LongTermRetentionMissingWeekOfYear"
+	ReasonLongTermRetentionInvalid       = "LongTermRetentionPolicyInvalid"
+	ReasonFirewallRuleNotIPv4            = "FirewallRuleNotIPv4Address"
+	ReasonFirewallRuleInvalidRange       = "FirewallRuleInvalidRange"
+	ReasonUnknownNameType                = "UnknownNameType"
 )
 
-// AzureServerError is a canonical error that names the ARM error code Azure
-// answers with. It unwraps to the canonical error, so a caller that checks only
-// that code keeps working.
-type AzureServerError struct {
-	Code string
-	err  *cerrors.Error
-}
-
-// AzureErrorf returns an error with the canonical code and the ARM error code.
-func AzureErrorf(code cerrors.Code, armCode, format string, args ...any) error {
-	return &AzureServerError{Code: armCode, err: cerrors.New(code, fmt.Sprintf(format, args...))}
-}
-
-func (e *AzureServerError) Error() string { return e.err.Error() }
-
-// Unwrap exposes the canonical error.
-func (e *AzureServerError) Unwrap() error { return e.err }
-
-// ARMCode returns the ARM error code.
-func (e *AzureServerError) ARMCode() string { return e.Code }
-
 // ScopedClusters is an OPTIONAL capability, discovered by type assertion. It
-// changes or deletes a server only when it belongs to the given subscription
-// and resource group, and reports NotFound otherwise. The check and the change
-// happen under one lock.
+// reads, changes or deletes a server only when it belongs to the given
+// subscription and resource group, and reports NotFound otherwise. The check
+// and the change happen under one lock.
 type ScopedClusters interface {
+	GetClusterInScope(ctx context.Context, id string, filter scope.Scope) (*Cluster, error)
 	ModifyClusterInScope(ctx context.Context, id string, filter scope.Scope, input ModifyInstanceInput) (*Cluster, error)
 	DeleteClusterInScope(ctx context.Context, id string, filter scope.Scope) error
 }
@@ -55,6 +33,7 @@ type ScopedClusters interface {
 // ScopedManagedInstances is the managed instance side of ScopedClusters.
 // UpdateManagedInstance is already scoped by its config.
 type ScopedManagedInstances interface {
+	GetManagedInstanceInScope(ctx context.Context, name string, filter scope.Scope) (*ManagedInstance, error)
 	DeleteManagedInstanceInScope(ctx context.Context, name string, filter scope.Scope) error
 }
 
@@ -78,7 +57,9 @@ type NameAvailability struct {
 
 // ServerNameChecker is an OPTIONAL capability, discovered by type assertion.
 type ServerNameChecker interface {
-	CheckServerName(ctx context.Context, name string) (*NameAvailability, error)
+	// resourceType is the type the request asks about, such as
+	// Microsoft.Sql/servers.
+	CheckServerName(ctx context.Context, name, resourceType string) (*NameAvailability, error)
 }
 
 // ServerAdministratorConfig describes a Microsoft Entra administrator to set on

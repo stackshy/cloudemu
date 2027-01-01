@@ -8,14 +8,17 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/appsync"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
 func exceptionOf(err error) string {
-	var ae *driver.APIError
+	var ae *cerrors.Error
 	if errors.As(err, &ae) {
-		return ae.Exception
+		return ae.Reason
 	}
 
 	return ""
@@ -138,7 +141,7 @@ func TestFunctionValidationAndSnapshot(t *testing.T) {
 		t.Fatalf("js function = %+v, %v", f, err)
 	}
 
-	blob, err := m.Snapshot(ctx, false)
+	blob, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

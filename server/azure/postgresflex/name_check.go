@@ -1,9 +1,7 @@
 package postgresflex
 
 import (
-	"errors"
 	"net/http"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -11,8 +9,8 @@ import (
 )
 
 const (
-	resourceCheckName = "checkNameAvailability"
-	serverNameType    = providerName + "/" + resourceFlexibleServers
+	resourceCheckName     = "checkNameAvailability"
+	resourceTypeLocations = "locations"
 )
 
 type nameCheckBody struct {
@@ -56,16 +54,9 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !strings.EqualFold(body.Type, serverNameType) {
-		azurearm.WriteError(w, http.StatusBadRequest, rdsdriver.AzureCodeInvalidParameterValue,
-			"type must be "+serverNameType)
-
-		return
-	}
-
-	res, err := checker.CheckServerName(r.Context(), body.Name)
+	res, err := checker.CheckServerName(r.Context(), body.Name, body.Type)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -74,33 +65,21 @@ func (h *Handler) serveCheckName(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// writeErr writes err with the ARM code it names, or with the default code of
-// its canonical error.
-func writeErr(w http.ResponseWriter, err error) {
-	var ae *rdsdriver.AzureServerError
-	if errors.As(err, &ae) && cerrors.IsInvalidArgument(err) {
-		azurearm.WriteError(w, http.StatusBadRequest, ae.Code, cerrors.Message(err))
-		return
-	}
-
-	azurearm.WriteCErr(w, err)
-}
-
 // writeDeleted answers a DELETE: 202, or 204 when there was nothing to delete.
-func writeDeleted(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, err error) {
+func writeDeleted(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case err == nil:
-		writeAccepted(w, r, rp, nil)
+		writeAccepted(w, r, nil)
 	case cerrors.IsNotFound(err):
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 	}
 }
 
 func writeList[T, A any](w http.ResponseWriter, items []T, err error, convert func(*T) A) {
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 

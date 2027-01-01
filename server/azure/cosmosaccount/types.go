@@ -21,6 +21,7 @@ type armAccountCreateProps struct {
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess bool `json:"disableKeyBasedMetadataWriteAccess,omitempty"`
+	DisableLocalAuth                   bool `json:"disableLocalAuth,omitempty"`
 }
 
 // armConsistencyPolicy is the ARM Cosmos consistencyPolicy shape. The staleness
@@ -59,6 +60,7 @@ type armAccountUpdateProps struct {
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess *bool `json:"disableKeyBasedMetadataWriteAccess,omitempty"`
+	DisableLocalAuth                   *bool `json:"disableLocalAuth,omitempty"`
 }
 
 // armAccount is the ARM databaseAccounts wire shape returned on create/get.
@@ -94,6 +96,7 @@ type armAccountProps struct {
 	ConsistencyPolicy            *armConsistencyPolicy `json:"consistencyPolicy,omitempty"`
 
 	DisableKeyBasedMetadataWriteAccess bool `json:"disableKeyBasedMetadataWriteAccess"`
+	DisableLocalAuth                   bool `json:"disableLocalAuth"`
 }
 
 // armLocation is a region entry in a database account's location arrays.

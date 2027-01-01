@@ -44,7 +44,7 @@ func (h *Handler) serveAdministrator(w http.ResponseWriter, r *http.Request, rp 
 	case r.Method == http.MethodPut && objectID != "":
 		putAdministrator(w, r, rp, admins)
 	case r.Method == http.MethodDelete && objectID != "":
-		writeDeleted(w, r, rp, admins.DeleteServerAdministrator(ctx, server, objectID))
+		writeDeleted(w, r, admins.DeleteServerAdministrator(ctx, server, objectID))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -55,7 +55,7 @@ func getAdministrator(
 ) {
 	admin, err := admins.GetServerAdministrator(r.Context(), rp.ResourceName, rp.SubResourceName)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -77,11 +77,11 @@ func putAdministrator(
 
 	admin, err := admins.SetServerAdministrator(r.Context(), cfg)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMAdministrator(admin, rp))
+	writeAccepted(w, r, toARMAdministrator(admin, rp))
 }
 
 func toARMAdministrator(a *rdsdriver.ServerAdministrator, rp *azurearm.ResourcePath) armAdministrator {

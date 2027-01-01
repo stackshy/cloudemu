@@ -10,10 +10,10 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/postgresql/armpostgresqlflexibleservers"
 
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -173,7 +173,7 @@ func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 
 	want("password changed after promotion", "copy", "L4stPassw0rd")
 
-	if err := cloudP.PostgresFlex.PurgeResourceGroup(ctx, "sub-1", "rg-1"); err != nil {
+	if err := cloudP.PostgresFlex.Purge(ctx, scope.Scope{Subscription: "sub-1", ResourceGroup: "rg-1"}); err != nil {
 		t.Fatal(err)
 	}
 

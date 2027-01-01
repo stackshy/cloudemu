@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // recordingPublisher captures S3 -> SNS deliveries.
@@ -57,16 +59,16 @@ func TestNotificationFilterAndTargets(t *testing.T) {
 		lambdaARN = "arn:aws:lambda:us-east-1:000000000000:function:s3fn"
 	)
 
-	if err := m.PutBucketNotification(ctx, "nb", []BucketNotification{
+	if err := m.PutBucketNotification(ctx, "nb", []driver.BucketNotification{
 		{
-			Target: NotifyQueue, ARN: queueARN, Events: []string{"s3:ObjectCreated:*"},
-			Filters: []NotificationFilterRule{
+			Target: driver.NotifyQueue, ARN: queueARN, Events: []string{"s3:ObjectCreated:*"},
+			Filters: []driver.NotificationFilterRule{
 				{Name: "prefix", Value: "images/"},
 				{Name: "suffix", Value: ".jpg"},
 			},
 		},
-		{Target: NotifyTopic, ARN: topicARN, Events: []string{"s3:ObjectCreated:*"}},
-		{Target: NotifyLambda, ARN: lambdaARN, Events: []string{"s3:ObjectRemoved:*"}},
+		{Target: driver.NotifyTopic, ARN: topicARN, Events: []string{"s3:ObjectCreated:*"}},
+		{Target: driver.NotifyLambda, ARN: lambdaARN, Events: []string{"s3:ObjectRemoved:*"}},
 	}); err != nil {
 		t.Fatalf("PutBucketNotification: %v", err)
 	}
@@ -134,8 +136,8 @@ func TestObjectEventFullShape(t *testing.T) {
 		t.Fatalf("CreateBucket: %v", err)
 	}
 
-	if err := m.PutBucketNotification(ctx, "shape-bucket", []BucketNotification{
-		{ID: "cfg-1", Target: NotifyLambda, ARN: "arn:aws:lambda:us-east-1:0:function:f", Events: []string{"s3:ObjectCreated:*"}},
+	if err := m.PutBucketNotification(ctx, "shape-bucket", []driver.BucketNotification{
+		{ID: "cfg-1", Target: driver.NotifyLambda, ARN: "arn:aws:lambda:us-east-1:0:function:f", Events: []string{"s3:ObjectCreated:*"}},
 	}); err != nil {
 		t.Fatalf("PutBucketNotification: %v", err)
 	}
@@ -241,13 +243,13 @@ func TestNotificationConfigRoundTrip(t *testing.T) {
 		t.Fatalf("CreateBucket: %v", err)
 	}
 
-	want := []BucketNotification{
+	want := []driver.BucketNotification{
 		{
-			ID: "q", Target: NotifyQueue, ARN: "arn:aws:sqs:us-east-1:0:q", Events: []string{"s3:ObjectCreated:Put"},
-			Filters: []NotificationFilterRule{{Name: "prefix", Value: "in/"}},
+			ID: "q", Target: driver.NotifyQueue, ARN: "arn:aws:sqs:us-east-1:0:q", Events: []string{"s3:ObjectCreated:Put"},
+			Filters: []driver.NotificationFilterRule{{Name: "prefix", Value: "in/"}},
 		},
-		{ID: "t", Target: NotifyTopic, ARN: "arn:aws:sns:us-east-1:0:t", Events: []string{"s3:ObjectCreated:*"}},
-		{ID: "l", Target: NotifyLambda, ARN: "arn:aws:lambda:us-east-1:0:function:f", Events: []string{"s3:ObjectRemoved:*"}},
+		{ID: "t", Target: driver.NotifyTopic, ARN: "arn:aws:sns:us-east-1:0:t", Events: []string{"s3:ObjectCreated:*"}},
+		{ID: "l", Target: driver.NotifyLambda, ARN: "arn:aws:lambda:us-east-1:0:function:f", Events: []string{"s3:ObjectRemoved:*"}},
 	}
 
 	if err := m.PutBucketNotification(ctx, "rb", want); err != nil {
@@ -263,11 +265,11 @@ func TestNotificationConfigRoundTrip(t *testing.T) {
 		t.Fatalf("got %d configs, want 3", len(got))
 	}
 
-	if got[0].Target != NotifyQueue || len(got[0].Filters) != 1 || got[0].Filters[0].Value != "in/" {
+	if got[0].Target != driver.NotifyQueue || len(got[0].Filters) != 1 || got[0].Filters[0].Value != "in/" {
 		t.Fatalf("queue config not round-tripped: %+v", got[0])
 	}
 
-	if got[1].Target != NotifyTopic || got[2].Target != NotifyLambda {
+	if got[1].Target != driver.NotifyTopic || got[2].Target != driver.NotifyLambda {
 		t.Fatalf("topic/lambda configs not round-tripped: %+v", got)
 	}
 }

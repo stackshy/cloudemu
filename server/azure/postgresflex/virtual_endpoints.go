@@ -51,7 +51,7 @@ func (h *Handler) serveVirtualEndpoint(w http.ResponseWriter, r *http.Request, r
 	case http.MethodGet:
 		e, err := eps.GetVirtualEndpoint(ctx, server, name)
 		if err != nil {
-			writeErr(w, err)
+			azurearm.WriteCErr(w, err)
 			return
 		}
 
@@ -61,7 +61,7 @@ func (h *Handler) serveVirtualEndpoint(w http.ResponseWriter, r *http.Request, r
 	case http.MethodPatch:
 		writeEndpoint(w, r, rp, eps.UpdateVirtualEndpoint)
 	case http.MethodDelete:
-		writeDeleted(w, r, rp, eps.DeleteVirtualEndpoint(ctx, server, name))
+		writeDeleted(w, r, eps.DeleteVirtualEndpoint(ctx, server, name))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -82,11 +82,11 @@ func writeEndpoint(w http.ResponseWriter, r *http.Request, rp *azurearm.Resource
 
 	e, err := write(r.Context(), cfg)
 	if err != nil {
-		writeErr(w, err)
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAccepted(w, r, rp, toARMVirtualEndpoint(e, rp))
+	writeAccepted(w, r, toARMVirtualEndpoint(e, rp))
 }
 
 func toARMVirtualEndpoint(e *rdsdriver.VirtualEndpoint, rp *azurearm.ResourcePath) armVirtualEndpoint {

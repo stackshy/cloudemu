@@ -64,21 +64,26 @@ func (m *Mock) CreateModel(_ context.Context, restAPIID string, in *driver.Creat
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Model
 
-	if _, exists := ad.models[in.Name]; exists {
-		return nil, cerrors.New(cerrors.AlreadyExists, msgModelExists)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if _, exists := ad.models[in.Name]; exists {
+			return cerrors.New(cerrors.AlreadyExists, msgModelExists)
+		}
 
-	mod := &driver.Model{
-		ID: genShortID(), Name: in.Name, Description: in.Description, Schema: in.Schema,
-		ContentType: orDefault(in.ContentType, defaultContentType),
-	}
-	ad.models[in.Name] = mod
-	out := *mod
+		mod := &driver.Model{
+			ID: genShortID(), Name: in.Name, Description: in.Description, Schema: in.Schema,
+			ContentType: orDefault(in.ContentType, defaultContentType),
+		}
+		ad.models[in.Name] = mod
+		out := *mod
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // validateSchemaDoc requires a model schema to be a JSON object (or empty).
@@ -102,9 +107,6 @@ func (m *Mock) GetModel(_ context.Context, restAPIID, name string) (*driver.Mode
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	mod, ok := ad.models[name]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgModelNotFound)
@@ -122,14 +124,10 @@ func (m *Mock) GetModels(_ context.Context, restAPIID string, page driver.PageIn
 		return nil, err
 	}
 
-	ad.mu.RLock()
-
 	all := make([]driver.Model, 0, len(ad.models))
 	for _, mod := range ad.models {
 		all = append(all, *mod)
 	}
-
-	ad.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool { return all[i].Name < all[j].Name })
 
@@ -148,39 +146,44 @@ func (m *Mock) UpdateModel(_ context.Context, restAPIID, name string, ops []driv
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Model
 
-	mod, ok := ad.models[name]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgModelNotFound)
-	}
-
-	if name == modelNameEmpty || name == modelNameError {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgModelReserved)
-	}
-
-	upd := *mod
-
-	for _, op := range ops {
-		switch op.Path {
-		case pathDescription:
-			upd.Description = op.Value
-		case "/schema":
-			if err := validateSchemaDoc(op.Value); err != nil {
-				return nil, err
-			}
-
-			upd.Schema = op.Value
-		default:
-			return nil, invalidPatchPath(op, pathDescription, "/schema")
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		mod, ok := ad.models[name]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgModelNotFound)
 		}
-	}
 
-	*mod = upd
-	out := *mod
+		if name == modelNameEmpty || name == modelNameError {
+			return cerrors.New(cerrors.InvalidArgument, msgModelReserved)
+		}
 
-	return &out, nil
+		upd := *mod
+
+		for _, op := range ops {
+			switch op.Path {
+			case pathDescription:
+				upd.Description = op.Value
+			case "/schema":
+				if err := validateSchemaDoc(op.Value); err != nil {
+					return err
+				}
+
+				upd.Schema = op.Value
+			default:
+				return invalidPatchPath(op, pathDescription, "/schema")
+			}
+		}
+
+		*mod = upd
+		out := *mod
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteModel removes a model unless a method still references it.
@@ -190,28 +193,27 @@ func (m *Mock) DeleteModel(_ context.Context, restAPIID, name string) error {
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.models[name]; !ok {
+			return cerrors.New(cerrors.NotFound, msgModelNotFound)
+		}
 
-	if _, ok := ad.models[name]; !ok {
-		return cerrors.New(cerrors.NotFound, msgModelNotFound)
-	}
+		if name == modelNameEmpty || name == modelNameError {
+			return cerrors.New(cerrors.InvalidArgument, msgModelReserved)
+		}
 
-	if name == modelNameEmpty || name == modelNameError {
-		return cerrors.New(cerrors.InvalidArgument, msgModelReserved)
-	}
+		if methodUsing(ad, func(mth *driver.Method) bool { return modelReferenced(mth, name) }) {
+			return cerrors.New(cerrors.InvalidArgument, "Model is still referenced by a method; remove the reference first")
+		}
 
-	if methodUsing(ad, func(mth *driver.Method) bool { return modelReferenced(mth, name) }) {
-		return cerrors.New(cerrors.InvalidArgument, "Model is still referenced by a method; remove the reference first")
-	}
+		if other := schemaReferencing(ad, name); other != "" {
+			return cerrors.Newf(cerrors.InvalidArgument, "Model is still referenced by the model %s; remove the reference first", other)
+		}
 
-	if other := schemaReferencing(ad, name); other != "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "Model is still referenced by the model %s; remove the reference first", other)
-	}
+		delete(ad.models, name)
 
-	delete(ad.models, name)
-
-	return nil
+		return nil
+	})
 }
 
 // CreateRequestValidator adds a request validator.
@@ -232,13 +234,18 @@ func (m *Mock) CreateRequestValidator(
 		ValidateRequestParameters: in.ValidateRequestParameters,
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.RequestValidator
 
-	ad.validators[v.ID] = v
-	out := *v
+	err = m.editAPI(ad, func(ad *apiData) error {
+		ad.validators[v.ID] = v
+		out := *v
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetRequestValidator returns one validator.
@@ -247,9 +254,6 @@ func (m *Mock) GetRequestValidator(_ context.Context, restAPIID, id string) (*dr
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	v, ok := ad.validators[id]
 	if !ok {
@@ -270,14 +274,10 @@ func (m *Mock) GetRequestValidators(
 		return nil, err
 	}
 
-	ad.mu.RLock()
-
 	all := make([]driver.RequestValidator, 0, len(ad.validators))
 	for _, v := range ad.validators {
 		all = append(all, *v)
 	}
-
-	ad.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Name != all[j].Name {
@@ -305,37 +305,42 @@ func (m *Mock) UpdateRequestValidator(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.RequestValidator
 
-	v, ok := ad.validators[id]
-	if !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgValidatorNotFound)
-	}
-
-	upd := *v
-
-	for _, op := range ops {
-		switch op.Path {
-		case pathName:
-			upd.Name = op.Value
-		case "/validateRequestBody":
-			upd.ValidateRequestBody = parseBool(op.Value)
-		case "/validateRequestParameters":
-			upd.ValidateRequestParameters = parseBool(op.Value)
-		default:
-			return nil, invalidPatchPath(op, pathName, "/validateRequestBody", "/validateRequestParameters")
+	err = m.editAPI(ad, func(ad *apiData) error {
+		v, ok := ad.validators[id]
+		if !ok {
+			return cerrors.New(cerrors.NotFound, msgValidatorNotFound)
 		}
-	}
 
-	if upd.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, msgValidatorName)
-	}
+		upd := *v
 
-	*v = upd
-	out := *v
+		for _, op := range ops {
+			switch op.Path {
+			case pathName:
+				upd.Name = op.Value
+			case "/validateRequestBody":
+				upd.ValidateRequestBody = parseBool(op.Value)
+			case "/validateRequestParameters":
+				upd.ValidateRequestParameters = parseBool(op.Value)
+			default:
+				return invalidPatchPath(op, pathName, "/validateRequestBody", "/validateRequestParameters")
+			}
+		}
 
-	return &out, nil
+		if upd.Name == "" {
+			return cerrors.New(cerrors.InvalidArgument, msgValidatorName)
+		}
+
+		*v = upd
+		out := *v
+
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DeleteRequestValidator removes a validator. Methods that name it lose it.
@@ -345,24 +350,23 @@ func (m *Mock) DeleteRequestValidator(_ context.Context, restAPIID, id string) e
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.validators[id]; !ok {
+			return cerrors.New(cerrors.NotFound, msgValidatorNotFound)
+		}
 
-	if _, ok := ad.validators[id]; !ok {
-		return cerrors.New(cerrors.NotFound, msgValidatorNotFound)
-	}
+		delete(ad.validators, id)
 
-	delete(ad.validators, id)
-
-	for _, res := range ad.resources {
-		for _, mth := range res.Methods {
-			if mth.RequestValidatorID == id {
-				mth.RequestValidatorID = ""
+		for _, res := range ad.resources {
+			for _, mth := range res.Methods {
+				if mth.RequestValidatorID == id {
+					mth.RequestValidatorID = ""
+				}
 			}
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 // modelReferenced reports whether a method names the model in its request models

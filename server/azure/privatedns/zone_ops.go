@@ -3,6 +3,8 @@ package privatedns
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
@@ -10,7 +12,8 @@ import (
 // createOrUpdateZone handles PUT .../privateDnsZones/{zone}. The whole zone
 // arrives in one body and fully REPLACES the stored state (ARM CreateOrUpdate).
 // PrivateZones.CreateOrUpdate is an LRO; returning the fully-provisioned body
-// completes the poller on the first response: 201 on create, 200 on update.
+// completes the poller on the first response: 201 on create, 200 on update. With
+// If-None-Match: * it only creates.
 func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body zoneJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -18,6 +21,18 @@ func (h *Handler) createOrUpdateZone(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	zone := pddriver.PrivateZone{Location: defaultLocation, Tags: body.Tags}
+
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		stored, err := h.pdns.CreatePrivateZoneIfAbsent(r.Context(), rp.ResourceGroup, rp.ResourceName, zone)
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusCreated, toZoneJSON(rp, stored))
+
+		return
+	}
 
 	stored, created, err := h.pdns.CreateOrUpdatePrivateZone(r.Context(), rp.ResourceGroup, rp.ResourceName, zone)
 	if err != nil {
@@ -73,11 +88,21 @@ func (h *Handler) updateZoneTags(w http.ResponseWriter, r *http.Request, rp *azu
 	azurearm.WriteJSON(w, http.StatusOK, toZoneJSON(rp, updated))
 }
 
-// deleteZone removes the zone (cascading to its links and records).
+// deleteZone removes the zone and its records. While virtual network links
+// remain the provider refuses, and Azure answers that with 409
+// CannotDeleteResource ("Can not delete resource before nested resources
+// are deleted.") rather than a generic conflict.
 // PrivateZones.Delete is an LRO; a 200 with empty body completes the poller.
 func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if derr := h.pdns.DeletePrivateZone(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
+		if cerrors.ReasonOf(derr) == pddriver.ReasonCannotDeleteResource {
+			azurearm.WriteCErr(w, wire.WithReason(derr, azurearm.ReasonCannotDeleteResource))
+
+			return
+		}
+
 		azurearm.WriteCErr(w, derr)
+
 		return
 	}
 

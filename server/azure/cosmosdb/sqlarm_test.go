@@ -13,7 +13,6 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -26,15 +25,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
-	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	"github.com/stackshy/cloudemu/v2/server/azure/cosmosdb"
 )
-
-type armFakeCred struct{}
-
-func (armFakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 // ensureRG creates a resource group so tests can PUT resources into it. Real
 // Azure requires the group to exist first (the emulator enforces this via a
@@ -80,13 +74,20 @@ func newSQLEnv(t *testing.T) sqlEnv {
 
 // newSQLEnvWith is newSQLEnv over a given Cosmos backend, so a test can serve
 // a restored provider.
-func newSQLEnvWith(t *testing.T, cosmos dbdriver.Database) sqlEnv {
+func newSQLEnvWith(t *testing.T, cosmos cosmosdb.Backend) sqlEnv {
 	t.Helper()
 
 	srv := azureserver.New(azureserver.Drivers{CosmosDB: cosmos})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
+
+	return newSQLEnvAt(t, ts)
+}
+
+// newSQLEnvAt returns the ARM clients of a server that already runs.
+func newSQLEnvAt(t *testing.T, ts *httptest.Server) sqlEnv {
+	t.Helper()
 
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
@@ -103,10 +104,10 @@ func newSQLEnvWith(t *testing.T, cosmos dbdriver.Database) sqlEnv {
 		},
 	}
 
-	sqlClient, err := armcosmos.NewSQLResourcesClient("sub-1", armFakeCred{}, opts)
+	sqlClient, err := armcosmos.NewSQLResourcesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
-	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", armFakeCred{}, opts)
+	acctClient, err := armcosmos.NewDatabaseAccountsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return sqlEnv{sql: sqlClient, acct: acctClient, ts: ts, baseU: ts.URL}

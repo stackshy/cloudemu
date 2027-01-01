@@ -1,7 +1,6 @@
 package networkfirewall
 
 import (
-	"context"
 	"hash/fnv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -21,12 +20,12 @@ func zoneForKey(region, key string) string {
 	return region + string(azLetters[int(h.Sum32()%uint32(len(azLetters)))])
 }
 
-// assignSubnet records a subnet's zone and endpoint on the firewall. The zone is
+// assignSubnet records a subnet's zone and endpoint on the firewall. zone is
 // the one the subnet really sits in when the networking mock knows it, and a
 // firewall has at most one subnet per zone, as in AWS. For a subnet the
 // networking mock does not know the zone is derived from the id (the next free
 // zone if that one is taken). The assignment is stored and never recomputed.
-func (m *Mock) assignSubnet(ctx context.Context, fw *nfdriver.Firewall, subnetID, ipType string) error {
+func (m *Mock) assignSubnet(fw *nfdriver.Firewall, subnetID, ipType, zone string) error {
 	if fw.SubnetDetails == nil {
 		fw.SubnetDetails = map[string]nfdriver.SubnetDetail{}
 	}
@@ -35,8 +34,6 @@ func (m *Mock) assignSubnet(ctx context.Context, fw *nfdriver.Firewall, subnetID
 	for _, d := range fw.SubnetDetails {
 		used[d.AvailabilityZone] = true
 	}
-
-	zone := m.resolveZone(ctx, subnetID)
 
 	switch {
 	case zone != "" && used[zone]:

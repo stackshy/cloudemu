@@ -69,27 +69,32 @@ func (m *Mock) ImportDocumentationParts(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var out *driver.DocumentationPartIDs
 
-	if mode == importOverwrite {
-		ad.docParts = make(map[string]*driver.DocumentationPart, len(parts))
-	}
-
-	ids := make([]string, 0, len(parts))
-
-	for _, vp := range parts {
-		p := ad.partAt(&vp.loc)
-		if p == nil {
-			p = &driver.DocumentationPart{ID: genShortID(), Location: vp.loc}
-			ad.docParts[p.ID] = p
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if mode == importOverwrite {
+			ad.docParts = make(map[string]*driver.DocumentationPart, len(parts))
 		}
 
-		p.Properties = vp.props
-		ids = append(ids, p.ID)
-	}
+		ids := make([]string, 0, len(parts))
 
-	return &driver.DocumentationPartIDs{IDs: ids, Warnings: warnings}, nil
+		for _, vp := range parts {
+			p := ad.partAt(&vp.loc)
+			if p == nil {
+				p = &driver.DocumentationPart{ID: genShortID(), Location: vp.loc}
+				ad.docParts[p.ID] = p
+			}
+
+			p.Properties = vp.props
+			ids = append(ids, p.ID)
+		}
+
+		out = &driver.DocumentationPartIDs{IDs: ids, Warnings: warnings}
+
+		return nil
+	})
+
+	return out, err
 }
 
 // importMode resolves the mode query parameter, defaulting to merge.

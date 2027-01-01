@@ -9,7 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // identitySnapshot is the full serialized state of the OCI Identity mock. Every
 // store is keyed by resource OCID so cross-references (a membership's UserID /
@@ -25,6 +25,7 @@ type identitySnapshot struct {
 	Compartments  json.RawMessage            `json:"compartments,omitempty"`
 	DynamicGroups json.RawMessage            `json:"dynamicGroups,omitempty"`
 	AuthTokens    json.RawMessage            `json:"authTokens,omitempty"`
+	APIKeys       json.RawMessage            `json:"apiKeys,omitempty"`
 	Policies      map[string]*policySnapshot `json:"policies,omitempty"`
 }
 
@@ -45,9 +46,12 @@ type policySnapshot struct {
 	VersionCounter int               `json:"versionCounter,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Identity holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -63,6 +67,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Compartments, m.compartments.Snapshot},
 		{&snap.DynamicGroups, m.dynamicGroups.Snapshot},
 		{&snap.AuthTokens, m.authTokens.Snapshot},
+		{&snap.APIKeys, m.apiKeys.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -77,7 +82,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	// G117 false positive: the authTokens key names a store of auth-token
 	// metadata that is intentionally persisted, not a leaked credential.
 	//nolint:gosec // authTokens is a resource store, not a hardcoded secret.
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // snapshotPolicies promotes each stored policy to its exported snapshot form.
@@ -99,7 +104,7 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 			VersionDate:    p.VersionDate,
 			Scope:          p.Scope,
 			FreeformTags:   copyTags(p.FreeformTags),
-			Versions:       p.versions,
+			Versions:       p.Clone().versions,
 			VersionCounter: p.versionCounter,
 		}
 	}
@@ -110,9 +115,9 @@ func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
 // Restore rebuilds the mock's state under the original identities, so restored
 // users, groups, memberships, policies and compartments keep their OCIDs and
 // every id-string cross-reference between them still resolves.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap identitySnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("identity: parse snapshot: %w", err)
 	}
 
@@ -131,6 +136,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Compartments, m.compartments.LoadSnapshot},
 		{snap.DynamicGroups, m.dynamicGroups.LoadSnapshot},
 		{snap.AuthTokens, m.authTokens.LoadSnapshot},
+		{snap.APIKeys, m.apiKeys.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -143,7 +149,23 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
+	m.activateCompartments()
+
 	return nil
+}
+
+// activateCompartments sets the state of the compartments that were saved
+// before they had one: every compartment was active then. Callers hold m.mu.
+func (m *Mock) activateCompartments() {
+	for _, id := range m.compartments.Keys() {
+		m.compartments.Update(id, func(c *compartment) *compartment {
+			if c.State == "" {
+				c.State = scope.StateActive
+			}
+
+			return c
+		})
+	}
 }
 
 // restorePolicies reinstates each policy under its original OCID, re-deriving the
@@ -158,7 +180,7 @@ func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {
 			Description:    s.Description,
 			Statements:     copyStrings(s.Statements),
 			TimeCreated:    s.TimeCreated,
-			VersionDate:    restoredVersionDate(s.VersionDate),
+			VersionDate:    s.VersionDate,
 			Scope:          s.Scope,
 			FreeformTags:   copyTags(s.FreeformTags),
 			parsed:         parsed,

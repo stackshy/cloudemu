@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -40,6 +41,26 @@ func TestApplyInitDirAppliesFixtures(t *testing.T) {
 	tables, err := aws.DynamoDB.ListTables(ctx)
 	if err != nil || len(tables) != 1 || tables[0] != "t" {
 		t.Fatalf("table not created from init dir: %v %v", tables, err)
+	}
+}
+
+func TestApplyInitDirRejectsUnknownField(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte(`{"buckets":[{"name":"demo","objectz":[{"key":"a"}]}]}`)
+	if err := os.WriteFile(filepath.Join(dir, "demo.json"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	aws := cloudemu.NewAWS()
+	targets := map[string]seed.Target{"aws": {Storage: aws.S3}}
+	err := applyInitDir(t.Context(), dir, targets)
+	if err == nil || !strings.Contains(err.Error(), "objectz") {
+		t.Fatalf("init error = %v, want an error naming objectz", err)
+	}
+
+	buckets, err := aws.S3.ListBuckets(t.Context())
+	if err != nil || len(buckets) != 0 {
+		t.Fatalf("want no buckets after rejected fixture, got %v, err %v", buckets, err)
 	}
 }
 

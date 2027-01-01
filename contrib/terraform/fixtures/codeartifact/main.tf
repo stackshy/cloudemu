@@ -8,7 +8,7 @@ resource "aws_codeartifact_domain" "main" {
   encryption_key = aws_kms_key.artifacts.arn
 
   tags = {
-    env = "test"
+    env = var.tag_value
   }
 }
 

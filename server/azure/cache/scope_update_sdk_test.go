@@ -111,3 +111,86 @@ func TestSDKResourceIDMatchesRequestScope(t *testing.T) {
 		t.Fatalf("id = %q, want it under subscription %q and resource group rg-id-check", id, testSub)
 	}
 }
+
+// TestSDKPutReplacesSettings is #2593 item AZ-289 through the real SDK: a PUT is
+// create-or-replace, so a setting the request leaves out goes back to its
+// create-time default, a PUT naming another location is refused, and a PATCH
+// keeps merging.
+func TestSDKPutReplacesSettings(t *testing.T) {
+	client := newRedisClient(t)
+	ctx := context.Background()
+
+	created := createRedis(t, client, testRG, "cache-put", map[string]*string{"env": to.Ptr("dev")})
+	if created.Tags["env"] == nil {
+		t.Fatalf("create response tags = %v, want env=dev", created.Tags)
+	}
+
+	// The same create (a PUT) without tags: the stored tags must go.
+	poller, err := client.BeginCreate(ctx, testRG, "cache-put", armredis.CreateParameters{
+		Location: to.Ptr("eastus"),
+		Properties: &armredis.CreateProperties{
+			SKU: &armredis.SKU{
+				Name:     to.Ptr(armredis.SKUNameStandard),
+				Family:   to.Ptr(armredis.SKUFamilyC),
+				Capacity: to.Ptr(int32(1)),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreate replace: %v", err)
+	}
+
+	replaced, err := poller.PollUntilDone(ctx, nil)
+	if err != nil {
+		t.Fatalf("poll replace: %v", err)
+	}
+
+	if len(replaced.Tags) != 0 {
+		t.Fatalf("replace response tags = %v, want none", replaced.Tags)
+	}
+
+	got, err := client.Get(ctx, testRG, "cache-put", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Tags) != 0 {
+		t.Fatalf("stored tags = %v, want none after a PUT without tags", got.Tags)
+	}
+
+	// A PUT naming another location is refused: a location is set at create.
+	poller, err = client.BeginCreate(ctx, testRG, "cache-put", armredis.CreateParameters{
+		Location: to.Ptr("westus"),
+		Properties: &armredis.CreateProperties{
+			SKU: &armredis.SKU{
+				Name:     to.Ptr(armredis.SKUNameStandard),
+				Family:   to.Ptr(armredis.SKUFamilyC),
+				Capacity: to.Ptr(int32(1)),
+			},
+		},
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+
+	if err == nil {
+		t.Fatal("a PUT naming another location succeeded, want it refused")
+	}
+
+	// A PATCH keeps merging: the tag it supplies lands, the rest is untouched.
+	updatePoller, err := client.BeginUpdate(ctx, testRG, "cache-put", armredis.UpdateParameters{
+		Tags: map[string]*string{"patched": to.Ptr("yes")},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate: %v", err)
+	}
+
+	updated, err := updatePoller.PollUntilDone(ctx, nil)
+	if err != nil {
+		t.Fatalf("poll update: %v", err)
+	}
+
+	if updated.Tags["patched"] == nil {
+		t.Fatalf("patch response tags = %v, want patched=yes", updated.Tags)
+	}
+}

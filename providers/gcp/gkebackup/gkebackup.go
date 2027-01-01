@@ -10,17 +10,18 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	gkbdriver "github.com/stackshy/cloudemu/v2/services/gkebackup/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 var _ gkbdriver.GKEBackup = (*Mock)(nil)
@@ -44,19 +45,26 @@ type Mock struct {
 
 	backupPlans  *memstore.Store[gkbdriver.Resource]
 	restorePlans *memstore.Store[gkbdriver.Resource]
-	operations   *memstore.Store[gkbdriver.Operation]
 
-	opSeq atomic.Uint64
-	opts  *config.Options
+	opts *config.Options
+	// ops holds the operations the mutating calls return.
+	ops opdriver.Store
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Backup for GKE mock.
-func New(opts *config.Options) *Mock {
+// The operations it returns are recorded in ops and read back from it.
+func New(opts *config.Options, ops opdriver.Store) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		backupPlans:  memstore.New[gkbdriver.Resource](),
-		restorePlans: memstore.New[gkbdriver.Resource](),
-		operations:   memstore.New[gkbdriver.Operation](),
+		writes:       writes,
+		backupPlans:  memstore.New[gkbdriver.Resource](counted),
+		restorePlans: memstore.New[gkbdriver.Resource](counted),
 		opts:         opts,
+		ops:          ops,
 	}
 }
 
@@ -126,19 +134,22 @@ func sortedKeys(fields map[string]json.RawMessage) []string {
 	return keys
 }
 
-// newOp records a completed operation scoped to the project+location it acted in
-// and returns it. The caller holds the write lock.
-func (m *Mock) newOp(project, location, opType, target string) *gkbdriver.Operation {
-	scope := "projects/" + project + "/locations/" + location
-	op := gkbdriver.Operation{
-		Name:       fmt.Sprintf("%s/operations/operation-%d-%s", scope, m.opSeq.Add(1), idgen.UUID()),
-		Done:       true,
-		TargetName: target,
-		Type:       opType,
+// newOp records the completed operation that did opType on target and returns
+// it. res is the resource as the call left it, nil after a delete. The caller
+// holds the write lock.
+func (m *Mock) newOp(project, location, opType, target string, res *gkbdriver.Resource) (*gkbdriver.Operation, error) {
+	rec, err := operations.RecordResult(m.ops,
+		operations.LocationStart(m.opts.Clock, gkbdriver.OperationService, project, location, opType, target), res)
+	if err != nil {
+		return nil, err
 	}
-	m.operations.Set(op.Name, op)
 
-	return &op
+	return toOperation(&rec), nil
+}
+
+// toOperation is a record in the driver's shape.
+func toOperation(rec *opdriver.Operation) *gkbdriver.Operation {
+	return &gkbdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
 }
 
 // create provisions a new resource in the given collection with computed output
@@ -149,7 +160,7 @@ func (m *Mock) create(
 	cfg *gkbdriver.Config, stateFn func(map[string]json.RawMessage) string,
 ) (*gkbdriver.Resource, *gkbdriver.Operation, error) {
 	if cfg.ID == "" {
-		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
+		return nil, nil, gcperr.MissingID(coll)
 	}
 
 	if cfg.Location == "" {
@@ -165,7 +176,7 @@ func (m *Mock) create(
 	}
 
 	now := m.opts.Clock.Now().UTC()
-	fields := cloneRawMap(cfg.Fields)
+	fields := maps.Clone(cfg.Fields)
 	state := stateFn(fields)
 	uid := deterministicUID(key)
 	res := gkbdriver.Resource{
@@ -179,10 +190,14 @@ func (m *Mock) create(
 		UpdateTime: now,
 		Fields:     fields,
 	}
-	store.Set(key, res)
+	store.Set(key, res.Clone())
 
-	op := m.newOp(cfg.Project, cfg.Location, "create", key)
-	out := cloneResource(&res)
+	out := res.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "create", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -199,7 +214,7 @@ func (m *Mock) get(store *memstore.Store[gkbdriver.Resource], coll, project, loc
 		return nil, notFoundErr(coll, project, location, id)
 	}
 
-	out := cloneResource(&r)
+	out := r.Clone()
 
 	return &out, nil
 }
@@ -218,7 +233,7 @@ func (m *Mock) list(store *memstore.Store[gkbdriver.Resource], coll, project, lo
 	for i := range all {
 		key := resourceName(coll, all[i].Project, all[i].Location, all[i].ID)
 		if strings.HasPrefix(key, prefix) {
-			out = append(out, cloneResource(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -243,14 +258,19 @@ func (m *Mock) patch(
 		return nil, nil, notFoundErr(coll, cfg.Project, cfg.Location, cfg.ID)
 	}
 
+	r = r.Clone()
 	applyMask(&r, cfg.Fields, mask)
 	r.State = stateFn(r.Fields)
 	r.Etag = computeEtag(r.UID, r.State, r.Fields)
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	store.Set(key, r)
 
-	op := m.newOp(cfg.Project, cfg.Location, "update", key)
-	out := cloneResource(&r)
+	out := r.Clone()
+
+	op, err := m.newOp(cfg.Project, cfg.Location, "update", key, &out)
+	if err != nil {
+		return nil, nil, err
+	}
 
 	return &out, op, nil
 }
@@ -269,7 +289,7 @@ func (m *Mock) del(store *memstore.Store[gkbdriver.Resource], coll, project, loc
 
 	store.Delete(key)
 
-	return m.newOp(project, location, "delete", key), nil
+	return m.newOp(project, location, "delete", key, nil)
 }
 
 // CreateBackupPlan provisions a new backup plan.
@@ -330,21 +350,15 @@ func (m *Mock) DeleteRestorePlan(_ context.Context, project, location, id string
 	return m.del(m.restorePlans, restorePlansColl, project, location, id)
 }
 
-// GetOperation returns a (done) long-running operation by name. An unknown name
-// is reported as a done operation: the mock completes synchronously, so any op
-// id an SDK or Terraform poll asks for has already finished.
-func (m *Mock) GetOperation(_ context.Context, name string) (*gkbdriver.Operation, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	op, ok := m.operations.Get(name)
-	if !ok {
-		return &gkbdriver.Operation{Name: name, Done: true}, nil
+// GetOperation returns an operation of this service by name, or a NotFound
+// error.
+func (m *Mock) GetOperation(ctx context.Context, name string) (*gkbdriver.Operation, error) {
+	rec, err := operations.Owned(ctx, m.ops, gkbdriver.OperationService, name)
+	if err != nil {
+		return nil, err
 	}
 
-	out := op
-
-	return &out, nil
+	return toOperation(rec), nil
 }
 
 // notFoundErr builds the NOT_FOUND error carrying the full resource name, as
