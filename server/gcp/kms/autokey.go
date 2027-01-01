@@ -84,6 +84,11 @@ func (h *Handler) serveAutokey(w http.ResponseWriter, r *http.Request, parent st
 		return
 	}
 
+	writeAutokey(w, &cfg, effective)
+}
+
+// writeAutokey answers with cfg as a config, or as the effective one of a project.
+func writeAutokey(w http.ResponseWriter, cfg *kmsdriver.GCPAutokeyConfig, effective bool) {
 	if effective {
 		out := effectiveAutokeyWire{KeyProject: cfg.KeyProject, KeyProjectResolutionMode: cfg.ResolutionMode}
 		// Only a config someone wrote is a source.

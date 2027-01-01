@@ -23,7 +23,8 @@ const (
 )
 
 // storeName is the documented form of a store name: 5 to 50 alphanumerics and
-// hyphens, with no hyphen at either end.
+// hyphens, with no hyphen at either end. Three hyphens in a row are refused too:
+// https://learn.microsoft.com/azure/azure-resource-manager/management/resource-name-rules
 var storeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{3,48}[A-Za-z0-9]$`)
 
 func deletedKey(name string) string { return deletedPrefix + strings.ToLower(name) }
@@ -38,13 +39,19 @@ func softDeletes(s *driver.ConfigurationStore) bool {
 
 // retention is the number of days a store is kept after a delete: none for a
 // tier that has no soft delete. Terraform purges a deleted store when it is
-// more than 0.
+// more than 0. A stored 0 comes from such a tier, so a store that moved to one
+// with soft delete starts with the default.
 func retention(s *driver.ConfigurationStore) *int {
 	if !softDeletes(s) {
 		return new(int)
 	}
 
-	return orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+	days := orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+	if *days == 0 {
+		*days = defaultSoftDeleteRetentionInDays
+	}
+
+	return days
 }
 
 // deleted returns the soft-deleted store of a name, dropping it when its
@@ -84,9 +91,25 @@ func (m *Mock) remove(k string) bool {
 	return m.store.Delete(k)
 }
 
-// writable checks a create against the deleted store of the same name, and
-// returns it when the request recovers it. The caller holds mu for writing.
+// live reports whether a store of any subscription has the name, which is part
+// of its endpoint. The caller holds mu.
+func (m *Mock) live(name string) bool {
+	for _, s := range m.store.All() {
+		if !isDeleted(s) && strings.EqualFold(s.Name, name) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// writable checks a create against the stores that hold the name. It returns the
+// deleted one when the request recovers it. The caller holds mu for writing.
 func (m *Mock) writable(sub, rg, name string, in *driver.Input) (*driver.ConfigurationStore, error) {
+	if m.live(name) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "the name %q is already in use", name)
+	}
+
 	gone, held := m.deleted(name)
 	recovering := strings.EqualFold(in.CreateMode, createModeRecover)
 
@@ -121,23 +144,17 @@ func sameLocation(a, b string) bool {
 // CheckName reports whether a new store can take a name. A name is taken by any
 // store, live or deleted, of any subscription.
 func (m *Mock) CheckName(_ context.Context, name string) (driver.NameAvailability, error) {
-	if !storeName.MatchString(name) {
+	if !storeName.MatchString(name) || strings.Contains(name, "---") {
 		return driver.NameAvailability{
 			Reason:  reasonInvalid,
-			Message: "A store name has 5 to 50 letters, numbers and hyphens, and no hyphen at either end.",
+			Message: "A store name has 5 to 50 letters, numbers and hyphens, no hyphen at either end and no three hyphens in a row.",
 		}, nil
 	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	_, taken := m.deleted(name)
-
-	for _, s := range m.store.All() {
-		taken = taken || strings.EqualFold(s.Name, name)
-	}
-
-	if taken {
+	if _, held := m.deleted(name); held || m.live(name) {
 		return driver.NameAvailability{Reason: reasonAlreadyExists, Message: "The name " + name + " is already in use."}, nil
 	}
 

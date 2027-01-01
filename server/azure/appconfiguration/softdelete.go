@@ -39,13 +39,17 @@ func isSubscriptionPath(rp *azurearm.ResourcePath) bool {
 	}
 }
 
-func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	maxDepth := purgeMaxDepth
+// subscriptionDepth is the longest path served for the kind of call rp names.
+func subscriptionDepth(rp *azurearm.ResourcePath) int {
 	if strings.EqualFold(rp.SubResource, typeCheckName) {
-		maxDepth = checkNameMaxDepth
+		return checkNameMaxDepth
 	}
 
-	if azurearm.TooDeep(w, r, rp, maxDepth) {
+	return purgeMaxDepth
+}
+
+func (h *Handler) serveSubscription(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, rp, subscriptionDepth(rp)) {
 		return
 	}
 

@@ -11,6 +11,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/protoduration"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -66,7 +67,24 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 		return err
 	}
 
-	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
+	channels := strList(doc, fieldChannels)
+	if len(channels) == 0 {
+		return nil
+	}
+
+	refs := make([]any, len(channels))
+
+	for i, ref := range channels {
+		if !strings.HasPrefix(ref, parent+"/") {
+			ref = scope.ByProjectID(ref, m.projectID)
+		}
+
+		channels[i], refs[i] = ref, ref
+	}
+
+	doc[fieldChannels] = refs
+
+	return m.checkPolicyChannelsLocked(parent, channels)
 }
 
 // checkAlertStrategy validates the durations of a policy's alert strategy.

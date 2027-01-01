@@ -302,6 +302,9 @@ func New(opts ...config.Option) *Provider {
 		return ok
 	})
 	p.GCE.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudTasks.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.Spanner.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
+	p.CloudMonitoring.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.PubSub.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.Eventarc.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)
 	p.CloudRun.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)

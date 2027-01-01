@@ -2,6 +2,7 @@ package virtualmachines
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -33,7 +34,7 @@ func (*Mock) ListRunCommands(_ context.Context, _ string) ([]driver.RunCommandDo
 // GetRunCommand returns one built-in run command with its script, or NotFound.
 func (*Mock) GetRunCommand(_ context.Context, location, id string) (*driver.RunCommandDocument, error) {
 	for _, d := range runCommandDocuments() {
-		if d.ID == id {
+		if strings.EqualFold(d.ID, id) {
 			return &d, nil
 		}
 	}

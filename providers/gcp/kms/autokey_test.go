@@ -65,3 +65,37 @@ func TestEffectiveAutokeyOfAnUpperFolder(t *testing.T) {
 		t.Errorf("effective = %+v, %v; want the root folder's", got, err)
 	}
 }
+
+// TestAutokeyWithoutItsKeyProject turns Autokey off after the key project is
+// gone. Only an update that names a key project needs it to be there.
+func TestAutokeyWithoutItsKeyProject(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	there := true
+	m.SetProjects(func(context.Context, string) bool { return there })
+
+	in := &driver.GCPAutokeyConfig{Parent: "folders/1", KeyProject: "projects/keys"}
+	if _, err := m.UpdateAutokeyConfig(ctx, in, []string{"keyProject"}); err != nil {
+		t.Fatal(err)
+	}
+
+	there = false
+
+	if _, err := m.UpdateAutokeyConfig(ctx, in, []string{"keyProject"}); cerrors.GetCode(err) != cerrors.PermissionDenied {
+		t.Errorf("naming a key project that is gone = %v, want PermissionDenied", err)
+	}
+
+	off := &driver.GCPAutokeyConfig{Parent: "folders/1", ResolutionMode: "DISABLED"}
+
+	got, err := m.UpdateAutokeyConfig(ctx, off, []string{"keyProjectResolutionMode"})
+	if err != nil || got.ResolutionMode != "DISABLED" || got.State != autokeyStateKeyGone {
+		t.Errorf("turning it off = %+v, %v; want DISABLED and %s", got, err, autokeyStateKeyGone)
+	}
+
+	// The unspecified mode is the default one.
+	off.ResolutionMode = autokeyModeUnspecified
+	if got, err = m.UpdateAutokeyConfig(ctx, off, []string{"keyProjectResolutionMode"}); err != nil || got.ResolutionMode != "" {
+		t.Errorf("unspecified mode = %+v, %v; want no mode", got, err)
+	}
+}

@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -82,7 +83,12 @@ func (m *Mock) taskName(queue, name string) (string, error) {
 		return fmt.Sprintf("%s/tasks/%d", queue, m.opts.Clock.Now().UnixNano()), nil
 	}
 
-	id, ok := strings.CutPrefix(name, queue+"/tasks/")
+	prefix := queue + "/tasks/"
+	if !strings.HasPrefix(name, prefix) {
+		name = scope.ByProjectID(name, m.projectID)
+	}
+
+	id, ok := strings.CutPrefix(name, prefix)
 	if !ok || id == "" || strings.Contains(id, "/") {
 		return "", invalid("Task name %q must be of the form %s/tasks/{task}", name, queue)
 	}

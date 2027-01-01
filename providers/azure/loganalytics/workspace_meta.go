@@ -103,7 +103,7 @@ func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.Workspac
 }
 
 // UpdateWorkspace changes an existing workspace, or returns NotFound. Only the
-// fields cfg sets are changed.
+// fields cfg sets are changed. A workspace never moves, so a location is ignored.
 func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
 	m.arm.writeMu.Lock()
 	defer m.arm.writeMu.Unlock()
@@ -127,7 +127,7 @@ func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig)
 
 	key := m.groupKey(cfg.Scope, cfg.Name)
 	settings := mergeSettings(&cur.Meta.Settings, &cfg.Settings)
-	meta := m.arm.UpsertMeta(key, info.ResourceID, cfg.Location, cfg.SKU, settings)
+	meta := m.arm.UpsertMeta(key, info.ResourceID, "", cfg.SKU, settings)
 
 	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, nil
 }

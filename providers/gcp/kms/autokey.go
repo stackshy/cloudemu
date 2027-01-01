@@ -16,6 +16,7 @@ const (
 	autokeyStateActive        = "ACTIVE"
 	autokeyStateUninitialized = "UNINITIALIZED"
 	autokeyStateKeyGone       = "KEY_PROJECT_DELETED"
+	autokeyModeUnspecified    = "KEY_PROJECT_RESOLUTION_MODE_UNSPECIFIED"
 	autokeyResourceProject    = "RESOURCE_PROJECT"
 )
 
@@ -95,15 +96,27 @@ func (m *Mock) UpdateAutokeyConfig(
 
 		// Real Cloud KMS checks the caller's permission on the key project,
 		// which no one has on a project that is not there.
-		if next.KeyProject != "" && !m.keyProjectExists(ctx, next.KeyProject) {
+		gone := next.KeyProject != "" && !m.keyProjectExists(ctx, next.KeyProject)
+		if gone && namesKeyProject(mask) {
 			return driver.GCPAutokeyConfig{}, cerrors.Newf(cerrors.PermissionDenied,
 				"Permission 'cloudkms.cryptoKeys.setIamPolicy' denied on %s (or it may not exist)", next.KeyProject)
 		}
 
-		if m.swapAutokey(before.Etag, &next) {
-			return next, nil
+		if !m.swapAutokey(before.Etag, &next) {
+			continue
 		}
+
+		if gone {
+			next.State = autokeyStateKeyGone
+		}
+
+		return next, nil
 	}
+}
+
+// namesKeyProject reports whether an update writes the key project.
+func namesKeyProject(mask []string) bool {
+	return slices.Contains(mask, "keyProject") || slices.Contains(mask, "key_project")
 }
 
 // nextAutokey is stored with the fields mask names taken from in.
@@ -157,7 +170,7 @@ func checkAutokeyUpdate(in *driver.GCPAutokeyConfig, mask []string) error {
 		return invalid("key_project must be in the form projects/{project}")
 	}
 
-	modes := []string{"", "DEDICATED_KEY_PROJECT", autokeyResourceProject, "DISABLED"}
+	modes := []string{"", autokeyModeUnspecified, "DEDICATED_KEY_PROJECT", autokeyResourceProject, "DISABLED"}
 	if !slices.Contains(modes, in.ResolutionMode) {
 		return invalid("invalid key_project_resolution_mode %q", in.ResolutionMode)
 	}
@@ -173,6 +186,9 @@ func applyAutokeyMask(cfg, in *driver.GCPAutokeyConfig, mask []string) error {
 			cfg.KeyProject = in.KeyProject
 		case "keyProjectResolutionMode", "key_project_resolution_mode":
 			cfg.ResolutionMode = in.ResolutionMode
+			if cfg.ResolutionMode == autokeyModeUnspecified {
+				cfg.ResolutionMode = ""
+			}
 		default:
 			return invalid("invalid update_mask field %q", field)
 		}

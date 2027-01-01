@@ -59,7 +59,7 @@ func (m *Mock) GetRAGEngineConfig(_ context.Context, project, location string) (
 func (m *Mock) UpdateRAGEngineConfig(
 	_ context.Context, in *driver.RAGEngineConfig,
 ) (*driver.RAGEngineConfig, *driver.Operation, error) {
-	tiers := []string{ragTierBasic, "scaled", "unprovisioned", "serverless", "spanner"}
+	tiers := []string{ragTierBasic, "enterprise", "scaled", "unprovisioned", "serverless", "spanner"}
 
 	named := 0
 

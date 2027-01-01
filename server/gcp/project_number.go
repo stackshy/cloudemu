@@ -29,7 +29,10 @@ type projectNumbers interface {
 // may use the ID: where the API names the project in the path, in the project
 // query parameter, and in the references of a Compute Engine body. The number is
 // replaced with the ID, which is what every service keys on. A signed URL is
-// left as it is: its signature covers the path and the query.
+// left as it is: its signature covers the path and the query. So is a Firestore
+// path: its client matches the document names in an answer with those it sent. And
+// so are the logs, sinks and metrics of Cloud Logging, whose bodies and filters
+// hold full log names.
 func normalizeProjectNumber(d *Drivers) server.Normalizer {
 	numbers, ok := d.ResourceManager.(projectNumbers)
 
@@ -112,7 +115,26 @@ func projectSegment(segs []string) (int, bool) {
 
 	i := version + 2
 
+	if len(segs) > i+1 && version == 1 && keepsNumber(segs[version], segs[i+1]) {
+		return i, false
+	}
+
 	return i, len(segs) > i && isAPIVersion(segs[version]) && segs[version+1] == projectsSegment
+}
+
+// keepsNumber reports whether the calls on a collection of a project keep the
+// project number the caller sent.
+func keepsNumber(version, collection string) bool {
+	collection, _, _ = strings.Cut(collection, ":")
+
+	switch collection {
+	case "databases": // Firestore
+		return true
+	case "logs", "sinks", "metrics", "exclusions":
+		return version == "v2"
+	default:
+		return false
+	}
 }
 
 // byProjectID returns the escaped path with the project number that names the
@@ -179,8 +201,8 @@ func computeBodyByProjectID(numbers projectNumbers, r *http.Request) ([]byte, bo
 	}
 
 	changed := false
-
 	doc = referencesByProjectID(numbers, doc, &changed)
+
 	if !changed {
 		return nil, false
 	}

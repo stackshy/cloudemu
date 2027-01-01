@@ -428,6 +428,11 @@ func TestRAGEngineConfigIsCopiedAndShaped(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{"scaled": map[string]any{}}, read.ManagedDB)
 
+	_, _, err = m.UpdateRAGEngineConfig(ctx, &driver.RAGEngineConfig{
+		Project: "proj", Location: "us-central1", ManagedDB: map[string]any{"enterprise": map[string]any{}},
+	})
+	require.NoError(t, err)
+
 	for _, bad := range []any{true, "x", nil} {
 		_, _, err = set(bad)
 		assert.True(t, cerrors.IsInvalidArgument(err), "payload %v: %v", bad, err)

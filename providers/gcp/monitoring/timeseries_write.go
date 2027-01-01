@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/monitoring/metricstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -74,7 +75,7 @@ func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, seen m
 		return err
 	}
 
-	if p := s.ResourceLabels[labelProject]; p != "" && p != project {
+	if p := s.ResourceLabels[labelProject]; p != "" && p != project && scope.ByProjectID("projects/"+p, m.projectID) != "projects/"+project {
 		return invalidField("resource.labels.project_id", "%q does not match the project %q of the request.", p, project)
 	}
 

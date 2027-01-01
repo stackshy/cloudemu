@@ -35,6 +35,7 @@ func TestUpdateWorkspace(t *testing.T) {
 
 	patch := input()
 	patch.RetentionDays = 90
+	patch.Location = "westus" // a PATCH has no location, so it moves nothing
 
 	got, err := m.UpdateWorkspace(ctx, patch)
 	if err != nil {
