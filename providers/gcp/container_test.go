@@ -37,7 +37,7 @@ func TestGuardContainersPerCloud(t *testing.T) {
 	const noProject = "its records name no project (D3-def-gcp-unscoped-services)"
 
 	unscoped := map[string]string{
-		"AlloyDB": noProject, "ArtifactRegistry": noProject, "CloudRun": noProject, "CloudSQL": noProject,
+		"AlloyDB": noProject, "CloudRun": noProject, "CloudSQL": noProject,
 		"FCM": noProject, "GKE": noProject, "Memorystore": noProject,
 		"AccessContextManager": "its policies belong to an organization",
 		"OAuth":                "a token belongs to a caller",

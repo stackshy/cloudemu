@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -34,12 +35,15 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
 		func(ctx context.Context) (driver.Experiment, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
+		},
+		func(ctx context.Context, out driver.Experiment, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateOperation(ctx, sub, rg, name, location, in, out, out2)
 		})
 }
 
@@ -51,9 +55,12 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "Delete", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "Delete", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) DiscoverExperiments(ctx context.Context) ([]driver.Experiment, error) {
@@ -82,6 +89,21 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driv
 		func(ctx context.Context) (driver.Experiment, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
+func (a *API) GetTargetType(ctx context.Context, location string, name string) (*driver.TargetType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTargetType(ctx, location, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "GetTargetType", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location, "name": name} },
+		func(ctx context.Context) (*driver.TargetType, error) {
+			return a.Mock.GetTargetType(ctx, location, name)
+		})
+}
+
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Experiment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -108,4 +130,17 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Expe
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.Experiment, error) { return a.Mock.ListBySubscription(ctx, sub) })
+}
+
+func (a *API) ListTargetTypes(ctx context.Context, arg1 string) ([]driver.TargetType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTargetTypes(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "ListTargetTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1} },
+		func(ctx context.Context) ([]driver.TargetType, error) { return a.Mock.ListTargetTypes(ctx, arg1) })
 }

@@ -130,6 +130,10 @@ func (m *Mock) RunQuery(ctx context.Context, query driver.FirestoreQuery) (*driv
 // matches checks a query and returns copies of the documents it selects, each
 // with its collection under fieldCollPath.
 func (m *Mock) matches(ctx context.Context, q *driver.FirestoreQuery) ([]map[string]any, error) {
+	if err := checkQueryArrays(q); err != nil {
+		return nil, err
+	}
+
 	if err := m.CheckDatabase(q.Project, q.Database); err != nil {
 		return nil, err
 	}

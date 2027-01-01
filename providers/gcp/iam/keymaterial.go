@@ -2,11 +2,67 @@ package iam
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
+
+const (
+	rsaKeyBits    = 2048
+	keyIDBytes    = 20 // 40 hex characters, like a Google key id
+	pemPrivateKey = "PRIVATE KEY"
+)
+
+var _ driver.GCPKeyMaker = (*Mock)(nil)
+
+// NewServiceAccountKeyMaterial makes a 2048-bit RSA key. Its stored form records
+// algorithm and keyType in PEM headers.
+//
+//cloudemu:nointercept makes key material without reading or changing state
+func (*Mock) NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error) {
+	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	der, err := x509.MarshalPKCS8PrivateKey(priv)
+	if err != nil {
+		return "", "", "", err
+	}
+
+	idRaw := make([]byte, keyIDBytes)
+	if _, err = rand.Read(idRaw); err != nil {
+		return "", "", "", err
+	}
+
+	privPEM = string(pem.EncodeToMemory(&pem.Block{Type: pemPrivateKey, Bytes: der}))
+	stored = string(pem.EncodeToMemory(&pem.Block{
+		Type:    pemPrivateKey,
+		Headers: map[string]string{driver.GCPKeyAlgorithmHeader: algorithm, driver.GCPKeyTypeHeader: keyType},
+		Bytes:   der,
+	}))
+
+	return hex.EncodeToString(idRaw), privPEM, stored, nil
+}
+
+// CreatedServiceAccountKey returns the key keyID of keys.
+//
+//cloudemu:nointercept reads no state; ImportAccessKey and ListAccessKeys are wrapped
+func (*Mock) CreatedServiceAccountKey(keys []driver.AccessKeyInfo, keyID string) (*driver.AccessKeyInfo, error) {
+	for i := range keys {
+		if keys[i].AccessKeyID == keyID {
+			return &keys[i], nil
+		}
+	}
+
+	return nil, cerrors.New(cerrors.Internal, "created key not found")
+}
 
 // EnsureSystemManagedKey returns the account's Google-managed key, or stores
 // the candidate as that key when it has none. The lookup and the insert share

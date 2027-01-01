@@ -145,6 +145,21 @@ func (a *API) FlushAll(ctx context.Context, cacheName string) error {
 		func(ctx context.Context) error { return a.Mock.FlushAll(ctx, cacheName) })
 }
 
+func (a *API) ForceRebootCache(ctx context.Context, name string, in scope.Scope, rebootType string, shardID *int) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ForceRebootCache(ctx, name, in, rebootType, shardID)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ForceRebootCache", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "in": in, "rebootType": rebootType, "shardID": shardID}
+		},
+		func(ctx context.Context) error { return a.Mock.ForceRebootCache(ctx, name, in, rebootType, shardID) })
+}
+
 func (a *API) Get(ctx context.Context, cacheName string, key string) (*driver.Item, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -357,6 +372,19 @@ func (a *API) RegenerateCacheKey(ctx context.Context, name string, keyType strin
 		func(ctx context.Context) (string, string, error) {
 			return a.Mock.RegenerateCacheKey(ctx, name, keyType)
 		})
+}
+
+func (a *API) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ReplaceCacheInScope(ctx, cfg)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "cache", Native: a.native, Operation: "ReplaceCacheInScope", CanFail: true},
+		func() map[string]any { return map[string]any{"cfg": cfg} },
+		func(ctx context.Context) (*driver.CacheInfo, error) { return a.Mock.ReplaceCacheInScope(ctx, cfg) })
 }
 
 func (a *API) Set(ctx context.Context, cacheName string, key string, value []byte, ttl time.Duration) error {

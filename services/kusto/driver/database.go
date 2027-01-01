@@ -17,6 +17,9 @@ type Databases interface {
 	ListDatabases(ctx context.Context, cluster ClusterRef) ([]Database, error)
 	// DeleteDatabase deletes a database.
 	DeleteDatabase(ctx context.Context, cluster ClusterRef, name string) (existed bool, err error)
+	// CheckDatabaseName reports whether a new database of the cluster can take
+	// name. A missing cluster is NotFound.
+	CheckDatabaseName(ctx context.Context, cluster ClusterRef, name string) (NameCheck, error)
 }
 
 // DatabaseInput is the settable part of a database. The periods are ISO 8601

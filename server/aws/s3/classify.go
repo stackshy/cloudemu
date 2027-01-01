@@ -208,7 +208,7 @@ func vhostBucket(host string) string {
 	}
 
 	m := vhostHost.FindStringSubmatch(strings.ToLower(host))
-	if len(m) < 2 || !validBucketName(m[1]) {
+	if len(m) < 2 || !driver.ValidS3BucketName(m[1]) {
 		return ""
 	}
 

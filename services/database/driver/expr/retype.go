@@ -1,10 +1,16 @@
 package expr
 
-import "encoding/base64"
+import (
+	"encoding/base64"
+	"strings"
+)
 
 // The single keys of the self-describing JSON objects TagItem writes for the
-// values whose type plain JSON loses, next to NumberJSONTag.
+// values whose type plain JSON loses, next to NumberJSONTag. mapJSONTag wraps an
+// ordinary map whose only key could be taken for a tag.
 const (
+	jsonTagPrefix    = "$ddb"
+	mapJSONTag       = "$ddbM"
 	binaryJSONTag    = "$ddbB"
 	stringSetJSONTag = "$ddbSS"
 	numberSetJSONTag = "$ddbNS"
@@ -22,20 +28,41 @@ func TagItem(item map[string]any) map[string]any {
 func tagValue(v any) any {
 	switch t := v.(type) {
 	case []byte:
-		return map[string]any{binaryJSONTag: t}
+		return map[string]any{binaryJSONTag: tagBinary(t)}
 	case StringSet:
 		return map[string]any{stringSetJSONTag: t}
 	case NumberSet:
 		return map[string]any{numberSetJSONTag: t}
 	case BinarySet:
-		return map[string]any{binarySetJSONTag: t}
+		out := make([]string, len(t))
+		for i := range t {
+			out[i] = tagBinary(t[i])
+		}
+
+		return map[string]any{binarySetJSONTag: out}
 	case map[string]any:
+		if looksTagged(t) {
+			return map[string]any{mapJSONTag: TagItem(t)}
+		}
+
 		return TagItem(t)
 	case []any:
 		return mapList(t, tagValue)
 	default:
 		return v
 	}
+}
+
+// tagBinary encodes b as encoding/json does, but a nil b as the empty string
+// instead of null.
+func tagBinary(b []byte) string { return base64.StdEncoding.EncodeToString(b) }
+
+func looksTagged(m map[string]any) bool {
+	for k := range m {
+		return len(m) == 1 && strings.HasPrefix(k, jsonTagPrefix)
+	}
+
+	return false
 }
 
 // RetypeItem walks a decoded item and reconstructs every DynamoDB Number (N),
@@ -86,15 +113,27 @@ func retypeTagged(m map[string]any) (any, bool) {
 			set, ok := retypeSet(v, func(e any) (string, bool) { s, ok := e.(string); return s, ok })
 			return StringSet(set), ok
 		case numberSetJSONTag:
-			set, ok := retypeSet(v, func(e any) (Number, bool) { n, ok := RetypeValue(e).(Number); return n, ok })
+			set, ok := retypeSet(v, retypeNumber)
 			return NumberSet(set), ok
 		case binarySetJSONTag:
 			set, ok := retypeSet(v, retypeBinary)
 			return BinarySet(set), ok
+		case mapJSONTag:
+			inner, ok := v.(map[string]any)
+			return RetypeItem(inner), ok
 		}
 	}
 
 	return nil, false
+}
+
+// retypeNumber rebuilds an element of a number set. It looks no deeper than the
+// element, so nested maps that look like sets are not walked twice per level.
+func retypeNumber(v any) (Number, bool) {
+	m, _ := v.(map[string]any)
+	s, ok := m[NumberJSONTag].(string)
+
+	return Number(s), ok && len(m) == 1
 }
 
 func retypeBinary(v any) ([]byte, bool) {

@@ -198,8 +198,9 @@ func TestWireDeleteIdempotent(t *testing.T) {
 
 	do(t, srv, http.MethodPut, path, createBody)
 
-	if code, _ := do(t, srv, http.MethodDelete, path, ""); code != http.StatusOK {
-		t.Errorf("first delete = %d, want 200", code)
+	// This mock records no operation, so the delete is finished at once.
+	if code, _ := do(t, srv, http.MethodDelete, path, ""); code != http.StatusNoContent {
+		t.Errorf("first delete = %d, want 204", code)
 	}
 
 	if code, _ := do(t, srv, http.MethodDelete, path, ""); code != http.StatusNoContent {

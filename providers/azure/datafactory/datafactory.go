@@ -52,6 +52,8 @@ type Mock struct {
 	factories            *memstore.Store[driver.Factory]
 	linkedServices       *memstore.Store[driver.LinkedService]
 	linkedServiceETagSeq *memstore.Cell[uint64]
+	datasets             *memstore.Store[driver.Dataset]
+	datasetETagSeq       *memstore.Cell[uint64]
 	opts                 *config.Options
 
 	writes *memstore.Counter // of the whole state, for Generation
@@ -68,6 +70,8 @@ func New(opts *config.Options) *Mock {
 		factories:            memstore.New[driver.Factory](counted),
 		linkedServices:       memstore.New[driver.LinkedService](counted),
 		linkedServiceETagSeq: memstore.NewCell[uint64](0, counted),
+		datasets:             memstore.New[driver.Dataset](counted),
+		datasetETagSeq:       memstore.NewCell[uint64](0, counted),
 		opts:                 opts,
 	}
 }
@@ -271,7 +275,7 @@ func (m *Mock) PatchFactory(_ context.Context, resourceGroup, name string, upd d
 	return cloneFactory(f), nil
 }
 
-// DeleteFactory deletes a factory and cascades to its child linked services.
+// DeleteFactory deletes a factory and cascades to its child datasets and linked services.
 func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (err error) {
 	defer m.Extensions().Deleted(ctx, &err, "", resourceGroup, "Microsoft.DataFactory/factories", name)
 
@@ -287,12 +291,18 @@ func (m *Mock) DeleteFactory(ctx context.Context, resourceGroup, name string) (e
 	}
 
 	m.factories.Delete(k)
-	cascaded := m.deleteLinkedServicesLocked(resourceGroup, name)
+	cascadedDS := m.deleteDatasetsLocked(resourceGroup, name)
+	cascadedLS := m.deleteLinkedServicesLocked(resourceGroup, name)
 
 	m.mu.Unlock()
 
 	var nilErr error
-	for _, lsName := range cascaded {
+	for _, dsName := range cascadedDS {
+		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
+			datasetsFullType, factory.Name, dsName)
+	}
+
+	for _, lsName := range cascadedLS {
 		m.Extensions().Deleted(ctx, &nilErr, factory.Subscription, factory.ResourceGroup,
 			linkedServicesFullType, factory.Name, lsName)
 	}

@@ -293,9 +293,37 @@ func TestLinkedServicesSecureStringAndRepeatedHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatalf("PUT repeated If-Match: %v", err)
 	}
+
+	putBody := map[string]any{}
+	decErr := json.NewDecoder(respPut.Body).Decode(&putBody)
 	_ = respPut.Body.Close()
+
+	if decErr != nil {
+		t.Fatalf("decode PUT repeated If-Match response: %v", decErr)
+	}
 
 	if respPut.StatusCode != http.StatusOK {
 		t.Fatalf("PUT repeated If-Match status = %d, want 200", respPut.StatusCode)
+	}
+
+	putProps, _ := putBody["properties"].(map[string]any)
+	if putProps["type"] != "AzureSqlDatabase" {
+		t.Fatalf("PUT repeated If-Match properties.type = %#v, want AzureSqlDatabase", putProps["type"])
+	}
+
+	etag2 := respPut.Header.Get("ETag")
+	if etag2 == "" || etag2 == etag1 || putBody["etag"] != etag2 {
+		t.Fatalf("PUT repeated If-Match etag mismatch: header=%q body=%#v prev=%q", etag2, putBody["etag"], etag1)
+	}
+
+	getBody, getStatus, getHdr := doLS(t, ts, http.MethodGet, linkedServiceURL(ts, "rg1", "adf1", "ls-sec"), nil, nil)
+	if getStatus != http.StatusOK {
+		t.Fatalf("follow-up GET status = %d, want 200", getStatus)
+	}
+
+	getProps, _ := getBody["properties"].(map[string]any)
+	if getProps["type"] != "AzureSqlDatabase" || getBody["etag"] != etag2 || getHdr.Get("ETag") != etag2 {
+		t.Fatalf("follow-up GET mismatch: props=%#v bodyEtag=%#v hdrEtag=%q wantEtag=%q",
+			getProps, getBody["etag"], getHdr.Get("ETag"), etag2)
 	}
 }
