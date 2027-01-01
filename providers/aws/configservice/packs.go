@@ -309,6 +309,13 @@ func matches(want []string, value string) bool {
 	return len(want) == 0 || containsString(want, value)
 }
 
+// evaluationPasses reports whether an evaluation is in a pack's detail filter.
+func evaluationPasses(f *driver.ComplianceFilter, e *driver.Evaluation) bool {
+	return matches(f.ConfigRuleNames, e.ConfigRuleName) && matches(f.ResourceIDs, e.ComplianceResourceID) &&
+		(f.ComplianceType == "" || f.ComplianceType == e.ComplianceType) &&
+		(f.ResourceType == "" || f.ResourceType == e.ComplianceResourceType)
+}
+
 // GetConformancePackComplianceDetails returns the evaluations of a pack's rules.
 func (m *Mock) GetConformancePackComplianceDetails(
 	ctx context.Context, name string, page driver.Page,
@@ -332,9 +339,7 @@ func (m *Mock) GetConformancePackComplianceDetails(
 	out := []driver.Evaluation{}
 
 	for _, e := range m.packEvaluations(&pack) {
-		if matches(f.ConfigRuleNames, e.ConfigRuleName) && matches(f.ResourceIDs, e.ComplianceResourceID) &&
-			(f.ComplianceType == "" || f.ComplianceType == e.ComplianceType) &&
-			(f.ResourceType == "" || f.ResourceType == e.ComplianceResourceType) {
+		if evaluationPasses(&f, &e) {
 			out = append(out, e)
 		}
 	}

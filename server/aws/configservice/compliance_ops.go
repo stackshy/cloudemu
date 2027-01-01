@@ -205,6 +205,7 @@ func (h *Handler) getComplianceSummaryByResourceType(w http.ResponseWriter, r *h
 // each carrying the EvaluationResultIdentifier that consumers key results by.
 func evalResults(evals []cfgEvaluation) []evaluationResultJSON {
 	out := make([]evaluationResultJSON, 0, len(evals))
+
 	for i := range evals {
 		ordering := epochOrNil(evals[i].OrderingTimestamp)
 		out = append(out, evaluationResultJSON{

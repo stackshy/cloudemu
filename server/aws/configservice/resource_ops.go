@@ -107,8 +107,8 @@ func (h *Handler) batchGetResourceConfig(w http.ResponseWriter, r *http.Request)
 		}
 
 		unprocessed := make([]resourceKeyJSON, 0, len(unproc))
-		for _, k := range unproc {
-			unprocessed = append(unprocessed, resourceKeyToWire(k))
+		for i := range unproc {
+			unprocessed = append(unprocessed, resourceKeyToWire(&unproc[i]))
 		}
 
 		return map[string]any{
@@ -255,7 +255,6 @@ func (h *Handler) getResourceEvaluationSummary(w http.ResponseWriter, r *http.Re
 	})
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (h *Handler) listResourceEvaluations(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *pageReq) (any, error) {
 		ids, next, err := h.cfg.ListResourceEvaluations(ctx, pageFrom(req.NextToken, req.Limit))

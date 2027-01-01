@@ -262,7 +262,7 @@ func (id *aggregateIdentifierJSON) toDriver() cfgResourceKey {
 	}
 }
 
-func (h *Handler) aggregateIdentifier(k cfgResourceKey) aggregateIdentifierJSON {
+func (h *Handler) aggregateIdentifier(k *cfgResourceKey) aggregateIdentifierJSON {
 	return aggregateIdentifierJSON{
 		ResourceType: k.ResourceType, ResourceID: k.ResourceID, ResourceName: k.ResourceName,
 		SourceAccountID: h.accountID, SourceRegion: h.region,
@@ -285,8 +285,8 @@ func (h *Handler) listAggregateDiscoveredResources(w http.ResponseWriter, r *htt
 		}
 
 		out := make([]aggregateIdentifierJSON, 0, len(keys))
-		for _, k := range keys {
-			out = append(out, h.aggregateIdentifier(k))
+		for i := range keys {
+			out = append(out, h.aggregateIdentifier(&keys[i]))
 		}
 
 		return map[string]any{"ResourceIdentifiers": out, keyNextToken: next}, nil

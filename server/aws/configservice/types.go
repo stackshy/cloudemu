@@ -577,7 +577,7 @@ func (k resourceKeyJSON) toDriver() cfgdriver.ResourceKey {
 	return cfgdriver.ResourceKey{ResourceType: k.ResourceType, ResourceID: k.ResourceID}
 }
 
-func resourceKeyToWire(k cfgdriver.ResourceKey) resourceKeyJSON {
+func resourceKeyToWire(k *cfgdriver.ResourceKey) resourceKeyJSON {
 	return resourceKeyJSON{ResourceType: k.ResourceType, ResourceID: k.ResourceID}
 }
 
