@@ -374,13 +374,19 @@ func (p *protoParser) fieldOptions(f *descriptorpb.FieldDescriptorProto) {
 // The text format has the same literals as a .proto file, so prototext decodes
 // the escapes.
 func (p *protoParser) stringLiteral() string {
-	lit := p.next()
+	// A definition may hold tens of thousands of adjacent literals.
+	var lit strings.Builder
+
+	lit.WriteString("value: ")
+	lit.WriteString(p.next())
+
 	for strings.HasPrefix(p.token, `"`) || strings.HasPrefix(p.token, "'") {
-		lit += " " + p.next()
+		lit.WriteString(" ")
+		lit.WriteString(p.next())
 	}
 
 	var s wrapperspb.StringValue
-	if err := prototext.Unmarshal([]byte("value: "+lit), &s); err != nil {
+	if err := prototext.Unmarshal([]byte(lit.String()), &s); err != nil {
 		p.failed = true
 	}
 

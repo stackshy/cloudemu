@@ -1,6 +1,10 @@
 package protoschema
 
-import "testing"
+import (
+	"runtime"
+	"strings"
+	"testing"
+)
 
 func TestParse(t *testing.T) {
 	desc, err := Parse(`syntax = "proto3"; message M { map<string, int32> order_counts = 1; oneof o { string a = 2; } }`)
@@ -38,5 +42,29 @@ func TestParseJSONName(t *testing.T) {
 
 	if _, err := Parse(`message M { string a = 1 [json_name = name]; }`); err == nil {
 		t.Error("json_name without quotes accepted")
+	}
+}
+
+func TestParseManyAdjacentLiterals(t *testing.T) {
+	const maxAllocated = 500 << 20 // copying the string per literal takes gigabytes
+
+	def := `message M { string original = 1 [json_name = "na"` + strings.Repeat(` ""`, 1<<16) + ` "me"]; }`
+
+	var before, after runtime.MemStats
+
+	runtime.ReadMemStats(&before)
+	desc, err := Parse(def)
+	runtime.ReadMemStats(&after)
+
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	if got := desc.Fields().ByName("original").JSONName(); got != "name" {
+		t.Errorf("json_name = %q, want %q", got, "name")
+	}
+
+	if got := after.TotalAlloc - before.TotalAlloc; got > maxAllocated {
+		t.Errorf("Parse allocated %d bytes, want at most %d", got, maxAllocated)
 	}
 }
