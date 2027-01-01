@@ -70,7 +70,7 @@ func mergeFlowLogs(enable *bool, logConfig json.RawMessage, stored, purpose stri
 // omitted field stays and a null one is unset.
 func mergeLogConfig(enable *bool, logConfig json.RawMessage, stored string) (*subnetLogConfig, error) {
 	merged := storedLogConfig(stored)
-	if merged == nil || string(logConfig) == "null" {
+	if merged == nil || strings.Trim(string(logConfig), " \t\r\n") == "null" {
 		merged = &subnetLogConfig{}
 	}
 

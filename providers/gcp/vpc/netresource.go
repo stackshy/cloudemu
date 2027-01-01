@@ -262,6 +262,10 @@ func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body j
 			return refused
 		}
 
+		if missing := m.checkStoredRouterNetwork(key, prior, obj); missing != nil {
+			return missing
+		}
+
 		fillNATTimeouts(obj)
 	case driver.GCPColRoutes:
 		if refused := prepareRoute(key, obj); refused != nil {

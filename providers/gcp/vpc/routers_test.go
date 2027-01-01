@@ -6,7 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // TestPutRouterAndRouteRules: the write of a router or route checks its fields,
@@ -15,8 +18,18 @@ func TestPutRouterAndRouteRules(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
+	v, err := m.CreateVPC(scope.WithProject(ctx, "p"), driver.VPCConfig{CIDRBlock: "10.0.0.0/8", Tags: map[string]string{NetworkNameTag: "n1"}})
+	requireNoError(t, err)
+	require.NotEmpty(t, v.ID)
+
 	router := driver.GCPNetKey{Collection: driver.GCPColRouters, Project: "p", Scope: "us-central1", Name: "r"}
 	putRouter := func(body string) error { return m.PutGCPNetResource(ctx, router, json.RawMessage(body)) }
+
+	wantRefusal(t, putRouter(`{"network":"global/networks/none"}`), "network global/networks/none not found")
+	wantRefusal(t, putRouter(`{"network":"projects/other/global/networks/n1"}`), "not found")
+
+	_, err = m.GetGCPNetResource(ctx, router)
+	require.Error(t, err, "a refused router is not stored")
 
 	wantRefusal(t, putRouter(`{"network":"global/networks/n1","bgp":{"asn":1}}`), "resource.bgp.asn")
 	wantRefusal(t, putRouter(`{"network":"global/networks/n1","nats":[{"natIpAllocateOption":"SOME"}]}`), "natIpAllocateOption")

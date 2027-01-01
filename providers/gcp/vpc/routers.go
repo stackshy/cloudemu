@@ -63,6 +63,21 @@ func (m *Mock) CheckRouterGCP(ctx context.Context, body json.RawMessage) error {
 	return m.checkNetworkField(ctx, b.Network)
 }
 
+// checkStoredRouterNetwork refuses a write that gives a router a network that
+// does not exist, looked up in the project the reference names.
+func (m *Mock) checkStoredRouterNetwork(key driver.GCPNetKey, prior, obj map[string]any) error {
+	ref := str(obj, fieldNetwork)
+	if ref == "" || str(prior, fieldNetwork) != "" {
+		return nil
+	}
+
+	if _, ok := m.findNetwork(peerOf(ref, key.Project)); !ok {
+		return networkNotFound(ref)
+	}
+
+	return nil
+}
+
 // ASNs a Cloud Router can use: the RFC 6996 private ranges, and the one public
 // ASN Google reserves for Partner Interconnect.
 const (

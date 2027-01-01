@@ -102,6 +102,15 @@ func TestFlowLogInputs(t *testing.T) {
 		t.Errorf("logConfig after disable = %s, want the stored settings kept", got)
 	}
 
+	requireNoError(t, patch(" \nnull\t"))
+
+	subs, err = m.DescribeSubnets(ctx, []string{sub.ID})
+	requireNoError(t, err)
+
+	if got := string(subs[0].GCPLogConfig); got != "" {
+		t.Errorf("logConfig after a null patch = %s, want it cleared", got)
+	}
+
 	for key, value := range subs[0].Tags {
 		if strings.Contains(value, "INTERVAL_5_SEC") {
 			t.Errorf("flow log settings are in tag %s", key)
