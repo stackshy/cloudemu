@@ -133,10 +133,6 @@ func checkNewTable(project, datasetID string, tbl *driver.Table) error {
 			"and must be at most %d UTF-8 bytes long", tbl.TableID, maxIDLength)
 	}
 
-	if !validTableType(tbl.Type) {
-		return invalidValue("type", tbl.Type)
-	}
-
 	if err := checkLabels(tbl.Labels, len(tbl.Labels)); err != nil {
 		return err
 	}
@@ -374,16 +370,6 @@ func validRole(role string) bool {
 
 	return ok && name != "" &&
 		(parent == "" || strings.HasPrefix(parent, "projects/") || strings.HasPrefix(parent, "organizations/"))
-}
-
-// validTableType reports whether t is a documented table type, or omitted.
-func validTableType(t string) bool {
-	switch t {
-	case "", tableTypeTable, tableTypeView, "EXTERNAL", "MATERIALIZED_VIEW", "SNAPSHOT":
-		return true
-	default:
-		return false
-	}
 }
 
 // reservedColumnPrefixes lists the prefixes no column name may start with.

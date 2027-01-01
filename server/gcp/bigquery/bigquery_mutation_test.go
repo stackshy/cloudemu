@@ -369,7 +369,6 @@ func TestInvalidTableRejected(t *testing.T) {
 		{"id", `{"tableReference":{"tableId":"bad-tbl!"}}`, "bad-tbl!"},
 		{"id too long", `{"tableReference":{"tableId":"` + strings.Repeat("a", 1025) + `"}}`, "1024"},
 		{"id too many UTF-8 bytes", `{"tableReference":{"tableId":"` + strings.Repeat("Ü", 600) + `"}}`, "1024"},
-		{"type", `{"tableReference":{"tableId":"new"},"type":"HOLOGRAM"}`, "HOLOGRAM"},
 		{"project", `{"tableReference":{"projectId":"wrong","tableId":"new"}}`, "wrong"},
 		{"dataset", `{"tableReference":{"datasetId":"other","tableId":"new"}}`, "other"},
 	} {
@@ -435,7 +434,9 @@ func TestDocumentedFormsAccepted(t *testing.T) {
 				{"name":"_é","type":"RANGE","mode":"NULLABLE"}]}}`,
 		},
 		{"deep", `,"schema":{"fields":` + nestedRecords(15) + `}`, ""},
-		{"mv", `,"type":"MATERIALIZED_VIEW"`, `{"type":"MATERIALIZED_VIEW"}`},
+		// type is output only: a supplied value is ignored, not refused.
+		{"typed", `,"type":"MATERIALIZED_VIEW"`, `{"type":"TABLE"}`},
+		{"badtype", `,"type":"FROBNICATE"`, `{"type":"TABLE"}`},
 		{"part", `,"timePartitioning":{"type":"HOUR"},"clustering":{"fields":["a","b","c","d"]}`, ""},
 	} {
 		created := mustDo(t, ts, http.MethodPost, tables,

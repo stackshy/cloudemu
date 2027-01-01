@@ -301,10 +301,6 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 		tbl.View = mergeView(tbl.View, patch.View, replace)
 	} else if tbl.View != nil && (patch.ViewSet || replace) {
 		tbl.View = nil
-
-		if tbl.Type == tableTypeView {
-			tbl.Type = tableTypeTable
-		}
 	}
 
 	if patch.ExpirationTime != nil {
@@ -381,13 +377,9 @@ func upperEnums(fields []driver.Field) {
 	}
 }
 
-// tableType resolves a table's type: an explicit non-empty type wins, else a
-// view definition implies VIEW, otherwise TABLE.
+// tableType resolves a table's type from its definition: VIEW with a view,
+// otherwise TABLE. The field is output only, so a supplied value is ignored.
 func tableType(tbl *driver.Table) string {
-	if tbl.Type != "" {
-		return tbl.Type
-	}
-
 	if tbl.View != nil {
 		return tableTypeView
 	}

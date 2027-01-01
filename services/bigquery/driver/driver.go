@@ -188,7 +188,7 @@ type Table struct {
 
 	FriendlyName string
 	Description  string
-	Type         string // TABLE or VIEW; defaults to TABLE
+	Type         string // output only: VIEW with a view definition, else TABLE
 	Schema       []Field
 	Labels       map[string]string
 

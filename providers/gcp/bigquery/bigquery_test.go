@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
 
@@ -474,6 +476,56 @@ func TestInsertTableViewImpliesType(t *testing.T) {
 
 	if created.View == nil || created.View.Query != "SELECT 1" {
 		t.Fatalf("view query did not round-trip: %+v", created.View)
+	}
+}
+
+func TestDefaultAccessNamesCreator(t *testing.T) {
+	sa := authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: "sa@proj-1.iam.gserviceaccount.com"}
+
+	for _, tc := range []struct {
+		name, id, want string
+		ctx            context.Context
+	}{
+		{"service account", "sa", sa.Email, authctx.WithGCPPrincipal(context.Background(), sa)},
+		{"admin token has no email", "admin", creatorEmail,
+			authctx.WithGCPPrincipal(context.Background(), authctx.GCPPrincipal{Kind: authctx.GCPAdmin})},
+		{"authentication off", "off", creatorEmail, context.Background()},
+	} {
+		m := newMock(t)
+		_, err := m.InsertDataset(tc.ctx, testProject, &driver.Dataset{DatasetID: tc.id})
+		requireNoError(t, err)
+
+		got, err := m.GetDataset(context.Background(), testProject, tc.id)
+		requireNoError(t, err)
+
+		want := driver.AccessEntry{Role: roleOwner, UserByEmail: tc.want}
+		if !slices.ContainsFunc(got.Access, func(e driver.AccessEntry) bool { return reflect.DeepEqual(e, want) }) {
+			t.Errorf("%s: access = %+v, want %+v", tc.name, got.Access, want)
+		}
+	}
+}
+
+func TestInsertTableIgnoresType(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds1"})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		id, sent, want string
+		view           *driver.ViewDefinition
+	}{
+		{"mv", "MATERIALIZED_VIEW", tableTypeTable, nil},
+		{"bogus", "FROBNICATE", tableTypeTable, nil},
+		{"view", tableTypeTable, tableTypeView, &driver.ViewDefinition{Query: "SELECT 1"}},
+	} {
+		created, err := m.InsertTable(ctx, testProject, "ds1", &driver.Table{TableID: tc.id, Type: tc.sent, View: tc.view})
+		requireNoError(t, err)
+
+		if created.Type != tc.want {
+			t.Errorf("%s: type = %q, want %q", tc.id, created.Type, tc.want)
+		}
 	}
 }
 
