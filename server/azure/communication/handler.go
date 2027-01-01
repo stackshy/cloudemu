@@ -195,7 +195,14 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, rp *azurearm.
 
 func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var req regenerateKeyRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !azurearm.DecodeJSONFor(w, r, &req, func() bool {
+		if _, err := h.store.Get(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return false
+		}
+
+		return true
+	}) {
 		return
 	}
 

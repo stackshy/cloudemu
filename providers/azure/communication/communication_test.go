@@ -342,6 +342,15 @@ func TestRegenerateKey(t *testing.T) {
 		t.Errorf("rotated keys lost across snapshot/restore: got (%q, %q), want (%q, %q)", got.PrimaryKey, got.SecondaryKey, rot2.PrimaryKey, rot2.SecondaryKey)
 	}
 
+	// Rotating again after snapshot/restore produces a fresh key that does not repeat earlier keys.
+	rot3, err := restored.RegenerateKey(ctx, "sub", "rg", "acs1", "Primary")
+	if err != nil {
+		t.Fatalf("regenerate primary after restore: %v", err)
+	}
+	if rot3.PrimaryKey == created.PrimaryKey || rot3.PrimaryKey == rot1.PrimaryKey || rot3.PrimaryKey == rot2.PrimaryKey {
+		t.Errorf("rotated primary after restore repeated an earlier key: %q", rot3.PrimaryKey)
+	}
+
 	if _, err := m.RegenerateKey(ctx, "sub", "rg", "acs1", "Bogus"); !cerrors.IsInvalidArgument(err) {
 		t.Errorf("invalid keyType err = %v, want InvalidArgument", err)
 	}

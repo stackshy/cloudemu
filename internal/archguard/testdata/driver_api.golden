@@ -1438,6 +1438,7 @@ services/communication/driver.CommunicationServices.Delete(context.Context, stri
 services/communication/driver.CommunicationServices.Get(context.Context, string, string, string) (Communication, error)
 services/communication/driver.CommunicationServices.ListByResourceGroup(context.Context, string, string) ([]Communication, error)
 services/communication/driver.CommunicationServices.ListBySubscription(context.Context, string) ([]Communication, error)
+services/communication/driver.CommunicationServices.RegenerateKey(context.Context, string, string, string, string) (Communication, error)
 services/composer/driver.Composer.CreateEnvironment(context.Context, *CreateEnvironmentConfig) (*Environment, *Operation, error)
 services/composer/driver.Composer.DeleteEnvironment(context.Context, string, string, string) (*Operation, error)
 services/composer/driver.Composer.GetEnvironment(context.Context, string, string, string) (*Environment, error)

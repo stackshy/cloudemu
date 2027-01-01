@@ -25,9 +25,9 @@ package communication
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -172,6 +172,7 @@ func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Commu
 // existing resource, leaving the other key untouched, and persists the change.
 func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (driver.Communication, error) {
 	var rotatePrimary bool
+
 	switch {
 	case strings.EqualFold(keyType, "Primary"):
 		rotatePrimary = true
@@ -185,32 +186,33 @@ func (m *Mock) RegenerateKey(_ context.Context, sub, rg, name, keyType string) (
 	defer m.mu.Unlock()
 
 	k := key(sub, rg, name)
+
 	existing, ok := m.store.Get(k)
 	if !ok {
 		return driver.Communication{}, cerrors.Newf(cerrors.NotFound, "communicationServices %q not found", name)
 	}
 
 	s := *existing
-	seq := m.writes.Load() + 1
+	next := newRandomKey()
+
 	if rotatePrimary {
-		next := mintKey(fmt.Sprintf("primary/%s/regen/%d", k, seq))
-		for next == s.PrimaryKey {
-			seq++
-			next = mintKey(fmt.Sprintf("primary/%s/regen/%d", k, seq))
-		}
 		s.PrimaryKey = next
 	} else {
-		next := mintKey(fmt.Sprintf("secondary/%s/regen/%d", k, seq))
-		for next == s.SecondaryKey {
-			seq++
-			next = mintKey(fmt.Sprintf("secondary/%s/regen/%d", k, seq))
-		}
 		s.SecondaryKey = next
 	}
 
 	m.store.Set(k, &s)
 
 	return clone(&s), nil
+}
+
+const accessKeyBytes = 32
+
+func newRandomKey() string {
+	raw := make([]byte, accessKeyBytes)
+	_, _ = rand.Read(raw)
+
+	return base64.StdEncoding.EncodeToString(raw)
 }
 
 // DiscoverCommunication returns every stored resource, for the inventory walk.

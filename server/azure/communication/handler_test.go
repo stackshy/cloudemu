@@ -271,6 +271,11 @@ func TestWireListKeysIsStable(t *testing.T) {
 	if badCode, _ := do(t, srv, http.MethodPost, regenPath, `{"keyType":"Invalid"}`); badCode != http.StatusBadRequest {
 		t.Errorf("invalid keyType status = %d, want 400", badCode)
 	}
+
+	missingRegen := basePath + "missing/regenerateKey" + apiVer
+	if missCode, _ := do(t, srv, http.MethodPost, missingRegen, `{`); missCode != http.StatusNotFound {
+		t.Errorf("malformed body on missing resource status = %d, want 404", missCode)
+	}
 }
 
 func TestWireDeleteIdempotent(t *testing.T) {
