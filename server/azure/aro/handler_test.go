@@ -217,3 +217,35 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 		t.Errorf("GET with upper-case names: status %d, want 200\n%s", r.status, r.body)
 	}
 }
+
+// az aro get-versions lists the OpenShift versions available in a location.
+func TestAROHandler_ListVersions(t *testing.T) {
+	mock := aroprovider.New(config.NewOptions())
+	arm := httptest.NewServer(aroserver.New(mock))
+	t.Cleanup(arm.Close)
+
+	resp, err := http.Get(arm.URL + "/subscriptions/sub-1/providers/Microsoft.RedHatOpenShift" +
+		"/locations/eastus/openShiftVersions?api-version=2023-11-22")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		t.Fatalf("status = %d, want 200: %s", resp.StatusCode, body)
+	}
+
+	var got struct {
+		Value []struct {
+			Version string `json:"version"`
+		} `json:"value"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got.Value) == 0 || got.Value[0].Version == "" {
+		t.Fatalf("versions = %+v, want a non-empty list", got.Value)
+	}
+}
