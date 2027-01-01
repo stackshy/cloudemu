@@ -89,8 +89,8 @@ func TestDeleteDespiteEngineFailure(t *testing.T) {
 	})
 }
 
-// gateEngine blocks the calls listed in hold until their channel is closed, and
-// fails every Deprovision with failDrop.
+// gateEngine blocks the first call of each name in hold until its channel is
+// closed, and fails every Deprovision with failDrop.
 type gateEngine struct {
 	mu       sync.Mutex
 	calls    []string
@@ -103,6 +103,7 @@ func (e *gateEngine) record(call string) {
 	e.mu.Lock()
 	e.calls = append(e.calls, call)
 	gate := e.hold[call]
+	delete(e.hold, call)
 	e.mu.Unlock()
 
 	if gate != nil {
