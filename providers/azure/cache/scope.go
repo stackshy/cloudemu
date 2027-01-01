@@ -81,18 +81,22 @@ func (m *Mock) ReplaceCacheInScope(ctx context.Context, cfg driver.CacheConfig) 
 	found, err := m.caches.Mutate(cfg.Name, func(cdp **cacheData) error {
 		cd := *cdp
 
-		if !inResourceGroup(&cd.info, cfg.Scope) {
+		// A new record is swapped in, never the shared one edited in place, as in
+		// UpdateCache: GetCache snapshots cd.info without a lock. An older snapshot
+		// can hold no location at all, and GetCache reports the default for it, so
+		// the defaults are filled in before the location is compared.
+		updated := *cd
+		updated.info = withDefaults(updated.info)
+
+		if !inResourceGroup(&updated.info, cfg.Scope) {
 			return notInResourceGroup(cfg.Name, cfg.Scope)
 		}
 
 		if cfg.Location != "" &&
-			subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(cd.info.Location) {
+			subdriver.NormalizeLocation(cfg.Location) != subdriver.NormalizeLocation(updated.info.Location) {
 			return errors.NewReason(errors.InvalidArgument, "InvalidParameterValue", "location can only be set at create")
 		}
 
-		// A new record is swapped in, never the shared one edited in place, as in
-		// UpdateCache: GetCache snapshots cd.info without a lock.
-		updated := *cd
 		replaceCacheConfig(&updated.info, &cfg)
 		result = cloneCacheInfo(&updated.info)
 		*cdp = &updated

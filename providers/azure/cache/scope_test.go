@@ -321,3 +321,35 @@ func TestCacheReplaceResultIsACopy(t *testing.T) {
 		t.Errorf("stored enableNonSslPort = %v, want true", info.EnableNonSSLPort)
 	}
 }
+
+// TestCacheReplaceAcceptsTheDefaultedLocation: an older snapshot can hold no
+// location, which GetCache reports as the default, so a PUT naming that default
+// is not a location change.
+func TestCacheReplaceAcceptsTheDefaultedLocation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup}); err != nil {
+		t.Fatal(err)
+	}
+
+	m.caches.Update("c1", func(cd *cacheData) *cacheData {
+		updated := *cd
+		updated.info.Location = ""
+
+		return &updated
+	})
+
+	if _, err := m.ReplaceCacheInScope(ctx, driver.CacheConfig{Name: "c1", Scope: homeGroup, Location: "eastus"}); err != nil {
+		t.Fatalf("a PUT naming the default location for a cache without one: %v", err)
+	}
+
+	info, err := m.GetCacheInScope(ctx, "c1", homeGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.Location != "eastus" {
+		t.Errorf("location = %q, want eastus", info.Location)
+	}
+}
