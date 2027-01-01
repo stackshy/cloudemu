@@ -13,9 +13,11 @@ import (
 	"net/textproto"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/ratelimit"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -359,5 +361,59 @@ func TestComputeBatchErrors(t *testing.T) {
 		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(raw), tc.want) {
 			t.Errorf("%s: status=%d body=%s, want 400 with %q", name, resp.StatusCode, raw, tc.want)
 		}
+	}
+}
+
+// TestComputeBatchCallsAreRequests: the query parameters of the batch apply to
+// each call, and each call counts against a request limit.
+func TestComputeBatchCallsAreRequests(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	limit := ratelimit.New(0, 4, clock)
+	cloud := cloudemu.NewGCP(config.WithClock(clock), config.WithGCPProjects("demo"), config.WithInterceptors(limit))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	for _, name := range []string{"a", "b"} {
+		resp, err := ts.Client().Post(ts.URL+"/compute/v1/projects/demo/zones/us-central1-a/disks", "application/json",
+			strings.NewReader(`{"name":"`+name+`"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+	}
+
+	const call = "--b\r\nContent-Type: application/http\r\n\r\nGET /compute/v1/projects/demo/zones/us-central1-a/disks HTTP/1.1\r\n\r\n"
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, ts.URL+"/batch/compute/v1?maxResults=1",
+		strings.NewReader(call+call+call+"--b--"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Content-Type", "multipart/mixed; boundary=b")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parts := readBatchResponse(t, resp)
+	if len(parts) != 3 {
+		t.Fatalf("parts = %d, want 3", len(parts))
+	}
+
+	var list struct {
+		Items []json.RawMessage `json:"items"`
+	}
+
+	if err := json.Unmarshal(parts[0].body, &list); err != nil || len(list.Items) != 1 {
+		t.Errorf("first call: items = %d, err %v, want the 1 that maxResults of the batch allows", len(list.Items), err)
+	}
+
+	// Two inserts leave two tokens for the three calls.
+	got := []int{parts[0].resp.StatusCode, parts[1].resp.StatusCode, parts[2].resp.StatusCode}
+	if got[0] != http.StatusOK || got[2] != http.StatusTooManyRequests {
+		t.Errorf("statuses = %v, want the calls to run out of tokens", got)
 	}
 }

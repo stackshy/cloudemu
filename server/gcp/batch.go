@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -159,6 +160,8 @@ func (h *batchHandler) run(outer *http.Request, raw []byte) *batchResponse {
 		return resp
 	}
 
+	addOuterQuery(call, outer)
+
 	// The endpoint batches calls of its own API only, which rules out a batch
 	// inside a batch too.
 	target := NormalizeAlias(call)
@@ -184,9 +187,29 @@ func (h *batchHandler) run(outer *http.Request, raw []byte) *batchResponse {
 	call.TLS = outer.TLS
 	call.RemoteAddr = outer.RemoteAddr
 
-	h.server.ServeHTTP(resp, call.WithContext(outer.Context()))
+	// Google counts each call of a batch as a request of its own.
+	h.server.ServeHTTP(resp, call.WithContext(intercept.NewRequest(outer.Context())))
 
 	return resp
+}
+
+// addOuterQuery gives the call the query parameters of the batch request. As with
+// headers, a parameter the call sets itself wins.
+func addOuterQuery(call, outer *http.Request) {
+	outerQuery := outer.URL.Query()
+	if len(outerQuery) == 0 {
+		return
+	}
+
+	query := call.URL.Query()
+
+	for name, values := range outerQuery {
+		if !query.Has(name) {
+			query[name] = values
+		}
+	}
+
+	call.URL.RawQuery = query.Encode()
 }
 
 // parseBatchCall parses the HTTP request held by one part of a batch. Clients
