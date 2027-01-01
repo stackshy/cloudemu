@@ -15,10 +15,6 @@ import (
 const (
 	maxResultsBits = 32 // maxResults is a uint32
 
-	// defaultPageSize is the page size of a list without maxResults. A larger
-	// maxResults is allowed: https://cloud.google.com/bigquery/docs/paging-results.
-	defaultPageSize = 10000
-
 	// listEtag is the fixed etag of every list page.
 	listEtag = "cloudemu"
 
@@ -33,7 +29,7 @@ const (
 
 // pageParams is the paging parameters of one list request.
 type pageParams struct {
-	maxResults uint32 // 0 means defaultPageSize
+	maxResults uint32 // 0 means gcplist.BigQueryPageSize
 	token      string
 }
 
@@ -106,15 +102,7 @@ func decodeDatasetListParams(w http.ResponseWriter, q url.Values) (p datasetList
 func pageOf[T any](
 	w http.ResponseWriter, items []T, id func(T) string, p pageParams,
 ) (page []T, next string, ok bool) {
-	size := uint64(defaultPageSize)
-	if p.maxResults > 0 {
-		size = uint64(p.maxResults)
-	}
-
-	// No page is longer than the list, which also keeps the size within an int.
-	size = min(size, uint64(len(items)))
-
-	page, next, err := gcplist.Page(items, id, gcplist.Params{Size: int(size), Token: p.token})
+	page, next, err := gcplist.Page(items, id, gcplist.BigQuery(p.maxResults, p.token, len(items)))
 	if err != nil {
 		writeInvalidValue(w, "pageToken", p.token)
 		return nil, "", false
