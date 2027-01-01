@@ -153,3 +153,21 @@ func TestCascadeDeleteServerRemovesLogicalDatabases(t *testing.T) {
 		t.Fatalf("re-created database inherited stale ElasticPoolID: %q", db.ElasticPoolID)
 	}
 }
+
+// A pool created without sizes reports Azure's defaults instead of leaving
+// maxSizeBytes out and perDatabaseSettings empty.
+func TestCreateElasticPoolDefaults(t *testing.T) {
+	m := newTestMock()
+	mustServer(t, m, "srv1")
+
+	pool, err := m.CreateElasticPool(context.Background(), rdsdriver.ElasticPoolConfig{
+		Server: "srv1", Name: "p1", SKUName: "GP_Gen5", SKUTier: "GeneralPurpose", SKUCapacity: 2,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if pool.MaxSizeBytes == 0 || pool.MinCapacity != 0.25 || pool.MaxCapacity != 2 {
+		t.Fatalf("pool sizes = %d/%v/%v, want defaults filled", pool.MaxSizeBytes, pool.MinCapacity, pool.MaxCapacity)
+	}
+}
