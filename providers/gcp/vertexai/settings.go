@@ -50,7 +50,7 @@ func (m *Mock) GetRAGEngineConfig(_ context.Context, project, location string) (
 		}
 	}
 
-	cfg.ManagedDB = memstore.CloneTree(cfg.ManagedDB)
+	cfg.ManagedDB = cloneManagedDB(cfg.ManagedDB)
 
 	return &cfg, nil
 }
@@ -80,10 +80,18 @@ func (m *Mock) UpdateRAGEngineConfig(
 	}
 
 	cfg := *in
-	cfg.ManagedDB = memstore.CloneTree(in.ManagedDB)
+	cfg.ManagedDB = cloneManagedDB(in.ManagedDB)
 	name := ragConfigName(cfg.Project, cfg.Location)
 	m.ragConfigs.Set(name, cfg)
-	cfg.ManagedDB = memstore.CloneTree(in.ManagedDB)
+	cfg.ManagedDB = cloneManagedDB(in.ManagedDB)
 
 	return &cfg, m.doneOp(cfg.Location, name, "UpdateRagEngineConfig", &cfg), nil
+}
+
+// cloneManagedDB copies the tier object of a RAG Engine setting, so that the
+// caller and the store never share it.
+func cloneManagedDB(in map[string]any) map[string]any {
+	out, _ := memstore.CloneTree(in).(map[string]any)
+
+	return out
 }

@@ -41,9 +41,9 @@ func autokeyName(parent string) string { return parent + "/autokeyConfig" }
 
 // GetAutokeyConfig returns the settings of parent, unset ones until written.
 func (m *Mock) GetAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
-	m.mu.RLock()
+	m.mu.Lock()
 	cfg := m.storedAutokey(parent)
-	m.mu.RUnlock()
+	m.mu.Unlock()
 
 	// The project check asks Resource Manager, so it runs outside the lock.
 	if cfg.KeyProject != "" && !m.keyProjectExists(ctx, cfg.KeyProject) {
@@ -84,9 +84,9 @@ func (m *Mock) UpdateAutokeyConfig(
 	// The project check asks Resource Manager, so it runs outside the lock and
 	// again when the stored config changed meanwhile.
 	for {
-		m.mu.RLock()
+		m.mu.Lock()
 		before := m.storedAutokey(in.Parent)
-		m.mu.RUnlock()
+		m.mu.Unlock()
 
 		next, err := nextAutokey(before, in, mask)
 		if err != nil {
