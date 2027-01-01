@@ -5,6 +5,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
+	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 )
 
 // TestQueryWithoutRowsAnswersAnEmptyList checks that a query without rows
@@ -61,6 +64,47 @@ func TestQueryWithoutRowsAnswersAnEmptyList(t *testing.T) {
 
 			if got["_count"] != float64(0) {
 				t.Errorf("_count = %v, want 0", got["_count"])
+			}
+		})
+	}
+}
+
+// TestSDKQueryWithoutRowsReceivesAnEmptyList runs queries without rows through
+// azcosmos, one for each paging path, and checks the answer it got. The Go SDK
+// reads null and [] as the same page without items, so the item count alone
+// does not tell them apart.
+func TestSDKQueryWithoutRowsReceivesAnEmptyList(t *testing.T) {
+	ctx := context.Background()
+	cc := newRawCosmos(t).container(ctx, t)
+	createDoc(ctx, t, cc, "a", map[string]any{"id": "1", "pk": "a", "n": 5})
+
+	tests := []struct {
+		name  string
+		query string
+	}{
+		{name: "document paged", query: "SELECT * FROM c WHERE c.id = 'nope'"},
+		{name: "offset paged", query: "SELECT * FROM c WHERE c.id = 'nope' ORDER BY c.n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			page, err := cc.NewQueryItemsPager(tt.query, azcosmos.NewPartitionKeyString("a"), nil).NextPage(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			body, err := runtime.Payload(page.RawResponse)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(body, &got); err != nil {
+				t.Fatal(err)
+			}
+
+			if string(got["Documents"]) != "[]" {
+				t.Errorf("Documents = %s, want []", got["Documents"])
 			}
 		})
 	}
