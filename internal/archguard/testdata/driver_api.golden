@@ -4011,6 +4011,16 @@ services/memorydb/driver.ReservedNodes.DescribeReservedNodesOfferings(context.Co
 services/memorydb/driver.ReservedNodes.PurchaseReservedNodesOffering(context.Context, string, string, int) (*ReservedNode, error)
 services/memorydb/driver.ServiceUpdates.BatchUpdateCluster(context.Context, []string, string) ([]Cluster, []UnprocessedCluster, error)
 services/memorydb/driver.ServiceUpdates.DescribeServiceUpdates(context.Context, string, []string, []string) ([]ServiceUpdate, error)
+services/messagequeue/driver.AzureAtomEntities.CreateNamespaceQueue(context.Context, AzureNamespaceRef, string, *AzureQueueSettings) (*AzureQueue, error)
+services/messagequeue/driver.AzureAtomEntities.CreateRule(context.Context, *AzureSubscriptionRef, string, *AzureRuleSettings) (*AzureRule, error)
+services/messagequeue/driver.AzureAtomEntities.CreateSubscription(context.Context, AzureNamespaceRef, string, string, *AzureSubscriptionSettings) (*AzureSubscription, error)
+services/messagequeue/driver.AzureAtomEntities.CreateTopic(context.Context, AzureNamespaceRef, string, *AzureTopicSettings) (*AzureTopic, error)
+services/messagequeue/driver.AzureAtomEntities.DeleteNamespaceEntity(context.Context, AzureNamespaceRef, string) error
+services/messagequeue/driver.AzureAtomEntities.GetNamespaceEntity(context.Context, AzureNamespaceRef, string) (*AzureAtomEntity, error)
+services/messagequeue/driver.AzureAtomEntities.UpdateNamespaceQueue(context.Context, AzureNamespaceRef, string, *AzureQueueSettings) (*AzureQueue, error)
+services/messagequeue/driver.AzureAtomEntities.UpdateRule(context.Context, *AzureSubscriptionRef, string, *AzureRuleSettings) (*AzureRule, error)
+services/messagequeue/driver.AzureAtomEntities.UpdateSubscription(context.Context, AzureNamespaceRef, string, string, *AzureSubscriptionSettings) (*AzureSubscription, error)
+services/messagequeue/driver.AzureAtomEntities.UpdateTopic(context.Context, AzureNamespaceRef, string, *AzureTopicSettings) (*AzureTopic, error)
 services/messagequeue/driver.AzureAuthorizationRules.DeleteAuthorizationRule(context.Context, *AzureAuthorizationScope, string) (bool, error)
 services/messagequeue/driver.AzureAuthorizationRules.GetAuthorizationRule(context.Context, *AzureAuthorizationScope, string) (*AzureAuthorizationRule, error)
 services/messagequeue/driver.AzureAuthorizationRules.ListAuthorizationRules(context.Context, *AzureAuthorizationScope) ([]AzureAuthorizationRule, error)
@@ -4018,6 +4028,7 @@ services/messagequeue/driver.AzureAuthorizationRules.PutAuthorizationRule(contex
 services/messagequeue/driver.AzureAuthorizationRules.RegenerateAuthorizationKey(context.Context, *AzureAuthorizationScope, string, string, string) (*AzureAuthorizationRule, error)
 services/messagequeue/driver.AzureEntityResolver.CheckTopicReceive() error
 services/messagequeue/driver.AzureEntityResolver.HasNamespace(string) bool
+services/messagequeue/driver.AzureEntityResolver.ResolveNamespace(string) (AzureNamespaceRef, bool)
 services/messagequeue/driver.AzureEntityResolver.ResolveQueue(string, string) (AzureEntityEndpoint, bool)
 services/messagequeue/driver.AzureEntityResolver.ResolveSessionEntity(string, string, string) (AzureEntityEndpoint, error)
 services/messagequeue/driver.AzureEntityResolver.ResolveSubscription(string, string, string) (AzureEntityEndpoint, bool)

@@ -1,0 +1,369 @@
+package servicebus
+
+import (
+	"cmp"
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+)
+
+var _ driver.AzureAtomEntities = (*Mock)(nil)
+
+func (m *Mock) putQueueInState(
+	ctx context.Context, st *namespaceState, name string, in *driver.AzureQueueSettings,
+) (*driver.AzureQueue, error) {
+	settings := in.Clone()
+	rec, existed := st.Queues[name]
+
+	if err := cmp.Or(checkQueueTier(st, &settings), checkQueueLimits(&settings, rec)); err != nil {
+		return nil, err
+	}
+
+	fillQueueDefaults(&settings)
+
+	now := m.opts.Clock.Now().UTC()
+	cfg := &driver.QueueConfig{
+		Name:                       st.Name + "/" + name,
+		VisibilityTimeout:          lockDurationSeconds(settings.LockDuration),
+		DeadLetterOnExpiration:     settings.DeadLetteringOnExpiration,
+		RequiresDuplicateDetection: settings.RequiresDuplicateDetection,
+		DuplicateDetectionWindow:   dupDetectionWindow(settings.DuplicateDetectionHistoryTimeWindow),
+		RequiresSession:            settings.RequiresSession,
+	}
+
+	if !existed {
+		rec = &queueRecord{AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
+		st.Queues[name] = rec
+	}
+
+	var err error
+
+	rec.URL, rec.DeadLetterURL, err = m.putStores(ctx, rec.URL, rec.DeadLetterURL, cfg, int(settings.MaxDeliveryCount))
+	if err != nil {
+		return nil, err
+	}
+
+	rec.Settings, rec.UpdatedAt = settings, now
+
+	return m.queue(ctx, name, rec), nil
+}
+
+// CreateNamespaceQueue creates a new queue, failing with AlreadyExists if a
+// queue or topic with the same name already exists in the namespace.
+func (m *Mock) CreateNamespaceQueue(
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings,
+) (*driver.AzureQueue, error) {
+	var out *driver.AzureQueue
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if _, exists := st.Queues[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "queue already exists: %s", name)
+		}
+
+		if _, exists := st.Topics[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
+		}
+
+		var qerr error
+
+		out, qerr = m.putQueueInState(ctx, st, name, in)
+
+		return qerr
+	})
+
+	return out, err
+}
+
+// UpdateNamespaceQueue updates an existing queue, failing with NotFound if it
+// does not exist.
+func (m *Mock) UpdateNamespaceQueue(
+	ctx context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureQueueSettings,
+) (*driver.AzureQueue, error) {
+	var out *driver.AzureQueue
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if _, exists := st.Queues[name]; !exists {
+			return cerrors.Newf(cerrors.NotFound, "queue not found: %s", name)
+		}
+
+		var qerr error
+
+		out, qerr = m.putQueueInState(ctx, st, name, in)
+
+		return qerr
+	})
+
+	return out, err
+}
+
+func (m *Mock) putTopicInState(st *namespaceState, name string, in *driver.AzureTopicSettings) (*driver.AzureTopic, error) {
+	settings := in.Clone()
+	rec, existed := st.Topics[name]
+
+	if err := cmp.Or(checkTopicTier(st, &settings), checkTopicLimits(&settings, rec)); err != nil {
+		return nil, err
+	}
+
+	fillTopicDefaults(&settings)
+
+	now := m.opts.Clock.Now().UTC()
+
+	if !existed {
+		rec = &topicRecord{Subs: map[string]*subscriptionRecord{}, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
+		st.Topics[name] = rec
+	}
+
+	rec.Settings, rec.UpdatedAt = settings, now
+
+	return rec.topic(name), nil
+}
+
+// CreateTopic creates a new topic, failing with AlreadyExists if a topic or
+// queue with the same name already exists in the namespace.
+func (m *Mock) CreateTopic(
+	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+) (*driver.AzureTopic, error) {
+	var out *driver.AzureTopic
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if _, exists := st.Topics[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "topic already exists: %s", name)
+		}
+
+		if _, exists := st.Queues[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "entity already exists: %s", name)
+		}
+
+		var terr error
+
+		out, terr = m.putTopicInState(st, name, in)
+
+		return terr
+	})
+
+	return out, err
+}
+
+// UpdateTopic updates an existing topic, failing with NotFound if it does not
+// exist.
+func (m *Mock) UpdateTopic(
+	_ context.Context, ns driver.AzureNamespaceRef, name string, in *driver.AzureTopicSettings,
+) (*driver.AzureTopic, error) {
+	var out *driver.AzureTopic
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if _, exists := st.Topics[name]; !exists {
+			return topicNotFound(name)
+		}
+
+		var terr error
+
+		out, terr = m.putTopicInState(st, name, in)
+
+		return terr
+	})
+
+	return out, err
+}
+
+// GetNamespaceEntity returns the queue or topic named name within ns.
+func (m *Mock) GetNamespaceEntity(ctx context.Context, ns driver.AzureNamespaceRef, name string) (*driver.AzureAtomEntity, error) {
+	st, err := m.getNamespace(ns)
+	if err != nil {
+		return nil, err
+	}
+
+	if q, ok := st.Queues[name]; ok {
+		return &driver.AzureAtomEntity{Queue: m.queue(ctx, name, q)}, nil
+	}
+
+	if t, ok := st.Topics[name]; ok {
+		return &driver.AzureAtomEntity{Topic: t.topic(name)}, nil
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "entity not found: %s", name)
+}
+
+// DeleteNamespaceEntity deletes the queue or topic named name within ns, or
+// returns NotFound when neither exists.
+func (m *Mock) DeleteNamespaceEntity(ctx context.Context, ns driver.AzureNamespaceRef, name string) error {
+	var deletedType string
+
+	err := m.editNamespace(ns, func(st *namespaceState) error {
+		if rec, ok := st.Queues[name]; ok {
+			delete(st.Queues, name)
+			m.deleteStores(ctx, rec.URL, rec.DeadLetterURL)
+
+			deletedType = "Microsoft.ServiceBus/namespaces/queues"
+
+			return nil
+		}
+
+		if rec, ok := st.Topics[name]; ok {
+			delete(st.Topics, name)
+			m.deleteStores(ctx, rec.storeURLs()...)
+
+			deletedType = "Microsoft.ServiceBus/namespaces/topics"
+
+			return nil
+		}
+
+		return cerrors.Newf(cerrors.NotFound, "entity not found: %s", name)
+	})
+
+	if deletedType != "" {
+		m.Extensions().Deleted(ctx, &err, ns.Subscription, ns.ResourceGroup, deletedType, ns.Name, name)
+	}
+
+	return err
+}
+
+func (m *Mock) putSubscriptionInTopic(
+	ctx context.Context, st *namespaceState, t *topicRecord, topic, name string, in *driver.AzureSubscriptionSettings,
+) (*driver.AzureSubscription, error) {
+	settings := in.Clone()
+	rec, existed := t.Subs[name]
+
+	if err := checkSubscriptionLimits(&settings, rec); err != nil {
+		return nil, err
+	}
+
+	fillSubscriptionDefaults(&settings)
+
+	now := m.opts.Clock.Now().UTC()
+	cfg := &driver.QueueConfig{
+		Name:                       st.Name + "/" + topic + "/" + subscriptionSegment + "/" + name,
+		VisibilityTimeout:          lockDurationSeconds(settings.LockDuration),
+		DeadLetterOnExpiration:     settings.DeadLetteringOnExpiration,
+		RequiresDuplicateDetection: t.Settings.RequiresDuplicateDetection,
+		DuplicateDetectionWindow:   dupDetectionWindow(t.Settings.DuplicateDetectionHistoryTimeWindow),
+		RequiresSession:            settings.RequiresSession,
+	}
+
+	if !existed {
+		rec = &subscriptionRecord{
+			Rules: map[string]*driver.AzureRuleSettings{defaultRuleName: normalizeRule(&driver.AzureRuleSettings{})}, CreatedAt: now,
+		}
+		t.Subs[name] = rec
+	}
+
+	var err error
+
+	rec.URL, rec.DeadLetterURL, err = m.putStores(ctx, rec.URL, rec.DeadLetterURL, cfg, int(settings.MaxDeliveryCount))
+	if err != nil {
+		return nil, err
+	}
+
+	rec.Settings, rec.UpdatedAt = settings, now
+
+	return m.subscription(ctx, name, rec), nil
+}
+
+// CreateSubscription creates a new subscription under topic, failing with
+// AlreadyExists if it already exists.
+func (m *Mock) CreateSubscription(
+	ctx context.Context, ns driver.AzureNamespaceRef, topic, name string, in *driver.AzureSubscriptionSettings,
+) (*driver.AzureSubscription, error) {
+	var out *driver.AzureSubscription
+
+	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {
+		if _, exists := t.Subs[name]; exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "subscription already exists: %s", name)
+		}
+
+		var serr error
+
+		out, serr = m.putSubscriptionInTopic(ctx, st, t, topic, name, in)
+
+		return serr
+	})
+
+	return out, err
+}
+
+// UpdateSubscription updates an existing subscription under topic, failing with
+// NotFound if it does not exist.
+func (m *Mock) UpdateSubscription(
+	ctx context.Context, ns driver.AzureNamespaceRef, topic, name string, in *driver.AzureSubscriptionSettings,
+) (*driver.AzureSubscription, error) {
+	var out *driver.AzureSubscription
+
+	err := m.editTopic(ns, topic, func(st *namespaceState, t *topicRecord) error {
+		if _, exists := t.Subs[name]; !exists {
+			return subscriptionNotFound(name)
+		}
+
+		var serr error
+
+		out, serr = m.putSubscriptionInTopic(ctx, st, t, topic, name, in)
+
+		return serr
+	})
+
+	return out, err
+}
+
+// CreateRule creates a new filter rule on a subscription, failing with
+// AlreadyExists if it already exists.
+func (m *Mock) CreateRule(
+	_ context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings,
+) (*driver.AzureRule, error) {
+	if err := checkRuleLimits(in); err != nil {
+		return nil, err
+	}
+
+	rule := normalizeRule(in)
+
+	var conflict error
+
+	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		if _, exists := rec.Rules[name]; exists {
+			conflict = cerrors.Newf(cerrors.AlreadyExists, "rule already exists: %s", name)
+			return
+		}
+
+		rec.Rules[name] = rule
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if conflict != nil {
+		return nil, conflict
+	}
+
+	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+}
+
+// UpdateRule updates an existing filter rule on a subscription, failing with
+// NotFound if it does not exist.
+func (m *Mock) UpdateRule(
+	_ context.Context, sub *driver.AzureSubscriptionRef, name string, in *driver.AzureRuleSettings,
+) (*driver.AzureRule, error) {
+	if err := checkRuleLimits(in); err != nil {
+		return nil, err
+	}
+
+	rule := normalizeRule(in)
+
+	var missing error
+
+	err := m.editSubscription(sub, func(rec *subscriptionRecord) {
+		if _, exists := rec.Rules[name]; !exists {
+			missing = cerrors.Newf(cerrors.NotFound, "rule not found: %s", name)
+			return
+		}
+
+		rec.Rules[name] = rule
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if missing != nil {
+		return nil, missing
+	}
+
+	return &driver.AzureRule{Name: name, Settings: *rule.Clone()}, nil
+}
