@@ -418,9 +418,16 @@ func (td *tableData) sortedEntities() []*storedEntity {
 	return out
 }
 
+const maxQueryPageSize = 1000
+
 // page applies partition restriction, filter, continuation, $top and $select
 // to the ordered entities, returning one result page.
 func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) driver.QueryResult {
+	limit := opts.Top
+	if limit <= 0 || limit > maxQueryPageSize {
+		limit = maxQueryPageSize
+	}
+
 	var res driver.QueryResult
 
 	for _, se := range ordered {
@@ -439,7 +446,7 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 			continue
 		}
 
-		if opts.Top > 0 && len(res.Entities) == opts.Top {
+		if len(res.Entities) == limit {
 			res.NextPartitionKey = pk
 			res.NextRowKey = rk
 
