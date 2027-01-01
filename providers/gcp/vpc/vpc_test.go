@@ -1939,11 +1939,11 @@ func TestGCPPeeringRangeReservations(t *testing.T) {
 		prefix                int
 		want                  string
 	}{
-		{"skips the subnetwork range", "test-project", "", 16, "10.1.0.0"},
-		{"skips the first range", "test-project", "", 16, "10.2.0.0"},
-		{"pinned address kept", "test-project", "10.9.0.0", 16, "10.9.0.0"},
-		{"skips a pinned range", "test-project", "", 20, "10.3.0.0"},
-		{"other projects do not block", "other", "", 16, "10.0.0.0"},
+		{"skips-the-subnetwork-range", "test-project", "", 16, "10.1.0.0"},
+		{"skips-the-first-range", "test-project", "", 16, "10.2.0.0"},
+		{"pinned-address-kept", "test-project", "10.9.0.0", 16, "10.9.0.0"},
+		{"skips-a-pinned-range", "test-project", "", 20, "10.3.0.0"},
+		{"other-projects-do-not-block", "other", "", 16, "10.0.0.0"},
 	}
 
 	for _, s := range steps {

@@ -114,6 +114,10 @@ func prepareRoute(key driver.GCPNetKey, obj map[string]any) error {
 }
 
 func checkRouteFields(b *routeBody) error {
+	if _, _, err := net.ParseCIDR(b.DestRange); err != nil {
+		return invalidField("resource.destRange", b.DestRange, "Invalid IPv4 or IPv6 range.")
+	}
+
 	if _, ok := parseCIDR(b.DestRange); !ok {
 		return invalidField("resource.destRange", b.DestRange,
 			"Must be an IPv4 or IPv6 CIDR range that starts at its network address.")

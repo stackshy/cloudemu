@@ -230,3 +230,12 @@ func fillNATTimeouts(router map[string]any) {
 		}
 	}
 }
+
+// sameNetwork reports whether two network references of a resource in project
+// name the same network.
+func sameNetwork(a, b, project string) bool {
+	aProject, aName := peerOf(a, project)
+	bProject, bName := peerOf(b, project)
+
+	return aProject == bProject && aName == bName
+}

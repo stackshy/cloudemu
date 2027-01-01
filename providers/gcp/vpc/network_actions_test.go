@@ -123,10 +123,9 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 	}
 
 	for body, want := range map[string]bool{
-		`{"addressType":"INTERNAL"}`:                                true,
-		`{"addressType":"INTERNAL","address":"10.0.0.9"}`:           false,
-		`{"addressType":"INTERNAL","subnetwork":"s"}`:               false,
-		`{"purpose":"VPC_PEERING","network":"n","prefixLength":16}`: false,
+		`{"addressType":"INTERNAL"}`:                      true,
+		`{"addressType":"INTERNAL","address":"10.0.0.9"}`: false,
+		`{"addressType":"INTERNAL","subnetwork":"s"}`:     false,
 	} {
 		_, needsIP, err := m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: "us-central1", Name: "b", Body: json.RawMessage(body)})
 		requireNoError(t, err)
@@ -134,6 +133,15 @@ func TestNewAddressGCPFillsDefaults(t *testing.T) {
 		if needsIP != want {
 			t.Errorf("needsIP of %s = %v, want %v", body, needsIP, want)
 		}
+	}
+
+	// A VPC_PEERING range is global.
+	_, needsIP, err = m.NewAddressGCP(ctx, &driver.GCPAddress{Project: p, Scope: driver.GCPScopeGlobal, Name: "b",
+		Body: json.RawMessage(`{"purpose":"VPC_PEERING","network":"n","prefixLength":16}`)})
+	requireNoError(t, err)
+
+	if needsIP {
+		t.Error("needsIP of a peering range = true, want false")
 	}
 
 	for want, body := range map[string]string{

@@ -117,7 +117,7 @@ func (m *Mock) writeFirewall(
 		return nil, firewallNotFound(name)
 	}
 
-	if err := checkImmutableFields(cur, cfg); err != nil {
+	if err := m.checkImmutableFields(cur, cfg); err != nil {
 		return nil, err
 	}
 
@@ -132,10 +132,17 @@ func (m *Mock) writeFirewall(
 }
 
 // checkImmutableFields refuses a change of the network or direction of the rule
-// cur.
-func checkImmutableFields(cur *driver.GCPFirewall, cfg *driver.GCPFirewallConfig) error {
-	if cfg.Network != "" && !sameNetwork(cfg.Network, cur.Network, cur.Project) {
-		return invalidField("resource.network", cfg.Network, "The network of a firewall rule cannot be changed.")
+// cur. A network that does not exist is NotFound. The caller holds firewallMu.
+func (m *Mock) checkImmutableFields(cur *driver.GCPFirewall, cfg *driver.GCPFirewallConfig) error {
+	if cfg.Network != "" {
+		v, err := m.interfaceNetwork(cur.Project, cfg.Network)
+		if err != nil {
+			return err
+		}
+
+		if v.ID != cur.NetworkID {
+			return invalidField("resource.network", cfg.Network, "The network of a firewall rule cannot be changed.")
+		}
 	}
 
 	if cfg.Direction != "" && cfg.Direction != cur.Direction {
@@ -147,15 +154,6 @@ func checkImmutableFields(cur *driver.GCPFirewall, cfg *driver.GCPFirewallConfig
 	}
 
 	return nil
-}
-
-// sameNetwork reports whether two network references of a resource in project
-// name the same network.
-func sameNetwork(a, b, project string) bool {
-	aProject, aName := peerOf(a, project)
-	bProject, bName := peerOf(b, project)
-
-	return aProject == bProject && aName == bName
 }
 
 // DeleteGCPFirewall removes a firewall rule.

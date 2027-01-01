@@ -267,6 +267,8 @@ func TestFirewallRangesPortsAndFixedFields(t *testing.T) {
 	wantRefusal(t, insert("word", []string{"x"}, "22"), "resource.sourceRanges[0]': 'x'. Must be a CIDR range.")
 	wantRefusal(t, insert("port", nil, "90-80"), "resource.allowed[0].ports[0]")
 
+	namedNetwork(t, m, "other")
+
 	_, err := m.PatchGCPFirewall(ctx, "ip", &driver.GCPFirewallConfig{Network: "global/networks/other"})
 	wantRefusal(t, err, "The network of a firewall rule cannot be changed.")
 

@@ -139,7 +139,7 @@ func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.
 	next := *cur
 	next.Tags = removeTagMapKeys(mergeTagMap(cur.Tags, set), remove)
 
-	if p.CIDRBlock != "" {
+	if p.CIDRBlock != "" && p.CIDRBlock != cur.CIDRBlock {
 		if err := checkExpansion(cur.CIDRBlock, p.CIDRBlock); err != nil {
 			return nil, nil, err
 		}
@@ -147,7 +147,7 @@ func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.
 		next.CIDRBlock = p.CIDRBlock
 	}
 
-	if p.CIDRBlock == "" && next.Tags[driver.GCPSubnetSecondaryTag] == cur.Tags[driver.GCPSubnetSecondaryTag] {
+	if next.CIDRBlock == cur.CIDRBlock && next.Tags[driver.GCPSubnetSecondaryTag] == cur.Tags[driver.GCPSubnetSecondaryTag] {
 		return set, remove, nil
 	}
 
@@ -354,7 +354,7 @@ func checkSubnetRole(role, purpose string) error {
 		return nil
 	case role != driver.GCPSubnetRoleActive && role != driver.GCPSubnetRoleBackup:
 		return invalidField("resource.role", role, "Must be ACTIVE or BACKUP.")
-	case purpose != "" && !driver.GCPProxyOnlyPurpose(purpose):
+	case !driver.GCPProxyOnlyPurpose(purpose): // an empty purpose is PRIVATE
 		return invalidField("resource.role", role, "Role is only valid for proxy-only subnetworks.")
 	}
 
