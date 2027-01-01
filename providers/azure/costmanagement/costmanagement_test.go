@@ -310,7 +310,12 @@ func TestQueryUsageExcludesSystemMasterDatabase(t *testing.T) {
 	m := newMock(master)
 
 	for _, gran := range []string{"", "Daily", "Monthly"} {
-		rows := query(t, m, &driver.QueryDefinition{Granularity: gran}).Rows
+		rows := query(t, m, &driver.QueryDefinition{
+			Type:        "ActualCost",
+			Timeframe:   "MonthToDate",
+			Granularity: gran,
+			Aggregation: map[string]driver.Aggregation{"Cost": {}},
+		}).Rows
 		if rows == nil || len(rows) != 0 {
 			t.Errorf("granularity %q: rows = %#v, want system master excluded", gran, rows)
 		}

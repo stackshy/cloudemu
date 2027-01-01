@@ -22,9 +22,9 @@ func TestPointInTimeRestoreFromMasterRejected(t *testing.T) {
 	if !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PointInTimeRestore from master: got %v, want InvalidArgument", err)
 	}
-	if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonRestoreNotSupportedForSystemDb {
+	if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonRestoreNotSupportedForSystemDB {
 		t.Fatalf("PointInTimeRestore from master reason = %q, want %q",
-			got, rdsdriver.AzureReasonRestoreNotSupportedForSystemDb)
+			got, rdsdriver.AzureReasonRestoreNotSupportedForSystemDB)
 	}
 
 	if _, getErr := m.GetDatabase(ctx, "srv1", "restored"); !cerrors.IsNotFound(getErr) {

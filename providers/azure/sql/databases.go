@@ -233,7 +233,7 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 		(isMasterDatabaseName(srcName) || src.Kind == masterDatabaseKind) {
 		return cerrors.NewReason(
 			cerrors.InvalidArgument,
-			rdsdriver.AzureReasonRestoreNotSupportedForSystemDb,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
 			"point-in-time restore is not supported for system database "+srcName,
 		)
 	}
