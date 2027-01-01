@@ -4,9 +4,14 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	gcpfirestore "cloud.google.com/go/firestore"
+	"google.golang.org/api/option"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
@@ -115,6 +120,31 @@ func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
 	}
 }
 
+func TestGCPSeedDatabaseRejectsSortKey(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		SortKey:      "version",
+		Items: []map[string]any{
+			{"id": "u1", "version": "v1"},
+			{"id": "u1", "version": "v2"},
+		},
+	}}}
+
+	err := seed.Apply(ctx, fixtures, seed.Target{Database: database})
+	if err == nil || !strings.Contains(err.Error(), `sort key "version"`) {
+		t.Fatalf("seed.Apply error = %v, want clear sort-key rejection", err)
+	}
+
+	tables, listErr := cloud.Firestore.Mock.ListTables(ctx)
+	if listErr != nil || len(tables) != 0 {
+		t.Fatalf("collections after rejected seed = %q, err %v; want none", tables, listErr)
+	}
+}
+
 func assertFirestoreDocument(t *testing.T, h http.Handler, path string) {
 	t.Helper()
 
@@ -137,6 +167,37 @@ func assertFirestoreDocument(t *testing.T, h http.Handler, path string) {
 	}
 }
 
+func assertFirestoreDocumentThroughSDK(t *testing.T, h http.Handler) {
+	t.Helper()
+
+	ts := httptest.NewServer(h)
+	t.Cleanup(ts.Close)
+
+	client, err := gcpfirestore.NewRESTClient(t.Context(), seedFirestoreProject,
+		option.WithEndpoint(ts.URL),
+		option.WithoutAuthentication(),
+		option.WithHTTPClient(ts.Client()),
+	)
+	if err != nil {
+		t.Fatalf("NewRESTClient: %v", err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	snap, err := client.Collection("users").Doc("u1").Get(t.Context())
+	if err != nil {
+		t.Fatalf("Firestore SDK Get: %v", err)
+	}
+	wantPath := "projects/" + seedFirestoreProject + "/databases/(default)/documents/users/u1"
+	if snap.Ref.ID != "u1" || snap.Ref.Path != wantPath {
+		t.Fatalf("Firestore SDK document ref = %q (%s), want %s", snap.Ref.Path, snap.Ref.ID, wantPath)
+	}
+
+	got := snap.Data()
+	if got["id"] != "u1" || got["name"] != "Ada" {
+		t.Fatalf("Firestore SDK document fields = %#v, want id=u1 and name=Ada", got)
+	}
+}
+
 func TestGCPFirestoreFixtureIsReadableThroughREST(t *testing.T) {
 	app := seedFirestoreApp(t, "")
 	h := app.handlerFor(app.backends[providerGCP], app.seedFor(providerGCP))
@@ -145,6 +206,8 @@ func TestGCPFirestoreFixtureIsReadableThroughREST(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST /_cloudemu/seed = %d %s", rec.Code, rec.Body.String())
 	}
+
+	assertFirestoreDocumentThroughSDK(t, h)
 
 	docs := "/v1/projects/" + seedFirestoreProject + "/databases/(default)/documents/users"
 	assertFirestoreDocument(t, h, docs+"/u1")
@@ -187,6 +250,7 @@ func TestGCPFirestoreInitDirFixtureIsReadableThroughREST(t *testing.T) {
 
 	app := seedFirestoreApp(t, dir)
 	h := app.handlerFor(app.backends[providerGCP], app.seedFor(providerGCP))
+	assertFirestoreDocumentThroughSDK(t, h)
 	docs := "/v1/projects/" + seedFirestoreProject + "/databases/(default)/documents/users"
 	assertFirestoreDocument(t, h, docs+"/u1")
 }

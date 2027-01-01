@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -36,14 +37,19 @@ func (d *gcpSeedDatabase) tableKey(name string) string {
 }
 
 func (d *gcpSeedDatabase) CreateTable(ctx context.Context, cfg dbdriver.TableConfig) error {
+	if cfg.SortKey != "" {
+		return fmt.Errorf(
+			"firestore seed collection %q cannot use sort key %q: Firestore documents have a single document ID",
+			cfg.Name, cfg.SortKey,
+		)
+	}
+
 	d.mu.Lock()
 	d.partitionKeys[cfg.Name] = cfg.PartitionKey
 	d.mu.Unlock()
 
 	cfg.Name = d.tableKey(cfg.Name)
 	cfg.PartitionKey = firestorevalue.KeyID
-	// Firestore documents have a single document ID, not a composite key.
-	cfg.SortKey = ""
 
 	return d.Database.CreateTable(ctx, cfg)
 }
@@ -73,6 +79,9 @@ func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[st
 	}
 
 	item[firestorevalue.KeyID] = id
+	now := time.Now().UTC()
+	item[firestorevalue.KeyCreateTime] = now
+	item[firestorevalue.KeyUpdateTime] = now
 
 	return d.Database.PutItem(ctx, d.tableKey(table), item)
 }
