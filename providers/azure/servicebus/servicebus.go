@@ -298,16 +298,20 @@ func (m *Mock) DeliverExternal(ctx context.Context, name, body string) error {
 // CreateQueue creates a new Service Bus queue.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+func checkQueueConfig(cfg *driver.QueueConfig) error {
 	if cfg.Name == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "queue name is required")
+		return cerrors.New(cerrors.InvalidArgument, "queue name is required")
 	}
 
 	if cfg.FIFO && !strings.HasSuffix(cfg.Name, ".fifo") {
-		return nil, cerrors.New(cerrors.InvalidArgument, "FIFO queue name must end with .fifo")
+		return cerrors.New(cerrors.InvalidArgument, "FIFO queue name must end with .fifo")
 	}
 
-	if err := checkMetadataNames(cfg.Metadata); err != nil {
+	return checkMetadataNames(cfg.Metadata)
+}
+
+func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.QueueInfo, error) {
+	if err := checkQueueConfig(&cfg); err != nil {
 		return nil, err
 	}
 

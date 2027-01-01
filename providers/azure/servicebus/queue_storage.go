@@ -3,6 +3,7 @@ package servicebus
 import (
 	"context"
 	"maps"
+	"regexp"
 	"slices"
 	"time"
 
@@ -218,26 +219,10 @@ func checkMetadataNames(metadata map[string]string) error {
 	return nil
 }
 
+var metadataNamePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
 func isValidMetadataName(name string) bool {
-	if name == "" {
-		return false
-	}
-
-	for i := range len(name) {
-		c := name[i]
-		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
-		isDigit := c >= '0' && c <= '9'
-
-		if i == 0 && !isLetter && c != '_' {
-			return false
-		}
-
-		if !isLetter && !isDigit && c != '_' {
-			return false
-		}
-	}
-
-	return true
+	return metadataNamePattern.MatchString(name)
 }
 
 const (
