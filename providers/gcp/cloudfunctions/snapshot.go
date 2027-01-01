@@ -46,6 +46,7 @@ type funcsSnapshot struct {
 type funcSnapshot struct {
 	Info         driver.FunctionInfo       `json:"info"`
 	EngineBacked bool                      `json:"engineBacked,omitempty"`
+	Refused      bool                      `json:"refused,omitempty"`
 	Versions     []*versionSnapshot        `json:"versions,omitempty"`
 	NextVersion  int                       `json:"nextVersion,omitempty"`
 	Aliases      map[string]*aliasSnapshot `json:"aliases,omitempty"`
@@ -130,7 +131,7 @@ func (m *Mock) snapshotFuncs() map[string]*funcSnapshot {
 		}
 
 		fs := &funcSnapshot{
-			Info: fd.info, EngineBacked: fd.engineBacked,
+			Info: fd.info, EngineBacked: fd.engineBacked, Refused: fd.refused,
 			NextVersion: fd.nextVersion, Concurrency: fd.concurrency, Framework: fd.framework,
 		}
 
@@ -249,7 +250,7 @@ func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUploa
 func (m *Mock) restoreFuncs(seg snapshot.Segment, funcs map[string]*funcSnapshot) error {
 	for name, fs := range funcs {
 		fd := funcData{
-			info: fs.Info, engineBacked: fs.EngineBacked,
+			info: fs.Info, engineBacked: fs.EngineBacked, refused: fs.Refused,
 			nextVersion: fs.NextVersion, concurrency: fs.Concurrency, framework: fs.Framework,
 			aliases: memstore.New[*aliasData](),
 		}

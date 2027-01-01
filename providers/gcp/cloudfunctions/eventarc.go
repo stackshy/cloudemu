@@ -256,13 +256,35 @@ func (m *Mock) gen1StorageTargets(ctx context.Context, bucket, eventType string)
 
 	metas, _ := m.ListGen1Metadata(ctx) // best effort, like the delivery
 
+	// A 1st gen trigger observes resources of the function's own project only.
+	owner := m.bucketProject(ctx, bucket)
+
 	for i := range metas {
+		if owner != "" && !containers.InProject(metas[i].Name, owner) {
+			continue
+		}
+
 		if gen1StorageTriggerMatches(metas[i].EventTrigger, bucket, direct) {
 			names = append(names, metas[i].Name)
 		}
 	}
 
 	return names
+}
+
+// bucketProject is the project that owns bucket, "" when unknown.
+func (m *Mock) bucketProject(ctx context.Context, bucket string) string {
+	store, ok := m.objects.(bucketOwner)
+	if !ok {
+		return ""
+	}
+
+	owner, err := store.BucketProject(ctx, bucket)
+	if err != nil {
+		return ""
+	}
+
+	return owner
 }
 
 // gen1StorageTriggerMatches reports whether et is a 1st gen trigger for the

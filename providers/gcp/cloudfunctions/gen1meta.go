@@ -47,6 +47,17 @@ func (m *Mock) BumpGen1Metadata(ctx context.Context, name string, meta driver.Ge
 		return err
 	}
 
+	release := m.deploys.HoldKeys(ctx, id.function)
+	defer release()
+
+	// The archive of the previous source is not the one of a repository source.
+	// It goes first, so a failed cleanup leaves the metadata as it was.
+	if writesRepository(&patch, newUpdateMask(mask)) {
+		if err = m.dropSource(ctx, name); err != nil {
+			return err
+		}
+	}
+
 	m.gen1.SetIfAbsent(name, firstGen1(driver.Gen1Metadata{}, name, id.project))
 
 	// The merge reads and writes in one step, so a concurrent patch is not lost.
@@ -61,17 +72,15 @@ func (m *Mock) BumpGen1Metadata(ctx context.Context, name string, meta driver.Ge
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
 
-	// The archive of the previous source is not the one of a repository source.
-	applied := maskedSource(&patch, newUpdateMask(mask))
-	if applied.SourceRepository != nil && applied.SourceRepository.URL != "" {
-		return m.dropSource(ctx, name)
-	}
+	return err
+}
 
-	return nil
+// writesRepository reports whether a patch makes a repository the source.
+func writesRepository(patch *driver.Gen1Metadata, mask updateMask) bool {
+	repo := maskedSource(patch, mask).SourceRepository
+
+	return repo != nil && repo.URL != ""
 }
 
 // mergedGen1 is the metadata a patch leaves a function with, once the rules
@@ -139,6 +148,8 @@ func (m *Mock) PrepareGen1Update(
 	if err != nil {
 		return err
 	}
+
+	cfg.DropSource = writesRepository(meta, mask)
 
 	// A patch of the source leaves the function with exactly one.
 	if mask.explicit() && mask.coversSource() {

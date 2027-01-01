@@ -346,6 +346,9 @@ type FunctionConfig struct {
 	// SourceArchiveURL is the gs:// object the Code came from (GCP gen1 only). A
 	// create or an update with an empty one is refused.
 	SourceArchiveURL string
+	// DropSource says that an update without Code replaces the source (GCP only):
+	// the deployed package is removed instead of deployed again.
+	DropSource bool
 }
 
 // FunctionInfo describes a serverless function.

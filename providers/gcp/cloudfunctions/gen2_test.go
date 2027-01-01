@@ -1015,3 +1015,273 @@ func TestPubsubDeliveryStaysInTheProject(t *testing.T) {
 	assertEqual(t, 1, calls["p1"])
 	assertEqual(t, 0, calls["p2"])
 }
+
+// TestPurgeKeepsOtherProjectsFunction: metadata left without its function does
+// not make the purge delete the same id in another project.
+func TestPurgeKeepsOtherProjectsFunction(t *testing.T) {
+	const other = "projects/p2/locations/us-central1/functions/hello"
+
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	requireNoError(t, m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{}))
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: other, Runtime: "go126"})
+	requireNoError(t, err)
+	requireNoError(t, m.Purge(ctx, scope.Scope{Project: "p1"}))
+
+	_, err = m.GetFunction(ctx, other)
+	requireNoError(t, err)
+}
+
+// TestGen1StorageTriggerStaysInTheProject: only a function of the bucket's
+// project gets its events.
+func TestGen1StorageTriggerStaysInTheProject(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+	objects := gcs.New(config.NewOptions())
+	m.SetObjects(objects)
+	requireNoError(t, objects.CreateBucket(scope.WithProject(ctx, "p1"), "bkt"))
+
+	calls := map[string]int{}
+
+	for _, project := range []string{"p1", "p2"} {
+		name := "projects/" + project + "/locations/us-central1/functions/f"
+		_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: name, Runtime: "go126"})
+		requireNoError(t, err)
+		requireNoError(t, m.PutGen1Metadata(ctx, name, driver.Gen1Metadata{EventTrigger: &driver.Gen1EventTrigger{
+			EventType: eventObjectFinalize, Resource: "projects/_/buckets/bkt",
+		}}))
+		m.RegisterHandler(name, func(context.Context, []byte) ([]byte, error) {
+			calls[project]++
+			return nil, nil
+		})
+	}
+
+	m.InvokeForObjectEvent(ctx, "bkt", "google.cloud.storage.object.v1.finalized", []byte(`{}`))
+	assertEqual(t, 1, calls["p1"])
+	assertEqual(t, 0, calls["p2"])
+}
+
+// TestDirectWritesWaitForARestore: a delete or create through the portable
+// driver does not run while a refused patch puts the engine back.
+func TestDirectWritesWaitForARestore(t *testing.T) {
+	for name, write := range map[string]func(ctx context.Context, m *Mock) error{
+		"delete": func(ctx context.Context, m *Mock) error { return m.DeleteFunction(ctx, testName) },
+		"create": func(ctx context.Context, m *Mock) error {
+			_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: testName, Runtime: "go126"})
+			if cerrors.IsAlreadyExists(err) {
+				return nil
+			}
+
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := t.Context()
+			engine := &heldRestoreEngine{fakeEngine: newFakeEngine(), entered: make(chan struct{}), let: make(chan struct{})}
+			opts := config.NewOptions(config.WithFunctionEngine(engine))
+			run := cloudrun.New(opts)
+			objects := gcs.New(opts)
+			m := New(opts)
+			m.SetRun(run)
+			m.SetObjects(objects)
+
+			requireNoError(t, objects.CreateBucket(ctx, "sources"))
+			requireNoError(t, objects.PutObject(ctx, "sources", "good.zip", []byte("good"), "application/zip", nil))
+			requireNoError(t, objects.PutObject(ctx, "sources", "next.zip", []byte("next"), "application/zip", nil))
+
+			in := gen2Input()
+			in.BuildConfig.Source = bucketZip("good.zip")
+			_, err := m.CreateGen2Function(ctx, testName, in)
+			requireNoError(t, err)
+			takeServiceName(t, run)
+
+			engine.armed = true
+			patched, written := make(chan error, 1), make(chan error, 1)
+
+			go func() {
+				_, patchErr := m.UpdateGen2Function(ctx, testName,
+					driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{Source: bucketZip("next.zip")}}, nil)
+				patched <- patchErr
+			}()
+
+			<-engine.entered
+
+			go func() { written <- write(ctx, m) }()
+
+			select {
+			case <-written:
+				t.Error("the write did not wait for the restore")
+				written <- nil
+			case <-time.After(100 * time.Millisecond):
+			}
+
+			close(engine.let)
+
+			assertCode(t, cerrors.AlreadyExists, <-patched)
+			requireNoError(t, <-written)
+		})
+	}
+}
+
+// heldRestoreEngine stops in the deploy that puts "good" back until it is let go.
+type heldRestoreEngine struct {
+	*fakeEngine
+	armed        bool
+	entered, let chan struct{}
+}
+
+//nolint:gocritic // fn is the by-value DTO defined by the FunctionEngine contract
+func (e *heldRestoreEngine) Deploy(ctx context.Context, fn config.FunctionDeployment) error {
+	if e.armed && string(fn.Code) == "good" {
+		close(e.entered)
+		<-e.let
+	}
+
+	return e.fakeEngine.Deploy(ctx, fn)
+}
+
+// pythonEngine takes python runtimes only and can fail every removal.
+type pythonEngine struct {
+	*fakeEngine
+	stuck bool
+}
+
+//nolint:gocritic // fn is the by-value DTO defined by the FunctionEngine contract
+func (e *pythonEngine) Deploy(ctx context.Context, fn config.FunctionDeployment) error {
+	if !strings.HasPrefix(fn.Runtime, "python") {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported runtime %s", fn.Runtime)
+	}
+
+	return e.fakeEngine.Deploy(ctx, fn)
+}
+
+func (e *pythonEngine) Remove(ctx context.Context, name string) error {
+	if e.stuck {
+		return cerrors.New(cerrors.Internal, "engine is down")
+	}
+
+	return e.fakeEngine.Remove(ctx, name)
+}
+
+func repoPatch() driver.Gen1Metadata {
+	return driver.Gen1Metadata{SourceRepository: &driver.Gen1SourceRepository{URL: "https://r"}}
+}
+
+// TestPatchToRepositoryDoesNotRedeployTheArchive changes the source and the
+// runtime at once: the old archive must not be deployed with the new runtime.
+func TestPatchToRepositoryDoesNotRedeployTheArchive(t *testing.T) {
+	t.Run("gen1", func(t *testing.T) {
+		ctx := t.Context()
+		m := newEngineMock(&pythonEngine{fakeEngine: newFakeEngine()})
+		cfg := engineFuncConfig()
+		cfg.Name = testName
+
+		_, err := m.CreateFunction(ctx, cfg)
+		requireNoError(t, err)
+
+		patch := driver.FunctionConfig{Runtime: "nodejs22"}
+		meta := repoPatch()
+		mask := []string{"runtime", "sourceRepository"}
+		requireNoError(t, m.PrepareGen1Update(ctx, testName, &patch, &meta, mask))
+		_, err = m.UpdateFunction(ctx, testName, patch)
+		requireNoError(t, err)
+		requireNoError(t, m.BumpGen1Metadata(ctx, testName, meta, mask))
+
+		_, err = m.FunctionSource(ctx, testName)
+		assertCode(t, cerrors.NotFound, err)
+	})
+
+	t.Run("gen2", func(t *testing.T) {
+		ctx := t.Context()
+		opts := config.NewOptions(config.WithFunctionEngine(&pythonEngine{fakeEngine: newFakeEngine()}))
+		objects := gcs.New(opts)
+		m := New(opts)
+		m.SetObjects(objects)
+		requireNoError(t, objects.CreateBucket(ctx, "sources"))
+		requireNoError(t, objects.PutObject(ctx, "sources", "fn.zip", []byte("zip"), "application/zip", nil))
+
+		in := gen2Input()
+		in.BuildConfig.Runtime = "python312"
+		_, err := m.CreateGen2Function(ctx, testName, in)
+		requireNoError(t, err)
+
+		_, err = m.UpdateGen2Function(ctx, testName, driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{
+			Runtime: "go126",
+			Source:  &driver.Gen2Source{RepoSource: &driver.Gen2RepoSource{RepoName: "r", BranchName: "m"}},
+		}}, []string{"buildConfig.runtime", "buildConfig.source"})
+		requireNoError(t, err)
+
+		_, err = m.FunctionSource(ctx, testName)
+		assertCode(t, cerrors.NotFound, err)
+	})
+}
+
+// TestFailedSourceCleanupKeepsMetadata: a repository source whose archive cannot
+// be removed from the engine is refused, and nothing is written.
+func TestFailedSourceCleanupKeepsMetadata(t *testing.T) {
+	ctx := t.Context()
+	engine := &pythonEngine{fakeEngine: newFakeEngine()}
+	m := newEngineMock(engine)
+	cfg := engineFuncConfig()
+	cfg.Name = testName
+
+	_, err := m.CreateFunction(ctx, cfg)
+	requireNoError(t, err)
+
+	engine.stuck = true
+
+	assertCode(t, cerrors.Internal, m.BumpGen1Metadata(ctx, testName, repoPatch(), []string{"sourceRepository"}))
+
+	got, err := m.Gen1Metadata(ctx, testName)
+	requireNoError(t, err)
+	assertEqual(t, int64(1), got.Version)
+
+	if got.SourceRepository != nil {
+		t.Errorf("source repository = %+v, want none", got.SourceRepository)
+	}
+}
+
+// TestGen2FailedCreateCleanup: a create that Cloud Run refuses and the engine
+// cannot take back is reported, is not invoked, survives a restore and is
+// removed by the next create.
+func TestGen2FailedCreateCleanup(t *testing.T) {
+	ctx := t.Context()
+	engine := &pythonEngine{fakeEngine: newFakeEngine(), stuck: true}
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	run := cloudrun.New(opts)
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetRun(run)
+	m.SetObjects(objects)
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "fn.zip", []byte("zip"), "application/zip", nil))
+
+	_, err := run.CreateService(ctx, rundrv.ServiceConfig{
+		Name: "hello", Location: "us-central1", Project: "p1", Containers: []rundrv.Container{{Image: "i"}},
+	})
+	requireNoError(t, err)
+
+	in := gen2Input()
+	in.BuildConfig.Runtime = "python312"
+
+	_, err = m.CreateGen2Function(ctx, testName, in)
+	assertCode(t, cerrors.Internal, err)
+
+	_, err = m.Invoke(ctx, driver.InvokeInput{FunctionName: testName})
+	assertCode(t, cerrors.FailedPrecondition, err)
+
+	seg, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := New(opts)
+	requireNoError(t, restored.Restore(ctx, seg))
+	_, err = restored.Invoke(ctx, driver.InvokeInput{FunctionName: testName})
+	assertCode(t, cerrors.FailedPrecondition, err)
+
+	engine.stuck = false
+	requireNoError(t, run.DeleteService(ctx, "hello"))
+
+	_, err = m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+}

@@ -80,6 +80,10 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 	release := m.deploys.HoldKeys(ctx, id.function)
 	defer release()
 
+	if err = m.removeRefused(ctx, name); err != nil {
+		return nil, err
+	}
+
 	// A taken name is refused before the upload is used up.
 	if m.nameTaken(name) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", id.function)
@@ -110,9 +114,7 @@ func (m *Mock) CreateGen2Function(ctx context.Context, name string, fn driver.Ge
 	}
 
 	if err = m.deployRun(ctx, id, &fn); err != nil {
-		_ = m.DeleteFunction(ctx, name)
-
-		return nil, err
+		return nil, m.dropRefused(ctx, name, err)
 	}
 
 	m.gen2.Set(name, fn)
@@ -205,23 +207,16 @@ func (m *Mock) UpdateGen2Function(
 	// The engine goes first: a Cloud Run revision cannot be taken back, the
 	// portable function can. NotFound when it was deleted through the Go library.
 	cfg := gen2Config(name, next, code)
+	// A new source without code, such as a repository, leaves no archive and
+	// nothing in the engine.
+	cfg.DropSource = replaced && len(code) == 0
 
 	revert, err := m.redeploy(ctx, name, &cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	// A new source without code, such as a repository, leaves no archive and
-	// nothing in the engine.
-	if replaced && len(code) == 0 {
-		err = m.dropSource(ctx, name)
-	}
-
-	if err == nil {
-		err = m.deployRun(ctx, id, next)
-	}
-
-	if err != nil {
+	if err = m.deployRun(ctx, id, next); err != nil {
 		return nil, rolledBack(err, revert())
 	}
 
@@ -272,7 +267,7 @@ func (m *Mock) DeleteGen2Function(ctx context.Context, name string) (*driver.Gen
 	}
 
 	// The portable function may be gone already, through the Go library.
-	if err = m.DeleteFunction(ctx, name); err != nil && !cerrors.IsNotFound(err) {
+	if err = m.deleteFunction(ctx, name); err != nil && !cerrors.IsNotFound(err) {
 		return nil, err
 	}
 

@@ -60,6 +60,7 @@ type layerData struct {
 type funcData struct {
 	info         driver.FunctionInfo
 	engineBacked bool // real code deployed to the configured FunctionEngine
+	refused      bool // its create was refused and it could not be removed
 	// code and framework are the deployed package, kept to deploy it again
 	// after a restore.
 	code        memstore.Body
@@ -172,6 +173,15 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, err
 	}
 
+	// A create must not land in the middle of an update that may restore the
+	// engine.
+	release := m.deploys.HoldKeys(ctx, functionID(cfg.Name))
+	defer release()
+
+	if err := m.removeRefused(ctx, cfg.Name); err != nil {
+		return nil, err
+	}
+
 	// A duplicate answers AlreadyExists whatever else the request says.
 	if m.nameTaken(cfg.Name) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", functionID(cfg.Name))
@@ -270,7 +280,17 @@ func (m *Mock) createFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 	return &result, nil
 }
 
+// DeleteFunction implements driver.Serverless. It waits for a running deploy of
+// the function, which could otherwise put it back into the engine.
 func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
+	release := m.deploys.HoldKeys(ctx, functionID(name))
+	defer release()
+
+	return m.deleteFunction(ctx, name)
+}
+
+// deleteFunction is DeleteFunction for a caller that holds the deploy key.
+func (m *Mock) deleteFunction(ctx context.Context, name string) error {
 	key, fd, err := m.lookup(name)
 	if err != nil {
 		return err
@@ -285,6 +305,33 @@ func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
 	m.funcs.Delete(key)
 
 	return nil
+}
+
+// dropRefused removes the function of a create that was refused after its
+// deploy. One that cannot be removed is kept, so that a delete or another
+// create can try again, but it is not invoked. The caller holds the deploy key.
+func (m *Mock) dropRefused(ctx context.Context, name string, refusal error) error {
+	err := m.deleteFunction(context.WithoutCancel(ctx), name)
+	if err == nil || cerrors.IsNotFound(err) {
+		return refusal
+	}
+
+	m.funcs.Update(name, func(cur funcData) funcData {
+		cur.refused = true
+		return cur
+	})
+
+	return cerrors.Newf(cerrors.Internal, "%v; the refused deployment could not be removed: %v", refusal, err)
+}
+
+// removeRefused removes what a refused create left under name. The caller holds
+// the deploy key.
+func (m *Mock) removeRefused(ctx context.Context, name string) error {
+	if fd, ok := m.funcs.Get(name); !ok || !fd.refused {
+		return nil
+	}
+
+	return m.deleteFunction(ctx, name)
 }
 
 func (m *Mock) GetFunction(_ context.Context, name string) (*driver.FunctionInfo, error) {
@@ -487,10 +534,28 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 	applyConfigUpdates(&info, cfg)
 	info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-	// This external call happens outside the store lock (Deploy may be slow),
+	// A source without code takes the place of the deployed package, which must
+	// not be deployed again with the new settings.
+	drop := cfg.DropSource && len(cfg.Code) == 0
+
+	var (
+		code      []byte
+		framework string
+		backed    bool
+	)
+
+	// These external calls happen outside the store lock (they may be slow),
 	// based on the fd snapshot read above; the write-back below is what must be
 	// atomic.
-	code, framework, backed, err := m.deployUpdate(ctx, key, &fd, &info, &cfg)
+	switch {
+	case !drop:
+		code, framework, backed, err = m.deployUpdate(ctx, key, &fd, &info, &cfg)
+	case fd.engineBacked:
+		if err = funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
+			err = cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
+		}
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -507,6 +572,10 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 	ok := m.funcs.Update(key, func(cur funcData) funcData {
 		applyConfigUpdates(&cur.info, cfg)
 		cur.info.LastModified = info.LastModified
+
+		if drop {
+			cur.code, cur.framework, cur.engineBacked = memstore.Body{}, "", false
+		}
 
 		if deployed {
 			cur.engineBacked = backed
@@ -538,6 +607,10 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 	}
 
 	id := fd.info.Name
+
+	if fd.refused {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition, "function %s was refused by its deploy and awaits removal", id)
+	}
 
 	h := m.handlerFor(key)
 	if h == nil && fd.engineBacked {

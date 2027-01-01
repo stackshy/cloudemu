@@ -31,7 +31,9 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 		m.gen1.Delete(name)
 
-		if m.funcs.Has(name) || m.hasGen1Named(path.Base(name)) {
+		// Only a function stored by its bare id is left: a bare id would also
+		// reach a function of another project.
+		if m.funcs.Has(name) || !m.funcs.Has(path.Base(name)) || m.hasGen1Named(path.Base(name)) {
 			continue
 		}
 
