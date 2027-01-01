@@ -3,6 +3,7 @@ package archguard
 import (
 	"fmt"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -492,6 +493,45 @@ func checkImageCache(wf ciWorkflow) []string {
 	}
 
 	return nil
+}
+
+// TestImageCacheStartsAgain: the Go cache of the image grows with every run, and
+// filled the disk of a nightly run. The step empties it only when it is too big.
+func TestImageCacheStartsAgain(t *testing.T) {
+	t.Parallel()
+
+	wf := allWorkflows(t)["ci.yml"]
+	steps := wf.Jobs[jobByName(wf, imageJobName)].Steps
+	at := slices.IndexFunc(steps, func(st ciStep) bool { return strings.Contains(st.Run, "du -sm go-build-cache") })
+	dance := slices.IndexFunc(steps, func(st ciStep) bool { return strings.Contains(st.Uses, "buildkit-cache-dance@") })
+
+	if at < 1 || at > dance || !strings.HasPrefix(steps[at-1].Uses, "actions/cache") {
+		t.Fatalf("the size check is step %d, want it between the cache and cache-dance (%d)", at, dance)
+	}
+
+	for size, kept := range map[string]bool{"3500": true, "7000": true, "7001": false} {
+		dir := t.TempDir()
+		entry := filepath.Join(dir, "go-build-cache", "entry")
+
+		if err := os.MkdirAll(filepath.Dir(entry), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(entry, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		r := stepRun{script: steps[at].Run, dir: dir, tools: map[string]string{"du": "printf '" + size + "\\tgo-build-cache\\n'", "sudo": `"$@"`}}.run(t)
+
+		_, err := os.Stat(entry)
+		if r.code != 0 || (err == nil) != kept {
+			t.Errorf("%s MB: exit %d, cache kept %v, want %v: %s", size, r.code, err == nil, kept, r.output)
+		}
+
+		if _, err := os.Stat(filepath.Dir(entry)); err != nil {
+			t.Errorf("%s MB: cache-dance needs the folder: %v", size, err)
+		}
+	}
 }
 
 func TestCachesReplacedCatches(t *testing.T) {
