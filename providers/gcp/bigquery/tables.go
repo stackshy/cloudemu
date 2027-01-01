@@ -3,7 +3,6 @@ package bigquery
 import (
 	"cmp"
 	"context"
-	"math"
 	"slices"
 	"strings"
 	"time"
@@ -48,8 +47,11 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 			stored.TimePartitioning.ExpirationMs = entry.info.DefaultPartitionExpirationMs
 		}
 	} else if lifetime := entry.info.DefaultTableExpirationMs; stored.ExpirationTime.IsZero() && lifetime > 0 {
-		if now.UnixMilli() > math.MaxInt64-lifetime {
-			return nil, invalidf("Invalid value for defaultTableExpirationMs: %d. The table expiration exceeds int64 milliseconds", lifetime)
+		// Snapshots encode time.Time as RFC 3339. Check before adding the
+		// lifetime so even the largest int64 cannot wrap the deadline.
+		limit := time.Date(10000, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+		if now.UnixMilli() >= limit-lifetime {
+			return nil, invalidf("Invalid value for defaultTableExpirationMs: %d. The table expiration exceeds year 9999", lifetime)
 		}
 
 		stored.ExpirationTime = time.UnixMilli(now.UnixMilli() + lifetime).UTC()

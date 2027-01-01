@@ -796,28 +796,47 @@ func TestTablePartitioningSchemeImmutable(t *testing.T) {
 func TestDefaultTableExpirationOverflow(t *testing.T) {
 	m, ctx := newMock(t), t.Context()
 	ds, err := m.InsertDataset(ctx, testProject, &driver.Dataset{
-		DatasetID: "ds", DefaultTableExpirationMs: math.MaxInt64,
+		DatasetID: "ds",
 	})
 	requireNoError(t, err)
 
-	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
-	if !cerrors.IsInvalidArgument(err) {
-		t.Fatalf("overflow = %v, want InvalidArgument", err)
+	last := time.Date(9999, time.December, 31, 23, 59, 59, 999000000, time.UTC)
+	maxLifetime := last.UnixMilli() - ds.CreationTime.UnixMilli()
+
+	for _, lifetime := range []int64{math.MaxInt64, math.MaxInt64 - ds.CreationTime.UnixMilli(), maxLifetime + 1} {
+		_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &lifetime})
+		requireNoError(t, err)
+
+		_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("lifetime %d = %v, want InvalidArgument", lifetime, err)
+		}
+
+		if _, err := m.GetTable(ctx, testProject, "ds", "t"); !cerrors.IsNotFound(err) {
+			t.Fatalf("read after rejected insert = %v, want NotFound", err)
+		}
+
+		_, err = snapshottest.Take(ctx, m, snapshot.Options{})
+		requireNoError(t, err)
 	}
 
-	if _, err := m.GetTable(ctx, testProject, "ds", "t"); !cerrors.IsNotFound(err) {
-		t.Fatalf("read after rejected insert = %v, want NotFound", err)
-	}
-
-	// The largest representable deadline still fits.
-	lifetime := math.MaxInt64 - ds.CreationTime.UnixMilli()
-	_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &lifetime})
+	_, err = m.PatchDataset(ctx, testProject, "ds", &driver.DatasetPatch{DefaultTableExpirationMs: &maxLifetime})
 	requireNoError(t, err)
 
 	tbl, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "t"})
 	requireNoError(t, err)
-	if got := tbl.ExpirationTime.UnixMilli(); got != math.MaxInt64 {
-		t.Errorf("expirationTime = %d, want %d", got, int64(math.MaxInt64))
+
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
+	requireNoError(t, err)
+
+	restored := newMock(t)
+	requireNoError(t, restored.Restore(ctx, data))
+
+	got, err := restored.GetTable(ctx, testProject, "ds", "t")
+	requireNoError(t, err)
+
+	if !tbl.ExpirationTime.Equal(last) || !got.ExpirationTime.Equal(last) {
+		t.Fatalf("expiration before and after restore = %v, %v, want %v", tbl.ExpirationTime, got.ExpirationTime, last)
 	}
 }
 
