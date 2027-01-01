@@ -13,4 +13,7 @@ const (
 	// AzureReasonCannotUseReservedDatabaseName refuses an operation on a
 	// reserved system database name such as master.
 	AzureReasonCannotUseReservedDatabaseName = "CannotUseReservedDatabaseName"
+	// AzureReasonAttemptedEncryptionOnSystemDatabase refuses transparent data
+	// encryption or decryption of a system database such as master.
+	AzureReasonAttemptedEncryptionOnSystemDatabase = "AttemptedEncryptionOnSystemDatabase"
 )

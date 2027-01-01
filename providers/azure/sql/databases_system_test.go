@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -121,15 +123,17 @@ func TestDeleteMasterDatabaseRejectedButServerDeleteCascades(t *testing.T) {
 	ctx := context.Background()
 	mustServer(t, m, "srv1")
 
-	for _, name := range []string{masterDatabaseName, "MASTER"} {
-		err := m.DeleteDatabase(ctx, "srv1", name)
-		if !cerrors.IsInvalidArgument(err) {
-			t.Fatalf("DeleteDatabase %q: got %v, want InvalidArgument", name, err)
-		}
-		if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonCannotUseReservedDatabaseName {
-			t.Fatalf("DeleteDatabase %q reason = %q, want %q",
-				name, got, rdsdriver.AzureReasonCannotUseReservedDatabaseName)
-		}
+	err := m.DeleteDatabase(ctx, "srv1", masterDatabaseName)
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("DeleteDatabase master: got %v, want InvalidArgument", err)
+	}
+	if got := cerrors.ReasonOf(err); got != rdsdriver.AzureReasonCannotUseReservedDatabaseName {
+		t.Fatalf("DeleteDatabase master reason = %q, want %q",
+			got, rdsdriver.AzureReasonCannotUseReservedDatabaseName)
+	}
+
+	if err := m.DeleteDatabase(ctx, "srv1", "MASTER"); !cerrors.IsNotFound(err) {
+		t.Fatalf("DeleteDatabase absent MASTER: got %v, want NotFound", err)
 	}
 
 	if _, err := m.GetDatabase(ctx, "srv1", masterDatabaseName); err != nil {
@@ -140,4 +144,49 @@ func TestDeleteMasterDatabaseRejectedButServerDeleteCascades(t *testing.T) {
 	if _, err := m.GetDatabase(ctx, "srv1", masterDatabaseName); !cerrors.IsNotFound(err) {
 		t.Fatalf("master after server delete: got %v, want NotFound", err)
 	}
+
+	if err := m.DeleteDatabase(ctx, "srv1", masterDatabaseName); !cerrors.IsNotFound(err) {
+		t.Fatalf("DeleteDatabase master after server delete: got %v, want NotFound", err)
+	}
+}
+
+func TestDeleteLegacyUserMasterDatabaseAfterSnapshotRestore(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	mustServer(t, src, "srv1")
+
+	// Simulate a snapshot taken before master became server-managed: it holds
+	// only a user-created "Master" database whose Kind was not set.
+	if !src.databases.Delete(dbKey("srv1", masterDatabaseName)) {
+		t.Fatal("expected created server to have a removable master record")
+	}
+	src.databases.Set(dbKey("srv1", "Master"), rdsdriver.Database{
+		Server:  "srv1",
+		Name:    "Master",
+		SKUName: "S0",
+		SKUTier: "Standard",
+	})
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	systemMaster, err := dst.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, masterDatabaseKind, systemMaster.Kind)
+
+	legacyMaster, err := dst.GetDatabase(ctx, "srv1", "Master")
+	requireNoError(t, err)
+	assertEqual(t, "", legacyMaster.Kind)
+
+	requireNoError(t, dst.DeleteDatabase(ctx, "srv1", "Master"))
+	if _, err := dst.GetDatabase(ctx, "srv1", "Master"); !cerrors.IsNotFound(err) {
+		t.Fatalf("legacy Master after delete: got %v, want NotFound", err)
+	}
+
+	systemMaster, err = dst.GetDatabase(ctx, "srv1", masterDatabaseName)
+	requireNoError(t, err)
+	assertEqual(t, masterDatabaseKind, systemMaster.Kind)
 }

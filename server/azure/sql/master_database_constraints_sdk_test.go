@@ -223,4 +223,12 @@ func TestSDKAzureSQLDeleteMasterRejectedButServerDeleteCascades(t *testing.T) {
 	} else if status := statusOf(t, err); status != http.StatusNotFound {
 		t.Fatalf("Get master after server delete: status %d, want 404", status)
 	}
+
+	deletePoller, err := dbs.BeginDelete(ctx, "rg-1", "srv1", "master", nil)
+	if err == nil {
+		_, err = deletePoller.PollUntilDone(ctx, nil)
+	}
+	if err != nil {
+		t.Fatalf("Delete master after server delete: got %v, want idempotent success", err)
+	}
 }

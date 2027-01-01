@@ -23,8 +23,16 @@ func (m *Mock) SetTransparentDataEncryption(
 	defer m.mu.Unlock()
 
 	key := dbKey(cfg.Server, cfg.Database)
-	if _, ok := m.databases.Get(key); !ok {
+	db, ok := m.databases.Get(key)
+	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "database %q not found on server %q", cfg.Database, cfg.Server)
+	}
+	if db.Kind == masterDatabaseKind {
+		return nil, cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonAttemptedEncryptionOnSystemDatabase,
+			"cannot configure transparent data encryption for system database "+cfg.Database,
+		)
 	}
 
 	state := cfg.State

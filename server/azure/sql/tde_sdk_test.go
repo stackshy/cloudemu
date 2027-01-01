@@ -2,8 +2,11 @@ package sql_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/sql/armsql"
 )
@@ -104,6 +107,46 @@ func TestSDKAzureSQLTransparentDataEncryption(t *testing.T) {
 
 	if page.Value[0].Name == nil || *page.Value[0].Name != "current" {
 		t.Fatalf("got list name %v, want current", page.Value[0].Name)
+	}
+}
+
+func TestSDKAzureSQLTransparentDataEncryptionRejectsSystemMaster(t *testing.T) {
+	cf := seedTDEDatabase(t)
+	tde := cf.NewTransparentDataEncryptionsClient()
+	ctx := context.Background()
+
+	for _, state := range []armsql.TransparentDataEncryptionState{
+		armsql.TransparentDataEncryptionStateEnabled,
+		armsql.TransparentDataEncryptionStateDisabled,
+	} {
+		_, err := tde.CreateOrUpdate(ctx, "rg-1", "srv1", "master",
+			armsql.TransparentDataEncryptionNameCurrent,
+			armsql.LogicalDatabaseTransparentDataEncryption{
+				Properties: &armsql.TransparentDataEncryptionProperties{
+					State: to.Ptr(state),
+				},
+			}, nil)
+		if err == nil {
+			t.Fatalf("Set TDE on master with state %q: expected error", state)
+		}
+
+		var re *azcore.ResponseError
+		if !errors.As(err, &re) {
+			t.Fatalf("Set TDE on master with state %q: expected azcore.ResponseError, got %T: %v", state, err, err)
+		}
+		if re.StatusCode != http.StatusBadRequest {
+			t.Errorf("Set TDE on master with state %q: status %d, want 400", state, re.StatusCode)
+		}
+		if re.ErrorCode != "AttemptedEncryptionOnSystemDatabase" {
+			t.Errorf("Set TDE on master with state %q: code %q, want AttemptedEncryptionOnSystemDatabase",
+				state, re.ErrorCode)
+		}
+	}
+
+	if _, err := tde.Get(ctx, "rg-1", "srv1", "master", armsql.TransparentDataEncryptionNameCurrent, nil); err == nil {
+		t.Fatal("Get TDE on master after rejected requests: expected NotFound")
+	} else if status := statusOf(t, err); status != http.StatusNotFound {
+		t.Fatalf("Get TDE on master after rejected requests: status %d, want 404", status)
 	}
 }
 

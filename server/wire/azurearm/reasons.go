@@ -11,6 +11,7 @@ import (
 // https://learn.microsoft.com/en-us/azure/azure-resource-manager/troubleshooting/common-deployment-errors
 const (
 	ReasonAccountNameInvalid                                 = "AccountNameInvalid"
+	ReasonAttemptedEncryptionOnSystemDatabase                = "AttemptedEncryptionOnSystemDatabase"
 	ReasonBadRequest                                         = "BadRequest"
 	ReasonCannotDeleteResource                               = "CannotDeleteResource"
 	ReasonCannotUseReservedDatabaseName                      = "CannotUseReservedDatabaseName"
@@ -102,6 +103,7 @@ func providerReasons() wire.Table[Entry] {
 	return wire.Table[Entry]{Reasons: wire.Reasons(map[int][]string{
 		http.StatusBadRequest: {
 			ReasonAccountNameInvalid,
+			ReasonAttemptedEncryptionOnSystemDatabase,
 			ReasonBadRequest,
 			ReasonCannotUseReservedDatabaseName,
 			ReasonContainerOperationFailure,

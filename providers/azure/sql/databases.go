@@ -427,19 +427,26 @@ func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err err
 		return gate
 	}
 
-	if isMasterDatabaseName(name) {
-		return cerrors.NewReason(
-			cerrors.InvalidArgument,
-			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
-			"cannot delete reserved database name "+name,
-		)
-	}
-
 	at := m.serverScope(server)
 	defer m.Extensions().Deleted(ctx, &err, at.Subscription, at.ResourceGroup, "Microsoft.Sql/servers/databases", server, name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if err := m.requireServer(server); err != nil {
+		return err
+	}
+
+	// A legacy snapshot may contain a user-created database named "Master"
+	// alongside the lowercase system "master". Only the record carrying the
+	// server-managed system Kind is protected.
+	if db, ok := m.databases.Get(dbKey(server, name)); ok && db.Kind == masterDatabaseKind {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot delete system database "+name,
+		)
+	}
 
 	if !m.databases.Delete(dbKey(server, name)) {
 		return cerrors.Newf(cerrors.NotFound, "database %q not found on server %q", name, server)
