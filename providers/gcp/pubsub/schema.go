@@ -251,6 +251,7 @@ func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string
 		}
 
 		gone := st.Revisions[i]
+		driver.ReportDeletedSchemaRevision(ctx, st.at(key, i))
 
 		dead := maps.Clone(st.Deleted)
 		if dead == nil {

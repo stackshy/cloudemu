@@ -2,10 +2,8 @@ package pubsub
 
 import (
 	"net/http"
-	"strings"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -278,37 +276,11 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, name st
 	writeSchema(w, s, err)
 }
 
-// deleteSchemaRevision answers with the deleted revision. A revision never
-// changes, so it is read first.
+// deleteSchemaRevision answers with the deleted revision.
 // https://cloud.google.com/pubsub/docs/delete-schema-revision
 func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, name string) {
-	revisionID := r.URL.Query().Get("revisionId")
+	ctx, deleted := mqdriver.WithDeletedSchemaRevision(r.Context())
 
-	id, named, _ := strings.Cut(name, "@")
-	if named == "" {
-		named = revisionID
-	}
-
-	// A missing revision is reported by the delete below, in its own words.
-	deleted, readErr := h.ps.GetSchema(r.Context(), id+"@"+named)
-	if readErr != nil && !cerrors.IsNotFound(readErr) {
-		writeErr(w, readErr)
-		return
-	}
-
-	if _, err := h.ps.DeleteSchemaRevision(r.Context(), name, revisionID); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	// The revision is gone, so a read that did not find it must not turn the
-	// answer into a 404. Only its name and ID are known then.
-	if readErr != nil {
-		path, _, _ := strings.Cut(strings.TrimSuffix(r.URL.Path, ":"+verbDeleteRevision), "@")
-		writeJSON(w, http.StatusOK, schema{Name: strings.TrimPrefix(path, "/v1/"), RevisionID: named})
-
-		return
-	}
-
-	writeSchema(w, deleted, nil)
+	_, err := h.ps.DeleteSchemaRevision(ctx, name, r.URL.Query().Get("revisionId"))
+	writeSchema(w, deleted, err)
 }

@@ -27,6 +27,25 @@ type PubSubSchema struct {
 	RevisionCreateTime time.Time
 }
 
+type deletedRevisionKey struct{}
+
+// WithDeletedSchemaRevision asks the DeleteSchemaRevision call made with the
+// returned context to also report the revision it deletes, which that call does
+// not return. The slot is filled when the call succeeds.
+func WithDeletedSchemaRevision(ctx context.Context) (context.Context, *PubSubSchema) {
+	slot := &PubSubSchema{}
+
+	return context.WithValue(ctx, deletedRevisionKey{}, slot), slot
+}
+
+// ReportDeletedSchemaRevision is how a provider fills the slot of
+// WithDeletedSchemaRevision.
+func ReportDeletedSchemaRevision(ctx context.Context, deleted *PubSubSchema) {
+	if slot, ok := ctx.Value(deletedRevisionKey{}).(*PubSubSchema); ok {
+		*slot = *deleted
+	}
+}
+
 // PubSubSchemaMessage is a message to check against a named or inline schema.
 type PubSubSchemaMessage struct {
 	Name     string
@@ -55,7 +74,8 @@ type PubSubSchemas interface {
 	RollbackSchema(ctx context.Context, name, revisionID string) (*PubSubSchema, error)
 	// DeleteSchemaRevision deletes one revision (named by schema@revisionId or
 	// revisionID) and returns the current revision. The only revision of a
-	// schema cannot be deleted.
+	// schema cannot be deleted. WithDeletedSchemaRevision also gets the deleted
+	// one.
 	DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*PubSubSchema, error)
 	// DeleteSchema deletes a schema. The topics that use it reject messages from
 	// then on.

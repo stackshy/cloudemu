@@ -556,8 +556,8 @@ func TestSDKPubSubDeleteRevisionRecordedName(t *testing.T) {
 	requireStatus(t, err, http.StatusForbidden, "injected fault on DeleteSchemaRevision")
 }
 
-// A delete that went through is reported as a success, even when the read
-// before it did not find the revision.
+// deleteRevision is one driver call, so a failing read does not change the
+// answer: it is the deleted revision.
 func TestSDKPubSubDeleteRevisionAfterMissedRead(t *testing.T) {
 	inj := inject.NewInjector()
 
@@ -589,8 +589,8 @@ func TestSDKPubSubDeleteRevisionAfterMissedRead(t *testing.T) {
 		cerrors.New(cerrors.NotFound, "injected miss"), inject.Always{})
 
 	got, err := svc.Projects.Schemas.DeleteRevision(name + "@" + first.RevisionId).Do()
-	if err != nil || got.Name != name || got.RevisionId != first.RevisionId {
-		t.Fatalf("delete revision = %+v, %v; want %s@%s", got, err, name, first.RevisionId)
+	if err != nil || got.Name != name || got.RevisionId != first.RevisionId || got.Definition != first.Definition {
+		t.Fatalf("delete revision = %+v, %v; want %s@%s with its definition", got, err, name, first.RevisionId)
 	}
 
 	if revs, lErr := svc.Projects.Schemas.ListRevisions(name).Do(); lErr != nil || len(revs.Schemas) != 1 {
