@@ -2,12 +2,15 @@ package bigquery_test
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -15,7 +18,7 @@ import (
 // call. Cloud Storage is served too, because it claims every /{bucket}/{object}
 // path no other handler takes.
 func TestDiscoveryDocument(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithClock(testClock()))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery, Storage: cloud.GCS}))
 	t.Cleanup(ts.Close)
 
@@ -33,11 +36,56 @@ func TestDiscoveryDocument(t *testing.T) {
 		}
 	}
 
-	if status := rawStatus(t, ts, http.MethodPost, "/$discovery/rest?version=v2", "{}"); status == http.StatusOK {
-		t.Error("POST of the discovery path succeeded")
+	// Discovery is read only, and BigQuery declines a POST, so Cloud Storage
+	// rejects it.
+	status, contentType, body := rawResponse(t, ts, http.MethodPost, "/$discovery/rest?version=v2", "{}")
+	if status != http.StatusMethodNotAllowed || contentType != "application/xml" ||
+		!strings.Contains(body, "<Code>MethodNotAllowed</Code><Message>method not allowed</Message>") {
+		t.Errorf("POST of the discovery path = %d %s %q", status, contentType, body)
 	}
 
-	mustDo(t, ts, http.MethodGet, strings.TrimPrefix(doc["baseUrl"].(string), ts.URL)+"projects/p/datasets", "")
+	callFromDocument(t, ts, doc)
+}
+
+// callFromDocument does what a discovery client does: it builds the URL of
+// datasets.list from the document, for the global and each regional endpoint,
+// and sends it.
+func callFromDocument(t *testing.T, ts *httptest.Server, doc map[string]any) {
+	t.Helper()
+
+	mustDo(t, ts, http.MethodPost, datasetsPath(), `{"datasetReference":{"datasetId":"found"}}`)
+
+	list := doc
+	for _, key := range []string{"resources", "datasets", "methods", "list"} {
+		list, _ = list[key].(map[string]any)
+	}
+
+	method, _ := list["httpMethod"].(string)
+	path, _ := list["path"].(string)
+	servicePath, _ := doc["servicePath"].(string)
+	path = servicePath + strings.Replace(path, "{+projectId}", wireProject, 1)
+
+	roots := []any{doc["rootUrl"], doc["mtlsRootUrl"]}
+	endpoints, _ := doc["endpoints"].([]any)
+
+	for _, item := range endpoints {
+		endpoint, _ := item.(map[string]any)
+		roots = append(roots, endpoint["endpointUrl"])
+	}
+
+	for _, root := range roots {
+		url, _ := root.(string)
+		url += path
+
+		if !strings.HasPrefix(url, ts.URL+"/") {
+			t.Fatalf("the document sends datasets.list to %s, want this server", url)
+		}
+
+		ids, _ := listIDs(t, ts, strings.TrimPrefix(url, ts.URL), "datasets")
+		if method != http.MethodGet || !slices.Equal(ids, []string{"found"}) {
+			t.Fatalf("%s %s listed %v, want GET to list found", method, url, ids)
+		}
+	}
 }
 
 func checkDiscoveryDocument(t *testing.T, doc map[string]any, host string) {
@@ -84,6 +132,15 @@ func checkDiscoveryDocument(t *testing.T, doc map[string]any, host string) {
 func rawStatus(t *testing.T, ts *httptest.Server, method, path, body string) int {
 	t.Helper()
 
+	status, _, _ := rawResponse(t, ts, method, path, body)
+
+	return status
+}
+
+// rawResponse sends a request and returns the status, content type and body.
+func rawResponse(t *testing.T, ts *httptest.Server, method, path, body string) (status int, contentType, answer string) {
+	t.Helper()
+
 	req, err := http.NewRequestWithContext(t.Context(), method, ts.URL+path, strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("%s %s: %v", method, path, err)
@@ -95,13 +152,18 @@ func rawStatus(t *testing.T, ts *httptest.Server, method, path, body string) int
 	}
 	defer resp.Body.Close()
 
-	return resp.StatusCode
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+
+	return resp.StatusCode, resp.Header.Get("Content-Type"), string(raw)
 }
 
 // TestDiscoveryDocumentAPIHint covers requests that name an API by path alias
 // or Host header: BigQuery answers only the ones that name BigQuery or no API.
 func TestDiscoveryDocumentAPIHint(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithClock(testClock()))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery, Storage: cloud.GCS}))
 	t.Cleanup(ts.Close)
 

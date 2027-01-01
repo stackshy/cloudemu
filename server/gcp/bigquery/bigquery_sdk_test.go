@@ -30,7 +30,8 @@ const sdkProject = "demo-project"
 func newSDK(t *testing.T, interceptors ...config.Interceptor) *bq.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects(sdkProject), config.WithInterceptors(interceptors...))
+	cloud := cloudemu.NewGCP(config.WithClock(testClock()), config.WithGCPProjects(sdkProject),
+		config.WithInterceptors(interceptors...))
 	srv := gcpserver.New(gcpserver.Drivers{BigQuery: cloud.BigQuery})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -204,7 +205,7 @@ func assertSchemaRoundTrip(t *testing.T, schema *bq.TableSchema) {
 }
 
 func TestSDKGetOperationNames(t *testing.T) {
-	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
+	rec, inj := recorder.New(testClock()), inject.NewInjector()
 	svc := newSDK(t, rec, inj)
 
 	for _, tc := range []struct {

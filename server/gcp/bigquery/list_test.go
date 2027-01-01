@@ -173,7 +173,12 @@ func TestListHiddenDatasets(t *testing.T) {
 	}
 
 	wantInvalid(t, ts, http.MethodGet, datasetsPath()+"?all=maybe", "", "maybe")
-	mustDo(t, ts, http.MethodGet, datasetsPath()+"/_hidden", "")
+	hidden := mustDo(t, ts, http.MethodGet, datasetsPath()+"/_hidden", "")
+	ref, _ := hidden["datasetReference"].(map[string]any)
+
+	if hidden["id"] != wireProject+":_hidden" || ref["datasetId"] != "_hidden" {
+		t.Fatalf("id = %v, datasetReference = %v, want the _hidden dataset", hidden["id"], ref)
+	}
 }
 
 // TestListPageWalk changes the project between two pages: the token names the
