@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -191,6 +192,130 @@ func TestIAMMemberValidation(t *testing.T) {
 	}
 }
 
+// TestIAMPolicyValidation covers the version and role rules of
+// https://cloud.google.com/iam/docs/reference/rest/v1/Policy (GCP-226).
+func TestIAMPolicyValidation(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	set := func(version int, role string) error {
+		_, err := m.SetSecretIAMPolicy(ctx, "s", driver.GCPIAMPolicy{
+			Version:  version,
+			Bindings: []driver.GCPIAMBinding{{Role: role, Members: []string{"user:a@example.com"}}},
+		})
+
+		return err
+	}
+
+	for _, version := range []int{-1, 2, 4, 99} {
+		err := set(version, "roles/viewer")
+		assert.True(t, cerrors.IsInvalidArgument(err), "version %d: %v", version, err)
+	}
+
+	for _, role := range []string{"", "viewer", "roles/", "projects/p/roles/", "folders/1/roles/r"} {
+		err := set(1, role)
+		assert.True(t, cerrors.IsInvalidArgument(err), "role %q: %v", role, err)
+	}
+
+	got, err := m.GetSecretIAMPolicy(ctx, "s")
+	require.NoError(t, err)
+	assert.Empty(t, got.Bindings, "a rejected policy is not stored")
+
+	for _, version := range []int{0, 1, 3} {
+		assert.NoError(t, set(version, "roles/secretmanager.secretAccessor"), "version %d", version)
+	}
+
+	for _, role := range []string{"projects/p/roles/custom", "organizations/123/roles/custom"} {
+		assert.NoError(t, set(1, role), role)
+	}
+}
+
+// TestNotFoundNamesTheResource proves the error carries the resource name of
+// the request, not the store scope (GCP-224).
+func TestNotFoundNamesTheResource(t *testing.T) {
+	m, _ := newClockMock()
+
+	for project, want := range map[string]string{
+		"p":             "Secret [projects/p/secrets/x] not found.",
+		"p@us-central1": "Secret [projects/p/locations/us-central1/secrets/x] not found.",
+	} {
+		ctx := scope.WithProject(t.Context(), project)
+		_, get := m.GetSecret(ctx, "x")
+		_, getPolicy := m.GetSecretIAMPolicy(ctx, "x")
+		_, setPolicy := m.SetSecretIAMPolicy(ctx, "x", driver.GCPIAMPolicy{})
+		_, permissions := m.TestSecretIAMPermissions(ctx, "x", nil)
+
+		for _, err := range []error{get, getPolicy, setPolicy, permissions} {
+			assert.True(t, cerrors.IsNotFound(err), "%v", err)
+			assert.Equal(t, want, cerrors.Message(err))
+		}
+	}
+}
+
+// TestVersionAliasRules: "latest" and "new" are reserved in any letter case,
+// and a target is a plain version number (GCP-220).
+func TestVersionAliasRules(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	set := func(alias, version string) error {
+		_, err := m.PatchSecret(ctx, "s", driver.GCPSecretPatch{
+			SetVersionAliases: true, VersionAliases: map[string]string{alias: version},
+		})
+
+		return err
+	}
+
+	for _, alias := range []string{"latest", "Latest", "LATEST", "new", "New", "NEW"} {
+		assert.True(t, cerrors.IsInvalidArgument(set(alias, "1")), alias)
+	}
+
+	for _, version := range []string{"01", "+1", "0", "-1", ""} {
+		assert.True(t, cerrors.IsInvalidArgument(set("prod", version)), version)
+	}
+
+	for _, alias := range []string{"prod", "newest", "latest-1"} {
+		assert.NoError(t, set(alias, "10"), alias)
+	}
+}
+
+// TestSecretKeyLocation: the secret's own CMEK key is for regional secrets and
+// must be in the secret's location (GCP-218).
+func TestSecretKeyLocation(t *testing.T) {
+	const key = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+
+	m, _ := newClockMock()
+	global := context.Background()
+	regional := scope.WithProject(global, "p@us-central1")
+	elsewhere := scope.WithProject(global, "p@europe-west1")
+
+	for name, ctx := range map[string]context.Context{"global": global, "other location": elsewhere} {
+		_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s", KMSKeyID: key}, nil)
+		assert.True(t, cerrors.IsInvalidArgument(err), "create %s: %v", name, err)
+
+		_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+		require.NoError(t, err)
+
+		_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetKMSKeyName: true, KMSKeyName: key})
+		assert.True(t, cerrors.IsInvalidArgument(err), "patch %s: %v", name, err)
+
+		got, err := m.GetSecret(ctx, "s")
+		require.NoError(t, err)
+		assert.Empty(t, got.KMSKeyID, name)
+	}
+
+	_, err := m.CreateSecret(regional, driver.SecretConfig{Name: "s", KMSKeyID: key}, nil)
+	require.NoError(t, err)
+
+	got, err := m.PatchSecret(regional, "s", driver.GCPSecretPatch{SetKMSKeyName: true})
+	require.NoError(t, err, "clearing the key")
+	assert.Empty(t, got.KMSKeyID)
+}
+
 func TestRefuseReplication(t *testing.T) {
 	create := func(r *driver.GCPReplication) func() error {
 		return func() error {
@@ -217,13 +342,18 @@ func TestCheckSecretMask(t *testing.T) {
 
 	for _, mask := range []string{
 		"labels", "labels,annotations", "customerManagedEncryption", "rotation.next_rotation_time", "versionDestroyTtl",
+		"rotation.nextRotationTime", "rotation.rotationPeriod", "rotation.rotation_period",
+		"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name",
 	} {
 		if err := m.CheckSecretMask(t.Context(), mask); err != nil {
 			t.Errorf("mask %q: unexpected error %v", mask, err)
 		}
 	}
 
-	for _, mask := range []string{"", "replication", "labels,replication", "name"} {
+	for _, mask := range []string{
+		"", "replication", "labels,replication", "name", "labels.foo", "rotation.foo", "topics.name",
+		"versionAliases.prod", "customerManagedEncryption.foo", "rotation.nextRotationTime.seconds",
+	} {
 		if err := m.CheckSecretMask(t.Context(), mask); !cerrors.IsInvalidArgument(err) {
 			t.Errorf("mask %q: err = %v, want InvalidArgument", mask, err)
 		}
@@ -253,4 +383,28 @@ func TestCreateSecretRequiresReplication(t *testing.T) {
 	if _, err := m.GetSecret(t.Context(), "s"); !cerrors.IsNotFound(err) {
 		t.Fatalf("a refused create stored the secret: %v", err)
 	}
+}
+
+func TestListSecretLocationsFiltered(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := scope.WithProject(t.Context(), "other")
+	all, err := m.ListSecretLocations(ctx)
+	require.NoError(t, err)
+	require.NotEmpty(t, all)
+	unfiltered, err := m.ListSecretLocationsFiltered(ctx, "")
+	require.NoError(t, err)
+	assert.Equal(t, all, unfiltered)
+
+	for _, filter := range []string{
+		"location_id=us-central1", "displayName=IOWA", "name=projects/other/locations/us-central1",
+	} {
+		got, err := m.ListSecretLocationsFiltered(ctx, filter)
+		require.NoError(t, err)
+		assert.Equal(t, []driver.GCPLocation{{ID: "us-central1", DisplayName: "Iowa"}}, got, filter)
+	}
+	none, err := m.ListSecretLocationsFiltered(ctx, "name=projects/p/locations/us-central1")
+	require.NoError(t, err)
+	assert.Empty(t, none)
+	_, err = m.ListSecretLocationsFiltered(ctx, "((")
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }

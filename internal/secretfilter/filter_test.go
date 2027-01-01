@@ -1,4 +1,4 @@
-package secretmanager
+package secretfilter
 
 import (
 	"testing"
@@ -8,7 +8,7 @@ import (
 )
 
 func TestCompileFilter(t *testing.T) {
-	item := filterItem(map[string]any{
+	item := map[string]any{
 		"name":       "projects/demo/secrets/Alpha",
 		"createTime": "2026-01-02T03:04:05.5Z",
 		"labels":     map[string]any{"env": "prod"},
@@ -16,7 +16,7 @@ func TestCompileFilter(t *testing.T) {
 			"note": "two  words NOT here",
 		},
 		"rotation": map[string]any{"rotationPeriod": "7200s"},
-	})
+	}
 
 	for filter, want := range map[string]bool{
 		"":                                   true,
@@ -46,13 +46,13 @@ func TestCompileFilter(t *testing.T) {
 		"create_time<2026-01-03":                        true,
 		"rotation.rotation_period>3600s":                true,
 	} {
-		match, err := compileFilter(filter)
+		match, err := Compile(filter)
 		require.NoError(t, err, filter)
 		assert.Equal(t, want, match(item), filter)
 	}
 
 	for _, bad := range []string{"((", "name:", "name", "(name:a", "name:a)", `name:"a`, "NOT", "name:()", "a=b OR"} {
-		_, err := compileFilter(bad)
+		_, err := Compile(bad)
 		assert.Error(t, err, bad)
 	}
 }
