@@ -6535,6 +6535,7 @@ services/webpubsub/driver.WebPubSubService.Delete(context.Context, string, strin
 services/webpubsub/driver.WebPubSubService.Get(context.Context, string, string, string) (WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListByResourceGroup(context.Context, string, string) ([]WebPubSub, error)
 services/webpubsub/driver.WebPubSubService.ListBySubscription(context.Context, string) ([]WebPubSub, error)
+services/webpubsub/driver.WebPubSubService.Restart(context.Context, string, string, string) error
 services/workflows/driver.Workflows.CreateWorkflow(context.Context, *Config) (*Resource, *Operation, error)
 services/workflows/driver.Workflows.DeleteWorkflow(context.Context, string, string, string) (*Operation, error)
 services/workflows/driver.Workflows.GetOperation(context.Context, string) (*Operation, error)

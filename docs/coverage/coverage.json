@@ -33876,6 +33876,10 @@
       {
         "name": "ListBySubscription",
         "doc": "ListBySubscription returns every resource in the subscription, sorted by name."
+      },
+      {
+        "name": "Restart",
+        "doc": "Restart restarts an existing resource, or returns NotFound if it is missing."
       }
     ],
     "providers": {

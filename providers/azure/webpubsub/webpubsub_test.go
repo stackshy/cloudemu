@@ -2,6 +2,7 @@ package webpubsub_test
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -284,5 +285,36 @@ func TestDiscoverWebPubSub(t *testing.T) {
 	items, err := m.DiscoverWebPubSub(ctx)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("discover: err=%v n=%d", err, len(items))
+	}
+}
+
+func TestRestart(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart missing: err = %v, want NotFound", err)
+	}
+
+	before, _, err := m.CreateOrUpdate(ctx, "sub", "rg", "wps1", standardInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := m.Restart(ctx, "sub", "rg", "wps1"); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+
+	after, err := m.Get(ctx, "sub", "rg", "wps1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("restart changed the resource:\n before: %+v\n after:  %+v", before, after)
+	}
+
+	if err := m.Restart(ctx, "sub", "other", "wps1"); !cerrors.IsNotFound(err) {
+		t.Errorf("restart in another resource group: err = %v, want NotFound", err)
 	}
 }
