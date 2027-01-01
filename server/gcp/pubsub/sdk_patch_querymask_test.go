@@ -23,7 +23,7 @@ import (
 func newRawServer(t *testing.T) (*httptest.Server, *pubsubv1.Service) {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "bare"))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo", "bare", "empty"))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
 	t.Cleanup(ts.Close)
 
