@@ -31,6 +31,23 @@ func (m *Mock) FindZone(ctx context.Context, in scope.Scope, name string) (*driv
 	return nil, cerrors.Newf(cerrors.NotFound, "dns zone %q not found", name)
 }
 
+// CreateZoneIfAbsent creates a zone, or refuses with Aborted when the resource
+// group already has one of that name.
+//
+//nolint:gocritic // hugeParam: interface method signature cannot be changed.
+func (m *Mock) CreateZoneIfAbsent(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
+	zone, err := m.newZone(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if !m.zones.SetIfAbsent(zone.ID, zone) {
+		return nil, cerrors.Newf(cerrors.Aborted, "dns zone %q already exists", cfg.Name)
+	}
+
+	return &zone, nil
+}
+
 // CheckRecordSetDelete refuses the delete of a record set Azure creates with
 // the zone.
 //

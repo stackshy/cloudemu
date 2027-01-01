@@ -349,7 +349,7 @@ func checkConditions(wf ciWorkflow) []string {
 		j := wf.Jobs[id]
 
 		// The Go cache job fills the cache of development and checks nothing.
-		onlyCache := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"
+		onlyCache := j.Name == goCacheJobName && j.If == goCacheIf
 
 		if id != missedJob && !onlyCache && !slices.ContainsFunc(jobConditions, func(re *regexp.Regexp) bool { return re.MatchString(strings.TrimSpace(j.If)) }) {
 			out = append(out, fmt.Sprintf("%s: job %q runs only if %q; a job runs always, on a classifier output, or nightly", id, j.Name, j.If))

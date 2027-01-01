@@ -99,7 +99,7 @@ func columnIndex(t *testing.T, table metav1.Table, name string) int {
 func TestTableColumnsFollowKubectl(t *testing.T) {
 	base := newTableFixture(t)
 	ns := "/namespaces/default/"
-	pod := `"template":{"metadata":{"labels":{"a":"b"}},"spec":{"containers":[{"name":"c","image":"nginx"}]}}`
+	pod := `"template":{"metadata":{"labels":{"a":"b"}},"spec":{"restartPolicy":"Never","containers":[{"name":"c","image":"nginx"}]}}`
 
 	cases := []struct {
 		path, body string

@@ -79,7 +79,7 @@ func seedEngineInstances(t *testing.T, m *Mock) {
 	ctx := context.Background()
 
 	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "db", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret",
+		ID: "db", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret-pw",
 	}); err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}
@@ -173,7 +173,7 @@ func TestCreateRollsBackOnCommitFailure(t *testing.T) {
 
 	rec.During(t, "database.Provision", func() error {
 		_, createErr = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
-			ID: "db", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret",
+			ID: "db", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "secret-pw",
 		})
 
 		return nil

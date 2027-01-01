@@ -93,6 +93,26 @@ type FactoryConfig struct {
 	PublicNetworkAccess string
 	GlobalParameters    map[string]GlobalParameterSpec
 	OtherProps          map[string]any
+	IfMatch             string
+}
+
+// FactoryUpdate carries the mutable fields of a factory PATCH.
+type FactoryUpdate struct {
+	Tags                map[string]string
+	Identity            *ManagedIdentity
+	PublicNetworkAccess *string
+	IfMatch             string
+}
+
+// Operation describes one RBAC operation exposed at
+// GET /providers/Microsoft.DataFactory/operations.
+type Operation struct {
+	Name        string
+	Origin      string
+	Provider    string
+	Resource    string
+	Operation   string
+	Description string
 }
 
 // Factories is the Azure-only Data Factory store, keyed by (resourceGroup, name)
@@ -118,6 +138,9 @@ type Factories interface {
 	UpdateFactory(
 		ctx context.Context, resourceGroup, name string, tags map[string]string, identity *ManagedIdentity,
 	) (*Factory, error)
+	// PatchFactory applies a PATCH (Factories_Update) with optional
+	// publicNetworkAccess update and If-Match precondition check.
+	PatchFactory(ctx context.Context, resourceGroup, name string, upd FactoryUpdate) (*Factory, error)
 	// DeleteFactory removes the factory, returning NotFound if it does not exist.
 	DeleteFactory(ctx context.Context, resourceGroup, name string) error
 	// ListFactoriesByResourceGroup returns the factories in resourceGroup, ordered
@@ -125,4 +148,7 @@ type Factories interface {
 	ListFactoriesByResourceGroup(ctx context.Context, resourceGroup string) ([]Factory, error)
 	// ListFactories returns every factory in the subscription, ordered by ID.
 	ListFactories(ctx context.Context) ([]Factory, error)
+	// ListOperations returns the Microsoft.DataFactory provider operations catalog.
+	ListOperations(ctx context.Context) ([]Operation, error)
+	LinkedServices
 }

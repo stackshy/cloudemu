@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -22,6 +23,11 @@ type emrSnapshot struct {
 	Order     []string        `json:"order,omitempty"`
 	SecOrder  []string        `json:"secOrder,omitempty"`
 	NextID    int64           `json:"nextId,omitempty"`
+
+	BlockPublicAccess *driver.BlockPublicAccess      `json:"blockPublicAccess,omitempty"`
+	Studios           []*driver.Studio               `json:"studios,omitempty"`
+	SessionMappings   []*driver.StudioSessionMapping `json:"sessionMappings,omitempty"`
+	Notebooks         []*driver.NotebookExecution    `json:"notebooks,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. IncludeBodies is unused
@@ -46,6 +52,11 @@ func (s *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen,
 		Order:     slices.Clone(s.order),
 		SecOrder:  slices.Clone(s.secOrder),
 		NextID:    s.nextID,
+
+		BlockPublicAccess: s.blockPublicAccess,
+		Studios:           s.studios,
+		SessionMappings:   s.sessionMappings,
+		Notebooks:         s.notebooks,
 	}
 
 	return snapshot.Encoded(snap)
@@ -91,6 +102,10 @@ func (s *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	s.order = slices.Clone(snap.Order)
 	s.secOrder = slices.Clone(snap.SecOrder)
 	s.nextID = snap.NextID
+	s.studios = snap.Studios
+	s.sessionMappings = snap.SessionMappings
+	s.notebooks = snap.Notebooks
+	s.blockPublicAccess = snap.BlockPublicAccess
 
 	s.sampleMu.Lock()
 	clear(s.lastSample)

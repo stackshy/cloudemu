@@ -218,6 +218,10 @@ func (records) ListOperations(context.Context, string, opdriver.Filter) ([]opdri
 	return nil, nil
 }
 
+func (records) FirstOperation(context.Context, string, string, string) (*opdriver.Operation, error) {
+	return nil, nil
+}
+
 func (records) CancelOperation(context.Context, string) (*opdriver.Operation, error) { return nil, nil }
 
 func (records) DeleteOperation(context.Context, string) error { return nil }

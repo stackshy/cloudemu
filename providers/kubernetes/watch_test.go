@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -491,6 +492,90 @@ func TestDiscoveryListsWhatTheClusterServes(t *testing.T) {
 
 	if _, err := api.Discovery(ctx, "none"); !cerrors.IsNotFound(err) {
 		t.Errorf("unknown cluster: %v", err)
+	}
+}
+
+func TestDiscoveryCategories(t *testing.T) {
+	ctx := context.Background()
+	api := NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	check := func(group, name string, want ...string) {
+		t.Helper()
+
+		// The second read must not see what the first one's caller wrote.
+		for range 2 {
+			d, err := api.Discovery(ctx, uid)
+			if err != nil {
+				t.Fatalf("Discovery: %v", err)
+			}
+
+			found := false
+
+			for _, g := range d.Groups {
+				for _, v := range g.Versions {
+					for _, r := range v.Resources {
+						if g.Name != group || r.Name != name {
+							continue
+						}
+
+						found = true
+
+						if !slices.Equal(r.Categories, want) {
+							t.Errorf("%s/%s categories = %v, want %v", group, name, r.Categories, want)
+						}
+
+						for i := range r.Categories {
+							r.Categories[i] = "changed"
+						}
+					}
+				}
+			}
+
+			if !found {
+				t.Errorf("discovery has no %s/%s", group, name)
+			}
+		}
+	}
+
+	applyCRD := func(verb, categories string) {
+		t.Helper()
+
+		crd := `{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition","metadata":{"name":"widgets.ex.io"},` +
+			`"spec":{"group":"ex.io","scope":"Namespaced","names":{"plural":"widgets","kind":"Widget","categories":` + categories + `},` +
+			`"versions":[{"name":"v1","served":true,"storage":true}]}}`
+
+		req := Request{Verb: verb, Group: "apiextensions.k8s.io", Version: "v1", Resource: "customresourcedefinitions", Body: []byte(crd)}
+		if verb == VerbUpdate {
+			req.Name = "widgets.ex.io"
+		}
+
+		if _, err := api.Do(ctx, uid, req); err != nil {
+			t.Fatalf("%s the CRD: %v", verb, err)
+		}
+	}
+
+	check("", "pods", "all")
+	check("", "configmaps")
+	check("apps", "replicasets", "all")
+
+	applyCRD(VerbCreate, `["all"]`)
+	check("ex.io", "widgets", "all")
+
+	widget := `{"apiVersion":"ex.io/v1","kind":"Widget","metadata":{"name":"w"}}`
+	if _, err := api.Do(ctx, uid, Request{
+		Verb: VerbCreate, Group: "ex.io", Version: "v1", Resource: "widgets", Namespace: "default", Body: []byte(widget),
+	}); err != nil {
+		t.Fatalf("create the widget: %v", err)
+	}
+
+	applyCRD(VerbUpdate, `["gadgets","tools"]`)
+	check("ex.io", "widgets", "gadgets", "tools")
+
+	if _, err := api.Do(ctx, uid, Request{
+		Verb: VerbGet, Group: "ex.io", Version: "v1", Resource: "widgets", Namespace: "default", Name: "w",
+	}); err != nil {
+		t.Errorf("the widget after the update: %v", err)
 	}
 }
 

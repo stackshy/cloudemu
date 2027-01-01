@@ -3,8 +3,10 @@ package gke
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/drivertest"
 	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
@@ -27,4 +29,38 @@ func TestOperationsSharedStore(t *testing.T) {
 				return m.GetOperation(ctx, "us-central1", name)
 			}
 	})
+}
+
+// A refused cancellation must leave the shared record untouched, even when
+// another service reads it without GKE's transient status.
+func TestRefusedCancelPreservesSharedRecord(t *testing.T) {
+	const location = "us-central1"
+	ctx := t.Context()
+	m, clock, store := newAsyncMock()
+
+	_, create, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{Name: "prod", Location: location})
+	requireNoError(t, err)
+
+	upgrade, err := m.UpdateNodePool(ctx, location, "prod", "default-pool", &gkedriver.UpdateNodePoolInput{NodeVersion: "-"})
+	requireNoError(t, err)
+
+	check := func(loc, name string, want cerrors.Code) {
+		t.Helper()
+
+		err := m.CancelOperation(ctx, loc, name)
+		if cerrors.GetCode(err) != want {
+			t.Fatalf("CancelOperation(%q, %q) = %v, want %v", loc, name, err, want)
+		}
+
+		rec, err := store.GetOperation(ctx, name)
+		requireNoError(t, err)
+		if rec.Canceled {
+			t.Fatalf("refused cancel marked %q canceled in the shared store", name)
+		}
+	}
+
+	check(location, create.Name, cerrors.FailedPrecondition)
+	check("europe-west1", upgrade.Name, cerrors.NotFound)
+	clock.Advance(time.Minute)
+	check(location, upgrade.Name, cerrors.FailedPrecondition)
 }

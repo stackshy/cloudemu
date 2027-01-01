@@ -145,6 +145,12 @@ AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 - `FindVM`
 
+### AzureOperations
+
+AzureOperations exposes the Microsoft.Compute provider operations catalog.
+
+- `ListOperations`: ListOperations returns the Microsoft.Compute provider operations catalog.
+
 ### AzurePlatformImages
 
 AzurePlatformImages is an OPTIONAL, type-asserted capability implemented by
@@ -174,10 +180,12 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 
 AzureScopedSSHKeys are the calls on an SSH public key, whose name is unique
 
+- `CreateOrUpdateKeyPairScoped`: CreateOrUpdateKeyPairScoped is the ARM PUT create-or-update as one
 - `DeleteKeyPairScoped`
+- `GenerateKeyPairOfType`: GenerateKeyPairOfType is GenerateKeyPairScoped for a key of the given
 - `GenerateKeyPairScoped`
 - `GetKeyPairScoped`
-- `UpdateKeyPairScoped`
+- `UpdateKeyPairScoped`: UpdateKeyPairScoped updates the key and/or replaces its tags. A nil
 
 ### AzureSnapshotController
 

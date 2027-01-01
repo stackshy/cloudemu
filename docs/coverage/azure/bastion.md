@@ -3,12 +3,13 @@
 
 This page lists what CloudEmu can do for Bastion on Azure. In Go, it is the interface `driver.BastionHosts` of the `bastion` service. See also [all Azure services](./README.md).
 
-## Operations (4)
+## Operations (5)
 
 - `CreateOrUpdateBastionHost`: CreateOrUpdateBastionHost stores host as a full replace and reports whether
 - `DeleteBastionHost`: DeleteBastionHost removes the host, returning NotFound if it does not exist.
 - `GetBastionHost`: GetBastionHost returns the host identified by (resourceGroup, name), or
 - `ListBastionHosts`: ListBastionHosts returns the hosts in rg, or all when rg is empty
+- `UpdateBastionHostTags`: UpdateBastionHostTags replaces the tag collection on the host identified
 
 ## Not in scope
 

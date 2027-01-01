@@ -25,6 +25,8 @@ type resourceDef struct {
 	namespaced bool
 	hasStatus  bool // serves the /status subresource
 	hasScale   bool // serves the /scale subresource (spec.replicas)
+	// categories are what `kubectl get <category>` finds the kind by.
+	categories []string
 	// reconcile runs (under s.mu) after a successful create/update/patch to
 	// materialize children and refresh status. nil = plain CRUD store.
 	reconcile func(s *ClusterState, obj *unstructured.Unstructured)
@@ -35,6 +37,11 @@ type resourceDef struct {
 	// prepareUpdate carries server-generated fields over to a replacement.
 	prepareCreate func(obj *unstructured.Unstructured) error
 	prepareUpdate func(cur, next *unstructured.Unstructured)
+	// validateCreate checks a new object after admission, as webhooks changed it.
+	validateCreate func(obj *unstructured.Unstructured) error
+	// validateUpdate checks a replacement or patched object after admission, as
+	// the apiserver validates an update like a create.
+	validateUpdate func(obj *unstructured.Unstructured) error
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
@@ -111,13 +118,18 @@ func (r *registry) storeForKey(key string) *registryStore {
 }
 
 // addStore materializes a store for a (CRD-defined) kind if absent. Idempotent:
-// re-applying a CRD keeps the existing store and its objects.
+// re-applying a CRD keeps the existing store and its objects, and takes over
+// the categories. The def is replaced, not changed: readers hold it without mu.
 func (r *registry) addStore(d *resourceDef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	key := regKey(d.group, d.version, d.plural)
-	if _, ok := r.stores[key]; ok {
+	if st, ok := r.stores[key]; ok {
+		def := *st.def
+		def.categories = d.categories
+		r.stores[key] = &registryStore{def: &def, items: st.items, watch: st.watch}
+
 		return
 	}
 
@@ -362,6 +374,12 @@ func (s *ClusterState) storeNewLocked(st *registryStore, req *Request, obj *unst
 		return nil, err
 	}
 
+	if st.def.validateCreate != nil {
+		if err := st.def.validateCreate(obj); err != nil {
+			return nil, err
+		}
+	}
+
 	// Quota counts against the URL's namespace.
 	namespace := req.Namespace
 
@@ -443,6 +461,10 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 	}
 
 	if err := s.admission(req, opUpdate, st.def.gvr(), in); err != nil {
+		return nil, err
+	}
+
+	if err := st.validateUpdated(in); err != nil {
 		return nil, err
 	}
 
@@ -540,6 +562,10 @@ func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, 
 	}
 
 	if err := s.admission(req, opUpdate, st.def.gvr(), patched); err != nil {
+		return nil, err
+	}
+
+	if err := st.validateUpdated(patched); err != nil {
 		return nil, err
 	}
 
@@ -720,6 +746,14 @@ func (st *registryStore) prepareNew(obj *unstructured.Unstructured) error {
 	}
 
 	return st.def.prepareCreate(obj)
+}
+
+func (st *registryStore) validateUpdated(obj *unstructured.Unstructured) error {
+	if st.def.validateUpdate == nil {
+		return nil
+	}
+
+	return st.def.validateUpdate(obj)
 }
 
 func (st *registryStore) carryOver(cur, next *unstructured.Unstructured) {

@@ -86,15 +86,20 @@ func (m *Mock) CreateServiceGateway(ctx context.Context, spec driver.OCIServiceG
 	return m.CreateVPCEndpoint(scope.WithCompartment(ctx, spec.CompartmentID), cfg)
 }
 
-// DeleteVPCEndpoint deletes a service gateway.
+// DeleteVPCEndpoint deletes a service gateway that no route rule targets.
 func (m *Mock) DeleteVPCEndpoint(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.serviceGWs.Delete(id) {
+	if !m.serviceGWs.Has(id) {
 		return serviceGatewayNotFound(id)
 	}
 
+	if err := m.checkNotRouted("service gateway", id); err != nil {
+		return err
+	}
+
+	m.serviceGWs.Delete(id)
 	m.forget(id)
 
 	return nil

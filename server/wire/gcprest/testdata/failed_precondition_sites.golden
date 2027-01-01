@@ -95,7 +95,10 @@ providers/gcp/gcs checkMetagenerationConditions | FailedPrecondition | condition
 providers/gcp/gcs composeSource | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | conditionNotMet: source ifGenerationMatch
 providers/gcp/gcs papError | FailedPrecondition | conditionNotMet | table of server/gcp/gcs | ...
 providers/gcp/gcs softDeleteError | FailedPrecondition | invalidArgument | table of server/gcp/gcs | ...
-providers/gcp/gke SetResourceLabels | Aborted |  | 409 aborted | labelFingerprint %q does not match current labels
+providers/gcp/gke CancelOperation | FailedPrecondition |  | 400 failedPrecondition | Operation %q has already completed and can not be canceled.
+providers/gcp/gke CancelOperation | FailedPrecondition |  | 400 failedPrecondition | Operation %q of type %s can not be canceled: only node pool upgrade operations support cancellation.
+providers/gcp/gke SetResourceLabels | FailedPrecondition |  | 400 failedPrecondition | labelFingerprint %q does not match current labels
+providers/gcp/gke SetResourceLabels | FailedPrecondition |  | 400 failedPrecondition | labelFingerprint is required: get the cluster to read its current fingerprint.
 providers/gcp/iam CheckAccountEnabledGCP | FailedPrecondition |  | 400 failedPrecondition | Service account ... is disabled.
 providers/gcp/iam CheckKeyEnabledGCP | FailedPrecondition |  | 400 failedPrecondition | The signing key is disabled.
 providers/gcp/iam CreateRole | FailedPrecondition |  | 400 failedPrecondition | You can't create a role_id (%s) where there is an existing role with that role_id in a deleted state.
@@ -105,6 +108,7 @@ providers/gcp/iam checkKeyQuota | FailedPrecondition |  | 400 failedPrecondition
 providers/gcp/iam liveRoleAt | FailedPrecondition |  | 400 failedPrecondition | ...
 providers/gcp/iam undeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q can no longer be undeleted
 providers/gcp/iam undeleteRole | FailedPrecondition |  | 400 failedPrecondition | role %q is not deleted
+providers/gcp/kms CreateCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | %s is importOnly: its versions must be imported, not generated
 providers/gcp/kms DestroyCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | CryptoKeyVersion in state %s cannot be destroyed
 providers/gcp/kms Encrypt | FailedPrecondition |  | 400 failedPrecondition | %s has no primary version
 providers/gcp/kms RestoreCryptoKeyVersion | FailedPrecondition |  | 400 failedPrecondition | only a DESTROY_SCHEDULED version can be restored, not one in state %s
@@ -116,6 +120,8 @@ providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition
 providers/gcp/loadbalancer CheckGCPUnused | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
 providers/gcp/memorystore FailoverCache | FailedPrecondition |  | 400 failedPrecondition | failover is only supported on STANDARD_HA instances
 providers/gcp/memorystore RescheduleMaintenance | FailedPrecondition |  | 400 failedPrecondition | instance %q has no scheduled maintenance
+providers/gcp/monitoring checkSnoozeUpdate | FailedPrecondition |  | 400 failedPrecondition | Snooze %s has ended and can no longer be updated.
+providers/gcp/monitoring checkSnoozeUpdate | FailedPrecondition |  | 400 failedPrecondition | Snooze %s has started, so its interval.start_time can no longer be updated.
 providers/gcp/monitoring deleteChannelLocked | FailedPrecondition |  | 400 failedPrecondition | Cannot delete notification channel %s: it is referenced by %d alerting policies.
 providers/gcp/monitoring deleteChildGroupsLocked | FailedPrecondition |  | 400 failedPrecondition | Group %s has child groups and cannot be deleted.
 providers/gcp/privateca DeleteCaPool | FailedPrecondition |  | 400 failedPrecondition | caPool %q still has certificate authorities; delete them first
@@ -133,6 +139,7 @@ providers/gcp/pubsub nextPolicy | Aborted | ABORTED | 409 aborted | there were c
 providers/gcp/resourcemanager CheckDelete | FailedPrecondition | ProjectHasLien | 400 failedPrecondition | A lien to prevent deletion was placed on the project%s. Remove the lien to allow deletion.
 providers/gcp/resourcemanager UndeleteProject | FailedPrecondition |  | 400 failedPrecondition | project ... is not in DELETE_REQUESTED state
 providers/gcp/resourcemanager notActive | FailedPrecondition |  | 400 failedPrecondition | project ... is not ACTIVE: ...
+providers/gcp/scheduler setState | FailedPrecondition |  | 400 failedPrecondition | job %q must be %s to become %s, but it is %s
 providers/gcp/secretmanager DeleteSecretWithEtag | FailedPrecondition | etagMismatch | 400 failedPrecondition | etag mismatch for secret %q
 providers/gcp/secretmanager DestroySecretVersion | FailedPrecondition |  | 400 failedPrecondition | version %q is already destroyed
 providers/gcp/secretmanager GetSecretValue | FailedPrecondition |  | 400 failedPrecondition | Secret Version %q is in %s state.

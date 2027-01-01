@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -210,6 +211,31 @@ func TestGenerateKeyPairReturnsRealKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
 	assert.Equal(t, got.PublicKey, keys[0].PublicKey)
+}
+
+func TestGenerateKeyPairOfType(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateKeyPair(ctx, driver.KeyPairConfig{Name: "key-1", Tags: map[string]string{subTag: "sub-1", rgTag: "rg-1"}})
+	require.NoError(t, err)
+
+	for encryptionType, prefix := range map[string]string{"RSA": "ssh-rsa ", "Ed25519": "ssh-ed25519 "} {
+		got, err := m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "key-1", encryptionType)
+		require.NoError(t, err)
+		assert.Contains(t, got.PrivateKey, "PRIVATE KEY")
+		assert.Contains(t, got.PublicKey, prefix)
+
+		stored, err := m.GetKeyPairScoped(ctx, "sub-1", "rg-1", "key-1")
+		require.NoError(t, err)
+		assert.Equal(t, got.PublicKey, stored.PublicKey)
+	}
+
+	_, err = m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "key-1", "DSA")
+	assert.True(t, cerrors.IsInvalidArgument(err), "want InvalidArgument, got %v", err)
+
+	_, err = m.GenerateKeyPairOfType(ctx, "sub-1", "rg-1", "nope", "Ed25519")
+	assert.True(t, cerrors.IsNotFound(err), "want NotFound, got %v", err)
 }
 
 func TestGenerateKeyPairMissing(t *testing.T) {

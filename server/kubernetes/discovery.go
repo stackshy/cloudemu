@@ -64,6 +64,7 @@ type apiResourceList[T any] struct {
 // names another group, only where the resource's kind is not of the
 // group-version it is listed under.
 type apiResource struct {
+	Categories   []string `json:"categories,omitempty"`
 	Group        string   `json:"group"`
 	Kind         string   `json:"kind"`
 	Name         string   `json:"name"`
@@ -213,7 +214,7 @@ func resourceListDocument(group, version string, res []k8s.APIResource) apiResou
 		// type" for `get ns` or `get deploy`, which reads like the resource is
 		// missing rather than un-aliased.
 		entry := apiResource{
-			Group: group, Kind: x.Kind, Name: x.Name, Namespaced: x.Namespaced,
+			Categories: x.Categories, Group: group, Kind: x.Kind, Name: x.Name, Namespaced: x.Namespaced,
 			ShortNames: x.Short, SingularName: x.Singular, Verbs: x.Verbs,
 		}
 

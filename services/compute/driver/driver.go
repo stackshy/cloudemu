@@ -70,6 +70,11 @@ type InstanceConfig struct {
 	// offering. Carried through to the Instance so GET/List echo it. Immutable
 	// after create. Ignored by AWS/GCP.
 	Plan *MarketplacePlan
+	// ComputerName and AdminUsername are the Azure osProfile values fixed when
+	// the VM is created. A later PATCH that sends a different value is refused.
+	// Ignored by AWS/GCP.
+	ComputerName  string
+	AdminUsername string
 	// NetworkInterfaces are the NICs referenced by the VM's
 	// networkProfile.networkInterfaces (Azure), resolved from each entry's ARM
 	// resource id down to the (resourceGroup, name) pair the networking mock
@@ -893,6 +898,12 @@ type AzureVMPatch struct {
 	Tags map[string]string
 	// Identity, when non-nil, replaces the managed identity block.
 	Identity *ManagedIdentity
+	// ComputerName, when non-nil, is the osProfile.computerName the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	ComputerName *string
+	// AdminUsername, when non-nil, is the osProfile.adminUsername the PATCH sent.
+	// A value different from the one fixed at create is refused.
+	AdminUsername *string
 }
 
 // AzureDiskUpdater is an optional Azure-only capability for an in-place managed

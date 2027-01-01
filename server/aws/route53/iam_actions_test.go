@@ -56,6 +56,7 @@ func TestIAMChecks(t *testing.T) {
 			cond:   map[string]string{condVPCs: "VPCId=vpc-1,VPCRegion=us-east-1"}},
 		{name: "get change", method: "GET", target: "/2013-04-01/change/C1", checks: []check{{"route53:GetChange", "arn:aws:route53:::change/C1"}}},
 		{name: "zone count", method: "GET", target: "/2013-04-01/hostedzonecount", checks: []check{{"route53:GetHostedZoneCount", "*"}}},
+		{name: "health check count", method: "GET", target: "/2013-04-01/healthcheckcount", checks: []check{{"route53:GetHealthCheckCount", "*"}}},
 		{name: "by name", method: "GET", target: "/2013-04-01/hostedzonesbyname", checks: []check{{"route53:ListHostedZonesByName", "*"}}},
 		{name: "test answer", method: "GET", target: "/2013-04-01/testdnsanswer", checks: []check{{"route53:TestDNSAnswer", "*"}}},
 		{name: "create health check", method: "POST", target: "/2013-04-01/healthcheck", checks: []check{{"route53:CreateHealthCheck", "*"}}},

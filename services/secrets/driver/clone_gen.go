@@ -17,6 +17,10 @@ func (x *GCPIAMPolicy) Clone() *GCPIAMPolicy {
 	c.Bindings = slices.Clone(c.Bindings)
 	for i1 := range c.Bindings {
 		c.Bindings[i1].Members = slices.Clone(c.Bindings[i1].Members)
+		if c.Bindings[i1].Condition != nil {
+			p2 := *c.Bindings[i1].Condition
+			c.Bindings[i1].Condition = &p2
+		}
 	}
 
 	return &c

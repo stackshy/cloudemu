@@ -42,14 +42,19 @@ type BastionHostIPConfig struct {
 // The feature toggles are *bool so an unset flag (nil) is distinguishable from
 // an explicit false; on read both surface as an explicit false, matching Azure.
 type BastionHost struct {
-	Name                string
-	ResourceGroup       string
-	Location            string
-	Zones               []string
-	Tags                map[string]string
-	SKUName             string
-	DNSName             string
-	ScaleUnits          int
+	Name          string
+	ResourceGroup string
+	Location      string
+	Zones         []string
+	Tags          map[string]string
+	SKUName       string
+	DNSName       string
+	ScaleUnits    int
+	// ScaleUnitsSet reports that ScaleUnits was supplied explicitly, so the
+	// provider can distinguish an explicit 0 (rejected) from an omitted value
+	// (defaulted to 2). The wire handler sets it from property presence; the
+	// typed Go API leaves it false, where 0 means "use the default".
+	ScaleUnitsSet       bool `json:"-"`
 	DisableCopyPaste    *bool
 	EnableTunneling     *bool
 	EnableIPConnect     *bool
@@ -81,6 +86,14 @@ type BastionHosts interface {
 	// GetBastionHost returns the host identified by (resourceGroup, name), or
 	// NotFound.
 	GetBastionHost(ctx context.Context, rg, name string) (*BastionHost, error)
+	// UpdateBastionHostTags replaces the tag collection on the host identified
+	// by (resourceGroup, name) without revalidating unchanged settings,
+	// returning NotFound if it does not exist. A nil tags map leaves existing
+	// tags untouched; a non-nil map (including an empty map) replaces them
+	// wholesale. The returned value is a defensive copy.
+	UpdateBastionHostTags(
+		ctx context.Context, rg, name string, tags map[string]string,
+	) (*BastionHost, error)
 	// DeleteBastionHost removes the host, returning NotFound if it does not exist.
 	DeleteBastionHost(ctx context.Context, rg, name string) error
 	// ListBastionHosts returns the hosts in rg, or all when rg is empty
