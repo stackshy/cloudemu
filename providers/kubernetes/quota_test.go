@@ -1583,3 +1583,70 @@ func TestResourceQuota_PVCNilToClassAssignment(t *testing.T) {
 	assert.False(t, stillAnnotated)
 	assert.Nil(t, updatedBeta.Spec.StorageClassName)
 }
+
+func TestResourceQuota_PVCBetaAnnotationTransitions(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := t.Context()
+	pvcs := f.cs.CoreV1().PersistentVolumeClaims("default")
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	scStorageKey := corev1.ResourceName("fast.storageclass.storage.k8s.io/requests.storage")
+	scCountKey := corev1.ResourceName("fast.storageclass.storage.k8s.io/persistentvolumeclaims")
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"requests.storage": resource.MustParse("20Gi"),
+		scStorageKey:       resource.MustParse("5Gi"),
+		scCountKey:         resource.MustParse("1"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	// Migrating beta annotation "fast" (with nil spec.storageClassName) into spec.storageClassName="fast" succeeds.
+	migrating := newPVC("migrate-beta", "", "3Gi")
+	migrating.Spec.StorageClassName = nil
+	migrating.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+	createdMig, err := pvcs.Create(ctx, migrating, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	fast := "fast"
+	delete(createdMig.Annotations, corev1.BetaStorageClassAnnotation)
+	createdMig.Spec.StorageClassName = &fast
+	migrated, err := pvcs.Update(ctx, createdMig, metav1.UpdateOptions{})
+	require.NoError(t, err)
+	require.NotNil(t, migrated.Spec.StorageClassName)
+	assert.Equal(t, "fast", *migrated.Spec.StorageClassName)
+
+	q, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedSC := q.Status.Used[scStorageKey]
+	usedCnt := q.Status.Used[scCountKey]
+	assert.Equal(t, "3Gi", usedSC.String())
+	assert.Equal(t, "1", usedCnt.String())
+
+	// Changing effective class after migration still returns 422 Invalid.
+	slow := "slow"
+	migrated.Spec.StorageClassName = &slow
+	_, err = pvcs.Update(ctx, migrated, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsInvalid(err))
+	assert.Contains(t, err.Error(), "storage class is immutable")
+
+	// Empty beta annotation masking spec.storageClassName="fast" cannot bypass destination count quota when removed.
+	masked := newPVC("masked-fast", "fast", "3Gi")
+	masked.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: ""}
+	createdMasked, err := pvcs.Create(ctx, masked, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	delete(createdMasked.Annotations, corev1.BetaStorageClassAnnotation)
+	_, err = pvcs.Update(ctx, createdMasked, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "fast.storageclass.storage.k8s.io/persistentvolumeclaims")
+
+	// Raising count quota to 2 still enforces fast storage quota (3Gi + 3Gi > 5Gi) when removing the masking annotation.
+	q, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	q.Spec.Hard[scCountKey] = resource.MustParse("2")
+	_, err = quotas.Update(ctx, q, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	_, err = pvcs.Update(ctx, createdMasked, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "fast.storageclass.storage.k8s.io/requests.storage")
+}

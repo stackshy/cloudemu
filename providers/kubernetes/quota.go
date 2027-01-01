@@ -100,37 +100,22 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 	return quotaEnforce(resourcePlural, objectNameOf(obj), matches)
 }
 
-func pvcStorageClassImmutable(cur, next *unstructured.Unstructured) bool {
-	curBeta := cur.GetAnnotations()[corev1.BetaStorageClassAnnotation]
-	nextBeta := next.GetAnnotations()[corev1.BetaStorageClassAnnotation]
-
-	if curBeta != "" && curBeta != nextBeta {
-		return true
-	}
-
+func pvcStorageClassTransition(cur, next *unstructured.Unstructured) (nextSC string, assigning, immutable bool) {
 	curSpec, curSpecSet := pvcSpecStorageClass(cur)
 	nextSpec, nextSpecSet := pvcSpecStorageClass(next)
 
 	if curSpecSet && (!nextSpecSet || curSpec != nextSpec) {
-		return true
-	}
-
-	curSC := pvcStorageClassName(cur)
-	nextSC := pvcStorageClassName(next)
-
-	return curSC != "" && curSC != nextSC
-}
-
-func pvcStorageClassTransition(cur, next *unstructured.Unstructured) (nextSC string, assigning, immutable bool) {
-	if pvcStorageClassImmutable(cur, next) {
 		return "", false, true
 	}
 
 	curSC := pvcStorageClassName(cur)
 	nextSC = pvcStorageClassName(next)
-	_, curSpecSet := pvcSpecStorageClass(cur)
 
-	return nextSC, curSC == "" && !curSpecSet && nextSC != "", false
+	if curSC != "" && curSC != nextSC {
+		return "", false, true
+	}
+
+	return nextSC, curSC == "" && nextSC != "", false
 }
 
 // checkPVCResizeQuotaLocked enforces PVC storage quota increases (and
