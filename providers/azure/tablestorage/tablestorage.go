@@ -269,7 +269,11 @@ func (m *Mock) updateLocked(
 
 			if !strings.HasSuffix(k, odataTypeSuffix) {
 				if _, hasType := incoming[k+odataTypeSuffix]; !hasType {
-					delete(existing.props, k+odataTypeSuffix)
+					if _, isInt64 := v.(int64); isInt64 {
+						existing.props[k+odataTypeSuffix] = edmInt64
+					} else {
+						delete(existing.props, k+odataTypeSuffix)
+					}
 				}
 			}
 		}

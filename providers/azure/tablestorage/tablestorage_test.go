@@ -527,3 +527,36 @@ func TestMergeDropsStaleTypeAnnotation(t *testing.T) {
 		t.Errorf("annotated merge failed: %#v", ent)
 	}
 }
+
+func TestMergeNativeInt64RetainsEDMAnnotation(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "typed"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	seed(t, m, "typed", "p", "r", driver.Entity{
+		"Amount":            "5",
+		"Amount@odata.type": edmInt64,
+	})
+
+	if _, err := m.UpdateEntity(ctx, "typed", "p", "r", driver.Entity{
+		"Amount": int64(6),
+	}, driver.UpdateModeMerge, "*"); err != nil {
+		t.Fatalf("UpdateEntity merge int64: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "typed", "p", "r")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if got["Amount"] != int64(6) {
+		t.Errorf("Amount = %#v (%T), want int64(6)", got["Amount"], got["Amount"])
+	}
+
+	if got["Amount@odata.type"] != "Edm.Int64" {
+		t.Errorf("Amount@odata.type = %#v, want Edm.Int64", got["Amount@odata.type"])
+	}
+}
