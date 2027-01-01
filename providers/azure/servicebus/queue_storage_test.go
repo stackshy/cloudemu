@@ -84,7 +84,11 @@ func TestQueueMetadataNameValidation(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
 
-	for _, bad := range []string{"", "1bad", "has-dash", "has.dot", "has space"} {
+	_, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "metaq", Metadata: map[string]string{"": "x"}})
+	assert.True(t, cerrors.IsInvalidArgument(err), "CreateQueue empty key: err = %v", err)
+	assert.Equal(t, "EmptyMetadataKey", cerrors.ReasonOf(err), "CreateQueue empty key")
+
+	for _, bad := range []string{"1bad", "has-dash", "has.dot", "has space"} {
 		_, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "metaq", Metadata: map[string]string{bad: "x"}})
 		assert.True(t, cerrors.IsInvalidArgument(err), "CreateQueue key %q: err = %v", bad, err)
 		assert.Equal(t, "InvalidMetadata", cerrors.ReasonOf(err), "CreateQueue key %q", bad)
@@ -93,7 +97,11 @@ func TestQueueMetadataNameValidation(t *testing.T) {
 	info, err := m.CreateQueue(ctx, driver.QueueConfig{Name: "metaq", Metadata: map[string]string{"_good_1": "ok"}})
 	require.NoError(t, err)
 
-	for _, bad := range []string{"", "1bad", "bad-name", "bad.name"} {
+	err = m.SetQueueMetadata(ctx, info.URL, map[string]string{"": "x"})
+	assert.True(t, cerrors.IsInvalidArgument(err), "SetQueueMetadata empty key: err = %v", err)
+	assert.Equal(t, "EmptyMetadataKey", cerrors.ReasonOf(err), "SetQueueMetadata empty key")
+
+	for _, bad := range []string{"1bad", "bad-name", "bad.name"} {
 		err = m.SetQueueMetadata(ctx, info.URL, map[string]string{bad: "x"})
 		assert.True(t, cerrors.IsInvalidArgument(err), "SetQueueMetadata key %q: err = %v", bad, err)
 		assert.Equal(t, "InvalidMetadata", cerrors.ReasonOf(err), "SetQueueMetadata key %q", bad)

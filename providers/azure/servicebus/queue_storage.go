@@ -204,6 +204,11 @@ func (m *Mock) SetQueueMetadata(_ context.Context, queueURL string, metadata map
 // which Azure requires so metadata serializes cleanly as XML elements.
 func checkMetadataNames(metadata map[string]string) error {
 	for k := range metadata {
+		if k == "" {
+			return cerrors.NewReason(cerrors.InvalidArgument, "EmptyMetadataKey",
+				"The key for one of the metadata key-value pairs is empty.")
+		}
+
 		if !isValidMetadataName(k) {
 			return cerrors.NewReason(cerrors.InvalidArgument, "InvalidMetadata",
 				"The metadata specified is invalid. It has characters that are not permitted.")

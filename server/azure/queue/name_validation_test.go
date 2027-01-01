@@ -46,6 +46,15 @@ func TestSDKCreateQueueInvalidName(t *testing.T) {
 	}
 }
 
+func hasStatusAndCode(err error, status int, code string) bool {
+	var respErr *azcore.ResponseError
+	if !errors.As(err, &respErr) {
+		return false
+	}
+
+	return respErr.StatusCode == status && respErr.ErrorCode == code
+}
+
 // TestCreateAndSetQueueInvalidMetadata covers #2570 (AZ-312): non-identifier
 // metadata names are rejected with 400 InvalidMetadata on create and Set Queue
 // Metadata so List Queues XML remains well-formed.
@@ -53,24 +62,10 @@ func TestCreateAndSetQueueInvalidMetadata(t *testing.T) {
 	svc, srv := newFullServerClient(t)
 	ctx := context.Background()
 
-	// Create with x-ms-meta-1bad must fail with 400 InvalidMetadata.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPut, srv.URL+"/meta2", nil)
-	if err != nil {
-		t.Fatalf("new PUT request: %v", err)
-	}
-
-	req.Header.Set("X-Ms-Meta-1bad", "x")
-
-	resp, err := srv.Client().Do(req)
-	if err != nil {
-		t.Fatalf("PUT meta2: %v", err)
-	}
-
-	body, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "InvalidMetadata") {
-		t.Fatalf("create with 1bad: status=%d body=%s, want 400 InvalidMetadata", resp.StatusCode, body)
+	// Create with x-ms-meta-1bad via the real SDK must fail with 400 InvalidMetadata.
+	badQ := svc.NewQueueClient("meta2")
+	if _, err := badQ.Create(ctx, &azqueue.CreateOptions{Metadata: map[string]*string{"1bad": to.Ptr("x")}}); !hasStatusAndCode(err, http.StatusBadRequest, "InvalidMetadata") {
+		t.Fatalf("create with 1bad: err = %v, want 400 InvalidMetadata", err)
 	}
 
 	// Valid queue with valid metadata succeeds.
@@ -79,24 +74,9 @@ func TestCreateAndSetQueueInvalidMetadata(t *testing.T) {
 		t.Fatalf("create valid queue: %v", err)
 	}
 
-	// Set Queue Metadata with invalid key fails with 400 InvalidMetadata.
-	setReq, err := http.NewRequestWithContext(ctx, http.MethodPut, srv.URL+"/metaok?comp=metadata", nil)
-	if err != nil {
-		t.Fatalf("new set metadata request: %v", err)
-	}
-
-	setReq.Header.Set("X-Ms-Meta-1bad", "x")
-
-	setResp, err := srv.Client().Do(setReq)
-	if err != nil {
-		t.Fatalf("PUT metadata: %v", err)
-	}
-
-	setBody, _ := io.ReadAll(setResp.Body)
-	_ = setResp.Body.Close()
-
-	if setResp.StatusCode != http.StatusBadRequest || !strings.Contains(string(setBody), "InvalidMetadata") {
-		t.Fatalf("set metadata with 1bad: status=%d body=%s, want 400 InvalidMetadata", setResp.StatusCode, setBody)
+	// Set Queue Metadata with invalid key via the real SDK must fail with 400 InvalidMetadata.
+	if _, err := q.SetMetadata(ctx, &azqueue.SetMetadataOptions{Metadata: map[string]*string{"1bad": to.Ptr("x")}}); !hasStatusAndCode(err, http.StatusBadRequest, "InvalidMetadata") {
+		t.Fatalf("set metadata with 1bad: err = %v, want 400 InvalidMetadata", err)
 	}
 
 	// List Queues with include=metadata produces valid XML.
