@@ -83,8 +83,8 @@ func (m *Mock) GetOCISecretVersion(_ context.Context, secretID string, number in
 	return &info, nil
 }
 
-// ScheduleSecretVersionDeletion marks one version for deletion. OCI refuses to
-// schedule the CURRENT version, which would leave the secret unreadable.
+// ScheduleSecretVersionDeletion marks one version for deletion. OCI only lets
+// DEPRECATED versions be scheduled, so the ones still in use stay readable.
 //
 //cloudemu:operation workrequest
 func (m *Mock) ScheduleSecretVersionDeletion(
@@ -103,9 +103,9 @@ func (m *Mock) ScheduleSecretVersionDeletion(
 		return nil, err
 	}
 
-	if slices.Contains(v.Stages, StageCurrent) {
+	if !slices.Contains(v.Stages, StageDeprecated) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition,
-			"version %d is the CURRENT version of secret %s", number, secretID)
+			"version %d of secret %s is in stages %v, not %s", number, secretID, v.Stages, StageDeprecated)
 	}
 
 	if v.TimeOfDeletion != "" {

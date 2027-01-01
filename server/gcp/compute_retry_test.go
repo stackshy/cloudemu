@@ -136,3 +136,29 @@ func TestComputeRequestIDDoesNotHideAFailure(t *testing.T) {
 		}
 	}
 }
+
+// TestComputeRequestIDMustBeAUUID sends an insert with ids that are no valid
+// UUID. Each is refused, and the instance is not created.
+func TestComputeRequestIDMustBeAUUID(t *testing.T) {
+	ctx := context.Background()
+
+	c, err := gcpcompute.NewInstancesRESTClient(ctx, opsClientOpts(fullServer(t))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	str := func(s string) *string { return &s }
+
+	for _, id := range []string{"r", "00000000-0000-0000-0000-000000000000"} {
+		_, err := c.Insert(ctx, &computepb.InsertInstanceRequest{Project: opsProject, Zone: opsZone, RequestId: str(id),
+			InstanceResource: &computepb.Instance{Name: str("vm1"), MachineType: str("zones/" + opsZone + "/machineTypes/e2-small")}})
+		if !hasStatus(err, http.StatusBadRequest) {
+			t.Errorf("insert with requestId %q: %v, want 400", id, err)
+		}
+
+		if _, err := c.Get(ctx, &computepb.GetInstanceRequest{Project: opsProject, Zone: opsZone, Instance: "vm1"}); !is404(err) {
+			t.Errorf("get after requestId %q: %v, want 404", id, err)
+		}
+	}
+}

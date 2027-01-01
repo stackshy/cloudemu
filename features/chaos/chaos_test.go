@@ -263,6 +263,28 @@ func TestEngineMergesMultipleScenarios(t *testing.T) {
 	}
 }
 
+// TestEngineReturnsTheErrorOfTheOldestScenario checks many times, because a
+// random order also gets it right now and then.
+func TestEngineReturnsTheErrorOfTheOldestScenario(t *testing.T) {
+	first, second := errors.New("first"), errors.New("second")
+
+	for range 100 {
+		e := chaos.New(fakeClock())
+		oldest := e.Apply(chaos.ProbabilisticFailure("storage", "", first, 1, time.Hour))
+		e.Apply(chaos.ProbabilisticFailure("storage", "", second, 1, time.Hour))
+
+		if err := e.Check(call("storage", "Op")).Error; !errors.Is(err, first) {
+			t.Fatalf("got %v, want the error of the scenario applied first", err)
+		}
+
+		oldest.Stop()
+
+		if err := e.Check(call("storage", "Op")).Error; !errors.Is(err, second) {
+			t.Fatalf("got %v, want the error of the scenario that is left", err)
+		}
+	}
+}
+
 func TestEngineExpiresScenariosLazily(t *testing.T) {
 	e := chaos.New(config.RealClock{})
 	defer e.Stop()

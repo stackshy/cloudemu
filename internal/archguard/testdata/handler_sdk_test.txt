@@ -15,7 +15,6 @@ server/azure/iothub	drift	-	its wire tests send raw requests: no test drives it 
 server/azure/loadtesting	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/managedgrafana	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/managedlustre	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
-server/azure/privatedns	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/purview	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/recoveryservices	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)
 server/azure/redisenterprise	drift	-	its wire tests send raw requests: no test drives it with the SDK of the service (no unit yet: reported with DR-serve-parity-guards)

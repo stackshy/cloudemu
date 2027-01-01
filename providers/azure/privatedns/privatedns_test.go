@@ -79,6 +79,52 @@ func TestZoneSeedsSOA(t *testing.T) {
 	}
 }
 
+// TestCreatePrivateZoneIfAbsent proves that of several creates at once exactly
+// one gets the zone, and that a zone of the same name in another resource group
+// does not count.
+func TestCreatePrivateZoneIfAbsent(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	errs := make([]error, 10)
+
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, errs[i] = m.CreatePrivateZoneIfAbsent(ctx, rg, zone, driver.PrivateZone{})
+		}()
+	}
+
+	wg.Wait()
+
+	created := 0
+
+	for _, err := range errs {
+		if err == nil {
+			created++
+			continue
+		}
+
+		if code := cerrors.GetCode(err); code != cerrors.Aborted {
+			t.Errorf("refused create: code = %v, want Aborted", code)
+		}
+	}
+
+	if created != 1 {
+		t.Errorf("created = %d, want 1", created)
+	}
+
+	stored, err := m.CreatePrivateZoneIfAbsent(ctx, "other", zone, driver.PrivateZone{})
+	requireNoError(t, err, "create zone in another resource group")
+
+	if stored.NumberOfRecordSets != 1 {
+		t.Errorf("numberOfRecordSets = %d, want 1 (auto-SOA)", stored.NumberOfRecordSets)
+	}
+}
+
 // TestZoneCounts proves numberOfVirtualNetworkLinks and
 // numberOfVirtualNetworkLinksWithRegistration are computed from the live links.
 func TestZoneCounts(t *testing.T) {
