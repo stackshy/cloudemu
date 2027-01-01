@@ -413,3 +413,62 @@ func TestSDKAKSListClusterAdminCredential(t *testing.T) {
 		t.Fatalf("monitoring kubeconfigs: got %d, want 1", len(monResp.CredentialResults.Kubeconfigs))
 	}
 }
+
+func TestSDKAKSUpdateTagsOmittedKeepsTags(t *testing.T) {
+	clusters, _, _ := newSDKClients(t)
+	ctx := context.Background()
+
+	poller, err := clusters.BeginCreateOrUpdate(ctx, "rg-1", "k8s-tags", armcontainerservice.ManagedCluster{
+		Location: to.Ptr("eastus"),
+		Tags:     map[string]*string{"keep": to.Ptr("1")},
+		Properties: &armcontainerservice.ManagedClusterProperties{
+			DNSPrefix: to.Ptr("k8s-tags"),
+			AgentPoolProfiles: []*armcontainerservice.ManagedClusterAgentPoolProfile{
+				{
+					Name:   to.Ptr("system"),
+					Count:  to.Ptr[int32](1),
+					VMSize: to.Ptr("Standard_DS2_v2"),
+					Mode:   to.Ptr(armcontainerservice.AgentPoolModeSystem),
+				},
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreateOrUpdate: %v", err)
+	}
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("CreateOrUpdate: %v", err)
+	}
+
+	patch := func(tags map[string]*string) map[string]*string {
+		t.Helper()
+
+		p, err := clusters.BeginUpdateTags(ctx, "rg-1", "k8s-tags", armcontainerservice.TagsObject{Tags: tags}, nil)
+		if err != nil {
+			t.Fatalf("BeginUpdateTags: %v", err)
+		}
+		if _, err := p.PollUntilDone(ctx, nil); err != nil {
+			t.Fatalf("UpdateTags: %v", err)
+		}
+
+		got, err := clusters.Get(ctx, "rg-1", "k8s-tags", nil)
+		if err != nil {
+			t.Fatalf("Get: %v", err)
+		}
+		return got.ManagedCluster.Tags
+	}
+
+	checkKept := func(tags map[string]*string) {
+		t.Helper()
+		if len(tags) != 1 || tags["keep"] == nil || *tags["keep"] != "1" {
+			t.Fatalf("expected PATCH without tags to keep keep=1, got %v", tags)
+		}
+	}
+
+	checkKept(patch(nil))
+	checkKept(patch(map[string]*string{"keep": to.Ptr("1")}))
+
+	if tags := patch(map[string]*string{}); len(tags) != 0 {
+		t.Fatalf("expected empty tags object to clear tags, got %v", tags)
+	}
+}
