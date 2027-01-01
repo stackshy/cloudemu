@@ -308,31 +308,20 @@ type decodedEntity struct {
 }
 
 func readAtomEntity(r *http.Request) (*decodedEntity, error) {
+	return (atomDecoder{}).decodeEntity(r.Body)
+}
+
+type atomDecoder struct{}
+
+func (dec atomDecoder) decodeEntity(r io.Reader) (*decodedEntity, error) {
 	var out *decodedEntity
 
-	err := (atomDecoder{}).decodeEntryContent(r.Body, func(dec *xml.Decoder, se *xml.StartElement) error {
-		switch se.Name.Local {
-		case "QueueDescription":
-			var d atomQueueDescription
-			if err := dec.DecodeElement(&d, se); err != nil {
-				return err
-			}
+	err := dec.decodeEntryContent(r, func(xdec *xml.Decoder, se *xml.StartElement) error {
+		var derr error
 
-			out = &decodedEntity{kind: atomKindQueue, queue: queueSettingsFromAtom(&d)}
+		out, derr = dec.decodeEntityElement(xdec, se)
 
-			return nil
-		case "TopicDescription":
-			var d atomTopicDescription
-			if err := dec.DecodeElement(&d, se); err != nil {
-				return err
-			}
-
-			out = &decodedEntity{kind: atomKindTopic, topic: topicSettingsFromAtom(&d)}
-
-			return nil
-		default:
-			return fmt.Errorf("%w: %s", errUnsupportedEntityDescription, se.Name.Local)
-		}
+		return derr
 	})
 	if err != nil {
 		return nil, err
@@ -341,7 +330,26 @@ func readAtomEntity(r *http.Request) (*decodedEntity, error) {
 	return out, nil
 }
 
-type atomDecoder struct{}
+func (atomDecoder) decodeEntityElement(xdec *xml.Decoder, se *xml.StartElement) (*decodedEntity, error) {
+	switch se.Name.Local {
+	case "QueueDescription":
+		var d atomQueueDescription
+		if err := xdec.DecodeElement(&d, se); err != nil {
+			return nil, err
+		}
+
+		return &decodedEntity{kind: atomKindQueue, queue: queueSettingsFromAtom(&d)}, nil
+	case "TopicDescription":
+		var d atomTopicDescription
+		if err := xdec.DecodeElement(&d, se); err != nil {
+			return nil, err
+		}
+
+		return &decodedEntity{kind: atomKindTopic, topic: topicSettingsFromAtom(&d)}, nil
+	default:
+		return nil, fmt.Errorf("%w: %s", errUnsupportedEntityDescription, se.Name.Local)
+	}
+}
 
 func (dec atomDecoder) decodeEntryContent(r io.Reader, fn func(*xml.Decoder, *xml.StartElement) error) error {
 	xdec := xml.NewDecoder(io.LimitReader(r, atomMaxBodyBytes))
@@ -360,7 +368,43 @@ func (dec atomDecoder) decodeEntryContent(r io.Reader, fn func(*xml.Decoder, *xm
 		return err
 	}
 
-	return fn(xdec, child)
+	if err := fn(xdec, child); err != nil {
+		return err
+	}
+
+	return dec.finishAtomEnvelope(xdec)
+}
+
+func (atomDecoder) finishAtomEnvelope(xdec *xml.Decoder) error {
+	// Close <content> and then <entry>, verifying matching end tags.
+	if err := xdec.Skip(); err != nil {
+		return err
+	}
+
+	if err := xdec.Skip(); err != nil {
+		return err
+	}
+
+	for {
+		tok, err := xdec.Token()
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+
+		if err != nil {
+			return err
+		}
+
+		switch t := tok.(type) {
+		case xml.CharData:
+			if strings.TrimSpace(string(t)) != "" {
+				return errUnexpectedAtomRoot
+			}
+		case xml.Comment, xml.ProcInst:
+		default:
+			return errUnexpectedAtomRoot
+		}
+	}
 }
 
 func (atomDecoder) firstChildStartElement(dec *xml.Decoder) (*xml.StartElement, error) {

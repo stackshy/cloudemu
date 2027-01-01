@@ -272,6 +272,44 @@ func TestAtomAdminIssue2516AndCoexistence(t *testing.T) {
 		t.Fatalf("ancestor-ns rule body = %s, want stage", nsRuleBody)
 	}
 
+	// Truncated and mismatched Atom envelopes fail with 400 Atom XML and leave state unchanged.
+	for _, tc := range []struct {
+		name string
+		path string
+		body string
+	}{
+		{
+			name: "queue-truncated",
+			path: "/truncq?api-version=2021-05",
+			body: `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+				`<QueueDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"/>`,
+		},
+		{
+			name: "topic-mismatched",
+			path: "/badtopic?api-version=2021-05",
+			body: `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+				`<TopicDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"/></wrong></entry>`,
+		},
+		{
+			name: "sub-truncated",
+			path: "/events/Subscriptions/truncsub",
+			body: `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+				`<SubscriptionDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"/>`,
+		},
+		{
+			name: "rule-mismatched",
+			path: "/events/Subscriptions/sub1/Rules/badrule",
+			body: `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
+				`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect"/></content></wrong>`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			badResp, badBody := atomDo(t, ts, atomHost, http.MethodPut, tc.path, tc.body, nil, http.StatusBadRequest)
+			assertAtomXMLError(t, badResp, badBody, http.StatusBadRequest)
+			atomDo(t, ts, atomHost, http.MethodGet, tc.path, "", nil, http.StatusNotFound)
+		})
+	}
+
 	// Unsupported SQL parameters, non-string correlation properties, and unknown filter type return 501 Atom XML.
 	badSQLParams := `<entry xmlns="http://www.w3.org/2005/Atom"><content type="application/xml">` +
 		`<RuleDescription xmlns="http://schemas.microsoft.com/netservices/2010/10/servicebus/connect">` +
