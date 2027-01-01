@@ -15,9 +15,9 @@ import (
 	"google.golang.org/api/iterator"
 
 	"github.com/stackshy/cloudemu/v2"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // waitFwOp fails the test when a firewall mutation or its operation errors.
