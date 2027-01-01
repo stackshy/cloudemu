@@ -4740,6 +4740,7 @@ services/networking/driver.OCINetworkDetails.Defaults(string) OCIDefaultResource
 services/networking/driver.OCINetworkDetails.Scope(string) scope.Scope
 services/networking/driver.OCINetworkDetails.SetTags(string, map[string]string) error
 services/networking/driver.OCINetworkDetails.SetVCNDefinedTags(string, map[string]map[string]string) error
+services/networking/driver.OCINetworkDetails.SubnetDomainName(string) string
 services/networking/driver.OCINetworkDetails.VCNCIDRs(string) []string
 services/networking/driver.OCIRuleReplacer.ReplaceNetworkACLRules(context.Context, string, []NetworkACLRule) error
 services/networking/driver.OCIRuleReplacer.ReplaceRoutes(context.Context, string, []Route) error

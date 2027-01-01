@@ -180,7 +180,7 @@ func (h *Handler) toSubnetResponse(ctx context.Context, info *netdriver.SubnetIn
 		CIDRBlock:              info.CIDRBlock,
 		DisplayName:            tagOr(info.Tags, tagDisplayName, ""),
 		DNSLabel:               label,
-		SubnetDomainName:       domainName(label, "subnet.oraclevcn.com"),
+		SubnetDomainName:       h.extras.SubnetDomainName(info.ID),
 		AvailabilityDomain:     info.AvailabilityZone,
 		RouteTableID:           h.routeTableOf(ctx, info),
 		SecurityListIDs:        strings.Split(securityLists, ","),
