@@ -83,6 +83,10 @@ func TestRefusedRequests(t *testing.T) {
 	_, err := x.GetSavingsPlansUtilization(ctx, &explorer.SavingsPlansUtilizationInput{TimePeriod: june()})
 	assert.Equal(t, explorer.ReasonDataUnavailable, cerrors.ReasonOf(err))
 
+	err = filter(explorer.Expression{ProductAttributes: &struct{}{}})()
+	assert.True(t, cerrors.IsInvalidArgument(err))
+	assert.Equal(t, "Only AND of Dimensions is supported in the Filter", cerrors.Message(err))
+
 	_, err = explorer.New(inventory{}, nil, "").GetSavingsPlansCoverage(ctx,
 		&explorer.SavingsPlansCoverageInput{TimePeriod: june()})
 	assert.Equal(t, cerrors.Unimplemented, cerrors.GetCode(err), "without Savings Plans")
@@ -109,4 +113,63 @@ func TestReports(t *testing.T) {
 	values, err := x.GetDimensionValues(ctx, &explorer.DimensionValuesInput{Dimension: "SERVICE"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, values.TotalSize)
+}
+
+func TestFilter(t *testing.T) {
+	ctx := context.Background()
+	x := explorer.New(inventory{
+		{
+			Provider: "aws", Service: resourcediscovery.ServiceCompute, Type: resourcediscovery.TypeInstance,
+			ID: "i-east", Region: "us-east-1", SKU: "t3.micro", Tags: map[string]string{"env": "prod"},
+		},
+		{
+			Provider: "aws", Service: resourcediscovery.ServiceCompute, Type: resourcediscovery.TypeInstance,
+			ID: "i-west", Region: "eu-west-1", SKU: "t3.medium",
+		},
+	}, nil, "123456789012")
+
+	all, err := x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{TimePeriod: june(), Granularity: "MONTHLY"})
+	require.NoError(t, err)
+	require.Len(t, all.ResultsByTime, 1)
+
+	east, err := x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{Dimensions: &explorer.DimensionFilter{Key: "REGION", Values: []string{"us-east-1"}}},
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, all.ResultsByTime[0].Total["UnblendedCost"].Amount, east.ResultsByTime[0].Total["UnblendedCost"].Amount)
+
+	west, err := x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{Dimensions: &explorer.DimensionFilter{Key: "REGION", Values: []string{"eu-west-1"}}},
+	})
+	require.NoError(t, err)
+	assert.NotEqual(t, east.ResultsByTime[0].Total["UnblendedCost"].Amount, west.ResultsByTime[0].Total["UnblendedCost"].Amount)
+
+	tagged, err := x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{Tags: &explorer.TagFilter{Key: "env", Values: []string{"prod"}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, east.ResultsByTime[0].Total["UnblendedCost"].Amount, tagged.ResultsByTime[0].Total["UnblendedCost"].Amount)
+
+	acct, err := x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{Dimensions: &explorer.DimensionFilter{Key: "LINKED_ACCOUNT", Values: []string{"123456789012"}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, all.ResultsByTime[0].Total["UnblendedCost"].Amount, acct.ResultsByTime[0].Total["UnblendedCost"].Amount)
+
+	fc, err := x.GetCostForecast(ctx, &explorer.CostForecastInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{Tags: &explorer.TagFilter{MatchOptions: []string{"ABSENT"}}},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, west.ResultsByTime[0].Total["UnblendedCost"].Amount, fc.Total.Amount)
+
+	_, err = x.GetCostAndUsage(ctx, &explorer.CostAndUsageInput{
+		TimePeriod: june(), Granularity: "MONTHLY",
+		Filter: &explorer.Expression{ProductAttributes: &struct{}{}},
+	})
+	assert.True(t, cerrors.IsInvalidArgument(err))
 }

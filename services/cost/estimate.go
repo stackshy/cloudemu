@@ -2,6 +2,7 @@ package cost
 
 import (
 	"context"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/services/pricing"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -18,9 +19,10 @@ type Inventory interface {
 }
 
 // Line is one always-on resource with its estimated monthly USD cost. The
-// discovery attributes (Provider/Service/Type/Region) are carried through so a
-// wire handler can group the lines by whichever cloud-native dimension its API
-// exposes (service name, resource type, region, …) without re-pricing.
+// discovery attributes (Provider/Service/Type/Region/Tags) are carried through
+// so a wire handler can filter or group the lines by whichever cloud-native
+// dimension its API exposes (service name, resource type, region, tags, …)
+// without re-pricing.
 type Line struct {
 	Provider   string
 	Service    string
@@ -29,6 +31,7 @@ type Line struct {
 	ARN        string
 	Region     string
 	SKU        string
+	Tags       map[string]string
 	MonthlyUSD float64
 }
 
@@ -68,6 +71,7 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 			ARN:        r.ARN,
 			Region:     r.Region,
 			SKU:        r.SKU,
+			Tags:       maps.Clone(r.Tags),
 			MonthlyUSD: est,
 		})
 		total += est
@@ -81,14 +85,23 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 // the grouped FinOps responses build on, so callers never re-implement the
 // price-then-bucket walk.
 func ServiceMonthly(ctx context.Context, inv Inventory) (map[string]float64, error) {
+	return FilteredServiceMonthly(ctx, inv, nil)
+}
+
+// FilteredServiceMonthly is ServiceMonthly over the lines keep selects (every
+// line when keep is nil).
+func FilteredServiceMonthly(ctx context.Context, inv Inventory, keep LinePredicate) (map[string]float64, error) {
 	lines, _, err := Estimate(ctx, inv)
 	if err != nil {
 		return nil, err
 	}
 
 	out := make(map[string]float64, len(lines))
+
 	for i := range lines {
-		out[lines[i].Service] += lines[i].MonthlyUSD
+		if keep == nil || keep(&lines[i]) {
+			out[lines[i].Service] += lines[i].MonthlyUSD
+		}
 	}
 
 	return out, nil
