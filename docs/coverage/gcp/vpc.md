@@ -182,29 +182,6 @@ SubnetIPs is implemented by networking providers that own in-subnet address leas
 - `ReleaseSubnetIP`: ReleaseSubnetIP drops holder's lease; a RESERVED address it used returns to RESERVED with no users.
 - `ReserveSubnetIP`: ReserveSubnetIP leases want (or, when empty, the first free host address) in subnet to holder.
 
-### GCPNetworkRules
-
-GCPNetworkRules checks requests against the rules of the compute networking
-
-| Operation | Description |
-| --- | --- |
-| `CheckGCPAddressInsert` | CheckGCPAddressInsert checks the name and body of a new address. |
-| `CheckGCPFirewallActions` | CheckGCPFirewallActions checks the allowed and denied lists of a firewall |
-| `CheckGCPFirewallChange` | CheckGCPFirewallChange checks the fields a patch or update sends for the |
-| `CheckGCPFirewallInsert` | CheckGCPFirewallInsert checks the name and fields of a new firewall rule. |
-| `CheckGCPNetworkInsert` | CheckGCPNetworkInsert checks the name and settings of a new network. |
-| `CheckGCPNetworkPatch` | CheckGCPNetworkPatch checks the settings a patch changes on a network. |
-| `CheckGCPPeeringChange` | CheckGCPPeeringChange checks a request that updates or removes the peering |
-| `CheckGCPPeeringInsert` | CheckGCPPeeringInsert checks the fields of a new network peering. |
-| `CheckGCPRouteInsert` | CheckGCPRouteInsert checks the name and fields of a new route, and returns |
-| `CheckGCPRouterChange` | CheckGCPRouterChange checks the body a patch or update sends for the Cloud |
-| `CheckGCPRouterInsert` | CheckGCPRouterInsert checks the name and fields of a new Cloud Router. |
-| `CheckGCPSubnetworkExpansion` | CheckGCPSubnetworkExpansion checks that expanded is a valid primary range |
-| `CheckGCPSubnetworkInsert` | CheckGCPSubnetworkInsert checks the fields of a new subnetwork that do not |
-| `CheckGCPSubnetworkPatch` | CheckGCPSubnetworkPatch checks a patch of the subnetwork cur, and returns |
-| `CheckGCPSubnetworkRanges` | CheckGCPSubnetworkRanges checks a subnetwork's own ranges: the syntax, size |
-| `GCPFirewallDefaults` | GCPFirewallDefaults returns spec with an omitted network, direction and |
-
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.

@@ -20,11 +20,19 @@ type GCPSubnetPatch struct {
 	CIDRBlock  string
 	SetTags    map[string]string
 	RemoveTags []string
-	// RequireGeneration refuses a change without IfGeneration, as
-	// subnetworks.patch refuses a request without a fingerprint.
+	// Request, set by subnetworks.patch, holds what that call checks beyond
+	// the change itself.
+	Request *GCPSubnetPatchRequest
+}
+
+// GCPSubnetPatchRequest is what a subnetworks.patch request carries besides the
+// tags to change.
+type GCPSubnetPatchRequest struct {
+	// RequireGeneration refuses a change without IfGeneration, as the call
+	// refuses a request without a fingerprint.
 	RequireGeneration bool
-	// Purpose and StackType are the values a patch sends. They are checked and
-	// not stored.
+	// Purpose and StackType are the values sent. They are checked and not
+	// stored.
 	Purpose   string
 	StackType string
 	// EnableFlowLogs and LogConfig are merged over the stored flow log

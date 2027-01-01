@@ -258,14 +258,14 @@ func (m *Mock) PutGCPNetResource(_ context.Context, key driver.GCPNetKey, body j
 
 	switch key.Collection {
 	case driver.GCPColRouters:
-		if err := checkRouterPut(key, prior, obj); err != nil {
-			return err
+		if refused := checkRouterPut(key, prior, obj); refused != nil {
+			return refused
 		}
 
 		fillNATTimeouts(obj)
 	case driver.GCPColRoutes:
-		if err := prepareRoute(key, obj); err != nil {
-			return err
+		if refused := prepareRoute(key, obj); refused != nil {
+			return refused
 		}
 	}
 

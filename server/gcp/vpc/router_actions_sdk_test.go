@@ -129,7 +129,7 @@ func TestRouterNetworkImmutable(t *testing.T) {
 
 	for _, method := range []string{"PATCH", "PUT"} {
 		for _, network := range []string{
-			`"projects/` + testProject + `/global/networks/ghost"`, `"global/networks/rn-b"`,
+			`"global/networks/rn-b"`,
 			`"projects/other/global/networks/rn-a"`, `""`, `null`,
 		} {
 			st, b = rawCall(t, ts, method, router, `{"name":"rt","network":`+network+`}`)
@@ -138,6 +138,12 @@ func TestRouterNetworkImmutable(t *testing.T) {
 			if !strings.Contains(errMessage(b), "resource.network") {
 				t.Errorf("%s %s: message %q, want it to name resource.network", method, network, errMessage(b))
 			}
+		}
+
+		// An update first looks the network up, so a missing one is not found.
+		if method == "PUT" {
+			st, b = rawCall(t, ts, method, router, `{"name":"rt","network":"global/networks/ghost"}`)
+			wantCode(t, "PUT a missing network", st, 404, b)
 		}
 
 		for _, network := range []string{link, "projects/" + testProject + "/global/networks/rn-a", "global/networks/rn-a"} {

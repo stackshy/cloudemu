@@ -55,13 +55,16 @@ func TestPatchGCPSubnetRules(t *testing.T) {
 
 	patch := func(p driver.GCPSubnetPatch) error { return m.PatchGCPSubnet(ctx, sub.ID, p) }
 	stale := 7
+	logs := func(raw string) driver.GCPSubnetPatch {
+		return driver.GCPSubnetPatch{Request: &driver.GCPSubnetPatchRequest{LogConfig: json.RawMessage(raw)}}
+	}
 
-	wantRefusal(t, patch(driver.GCPSubnetPatch{RequireGeneration: true}), "Fingerprint is required.")
+	wantRefusal(t, patch(driver.GCPSubnetPatch{Request: &driver.GCPSubnetPatchRequest{RequireGeneration: true}}), "Fingerprint is required.")
 	wantRefusal(t, patch(driver.GCPSubnetPatch{IfGeneration: &stale}), "Precondition Failed")
 	wantRefusal(t, patch(driver.GCPSubnetPatch{CIDRBlock: "0.0.0.0/2"}), "mask from /4 to /29")
-	wantRefusal(t, patch(driver.GCPSubnetPatch{LogConfig: json.RawMessage(`{"flowSampling":2}`)}), "flowSampling")
+	wantRefusal(t, patch(logs(`{"flowSampling":2}`)), "flowSampling")
 
-	requireNoError(t, patch(driver.GCPSubnetPatch{LogConfig: json.RawMessage(`{"enable":true}`)}))
+	requireNoError(t, patch(logs(`{"enable":true}`)))
 
 	sub, err = m.FindSubnetworkGCP(ctx, "net-s0", "")
 	requireNoError(t, err)

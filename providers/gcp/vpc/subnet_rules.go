@@ -89,7 +89,7 @@ func (m *Mock) PatchGCPSubnet(ctx context.Context, id string, p driver.GCPSubnet
 // checkGeneration refuses a change made against another state of s.
 func checkGeneration(s *subnetData, p *driver.GCPSubnetPatch) error {
 	if p.IfGeneration == nil {
-		if p.RequireGeneration {
+		if p.Request != nil && p.Request.RequireGeneration {
 			return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCPReasonConditionNotMet,
 				"Invalid value for field 'resource.fingerprint': ''. Fingerprint is required.")
 		}
@@ -108,36 +108,9 @@ func checkGeneration(s *subnetData, p *driver.GCPSubnetPatch) error {
 // to remove. The caller holds peeringMu.
 func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.GCPSubnetPatch,
 ) (set map[string]string, remove []string, err error) {
-	set, remove = copyTags(p.SetTags), slices.Clone(p.RemoveTags)
-	if set == nil {
-		set = map[string]string{}
-	}
-
-	purpose := cur.Tags[driver.GCPSubnetPurposeTag]
-
-	if err := checkPurpose(p.Purpose); err != nil {
+	set, remove, err = patchedSubnetTags(cur, p)
+	if err != nil {
 		return nil, nil, err
-	}
-
-	if err := checkStackType(p.StackType); err != nil {
-		return nil, nil, err
-	}
-
-	if err := checkSubnetRole(set[driver.GCPSubnetRoleTag], purpose); err != nil {
-		return nil, nil, err
-	}
-
-	if p.EnableFlowLogs != nil || len(p.LogConfig) > 0 {
-		logs, err := mergeFlowLogs(p.EnableFlowLogs, p.LogConfig, cur.Tags[driver.GCPSubnetLogConfigTag], purpose)
-		if err != nil {
-			return nil, nil, err
-		}
-
-		if logs == "" {
-			remove = append(remove, driver.GCPSubnetLogConfigTag)
-		} else {
-			set[driver.GCPSubnetLogConfigTag] = logs
-		}
 	}
 
 	next := *cur
@@ -156,6 +129,47 @@ func (m *Mock) checkSubnetPatch(ctx context.Context, cur *subnetData, p *driver.
 	}
 
 	return set, remove, m.checkSubnetRanges(ctx, &next, secondaryRanges(&next))
+}
+
+// patchedSubnetTags checks the settings of p and returns the tags it sets and
+// removes, the merged flow log settings among them.
+func patchedSubnetTags(cur *subnetData, p *driver.GCPSubnetPatch) (set map[string]string, remove []string, err error) {
+	set, remove = copyTags(p.SetTags), slices.Clone(p.RemoveTags)
+	if set == nil {
+		set = map[string]string{}
+	}
+
+	var req driver.GCPSubnetPatchRequest
+	if p.Request != nil {
+		req = *p.Request
+	}
+
+	purpose := cur.Tags[driver.GCPSubnetPurposeTag]
+
+	for _, check := range []error{
+		checkPurpose(req.Purpose), checkStackType(req.StackType), checkSubnetRole(set[driver.GCPSubnetRoleTag], purpose),
+	} {
+		if check != nil {
+			return nil, nil, check
+		}
+	}
+
+	if req.EnableFlowLogs == nil && len(req.LogConfig) == 0 {
+		return set, remove, nil
+	}
+
+	logs, err := mergeFlowLogs(req.EnableFlowLogs, req.LogConfig, cur.Tags[driver.GCPSubnetLogConfigTag], purpose)
+
+	switch {
+	case err != nil:
+		return nil, nil, err
+	case logs == "":
+		remove = append(remove, driver.GCPSubnetLogConfigTag)
+	default:
+		set[driver.GCPSubnetLogConfigTag] = logs
+	}
+
+	return set, remove, nil
 }
 
 // checkExpansion checks the new primary range of an expansion: it strictly

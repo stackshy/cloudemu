@@ -784,14 +784,19 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 	// The provider checks the patch and applies it only while the subnetwork is
 	// still at the generation the fingerprint was read from.
 	set, remove := subnetPatchTags(&req)
-	patch := netdriver.GCPSubnetPatch{
-		SetTags: set, RemoveTags: remove, RequireGeneration: true, Purpose: req.Purpose, StackType: req.StackType,
+	patch := netdriver.GCPSubnetPatch{SetTags: set, RemoveTags: remove, Request: &netdriver.GCPSubnetPatchRequest{
+		RequireGeneration: true, Purpose: req.Purpose, StackType: req.StackType,
 		EnableFlowLogs: req.EnableFlowLogs, LogConfig: req.LogConfig,
-	}
+	}}
 
 	if req.Fingerprint != "" {
 		gen := subnetGeneration(s.Tags)
 		patch.IfGeneration = &gen
+
+		if err := h.gce.CheckSubnetworkPatchGCP(r.Context(), s.ID, req.Role, req.SecondaryIPRanges); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
 	}
 
 	if err := h.patchSubnet(r.Context(), s.ID, patch); err != nil {
