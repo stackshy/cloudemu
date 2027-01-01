@@ -1510,3 +1510,21 @@ type KeyPairImporter interface {
 type VolumeModifier interface {
 	ModifyVolume(ctx context.Context, input ModifyVolumeInput) (*VolumeModification, error)
 }
+
+// AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the
+// built-in run commands Azure lists for a location.
+type AzureRunCommands interface {
+	ListRunCommands(ctx context.Context, location string) ([]RunCommandDocument, error)
+	// GetRunCommand returns one command with its script, or NotFound.
+	GetRunCommand(ctx context.Context, location, id string) (*RunCommandDocument, error)
+}
+
+// RunCommandDocument describes a built-in run command of an Azure VM.
+type RunCommandDocument struct {
+	Schema      string
+	ID          string
+	OSType      string
+	Label       string
+	Description string
+	Script      []string
+}

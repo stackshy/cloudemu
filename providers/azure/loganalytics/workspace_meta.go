@@ -1,10 +1,13 @@
 package loganalytics
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"maps"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -29,6 +32,8 @@ const (
 type ARMState struct {
 	meta     *memstore.Store[*driver.WorkspaceMeta]
 	children *memstore.Store[*driver.ChildResource]
+	// writeMu keeps the read and the write of a workspace's settings together.
+	writeMu sync.Mutex
 }
 
 // NewARMState returns empty ARM state.
@@ -66,6 +71,9 @@ func ValidateWorkspace(sku string, retention int) error {
 // in the scope. The settings are replaced, as a PUT does; an empty location,
 // SKU or tag map and a zero retention keep the stored value.
 func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, bool, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
 	key := m.groupKey(cfg.Scope, cfg.Name)
 
 	sku := cfg.SKU
@@ -92,6 +100,59 @@ func (m *Mock) CreateOrUpdateWorkspace(ctx context.Context, cfg *driver.Workspac
 	meta := m.arm.UpsertMeta(key, info.ResourceID, cfg.Location, cfg.SKU, cfg.Settings)
 
 	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, created, nil
+}
+
+// UpdateWorkspace changes an existing workspace, or returns NotFound. Only the
+// fields cfg sets are changed.
+func (m *Mock) UpdateWorkspace(ctx context.Context, cfg *driver.WorkspaceConfig) (*driver.Workspace, error) {
+	m.arm.writeMu.Lock()
+	defer m.arm.writeMu.Unlock()
+
+	cur, err := m.GetWorkspace(ctx, cfg.Scope.Subscription, cfg.Scope.ResourceGroup, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
+
+	if cfg.SKU != "" || cfg.RetentionDays != 0 {
+		err = ValidateWorkspace(cmp.Or(cfg.SKU, cur.Meta.SKU), cmp.Or(cfg.RetentionDays, cur.RetentionDays))
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	info, err := m.UpdateLogGroup(ctx, cfg.LogGroupConfig)
+	if err != nil {
+		return nil, err
+	}
+
+	key := m.groupKey(cfg.Scope, cfg.Name)
+	settings := mergeSettings(&cur.Meta.Settings, &cfg.Settings)
+	meta := m.arm.UpsertMeta(key, info.ResourceID, cfg.Location, cfg.SKU, settings)
+
+	return &driver.Workspace{LogGroupInfo: *info, Meta: *meta}, nil
+}
+
+// mergeSettings lays the settings set in patch over old. Features are merged
+// key by key.
+func mergeSettings(old, patch *driver.WorkspaceSettings) driver.WorkspaceSettings {
+	out := *old
+
+	if len(patch.Features) > 0 {
+		features := maps.Clone(old.Features)
+		if features == nil {
+			features = map[string]any{}
+		}
+
+		maps.Copy(features, patch.Features)
+		out.Features = features
+	}
+
+	out.IngestionAccess = cmp.Or(patch.IngestionAccess, old.IngestionAccess)
+	out.QueryAccess = cmp.Or(patch.QueryAccess, old.QueryAccess)
+	out.ForceCmk = cmp.Or(patch.ForceCmk, old.ForceCmk)
+	out.DailyQuotaGb = cmp.Or(patch.DailyQuotaGb, old.DailyQuotaGb)
+
+	return out
 }
 
 // GetWorkspace returns the workspace of that name in the resource group, or

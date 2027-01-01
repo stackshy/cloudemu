@@ -82,6 +82,21 @@ func (a *API) Get(ctx context.Context, sub string, rg string, name string) (driv
 		func(ctx context.Context) (driver.Experiment, error) { return a.Mock.Get(ctx, sub, rg, name) })
 }
 
+func (a *API) GetTargetType(ctx context.Context, location string, name string) (*driver.TargetType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetTargetType(ctx, location, name)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "GetTargetType", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location, "name": name} },
+		func(ctx context.Context) (*driver.TargetType, error) {
+			return a.Mock.GetTargetType(ctx, location, name)
+		})
+}
+
 func (a *API) ListByResourceGroup(ctx context.Context, sub string, rg string) ([]driver.Experiment, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -108,4 +123,17 @@ func (a *API) ListBySubscription(ctx context.Context, sub string) ([]driver.Expe
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "ListBySubscription", CanFail: true},
 		func() map[string]any { return map[string]any{"sub": sub} },
 		func(ctx context.Context) ([]driver.Experiment, error) { return a.Mock.ListBySubscription(ctx, sub) })
+}
+
+func (a *API) ListTargetTypes(ctx context.Context, arg1 string) ([]driver.TargetType, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListTargetTypes(ctx, arg1)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "ListTargetTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"arg1": arg1} },
+		func(ctx context.Context) ([]driver.TargetType, error) { return a.Mock.ListTargetTypes(ctx, arg1) })
 }

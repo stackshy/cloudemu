@@ -164,6 +164,13 @@ AzureProximityPlacementGroups is an optional Azure-only capability for
 - `ListProximityPlacementGroups`: ListProximityPlacementGroups lists the groups of a subscription,
 - `PutProximityPlacementGroup`: PutProximityPlacementGroup creates or replaces the group. An unknown
 
+### AzureRunCommands
+
+AzureRunCommands is an OPTIONAL capability, discovered by type assertion: the
+
+- `GetRunCommand`: GetRunCommand returns one command with its script, or NotFound.
+- `ListRunCommands`
+
 ### AzureSSHKeyUpdater
 
 AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys

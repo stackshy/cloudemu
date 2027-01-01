@@ -210,8 +210,10 @@ func (h *Handler) serveDatabaseRoute(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	switch r.Method {
-	case http.MethodPut, http.MethodPatch:
+	case http.MethodPut:
 		h.putDatabase(w, r, rp, db)
+	case http.MethodPatch:
+		h.patchDatabase(w, r, rp, db)
 	case http.MethodGet:
 		h.getDatabase(w, r, rp, db)
 	case http.MethodDelete:

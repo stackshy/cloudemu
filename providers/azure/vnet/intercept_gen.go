@@ -1718,6 +1718,19 @@ func (a *API) ListNetworkInterfaces(ctx context.Context, resourceGroup string) (
 		})
 }
 
+func (a *API) ListServiceTags(ctx context.Context, location string) ([]driver.ServiceTag, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListServiceTags(ctx, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "ListServiceTags", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) ([]driver.ServiceTag, error) { return a.Mock.ListServiceTags(ctx, location) })
+}
+
 func (a *API) ModifyVPCEndpoint(ctx context.Context, id string, cfg driver.VPCEndpointConfig) (*driver.VPCEndpoint, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
