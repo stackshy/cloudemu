@@ -2,8 +2,8 @@
 // (Microsoft.SignalRService/signalR). Real armsignalr SignalRClient requests hit
 // this handler the same way they hit management.azure.com.
 //
-// Every operation is synchronous (sync-200/201): CreateOrUpdate, Delete and the
-// listKeys action complete in-line, so there is no long-running-operation
+// Every operation is synchronous: CreateOrUpdate, Delete and the listKeys and
+// restart actions complete in-line, so there is no long-running-operation
 // plumbing to wire.
 package signalr
 
@@ -58,7 +58,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Sub-resource POST actions on a named resource (listKeys, regenerateKey).
+	// Sub-resource POST actions on a named resource (listKeys, regenerateKey, restart).
 	if rp.SubResource != "" {
 		h.serveAction(w, r, &rp)
 		return
@@ -93,6 +93,13 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 	}
 
 	switch rp.SubResource {
+	case "restart":
+		if err := h.store.Restart(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	case "listKeys":
 		h.listKeys(w, r, rp)
 	case "regenerateKey":

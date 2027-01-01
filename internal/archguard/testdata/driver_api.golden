@@ -6026,6 +6026,7 @@ services/signalr/driver.SignalRService.Delete(context.Context, string, string, s
 services/signalr/driver.SignalRService.Get(context.Context, string, string, string) (SignalR, error)
 services/signalr/driver.SignalRService.ListByResourceGroup(context.Context, string, string) ([]SignalR, error)
 services/signalr/driver.SignalRService.ListBySubscription(context.Context, string) ([]SignalR, error)
+services/signalr/driver.SignalRService.Restart(context.Context, string, string, string) error
 services/spanner/driver.Spanner.ApplyDatabaseDdl(context.Context, string, UpdateDdlConfig) (*Database, *Operation, error)
 services/spanner/driver.Spanner.CopyBackup(context.Context, CopyBackupConfig) (*Backup, *Operation, error)
 services/spanner/driver.Spanner.CreateBackup(context.Context, *CreateBackupConfig) (*Backup, *Operation, error)
