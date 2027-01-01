@@ -43,7 +43,45 @@ func Parse(query string, params map[string]any) (*Statement, error) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "unexpected trailing token %q", p.peek().text)
 	}
 
+	for _, use := range p.paths {
+		if !use.resolved() {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "Identifier '%s' could not be resolved", rootAlias(use.path))
+		}
+	}
 	return stmt, nil
+}
+
+// Projections precede FROM, so resolve names after all enclosing queries are parsed.
+type queryScope struct {
+	stmt  *Statement
+	outer *queryScope
+}
+
+type pathUse struct {
+	scope *queryScope
+	path  *PathExpr
+}
+
+func (u pathUse) resolved() bool {
+	name := rootAlias(u.path)
+	if len(u.path.Parts) == 1 && strings.EqualFold(name, "undefined") {
+		return true
+	}
+	for scope := u.scope; scope != nil; scope = scope.outer {
+		stmt := scope.stmt
+		if stmt.From.InExpr == u.path && scope.outer == nil {
+			return true
+		}
+		if name == stmt.From.Alias {
+			return true
+		}
+		for _, join := range stmt.Joins {
+			if name == join.Alias {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type parser struct {
@@ -51,6 +89,8 @@ type parser struct {
 	pos    int
 	params map[string]any
 	alias  string
+	scope  *queryScope
+	paths  []pathUse
 }
 
 func (p *parser) peek() token { return p.toks[p.pos] }
@@ -111,6 +151,9 @@ func (p *parser) parseStatementMode(allowNoFrom bool) (*Statement, error) {
 	}
 
 	stmt := &Statement{Limit: -1}
+	p.scope = &queryScope{stmt: stmt, outer: p.scope}
+	defer func() { p.scope = p.scope.outer }()
+
 	stmt.Distinct = p.accept("DISTINCT")
 
 	if p.accept("TOP") {
@@ -192,7 +235,6 @@ func (p *parser) parseTail(stmt *Statement) error {
 		}
 
 		stmt.WhereExpr = pred
-		stmt.Where = toLegacyExpr(pred, stmt.From.Alias)
 	}
 
 	if p.accept("GROUP") {
@@ -358,6 +400,9 @@ func validateAndFinalize(stmt *Statement) error {
 	}
 
 	if len(stmt.GroupBy) > 0 {
+		if len(stmt.OrderBy) > 0 {
+			return cerrors.New(cerrors.InvalidArgument, "GROUP BY cannot be combined with ORDER BY")
+		}
 		return validateGroupByProjection(stmt)
 	}
 

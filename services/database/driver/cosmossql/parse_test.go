@@ -5,15 +5,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
 func TestParseSelectStar(t *testing.T) {
 	s, err := Parse("SELECT * FROM c", nil)
 	require.NoError(t, err)
 	assert.Equal(t, ProjStar, s.Proj.Kind)
-	assert.Nil(t, s.Where)
+	assert.Nil(t, s.WhereExpr)
 	assert.Equal(t, -1, s.Limit)
 }
 
@@ -21,16 +19,16 @@ func TestParseWhereEval(t *testing.T) {
 	s, err := Parse("SELECT * FROM c WHERE c.age >= @min AND c.status = 'active'",
 		map[string]any{"@min": float64(18)})
 	require.NoError(t, err)
-	require.NotNil(t, s.Where)
+	require.NotNil(t, s.WhereExpr)
 
-	match, err := expr.Eval(s.Where, map[string]any{"age": float64(20), "status": "active"})
+	match, err := s.EvalWhere(map[string]any{"age": float64(20), "status": "active"})
 	require.NoError(t, err)
 	assert.True(t, match)
 
-	match, _ = expr.Eval(s.Where, map[string]any{"age": float64(10), "status": "active"})
+	match, _ = s.EvalWhere(map[string]any{"age": float64(10), "status": "active"})
 	assert.False(t, match, "age below @min")
 
-	match, _ = expr.Eval(s.Where, map[string]any{"age": float64(20), "status": "archived"})
+	match, _ = s.EvalWhere(map[string]any{"age": float64(20), "status": "archived"})
 	assert.False(t, match, "wrong status")
 }
 
@@ -38,16 +36,16 @@ func TestParseInBetweenOrNot(t *testing.T) {
 	s, err := Parse("SELECT * FROM c WHERE c.n BETWEEN 1 AND 10 AND c.t IN ('a','b') AND NOT c.hidden = true", nil)
 	require.NoError(t, err)
 
-	match, _ := expr.Eval(s.Where, map[string]any{"n": float64(5), "t": "a", "hidden": false})
+	match, _ := s.EvalWhere(map[string]any{"n": float64(5), "t": "a", "hidden": false})
 	assert.True(t, match)
 
-	match, _ = expr.Eval(s.Where, map[string]any{"n": float64(50), "t": "a", "hidden": false})
+	match, _ = s.EvalWhere(map[string]any{"n": float64(50), "t": "a", "hidden": false})
 	assert.False(t, match, "n out of BETWEEN range")
 
-	match, _ = expr.Eval(s.Where, map[string]any{"n": float64(5), "t": "z", "hidden": false})
+	match, _ = s.EvalWhere(map[string]any{"n": float64(5), "t": "z", "hidden": false})
 	assert.False(t, match, "t not IN list")
 
-	match, _ = expr.Eval(s.Where, map[string]any{"n": float64(5), "t": "a", "hidden": true})
+	match, _ = s.EvalWhere(map[string]any{"n": float64(5), "t": "a", "hidden": true})
 	assert.False(t, match, "NOT hidden=true")
 }
 
@@ -74,7 +72,7 @@ func TestParseFunctions(t *testing.T) {
 		s, err := Parse(q, nil)
 		require.NoError(t, err, q)
 
-		got, err := expr.Eval(s.Where, item)
+		got, err := s.EvalWhere(item)
 		require.NoError(t, err, q)
 		assert.Equal(t, want, got, q)
 	}
@@ -145,11 +143,11 @@ func TestParseGuardedNot(t *testing.T) {
 		s, err := Parse(q, nil)
 		require.NoError(t, err, q)
 
-		got, err := expr.Eval(s.Where, present)
+		got, err := s.EvalWhere(present)
 		require.NoError(t, err, q)
 		assert.True(t, got, "present field should match: %s", q)
 
-		got, err = expr.Eval(s.Where, map[string]any{})
+		got, err = s.EvalWhere(map[string]any{})
 		require.NoError(t, err, q)
 		assert.False(t, got, "absent field must be excluded: %s", q)
 	}
@@ -158,10 +156,10 @@ func TestParseGuardedNot(t *testing.T) {
 	s, err := Parse("SELECT * FROM c WHERE NOT IS_DEFINED(c.x)", nil)
 	require.NoError(t, err)
 
-	got, _ := expr.Eval(s.Where, map[string]any{})
+	got, _ := s.EvalWhere(map[string]any{})
 	assert.True(t, got, "NOT IS_DEFINED matches an absent field")
 
-	got, _ = expr.Eval(s.Where, map[string]any{"x": float64(1)})
+	got, _ = s.EvalWhere(map[string]any{"x": float64(1)})
 	assert.False(t, got, "NOT IS_DEFINED excludes a present field")
 }
 
@@ -208,13 +206,13 @@ func TestEvalGroupByAndAggregates(t *testing.T) {
 
 	stmt, err := Parse(
 		"SELECT c.pk, COUNT(1) AS cnt, COUNT(c.n) AS definedN, SUM(c.n) AS s, AVG(c.n) AS av, MIN(c.n) AS lo, MAX(c.n) AS hi "+
-			"FROM c GROUP BY c.pk ORDER BY c.pk DESC", nil)
+			"FROM c GROUP BY c.pk", nil)
 	require.NoError(t, err)
 	assert.False(t, stmt.PagesByDocument())
 
 	got, err := stmt.Eval(items)
 	require.NoError(t, err)
-	assert.Equal(t, []any{
+	assert.ElementsMatch(t, []any{
 		map[string]any{"pk": "b", "cnt": float64(2), "definedN": float64(1), "s": float64(5), "av": float64(5), "lo": float64(5), "hi": float64(5)},
 		map[string]any{"pk": "a", "cnt": float64(2), "definedN": float64(2), "s": float64(10), "av": float64(5), "lo": float64(2), "hi": float64(8)},
 	}, got)
@@ -457,6 +455,41 @@ func TestEvalCodeRabbitRegressions(t *testing.T) {
 	}
 
 	ok, err := matchLike(brackets, brackets, "", false)
+	require.NoError(t, err)
+	assert.True(t, ok)
+}
+
+func TestQueryReviewRegressions(t *testing.T) {
+	for _, query := range []string{
+		"SELECT c.id FROM c WHERE NOT IS_DEFINED(name)",
+		"SELECT c.id FROM c WHERE id='1'",
+		"SELECT c.pk, COUNT(1) FROM c GROUP BY c.pk ORDER BY COUNT(1)",
+		"SELECT c.pk, EXISTS(SELECT VALUE c.id) AS e FROM c GROUP BY c.pk",
+		"SELECT VALUE EXISTS(SELECT VALUE bad.id) FROM c",
+	} {
+		_, err := Parse(query, nil)
+		require.Error(t, err, query)
+	}
+	items := []map[string]any{{"n": float64(10)}, {"n": float64(1)}, {"n": float64(1)}, {"n": "x"}, {}, {"n": false}}
+	for query, want := range map[string][]any{
+		"SELECT DISTINCT TOP 3 VALUE c.n FROM c ORDER BY c.n":          []any{false, float64(1), float64(10)},
+		"SELECT VALUE c.n FROM c WHERE c.n BETWEEN 1 AND 10":           []any{float64(10), float64(1), float64(1)},
+		"SELECT VALUE c.n FROM c WHERE EXISTS(SELECT VALUE undefined)": []any{},
+	} {
+		stmt, err := Parse(query, nil)
+		require.NoError(t, err)
+		got, err := stmt.Eval(items)
+		require.NoError(t, err)
+		assert.Equal(t, want, got, query)
+	}
+	stmt, err := Parse("SELECT VALUE c.n*c.n FROM c", nil)
+	require.NoError(t, err)
+	rows, err := stmt.Eval([]map[string]any{{"n": 1e200}})
+	require.NoError(t, err)
+	assert.Empty(t, rows)
+	stmt, err = Parse("SELECT VALUE t FROM t IN c.tags WHERE t='x'", nil)
+	require.NoError(t, err)
+	ok, err := stmt.EvalWhere(map[string]any{"tags": []any{"x"}})
 	require.NoError(t, err)
 	assert.True(t, ok)
 }

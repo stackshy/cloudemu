@@ -300,7 +300,9 @@ func (p *parser) parseIdentExpr() (Expr, error) {
 		return nil, err
 	}
 
-	return &PathExpr{Parts: parts}, nil
+	path := &PathExpr{Parts: parts}
+	p.paths = append(p.paths, pathUse{scope: p.scope, path: path})
+	return path, nil
 }
 
 func (p *parser) parseCallExpr(upper string) (Expr, error) {

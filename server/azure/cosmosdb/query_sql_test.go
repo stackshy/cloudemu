@@ -87,7 +87,7 @@ func TestSDKCosmosGroupByPagingAndErrors(t *testing.T) {
 
 	// GROUP BY returns all groups in a single page with no continuation token.
 	groupPager := cc.NewQueryItemsPager(
-		"SELECT c.pk, COUNT(1) AS cnt, SUM(c.n) AS total FROM c GROUP BY c.pk ORDER BY c.pk ASC",
+		"SELECT c.pk, COUNT(1) AS cnt, SUM(c.n) AS total FROM c GROUP BY c.pk",
 		azcosmos.NewPartitionKey(),
 		&azcosmos.QueryOptions{PageSizeHint: 1})
 	groupPage, err := groupPager.NextPage(ctx)
@@ -102,7 +102,7 @@ func TestSDKCosmosGroupByPagingAndErrors(t *testing.T) {
 		got = append(got, v)
 	}
 
-	assert.Equal(t, []any{
+	assert.ElementsMatch(t, []any{
 		map[string]any{"pk": "a", "cnt": float64(1), "total": float64(2)},
 		map[string]any{"pk": "b", "cnt": float64(2), "total": float64(10)},
 	}, got)
@@ -129,6 +129,17 @@ func TestSDKCosmosGroupByPagingAndErrors(t *testing.T) {
 	}
 
 	assert.Equal(t, []any{"t1", "t2"}, scoped)
+
+	for _, query := range []string{
+		"SELECT c.id FROM c WHERE NOT IS_DEFINED(name)",
+		"SELECT c.pk, COUNT(1) AS n FROM c GROUP BY c.pk ORDER BY COUNT(1)",
+	} {
+		pager := cc.NewQueryItemsPager(query, azcosmos.NewPartitionKey(), nil)
+		_, queryErr := pager.NextPage(ctx)
+		var badRequest *azcore.ResponseError
+		require.ErrorAs(t, queryErr, &badRequest)
+		assert.Equal(t, http.StatusBadRequest, badRequest.StatusCode)
+	}
 
 	// Mixing an ungrouped field with an aggregate without GROUP BY fails with 400 BadRequest.
 	badPager := cc.NewQueryItemsPager("SELECT c.pk, COUNT(1) FROM c", azcosmos.NewPartitionKey(), nil)

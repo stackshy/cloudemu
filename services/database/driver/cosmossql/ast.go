@@ -1,11 +1,5 @@
-// Package cosmossql parses and evaluates the faithful subset of the Cosmos DB
-// SQL (core NoSQL) query language used by the emulator, preserving the shared
-// expr AST in Statement.Where for classic predicates while evaluating full
-// Cosmos expressions (GROUP BY, JOIN, EXISTS, LIKE, arithmetic, literals,
-// multiple aggregates, ARRAY_LENGTH, CONCAT, ARRAY_CONTAINS) directly.
+// Package cosmossql parses and evaluates Cosmos DB SQL queries.
 package cosmossql
-
-import "github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 
 // ProjKind is the shape of a SELECT projection.
 type ProjKind int
@@ -42,8 +36,7 @@ type Statement struct {
 	Proj      Projection
 	From      FromClause
 	Joins     []JoinClause
-	Where     expr.Node // nil = match all or predicate requires WhereExpr
-	WhereExpr Expr      // nil = match all
+	WhereExpr Expr // nil = match all
 	GroupBy   []Expr
 	OrderBy   []OrderTerm
 	Offset    int

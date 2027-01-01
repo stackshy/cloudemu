@@ -20,7 +20,12 @@ type evalResult struct {
 
 func undefResult() evalResult { return evalResult{} }
 
-func def(v any) evalResult { return evalResult{val: v, defined: true} }
+func def(v any) evalResult {
+	if n, ok := v.(float64); ok && (math.IsInf(n, 0) || math.IsNaN(n)) {
+		return undefResult()
+	}
+	return evalResult{val: v, defined: true}
+}
 
 // Eval runs the full Cosmos SQL query (JOIN, WHERE, GROUP BY, aggregates,
 // ORDER BY, projection, DISTINCT, TOP/OFFSET/LIMIT) over items.
@@ -82,11 +87,11 @@ func rootAlias(e Expr) string {
 // EvalWhere reports whether a single document matches the query's JOIN and
 // WHERE clauses. It is used by patch precondition checks.
 func (s *Statement) EvalWhere(item map[string]any) (bool, error) {
-	if s.WhereExpr == nil && len(s.Joins) == 0 {
-		return true, nil
+	envs, err := s.initialEnvs([]map[string]any{item})
+	if err != nil {
+		return false, err
 	}
-
-	envs, err := s.expandJoins([]rowEnv{{s.From.Alias: item}})
+	envs, err = s.expandJoins(envs)
 	if err != nil {
 		return false, err
 	}
@@ -106,12 +111,7 @@ func (s *Statement) EvalWhere(item map[string]any) (bool, error) {
 }
 
 func (s *Statement) evalEnvs(envs []rowEnv) ([]any, error) {
-	expanded, err := s.expandJoins(envs)
-	if err != nil {
-		return nil, err
-	}
-
-	matched, err := s.filterEnvs(expanded)
+	matched, err := s.matchEnvs(envs)
 	if err != nil {
 		return nil, err
 	}
@@ -136,6 +136,26 @@ func (s *Statement) evalEnvs(envs []rowEnv) ([]any, error) {
 	}
 
 	return sqlPage(rows, s), nil
+}
+
+// Filter each document before expanding the next JOIN cross product.
+func (s *Statement) matchEnvs(envs []rowEnv) ([]rowEnv, error) {
+	if len(s.Joins) == 0 {
+		return s.filterEnvs(envs)
+	}
+	var matched []rowEnv
+	for _, env := range envs {
+		expanded, err := s.expandJoins([]rowEnv{env})
+		if err != nil {
+			return nil, err
+		}
+		rows, err := s.filterEnvs(expanded)
+		if err != nil {
+			return nil, err
+		}
+		matched = append(matched, rows...)
+	}
+	return matched, nil
 }
 
 func (s *Statement) expandJoins(envs []rowEnv) ([]rowEnv, error) {
@@ -258,12 +278,6 @@ func (s *Statement) evalGrouped(matched []rowEnv) ([]any, error) {
 	groups, err := s.buildGroups(matched)
 	if err != nil {
 		return nil, err
-	}
-
-	if len(s.OrderBy) > 0 {
-		if err := s.sortGroups(groups); err != nil {
-			return nil, err
-		}
 	}
 
 	out := make([]any, 0, len(groups))
@@ -1274,29 +1288,6 @@ func (s *Statement) sortEnvs(envs []rowEnv) error {
 	}
 
 	sortWithKeys(envs, keys, s.OrderBy)
-
-	return nil
-}
-
-func (s *Statement) sortGroups(groups []*rowGroup) error {
-	keys := make([][]evalResult, len(groups))
-
-	for i, g := range groups {
-		rowKeys := make([]evalResult, len(s.OrderBy))
-
-		for j, term := range s.OrderBy {
-			res, err := s.evalGroupExpr(term.Expr, g)
-			if err != nil {
-				return err
-			}
-
-			rowKeys[j] = res
-		}
-
-		keys[i] = rowKeys
-	}
-
-	sortWithKeys(groups, keys, s.OrderBy)
 
 	return nil
 }
