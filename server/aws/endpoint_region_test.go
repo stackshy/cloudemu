@@ -48,10 +48,11 @@ func TestRequestSentToAnotherRegionsEndpoint(t *testing.T) {
 
 		wantBody := "TableNames"
 		if want == http.StatusBadRequest {
-			wantBody = "InvalidSignatureException"
+			wantBody = "Credential should be scoped to a valid region."
 		}
 
-		if err != nil || resp.StatusCode != want || !strings.Contains(string(body), wantBody) {
+		if err != nil || resp.StatusCode != want || !strings.Contains(string(body), wantBody) ||
+			strings.Contains(string(body), "InvalidSignatureException") != (want == http.StatusBadRequest) {
 			t.Errorf("host %q: %d %s %v, want %d with %s", host, resp.StatusCode, body, err, want, wantBody)
 		}
 	}

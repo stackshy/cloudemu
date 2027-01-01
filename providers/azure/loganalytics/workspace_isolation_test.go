@@ -55,9 +55,14 @@ func TestDeleteWorkspaceWaitsForWriters(t *testing.T) {
 
 	m.arm.writeMu.Lock()
 
-	done := make(chan error, 1)
+	started, done := make(chan struct{}), make(chan error, 1)
 
-	go func() { done <- m.DeleteWorkspace(context.Background(), "sub", "rg", "ws1") }()
+	go func() {
+		close(started)
+		done <- m.DeleteWorkspace(context.Background(), "sub", "rg", "ws1")
+	}()
+
+	<-started
 
 	select {
 	case <-done:

@@ -25,6 +25,11 @@ func TestSDKCloudSQLListFiltersByUserLabel(t *testing.T) {
 			body.Settings.UserLabels = map[string]string{"env": env, "cost_center": "a1"}
 		}
 
+		// A key without the underscore is another label.
+		if name == "carts" {
+			body.Settings.UserLabels["costcenter"] = "b2"
+		}
+
 		if _, err := svc.Instances.Insert(project, body).Context(ctx).Do(); err != nil {
 			t.Fatalf("Insert %s: %v", name, err)
 		}
@@ -34,6 +39,9 @@ func TestSDKCloudSQLListFiltersByUserLabel(t *testing.T) {
 		"settings.userLabels.env:prod":                              {"orders"},
 		"settings.userLabels.env=dev":                               {"carts"},
 		"settings.userLabels.cost_center:a1":                        {"carts", "orders"},
+		"settings.userLabels.costcenter:b2":                         {"carts"},
+		"settings.userLabels.costcenter:a1":                         nil,
+		"settings.userLabels.cost_center:b2":                        nil,
 		"settings.userLabels.env:prod OR settings.userLabels.env:x": {"orders"},
 		"settings.userLabels.cost_center:a1 name:car":               {"carts"},
 		"state:RUNNABLE AND settings.tier:db-f1-micro":              {"carts", "orders", "plain"},

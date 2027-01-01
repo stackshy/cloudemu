@@ -15,7 +15,8 @@ import (
 // TestProjectNumberInNames names a project by its number in the path and in the
 // full resource names of the body, as a client set up with the number does.
 func TestProjectNumberInNames(t *testing.T) {
-	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	clock := config.NewFakeClock(time.Date(2027, 1, 1, 12, 0, 0, 0, time.UTC))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
@@ -46,12 +47,14 @@ func TestProjectNumberInNames(t *testing.T) {
 	send("batchGet", http.MethodPost, "/v1/"+docs+":batchGet", `{"documents":["`+docs+`/users/ann"]}`, `"name":"`+docs+`/users/ann"`)
 
 	send("create instance", http.MethodPost, "/v1/"+p+"/instances",
-		`{"instanceId":"inst-1","instance":{"config":"`+p+`/instanceConfigs/regional-us-central1","displayName":"Inst 1","nodeCount":1}}`, "")
-	send("create database", http.MethodPost, "/v1/"+spanner+"/databases", "{\"createStatement\":\"CREATE DATABASE `db-1`\"}", "")
+		`{"instanceId":"inst-1","instance":{"config":"`+p+`/instanceConfigs/regional-us-central1","displayName":"Inst 1","nodeCount":1}}`, `"config":"projects/demo/instanceConfigs/regional-us-central1"`)
+	send("create database", http.MethodPost, "/v1/"+spanner+"/databases", "{\"createStatement\":\"CREATE DATABASE `db-1`\"}", "projects/demo/instances/inst-1/databases/db-1")
 	send("create backup", http.MethodPost, "/v1/"+spanner+"/backups?backupId=bk-1",
-		`{"database":"`+spanner+`/databases/db-1","expireTime":"`+time.Now().Add(72*time.Hour).UTC().Format(time.RFC3339)+`"}`, "")
+		`{"database":"`+spanner+`/databases/db-1","expireTime":"`+clock.Now().Add(72*time.Hour).Format(time.RFC3339)+`"}`,
+		`"database":"projects/demo/instances/inst-1/databases/db-1"`)
 	send("restore backup", http.MethodPost, "/v1/"+spanner+"/databases:restore",
-		`{"databaseId":"db-2","backup":"`+spanner+`/backups/bk-1"}`, "")
+		`{"databaseId":"db-2","backup":"`+spanner+`/backups/bk-1"}`, "projects/demo/instances/inst-1/databases/db-2")
+	send("read restored database", http.MethodGet, "/v1/"+spanner+"/databases/db-2", "", `"backup":"projects/demo/instances/inst-1/backups/bk-1"`)
 
 	channel := send("create channel", http.MethodPost, "/v3/"+p+"/notificationChannels",
 		`{"type":"email","displayName":"mail","labels":{"email_address":"a@example.com"}}`, `"name"`)
@@ -64,6 +67,6 @@ func TestProjectNumberInNames(t *testing.T) {
 		"projects/demo/notificationChannels/"+id)
 
 	send("write log", http.MethodPost, "/v2/entries:write",
-		`{"logName":"`+p+`/logs/app","resource":{"type":"global"},"entries":[{"textPayload":"hi"}]}`, "")
+		`{"logName":"`+p+`/logs/app","resource":{"type":"global"},"entries":[{"textPayload":"hi"}]}`, "{}")
 	send("list logs", http.MethodGet, "/v2/"+p+"/logs", "", p+"/logs/app")
 }

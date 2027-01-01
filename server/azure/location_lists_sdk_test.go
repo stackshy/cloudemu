@@ -64,6 +64,13 @@ func TestSDKLocationLists(t *testing.T) {
 		t.Fatalf("run command: %+v", doc.RunCommandDocument)
 	}
 
+	lower, err := commands.Get(ctx, "eastus", "runshellscript", nil)
+	must(t, err)
+
+	if *lower.ID != "RunShellScript" || *lower.Label != *doc.Label || len(lower.Script) != len(doc.Script) {
+		t.Fatalf("run command by its name in lower case: %+v", lower.RunCommandDocument)
+	}
+
 	if _, err = commands.Get(ctx, "eastus", "NoSuchCommand", nil); err == nil {
 		t.Fatal("get of a missing run command succeeded")
 	}

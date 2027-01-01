@@ -207,9 +207,16 @@ func computeBodyByProjectID(numbers projectNumbers, r *http.Request) ([]byte, bo
 		return nil, false
 	}
 
-	out, err := json.Marshal(doc)
+	var out bytes.Buffer
 
-	return out, err == nil
+	// The default escapes &, < and > as six bytes each, which can push a body over
+	// the limit of its handler.
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false)
+
+	err = enc.Encode(doc)
+
+	return out.Bytes(), err == nil
 }
 
 // referencesByProjectID replaces the numbers in the references under v and

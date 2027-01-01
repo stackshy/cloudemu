@@ -6,6 +6,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -32,12 +33,12 @@ func TestHugePageSizeWithAToken(t *testing.T) {
 	}
 
 	for path, want := range map[string]struct {
-		field string
-		items int
+		field, id string
+		items     []string
 	}{
 		// The default project is in the list too.
-		"/v1/projects?pageSize=" + huge + "&pageToken=1":                                 {field: "projects", items: 3},
-		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second: {field: "managedZones", items: 1},
+		"/v1/projects?pageSize=" + huge + "&pageToken=1":                                 {"projects", "projectId", []string{"mock-project", "other", "third"}},
+		"/dns/v1/projects/demo/managedZones?maxResults=" + huge + "&pageToken=" + second: {"managedZones", "name", []string{"two"}},
 	} {
 		code, body := do(t, ts, http.MethodGet, path, "")
 
@@ -48,8 +49,16 @@ func TestHugePageSizeWithAToken(t *testing.T) {
 		}
 
 		items, _ := out[want.field].([]any)
-		if len(items) != want.items || out["nextPageToken"] != nil {
-			t.Errorf("GET %s = %s, want %d %s and no next page", path, body, want.items, want.field)
+		got := []string{}
+
+		for _, item := range items {
+			fields, _ := item.(map[string]any)
+			id, _ := fields[want.id].(string)
+			got = append(got, id)
+		}
+
+		if !slices.Equal(got, want.items) || out["nextPageToken"] != nil {
+			t.Errorf("GET %s = %v, next page %v; want %v and no next page", path, got, out["nextPageToken"], want.items)
 		}
 	}
 }

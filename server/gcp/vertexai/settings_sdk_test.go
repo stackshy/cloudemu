@@ -2,8 +2,9 @@ package vertexai_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http/httptest"
-	"strings"
+	"reflect"
 	"testing"
 
 	"google.golang.org/api/aiplatform/v1"
@@ -31,8 +32,16 @@ func settingsService(t *testing.T, cloud *gcpprovider.Provider) *aiplatform.Serv
 	return svc
 }
 
-// checkPoll polls a settings operation and checks the message it answers.
-func checkPoll(t *testing.T, svc *aiplatform.Service, name, message, value string) {
+// settingsAnswer is the setting in the response of an operation.
+type settingsAnswer struct {
+	Type               string         `json:"@type"`
+	Name               string         `json:"name"`
+	DisableCache       bool           `json:"disableCache"`
+	RAGManagedDBConfig map[string]any `json:"ragManagedDbConfig"`
+}
+
+// checkPoll polls a settings operation and checks the setting it answers.
+func checkPoll(t *testing.T, svc *aiplatform.Service, name string, want settingsAnswer) {
 	t.Helper()
 
 	op, err := svc.Projects.Locations.Operations.Get(name).Do()
@@ -41,9 +50,9 @@ func checkPoll(t *testing.T, svc *aiplatform.Service, name, message, value strin
 		return
 	}
 
-	got := strings.NewReplacer(" ", "", "\n", "").Replace(string(op.Response))
-	if !strings.Contains(got, "v1."+message+`"`) || !strings.Contains(got, value) {
-		t.Errorf("poll %s = %s, want a %s with %s", name, got, message, value)
+	var got settingsAnswer
+	if err := json.Unmarshal(op.Response, &got); err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("poll %s = %+v, %v; want %+v", name, got, err, want)
 	}
 }
 
@@ -69,7 +78,9 @@ func TestSDKSettings(t *testing.T) {
 		t.Fatalf("update cache config = %+v, %v", op, err)
 	}
 
-	checkPoll(t, svc, op.Name, "CacheConfig", `"disableCache":true`)
+	checkPoll(t, svc, op.Name, settingsAnswer{
+		Type: "type.googleapis.com/google.cloud.aiplatform.v1.CacheConfig", Name: cache, DisableCache: true,
+	})
 
 	tier, err := svc.Projects.Locations.GetRagEngineConfig(rag).Do()
 	if err != nil || tier.RagManagedDbConfig == nil || tier.RagManagedDbConfig.Basic == nil {
@@ -85,7 +96,10 @@ func TestSDKSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	checkPoll(t, svc, op.Name, "RagEngineConfig", `"scaled":{}`)
+	checkPoll(t, svc, op.Name, settingsAnswer{
+		Type: "type.googleapis.com/google.cloud.aiplatform.v1.RagEngineConfig", Name: rag,
+		RAGManagedDBConfig: map[string]any{"scaled": map[string]any{}},
+	})
 
 	if _, err := svc.Projects.Locations.UpdateRagEngineConfig(rag,
 		&aiplatform.GoogleCloudAiplatformV1RagEngineConfig{}).Do(); err == nil {

@@ -2,11 +2,10 @@ package alloydb_test
 
 import (
 	"context"
-	"io"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"testing"
 
 	"google.golang.org/api/alloydb/v1"
@@ -16,6 +15,26 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
+
+// errorStatus closes the response and returns the status in its error body.
+func errorStatus(t *testing.T, resp *http.Response) string {
+	t.Helper()
+
+	defer func() { _ = resp.Body.Close() }()
+
+	var out struct {
+		Error struct {
+			Code   int    `json:"code"`
+			Status string `json:"status"`
+		} `json:"error"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil || out.Error.Code != resp.StatusCode {
+		t.Errorf("error body = %+v, %v; want code %d", out, err, resp.StatusCode)
+	}
+
+	return out.Error.Status
+}
 
 // TestSDKSupportedDatabaseFlags is what the
 // google_alloydb_supported_database_flags data source reads.
@@ -35,8 +54,12 @@ func TestSDKSupportedDatabaseFlags(t *testing.T) {
 	}
 
 	byName := map[string]*alloydb.SupportedDatabaseFlag{}
+
+	var all []string
+
 	for _, f := range got.SupportedDatabaseFlags {
 		byName[f.FlagName] = f
+		all = append(all, f.FlagName)
 	}
 
 	if f := byName["max_connections"]; f == nil || f.IntegerRestrictions == nil || f.IntegerRestrictions.MaxValue == 0 {
@@ -52,8 +75,8 @@ func TestSDKSupportedDatabaseFlags(t *testing.T) {
 	var paged []string
 
 	for token := ""; ; {
-		page, err := svc.Projects.Locations.SupportedDatabaseFlags.List(parent).PageSize(2).PageToken(token).Do()
-		if err != nil || len(page.SupportedDatabaseFlags) == 0 || len(page.SupportedDatabaseFlags) > 2 {
+		page, err := svc.Projects.Locations.SupportedDatabaseFlags.List(parent).PageSize(1).PageToken(token).Do()
+		if err != nil || len(page.SupportedDatabaseFlags) != 1 {
 			t.Fatalf("page = %+v, %v", page, err)
 		}
 
@@ -66,20 +89,24 @@ func TestSDKSupportedDatabaseFlags(t *testing.T) {
 		}
 	}
 
-	if len(paged) != len(byName) {
-		t.Errorf("paged flags = %v, want all %d", paged, len(byName))
+	if !slices.Equal(paged, all) || len(byName) != len(all) {
+		t.Errorf("paged flags = %v, want each of %v once", paged, all)
 	}
 
-	for path, want := range map[string]int{"/unknown": http.StatusNotFound, "?scope=CONNECTION_POOL": http.StatusNotImplemented} {
+	for path, want := range map[string]struct {
+		code   int
+		status string
+	}{
+		"/unknown":               {http.StatusNotFound, "NOT_FOUND"},
+		"?scope=CONNECTION_POOL": {http.StatusNotImplemented, "UNIMPLEMENTED"},
+	} {
 		resp, err := http.Get(ts.URL + "/v1/" + parent + "/supportedDatabaseFlags" + path)
 		if err != nil {
 			t.Fatal(err)
 		}
 
-		_ = resp.Body.Close()
-
-		if resp.StatusCode != want {
-			t.Errorf("GET %s = %d, want %d", path, resp.StatusCode, want)
+		if status := errorStatus(t, resp); resp.StatusCode != want.code || status != want.status {
+			t.Errorf("GET %s = %d %s, want %+v", path, resp.StatusCode, status, want)
 		}
 	}
 
@@ -94,11 +121,8 @@ func TestSDKSupportedDatabaseFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	body, err := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-
-	if err != nil || resp.StatusCode != http.StatusMethodNotAllowed || !strings.Contains(string(body), "METHOD_NOT_ALLOWED") {
-		t.Errorf("POST = %d %s %v, want 405 METHOD_NOT_ALLOWED", resp.StatusCode, body, err)
+	if status := errorStatus(t, resp); resp.StatusCode != http.StatusMethodNotAllowed || status != "METHOD_NOT_ALLOWED" {
+		t.Errorf("POST = %d %s, want 405 METHOD_NOT_ALLOWED", resp.StatusCode, status)
 	}
 
 	if _, err := svc.Projects.Locations.SupportedDatabaseFlags.List("projects/ghost/locations/us-central1").Do(); err == nil {

@@ -27,6 +27,12 @@ const (
 // https://learn.microsoft.com/azure/azure-resource-manager/management/resource-name-rules
 var storeName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{3,48}[A-Za-z0-9]$`)
 
+const nameRule = "A store name has 5 to 50 letters, numbers and hyphens, no hyphen at either end and no three hyphens in a row."
+
+func validName(name string) bool {
+	return storeName.MatchString(name) && !strings.Contains(name, "---")
+}
+
 func deletedKey(name string) string { return deletedPrefix + strings.ToLower(name) }
 
 // isDeleted reports whether a stored record is a soft-deleted store.
@@ -79,7 +85,9 @@ func (m *Mock) remove(k string) bool {
 		return false
 	}
 
-	if softDeletes(s) {
+	// A name has one deleted store. State saved by an older version can hold two
+	// live stores with the same name; the one deleted first stays recoverable.
+	if _, held := m.deleted(s.Name); softDeletes(s) && !held {
 		kept := *s
 		now := m.clock.Now().UTC()
 		days := *retention(s)
@@ -106,6 +114,10 @@ func (m *Mock) live(name string) bool {
 // writable checks a create against the stores that hold the name. It returns the
 // deleted one when the request recovers it. The caller holds mu for writing.
 func (m *Mock) writable(sub, rg, name string, in *driver.Input) (*driver.ConfigurationStore, error) {
+	if !validName(name) {
+		return nil, cerrors.New(cerrors.InvalidArgument, nameRule)
+	}
+
 	if m.live(name) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "the name %q is already in use", name)
 	}
@@ -144,11 +156,8 @@ func sameLocation(a, b string) bool {
 // CheckName reports whether a new store can take a name. A name is taken by any
 // store, live or deleted, of any subscription.
 func (m *Mock) CheckName(_ context.Context, name string) (driver.NameAvailability, error) {
-	if !storeName.MatchString(name) || strings.Contains(name, "---") {
-		return driver.NameAvailability{
-			Reason:  reasonInvalid,
-			Message: "A store name has 5 to 50 letters, numbers and hyphens, no hyphen at either end and no three hyphens in a row.",
-		}, nil
+	if !validName(name) {
+		return driver.NameAvailability{Reason: reasonInvalid, Message: nameRule}, nil
 	}
 
 	m.mu.Lock()

@@ -27,6 +27,11 @@ const (
 
 // CreateTask stores a task on an existing queue.
 func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfig) (*driver.Task, error) {
+	requested := cfg.Name
+	if !strings.HasPrefix(requested, queue+"/tasks/") {
+		requested = scope.ByProjectID(requested, m.projectID)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -36,7 +41,7 @@ func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfi
 
 	now := m.opts.Clock.Now()
 
-	name, err := m.taskName(queue, cfg.Name)
+	name, err := m.taskName(queue, requested)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +88,7 @@ func (m *Mock) taskName(queue, name string) (string, error) {
 		return fmt.Sprintf("%s/tasks/%d", queue, m.opts.Clock.Now().UnixNano()), nil
 	}
 
-	prefix := queue + "/tasks/"
-	if !strings.HasPrefix(name, prefix) {
-		name = scope.ByProjectID(name, m.projectID)
-	}
-
-	id, ok := strings.CutPrefix(name, prefix)
+	id, ok := strings.CutPrefix(name, queue+"/tasks/")
 	if !ok || id == "" || strings.Contains(id, "/") {
 		return "", invalid("Task name %q must be of the form %s/tasks/{task}", name, queue)
 	}

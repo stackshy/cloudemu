@@ -67,24 +67,27 @@ func (m *Mock) prepareAlertPolicyLocked(parent string, doc map[string]any) error
 		return err
 	}
 
-	channels := strList(doc, fieldChannels)
-	if len(channels) == 0 {
-		return nil
+	return m.checkPolicyChannelsLocked(parent, strList(doc, fieldChannels))
+}
+
+// channelsByProjectID rewrites the channels of an alert policy that name their
+// project by number. It runs before gcpMu is taken: the lookup asks Resource
+// Manager.
+func (m *Mock) channelsByProjectID(kind, parent string, doc map[string]any) {
+	channels := list(doc, fieldChannels)
+	if kind != driver.GCPAlertPolicies || len(channels) == 0 {
+		return
 	}
 
-	refs := make([]any, len(channels))
+	refs := slices.Clone(channels)
 
-	for i, ref := range channels {
-		if !strings.HasPrefix(ref, parent+"/") {
-			ref = scope.ByProjectID(ref, m.projectID)
+	for i, c := range refs {
+		if ref, ok := c.(string); ok && !strings.HasPrefix(ref, parent+"/") {
+			refs[i] = scope.ByProjectID(ref, m.projectID)
 		}
-
-		channels[i], refs[i] = ref, ref
 	}
 
 	doc[fieldChannels] = refs
-
-	return m.checkPolicyChannelsLocked(parent, channels)
 }
 
 // checkAlertStrategy validates the durations of a policy's alert strategy.

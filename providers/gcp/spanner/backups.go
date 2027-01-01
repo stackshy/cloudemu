@@ -85,18 +85,18 @@ func (m *Mock) CreateBackup(_ context.Context, cfg *spdriver.CreateBackupConfig)
 
 // addBackup saves the backup of cfg and returns a copy.
 func (m *Mock) addBackup(cfg *spdriver.CreateBackupConfig) (*spdriver.Backup, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if err := m.checkNewBackup(cfg.Name, cfg.ExpireTime); err != nil {
-		return nil, err
-	}
-
 	instance, _, _ := strings.Cut(cfg.Name, "/backups/")
 	database := cfg.Database
 
 	if !strings.HasPrefix(database, instance+"/databases/") {
 		database = scope.ByProjectID(database, m.projectID)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := m.checkNewBackup(cfg.Name, cfg.ExpireTime); err != nil {
+		return nil, err
 	}
 
 	if !strings.HasPrefix(database, instance+"/databases/") {
@@ -141,18 +141,20 @@ func (m *Mock) CopyBackup(_ context.Context, cfg spdriver.CopyBackupConfig) (*sp
 	return m.recordBackup(b, spdriver.OpCopyBackup, cfg.SourceBackup)
 }
 
-// backupNamed finds the backup a request refers to, whose project can be named by
-// number. The caller holds the lock.
-func (m *Mock) backupNamed(name string) (spdriver.Backup, bool) {
+// backupNamed finds the backup a request refers to by the name it sent, or by
+// byID, the same name with the project's ID in place of its number.
+func (m *Mock) backupNamed(name, byID string) (spdriver.Backup, bool) {
 	if b, ok := m.backups.Get(name); ok {
 		return b, true
 	}
 
-	return m.backups.Get(scope.ByProjectID(name, m.projectID))
+	return m.backups.Get(byID)
 }
 
 // addBackupCopy saves the copy cfg asks for and returns a copy of it.
 func (m *Mock) addBackupCopy(cfg *spdriver.CopyBackupConfig) (*spdriver.Backup, error) {
+	sourceByID := scope.ByProjectID(cfg.SourceBackup, m.projectID)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -160,7 +162,7 @@ func (m *Mock) addBackupCopy(cfg *spdriver.CopyBackupConfig) (*spdriver.Backup, 
 		return nil, err
 	}
 
-	source, ok := m.backupNamed(cfg.SourceBackup)
+	source, ok := m.backupNamed(cfg.SourceBackup, sourceByID)
 	if !ok {
 		return nil, notFound("backup", cfg.SourceBackup)
 	}
@@ -308,6 +310,8 @@ func (m *Mock) RestoreDatabase(_ context.Context, name, backup string) (*spdrive
 
 // addRestored saves the database name with the content of backup.
 func (m *Mock) addRestored(name, backup string) (*spdriver.Database, error) {
+	backupByID := scope.ByProjectID(backup, m.projectID)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -316,7 +320,7 @@ func (m *Mock) addRestored(name, backup string) (*spdriver.Database, error) {
 		return nil, err
 	}
 
-	b, ok := m.backupNamed(backup)
+	b, ok := m.backupNamed(backup, backupByID)
 	if !ok {
 		return nil, notFound("backup", backup)
 	}

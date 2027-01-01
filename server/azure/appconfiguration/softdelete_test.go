@@ -42,7 +42,7 @@ func TestWireSoftDelete(t *testing.T) {
 		{"create over it", "PUT", store, body, http.StatusConflict, ""},
 		{"recover", "PUT", store, `{"location":"eastus","sku":{"name":"standard"},"properties":{"createMode":"Recover"}}`, 201, ""},
 		{"delete again", "DELETE", store, "", 200, ""},
-		{"longer purge path", "POST", deleted + "/purge/extra", "", 404, ""},
+		{"longer purge path", "POST", deleted + "/purge/extra", "", 404, `"code":"InvalidResourceType"`},
 		{"still there", "GET", deleted, "", 200, ""},
 		{"purge", "POST", deleted + "/purge", "", 200, ""},
 		{"gone", "GET", deleted, "", 404, ""},

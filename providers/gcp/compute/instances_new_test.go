@@ -307,7 +307,8 @@ func TestNewImageGCPDiskByProjectNumber(t *testing.T) {
 
 	newDisk(t, m, &driver.GCPNewDisk{Name: "root", Zone: testZone, SizeGb: 30})
 
-	_, err := m.NewImageGCP(t.Context(),
+	cfg, err := m.NewImageGCP(t.Context(),
 		&driver.GCPNewImage{Name: "img", SourceDisk: "projects/42/zones/" + testZone + "/disks/root"})
 	require.NoError(t, err)
+	assert.Equal(t, "30", cfg.Tags[driver.GCPImageDiskSizeGbTag])
 }

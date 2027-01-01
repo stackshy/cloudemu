@@ -90,6 +90,11 @@ func TestProjectNumberInReferences(t *testing.T) {
 		t.Errorf("image from a disk: %v", err)
 	}
 
+	if img, err := svc.Images.Get("demo", "img1").Do(); err != nil || img.DiskSizeGb != 10 ||
+		!strings.HasSuffix(img.SourceDisk, "/projects/demo/zones/us-central1-a/disks/disk1") {
+		t.Errorf("image = %+v, %v; want 10 GB from disk1", img, err)
+	}
+
 	resp, err := http.Post(ts.URL+"/v2/projects/demo/locations/us-central1/services?serviceId=svc", "application/json",
 		strings.NewReader(`{"template":{"containers":[{"image":"gcr.io/demo/app"}]}}`))
 	if err != nil {
@@ -114,5 +119,43 @@ func TestProjectNumberInReferences(t *testing.T) {
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "svc", Region: "us-central1"}},
 	}).TriggerId("trig1").Do(); err != nil {
 		t.Errorf("trigger on a channel: %v", err)
+	}
+
+	trigger, err := events.Projects.Locations.Triggers.Get("projects/demo/locations/us-central1/triggers/trig1").Do()
+	if err != nil || trigger.Channel != loc+"/channels/chan1" {
+		t.Errorf("trigger = %+v, %v; want chan1", trigger, err)
+	}
+}
+
+// TestProjectNumberKeepsTheBodySize sends a body that only fits the limit of its
+// handler while its ampersands are not escaped.
+func TestProjectNumberKeepsTheBodySize(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	const zone = "/compute/v1/projects/demo/zones/us-central1-a"
+
+	if code, body := do(t, ts, http.MethodPost, zone+"/disks", `{"name":"disk1","sizeGb":"10"}`); code != http.StatusOK {
+		t.Fatalf("create disk: %d %s", code, body)
+	}
+
+	script := strings.Repeat("&", 180_000)
+	disk := "projects/" + cloud.ResourceManager.NumberForID("demo") + "/zones/us-central1-a/disks/disk1"
+
+	code, body := do(t, ts, http.MethodPost, zone+"/instances", `{"name":"vm1","machineType":"zones/us-central1-a/machineTypes/e2-micro",`+
+		`"disks":[{"boot":true,"source":"`+disk+`"}],"metadata":{"items":[{"key":"script","value":"`+script+`"}]}}`)
+	if code != http.StatusOK {
+		t.Fatalf("create instance: %d %.300s", code, body)
+	}
+
+	svc, err := compute.NewService(context.Background(), option.WithEndpoint(ts.URL+"/compute/v1/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	vm, err := svc.Instances.Get("demo", "us-central1-a", "vm1").Do()
+	if err != nil || vm.Metadata == nil || len(vm.Metadata.Items) != 1 || *vm.Metadata.Items[0].Value != script {
+		t.Errorf("the metadata of vm1 changed: %v", err)
 	}
 }
