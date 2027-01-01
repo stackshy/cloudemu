@@ -13,7 +13,16 @@ import (
 // Gateway operation: the resource as the call left it, google.protobuf.Empty
 // after a delete, and the OperationMetadata.
 func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metadata json.RawMessage, err error) {
-	metadata = operationMetadata(apiV1, op.Created, op.Target, op.Type)
+	// The shared poller serves /v1/ only. Detail is the version that started
+	// the operation, absent when a Go caller started it.
+	started := apiV1
+	if op.Detail != nil {
+		if err = json.Unmarshal(op.Detail, &started); err != nil {
+			return nil, nil, err
+		}
+	}
+
+	metadata = operationMetadata(apiV1, started, op.Created, op.Target, op.Type)
 
 	if op.Result == nil {
 		return gcprest.EmptyAny(), metadata, nil
@@ -31,10 +40,17 @@ func (h *Handler) RenderOperationResult(op *opdriver.Operation) (response, metad
 	return response, metadata, err
 }
 
-func operationMetadata(version string, created time.Time, target, verb string) json.RawMessage {
+// operationMetadata is the OperationMetadata in the proto package of the
+// version the client calls. Its apiVersion is the one that started the
+// operation.
+func operationMetadata(version, started string, created time.Time, target, verb string) json.RawMessage {
+	if started == "" {
+		started = version
+	}
+
 	return gcprest.VersionedOperationMetadata(
 		"type.googleapis.com/google.cloud.apigateway."+version+".OperationMetadata",
-		version, created, target, verb)
+		started, created, target, verb)
 }
 
 // operationResponse is the Any of the resource at target, in the proto package

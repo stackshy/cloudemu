@@ -209,7 +209,7 @@ func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt *rou
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
 		Name: op.Name, Done: true,
-		Metadata: operationMetadata(rt.version, op.CreateTime, op.TargetName, op.Type),
+		Metadata: operationMetadata(rt.version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
 		Response: gcprest.EmptyAny(),
 	})
 }
@@ -243,7 +243,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt *rou
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
 		Name: op.Name, Done: true,
-		Metadata: operationMetadata(rt.version, op.CreateTime, op.TargetName, op.Type),
+		Metadata: operationMetadata(rt.version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
 		Response: resp,
 	})
 }
@@ -274,7 +274,7 @@ func writeResourceOperation(
 
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
 		Name: op.Name, Done: true,
-		Metadata: operationMetadata(version, op.CreateTime, op.TargetName, op.Type),
+		Metadata: operationMetadata(version, op.APIVersion, op.CreateTime, op.TargetName, op.Type),
 		Response: col.responseAny(version, raw),
 	})
 }
