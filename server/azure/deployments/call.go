@@ -29,7 +29,14 @@ func (h *Handler) reader(r *http.Request) template.ReferenceReader {
 	return func(id, apiVersion string) (map[string]any, error) {
 		rec := h.call(r, http.MethodGet, id, apiVersion, nil)
 
-		return decodeARMResponse(rec, id, "the resource '"+id+"' returned an unreadable body")
+		if rec.Code == http.StatusNotFound {
+			return nil, &template.Error{
+				Code:    template.CodeResourceNotFound,
+				Message: "The Resource '" + id + "' was not found.",
+			}
+		}
+
+		return decodeARMResponse(rec, "the resource '"+id+"' returned an unreadable body")
 	}
 }
 
@@ -53,18 +60,11 @@ func (h *Handler) listCaller(r *http.Request) template.ListCaller {
 
 		rec := h.call(r, http.MethodPost, strings.TrimRight(id, "/")+"/"+action, apiVersion, payload)
 
-		return decodeARMResponse(rec, id, "the action '"+action+"' on '"+id+"' returned an unreadable body")
+		return decodeARMResponse(rec, "the action '"+action+"' on '"+id+"' returned an unreadable body")
 	}
 }
 
-func decodeARMResponse(rec *httptest.ResponseRecorder, id, unreadableMsg string) (map[string]any, error) {
-	if rec.Code == http.StatusNotFound {
-		return nil, &template.Error{
-			Code:    template.CodeResourceNotFound,
-			Message: "The Resource '" + id + "' was not found.",
-		}
-	}
-
+func decodeARMResponse(rec *httptest.ResponseRecorder, unreadableMsg string) (map[string]any, error) {
 	if rec.Code < http.StatusOK || rec.Code >= http.StatusMultipleChoices {
 		code, msg := errorOf(rec.Code, rec.Body.Bytes())
 		return nil, &template.Error{Code: code, Message: msg}

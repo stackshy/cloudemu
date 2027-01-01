@@ -1,7 +1,6 @@
 package armtemplate
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 )
@@ -59,8 +58,6 @@ func (s *Session) Plan() ([]*Resource, error) {
 		}
 	}
 
-	s.c.copies = indexCopies(s.t.resources, all)
-
 	s.c.index = func(nameOrID string) (string, string, bool) {
 		for _, r := range all {
 			if strings.EqualFold(r.ID, nameOrID) {
@@ -83,48 +80,6 @@ func (s *Session) Plan() ([]*Resource, error) {
 }
 
 // linkDeps resolves every resource's declared and implicit dependencies.
-func indexCopies(rawResources []any, all []*Resource) map[string][]*Resource {
-	copies := map[string][]*Resource{}
-	registerCopyNames(rawResources, copies)
-
-	for _, r := range all {
-		if r.CopyName != "" {
-			key := strings.ToLower(r.CopyName)
-			copies[key] = append(copies[key], r)
-		}
-	}
-
-	for _, list := range copies {
-		slices.SortFunc(list, func(a, b *Resource) int {
-			return a.CopyIndex - b.CopyIndex
-		})
-	}
-
-	return copies
-}
-
-func registerCopyNames(rawResources []any, copies map[string][]*Resource) {
-	for _, raw := range rawResources {
-		m, ok := raw.(map[string]any)
-		if !ok {
-			continue
-		}
-
-		if cp, ok := m[keyCopy].(map[string]any); ok {
-			if name, ok := cp["name"].(string); ok && name != "" {
-				key := strings.ToLower(name)
-				if _, exists := copies[key]; !exists {
-					copies[key] = []*Resource{}
-				}
-			}
-		}
-
-		if children, ok := m[keyResources].([]any); ok {
-			registerCopyNames(children, copies)
-		}
-	}
-}
-
 func linkDeps(s *Session, all []*Resource) error {
 	for _, r := range all {
 		s.addImplicitDeps(r, all)

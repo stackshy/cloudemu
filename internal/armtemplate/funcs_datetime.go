@@ -143,7 +143,8 @@ func parseTimestamp(raw string) (time.Time, timestampFmt, error) {
 		time.DateTime,
 	} {
 		if t, err := time.Parse(layout, s); err == nil {
-			return t, detectTimestampFmt(s), nil
+			_, offset := t.Zone()
+			return t.In(time.FixedZone("", offset)), detectTimestampFmt(s), nil
 		}
 	}
 

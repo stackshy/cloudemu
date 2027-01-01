@@ -35,7 +35,6 @@ func addScope(t map[string]fn) {
 	t["managementgroupresourceid"] = eager("managementGroupResourceId", pair, varargs, fnManagementGroupResourceID)
 	t["extensionresourceid"] = eager("extensionResourceId", triple, varargs, fnExtensionResourceID)
 	t["reference"] = eager("reference", 1, triple, fnReference)
-	t["references"] = eager("references", 1, pair, fnReferences)
 	t["listkeys"] = eager("listKeys", pair, triple, func(c *Context, a []any) (any, error) {
 		return evalListAction(c, "listKeys", a)
 	})
@@ -413,7 +412,10 @@ func fnTenant(c *Context, _ []any) (any, error) {
 }
 
 func fnManagementGroup(c *Context, _ []any) (any, error) {
-	mg := cmp.Or(c.env.ManagementGroup, c.env.TenantID)
+	mg := c.env.ManagementGroup
+	if mg == "" {
+		return nil, fnError("managementGroup", "requires a management group deployment")
+	}
 
 	return map[string]any{
 		keyID:   "/providers/Microsoft.Management/managementGroups/" + mg,
@@ -423,7 +425,6 @@ func fnManagementGroup(c *Context, _ []any) (any, error) {
 			keyDisplayName: mg,
 			keyTenantID:    c.env.TenantID,
 			"details": map[string]any{
-				"parent":      map[string]any{keyID: "/providers/Microsoft.Management/managementGroups/" + mg},
 				"updatedBy":   cmp.Or(c.env.DeployerObjectID, "00000000-0000-0000-0000-000000000000"),
 				"updatedTime": c.now().Format("2006-01-02T15:04:05Z"),
 				"version":     int64(1),
@@ -540,46 +541,6 @@ func fnExtensionResourceID(_ *Context, a []any) (any, error) {
 	return base + tail, nil
 }
 
-func fnReferences(c *Context, a []any) (any, error) {
-	if c.env.Reader == nil {
-		return nil, fnError("references", "resource references are not available")
-	}
-
-	copyName := toStr(a[0])
-
-	resources, exists := c.copies[strings.ToLower(copyName)]
-	if !exists {
-		return nil, &Error{
-			Code:    CodeResourceNotFound,
-			Message: "The resource collection " + Quote(copyName) + " is not defined in the template.",
-		}
-	}
-
-	full := len(a) == pair && strings.EqualFold(toStr(a[1]), "Full")
-	out := make([]any, 0, len(resources))
-
-	for _, r := range resources {
-		body, err := c.env.Reader(r.ID, r.APIVersion)
-		if err != nil {
-			return nil, err
-		}
-
-		if full {
-			out = append(out, body)
-			continue
-		}
-
-		props, _ := body[keyProperties].(map[string]any)
-		if props == nil {
-			props = map[string]any{}
-		}
-
-		out = append(out, props)
-	}
-
-	return out, nil
-}
-
 func fnPickZones(c *Context, a []any) (any, error) {
 	zones := supportedZones(c, toStr(a[0]), toStr(a[1]), toStr(a[pair]))
 	if len(zones) == 0 {
@@ -639,7 +600,7 @@ func supportedZones(c *Context, namespace, resType, location string) []string {
 		return nil
 	}
 
-	if isNonZonalLocation(loc) || isNonZonalResourceType(ns, rt) {
+	if !zonalLocation(loc) || !zonalResourceType(ns, rt) {
 		return nil
 	}
 
@@ -654,27 +615,28 @@ func normalizeAzureLocation(loc string) string {
 	return strings.ReplaceAll(strings.ToLower(strings.TrimSpace(loc)), " ", "")
 }
 
-func isNonZonalLocation(loc string) bool {
+// Only advertise zones for known regional deployments.
+func zonalLocation(loc string) bool {
 	switch loc {
-	case "westus", "northcentralus", "westcentralus", "ukwest",
-		"westindia", "southindia", "australiasoutheast", "canadaeast",
-		"jioindiawest", "koreasouth", "francesouth", "germanynorth",
-		"norwaywest", "switzerlandwest", "uaecentral", "southafricawest":
+	case "eastus", "eastus2", "centralus", "southcentralus", "westus2", "westus3",
+		"australiaeast", "brazilsouth", "canadacentral", "centralindia", "francecentral",
+		"germanywestcentral", "israelcentral", "italynorth", "japaneast", "koreacentral",
+		"mexicocentral", "northeurope", "norwayeast", "polandcentral", "qatarcentral",
+		"southafricanorth", "southeastasia", "spaincentral", "swedencentral", "switzerlandnorth",
+		"uaenorth", "uksouth", "westeurope", "eastasia", "newzealandnorth", "indonesiacentral":
 		return true
-	default:
-		return false
 	}
+	return false
 }
 
-func isNonZonalResourceType(ns, rt string) bool {
-	switch ns {
-	case "microsoft.cdn", "microsoft.dns", "microsoft.resources", "microsoft.authorization", "microsoft.managedidentity":
+func zonalResourceType(ns, rt string) bool {
+	switch ns + "/" + rt {
+	case "microsoft.compute/virtualmachines", "microsoft.compute/virtualmachinescalesets",
+		"microsoft.compute/disks", "microsoft.network/publicipaddresses", "microsoft.network/loadbalancers",
+		"microsoft.network/applicationgateways", "microsoft.containerservice/managedclusters":
 		return true
-	case "microsoft.network":
-		return rt == "dnszones" || rt == "privatednszones" || rt == "trafficmanagerprofiles"
-	default:
-		return false
 	}
+	return false
 }
 
 func providerIsGlobalOnly(lookup ProviderLookup, namespace, resType string) bool {

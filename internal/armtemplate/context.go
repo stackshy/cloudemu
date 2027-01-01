@@ -74,7 +74,6 @@ type Context struct {
 	resolving map[string]bool
 	frames    []copyFrame
 	index     resourceIndex
-	copies    map[string][]*Resource
 	lambdas   []map[string]any
 }
 

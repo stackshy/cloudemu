@@ -56,6 +56,11 @@ func parseLambdaArg(fnName string, n *node, minParams, maxParams int) (lambdaExp
 			return lambdaExpr{}, fnError(fnName, "lambda() variable names must be string literals")
 		}
 
+		for _, prev := range params[:i] {
+			if strings.EqualFold(prev, n.args[i].str) {
+				return lambdaExpr{}, fnError(fnName, "duplicate lambda variable name")
+			}
+		}
 		params[i] = n.args[i].str
 	}
 

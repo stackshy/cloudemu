@@ -425,8 +425,7 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 		{"[environment().resourceManager]", "https://management.azure.com/"},
 		{"[tenant().tenantId]", "tenant-1"},
 		{"[tenant().id]", "/tenants/tenant-1"},
-		{"[managementGroup().name]", "tenant-1"},
-		{"[managementGroup().id]", "/providers/Microsoft.Management/managementGroups/tenant-1"},
+
 		{"[deployer().tenantId]", "tenant-1"},
 		{"[tenantResourceId('Microsoft.Authorization/roleDefinitions','r1')]", "/providers/Microsoft.Authorization/roleDefinitions/r1"},
 		{"[managementGroupResourceId('Microsoft.Authorization/policyDefinitions','p1')]",
@@ -435,6 +434,12 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 			"/providers/Microsoft.Management/managementGroups/mg-a/providers/Microsoft.Authorization/policyDefinitions/p1"},
 		{"[extensionResourceId(resourceGroup().id,'Microsoft.Authorization/locks','l1')]",
 			"/subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Authorization/locks/l1"},
+		{"[uri('https://x.org/t/','%2Fchild')]", "https://x.org/t/%2Fchild"},
+		{"[pickZones('Microsoft.Compute','virtualMachines','brazilsoutheast')]", []any{}},
+		{"[pickZones('Microsoft.Compute','unknown','eastus')]", []any{}},
+		{"[filter(createArray(9,8),lambda('x','i',equals(lambdaVariables('i'),1)))]", []any{int64(8)}},
+		{"[reduce(createArray(9,8),0,lambda('a','x','i',add(lambdaVariables('a'),lambdaVariables('i'))))]", int64(1)},
+		{"[toObject(createArray('a','b'),lambda('x',lambdaVariables('x')),lambda('x','i',lambdaVariables('i')))]", map[string]any{"a": int64(0), "b": int64(1)}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus')]", []any{"1"}},
 		{"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,1)]", []any{"2", "3"}},
 		{"[pickZones('Microsoft.Cdn','profiles','westus2')]", []any{}},
@@ -443,6 +448,7 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 
 	c := testContext(t)
 	for _, bad := range []string{
+		"[managementGroup().name]", "[managementGroup().id]", "[references('loop')]", "[map(createArray(9),lambda('x','X',lambdaVariables('x')))]",
 		"[pickZones('Microsoft.Compute','virtualMachines','eastus',2,2)]",
 		"[pickZones('Microsoft.Compute','virtualMachines','eastus',4)]",
 		"[pickZones('Microsoft.Compute','virtualMachines','eastus',0)]",
@@ -542,91 +548,6 @@ func TestListKeysAndListActions(t *testing.T) {
 
 	if _, err := testContext(t).evalValue("[listKeys('/subscriptions/x/providers/Microsoft.Storage/storageAccounts/sa1','2023-01-01')]"); err == nil {
 		t.Error("listKeys without List caller should fail")
-	}
-}
-
-func TestReferencesFunction(t *testing.T) {
-	tpl, err := Parse([]byte(`{
-		"$schema":"s","contentVersion":"1.0.0.0",
-		"resources":[
-			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sa', copyIndex())]","location":"eastus",
-			 "copy":{"name":"stLoop","count":2}}
-		]
-	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	s, err := tpl.NewSession(&Env{
-		Subscription: testSub, TenantID: "t1", ResourceGroup: "rg1", Location: "eastus",
-		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
-		Reader: func(id, _ string) (map[string]any, error) {
-			return map[string]any{"id": id, "properties": map[string]any{"endpoint": "https://" + id}}, nil
-		},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := s.Plan(); err != nil {
-		t.Fatal(err)
-	}
-
-	props, err := s.c.evalValue("[references('stLoop')]")
-	if err != nil {
-		t.Fatalf("references: %v", err)
-	}
-
-	wantProps := []any{
-		map[string]any{"endpoint": "https:///subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/sa0"},
-		map[string]any{"endpoint": "https:///subscriptions/" + testSub + "/resourceGroups/rg1/providers/Microsoft.Storage/storageAccounts/sa1"},
-	}
-	if !reflect.DeepEqual(props, wantProps) {
-		t.Fatalf("references = %#v, want %#v", props, wantProps)
-	}
-
-	full, err := s.c.evalValue("[references('stLoop','Full')[1].id]")
-	if err != nil || !strings.HasSuffix(toStr(full), "/sa1") {
-		t.Fatalf("references Full[1].id = %v, %v", full, err)
-	}
-
-	if _, err := s.c.evalValue("[references('missingLoop')]"); err == nil {
-		t.Error("references for unknown loop should fail")
-	}
-
-	emptyTpl, err := Parse([]byte(`{
-		"$schema":"s","contentVersion":"1.0.0.0",
-		"resources":[
-			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sa', copyIndex())]","location":"eastus",
-			 "copy":{"name":"zeroLoop","count":0}},
-			{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"[concat('sb', copyIndex())]","location":"eastus",
-			 "condition":false,"copy":{"name":"skippedLoop","count":2}}
-		]
-	}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	emptySess, err := emptyTpl.NewSession(&Env{
-		Subscription: testSub, TenantID: "t1", ResourceGroup: "rg1", Location: "eastus",
-		Start: time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
-		Reader: func(id, _ string) (map[string]any, error) {
-			return map[string]any{"id": id}, nil
-		},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := emptySess.Plan(); err != nil {
-		t.Fatal(err)
-	}
-
-	for _, expr := range []string{"[references('zeroLoop')]", "[references('skippedLoop')]"} {
-		got, err := emptySess.c.evalValue(expr)
-		if err != nil || !reflect.DeepEqual(got, []any{}) {
-			t.Errorf("%s = (%#v, %v), want ([], nil)", expr, got, err)
-		}
 	}
 }
 

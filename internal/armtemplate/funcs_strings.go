@@ -276,7 +276,7 @@ func fnURI(_ *Context, a []any) (any, error) {
 		return nil, fnError("uri", "the relative URI is not valid")
 	}
 
-	if strings.HasSuffix(base.Path, "/") && rel.Scheme == "" && rel.Host == "" && strings.HasPrefix(rel.Path, "/") {
+	if strings.HasSuffix(base.Path, "/") && rel.Scheme == "" && rel.Host == "" && strings.HasPrefix(rel.EscapedPath(), "/") {
 		rel.Path = "." + rel.Path
 		if rel.RawPath != "" {
 			rel.RawPath = "." + rel.RawPath
