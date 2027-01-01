@@ -108,6 +108,6 @@ func (s *Statement) HasAggregates() bool {
 // PagesByDocument reports whether the rows of a query follow the container's
 // document order one by one, so that a page can start after a document.
 func (s *Statement) PagesByDocument() bool {
-	return len(s.Joins) == 0 && len(s.GroupBy) == 0 && len(s.OrderBy) == 0 &&
+	return s.From.InExpr == nil && len(s.Joins) == 0 && len(s.GroupBy) == 0 && len(s.OrderBy) == 0 &&
 		!s.Distinct && s.Top == 0 && s.Offset == 0 && s.Limit < 0 && !s.HasAggregates()
 }

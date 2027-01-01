@@ -10,6 +10,10 @@ func (p *parser) parseOr() (Expr, error) {
 		return nil, err
 	}
 
+	return p.parseOrTail(left)
+}
+
+func (p *parser) parseOrTail(left Expr) (Expr, error) {
 	for p.accept(opOr) {
 		right, rerr := p.parseAnd()
 		if rerr != nil {
@@ -28,6 +32,10 @@ func (p *parser) parseAnd() (Expr, error) {
 		return nil, err
 	}
 
+	return p.parseAndTail(left)
+}
+
+func (p *parser) parseAndTail(left Expr) (Expr, error) {
 	for p.accept(opAnd) {
 		right, rerr := p.parseNot()
 		if rerr != nil {
@@ -59,33 +67,120 @@ func (p *parser) parsePrimaryPred() (Expr, error) {
 	}
 
 	if p.peek().kind == tLParen {
-		saved := p.pos
-		p.next()
-
-		if pred, err := p.parsePredicate(); err == nil && p.peek().kind == tRParen {
-			p.next()
-
-			if !p.startsExprContinuation() {
-				return pred, nil
-			}
+		inner, isPred, err := p.parseParenItem()
+		if err != nil {
+			return nil, err
 		}
 
-		p.pos = saved
+		if isPred {
+			return inner, nil
+		}
+
+		lhs, err := p.finishScalarTail(inner)
+		if err != nil {
+			return nil, err
+		}
+
+		return p.parseComparisonTail(lhs)
 	}
 
-	return p.parseComparison()
+	lhs, err := p.parseAddExpr()
+	if err != nil {
+		return nil, err
+	}
+
+	return p.parseComparisonTail(lhs)
 }
 
-func (p *parser) startsExprContinuation() bool {
-	//nolint:exhaustive // only operators and IN/BETWEEN/LIKE continue a value expression.
-	switch p.peek().kind {
-	case tPlus, tMinus, tStar, tSlash, tPercent, tOp:
-		return true
-	case tIdent:
-		return p.keyword("IN") || p.keyword("BETWEEN") || p.keyword("LIKE") || p.hasNegatedRangeOp()
-	default:
-		return false
+// parseParenItem parses '(' <expr-or-predicate> ')' in a single linear pass
+// without backtracking. isPred reports whether the parenthesized group already
+// closed a boolean predicate rather than a scalar value expression.
+func (p *parser) parseParenItem() (res Expr, isPred bool, err error) {
+	p.next() // '('
+
+	if p.keyword(opNot) || (p.keyword("EXISTS") && p.peekAt(1).kind == tLParen) {
+		return p.parseClosedPredicate()
 	}
+
+	inner, innerIsPred, ierr := p.parseParenInnerStart()
+	if ierr != nil {
+		return nil, false, ierr
+	}
+
+	if innerIsPred {
+		return p.finishParenPredicate(inner)
+	}
+
+	return p.finishParenScalarOrPred(inner)
+}
+
+func (p *parser) parseClosedPredicate() (res Expr, isPred bool, err error) {
+	pred, perr := p.parsePredicate()
+	if perr != nil {
+		return nil, false, perr
+	}
+
+	if cerr := p.expectKind(tRParen, "')'"); cerr != nil {
+		return nil, false, cerr
+	}
+
+	return pred, true, nil
+}
+
+func (p *parser) finishParenScalarOrPred(inner Expr) (res Expr, isPred bool, err error) {
+	lhs, herr := p.finishScalarTail(inner)
+	if herr != nil {
+		return nil, false, herr
+	}
+
+	if p.peek().kind == tRParen {
+		p.next()
+		return lhs, false, nil
+	}
+
+	pred, cerr := p.parseComparisonTail(lhs)
+	if cerr != nil {
+		return nil, false, cerr
+	}
+
+	return p.finishParenPredicate(pred)
+}
+
+func (p *parser) parseParenInnerStart() (res Expr, isPred bool, err error) {
+	if p.peek().kind == tLParen {
+		return p.parseParenItem()
+	}
+
+	atom, aerr := p.parseUnaryExpr()
+
+	return atom, false, aerr
+}
+
+func (p *parser) finishScalarTail(inner Expr) (Expr, error) {
+	mul, err := p.parseMulTail(inner)
+	if err != nil {
+		return nil, err
+	}
+
+	return p.parseAddTail(mul)
+}
+
+func (p *parser) finishParenPredicate(pred Expr) (res Expr, isPred bool, err error) {
+	andExpr, err := p.parseAndTail(pred)
+	if err != nil {
+		return nil, false, err
+	}
+
+	orExpr, err := p.parseOrTail(andExpr)
+	if err != nil {
+		return nil, false, err
+	}
+
+	if err := p.expectKind(tRParen, "')'"); err != nil {
+		return nil, false, err
+	}
+
+	return orExpr, true, nil
 }
 
 func (p *parser) hasNegatedRangeOp() bool {
@@ -96,7 +191,11 @@ func (p *parser) parseExists() (Expr, error) {
 	p.next() // EXISTS
 	p.next() // '('
 
-	sub, err := p.parseStatement()
+	return p.finishExists()
+}
+
+func (p *parser) finishExists() (Expr, error) {
+	sub, err := p.parseStatementMode(true)
 	if err != nil {
 		return nil, err
 	}
@@ -108,12 +207,7 @@ func (p *parser) parseExists() (Expr, error) {
 	return &ExistsExpr{Subquery: sub}, nil
 }
 
-func (p *parser) parseComparison() (Expr, error) {
-	left, err := p.parseAddExpr()
-	if err != nil {
-		return nil, err
-	}
-
+func (p *parser) parseComparisonTail(left Expr) (Expr, error) {
 	not := false
 
 	if p.hasNegatedRangeOp() {

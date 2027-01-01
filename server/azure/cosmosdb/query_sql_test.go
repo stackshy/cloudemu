@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/data/azcosmos"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,13 +85,33 @@ func TestSDKCosmosGroupByPagingAndErrors(t *testing.T) {
 	createDoc(ctx, t, cc, "b", map[string]any{"id": "2", "pk": "b", "n": float64(7), "tags": []any{"t3"}})
 	createDoc(ctx, t, cc, "b", map[string]any{"id": "3", "pk": "b", "n": float64(3), "tags": []any{"t4"}})
 
-	got := runRawQuery(ctx, t, cc,
+	// GROUP BY returns all groups in a single page with no continuation token.
+	groupPager := cc.NewQueryItemsPager(
 		"SELECT c.pk, COUNT(1) AS cnt, SUM(c.n) AS total FROM c GROUP BY c.pk ORDER BY c.pk ASC",
+		azcosmos.NewPartitionKey(),
 		&azcosmos.QueryOptions{PageSizeHint: 1})
+	groupPage, err := groupPager.NextPage(ctx)
+	require.NoError(t, err)
+	assert.Nil(t, groupPage.ContinuationToken)
+	assert.False(t, groupPager.More())
+
+	var got []any
+	for _, raw := range groupPage.Items {
+		var v any
+		require.NoError(t, json.Unmarshal(raw, &v))
+		got = append(got, v)
+	}
+
 	assert.Equal(t, []any{
 		map[string]any{"pk": "a", "cnt": float64(1), "total": float64(2)},
 		map[string]any{"pk": "b", "cnt": float64(2), "total": float64(10)},
 	}, got)
+
+	// JOIN supports resumable continuation paging across pages.
+	joined := runRawQuery(ctx, t, cc,
+		"SELECT VALUE t FROM c JOIN t IN c.tags ORDER BY t ASC",
+		&azcosmos.QueryOptions{PageSizeHint: 2})
+	assert.Equal(t, []any{"t1", "t2", "t3", "t4"}, joined)
 
 	// Partition-scoped JOIN returns only tags from partition "a".
 	var scoped []any
@@ -109,9 +130,14 @@ func TestSDKCosmosGroupByPagingAndErrors(t *testing.T) {
 
 	assert.Equal(t, []any{"t1", "t2"}, scoped)
 
-	// Mixing an ungrouped field with an aggregate without GROUP BY fails with 400.
+	// Mixing an ungrouped field with an aggregate without GROUP BY fails with 400 BadRequest.
 	badPager := cc.NewQueryItemsPager("SELECT c.pk, COUNT(1) FROM c", azcosmos.NewPartitionKey(), nil)
-	_, err := badPager.NextPage(ctx)
+	_, err = badPager.NextPage(ctx)
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), http.StatusText(http.StatusBadRequest))
+
+	var respErr *azcore.ResponseError
+	require.ErrorAs(t, err, &respErr)
+	assert.Equal(t, http.StatusBadRequest, respErr.StatusCode)
+	assert.Contains(t, respErr.Error(), `"code": "BadRequest"`)
+	assert.Contains(t, respErr.Error(), "GROUP BY")
 }

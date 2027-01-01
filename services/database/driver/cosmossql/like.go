@@ -92,6 +92,8 @@ func matchLike(s, pattern, escape string, hasEscape bool) (bool, error) {
 func compileLikePattern(pat []rune, esc rune, hasEscape bool) ([]likeAtom, error) {
 	var atoms []likeAtom
 
+	unclosedBracket := false
+
 	for i := 0; i < len(pat); {
 		r := pat[i]
 
@@ -106,33 +108,42 @@ func compileLikePattern(pat []rune, esc rune, hasEscape bool) ([]likeAtom, error
 			continue
 		}
 
-		switch r {
-		case '%':
-			if len(atoms) == 0 || atoms[len(atoms)-1].kind != atomAnySeq {
-				atoms = append(atoms, likeAtom{kind: atomAnySeq})
-			}
-
-			i++
-		case '_':
-			atoms = append(atoms, likeAtom{kind: atomAnyChar})
-			i++
-		case '[':
-			atom, next := parseLikeClass(pat, i)
-			atoms = append(atoms, atom)
-			i = next
-		default:
-			atoms = append(atoms, likeAtom{kind: atomLiteral, r: r})
-			i++
+		atom, next, closed := compileLikeRune(pat, i, r, unclosedBracket)
+		if !closed {
+			unclosedBracket = true
 		}
+
+		if atom.kind != atomAnySeq || len(atoms) == 0 || atoms[len(atoms)-1].kind != atomAnySeq {
+			atoms = append(atoms, atom)
+		}
+
+		i = next
 	}
 
 	return atoms, nil
 }
 
-func parseLikeClass(pat []rune, start int) (atom likeAtom, next int) {
+func compileLikeRune(pat []rune, i int, r rune, unclosedBracket bool) (atom likeAtom, next int, closed bool) {
+	switch r {
+	case '%':
+		return likeAtom{kind: atomAnySeq}, i + 1, true
+	case '_':
+		return likeAtom{kind: atomAnyChar}, i + 1, true
+	case '[':
+		if unclosedBracket {
+			return likeAtom{kind: atomLiteral, r: '['}, i + 1, false
+		}
+
+		return parseLikeClass(pat, i)
+	default:
+		return likeAtom{kind: atomLiteral, r: r}, i + 1, true
+	}
+}
+
+func parseLikeClass(pat []rune, start int) (atom likeAtom, next int, closed bool) {
 	i := start + 1
 	if i >= len(pat) {
-		return likeAtom{kind: atomLiteral, r: '['}, start + 1
+		return likeAtom{kind: atomLiteral, r: '['}, start + 1, false
 	}
 
 	atom = likeAtom{kind: atomClass}
@@ -155,10 +166,10 @@ func parseLikeClass(pat []rune, start int) (atom likeAtom, next int) {
 
 	if i >= len(pat) {
 		// Unterminated '[' is treated as a literal '[' in Cosmos LIKE.
-		return likeAtom{kind: atomLiteral, r: '['}, start + 1
+		return likeAtom{kind: atomLiteral, r: '['}, start + 1, false
 	}
 
-	return atom, i + 1
+	return atom, i + 1, true
 }
 
 func evalLikeDP(s []rune, atoms []likeAtom) bool {

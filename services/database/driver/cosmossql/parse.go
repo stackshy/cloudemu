@@ -34,7 +34,7 @@ func Parse(query string, params map[string]any) (*Statement, error) {
 
 	p := &parser{toks: toks, params: params}
 
-	stmt, err := p.parseStatement()
+	stmt, err := p.parseStatementMode(false)
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func (p *parser) expectKind(k tokKind, what string) error {
 	return nil
 }
 
-func (p *parser) parseStatement() (*Statement, error) {
+func (p *parser) parseStatementMode(allowNoFrom bool) (*Statement, error) {
 	if !p.accept("SELECT") {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "expected SELECT but found %q", p.peek().text)
 	}
@@ -127,7 +127,7 @@ func (p *parser) parseStatement() (*Statement, error) {
 		return nil, err
 	}
 
-	if ferr := p.parseFromAndJoins(stmt); ferr != nil {
+	if ferr := p.parseFromAndJoins(stmt, allowNoFrom); ferr != nil {
 		return nil, ferr
 	}
 
@@ -151,7 +151,11 @@ func (p *parser) parseStatement() (*Statement, error) {
 	return stmt, nil
 }
 
-func (p *parser) parseFromAndJoins(stmt *Statement) error {
+func (p *parser) parseFromAndJoins(stmt *Statement, allowNoFrom bool) error {
+	if allowNoFrom && !p.keyword("FROM") {
+		return nil
+	}
+
 	from, err := p.parseFrom()
 	if err != nil {
 		return err
@@ -159,11 +163,19 @@ func (p *parser) parseFromAndJoins(stmt *Statement) error {
 
 	stmt.From = from
 
+	seen := map[string]bool{from.Alias: true}
+
 	for p.accept("JOIN") {
 		j, jerr := p.parseJoin()
 		if jerr != nil {
 			return jerr
 		}
+
+		if seen[j.Alias] {
+			return cerrors.Newf(cerrors.InvalidArgument, "duplicate alias %q in JOIN", j.Alias)
+		}
+
+		seen[j.Alias] = true
 
 		stmt.Joins = append(stmt.Joins, j)
 	}
@@ -341,25 +353,16 @@ func (p *parser) parseIntToken() (int, error) {
 }
 
 func validateAndFinalize(stmt *Statement) error {
-	if len(stmt.GroupBy) > 0 {
-		if stmt.Proj.Kind == ProjStar {
-			return cerrors.New(cerrors.InvalidArgument, "SELECT * is not valid with GROUP BY")
-		}
+	if stmt.Proj.Kind == ProjStar && len(stmt.Joins) > 0 {
+		return cerrors.New(cerrors.InvalidArgument, "SELECT * is not valid with JOIN")
+	}
 
-		return nil
+	if len(stmt.GroupBy) > 0 {
+		return validateGroupByProjection(stmt)
 	}
 
 	if stmt.Proj.Kind == ProjValue {
-		if agg, ok := simpleAggregate(stmt.Proj.ValueExpr); ok {
-			stmt.Proj = Projection{
-				Kind:      ProjAggregate,
-				Aggregate: agg,
-				ValueExpr: stmt.Proj.ValueExpr,
-				Bare:      false,
-			}
-		}
-
-		return nil
+		return finalizeValueProjection(stmt)
 	}
 
 	if stmt.Proj.Kind != ProjFields {
@@ -380,6 +383,50 @@ func validateAndFinalize(stmt *Statement) error {
 	}
 
 	return validateNoMixedAggregates(stmt)
+}
+
+func finalizeValueProjection(stmt *Statement) error {
+	if agg, ok := simpleAggregate(stmt.Proj.ValueExpr); ok {
+		stmt.Proj = Projection{
+			Kind:      ProjAggregate,
+			Aggregate: agg,
+			ValueExpr: stmt.Proj.ValueExpr,
+			Bare:      false,
+		}
+
+		return nil
+	}
+
+	if stmt.HasAggregates() && hasUnaggregatedPath(stmt.Proj.ValueExpr) {
+		return cerrors.New(cerrors.InvalidArgument,
+			"SELECT cannot mix aggregates and non-aggregated fields without GROUP BY")
+	}
+
+	return nil
+}
+
+func validateGroupByProjection(stmt *Statement) error {
+	if stmt.Proj.Kind == ProjStar {
+		return cerrors.New(cerrors.InvalidArgument, "SELECT * is not valid with GROUP BY")
+	}
+
+	if stmt.Proj.Kind == ProjValue {
+		if !isValidGroupedExpr(stmt.Proj.ValueExpr, stmt.GroupBy) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"SELECT expression is not part of GROUP BY or an aggregate")
+		}
+
+		return nil
+	}
+
+	for i := range stmt.Proj.Fields {
+		if !isValidGroupedExpr(stmt.Proj.Fields[i].Expr, stmt.GroupBy) {
+			return cerrors.New(cerrors.InvalidArgument,
+				"SELECT expression is not part of GROUP BY or an aggregate")
+		}
+	}
+
+	return nil
 }
 
 func validateNoMixedAggregates(stmt *Statement) error {

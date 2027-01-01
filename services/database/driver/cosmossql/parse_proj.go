@@ -82,6 +82,10 @@ func (p *parser) parseAddExpr() (Expr, error) {
 		return nil, err
 	}
 
+	return p.parseAddTail(left)
+}
+
+func (p *parser) parseAddTail(left Expr) (Expr, error) {
 	for p.peek().kind == tPlus || p.peek().kind == tMinus {
 		op := p.next().text
 
@@ -102,6 +106,10 @@ func (p *parser) parseMulExpr() (Expr, error) {
 		return nil, err
 	}
 
+	return p.parseMulTail(left)
+}
+
+func (p *parser) parseMulTail(left Expr) (Expr, error) {
 	for p.peek().kind == tStar || p.peek().kind == tSlash || p.peek().kind == tPercent {
 		op := p.next().text
 
@@ -299,6 +307,10 @@ func (p *parser) parseCallExpr(upper string) (Expr, error) {
 	p.next() // name
 	p.next() // '('
 
+	if upper == "EXISTS" {
+		return p.finishExists()
+	}
+
 	if isAggregate(upper) {
 		return p.finishAggregate(upper)
 	}
@@ -309,7 +321,7 @@ func (p *parser) parseCallExpr(upper string) (Expr, error) {
 func (p *parser) finishAggregate(fn string) (Expr, error) {
 	agg := &AggregateExpr{Func: fn}
 
-	if fn == aggCount && (p.peek().kind == tStar || p.peek().kind == tNumber) {
+	if fn == aggCount && (p.peek().kind == tStar || (p.peek().kind == tNumber && p.peekAt(1).kind == tRParen)) {
 		p.next()
 
 		agg.Star = true

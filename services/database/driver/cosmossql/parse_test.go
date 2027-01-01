@@ -302,7 +302,9 @@ func TestEvalJoinsExistsLikeAndArithmetic(t *testing.T) {
 		map[string]any{"calc": float64(-2)},
 	}, got)
 
-	// Literal object omits undefined fields; ARRAY_CONTAINS supports partial match.
+	// Literal object omits undefined fields; ARRAY_CONTAINS distinguishes partial match from equality.
+	items[0]["groups"] = []any{map[string]any{"items": []any{"i1"}, "extra": "v"}}
+
 	s, err = Parse("SELECT VALUE {'a': c.name, 'b': c.missing, 'c': [1, c.n]} FROM c WHERE c.id = '3'", nil)
 	require.NoError(t, err)
 	got, err = s.Eval(items)
@@ -314,6 +316,12 @@ func TestEvalJoinsExistsLikeAndArithmetic(t *testing.T) {
 	got, err = s.Eval(items)
 	require.NoError(t, err)
 	assert.Equal(t, []any{true}, got)
+
+	s, err = Parse("SELECT VALUE ARRAY_CONTAINS(c.groups, {'items': ['i1']}, false) FROM c WHERE c.id = '1'", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{false}, got)
 
 	// Invalid CONCAT arity and unknown function fail.
 	_, err = Parse("SELECT VALUE CONCAT('onlyone') FROM c", nil)
@@ -334,4 +342,121 @@ func TestEvalLikeUnicodeAndBadEscape(t *testing.T) {
 	require.NoError(t, err)
 	_, err = bad.Eval(items)
 	assert.Error(t, err)
+}
+
+func TestEvalCodeRabbitRegressions(t *testing.T) {
+	items := []map[string]any{
+		{"id": "1", "pk": "a", "n": float64(5), "tags": []any{"x", "y"}},
+		{"id": "2", "pk": "b", "n": float64(2), "tags": []any{"z"}},
+	}
+
+	// Top-level FROM ... IN expands arrays and cannot page by document.
+	s, err := Parse("SELECT VALUE t FROM t IN c.tags", nil)
+	require.NoError(t, err)
+	assert.False(t, s.PagesByDocument())
+	got, err := s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"x", "y", "z"}, got)
+
+	// SELECT * with JOIN and duplicate JOIN aliases are rejected.
+	_, err = Parse("SELECT * FROM c JOIN t IN c.tags", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT c.id FROM c JOIN c IN c.tags", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT c.id FROM c JOIN t IN c.tags JOIN t IN c.tags", nil)
+	assert.Error(t, err)
+
+	// GROUP BY validates projections and matches object/array keys structurally.
+	_, err = Parse("SELECT c.pk, c.n FROM c GROUP BY c.pk", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT VALUE c.n FROM c GROUP BY c.pk", nil)
+	assert.Error(t, err)
+	_, err = Parse("SELECT VALUE COUNT(c.n) + c.n FROM c", nil)
+	assert.Error(t, err)
+
+	s, err = Parse("SELECT VALUE {'k': c.pk} FROM c GROUP BY {'k': c.pk}", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"k": "a"}, map[string]any{"k": "b"}}, got)
+
+	// Explicit VALUE object preserves [{}] when undefined fields are omitted; bare field object returns [].
+	s, err = Parse("SELECT VALUE {'a': SUM(c.n)} FROM c", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(nil)
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{}}, got)
+
+	// SUM/AVG return undefined if any defined value is non-numeric.
+	mixedSum := []map[string]any{{"v": float64(1)}, {"v": "bad"}}
+	s, err = Parse("SELECT VALUE SUM(c.v) FROM c", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(mixedSum)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	// MIN/MAX obey Cosmos scalar precedence regardless of input order; non-scalars yield undefined.
+	for _, docs := range [][]map[string]any{
+		{{"v": float64(2)}, {"v": "z"}},
+		{{"v": "z"}, {"v": float64(2)}},
+	} {
+		sMin, perr := Parse("SELECT VALUE MIN(c.v) FROM c", nil)
+		require.NoError(t, perr)
+		gotMin, eerr := sMin.Eval(docs)
+		require.NoError(t, eerr)
+		assert.Equal(t, []any{float64(2)}, gotMin)
+
+		sMax, perr := Parse("SELECT VALUE MAX(c.v) FROM c", nil)
+		require.NoError(t, perr)
+		gotMax, eerr := sMax.Eval(docs)
+		require.NoError(t, eerr)
+		assert.Equal(t, []any{"z"}, gotMax)
+	}
+
+	sMinObj, err := Parse("SELECT VALUE MIN(c.v) FROM c", nil)
+	require.NoError(t, err)
+	gotObj, err := sMinObj.Eval([]map[string]any{{"v": map[string]any{"k": "v"}}, {"v": float64(1)}})
+	require.NoError(t, err)
+	assert.Empty(t, gotObj)
+
+	// EXISTS works in projections and without FROM.
+	s, err = Parse("SELECT c.id, EXISTS(SELECT VALUE c.pk) AS hasPK FROM c WHERE EXISTS(SELECT VALUE c.pk)", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items[:1])
+	require.NoError(t, err)
+	assert.Equal(t, []any{map[string]any{"id": "1", "hasPK": true}}, got)
+
+	// COUNT(1 + 1) parses as an expression rather than COUNT(*).
+	s, err = Parse("SELECT VALUE COUNT(1 + 1) FROM c", nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{float64(2)}, got)
+
+	// Linear parsing on deeply nested parentheses and linear LIKE compilation on many unclosed '['.
+	const depth = 500
+	deep := "SELECT VALUE c.id FROM c WHERE "
+	for range depth {
+		deep += "("
+	}
+	deep += "c.n"
+	for range depth {
+		deep += ")"
+	}
+	deep += " = 5"
+
+	s, err = Parse(deep, nil)
+	require.NoError(t, err)
+	got, err = s.Eval(items)
+	require.NoError(t, err)
+	assert.Equal(t, []any{"1"}, got)
+
+	brackets := ""
+	for range 2000 {
+		brackets += "["
+	}
+
+	ok, err := matchLike(brackets, brackets, "", false)
+	require.NoError(t, err)
+	assert.True(t, ok)
 }

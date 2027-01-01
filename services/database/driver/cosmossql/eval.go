@@ -25,12 +25,58 @@ func def(v any) evalResult { return evalResult{val: v, defined: true} }
 // Eval runs the full Cosmos SQL query (JOIN, WHERE, GROUP BY, aggregates,
 // ORDER BY, projection, DISTINCT, TOP/OFFSET/LIMIT) over items.
 func (s *Statement) Eval(items []map[string]any) ([]any, error) {
-	envs := make([]rowEnv, 0, len(items))
-	for _, it := range items {
-		envs = append(envs, rowEnv{s.From.Alias: it})
+	envs, err := s.initialEnvs(items)
+	if err != nil {
+		return nil, err
 	}
 
 	return s.evalEnvs(envs)
+}
+
+func (s *Statement) initialEnvs(items []map[string]any) ([]rowEnv, error) {
+	if s.From.InExpr == nil {
+		envs := make([]rowEnv, 0, len(items))
+		for _, it := range items {
+			envs = append(envs, rowEnv{s.From.Alias: it})
+		}
+
+		return envs, nil
+	}
+
+	root := rootAlias(s.From.InExpr)
+	envs := make([]rowEnv, 0, len(items))
+
+	for _, it := range items {
+		base := rowEnv{}
+		if root != "" {
+			base[root] = it
+		}
+
+		res, err := s.evalExpr(s.From.InExpr, base)
+		if err != nil {
+			return nil, err
+		}
+
+		arr, ok := res.val.([]any)
+		if !res.defined || !ok {
+			continue
+		}
+
+		for _, elem := range arr {
+			envs = append(envs, rowEnv{s.From.Alias: elem})
+		}
+	}
+
+	return envs, nil
+}
+
+func rootAlias(e Expr) string {
+	pe, ok := e.(*PathExpr)
+	if !ok || len(pe.Parts) == 0 || pe.Parts[0].IsIndex {
+		return ""
+	}
+
+	return pe.Parts[0].Name
 }
 
 // EvalWhere reports whether a single document matches the query's JOIN and
@@ -170,10 +216,6 @@ func (s *Statement) projectEnv(env rowEnv) (val any, ok bool, err error) {
 	//nolint:exhaustive // ProjAggregate is routed through evalUngroupedAggregates.
 	switch s.Proj.Kind {
 	case ProjStar:
-		if len(s.Joins) > 0 {
-			return map[string]any(cloneEnv(env)), true, nil
-		}
-
 		return env[s.From.Alias], true, nil
 	case ProjValue:
 		res, err := s.evalExpr(s.Proj.ValueExpr, env)
@@ -298,8 +340,10 @@ func (s *Statement) evalUngroupedAggregates(matched []rowEnv) ([]any, error) {
 		return []any{}, err
 	}
 
-	if obj, isObj := row.(map[string]any); isObj && len(obj) == 0 {
-		return []any{}, nil
+	if s.Proj.Kind == ProjFields {
+		if obj, isObj := row.(map[string]any); isObj && len(obj) == 0 {
+			return []any{}, nil
+		}
 	}
 
 	return []any{row}, nil
@@ -519,25 +563,23 @@ func reduceAggregate(fn string, vals []any) evalResult {
 }
 
 func reduceSumAvg(fn string, vals []any) evalResult {
-	var nums []float64
-
-	for _, v := range vals {
-		if f, ok := toFloat(v); ok {
-			nums = append(nums, f)
-		}
-	}
-
-	if len(nums) == 0 {
+	if len(vals) == 0 {
 		return undefResult()
 	}
 
 	sum := 0.0
-	for _, n := range nums {
-		sum += n
+
+	for _, v := range vals {
+		f, ok := toFloat(v)
+		if !ok {
+			return undefResult()
+		}
+
+		sum += f
 	}
 
 	if fn == aggAvg {
-		return def(sum / float64(len(nums)))
+		return def(sum / float64(len(vals)))
 	}
 
 	return def(sum)
@@ -549,8 +591,8 @@ func reduceMinMax(fn string, vals []any) evalResult {
 	hasBest := false
 
 	for _, v := range vals {
-		if v == nil {
-			continue
+		if !isComparableScalar(v) {
+			return undefResult()
 		}
 
 		if !hasBest {
@@ -560,11 +602,7 @@ func reduceMinMax(fn string, vals []any) evalResult {
 			continue
 		}
 
-		c, ok := orderedCompare(v, best)
-		if !ok {
-			continue
-		}
-
+		c := compareScalars(v, best)
 		if (fn == aggMin && c < 0) || (fn == aggMax && c > 0) {
 			best = v
 		}
@@ -575,6 +613,28 @@ func reduceMinMax(fn string, vals []any) evalResult {
 	}
 
 	return def(best)
+}
+
+func isComparableScalar(v any) bool {
+	switch v.(type) {
+	case nil, bool, float64, int, int64, string:
+		return true
+	default:
+		return false
+	}
+}
+
+// compareScalars orders Cosmos scalars by the documented precedence
+// null < bool < number < string, independent of input order.
+func compareScalars(a, b any) int {
+	ra, rb := typeRank(a), typeRank(b)
+	if ra != rb {
+		return cmp.Compare(ra, rb)
+	}
+
+	c, _ := orderedCompare(a, b)
+
+	return c
 }
 
 func (s *Statement) evalBool(e Expr, env rowEnv) (bool, error) {
@@ -1115,6 +1175,16 @@ func partialMatch(elem, target any) bool {
 
 func (s *Statement) evalExists(n *ExistsExpr, env rowEnv) (evalResult, error) {
 	sub := n.Subquery
+
+	if sub.From.Alias == "" {
+		rows, err := sub.evalEnvs([]rowEnv{cloneEnv(env)})
+		if err != nil {
+			return undefResult(), err
+		}
+
+		return def(len(rows) > 0), nil
+	}
+
 	if sub.From.InExpr == nil {
 		return def(false), nil
 	}

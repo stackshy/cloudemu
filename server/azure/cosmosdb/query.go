@@ -114,6 +114,11 @@ func (h *Handler) queryPageByOffset(
 		return nil, "", err
 	}
 
+	// Cosmos DB does not support continuation tokens for GROUP BY queries.
+	if len(stmt.GroupBy) > 0 {
+		return rows, "", nil
+	}
+
 	page, offset := pageDocs(rows, continuationOffset(r.Header.Get("X-Ms-Continuation")), maxItemCount(r))
 	if offset > 0 {
 		next = strconv.Itoa(offset)

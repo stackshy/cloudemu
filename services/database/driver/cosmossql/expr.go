@@ -275,8 +275,89 @@ func callExprEqual(a, b Expr) bool {
 		y, ok := b.(*FuncCallExpr)
 		return ok && x.Name == y.Name && exprSlicesEqual(x.Args, y.Args)
 	default:
+		return literalCompoundEqual(a, b)
+	}
+}
+
+func literalCompoundEqual(a, b Expr) bool {
+	switch x := a.(type) {
+	case *ArrayLiteralExpr:
+		y, ok := b.(*ArrayLiteralExpr)
+		return ok && exprSlicesEqual(x.Items, y.Items)
+	case *ObjectLiteralExpr:
+		y, ok := b.(*ObjectLiteralExpr)
+		return ok && objectFieldsEqual(x.Fields, y.Fields)
+	default:
 		return false
 	}
+}
+
+func objectFieldsEqual(a, b []ObjectField) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for i := range a {
+		if a[i].Key != b[i].Key || !exprEqual(a[i].Value, b[i].Value) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isValidGroupedExpr(e Expr, groupBy []Expr) bool {
+	if e == nil {
+		return true
+	}
+
+	for _, ge := range groupBy {
+		if exprEqual(e, ge) {
+			return true
+		}
+	}
+
+	switch n := e.(type) {
+	case *AggregateExpr, *LiteralExpr, *ExistsExpr:
+		return true
+	case *PathExpr:
+		return false
+	case *UnaryExpr:
+		return isValidGroupedExpr(n.Operand, groupBy)
+	case *BinaryExpr:
+		return isValidGroupedExpr(n.Left, groupBy) && isValidGroupedExpr(n.Right, groupBy)
+	default:
+		return isValidGroupedCompound(e, groupBy)
+	}
+}
+
+func isValidGroupedCompound(e Expr, groupBy []Expr) bool {
+	switch n := e.(type) {
+	case *ArrayLiteralExpr:
+		return allValidGrouped(n.Items, groupBy)
+	case *ObjectLiteralExpr:
+		for i := range n.Fields {
+			if !isValidGroupedExpr(n.Fields[i].Value, groupBy) {
+				return false
+			}
+		}
+
+		return true
+	case *FuncCallExpr:
+		return allValidGrouped(n.Args, groupBy)
+	default:
+		return false
+	}
+}
+
+func allValidGrouped(items, groupBy []Expr) bool {
+	for _, it := range items {
+		if !isValidGroupedExpr(it, groupBy) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func pathStepsEqual(a, b []PathStep) bool {
