@@ -2163,7 +2163,8 @@ func runOpsCreate(ctx context.Context, e *servetest.Env) (servetest.Ref, error) 
 	}
 
 	op, err := fns.Projects.Locations.Functions.Create(s102Parent, &functionsv2.Function{
-		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello",
+			Source: &functionsv2.Source{RepoSource: &functionsv2.RepoSource{RepoName: "r"}}},
 	}).FunctionId("rt-ops-fn").Context(ctx).Do()
 	if err != nil {
 		return nil, err
@@ -3362,8 +3363,9 @@ func gen2Create(ctx context.Context, e *servetest.Env) (servetest.Ref, error) {
 	}
 
 	op, err := fns.Create(s70Parent, &functionsv2.Function{
-		Labels:        map[string]string{"env": "prod"},
-		BuildConfig:   &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello"},
+		Labels: map[string]string{"env": "prod"},
+		BuildConfig: &functionsv2.BuildConfig{Runtime: "python312", EntryPoint: "hello",
+			Source: &functionsv2.Source{RepoSource: &functionsv2.RepoSource{RepoName: "r"}}},
 		ServiceConfig: &functionsv2.ServiceConfig{EnvironmentVariables: map[string]string{"MODE": "live"}},
 	}).FunctionId(path.Base(gen2Name)).Context(ctx).Do()
 	if err != nil {

@@ -84,11 +84,11 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				t.Helper()
 
 				p := cloudemu.NewGCP(config.WithGCPProjects("p"))
-				if _, err := p.CloudFunctions.CreateFunction(t.Context(), serverlessdriver.FunctionConfig{Name: "f", Runtime: "go121"}); err != nil {
+				if _, err := p.CloudFunctions.CreateFunction(t.Context(), serverlessdriver.FunctionConfig{Name: "f", Runtime: "go126"}); err != nil {
 					t.Fatal(err)
 				}
 
-				if err := p.CloudFunctions.PutGen1Metadata(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen1Metadata{
+				if err := p.CloudFunctions.PutGen1Metadata(t.Context(), "projects/p/locations/us-central1/functions/f", serverlessdriver.Gen1Metadata{
 					Description: "from the library",
 				}); err != nil {
 					t.Fatal(err)
@@ -104,15 +104,17 @@ func TestLibraryOperationsMatchServe(t *testing.T) {
 				t.Helper()
 
 				p := cloudemu.NewGCP(config.WithGCPProjects("p"))
-				if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), "projects/p/locations/l/functions/f", serverlessdriver.Gen2Function{
-					BuildConfig: &serverlessdriver.Gen2BuildConfig{Runtime: "go121"},
+				if _, err := p.CloudFunctions.CreateGen2Function(t.Context(), "projects/p/locations/us-central1/functions/f", serverlessdriver.Gen2Function{
+					BuildConfig: &serverlessdriver.Gen2BuildConfig{
+						Runtime: "go126", Source: &serverlessdriver.Gen2Source{RepoSource: &serverlessdriver.Gen2RepoSource{RepoName: "r"}},
+					},
 				}); err != nil {
 					t.Fatal(err)
 				}
 
 				return gcpserver.NewFromProvider(p), "/v2/" + onlyOperation(t, p)
 			},
-			want: `"name":"projects/p/locations/l/functions/f"`,
+			want: `"name":"projects/p/locations/us-central1/functions/f"`,
 		},
 		{
 			name: "filestore",

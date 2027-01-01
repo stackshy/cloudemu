@@ -155,6 +155,14 @@ func TestGen2GenerateDownloadURL(t *testing.T) {
 	sess := compat.BootGCP(t, gcpserver.Drivers{CloudFunctions: provider.CloudFunctions})
 	ctx := context.Background()
 
+	if err := provider.GCS.CreateBucket(ctx, "sources"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if err := provider.GCS.PutObject(ctx, "sources", "o.zip", []byte("zip"), "application/zip", nil); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+
 	svc, err := cfv2.NewService(ctx,
 		option.WithEndpoint(sess.Endpoint()),
 		option.WithoutAuthentication(),
@@ -173,7 +181,7 @@ func TestGen2GenerateDownloadURL(t *testing.T) {
 			Runtime:    "python312",
 			EntryPoint: "Hello",
 			Source: &cfv2.Source{
-				StorageSource: &cfv2.StorageSource{Bucket: "b", Object: "o.zip"},
+				StorageSource: &cfv2.StorageSource{Bucket: "sources", Object: "o.zip"},
 			},
 		},
 	}).FunctionId("g2dl").Context(ctx).Do()

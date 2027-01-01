@@ -158,7 +158,7 @@ func badOwners() []refusal {
 	) func(context.Context, option.ClientOption) error {
 		return func(ctx context.Context, o option.ClientOption) error {
 			fn := &cloudfunctions.CloudFunction{
-				Name: refusalLoc + "/functions/refused", Runtime: "go121", EntryPoint: "Hello", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+				Name: refusalLoc + "/functions/refused", Runtime: "nodejs22", EntryPoint: "Hello", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 			}
 			if err := prepare(ctx, o, fn); err != nil {
 				return err

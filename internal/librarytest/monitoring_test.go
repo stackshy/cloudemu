@@ -1000,7 +1000,7 @@ func TestGCPMetricsEmission(t *testing.T) {
 
 	t.Run("CloudFunctions", func(t *testing.T) {
 		_, err := p.CloudFunctions.CreateFunction(ctx, serverlessdriver.FunctionConfig{
-			Name: "m-fn", Runtime: "go121", Handler: "main",
+			Name: "m-fn", Runtime: "go126", Handler: "main",
 		})
 		if err != nil {
 			t.Fatalf("CreateFunction: %v", err)

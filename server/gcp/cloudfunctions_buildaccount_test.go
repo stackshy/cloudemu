@@ -8,12 +8,13 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	rmdriver "github.com/stackshy/cloudemu/v2/services/resourcemanager/driver"
 )
 
 func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("cloudemu"))
 	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
@@ -22,13 +23,17 @@ func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
 		t.Fatalf("Create project: %v", err)
 	}
 
-	// The account is named after the project number, also when the request names
-	// the project by its ID.
+	seeded, err := cloud.ResourceManager.GetProject(context.Background(), "cloudemu")
+	if err != nil {
+		t.Fatalf("Get project: %v", err)
+	}
+
+	// The account is named after the project number. A request that names the
+	// project by its number is read as one for its ID.
 	for project, number := range map[string]string{
-		"cloudemu":     rmdriver.DefaultProjectNumber,
+		"cloudemu":     seeded.Number,
 		created.ID:     created.Number,
 		created.Number: created.Number,
-		"987654321098": "987654321098",
 	} {
 		t.Run(project, func(t *testing.T) {
 			path := "/v1/projects/" + project + "/locations/us-central1/defaultServiceAccount"
@@ -52,11 +57,16 @@ func TestCloudBuildGetDefaultServiceAccount(t *testing.T) {
 				t.Fatalf("decode: %v", err)
 			}
 
-			if want := "projects/" + project + "/locations/us-central1/defaultServiceAccount"; got.Name != want {
+			id := project
+			if project == created.Number {
+				id = created.ID
+			}
+
+			if want := "projects/" + id + "/locations/us-central1/defaultServiceAccount"; got.Name != want {
 				t.Errorf("name = %q, want %q", got.Name, want)
 			}
 
-			want := "projects/" + project + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com"
+			want := "projects/" + id + "/serviceAccounts/" + number + "-compute@developer.gserviceaccount.com"
 			if got.ServiceAccountEmail != want {
 				t.Errorf("serviceAccountEmail = %q, want %q", got.ServiceAccountEmail, want)
 			}

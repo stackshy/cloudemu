@@ -188,7 +188,7 @@ func TestFunctionVersions(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "version-func",
-				Runtime: "go1.x",
+				Runtime: "go126",
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -211,7 +211,7 @@ func TestFunctionVersions(t *testing.T) {
 			// configuration are unchanged since the last one).
 			if _, err := p.d.UpdateFunction(ctx, "version-func", serverlessdriver.FunctionConfig{
 				Name:    "version-func",
-				Runtime: "go1.x",
+				Runtime: "go126",
 				Handler: "main",
 				Memory:  256,
 				Timeout: 60,
@@ -259,7 +259,7 @@ func TestFunctionAliases(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "alias-func",
-				Runtime: "go1.x",
+				Runtime: "go126",
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -444,7 +444,7 @@ func TestFunctionConcurrency(t *testing.T) {
 		t.Run(p.name, func(t *testing.T) {
 			_, err := p.d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 				Name:    "conc-func",
-				Runtime: "go1.x",
+				Runtime: "go126",
 				Handler: "main",
 				Memory:  128,
 				Timeout: 30,
@@ -496,7 +496,7 @@ func testEventSourceMapping(t *testing.T, ctx context.Context, d serverlessdrive
 	// Create a function first (needed for context but not enforced by the mock).
 	_, err := d.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 		Name:    "esm-func",
-		Runtime: "go1.x",
+		Runtime: "go126",
 		Handler: "main",
 		Memory:  128,
 		Timeout: 30,
