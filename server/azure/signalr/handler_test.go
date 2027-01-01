@@ -279,9 +279,16 @@ func TestWireRestart(t *testing.T) {
 	path := basePath + "sig1" + apiVer
 	restartPath := basePath + "sig1/restart" + apiVer
 
-	if code, raw := do(t, srv, http.MethodPost, restartPath, ""); code != http.StatusNotFound {
-		t.Errorf("restart missing: %d (%s), want 404", code, raw)
+	wantMissing := func(state string) {
+		t.Helper()
+
+		code, raw := do(t, srv, http.MethodPost, restartPath, "")
+		if code != http.StatusNotFound || !bytes.Contains(raw, []byte(`"code":"ResourceNotFound"`)) {
+			t.Errorf("restart %s: %d (%s), want 404 ResourceNotFound", state, code, raw)
+		}
 	}
+
+	wantMissing("missing")
 
 	if code, raw := do(t, srv, http.MethodPut, path, createBody); code != http.StatusCreated {
 		t.Fatalf("create: %d (%s)", code, raw)
@@ -307,11 +314,14 @@ func TestWireRestart(t *testing.T) {
 		t.Errorf("GET restart: %d (%s), want an error", code, raw)
 	}
 
+	deeper := basePath + "sig1/restart/extra" + apiVer
+	if code, raw := do(t, srv, http.MethodPost, deeper, ""); code < http.StatusBadRequest {
+		t.Errorf("POST restart/extra: %d (%s), want an error", code, raw)
+	}
+
 	if code, raw := do(t, srv, http.MethodDelete, path, ""); code != http.StatusOK {
 		t.Fatalf("delete: %d (%s)", code, raw)
 	}
 
-	if code, raw := do(t, srv, http.MethodPost, restartPath, ""); code != http.StatusNotFound {
-		t.Errorf("restart deleted resource: %d (%s), want 404", code, raw)
-	}
+	wantMissing("deleted")
 }

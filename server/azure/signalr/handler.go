@@ -21,6 +21,9 @@ const (
 	providerName = "Microsoft.SignalRService"
 	resourceType = "signalR"
 	armType      = providerName + "/" + resourceType
+
+	// actionDepth is the depth of an action on a resource: signalR/{name}/{action}.
+	actionDepth = 2
 )
 
 // Handler serves Microsoft.SignalRService/signalR ARM requests.
@@ -94,6 +97,10 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 
 	switch rp.SubResource {
 	case "restart":
+		if azurearm.TooDeep(w, r, rp, actionDepth) {
+			return
+		}
+
 		if err := h.store.Restart(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
