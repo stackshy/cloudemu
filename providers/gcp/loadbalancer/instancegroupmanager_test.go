@@ -9,6 +9,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -63,6 +64,7 @@ func TestManagedInstanceGroupRetire(t *testing.T) {
 
 	assert.True(t, cerrors.IsNotFound(m.RetireGCPManagedInstanceGroup(groupProject, groupZone, "mig")))
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", true)
 
 	bs, err := m.CreateTargetGroup(ctx, backendService("bs", group))
 	require.NoError(t, err)
@@ -83,6 +85,7 @@ func TestManagedInstanceGroupRetire(t *testing.T) {
 
 	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", false)
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", true)
 }
 
 func TestBackendServicePatchChecksNewGroups(t *testing.T) {
@@ -91,6 +94,7 @@ func TestBackendServicePatchChecksNewGroups(t *testing.T) {
 	group := "projects/" + groupProject + "/zones/" + groupZone + "/instanceGroups/mig"
 
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", true)
 	bs, err := m.CreateTargetGroup(ctx, backendService("bs", group))
 	require.NoError(t, err)
 
@@ -154,13 +158,23 @@ func TestInstanceGroupConcurrentWrites(t *testing.T) {
 	}
 }
 
+// anyManager reads a manager for every managed instance group.
+type anyManager struct{}
+
+func (anyManager) GetInstanceGroupManagerGCP(_ context.Context, _, _, name string) (*computedriver.GCPInstanceGroupManager, error) {
+	return &computedriver.GCPInstanceGroupManager{Name: name}, nil
+}
+
 func TestManagedInstanceGroupMembersAreFixed(t *testing.T) {
 	m := newTestMock()
 	ctx := groupCtx()
+	m.SetInstanceGroupManagers(anyManager{})
 
 	require.NoError(t, m.PutGCPResource(ctx, driver.GCPResource{Collection: collInstanceGroups, Scope: groupZone, Name: "web"}))
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", true)
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupRegion, "rmig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupRegion, "rmig", true)
 
 	update := func(collection, location, name string) error {
 		return m.UpdateGCPResource(ctx, collection, location, name, func(res *driver.GCPResource) {
@@ -185,7 +199,9 @@ func TestCheckBackendGroup(t *testing.T) {
 
 	require.NoError(t, m.PutGCPResource(ctx, driver.GCPResource{Collection: collInstanceGroups, Scope: groupZone, Name: "web"}))
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupZone, "mig", true)
 	require.NoError(t, m.ClaimGCPManagedInstanceGroup(groupProject, groupRegion, "rmig"))
+	m.SetGCPManagedInstanceGroup(groupProject, groupRegion, "rmig", true)
 
 	for _, ref := range []string{
 		"", "not-a-group", "zones/" + groupZone + "/instanceGroups/web", project + "/zones/" + groupZone + "/instanceGroups/mig",

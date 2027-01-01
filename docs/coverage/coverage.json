@@ -7682,12 +7682,16 @@
             "name": "GetZoneGCP"
           },
           {
+            "name": "ListAutoscalersGCP",
+            "doc": "ListAutoscalersGCP returns the autoscalers of a zone or, for the scope"
+          },
+          {
             "name": "ListDiskTypesGCP",
             "doc": "ListDiskTypesGCP returns the disk types of a zone or, for the scope"
           },
           {
             "name": "ListMachineTypesGCP",
-            "doc": "ListMachineTypesGCP returns the predefined machine types, by name."
+            "doc": "ListMachineTypesGCP returns the predefined machine types of a zone, by"
           },
           {
             "name": "PublicImageFromFamilyGCP"
@@ -7701,6 +7705,10 @@
           {
             "name": "AttachDiskGCP",
             "doc": "AttachDiskGCP attaches a disk to an instance as device. An empty device gets"
+          },
+          {
+            "name": "ListDisksGCP",
+            "doc": "ListDisksGCP returns the disks of a zone or, for the scope \"regions\", of"
           },
           {
             "name": "ResizeVolumeGCP",
@@ -7789,6 +7797,10 @@
           {
             "name": "ReplaceInstanceGCP",
             "doc": "ReplaceInstanceGCP makes an instance what in says. A change that needs a"
+          },
+          {
+            "name": "SetDeletionProtectionGCP",
+            "doc": "SetDeletionProtectionGCP turns the deletion protection of an instance on"
           },
           {
             "name": "SetMachineTypeGCP"
@@ -7916,10 +7928,6 @@
             "doc": "CheckNetworkInterfaceGCP refuses a network interface an instance does"
           },
           {
-            "name": "CheckSerialPortGCP",
-            "doc": "CheckSerialPortGCP refuses a serial port an instance does not have. An"
-          },
-          {
             "name": "FindDiskGCP"
           },
           {
@@ -7934,6 +7942,14 @@
           {
             "name": "FindSourceDiskGCP",
             "doc": "FindSourceDiskGCP returns the disk that source, the reference of a disk to"
+          },
+          {
+            "name": "GetSerialPortOutputGCP",
+            "doc": "GetSerialPortOutputGCP returns what an instance wrote to a serial port."
+          },
+          {
+            "name": "ListInstancesGCP",
+            "doc": "ListInstancesGCP returns the instances of a zone. A zone Compute Engine"
           },
           {
             "name": "NewDiskGCP"
@@ -18641,6 +18657,10 @@
           {
             "name": "DeleteGCPResource",
             "doc": "DeleteGCPResource removes the resource, returning NotFound when absent. An"
+          },
+          {
+            "name": "GetGCPGroupHealth",
+            "doc": "GetGCPGroupHealth returns what backendServices.getHealth reports as"
           },
           {
             "name": "GetGCPResource",

@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"maps"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -52,6 +53,25 @@ func (m *Mock) checkDiskType(ctx context.Context, zone, diskType string) error {
 	}
 
 	return notFoundAt("projects/" + m.project(ctx) + "/zones/" + zone + "/diskTypes/" + name)
+}
+
+// ListDisksGCP implements driver.GCPDisks. A disk with no recorded zone is in
+// every location.
+//
+//cloudemu:name DescribeVolumes
+func (m *Mock) ListDisksGCP(ctx context.Context, scope, location string) ([]driver.VolumeInfo, error) {
+	if err := m.checkLocation(ctx, scope, location); err != nil {
+		return nil, err
+	}
+
+	vols, err := m.DescribeVolumes(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(vols, func(v driver.VolumeInfo) bool {
+		return v.AvailabilityZone != "" && v.AvailabilityZone != location
+	}), nil
 }
 
 // NewDiskGCP checks a new disk and picks its size.

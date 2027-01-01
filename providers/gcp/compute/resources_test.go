@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -139,4 +140,73 @@ func TestSourceIDs(t *testing.T) {
 	assert.Equal(t, img.ID, from(driver.GCPDiskSourceImageTag, "global/images/img").SourceImageID)
 	assert.Equal(t, snap.ID, from(driver.GCPDiskSourceSnapshotTag, "global/snapshots/snap").SourceSnapshotID)
 	assert.Empty(t, from(driver.GCPDiskSourceImageTag, "global/images/gone").SourceImageID)
+}
+
+// TestRawLabelsAreAllChecked: a label map of a request has no exempt keys.
+func TestRawLabelsAreAllChecked(t *testing.T) {
+	ctx := t.Context()
+	full := map[string]string{"Name": "x"}
+
+	for i := range driver.GCPMaxLabels {
+		full["k"+strconv.Itoa(i)] = "v"
+	}
+
+	for name, labels := range map[string]map[string]string{
+		"65 with Name": full, "Name key": {"Name": "x"}, "internal prefix": {"cloudemu:x": "y"},
+	} {
+		m := newTestMock()
+		_, err := m.NewDiskGCP(ctx, &driver.GCPNewDisk{Name: "d", Zone: "us-central1-a", Labels: labels})
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+	}
+}
+
+// TestLocationAndDefaultRules: the rules of the list, get and setting
+// operations hold for Go callers too.
+func TestLocationAndDefaultRules(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := t.Context()
+	m := newTestMock()
+
+	_, err := m.ListDisksGCP(ctx, "regions", "us-central1")
+	require.NoError(t, err)
+
+	_, err = m.ListDisksGCP(ctx, "regions", "nowhere")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.ListDisksGCP(ctx, "zones", "nowhere-a")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.ListInstancesGCP(ctx, "nowhere-a")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.ListMachineTypesGCP(ctx, "nowhere-a")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.ListAutoscalersGCP(ctx, "regions", "nowhere")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	ran, err := m.RunInstances(ctx, driver.InstanceConfig{}, 1)
+	require.NoError(t, err)
+
+	id := ran[0].ID
+
+	_, err = m.GetSerialPortOutputGCP(ctx, id, "9")
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	require.NoError(t, m.SetDeletionProtectionGCP(ctx, id, nil))
+	assert.Error(t, m.RemoveInstance(ctx, id))
+
+	off := false
+	require.NoError(t, m.SetDeletionProtectionGCP(ctx, id, &off))
+	require.NoError(t, m.RemoveInstance(ctx, id))
+
+	img, err := m.CreateImage(ctx, driver.ImageConfig{Name: "img"})
+	require.NoError(t, err)
+	assert.Equal(t, driver.GCPImageSourceTypeRaw, img.Tags[driver.GCPImageSourceTypeTag])
+
+	public, err := m.PublicImageFromFamilyGCP(ctx, "debian-cloud", "debian-12")
+	require.NoError(t, err)
+	assert.Equal(t, driver.GCPImageSourceTypeRaw, public.SourceType)
+	assert.Equal(t, "X86_64", public.Architecture)
 }

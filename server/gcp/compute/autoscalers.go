@@ -17,7 +17,6 @@ type autoscalerListResponse struct {
 
 // serveAutoscalersRoute answers autoscalers.list and regionAutoscalers.list,
 // which gcloud calls to show whether a managed instance group is autoscaled.
-// Autoscalers cannot be created here, so the list is always empty.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -30,21 +29,21 @@ func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, 
 
 	switch rp.Scope {
 	case gcprest.ScopeZones:
-		if !h.checkZone(w, r, rp.ScopeName) {
-			return
-		}
 	case gcprest.ScopeRegions:
-		if !h.checkRegion(w, r, rp.ScopeName) {
-			return
-		}
-
 		kind = "compute#regionAutoscalerList"
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
-	items, next, ok := gcplist.FilterPage(w, r, []struct{}{}, func(struct{}) string { return "" })
+	list, err := h.gce.ListAutoscalersGCP(r.Context(), rp.Scope, rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	// An autoscaler has no fields to show: none can be created.
+	items, next, ok := gcplist.FilterPage(w, r, make([]struct{}, len(list)), func(struct{}) string { return "" })
 	if !ok {
 		return
 	}
@@ -61,16 +60,6 @@ func (h *Handler) serveAutoscalersRoute(w http.ResponseWriter, r *http.Request, 
 // checkZone writes the driver's error when zone is not a zone.
 func (h *Handler) checkZone(w http.ResponseWriter, r *http.Request, zone string) bool {
 	if _, err := h.gce.GetZoneGCP(r.Context(), zone); err != nil {
-		gcprest.WriteCErr(w, err)
-		return false
-	}
-
-	return true
-}
-
-// checkRegion writes the driver's error when region is not a region.
-func (h *Handler) checkRegion(w http.ResponseWriter, r *http.Request, region string) bool {
-	if _, err := h.gce.GetRegionGCP(r.Context(), region); err != nil {
 		gcprest.WriteCErr(w, err)
 		return false
 	}

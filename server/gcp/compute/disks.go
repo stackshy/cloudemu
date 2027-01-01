@@ -117,11 +117,7 @@ func (h *Handler) getDisk(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !h.checkZone(w, r, rp.ScopeName) {
-		return
-	}
-
-	vols, err := h.compute.DescribeVolumes(r.Context(), nil)
+	vols, err := h.gce.ListDisksGCP(r.Context(), rp.Scope, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -132,10 +128,6 @@ func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.R
 	out := make([]diskResponse, 0, len(vols))
 
 	for i := range vols {
-		if !diskInZone(&vols[i], rp.ScopeName) {
-			continue
-		}
-
 		scope := rp
 		name := tagOr(vols[i].Tags, gcpDiskNameTag, vols[i].ID)
 		scope.ResourceName = name
@@ -149,7 +141,7 @@ func (h *Handler) listDisks(w http.ResponseWriter, r *http.Request, rp gcprest.R
 
 	gcprest.WriteJSON(w, http.StatusOK, diskListResponse{
 		Kind:          "compute#diskList",
-		ID:            "projects/" + rp.Project + "/zones/" + rp.ScopeName + "/disks",
+		ID:            "projects/" + rp.Project + "/" + rp.Scope + "/" + rp.ScopeName + "/disks",
 		Items:         items,
 		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, "disks", ""),
@@ -352,12 +344,6 @@ func (h *Handler) aggregatedListDisks(w http.ResponseWriter, r *http.Request, rp
 		NextPageToken: next,
 		SelfLink:      strings.TrimSuffix(host, "/") + "/compute/v1/projects/" + rp.Project + "/aggregated/disks",
 	})
-}
-
-// diskInZone reports whether vol belongs to zone. A disk with no recorded zone
-// matches any zone (defensive for driver-created disks).
-func diskInZone(vol *computedriver.VolumeInfo, zone string) bool {
-	return zone == "" || vol.AvailabilityZone == "" || vol.AvailabilityZone == zone
 }
 
 // diskStatusReady is the only status we report; the underlying driver doesn't

@@ -32,14 +32,21 @@ var (
 	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 )
 
-// checkLabels checks the labels among tags: their number and their format.
-// Internal tags and the "Name" tag, which names a resource in the portable API,
-// are no labels. field is the request field they came from.
-func checkLabels(field string, tags map[string]string) error {
-	keys := slices.Sorted(maps.Keys(tags))
-	keys = slices.DeleteFunc(keys, func(k string) bool {
+// checkTagLabels checks the labels among the tags of the portable API. Internal
+// tags and the "Name" tag, which names a resource there, are no labels.
+func checkTagLabels(field string, tags map[string]string) error {
+	labels := maps.Clone(tags)
+	maps.DeleteFunc(labels, func(k, _ string) bool {
 		return k == portableNameTag || strings.HasPrefix(k, internalTagPrefix)
 	})
+
+	return checkLabels(field, labels)
+}
+
+// checkLabels checks a label map of a request: the number and the format of
+// every entry. field is the request field it came from.
+func checkLabels(field string, labels map[string]string) error {
+	keys := slices.Sorted(maps.Keys(labels))
 
 	if len(keys) > driver.GCPMaxLabels {
 		return cerrors.Newf(cerrors.InvalidArgument,
@@ -54,7 +61,7 @@ func checkLabels(field string, tags map[string]string) error {
 				field, k)
 		}
 
-		if v := tags[k]; !labelValueRe.MatchString(v) {
+		if v := labels[k]; !labelValueRe.MatchString(v) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for field '%s': '%s'. The value of label '%s' can contain only lowercase letters, numeric characters, "+
 					"underscores and dashes, and be at most 63 characters long. International characters are allowed.",
@@ -158,8 +165,39 @@ const (
 	maxSerialPort = 4
 )
 
-// CheckSerialPortGCP implements driver.GCPResources.
-func (*Mock) CheckSerialPortGCP(_ context.Context, port string) error {
+// ListInstancesGCP implements driver.GCPResources. An instance with no
+// recorded zone is in every zone.
+//
+//cloudemu:name DescribeInstances
+func (m *Mock) ListInstancesGCP(ctx context.Context, zone string) ([]driver.Instance, error) {
+	if err := m.checkZone(ctx, zone); err != nil {
+		return nil, err
+	}
+
+	instances, err := m.DescribeInstances(ctx, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return slices.DeleteFunc(instances, func(i driver.Instance) bool {
+		stored := i.Tags[driver.GCPZoneTag]
+
+		return stored != "" && stored != zone
+	}), nil
+}
+
+// GetSerialPortOutputGCP implements driver.GCPResources.
+//
+//cloudemu:name GetConsoleOutput
+func (m *Mock) GetSerialPortOutputGCP(ctx context.Context, instanceID, port string) ([]byte, error) {
+	if err := checkSerialPort(port); err != nil {
+		return nil, err
+	}
+
+	return m.GetConsoleOutput(ctx, instanceID)
+}
+
+func checkSerialPort(port string) error {
 	if port == "" {
 		return nil
 	}

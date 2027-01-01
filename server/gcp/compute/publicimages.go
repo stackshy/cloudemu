@@ -107,9 +107,6 @@ func writeImageFamilyNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
 		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found"))
 }
 
-// publicImageArchitecture is the architecture of every public image here.
-const publicImageArchitecture = "X86_64"
-
 func toPublicImageResponse(img *computedriver.GCPPublicImage, host string) imageResponse {
 	resp := imageResponse{
 		Kind:              imageKind,
@@ -121,8 +118,8 @@ func toPublicImageResponse(img *computedriver.GCPPublicImage, host string) image
 		DiskSizeGb:        strconv.Itoa(img.DiskSizeGb),
 		Description:       img.Description,
 		CreationTimestamp: img.CreatedAt,
-		SourceType:        imageSourceType,
-		Architecture:      publicImageArchitecture,
+		SourceType:        img.SourceType,
+		Architecture:      img.Architecture,
 	}
 
 	if img.Deprecated {

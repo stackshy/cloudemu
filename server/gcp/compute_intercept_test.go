@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,5 +89,101 @@ func TestComputeEngineObservesChaos(t *testing.T) {
 		if err := op.call(t.Context()); err != nil {
 			t.Errorf("%s without a fault: %v", op.operation, err)
 		}
+	}
+}
+
+// TestComputeEngineKeepsOperationNames: the reads and settings that moved their
+// checks into the provider still fail under the operation names they had.
+func TestComputeEngineKeepsOperationNames(t *testing.T) {
+	const (
+		project = "mock-project"
+		zone    = "us-central1-a"
+	)
+
+	engine := chaos.New(config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)))
+	t.Cleanup(engine.Stop)
+
+	cloud := cloudemu.NewGCP(config.WithProjectID(project), config.WithInterceptors(engine))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	svc, err := compute.NewService(t.Context(), sdkconfig.GCP(ts.URL, ts.Client(), "")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	svc.BasePath = ts.URL + "/compute/v1/"
+
+	if _, err = svc.Instances.Insert(project, zone, &compute.Instance{
+		Name: "vm", MachineType: "zones/" + zone + "/machineTypes/e2-small",
+		Disks: []*compute.AttachedDisk{{Boot: true, InitializeParams: &compute.AttachedDiskInitializeParams{
+			SourceImage: "projects/debian-cloud/global/images/family/debian-12",
+		}}},
+		NetworkInterfaces: []*compute.NetworkInterface{{Network: "global/networks/default"}},
+	}).Context(t.Context()).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = svc.InstanceGroups.Insert(project, zone, &compute.InstanceGroup{Name: "ig"}).Context(t.Context()).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = svc.BackendServices.Insert(project, &compute.BackendService{Name: "bs"}).Context(t.Context()).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	ops := []struct {
+		service, operation string
+		call               func(ctx context.Context) error
+	}{
+		{"compute", "DescribeVolumes", func(ctx context.Context) error {
+			_, err := svc.Disks.List(project, zone).Context(ctx).Do()
+			return err
+		}},
+		{"compute", "DescribeInstances", func(ctx context.Context) error {
+			_, err := svc.Instances.List(project, zone).Context(ctx).Do()
+			return err
+		}},
+		{"compute", "GetConsoleOutput", func(ctx context.Context) error {
+			_, err := svc.Instances.GetSerialPortOutput(project, zone, "vm").Context(ctx).Do()
+			return err
+		}},
+		{"compute", "GetMachineTypeGCP", func(ctx context.Context) error {
+			_, err := svc.MachineTypes.Get(project, zone, "e2-small").Context(ctx).Do()
+			return err
+		}},
+		{"compute", "MutateInstanceGCP", func(ctx context.Context) error {
+			_, err := svc.Instances.SetDeletionProtection(project, zone, "vm").DeletionProtection(false).Context(ctx).Do()
+			return err
+		}},
+		{"loadbalancer", "GetGCPResource", func(ctx context.Context) error {
+			_, err := svc.BackendServices.GetHealth(project, "bs", &compute.ResourceGroupReference{
+				Group: "zones/" + zone + "/instanceGroups/ig",
+			}).Context(ctx).Do()
+
+			return err
+		}},
+	}
+
+	for _, op := range ops {
+		rule := engine.Apply(chaos.ProbabilisticFailure(op.service, op.operation, errors.New("boom"), 1, time.Hour))
+		if err := op.call(t.Context()); err == nil {
+			t.Errorf("%s succeeded under a certain fault", op.operation)
+		}
+
+		rule.Stop()
+
+		if err := op.call(t.Context()); err != nil {
+			t.Errorf("%s without a fault: %v", op.operation, err)
+		}
+	}
+
+	// deleteAccessConfig removes what it names, so it is only made to fail.
+	engine.Apply(chaos.ProbabilisticFailure("compute", "DeleteAccessConfigGCP", errors.New("boom"), 1, time.Hour))
+
+	if _, err := svc.Instances.DeleteAccessConfig(project, zone, "vm", "External NAT", "nic0").Context(t.Context()).Do(); err == nil {
+		t.Error("DeleteAccessConfigGCP succeeded under a certain fault")
+	} else if !strings.Contains(err.Error(), "boom") {
+		t.Errorf("deleteAccessConfig: %v, want the injected fault", err)
 	}
 }

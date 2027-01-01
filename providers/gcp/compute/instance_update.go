@@ -28,7 +28,7 @@ type instanceUpdate struct {
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *driver.GCPInstanceUpdate) error {
-	if err := checkLabels(fieldLabels, u.Set); err != nil {
+	if err := checkTagLabels(fieldLabels, u.Set); err != nil {
 		return err
 	}
 
@@ -42,7 +42,7 @@ func (m *Mock) UpdateInstanceGCP(_ context.Context, instanceID string, u *driver
 //
 //cloudemu:operation compute
 func (m *Mock) UpdateStoppedInstanceGCP(_ context.Context, instanceID, what string, u *driver.GCPInstanceUpdate) error {
-	if err := checkLabels(fieldLabels, u.Set); err != nil {
+	if err := checkTagLabels(fieldLabels, u.Set); err != nil {
 		return err
 	}
 

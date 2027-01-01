@@ -16,7 +16,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // --- backend services (target groups) ---
@@ -188,58 +187,27 @@ func (h *Handler) getBackendServiceHealth(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	h.writeGroupHealth(w, r, req.Group)
+}
+
+// writeGroupHealth answers getHealth with a HEALTHY entry for each one the
+// provider reports of the group ref.
+func (h *Handler) writeGroupHealth(w http.ResponseWriter, r *http.Request, ref string) {
 	resp := backendServiceGroupHealth{Kind: "compute#backendServiceGroupHealth"}
-	if req.Group != "" {
-		resp.HealthStatus = h.groupHealthStatus(r.Context(), req.Group)
+
+	if store, ok := h.gcpStore(); ok && ref != "" {
+		healthy, err := store.GetGCPGroupHealth(r.Context(), ref)
+		if err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		for _, instance := range healthy {
+			resp.HealthStatus = append(resp.HealthStatus, healthStatus{HealthState: healthStateHealthy, Instance: instance})
+		}
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, resp)
-}
-
-// groupHealthStatus resolves an instance group reference to a HEALTHY entry per
-// registered member, so a group without instances has none. A reference that
-// names no instance group, such as a network endpoint group, is reported as
-// HEALTHY itself, as is a managed group with a size, whose instances are not
-// listed here.
-func (h *Handler) groupHealthStatus(ctx context.Context, group string) []healthStatus {
-	members, found := h.instanceGroupMembers(ctx, group)
-	if !found {
-		return []healthStatus{{HealthState: healthStateHealthy, Instance: group}}
-	}
-
-	out := make([]healthStatus, 0, len(members))
-	for _, m := range members {
-		out = append(out, healthStatus{HealthState: healthStateHealthy, Instance: m})
-	}
-
-	return out
-}
-
-// instanceGroupMembers resolves an instance-group reference (a zonal or regional
-// self-link / relative path) to its registered instance URLs. found is false when
-// the reference names no instance group.
-func (h *Handler) instanceGroupMembers(ctx context.Context, group string) (members []string, found bool) {
-	store, ok := h.gcpStore()
-	if !ok {
-		return nil, false
-	}
-
-	collection, location, name := lbdriver.ParseGCPGroupRef(group)
-	if collection == "" || collection == resourceNEGs || !refInProject(group, scope.ProjectOr(ctx, "")) {
-		return nil, false
-	}
-
-	res, err := store.GetGCPResource(ctx, collection, location, name)
-	if err != nil {
-		return nil, false
-	}
-
-	members = sortedMembers(membersOf(res.Body))
-	if size, managed := res.Body[lbdriver.GCPManagedInstanceSizeKey].(int); managed && size > 0 && len(members) == 0 {
-		return nil, false
-	}
-
-	return members, true
 }
 
 //nolint:gocritic // rp is a request-scoped value

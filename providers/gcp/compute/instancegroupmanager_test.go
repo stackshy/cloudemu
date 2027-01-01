@@ -152,3 +152,130 @@ func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
 	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "pool"))
 	require.NoError(t, lb.PutGCPResource(ctx, unmanaged("pool")))
 }
+
+// claimHook runs afterClaim once a managed group has claimed its name, between
+// the claim and the store of its manager.
+type claimHook struct {
+	*loadbalancer.Mock
+	afterClaim func()
+}
+
+func (h *claimHook) ClaimGCPManagedInstanceGroup(project, scope, name string) error {
+	err := h.Mock.ClaimGCPManagedInstanceGroup(project, scope, name)
+	if err == nil && h.afterClaim != nil {
+		h.afterClaim()
+	}
+
+	return err
+}
+
+func backendOf(group string) lbdriver.TargetGroupConfig {
+	return lbdriver.TargetGroupConfig{Name: "bs", Tags: map[string]string{
+		lbdriver.GCPBackendServiceBackendsTag: `[{"group":"` + group + `"}]`,
+	}}
+}
+
+func TestInstanceGroupManagerClaimIsNotUsableBeforeStore(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	hook := &claimHook{Mock: lb}
+	m.SetInstanceGroups(hook)
+
+	require.NoError(t, m.CreateInstanceTemplateGCP(ctx, driver.GCPInstanceTemplate{Name: "it"}))
+
+	var during error
+
+	hook.afterClaim = func() {
+		require.NoError(t, m.DeleteInstanceTemplateGCP(ctx, "", "", "it"))
+		_, during = lb.CreateTargetGroup(ctx, backendOf("zones/"+zone+"/instanceGroups/web"))
+	}
+
+	err := m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{
+		Name: "web", Zone: zone, InstanceTemplate: "global/instanceTemplates/it",
+	})
+	assert.True(t, cerrors.IsNotFound(err), "create: %v", err)
+	assert.True(t, cerrors.IsInvalidArgument(during), "backend service during the create: %v", during)
+}
+
+func TestInstanceGroupManagerCleanupKeepsAnotherClaim(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	hook := &claimHook{Mock: lb}
+	m.SetInstanceGroups(hook)
+
+	hook.afterClaim = func() {
+		require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "web"))
+	}
+
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone}))
+	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "web"))
+}
+
+func TestInstanceGroupManagerUpsertKeepsUnmanagedName(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+	lb.SetInstanceGroupManagers(m)
+
+	require.NoError(t, lb.PutGCPResource(ctx, lbdriver.GCPResource{
+		Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "web",
+	}))
+	m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1})
+
+	groups, err := lb.ListGCPResources(ctx, lbdriver.GCPInstanceGroupCollection, zone)
+	require.NoError(t, err)
+	assert.Len(t, groups, 1)
+}
+
+func TestManagedInstanceGroupUpdateAndHealth(t *testing.T) {
+	const zone, ref = "us-central1-a", "zones/us-central1-a/instanceGroups/web"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+	lb.SetInstanceGroupManagers(m)
+
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 2}))
+
+	var size int
+
+	err := lb.UpdateGCPResource(ctx, lbdriver.GCPInstanceGroupCollection, zone, "web", func(res *lbdriver.GCPResource) {
+		size, _ = res.Body["size"].(int)
+		res.Body[lbdriver.GCPInstanceGroupMembersKey] = []string{"i"}
+	})
+	assert.True(t, cerrors.IsInvalidArgument(err), "update: %v", err)
+	assert.Equal(t, 2, size, "the callback gets the group as it reads")
+
+	healthy, err := lb.GetGCPGroupHealth(ctx, ref)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ref}, healthy)
+
+	require.NoError(t, m.ResizeInstanceGroupManagerGCP(ctx, "", zone, "web", 0))
+
+	healthy, err = lb.GetGCPGroupHealth(ctx, ref)
+	require.NoError(t, err)
+	assert.Empty(t, healthy)
+}
+
+func TestRestoreRefusesManagedGroupWithoutItsName(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: "us-central1-a"}))
+	require.NoError(t, m.ValidateRestored(ctx))
+
+	m.SetInstanceGroups(loadbalancer.New(m.opts))
+	assert.True(t, cerrors.IsFailedPrecondition(m.ValidateRestored(ctx)))
+}

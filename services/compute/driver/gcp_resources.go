@@ -24,9 +24,13 @@ type GCPResources interface {
 	// attach, names for an instance in zone. A reference to another zone is an
 	// InvalidArgument; field names the request field it came from.
 	FindSourceDiskGCP(ctx context.Context, field, source, zone string) (*VolumeInfo, error)
-	// CheckSerialPortGCP refuses a serial port an instance does not have. An
-	// empty port is the default one.
-	CheckSerialPortGCP(ctx context.Context, port string) error
+	// ListInstancesGCP returns the instances of a zone. A zone Compute Engine
+	// does not have is a NotFound.
+	ListInstancesGCP(ctx context.Context, zone string) ([]Instance, error)
+	// GetSerialPortOutputGCP returns what an instance wrote to a serial port.
+	// An empty port is the default one; a port an instance does not have is an
+	// InvalidArgument.
+	GetSerialPortOutputGCP(ctx context.Context, instanceID, port string) ([]byte, error)
 	// CheckNetworkInterfaceGCP refuses a network interface an instance does
 	// not have.
 	CheckNetworkInterfaceGCP(ctx context.Context, name string) error
@@ -62,6 +66,9 @@ type GCPInstanceSettings interface {
 	// UpdateAccessConfigGCP changes the PTR settings of the config ac names.
 	UpdateAccessConfigGCP(ctx context.Context, instanceID string, ac *GCPAccessConfig) error
 	DeleteAccessConfigGCP(ctx context.Context, instanceID, name string) error
+	// SetDeletionProtectionGCP turns the deletion protection of an instance on
+	// or off. nil turns it on, as instances.setDeletionProtection does.
+	SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error
 }
 
 // GCPNewDisk is a disks.insert request. Type and the sources are names, paths
@@ -205,6 +212,7 @@ const (
 	GCPDiskDescriptionTag    = "cloudemu:gcpDiskDescription"
 
 	GCPImageNameTag           = "cloudemu:gcpImageName"
+	GCPImageSourceTypeTag     = "cloudemu:gcpImageSourceType"
 	GCPImageSourceDiskTag     = "cloudemu:gcpImageSourceDisk"
 	GCPImageSourceSnapshotTag = "cloudemu:gcpImageSourceSnapshot"
 	GCPImageDiskSizeGbTag     = "cloudemu:gcpImageDiskSizeGb"

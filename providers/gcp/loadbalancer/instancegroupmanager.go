@@ -7,6 +7,7 @@ package loadbalancer
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -23,11 +24,15 @@ const (
 	nounNEG                  = "network_endpoint_group"
 )
 
-// managedGroup is the instance group of a managed instance group. Retiring is set
-// while its manager is being deleted.
+// managedGroup is the instance group of a managed instance group. Pending is set
+// until its manager is stored, and Retiring while its manager is being deleted.
+// No backend service can use either.
 type managedGroup struct {
+	Pending  bool `json:"pending,omitempty"`
 	Retiring bool `json:"retiring,omitempty"`
 }
+
+func (g managedGroup) usable() bool { return !g.Pending && !g.Retiring }
 
 func managedGroupKey(project, scope, name string) string {
 	return project + keySep + scope + keySep + name
@@ -48,15 +53,44 @@ func (m *Mock) ClaimGCPManagedInstanceGroup(project, scope, name string) error {
 	m.groupMu.Lock()
 	defer m.groupMu.Unlock()
 
-	// An unmanaged regional group can be stored under either collection.
-	unmanaged := m.gcpResources.Has(gcpResourceKey(project, collInstanceGroups, scope, name)) ||
-		m.gcpResources.Has(gcpResourceKey(project, collRegionGroups, scope, name))
-
-	if unmanaged || !m.managedGroups.SetIfAbsent(managedGroupKey(project, scope, name), managedGroup{}) {
+	if m.hasUnmanagedGroup(project, scope, name) ||
+		!m.managedGroups.SetIfAbsent(managedGroupKey(project, scope, name), managedGroup{Pending: true}) {
 		return groupExists(project, collInstanceGroups, scope, name)
 	}
 
 	return nil
+}
+
+// hasUnmanagedGroup reports whether an unmanaged group has the name. A regional
+// one can be stored under either collection. The caller holds groupMu.
+func (m *Mock) hasUnmanagedGroup(project, scope, name string) bool {
+	return m.gcpResources.Has(gcpResourceKey(project, collInstanceGroups, scope, name)) ||
+		m.gcpResources.Has(gcpResourceKey(project, collRegionGroups, scope, name))
+}
+
+// RegisterGCPManagedInstanceGroup records a managed instance group without a
+// claim first.
+//
+//cloudemu:nointercept a step of the GKE call that changes the node pool
+func (m *Mock) RegisterGCPManagedInstanceGroup(project, scope, name string) error {
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
+
+	if m.hasUnmanagedGroup(project, scope, name) {
+		return groupExists(project, collInstanceGroups, scope, name)
+	}
+
+	m.managedGroups.Set(managedGroupKey(project, scope, name), managedGroup{})
+
+	return nil
+}
+
+// HasGCPManagedInstanceGroup reports whether the name is taken for a managed
+// instance group.
+//
+//cloudemu:nointercept a check of a restore, no operation
+func (m *Mock) HasGCPManagedInstanceGroup(project, scope, name string) bool {
+	return m.managedGroups.Has(managedGroupKey(project, scope, name))
 }
 
 // RetireGCPManagedInstanceGroup starts the delete of a managed instance group.
@@ -85,8 +119,8 @@ func (m *Mock) RetireGCPManagedInstanceGroup(project, scope, name string) error 
 	return nil
 }
 
-// SetGCPManagedInstanceGroup records that a managed instance group exists or is
-// gone.
+// SetGCPManagedInstanceGroup makes a claimed managed instance group usable, or
+// frees its name.
 //
 //cloudemu:nointercept a step of the Compute Engine call on the managed instance group
 func (m *Mock) SetGCPManagedInstanceGroup(project, scope, name string, exists bool) {
@@ -95,7 +129,11 @@ func (m *Mock) SetGCPManagedInstanceGroup(project, scope, name string, exists bo
 
 	key := managedGroupKey(project, scope, name)
 	if exists {
-		m.managedGroups.Set(key, managedGroup{})
+		// A delete that started meanwhile keeps the group retiring.
+		if g, ok := m.managedGroups.Get(key); ok && g.Pending && !g.Retiring {
+			m.managedGroups.Set(key, managedGroup{})
+		}
+
 		return
 	}
 
@@ -130,8 +168,13 @@ func (m *Mock) checkManagedMembers(ctx context.Context, collection, scope, name 
 		return nil
 	}
 
-	probe := driver.GCPResource{Body: map[string]any{}}
-	mutate(&probe)
+	// mutate gets the group as it reads, and nothing it changes is stored.
+	probe, ok := m.managedInstanceGroup(ctx, m.project(ctx), scope, name)
+	if !ok {
+		return nil
+	}
+
+	mutate(probe)
 
 	if _, members := probe.Body[driver.GCPInstanceGroupMembersKey]; !members {
 		return nil
@@ -139,6 +182,54 @@ func (m *Mock) checkManagedMembers(ctx context.Context, collection, scope, name 
 
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"Cannot modify instances in instance group '%s' because it is managed by an instance group manager.", name)
+}
+
+// GetGCPGroupHealth returns the HEALTHY entries of a group. The instances of a
+// managed group with a size are not listed here, so it counts as one entry.
+//
+//cloudemu:name GetGCPResource
+func (m *Mock) GetGCPGroupHealth(ctx context.Context, ref string) ([]string, error) {
+	collection, location, name := driver.ParseGCPGroupRef(ref)
+	if owner := pkgscope.FromPath(ref); !isInstanceGroup(collection) || owner != "" && owner != m.project(ctx) {
+		return []string{ref}, nil
+	}
+
+	res, err := m.GetGCPResource(ctx, collection, location, name)
+	if cerrors.IsNotFound(err) {
+		return []string{ref}, nil
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	members := instanceGroupMembers(res.Body)
+	if size, managed := res.Body[driver.GCPManagedInstanceSizeKey].(int); managed && size > 0 && len(members) == 0 {
+		return []string{ref}, nil
+	}
+
+	return members, nil
+}
+
+// instanceGroupMembers returns the members stored in a group body, sorted. A
+// restored body holds them as []any.
+func instanceGroupMembers(body map[string]any) []string {
+	var out []string
+
+	switch v := body[driver.GCPInstanceGroupMembersKey].(type) {
+	case []string:
+		out = slices.Clone(v)
+	case []any:
+		for _, e := range v {
+			if s, ok := e.(string); ok {
+				out = append(out, s)
+			}
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 // InstanceGroupManagerReader reads the managed instance groups Compute Engine
@@ -157,7 +248,7 @@ func (m *Mock) SetInstanceGroupManagers(migs InstanceGroupManagerReader) {
 // its manager is now.
 func (m *Mock) managedInstanceGroup(ctx context.Context, project, scope, name string) (*driver.GCPResource, bool) {
 	g, ok := m.managedGroups.Get(managedGroupKey(project, scope, name))
-	if !ok || g.Retiring || m.migs == nil {
+	if !ok || !g.usable() || m.migs == nil {
 		return nil, false
 	}
 
@@ -261,7 +352,7 @@ func (m *Mock) backendGroupExists(project, ref, collection, scope, name string) 
 
 	g, ok := m.findManagedGroup(project, scope, name, collection == collRegionGroups)
 
-	return ok && !g.Retiring && isInstanceGroup(collection)
+	return ok && g.usable() && isInstanceGroup(collection)
 }
 
 // backendServiceUsing returns the name of a backend service of project whose

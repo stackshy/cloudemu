@@ -61,8 +61,9 @@ GCPCatalog is what Google Cloud offers, which no caller can change. A name it
 - `GetPublicImageGCP`: GetPublicImageGCP returns an image of a public image project.
 - `GetRegionGCP`
 - `GetZoneGCP`
+- `ListAutoscalersGCP`: ListAutoscalersGCP returns the autoscalers of a zone or, for the scope
 - `ListDiskTypesGCP`: ListDiskTypesGCP returns the disk types of a zone or, for the scope
-- `ListMachineTypesGCP`: ListMachineTypesGCP returns the predefined machine types, by name.
+- `ListMachineTypesGCP`: ListMachineTypesGCP returns the predefined machine types of a zone, by
 - `PublicImageFromFamilyGCP`
 
 ### GCPDisks
@@ -70,6 +71,7 @@ GCPCatalog is what Google Cloud offers, which no caller can change. A name it
 GCPDisks grows disks and attaches them with their auto-delete flag.
 
 - `AttachDiskGCP`: AttachDiskGCP attaches a disk to an instance as device. An empty device gets
+- `ListDisksGCP`: ListDisksGCP returns the disks of a zone or, for the scope "regions", of
 - `ResizeVolumeGCP`: ResizeVolumeGCP grows a disk.
 - `SetDiskAutoDeleteGCP`: SetDiskAutoDeleteGCP sets whether an attached disk goes with its instance,
 
@@ -103,6 +105,7 @@ GCPInstanceSettings changes one setting of an instance, each checked under
 - `DiskOfDeviceGCP`: DiskOfDeviceGCP returns the id SetDiskAutoDeleteGCP takes for the disk an
 - `RenameInstanceGCP`: RenameInstanceGCP renames a stopped instance whose name is current.
 - `ReplaceInstanceGCP`: ReplaceInstanceGCP makes an instance what in says. A change that needs a
+- `SetDeletionProtectionGCP`: SetDeletionProtectionGCP turns the deletion protection of an instance on
 - `SetMachineTypeGCP`
 - `SetSchedulingGCP`: SetSchedulingGCP lays a JSON scheduling block over the current one.
 - `UpdateAccessConfigGCP`: UpdateAccessConfigGCP changes the PTR settings of the config ac names.
@@ -153,12 +156,13 @@ GCPResources finds Compute Engine resources by name and checks new ones. A
 
 - `CheckMachineTypeGCP`: CheckMachineTypeGCP takes a machine type as a bare name or a URL.
 - `CheckNetworkInterfaceGCP`: CheckNetworkInterfaceGCP refuses a network interface an instance does
-- `CheckSerialPortGCP`: CheckSerialPortGCP refuses a serial port an instance does not have. An
 - `FindDiskGCP`
 - `FindImageGCP`
 - `FindInstanceGCP`
 - `FindSnapshotGCP`
 - `FindSourceDiskGCP`: FindSourceDiskGCP returns the disk that source, the reference of a disk to
+- `GetSerialPortOutputGCP`: GetSerialPortOutputGCP returns what an instance wrote to a serial port.
+- `ListInstancesGCP`: ListInstancesGCP returns the instances of a zone. A zone Compute Engine
 - `NewDiskGCP`
 - `NewImageGCP`
 - `NewInstanceDiskGCP`: NewInstanceDiskGCP is the disk that initializeParams of d describe.

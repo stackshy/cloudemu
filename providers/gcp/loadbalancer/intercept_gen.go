@@ -618,6 +618,19 @@ func (a *API) GetGCPBackendBucket(ctx context.Context, name string) (*driver.GCP
 		func(ctx context.Context) (*driver.GCPResource, error) { return a.Mock.GetGCPBackendBucket(ctx, name) })
 }
 
+func (a *API) GetGCPGroupHealth(ctx context.Context, ref string) ([]string, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetGCPGroupHealth(ctx, ref)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadbalancer", Native: a.native, Operation: "GetGCPResource", CanFail: true},
+		func() map[string]any { return map[string]any{"ref": ref} },
+		func(ctx context.Context) ([]string, error) { return a.Mock.GetGCPGroupHealth(ctx, ref) })
+}
+
 func (a *API) GetGCPResource(ctx context.Context, collection string, scope string, name string) (*driver.GCPResource, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

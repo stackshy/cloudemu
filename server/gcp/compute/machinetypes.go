@@ -40,10 +40,6 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	if !h.checkZone(w, r, rp.ScopeName) {
-		return
-	}
-
 	if rp.ResourceName == "" {
 		h.listMachineTypes(w, r, rp)
 		return
@@ -54,6 +50,10 @@ func (h *Handler) serveMachineTypesRoute(w http.ResponseWriter, r *http.Request,
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if !h.checkZone(w, r, rp.ScopeName) {
+		return
+	}
+
 	spec, err := h.gce.GetMachineTypeGCP(r.Context(), rp.ResourceName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -65,7 +65,7 @@ func (h *Handler) getMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listMachineTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	catalog, err := h.gce.ListMachineTypesGCP(r.Context())
+	catalog, err := h.gce.ListMachineTypesGCP(r.Context(), rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return

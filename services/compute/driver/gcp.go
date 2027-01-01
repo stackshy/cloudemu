@@ -39,6 +39,9 @@ type GCPInstances interface {
 
 // GCPDisks grows disks and attaches them with their auto-delete flag.
 type GCPDisks interface {
+	// ListDisksGCP returns the disks of a zone or, for the scope "regions", of
+	// a region. A location Compute Engine does not have is a NotFound.
+	ListDisksGCP(ctx context.Context, scope, location string) ([]VolumeInfo, error)
 	// ResizeVolumeGCP grows a disk.
 	ResizeVolumeGCP(ctx context.Context, volumeID string, sizeGb int) error
 	// AttachDiskGCP attaches a disk to an instance as device. An empty device gets

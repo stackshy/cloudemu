@@ -45,8 +45,33 @@ func (*Mock) GetMachineTypeGCP(_ context.Context, name string) (*driver.GCPMachi
 }
 
 // ListMachineTypesGCP implements driver.GCPCatalog.
-func (*Mock) ListMachineTypesGCP(context.Context) ([]driver.GCPMachineType, error) {
+func (m *Mock) ListMachineTypesGCP(ctx context.Context, zone string) ([]driver.GCPMachineType, error) {
+	if err := m.checkZone(ctx, zone); err != nil {
+		return nil, err
+	}
+
 	return PredefinedMachineTypes(), nil
+}
+
+// ListAutoscalersGCP implements driver.GCPCatalog.
+func (m *Mock) ListAutoscalersGCP(ctx context.Context, scope, location string) ([]driver.GCPAutoscaler, error) {
+	if err := m.checkLocation(ctx, scope, location); err != nil {
+		return nil, err
+	}
+
+	return []driver.GCPAutoscaler{}, nil
+}
+
+// checkLocation returns NotFound when location is no zone or, for the scope
+// "regions", no region.
+func (m *Mock) checkLocation(ctx context.Context, scope, location string) error {
+	if scope == scopeRegions {
+		_, err := m.GetRegionGCP(ctx, location)
+
+		return err
+	}
+
+	return m.checkZone(ctx, location)
 }
 
 // ListDiskTypesGCP implements driver.GCPCatalog.

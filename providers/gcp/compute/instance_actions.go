@@ -280,6 +280,18 @@ func (*Mock) CheckNetworkInterfaceGCP(_ context.Context, name string) error {
 	return checkInterfaceName(name)
 }
 
+// SetDeletionProtectionGCP implements driver.GCPInstanceSettings.
+//
+//cloudemu:operation compute
+//cloudemu:name MutateInstanceGCP
+func (m *Mock) SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error {
+	if enabled == nil || *enabled {
+		return m.MutateInstanceGCP(ctx, instanceID, map[string]string{driver.GCPDeletionProtectionTag: tagTrue}, nil, "")
+	}
+
+	return m.MutateInstanceGCP(ctx, instanceID, nil, []string{driver.GCPDeletionProtectionTag}, "")
+}
+
 // editAccessConfigs stores what edit makes of the access configs of an
 // instance, given the index of the one called name.
 func (m *Mock) editAccessConfigs(

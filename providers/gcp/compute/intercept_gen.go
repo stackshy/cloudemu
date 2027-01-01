@@ -151,19 +151,6 @@ func (a *API) CheckNetworkInterfaceGCP(ctx context.Context, name string) error {
 		func(ctx context.Context) error { return a.Mock.CheckNetworkInterfaceGCP(ctx, name) })
 }
 
-func (a *API) CheckSerialPortGCP(ctx context.Context, port string) error {
-	ctx, done := lifecycle.Boundary(ctx)
-	defer done()
-
-	if a.chain == nil {
-		return a.Mock.CheckSerialPortGCP(ctx, port)
-	}
-
-	return intercept.CallE(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CheckSerialPortGCP", CanFail: true},
-		func() map[string]any { return map[string]any{"port": port} },
-		func(ctx context.Context) error { return a.Mock.CheckSerialPortGCP(ctx, port) })
-}
-
 func (a *API) CreateAutoScalingGroup(ctx context.Context, cfg driver.AutoScalingGroupConfig) (*driver.AutoScalingGroup, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -799,6 +786,19 @@ func (a *API) GetRegionGCP(ctx context.Context, name string) (*driver.GCPRegion,
 		func(ctx context.Context) (*driver.GCPRegion, error) { return a.Mock.GetRegionGCP(ctx, name) })
 }
 
+func (a *API) GetSerialPortOutputGCP(ctx context.Context, instanceID string, port string) ([]byte, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetSerialPortOutputGCP(ctx, instanceID, port)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetConsoleOutput", CanFail: true},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "port": port} },
+		func(ctx context.Context) ([]byte, error) { return a.Mock.GetSerialPortOutputGCP(ctx, instanceID, port) })
+}
+
 func (a *API) GetZoneGCP(ctx context.Context, name string) (*driver.GCPZone, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -838,6 +838,21 @@ func (a *API) ListAutoScalingGroups(ctx context.Context) ([]driver.AutoScalingGr
 		func(ctx context.Context) ([]driver.AutoScalingGroup, error) { return a.Mock.ListAutoScalingGroups(ctx) })
 }
 
+func (a *API) ListAutoscalersGCP(ctx context.Context, scope string, location string) ([]driver.GCPAutoscaler, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListAutoscalersGCP(ctx, scope, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListAutoscalersGCP", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "location": location} },
+		func(ctx context.Context) ([]driver.GCPAutoscaler, error) {
+			return a.Mock.ListAutoscalersGCP(ctx, scope, location)
+		})
+}
+
 func (a *API) ListDiskTypesGCP(ctx context.Context, scope string, location string) ([]driver.GCPDiskType, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -850,6 +865,21 @@ func (a *API) ListDiskTypesGCP(ctx context.Context, scope string, location strin
 		func() map[string]any { return map[string]any{"scope": scope, "location": location} },
 		func(ctx context.Context) ([]driver.GCPDiskType, error) {
 			return a.Mock.ListDiskTypesGCP(ctx, scope, location)
+		})
+}
+
+func (a *API) ListDisksGCP(ctx context.Context, scope string, location string) ([]driver.VolumeInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListDisksGCP(ctx, scope, location)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeVolumes", CanFail: true},
+		func() map[string]any { return map[string]any{"scope": scope, "location": location} },
+		func(ctx context.Context) ([]driver.VolumeInfo, error) {
+			return a.Mock.ListDisksGCP(ctx, scope, location)
 		})
 }
 
@@ -883,6 +913,19 @@ func (a *API) ListInstanceTemplatesGCP(ctx context.Context, project string, regi
 		})
 }
 
+func (a *API) ListInstancesGCP(ctx context.Context, zone string) ([]driver.Instance, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListInstancesGCP(ctx, zone)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "DescribeInstances", CanFail: true},
+		func() map[string]any { return map[string]any{"zone": zone} },
+		func(ctx context.Context) ([]driver.Instance, error) { return a.Mock.ListInstancesGCP(ctx, zone) })
+}
+
 func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -896,17 +939,19 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 		func(ctx context.Context) ([]driver.LaunchTemplate, error) { return a.Mock.ListLaunchTemplates(ctx) })
 }
 
-func (a *API) ListMachineTypesGCP(ctx context.Context) ([]driver.GCPMachineType, error) {
+func (a *API) ListMachineTypesGCP(ctx context.Context, zone string) ([]driver.GCPMachineType, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
 
 	if a.chain == nil {
-		return a.Mock.ListMachineTypesGCP(ctx)
+		return a.Mock.ListMachineTypesGCP(ctx, zone)
 	}
 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListMachineTypesGCP", CanFail: true},
-		nil,
-		func(ctx context.Context) ([]driver.GCPMachineType, error) { return a.Mock.ListMachineTypesGCP(ctx) })
+		func() map[string]any { return map[string]any{"zone": zone} },
+		func(ctx context.Context) ([]driver.GCPMachineType, error) {
+			return a.Mock.ListMachineTypesGCP(ctx, zone)
+		})
 }
 
 func (a *API) ModifyInstance(ctx context.Context, instanceID string, input driver.ModifyInstanceInput) error {
@@ -1266,6 +1311,22 @@ func (a *API) SetDefaultNetworkTierGCP(ctx context.Context, project string, tier
 		func(ctx context.Context) error { return a.Mock.SetDefaultNetworkTierGCP(ctx, project, tier) },
 		func(ctx context.Context) (opdriver.Start, bool) {
 			return a.Mock.setDefaultNetworkTierGCPOperation(ctx, project, tier)
+		})
+}
+
+func (a *API) SetDeletionProtectionGCP(ctx context.Context, instanceID string, enabled *bool) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetDeletionProtectionGCP(ctx, instanceID, enabled)
+	}
+
+	return intercept.CallEOp(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "MutateInstanceGCP", CanFail: true, OpKind: "compute"},
+		func() map[string]any { return map[string]any{"instanceID": instanceID, "enabled": enabled} },
+		func(ctx context.Context) error { return a.Mock.SetDeletionProtectionGCP(ctx, instanceID, enabled) },
+		func(ctx context.Context) (opdriver.Start, bool) {
+			return a.Mock.setDeletionProtectionGCPOperation(ctx, instanceID, enabled)
 		})
 }
 

@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -63,9 +64,15 @@ type InstanceGroupNames interface {
 	// NotFound when there is none or its delete has started. The name stays taken,
 	// and no backend service can use it, until SetGCPManagedInstanceGroup.
 	RetireGCPManagedInstanceGroup(project, scope, name string) error
-	// SetGCPManagedInstanceGroup records without any check that the managed group
-	// exists, or that it is gone and its name is free.
+	// RegisterGCPManagedInstanceGroup records a managed group that needs no
+	// claim first, returning AlreadyExists when an unmanaged group has the name.
+	RegisterGCPManagedInstanceGroup(project, scope, name string) error
+	// SetGCPManagedInstanceGroup makes a claimed group usable once its manager
+	// exists, or frees the name of a group whose manager is gone.
 	SetGCPManagedInstanceGroup(project, scope, name string, exists bool)
+	// HasGCPManagedInstanceGroup reports whether the name is taken for a managed
+	// group.
+	HasGCPManagedInstanceGroup(project, scope, name string) bool
 }
 
 // SetInstanceGroups wires the load balancer service that owns the instance group
@@ -96,6 +103,28 @@ func (m *Mock) checkNewInstanceGroupManager(ctx context.Context, igm *driver.GCP
 
 	if err := checkTargetSize(fieldTargetSize, igm.TargetSize); err != nil {
 		return err
+	}
+
+	return nil
+}
+
+// ValidateRestored refuses a restored managed instance group whose instance
+// group name the load balancer service does not hold: no backend service could
+// use it and it could not be deleted.
+//
+//cloudemu:nointercept a check of a restore, no operation
+func (m *Mock) ValidateRestored(context.Context) error {
+	if m.instanceGroups == nil {
+		return nil
+	}
+
+	all := m.migs.All()
+	for _, key := range slices.Sorted(maps.Keys(all)) {
+		igm := all[key]
+		if !m.instanceGroups.HasGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name) {
+			return cerrors.Newf(cerrors.FailedPrecondition,
+				"compute instance group manager %q has no instance group in the loadbalancer state", key)
+		}
 	}
 
 	return nil
@@ -166,7 +195,14 @@ func (m *Mock) claimInstanceGroup(igm *driver.GCPInstanceGroupManager) error {
 // was deleted since the claim, it gives the name back.
 func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) error {
 	err := m.storeIfTemplatesExist(igm)
-	if err != nil && !m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
+	if err == nil {
+		// Backend services can use the group from here on.
+		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, true)
+
+		return nil
+	}
+
+	if !m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
 		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, false)
 	}
 
@@ -213,7 +249,13 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 		igm.CreatedAt = m.opts.Clock.Now().UTC().Format(timeFormat)
 	}
 
-	m.setInstanceGroup(igm.Project, igm.Zone, igm.Name, true)
+	if m.instanceGroups != nil {
+		// An unmanaged group keeps its name: the pool gets no MIG then.
+		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Zone, igm.Name); err != nil {
+			return
+		}
+	}
+
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
 }
 
@@ -275,8 +317,11 @@ func (m *Mock) migsOf(project string, keep func(*driver.GCPInstanceGroupManager)
 func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, name string) error {
 	project = m.orDefault(project)
 
-	m.migs.Delete(migKey(project, zone, name))
-	m.setInstanceGroup(project, zone, name, false)
+	// Only the caller that removed the MIG frees its name: a create for the same
+	// name may hold the claim now.
+	if m.migs.Delete(migKey(project, zone, name)) {
+		m.setInstanceGroup(project, zone, name, false)
+	}
 
 	return nil
 }

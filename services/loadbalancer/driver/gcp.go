@@ -22,6 +22,10 @@ type GCPResource struct {
 // cross-provider driver model, keyed by (collection, scope, name). Non-GCP
 // providers do not implement it.
 type GCPComputeResourceStore interface {
+	// GetGCPGroupHealth returns what backendServices.getHealth reports as
+	// HEALTHY for the group ref: the instances of an instance group. A ref that
+	// names no instance group whose instances are known is returned itself.
+	GetGCPGroupHealth(ctx context.Context, ref string) ([]string, error)
 	// PutGCPResource stores res, returning AlreadyExists when a resource with
 	// the same (collection, scope, name) already exists. An instance group also
 	// shares its name with the managed ones.

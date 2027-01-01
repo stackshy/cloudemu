@@ -400,7 +400,7 @@ func (m *Mock) checkLaunch(ctx context.Context, cfg *driver.InstanceConfig) erro
 		}
 	}
 
-	return checkLabels(fieldResourceLabels, cfg.Tags)
+	return checkTagLabels(fieldResourceLabels, cfg.Tags)
 }
 
 func (m *Mock) seedInstanceTags(tags map[string]string) string {
@@ -930,7 +930,7 @@ func (m *Mock) checkInstanceChange(ctx context.Context, instanceID string, set m
 		}
 	}
 
-	return checkLabels(fieldLabels, set)
+	return checkTagLabels(fieldLabels, set)
 }
 
 // ModifyInstance modifies attributes of a stopped instance. The edit goes to
@@ -986,7 +986,7 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 		return nil, err
 	}
 
-	if err := checkLabels(fieldResourceLabels, cfg.Tags); err != nil {
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
 		return nil, err
 	}
 
@@ -1209,7 +1209,7 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*
 		}
 	}
 
-	if err := checkLabels(fieldResourceLabels, cfg.Tags); err != nil {
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
 		return nil, err
 	}
 
@@ -1263,7 +1263,7 @@ func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[st
 //
 //cloudemu:operation compute
 func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[string]string, remove []string) error {
-	if err := checkLabels(fieldLabels, set); err != nil {
+	if err := checkTagLabels(fieldLabels, set); err != nil {
 		return err
 	}
 
@@ -1354,7 +1354,7 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 		}
 	}
 
-	if err := checkLabels(fieldResourceLabels, cfg.Tags); err != nil {
+	if err := checkTagLabels(fieldResourceLabels, cfg.Tags); err != nil {
 		return nil, err
 	}
 
@@ -1369,6 +1369,7 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 
 		SourceDiskID: m.sourceDiskID(ctx, cfg.Tags[driver.GCPImageSourceDiskTag]),
 	}
+	img.Tags[driver.GCPImageSourceTypeTag] = driver.GCPImageSourceTypeRaw
 	m.images.Set(id, img)
 
 	result := *img

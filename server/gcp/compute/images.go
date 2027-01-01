@@ -15,8 +15,6 @@ const gcpImageNameTag = computedriver.GCPImageNameTag
 // Internal tags round-tripping the GCP-specific image fields the portable
 // compute driver model does not carry, so a read reflects them.
 const (
-	// imageSourceType is the only sourceType Compute Engine images have.
-	imageSourceType           = "RAW"
 	gcpImageSourceDiskTag     = computedriver.GCPImageSourceDiskTag
 	gcpImageSourceSnapshotTag = computedriver.GCPImageSourceSnapshotTag
 	gcpImageDiskSizeGbTag     = computedriver.GCPImageDiskSizeGbTag
@@ -200,7 +198,7 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 		SourceSnapshot:    img.Tags[gcpImageSourceSnapshotTag],
 		Family:            img.Tags[computedriver.GCPImageFamilyTag],
 		DiskSizeGb:        img.Tags[gcpImageDiskSizeGbTag],
-		SourceType:        imageSourceType,
+		SourceType:        img.Tags[computedriver.GCPImageSourceTypeTag],
 		Labels:            userLabels(img.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(img.Tags)),
 		CreationTimestamp: img.CreatedAt,

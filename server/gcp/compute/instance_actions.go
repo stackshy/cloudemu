@@ -218,21 +218,22 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 
 // setDeletionProtection handles POST .../instances/{name}/
 // setDeletionProtection?deletionProtection=true|false, toggling whether
-// instances.delete refuses to remove the instance. The parameter defaults to
-// true.
+// instances.delete refuses to remove the instance.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	enabled := true
+	var enabled *bool
 
 	if raw := r.URL.Query().Get("deletionProtection"); raw != "" {
-		var err error
-		if enabled, err = strconv.ParseBool(raw); err != nil {
+		v, err := strconv.ParseBool(raw)
+		if err != nil {
 			gcprest.WriteCErr(w, cerrors.Newf(cerrors.InvalidArgument,
 				"Invalid value for field 'deletionProtection': '%s'. Must be true or false.", raw))
 
 			return
 		}
+
+		enabled = &v
 	}
 
 	inst, err := h.gce.FindInstanceGCP(r.Context(), rp.ResourceName, rp.ScopeName)
@@ -241,17 +242,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	set := map[string]string{}
-
-	var remove []string
-
-	if enabled {
-		set[keyDeletionProtection] = tagValueTrue
-	} else {
-		remove = append(remove, keyDeletionProtection)
-	}
-
-	h.applyMutation(w, r, inst.ID, set, remove, "")
+	h.finishInstanceOp(w, r, h.gce.SetDeletionProtectionGCP(r.Context(), inst.ID, enabled))
 }
 
 // applyMutation runs a GCP-specific instance mutation through the mutator

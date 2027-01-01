@@ -309,6 +309,10 @@ func (m *Mock) updateAccessConfigGCPOperation(ctx context.Context, instanceID st
 	return m.instanceOperation(ctx, instanceID, "updateAccessConfig")
 }
 
+func (m *Mock) setDeletionProtectionGCPOperation(ctx context.Context, instanceID string, _ *bool) (opdriver.Start, bool) {
+	return m.instanceOperation(ctx, instanceID, "setDeletionProtection")
+}
+
 func (m *Mock) deleteAccessConfigGCPOperation(ctx context.Context, instanceID, _ string) (opdriver.Start, bool) {
 	return m.instanceOperation(ctx, instanceID, "deleteAccessConfig")
 }
