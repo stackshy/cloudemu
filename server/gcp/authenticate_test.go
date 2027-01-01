@@ -436,6 +436,7 @@ func TestGenerateAccessToken(t *testing.T) {
 		frag string
 	}{
 		{"scope required", path, `{}`, 400, "INVALID_ARGUMENT"},
+		{"invalid scope", path, `{"scope":["not-a-scope"]}`, 400, "INVALID_ARGUMENT"},
 		{"lifetime too long", path, `{"scope":["` + cloudScope + `"],"lifetime":"7200s"}`, 400, "INVALID_ARGUMENT"},
 		{"unknown account", missing, `{"scope":["` + cloudScope + `"]}`, 403, "PERMISSION_DENIED"},
 	}

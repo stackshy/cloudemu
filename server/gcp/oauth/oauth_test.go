@@ -57,8 +57,12 @@ func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return keys, err
 }
 
-// ValidateScopes knows one scope.
-func (f *fakeDir) ValidateScopes(scopes string) error {
+// ValidateTokenRequest knows one scope and no ID tokens.
+func (f *fakeDir) ValidateTokenRequest(_ context.Context, scopes, targetAudience string) error {
+	if targetAudience != "" {
+		return cerrors.New(cerrors.Unimplemented, "cloudemu does not issue ID tokens.")
+	}
+
 	if scopes != cloudScope {
 		return cerrors.New(cerrors.InvalidArgument, "bad scope")
 	}
@@ -279,6 +283,12 @@ func TestTokenEndpointRejections(t *testing.T) {
 		{"refused scope", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { delete(c, "scope") }))
 		}, 400, "invalid_scope", "bad scope"},
+		{"id token target_audience", nil, func(f *fixture) string {
+			return f.sign("kid1", f.claims(func(c map[string]any) {
+				delete(c, "scope")
+				c["target_audience"] = "https://service.run.app"
+			}))
+		}, 400, "invalid_request", "ID tokens"},
 		{"sub differs from iss", nil, func(f *fixture) string {
 			return f.sign("kid1", f.claims(func(c map[string]any) { c["sub"] = "someone@else.com" }))
 		}, 401, "unauthorized_client", "unauthorized"},

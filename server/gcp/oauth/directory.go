@@ -28,8 +28,9 @@ type Directory interface {
 	// the service account email. With a non-empty kid it returns exactly that
 	// key; with an empty kid it returns every enabled key of the account.
 	VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error)
-	// ValidateScopes checks the space-separated scopes of a token request.
-	ValidateScopes(scopes string) error
+	// ValidateTokenRequest checks the space-separated scopes of a token request,
+	// and targetAudience, which asks for an ID token.
+	ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error
 }
 
 func unixTime(sec int64) time.Time { return time.Unix(sec, 0) }

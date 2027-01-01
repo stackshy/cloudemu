@@ -656,7 +656,15 @@ func (h *Handler) uploadKey(w http.ResponseWriter, r *http.Request, project, ema
 		return
 	}
 
-	writeJSON(w, h.keyJSON(project, email, k, ""))
+	out := toKeyJSON(project, email, k.AccessKeyID, "", k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
+	out.PrivateKeyType = ""
+	out.KeyType = k.KeyType
+	out.KeyOrigin = k.KeyOrigin
+	out.KeyAlgorithm = k.KeyAlgorithm
+	out.ValidAfterTime = k.ValidAfterTime
+	out.ValidBeforeTime = k.ValidBeforeTime
+
+	writeJSON(w, out)
 }
 
 // keyJSON renders a stored key with its disabled state and algorithm. An

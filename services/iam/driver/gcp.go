@@ -38,6 +38,17 @@ type SigningKey struct {
 	Disabled       bool
 }
 
+// UploadedKey is the result of UploadAccessKey: the stored key and the
+// metadata derived from its certificate.
+type UploadedKey struct {
+	AccessKeyInfo
+	KeyType         string
+	KeyOrigin       string
+	KeyAlgorithm    string
+	ValidAfterTime  string
+	ValidBeforeTime string
+}
+
 // GCPExtras is an optional capability for GCP-only IAM operations.
 // It covers in-place update, disable, undelete, key upload, token scopes and the soft-deleted state,
 // which the portable interface has no place for. providers/gcp/iam implements
@@ -52,12 +63,13 @@ type GCPExtras interface {
 	// UploadAccessKey adds the public key in a PEM certificate to the account.
 	// SecretAccessKey of the result, and of the key in ListAccessKeys, is that
 	// certificate.
-	UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*AccessKeyInfo, error)
+	UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*UploadedKey, error)
 	SetAccessKeyDisabled(ctx context.Context, userName, accessKeyID string, disabled bool) error
 	AccessKeyDisabled(accessKeyID string) bool
 
-	// ValidateTokenScopes checks the space-separated scopes of a token request.
-	ValidateTokenScopes(scopes string) error
+	// ValidateTokenRequest checks an access token request: its space-separated
+	// scopes, and targetAudience, which asks for an ID token.
+	ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error
 
 	UpdateRole(ctx context.Context, name, doc string) (*RoleInfo, error)
 	DeletedRole(ctx context.Context, name string) (*RoleInfo, bool)

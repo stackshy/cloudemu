@@ -14,7 +14,7 @@ const (
 	domainUsageLimits = "usageLimits"
 
 	storageMissingCredentialMsg = "Login Required"
-	storageInvalidCredentialMsg = "Invalid Credentials"
+	storageRejectedMsg          = "Invalid Credentials"
 	reasonAuthError             = "authError"
 	locationTypeHeader          = "header"
 	headerAuthorization         = "Authorization"
@@ -49,7 +49,7 @@ func writeLegacyEntry(w http.ResponseWriter, e Entry, msg string) {
 }
 
 func writeStorageUnauthenticated(w http.ResponseWriter, err error) {
-	reason, msg := reasonAuthError, storageInvalidCredentialMsg
+	reason, msg := reasonAuthError, storageRejectedMsg
 	if cerrors.ReasonOf(err) == ReasonAuthRequired {
 		reason, msg = ReasonRequired, storageMissingCredentialMsg
 	}

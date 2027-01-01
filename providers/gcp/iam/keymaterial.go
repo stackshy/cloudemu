@@ -16,17 +16,21 @@ import (
 )
 
 const (
-	uploadedKeyIDBytes = 20 // 40 hex characters, like a Google key id
-	certificatePEMType = "CERTIFICATE"
-	x509Version3       = 3
+	uploadedKeyIDBytes    = 20 // 40 hex characters, like a Google key id
+	certificatePEMType    = "CERTIFICATE"
+	x509Version3          = 3
+	keyOriginUserProvided = "USER_PROVIDED"
+	keyAlgUnspecified     = "KEY_ALG_UNSPECIFIED"
+	rsaKeyBits            = 2048
+	rsaSmallKeyBits       = 1024
 )
 
 // UploadAccessKey registers the RSA public key in certificatePEM as a
 // user-managed key of the service account. The certificate takes the place of
 // the key's secret, so it is kept in snapshots like any other key.
 // https://cloud.google.com/iam/docs/keys-upload
-func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*driver.AccessKeyInfo, error) {
-	stored, err := rsaCertificate(certificatePEM)
+func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificatePEM []byte) (*driver.UploadedKey, error) {
+	stored, cert, err := rsaCertificate(certificatePEM)
 	if err != nil {
 		return nil, err
 	}
@@ -46,9 +50,14 @@ func (m *Mock) UploadAccessKey(ctx context.Context, userName string, certificate
 		return nil, cerrors.Newf(cerrors.NotFound, "service account key %q not found", keyID)
 	}
 
-	info := toAccessKeyInfo(ak)
-
-	return &info, nil
+	return &driver.UploadedKey{
+		AccessKeyInfo:   toAccessKeyInfo(ak),
+		KeyType:         driver.GCPKeyUserManaged,
+		KeyOrigin:       keyOriginUserProvided,
+		KeyAlgorithm:    rsaKeyAlgorithm(cert),
+		ValidAfterTime:  cert.NotBefore.UTC().Format(timeFormat),
+		ValidBeforeTime: cert.NotAfter.UTC().Format(timeFormat),
+	}, nil
 }
 
 // EnsureSystemManagedKey returns the account's Google-managed key, or stores
@@ -93,22 +102,39 @@ func (m *Mock) EnsureSystemManagedKey(_ context.Context, userName, accessKeyID, 
 
 // rsaCertificate checks that data is a PEM X.509 v3 certificate of an RSA key
 // and returns it without PEM headers or surrounding text.
-func rsaCertificate(data []byte) (string, error) {
+func rsaCertificate(data []byte) (string, *x509.Certificate, error) {
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != certificatePEMType {
-		return "", errPublicKeyData()
+		return "", nil, errPublicKeyData()
 	}
 
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil || cert.Version != x509Version3 {
-		return "", errPublicKeyData()
+		return "", nil, errPublicKeyData()
 	}
 
 	if _, ok := cert.PublicKey.(*rsa.PublicKey); !ok {
-		return "", errPublicKeyData()
+		return "", nil, errPublicKeyData()
 	}
 
-	return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: block.Bytes})), nil
+	return string(pem.EncodeToMemory(&pem.Block{Type: certificatePEMType, Bytes: block.Bytes})), cert, nil
+}
+
+// rsaKeyAlgorithm returns the GCP keyAlgorithm for an uploaded RSA certificate.
+func rsaKeyAlgorithm(cert *x509.Certificate) string {
+	pub, ok := cert.PublicKey.(*rsa.PublicKey)
+	if !ok {
+		return keyAlgUnspecified
+	}
+
+	switch pub.N.BitLen() {
+	case rsaKeyBits:
+		return driver.GCPKeyAlgRSA2048
+	case rsaSmallKeyBits:
+		return driver.GCPKeyAlgRSA1024
+	default:
+		return keyAlgUnspecified
+	}
 }
 
 // uploadedCertificate parses the certificate stored for an uploaded key. It
@@ -139,15 +165,22 @@ func errPublicKeyData() error {
 		"Invalid value for publicKeyData: it must be an RSA public key that is wrapped in a PEM-encoded X.509 v3 certificate.")
 }
 
-// ValidateTokenScopes checks the space-separated scopes of an access token
-// request. At least one is required and every one must exist. The message is
-// the one Google's token endpoint sends.
+// ValidateTokenRequest checks an access token request of the token endpoint.
+// target_audience asks for an ID token, which is not issued here. Otherwise at
+// least one of the space-separated scopes is required and every one must
+// exist, with the message Google's token endpoint sends.
 // https://developers.google.com/identity/protocols/oauth2/service-account#error-codes
-func (*Mock) ValidateTokenScopes(scopes string) error {
-	requested := strings.Fields(scopes)
+func (*Mock) ValidateTokenRequest(_ context.Context, scopes, targetAudience string) error {
+	if targetAudience != "" {
+		return cerrors.New(cerrors.Unimplemented, "cloudemu does not issue ID tokens.")
+	}
 
-	valid := len(requested) > 0
-	for _, s := range requested {
+	return validateScopes(strings.Fields(scopes))
+}
+
+func validateScopes(scopes []string) error {
+	valid := len(scopes) > 0
+	for _, s := range scopes {
 		valid = valid && gcproles.ValidScope(s)
 	}
 

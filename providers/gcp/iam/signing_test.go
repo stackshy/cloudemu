@@ -84,7 +84,7 @@ func TestSignAndTokenRulesGCP(t *testing.T) {
 		}
 	}
 
-	scopes := []string{"s"}
+	scopes := []string{"https://www.googleapis.com/auth/cloud-platform"}
 	if d, err := m.TokenLifetimeGCP(ctx, lifeEmail, "", scopes); err != nil || d != time.Hour {
 		t.Errorf("default lifetime = %v, %v", d, err)
 	}
@@ -94,6 +94,9 @@ func TestSignAndTokenRulesGCP(t *testing.T) {
 
 	_, err = m.TokenLifetimeGCP(ctx, lifeEmail, "", nil)
 	wantRefusal(t, err, "invalid argument")
+
+	_, err = m.TokenLifetimeGCP(ctx, lifeEmail, "", []string{"not-a-scope"})
+	wantRefusal(t, err, "Invalid OAuth scope")
 
 	if _, err = m.TokenLifetimeGCP(ctx, "none", "", scopes); !cerrors.IsPermissionDenied(err) {
 		t.Errorf("missing account = %v, want PermissionDenied", err)

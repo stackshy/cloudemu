@@ -28,7 +28,7 @@ func (*Mock) NewKeyAlgorithmGCP(_ context.Context, fileType, algorithm string) (
 	}
 
 	switch algorithm {
-	case "", "KEY_ALG_UNSPECIFIED", driver.GCPKeyAlgRSA2048:
+	case "", keyAlgUnspecified, driver.GCPKeyAlgRSA2048:
 		return driver.GCPKeyAlgRSA2048, nil
 	case driver.GCPKeyAlgRSA1024:
 		return algorithm, nil
@@ -145,5 +145,10 @@ func (m *Mock) TokenLifetimeGCP(ctx context.Context, account, lifetime string, s
 			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
 	}
 
-	return d, m.CheckAccountEnabledGCP(ctx, account)
+	if err := m.CheckAccountEnabledGCP(ctx, account); err != nil {
+		return d, err
+	}
+
+	// Last, so that a missing or disabled account is still what gets reported.
+	return d, validateScopes(scopes)
 }

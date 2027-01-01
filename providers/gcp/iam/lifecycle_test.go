@@ -261,7 +261,9 @@ func TestUploadAccessKey(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	tmpl := x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: clock.Now(), NotAfter: clock.Now().AddDate(1, 0, 0)}
+	from := clock.Now().UTC()
+	until := from.AddDate(1, 0, 0)
+	tmpl := x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: from, NotAfter: until}
 
 	der, err := x509.CreateCertificate(rand.Reader, &tmpl, &tmpl, &key.PublicKey, key)
 	if err != nil {
@@ -273,7 +275,9 @@ func TestUploadAccessKey(t *testing.T) {
 
 	for range maxUserKeys {
 		k, uploadErr := m.UploadAccessKey(ctx, lifeEmail, marked)
-		if uploadErr != nil || k.SecretAccessKey != plain || k.UserName != lifeEmail {
+		if uploadErr != nil || k.SecretAccessKey != plain || k.UserName != lifeEmail ||
+			k.KeyType != driver.GCPKeyUserManaged || k.KeyOrigin != "USER_PROVIDED" || k.KeyAlgorithm != driver.GCPKeyAlgRSA2048 ||
+			k.ValidAfterTime != from.Format(time.RFC3339) || k.ValidBeforeTime != until.Format(time.RFC3339) {
 			t.Fatalf("upload = %+v, %v", k, uploadErr)
 		}
 	}
@@ -290,18 +294,31 @@ func TestUploadAccessKey(t *testing.T) {
 		t.Fatalf("no certificate: %v, want InvalidArgument", err)
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	next, _ := newLifecycleMock()
+	next, nextClock := newLifecycleMock()
 	if err = next.Restore(ctx, raw); err != nil {
 		t.Fatal(err)
 	}
 
 	keys, err := next.ListAccessKeys(ctx, lifeEmail)
-	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != plain {
+	if err != nil || len(keys) != maxUserKeys || keys[0].SecretAccessKey != plain || keys[0].Status != keyStatusActive {
 		t.Fatalf("keys after restore = %+v, %v", keys, err)
+	}
+
+	// After the certificate expires, ListAccessKeys reports the key Inactive
+	// and SigningKeys omits it.
+	nextClock.Advance(2 * 366 * 24 * time.Hour)
+
+	expired, err := next.ListAccessKeys(ctx, lifeEmail)
+	if err != nil || len(expired) != maxUserKeys || expired[0].Status != keyStatusInactive {
+		t.Fatalf("expired keys = %+v, %v, want all Inactive", expired, err)
+	}
+
+	if signing, ok := next.SigningKeys(ctx, lifeEmail); !ok || len(signing.Keys) != 0 {
+		t.Fatalf("SigningKeys after expiry = %+v, %v, want none", signing, ok)
 	}
 }

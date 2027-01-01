@@ -90,7 +90,7 @@ GCPExtras is an optional capability for GCP-only IAM operations.
 - `UploadAccessKey`: UploadAccessKey adds the public key in a PEM certificate to the account.
 - `UserByUniqueID`
 - `UserDisabled`
-- `ValidateTokenScopes`: ValidateTokenScopes checks the space-separated scopes of a token request.
+- `ValidateTokenRequest`: ValidateTokenRequest checks an access token request: its space-separated
 
 ### GCPSigningKeys
 

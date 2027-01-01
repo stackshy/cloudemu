@@ -102,11 +102,11 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, nil
 }
 
-// ValidateScopes implements oauth.Directory. A driver without the GCP
+// ValidateTokenRequest implements oauth.Directory. A driver without the GCP
 // operations knows no scopes and accepts any.
-func (h *Handler) ValidateScopes(scopes string) error {
+func (h *Handler) ValidateTokenRequest(ctx context.Context, scopes, targetAudience string) error {
 	if s, ok := h.iam.(iamdriver.GCPExtras); ok {
-		return s.ValidateTokenScopes(scopes)
+		return s.ValidateTokenRequest(ctx, scopes, targetAudience)
 	}
 
 	return nil

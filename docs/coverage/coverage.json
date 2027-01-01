@@ -15555,8 +15555,8 @@
             "name": "UserDisabled"
           },
           {
-            "name": "ValidateTokenScopes",
-            "doc": "ValidateTokenScopes checks the space-separated scopes of a token request."
+            "name": "ValidateTokenRequest",
+            "doc": "ValidateTokenRequest checks an access token request: its space-separated"
           }
         ]
       },

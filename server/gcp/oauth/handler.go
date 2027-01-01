@@ -155,8 +155,8 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 		return
 	}
 
-	if err := h.dir.ValidateScopes(j.claims.Scope); err != nil {
-		oauth2.WriteError(w, oauth2.InvalidScope, cerrors.Message(err))
+	if err := h.dir.ValidateTokenRequest(r.Context(), j.claims.Scope, j.claims.TargetAudience); err != nil {
+		writeRequestError(w, err)
 		return
 	}
 
@@ -186,6 +186,17 @@ func writeKeyError(w http.ResponseWriter, err error) {
 		// the caller, as it does on Google.
 		oauth2.WriteError(w, oauth2.InvalidGrant, badSignatureMsg)
 	}
+}
+
+// writeRequestError writes the refusal of a token request: a grant that is not
+// supported is an invalid request, anything else an invalid scope.
+func writeRequestError(w http.ResponseWriter, err error) {
+	code := oauth2.InvalidScope
+	if cerrors.GetCode(err) == cerrors.Unimplemented {
+		code = oauth2.InvalidRequest
+	}
+
+	oauth2.WriteError(w, code, cerrors.Message(err))
 }
 
 // acceptedAudience reports whether aud names a token endpoint: Google's own, or

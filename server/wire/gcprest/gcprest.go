@@ -233,7 +233,7 @@ func Errors() wire.Table[Entry] {
 			cerrors.Unimplemented:      {http.StatusNotImplemented, codeUnimplemented, "notImplemented"},
 			cerrors.ResourceExhausted:  {http.StatusTooManyRequests, codeResourceExhausted, reasonRateLimit},
 			cerrors.Unavailable:        {http.StatusServiceUnavailable, codeUnavailable, "backendError"},
-			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, "authError"},
+			cerrors.Unauthenticated:    {http.StatusUnauthorized, codeUnauthenticated, reasonAuthError},
 			cerrors.Aborted:            {http.StatusConflict, codeAborted, "aborted"},
 		},
 		Reasons: map[string]Entry{

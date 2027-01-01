@@ -212,13 +212,13 @@ func TestUploadServiceAccountKeyRejections(t *testing.T) {
 }
 
 // The private half of an uploaded key signs the account in, until the key is
-// disabled or expired. It works the same behind the chaos wrapper.
+// disabled or expired. It works the same with interceptors on the calls.
 func TestUploadedKeySignsIn(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: chaos.WrapIAM(cloud.IAM, engine)}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, OAuth: cloud.OAuth}))
 	t.Cleanup(ts.Close)
 
 	svc, err := iamv1.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
