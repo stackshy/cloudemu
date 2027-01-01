@@ -277,6 +277,6 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, name st
 }
 
 func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, name string) {
-	s, err := h.ps.DeleteSchemaRevision(r.Context(), name, r.URL.Query().Get("revisionId"))
+	s, err := h.ps.RemoveSchemaRevision(r.Context(), name, r.URL.Query().Get("revisionId"))
 	writeSchema(w, s, err)
 }

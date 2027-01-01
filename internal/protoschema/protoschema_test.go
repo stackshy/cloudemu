@@ -18,3 +18,25 @@ func TestParse(t *testing.T) {
 		}
 	}
 }
+
+func TestParseJSONName(t *testing.T) {
+	for literal, want := range map[string]string{
+		`"na\u006de"`:   "name",
+		`'na\x6d\145'`:  "name",
+		`"na" "me"`:     "name",
+		`"say\?\"hi\""`: `say?"hi"`,
+	} {
+		desc, err := Parse(`message M { string original = 1 [json_name = ` + literal + `]; }`)
+		if err != nil {
+			t.Fatalf("parse %s: %v", literal, err)
+		}
+
+		if got := desc.Fields().ByName("original").JSONName(); got != want {
+			t.Errorf("json_name %s = %q, want %q", literal, got, want)
+		}
+	}
+
+	if _, err := Parse(`message M { string a = 1 [json_name = name]; }`); err == nil {
+		t.Error("json_name without quotes accepted")
+	}
+}

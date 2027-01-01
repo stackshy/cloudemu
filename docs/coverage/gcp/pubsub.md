@@ -59,6 +59,7 @@ PubSubSchemas is the GCP Pub/Sub schema surface. Names are looked up in the
 - `GetSchemaIAMPolicy`
 - `ListSchemaRevisions`: ListSchemaRevisions returns every revision, newest first.
 - `ListSchemas`
+- `RemoveSchemaRevision`: RemoveSchemaRevision deletes a revision and returns the deleted one.
 - `RollbackSchema`: RollbackSchema adds a revision that copies an earlier one.
 - `SetSchemaIAMPolicy`: SetSchemaIAMPolicy replaces the policy under the etag rule of
 - `ValidateSchema`: ValidateSchema reports why a definition is not acceptable.

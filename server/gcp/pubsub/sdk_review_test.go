@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/inject"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -531,4 +533,25 @@ func TestSDKPubSubRollbackRequiresRevision(t *testing.T) {
 	if err != nil || got.RevisionId == first.RevisionId || got.Definition != first.Definition {
 		t.Fatalf("rollback = %+v, %v; want a new revision of the same definition", got, err)
 	}
+}
+
+// TestSDKPubSubDeleteRevisionRecordedName guards the recorded operation name of
+// deleteRevision, which faults and metrics are keyed by.
+func TestSDKPubSubDeleteRevisionRecordedName(t *testing.T) {
+	inj := inject.NewInjector()
+	inj.Set(inject.Rule{Operation: "DeleteSchemaRevision"},
+		cerrors.New(cerrors.PermissionDenied, "injected fault"), inject.Always{})
+
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(inj))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
+	t.Cleanup(ts.Close)
+
+	svc, err := pubsubv1.NewService(context.Background(),
+		option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	_, err = svc.Projects.Schemas.DeleteRevision("projects/demo/schemas/s@c7cfa2a8").Do()
+	requireStatus(t, err, http.StatusForbidden, "injected fault on DeleteSchemaRevision")
 }

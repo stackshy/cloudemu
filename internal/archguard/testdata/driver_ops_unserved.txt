@@ -65,6 +65,7 @@ services/messagequeue/driver.PubSubDeliveries.ReleaseTriggerLeases	allow	-	the P
 services/messagequeue/driver.PubSubDeliveries.SettleTriggerDelivery	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
 services/messagequeue/driver.PubSubDeliveries.TriggerDelivery	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
 services/messagequeue/driver.PubSubDeliveries.TriggerSubscriptions	allow	-	the Pub/Sub provider and its push and Eventarc workers deliver with it
+services/messagequeue/driver.PubSubSchemas.DeleteSchemaRevision	allow	-	the server deletes with RemoveSchemaRevision, which returns the deleted revision
 services/messagequeue/driver.PubSubTopicLogs.AppendMessages	allow	-	the Pub/Sub provider keeps its topic log behind Publish
 services/messagequeue/driver.PubSubTopicLogs.PublishEvent	allow	-	other providers publish their events with it; the client publish is PublishMessages
 services/messagequeue/driver.PubSubTopicLogs.TopicLog	allow	-	the Pub/Sub provider keeps its topic log behind Publish

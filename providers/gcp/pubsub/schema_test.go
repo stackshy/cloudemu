@@ -3,6 +3,7 @@ package pubsub
 import (
 	"context"
 	"encoding/base64"
+	"strings"
 	"testing"
 	"time"
 
@@ -111,9 +112,9 @@ func TestSchemaRevisions(t *testing.T) {
 
 	got, err = m.DeleteSchemaRevision(ctx, "order", third.RevisionID)
 	require.NoError(t, err)
-	assert.Equal(t, third, got)
+	assert.Equal(t, second, got, "the current revision")
 
-	got, err = m.DeleteSchemaRevision(ctx, "order@"+first.RevisionID, "")
+	got, err = m.RemoveSchemaRevision(ctx, "order@"+first.RevisionID, "")
 	require.NoError(t, err)
 	assert.Equal(t, first, got)
 
@@ -166,6 +167,13 @@ func TestSchemaRejectsBadInput(t *testing.T) {
 	_, err = m.CreateSchema(ctx, "order", proto)
 	assert.True(t, cerrors.IsAlreadyExists(err), "%v", err)
 	_, err = m.CommitSchema(ctx, "order", avroDef(`"int"`))
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+
+	// Over the 300 KiB limit only with its padding, which is stored too.
+	padded := driver.PubSubSchemaDefinition{Type: proto.Type, Definition: proto.Definition + strings.Repeat(" ", 300<<10)}
+	_, err = m.CreateSchema(ctx, "padded", padded)
+	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
+	_, err = m.CommitSchema(ctx, "order", padded)
 	assert.True(t, cerrors.IsInvalidArgument(err), "%v", err)
 }
 

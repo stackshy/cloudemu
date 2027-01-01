@@ -75,18 +75,19 @@ func (*Mock) ValidateSchema(_ context.Context, def driver.PubSubSchemaDefinition
 }
 
 func checkDefinition(def driver.PubSubSchemaDefinition) error {
-	text := strings.TrimSpace(def.Definition)
-	if text == "" {
+	// The parsers get the definition as it is stored, so a revision that is
+	// accepted here can also be parsed on publish.
+	if strings.TrimSpace(def.Definition) == "" {
 		return invalidArg("Schema definition must not be empty.")
 	}
 
 	switch def.Type {
 	case driver.PubSubSchemaAvro:
-		if _, err := avro.Parse(text); err != nil {
+		if _, err := avro.Parse(def.Definition); err != nil {
 			return invalidArg("Invalid Avro schema: %v", err)
 		}
 	case driver.PubSubSchemaProtobuf:
-		if _, err := protoschema.Parse(text); err != nil {
+		if _, err := protoschema.Parse(def.Definition); err != nil {
 			return invalidArg("Invalid protocol buffer schema: %v", err)
 		}
 	default:
@@ -231,26 +232,45 @@ func (m *Mock) RollbackSchema(ctx context.Context, name, revisionID string) (*dr
 }
 
 // DeleteSchemaRevision deletes the revision named by schema@revisionId, or by
-// revisionID when the name carries none, and returns the deleted revision. The
+// revisionID when the name carries none, and returns the current revision. The
 // only remaining revision cannot be deleted.
 func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
+	_, current, err := m.deleteRevision(ctx, name, revisionID)
+
+	return current, err
+}
+
+// RemoveSchemaRevision is DeleteSchemaRevision answering with the deleted
+// revision, as the REST deleteRevision does.
+// https://cloud.google.com/pubsub/docs/delete-schema-revision
+//
+//cloudemu:name DeleteSchemaRevision
+func (m *Mock) RemoveSchemaRevision(ctx context.Context, name, revisionID string) (*driver.PubSubSchema, error) {
+	deleted, _, err := m.deleteRevision(ctx, name, revisionID)
+
+	return deleted, err
+}
+
+func (m *Mock) deleteRevision(
+	ctx context.Context, name, revisionID string,
+) (deleted, current *driver.PubSubSchema, err error) {
 	id, revID, _ := strings.Cut(name, "@")
 	if revID == "" {
 		revID = revisionID
 	}
 
 	if revID == "" {
-		return nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
+		return nil, nil, invalidArg("Invalid schema revision name %s: it must include a revision ID, such as %s@c7cfa2a8", name, id)
 	}
 
-	return m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
+	current, err = m.changeRevision(ctx, id, revID, func(key string, st *schemaState, i int) (*driver.PubSubSchema, error) {
 		if len(st.Revisions) == 1 {
 			return nil, cerrors.New(cerrors.FailedPrecondition,
 				"cannot delete the only revision of a schema; delete the schema instead")
 		}
 
 		gone := st.Revisions[i]
-		deleted := st.at(key, i)
+		deleted = st.at(key, i)
 
 		dead := maps.Clone(st.Deleted)
 		if dead == nil {
@@ -261,8 +281,13 @@ func (m *Mock) DeleteSchemaRevision(ctx context.Context, name, revisionID string
 		st.Deleted = dead
 		st.Revisions = slices.Delete(st.Revisions, i, i+1)
 
-		return deleted, nil
+		return st.at(key, len(st.Revisions)-1), nil
 	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return deleted, current, nil
 }
 
 // changeSchema runs fn on a schema under the store's lock.

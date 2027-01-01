@@ -8,10 +8,12 @@ import (
 	"strings"
 	"text/scanner"
 
+	"google.golang.org/protobuf/encoding/prototext"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 const (
@@ -361,11 +363,28 @@ func (p *protoParser) fieldOptions(f *descriptorpb.FieldDescriptorProto) {
 			p.failed = true
 		case f != nil && p.accept("json_name"):
 			p.expect("=")
-			f.JsonName = proto.String(strings.Trim(p.next(), `"'`))
+			f.JsonName = proto.String(p.stringLiteral())
 		default:
 			p.next()
 		}
 	}
+}
+
+// stringLiteral reads a string literal, or adjacent ones that form one string.
+// The text format has the same literals as a .proto file, so prototext decodes
+// the escapes.
+func (p *protoParser) stringLiteral() string {
+	lit := p.next()
+	for strings.HasPrefix(p.token, `"`) || strings.HasPrefix(p.token, "'") {
+		lit += " " + p.next()
+	}
+
+	var s wrapperspb.StringValue
+	if err := prototext.Unmarshal([]byte("value: "+lit), &s); err != nil {
+		p.failed = true
+	}
+
+	return s.GetValue()
 }
 
 func protoField(name, typ string, number *int32) *descriptorpb.FieldDescriptorProto {
