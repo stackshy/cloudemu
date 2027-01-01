@@ -155,7 +155,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if rp.ResourceType == resourceTypeSKUs {
-		serveSKUs(w, r)
+		h.serveSKUs(w, r)
 		return
 	}
 

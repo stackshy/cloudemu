@@ -63,9 +63,6 @@ func requestReasons() map[string]awsquery.Entry {
 	})
 }
 
-// codeValidationError answers an Auto Scaling request without a launch source.
-const codeValidationError = "ValidationError"
-
 // writeASGErr writes an error of the Auto Scaling operations, which speak
 // awsQuery. The driver's FailedPrecondition is a delete blocked by live
 // instances (no ForceDelete).

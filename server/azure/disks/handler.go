@@ -31,7 +31,6 @@ const (
 	subTag          = "cloudemu:azureSub" // the subscription a resource was created in
 	createOptionTag = "cloudemu:createOption"
 	sourceIDTag     = "cloudemu:sourceResourceId"
-	defaultLocation = "eastus"
 
 	// vmARMNameTag mirrors the constant in server/azure/virtualmachines so a
 	// disk's AttachedTo (a driver compute instance ID) can be resolved to the
@@ -294,12 +293,7 @@ func (h *Handler) updateExistingDisk(
 func (h *Handler) writeDiskCreateResponse(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req diskRequest, vol *computedriver.VolumeInfo,
 ) {
-	location := req.Location
-	if location == "" {
-		location = defaultLocation
-	}
-
-	body := h.toDiskResponse(r.Context(), vol, rp, location)
+	body := h.toDiskResponse(r.Context(), vol, rp, req.Location)
 	if req.SKU != nil {
 		// Echo the sku the way ARM stores it: the name in canonical case.
 		body.SKU = &diskSKU{Name: vol.VolumeType, Tier: req.SKU.Tier}

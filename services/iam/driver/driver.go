@@ -409,3 +409,20 @@ type IAM interface {
 	AddRoleToInstanceProfile(ctx context.Context, profileName, roleName string) error
 	RemoveRoleFromInstanceProfile(ctx context.Context, profileName, roleName string) error
 }
+
+// GCP service account keys are stored as PKCS#8 PEM blocks. These headers
+// record what a key was made with.
+const (
+	GCPKeyTypeHeader      = "Key-Type"
+	GCPKeyAlgorithmHeader = "Key-Algorithm"
+)
+
+// GCPKeyMaker makes the RSA keys of GCP service accounts.
+type GCPKeyMaker interface {
+	// NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the
+	// client, and the PEM to store, which records algorithm and keyType.
+	NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error)
+	// CreatedServiceAccountKey picks the key just stored out of the account's
+	// keys, and fails when it is not among them.
+	CreatedServiceAccountKey(keys []AccessKeyInfo, keyID string) (*AccessKeyInfo, error)
+}
