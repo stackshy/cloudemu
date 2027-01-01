@@ -186,3 +186,23 @@ func setHold(t *testing.T, m *Mock, bucket, key string, temp, event *bool) {
 	}, driver.GCSPrecondition{})
 	require.NoError(t, err)
 }
+
+func TestRetentionLockMetageneration(t *testing.T) {
+	ctx := t.Context()
+	m, _ := newClockedMock(t)
+	require.NoError(t, m.CreateBucket(ctx, "lock-me"))
+	require.NoError(t, m.SetBucketRetentionPolicyGCS(ctx, "lock-me", 60))
+	before, err := m.BucketAttrsGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	requireCode(t, m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", nil), cerrors.InvalidArgument)
+	stale := before.Metageneration + 1
+	err = m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", &stale)
+	require.Equal(t, driver.GCSReasonConditionNotMet, cerrors.ReasonOf(err))
+	policy, err := m.BucketRetentionPolicyGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	require.False(t, policy.IsLocked)
+	require.NoError(t, m.LockBucketRetentionPolicyIfGCS(ctx, "lock-me", &before.Metageneration))
+	after, err := m.BucketAttrsGCS(ctx, "lock-me")
+	require.NoError(t, err)
+	assert.Equal(t, before.Metageneration+1, after.Metageneration)
+}

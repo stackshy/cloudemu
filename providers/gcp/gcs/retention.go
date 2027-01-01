@@ -8,14 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
-// retentionStore mirrors the server-side capability the GCS wire handler
-// type-asserts for the bucket retention policy (WORM). Declaring it here
-// compile-checks the Mock keeps the exact signatures the handler needs.
-var _ interface {
-	SetBucketRetentionPolicyGCS(ctx context.Context, bucket string, periodSeconds int64) error
-	LockBucketRetentionPolicyGCS(ctx context.Context, bucket string) error
-	BucketRetentionPolicyGCS(ctx context.Context, bucket string) (*driver.GCSRetentionPolicy, error)
-} = (*Mock)(nil)
+var _ driver.GCSRetention = (*Mock)(nil)
 
 // SetBucketRetentionPolicyGCS sets or updates the bucket retention period (in
 // seconds). A locked policy can only be increased: attempting to shorten or
@@ -49,12 +42,31 @@ func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, per
 // LockBucketRetentionPolicyGCS makes the bucket's current retention policy
 // permanent. Locking a bucket without a retention policy is rejected.
 func (m *Mock) LockBucketRetentionPolicyGCS(_ context.Context, bucket string) error {
+	return m.lockRetention(bucket, driver.GCSPrecondition{})
+}
+
+// LockBucketRetentionPolicyIfGCS checks the required metageneration under the
+// same lock as the policy change, so a stale request cannot lock a new policy.
+func (m *Mock) LockBucketRetentionPolicyIfGCS(_ context.Context, bucket string, match *int64) error {
+	if match == nil {
+		return cerrors.NewReason(cerrors.InvalidArgument, "required", "Required parameter: ifMetagenerationMatch")
+	}
+	return m.lockRetention(bucket, driver.GCSPrecondition{IfMetagenerationMatch: match})
+}
+
+func (m *Mock) lockRetention(bucket string, pre driver.GCSPrecondition) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if err := checkBucketCondition(s, pre); err != nil {
+			return err
+		}
+
 		if s.retentionPeriod <= 0 {
 			return cerrors.Newf(cerrors.FailedPrecondition, "bucket %q has no retention policy to lock", bucket)
 		}
 
 		s.retentionLocked = true
+		s.metageneration++
+		s.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
 		return nil
 	})

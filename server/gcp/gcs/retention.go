@@ -60,12 +60,16 @@ func (h *Handler) lockRetentionPolicy(w http.ResponseWriter, r *http.Request, bu
 		return
 	}
 
-	if err := h.retention.LockBucketRetentionPolicyGCS(r.Context(), bucket); err != nil {
+	match, err := queryInt64(r.URL.Query(), paramIfMetagenerationMatch)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	_ = h.ext.TouchBucket(r.Context(), bucket)
+	if err = h.retention.LockBucketRetentionPolicyIfGCS(r.Context(), bucket, match); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, h.bucketView(r, bucket, ""))
 }
