@@ -14,6 +14,7 @@ import (
 const (
 	runInstancesCount   = 3
 	modifiedType        = "modified-type"
+	tagValueExtra       = "tag"
 	tagKeyExtra         = "extra"
 	tagValueConformance = "conformance"
 )
@@ -323,7 +324,7 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 
 	inst := mustRunInstances(t, d, 1)[0]
 
-	modifyInput := computedriver.ModifyInstanceInput{InstanceType: modifiedType, Tags: map[string]string{tagKeyExtra: "tag"}}
+	modifyInput := computedriver.ModifyInstanceInput{InstanceType: modifiedType, Tags: map[string]string{tagKeyExtra: tagValueExtra}}
 	if err := d.ModifyInstance(ctx, inst.ID, modifyInput); !cerrors.IsFailedPrecondition(err) {
 		t.Errorf("ModifyInstance(running instance): want FailedPrecondition, got %v", err)
 	}
@@ -342,8 +343,8 @@ func testModifyInstance(t *testing.T, d computedriver.Compute) {
 		t.Errorf("ModifyInstance: InstanceType = %q, want %q", got[0].InstanceType, modifiedType)
 	}
 
-	if got[0].Tags[tagKeyExtra] != "tag" {
-		t.Errorf("ModifyInstance: Tags[extra] = %q, want %q", got[0].Tags[tagKeyExtra], "tag")
+	if got[0].Tags[tagKeyExtra] != tagValueExtra {
+		t.Errorf("ModifyInstance: Tags[extra] = %q, want %q", got[0].Tags[tagKeyExtra], tagValueExtra)
 	}
 }
 
