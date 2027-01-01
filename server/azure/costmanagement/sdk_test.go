@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
@@ -18,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -26,18 +28,33 @@ import (
 
 const subscriptionScope = "subscriptions/123456789012"
 
-// newCostClient seeds an Azure estate (two VMs tagged env=dev + a public IP,
-// all of which price on the always-on inventory) and returns a live
-// armcostmanagement QueryClient pointed at an in-process cloudemu server over
-// that estate.
+// newCostClient seeds an Azure estate (two VMs + a public IP, all of which
+// price on the always-on inventory) and returns a live armcostmanagement
+// QueryClient pointed at an in-process cloudemu server over that estate.
 func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 	t.Helper()
 
+	return newCostClientWith(t, nil, nil)
+}
+
+// newTaggedCostClient seeds the same estate with env=dev tags and a fixed clock.
+func newTaggedCostClient(t *testing.T) *armcostmanagement.QueryClient {
+	t.Helper()
+
+	clock := config.NewFakeClock(time.Date(2026, 3, 5, 13, 0, 0, 0, time.UTC))
+
+	return newCostClientWith(t, []config.Option{config.WithClock(clock)}, map[string]string{"env": "dev"})
+}
+
+// newCostClientWith builds the client over an estate whose VMs carry tags.
+func newCostClientWith(t *testing.T, opts []config.Option, tags map[string]string) *armcostmanagement.QueryClient {
+	t.Helper()
+
 	ctx := context.Background()
-	cloudP := cloudemu.NewAzure()
+	cloudP := cloudemu.NewAzure(opts...)
 
 	_, err := cloudP.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
-		InstanceType: "Standard_D2s_v3", OSType: "Linux", Tags: map[string]string{"env": "dev"},
+		InstanceType: "Standard_D2s_v3", OSType: "Linux", Tags: tags,
 	}, 2)
 	require.NoError(t, err)
 
@@ -60,7 +77,7 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 		},
 	}
 
-	opts := &arm.ClientOptions{
+	clientOpts := &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud:     myCloud,
 			Transport: ts.Client(),
@@ -68,7 +85,7 @@ func newCostClient(t *testing.T) *armcostmanagement.QueryClient {
 		},
 	}
 
-	client, err := armcostmanagement.NewQueryClient(sdkconfig.AzureCredential(), opts)
+	client, err := armcostmanagement.NewQueryClient(sdkconfig.AzureCredential(), clientOpts)
 	require.NoError(t, err)
 
 	return client
@@ -211,7 +228,7 @@ func TestQueryUsage_GroupByServiceName(t *testing.T) {
 // TestQueryUsage_GroupByTagKey proves a TagKey grouping reads the resource tag
 // value and names the result column after the tag key.
 func TestQueryUsage_GroupByTagKey(t *testing.T) {
-	client := newCostClient(t)
+	client := newTaggedCostClient(t)
 
 	resp, err := client.Usage(context.Background(), subscriptionScope, armcostmanagement.QueryDefinition{
 		Type:      to.Ptr(armcostmanagement.ExportTypeActualCost),
