@@ -1,0 +1,238 @@
+package compute
+
+import (
+	"net/http"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// instanceTypeCompute is the only instance configuration source OCI defines.
+const instanceTypeCompute = "compute"
+
+// serveInstanceConfig routes the instanceConfigurations collection and its
+// launch action.
+func (h *Handler) serveInstanceConfig(w http.ResponseWriter, r *http.Request, rt route) {
+	if rt.Sub == subActions {
+		if !strings.EqualFold(rt.Action, actionLaunch) {
+			ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented,
+				"instance configuration action "+rt.Action+" is not emulated; use launch"))
+
+			return
+		}
+
+		h.launchFromConfig(w, r, rt.ID)
+
+		return
+	}
+
+	serveCRUD(w, r, rt, crud{
+		create: h.createInstanceConfig,
+		list:   h.listInstanceConfigs,
+		get:    h.getInstanceConfig,
+		update: h.updateInstanceConfig,
+		remove: h.deleteInstanceConfig,
+	})
+}
+
+func (h *Handler) createInstanceConfig(w http.ResponseWriter, r *http.Request) {
+	var req instanceConfigurationRequest
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	spec := computedriver.OCIInstanceConfigurationSpec{
+		CompartmentID: req.CompartmentID,
+		DisplayName:   req.DisplayName,
+		Tags:          freeformOf(req.FreeformTags),
+	}
+
+	if d := req.InstanceDetails; d != nil {
+		spec.InstanceType = d.InstanceType
+		spec.Launch = toLaunchSpec(d.LaunchDetails)
+	}
+
+	cfg, err := h.extras.SaveInstanceConfiguration(r.Context(), spec)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceConfigResponse(cfg))
+}
+
+// toLaunchSpec projects OCI's saved launch details onto the provider's.
+func toLaunchSpec(l *instanceConfigurationLaunch) *computedriver.OCILaunchSpec {
+	if l == nil {
+		return nil
+	}
+
+	spec := &computedriver.OCILaunchSpec{
+		CompartmentID:      l.CompartmentID,
+		AvailabilityDomain: l.AvailabilityDomain,
+		FaultDomain:        l.FaultDomain,
+		DisplayName:        l.DisplayName,
+		Shape:              l.Shape,
+		ShapeConfig:        toShapeConfig(l.ShapeConfig),
+		Metadata:           l.Metadata,
+		IsPreemptible:      l.PreemptibleInstanceConfig != nil,
+		Tags:               freeformOf(l.FreeformTags),
+	}
+
+	if source := toSourceDetails(l.SourceDetails); source.ID != "" {
+		spec.ImageID = source.ID
+	}
+
+	if l.CreateVnicDetails != nil {
+		spec.SubnetID = l.CreateVnicDetails.SubnetID
+		spec.NSGIDs = l.CreateVnicDetails.NsgIDs
+	}
+
+	return spec
+}
+
+func (h *Handler) listInstanceConfigs(w http.ResponseWriter, r *http.Request) {
+	compartmentID, given := ocirest.RequireCompartmentID(w, r)
+	if !given {
+		return
+	}
+
+	configs, err := h.extras.ListInstanceConfigurations(r.Context(), compartmentID)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	renderPage(w, r, configs, h.toInstanceConfigResponse)
+}
+
+func (h *Handler) getInstanceConfig(w http.ResponseWriter, r *http.Request, id string) {
+	cfg, err := h.extras.GetInstanceConfiguration(r.Context(), id)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceConfigResponse(cfg))
+}
+
+func (h *Handler) updateInstanceConfig(w http.ResponseWriter, r *http.Request, id string) {
+	var req instanceConfigurationRequest
+
+	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	upd := displayNameUpdate(req.DisplayName, req.FreeformTags)
+	upd.ChangesLaunch = req.InstanceDetails != nil
+
+	cfg, err := h.extras.UpdateInstanceConfiguration(r.Context(), id, upd)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceConfigResponse(cfg))
+}
+
+func (h *Handler) deleteInstanceConfig(w http.ResponseWriter, r *http.Request, id string) {
+	ctx := scope.WithCompartment(r.Context(), h.compartmentOf(id))
+
+	if err := h.extras.DeleteInstanceConfiguration(ctx, id); err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
+}
+
+// launchFromConfig launches one instance from a saved configuration.
+func (h *Handler) launchFromConfig(w http.ResponseWriter, r *http.Request, id string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r)
+		return
+	}
+
+	var req launchConfigurationRequest
+
+	// The override body is optional, so a decode failure on an empty body is
+	// not an error; only a malformed non-empty body is.
+	if r.ContentLength > 0 && !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	cfg, err := h.extras.GetInstanceConfiguration(r.Context(), id)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	// The instance lands where the override names, else where the saved
+	// launch details do, else in the configuration's own compartment.
+	compartmentID := firstNonEmpty(cfg.Launch.CompartmentID, h.compartmentOf(id))
+
+	var overrides computedriver.OCILaunchSpec
+
+	if req.LaunchDetails != nil {
+		overrides = *toLaunchSpec(req.LaunchDetails)
+		compartmentID = firstNonEmpty(overrides.CompartmentID, compartmentID)
+	}
+
+	overrides.CompartmentID = compartmentID
+
+	inst, err := h.extras.LaunchFromInstanceConfiguration(r.Context(), id, &overrides)
+	if err != nil {
+		ocirest.WriteDriverError(w, r, err)
+		return
+	}
+
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusOK, h.toInstanceResponse(inst))
+}
+
+func (h *Handler) toInstanceConfigResponse(c *computedriver.OCIInstanceConfiguration) instanceConfigurationResponse {
+	launch := &instanceConfigurationLaunch{
+		CompartmentID:      c.Launch.CompartmentID,
+		AvailabilityDomain: c.Launch.AvailabilityDomain,
+		FaultDomain:        c.Launch.FaultDomain,
+		DisplayName:        c.Launch.DisplayName,
+		Shape:              c.Launch.Shape,
+		ShapeConfig:        toShapeConfigWire(c.Launch.ShapeConfig),
+		Metadata:           c.Launch.Metadata,
+		FreeformTags:       freeformOf(c.Launch.Tags),
+	}
+
+	if c.Launch.ImageID != "" {
+		launch.SourceDetails = &sourceDetailsWire{SourceType: sourceTypeImage, ImageID: c.Launch.ImageID, ID: c.Launch.ImageID}
+	}
+
+	if c.Launch.SubnetID != "" {
+		launch.CreateVnicDetails = &createVnicDetails{SubnetID: c.Launch.SubnetID, NsgIDs: c.Launch.NSGIDs}
+	}
+
+	if c.Launch.IsPreemptible {
+		launch.PreemptibleInstanceConfig = &preemptibleInstanceConfig{
+			PreemptionAction: preemptionAction{Type: preemptionTerminate},
+		}
+	}
+
+	return instanceConfigurationResponse{
+		ID:            c.ID,
+		CompartmentID: h.compartmentOf(c.ID),
+		DisplayName:   c.DisplayName,
+		InstanceType:  instanceTypeCompute,
+		InstanceDetails: &instanceConfigurationDetails{
+			InstanceType:  instanceTypeCompute,
+			LaunchDetails: launch,
+		},
+		TimeCreated:  c.TimeCreated,
+		FreeformTags: freeformOf(c.Tags),
+		DefinedTags:  definedTags{},
+	}
+}

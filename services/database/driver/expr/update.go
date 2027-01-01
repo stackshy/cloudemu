@@ -314,3 +314,30 @@ func (p *parser) parseListAppend() (updOperand, error) {
 
 	return &updListAppend{left: left, right: right}, nil
 }
+
+// TargetNames returns the top-level attribute name of every document path the
+// program modifies, in SET, REMOVE, ADD, DELETE order.
+func (u *UpdateProgram) TargetNames() []string {
+	paths := make([]*PathOperand, 0, len(u.sets)+len(u.removes)+len(u.adds)+len(u.deletes))
+
+	for _, s := range u.sets {
+		paths = append(paths, s.path)
+	}
+
+	paths = append(paths, u.removes...)
+
+	for _, a := range u.adds {
+		paths = append(paths, a.path)
+	}
+
+	for _, d := range u.deletes {
+		paths = append(paths, d.path)
+	}
+
+	names := make([]string, len(paths))
+	for i, p := range paths {
+		names[i] = p.Parts[0].Name
+	}
+
+	return names
+}

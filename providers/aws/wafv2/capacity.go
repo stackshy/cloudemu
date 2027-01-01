@@ -5,74 +5,83 @@ import (
 	"encoding/json"
 )
 
-// Web ACL Capacity Units (WCU) heuristics. Real WAF derives WCU from the exact
-// statement types in each rule; the emulator does not model the full WCU cost
-// table, so it computes a deterministic, self-consistent estimate: a base cost
-// per rule plus a per-statement increment for rate-based/managed statements
-// that WAF charges more for. This gives stable, plausible values for tooling
-// that reads CheckCapacity without pretending to be the authoritative table.
 const (
-	wcuPerRule           = 1
-	wcuRateBasedStmt     = 2
-	wcuManagedGroupStmt  = 10
-	wcuMinReported       = 1
-	wcuEmptyRulesReports = 0
+	// maxWebACLCapacity is the hard per-web-ACL WCU ceiling. Above 1500 WCU is
+	// allowed but billed extra, so only 5000 is enforced.
+	maxWebACLCapacity = 5000
+	// maxRuleGroupCapacity is the hard WCU ceiling for a rule group.
+	maxRuleGroupCapacity = 5000
 )
 
-// checkCapacityRule is the minimal shape of a Rule needed to estimate WCU.
-type checkCapacityRule struct {
-	Statement json.RawMessage `json:"Statement"`
-}
-
-// CheckCapacity estimates the WCU capacity required by a set of rules in a
-// scope. See the WCU heuristic constants for the (documented, non-authoritative)
-// cost model. An empty rule set reports zero capacity.
-func (*Mock) CheckCapacity(_ context.Context, scope string, rules json.RawMessage) (int64, error) {
+// CheckCapacity computes the WCU capacity required by a set of rules in a
+// scope using the AWS WAF cost table (see wcu.go). An empty rule set reports
+// zero capacity. A rule group reference counts the referenced group's declared
+// capacity.
+func (m *Mock) CheckCapacity(_ context.Context, scope string, rules json.RawMessage) (int64, error) {
 	if scope == "" {
 		return 0, invalidParameter("Scope is required")
 	}
 
+	return m.rulesCapacity(scope, rules)
+}
+
+// rulesCapacity is the single WCU computation shared by CheckCapacity, web ACL
+// and rule group create/update, so all of them agree.
+func (m *Mock) rulesCapacity(scope string, rules json.RawMessage) (int64, error) {
 	if len(rules) == 0 {
-		return wcuEmptyRulesReports, nil
+		return 0, nil
 	}
 
-	var parsed []checkCapacityRule
+	var parsed []struct {
+		Statement *wcuStatement `json:"Statement"`
+	}
+
 	if err := json.Unmarshal(rules, &parsed); err != nil {
 		return 0, invalidParameter("Rules must be a JSON array: %v", err)
 	}
 
 	var total int64
-	for i := range parsed {
-		total += wcuPerRule + statementCost(parsed[i].Statement)
-	}
 
-	if total < wcuMinReported && len(parsed) > 0 {
-		total = wcuMinReported
+	for i := range parsed {
+		if parsed[i].Statement == nil {
+			continue
+		}
+
+		cost, err := m.statementWCU(scope, parsed[i].Statement)
+		if err != nil {
+			return 0, err
+		}
+
+		total += cost
 	}
 
 	return total, nil
 }
 
-// statementCost adds extra WCU for statement kinds WAF charges more for.
-func statementCost(stmt json.RawMessage) int64 {
-	if len(stmt) == 0 {
-		return 0
+// webACLCapacity computes a web ACL's WCU and rejects it above the web ACL quota.
+func (m *Mock) webACLCapacity(scope string, rules json.RawMessage) (int64, error) {
+	total, err := m.rulesCapacity(scope, rules)
+	if err != nil {
+		return 0, err
 	}
 
-	var probe map[string]json.RawMessage
-	if err := json.Unmarshal(stmt, &probe); err != nil {
-		return 0
+	if total > maxWebACLCapacity {
+		return 0, limitsExceeded("web ACL capacity %d exceeds the maximum of %d WCU", total, maxWebACLCapacity)
 	}
 
-	var extra int64
+	return total, nil
+}
 
-	if _, ok := probe["RateBasedStatement"]; ok {
-		extra += wcuRateBasedStmt
+// checkRuleGroupFits rejects rules whose WCU exceeds the group's fixed capacity.
+func (m *Mock) checkRuleGroupFits(scope string, capacity int64, rules json.RawMessage) error {
+	total, err := m.rulesCapacity(scope, rules)
+	if err != nil {
+		return err
 	}
 
-	if _, ok := probe["ManagedRuleGroupStatement"]; ok {
-		extra += wcuManagedGroupStmt
+	if total > capacity {
+		return limitsExceeded("rules need %d WCU but the rule group capacity is %d", total, capacity)
 	}
 
-	return extra
+	return nil
 }

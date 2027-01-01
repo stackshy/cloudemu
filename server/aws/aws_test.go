@@ -8,12 +8,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 	ddbtypes "github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -31,13 +30,7 @@ func newTestServer(t *testing.T) (string, aws.Config) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return ts.URL, cfg
 }
@@ -1211,7 +1204,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		KeySchema: []ddbtypes.KeySchemaElement{
 			{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
 		},
@@ -1223,7 +1216,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Item: map[string]ddbtypes.AttributeValue{
 			"id":   &ddbtypes.AttributeValueMemberS{Value: "k1"},
 			"temp": &ddbtypes.AttributeValueMemberS{Value: "delete-me"},
@@ -1233,7 +1226,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Key: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "k1"},
 		},
@@ -1242,7 +1235,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	got, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Key: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "k1"},
 		},

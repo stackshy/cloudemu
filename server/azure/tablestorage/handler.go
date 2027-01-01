@@ -7,6 +7,7 @@
 //
 //	POST   /Tables                                        : create table
 //	GET    /Tables                                        : list tables
+//	GET    /Tables('name')                                : get table
 //	DELETE /Tables('name')                                : delete table
 //	POST   /{table}                                       : insert entity
 //	GET    /{table}(PartitionKey='p',RowKey='r')          : get entity
@@ -22,14 +23,17 @@
 package tablestorage
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
@@ -65,7 +69,7 @@ func New(ts driver.TableStorage) *Handler {
 	return &Handler{ts: ts}
 }
 
-// Matches returns true for Azure Table Storage data-plane requests. The
+// claims returns true for Azure Table Storage data-plane requests. The
 // detection signals are disjoint from every other Azure handler:
 //
 //   - The path is /Tables or /Tables('name'): the table lifecycle surface,
@@ -88,7 +92,7 @@ func New(ts driver.TableStorage) *Handler {
 // peeled before the shape checks (see resolve).
 //
 // Registered before the permissive Blob fallback so these shapes win.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
@@ -100,15 +104,42 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	_, resolved := h.resolve(r)
+	_, resolved := h.Address(r)
 	path := strings.TrimPrefix(resolved, "/")
 
 	if path == "" {
-		return azurearm.IsStorageServiceOp(r.URL.Query()) && (storageHost || isTableClient(r))
+		return azurearm.IsStorageServiceOp(r.URL.Query()) && (storageHost || IsClient(r))
+	}
+
+	// Get/Set Table ACL, /{table}?comp=acl: Queue ACL has the same shape, so a
+	// bare host needs a Table client.
+	if isTableACL(r, path) {
+		return storageHost || IsClient(r)
 	}
 
 	return matchesTablePath(r, path)
 }
+
+// Routes declares Table Storage on a table host, which names the service, and
+// as a member of the bare-host storage group: there the account a path names
+// shows only in stored state.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(azurestorage.Table(errorTable()), []server.Route{
+		{
+			Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Match: server.Match{Hosts: azurearm.StorageHostPatterns(azurearm.StorageServiceTable)},
+			Owns:  azurearm.OutsideSubscriptions,
+		},
+		{Service: storageService, DataPlane: scope.DataPlaneStorage, Auth: AuthScheme,
+			Catchall: true, Group: azurearm.StorageBareHostGroup, Owns: azurearm.OffStorageHost, Probe: h.claims},
+	})
+}
+
+// AuthScheme is how the callers of the table service sign in.
+const AuthScheme server.AuthScheme = "azure-table"
+
+// storageService is the resource provider namespace of the service.
+const storageService = "Microsoft.Storage"
 
 // matchesTablePath reports whether a path below the account is a Table call.
 func matchesTablePath(r *http.Request, path string) bool {
@@ -142,20 +173,23 @@ func isJSONContentType(ct string) bool {
 // ServeHTTP routes on the parsed path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
+	azurearm.SetStorageRequestIDs(w, r)
 	w.Header().Set("Dataserviceversion", "3.0")
 
-	account, resolved := h.resolve(r)
+	account, resolved := h.Address(r)
 	path := strings.TrimPrefix(resolved, "/")
 
 	switch {
 	case path == "" && azurearm.IsStorageServiceOp(r.URL.Query()):
 		azurearm.ServeStorageServiceOp(w, r)
+	case isTableACL(r, path):
+		h.tableACL(w, r, account, path)
 	case path == pathBatch:
 		h.batch(w, r, account)
 	case path == pathTables:
 		h.tablesCollectionOp(w, r, account)
 	case strings.HasPrefix(path, "Tables("):
-		h.deleteTable(w, r, tableKey(account, tableNameFromDelete(path)))
+		h.tableOp(w, r, tableKey(account, tableNameFromDelete(path)))
 	case r.Method == http.MethodPost && !strings.ContainsRune(path, '('):
 		// POST /{table}: insert entity into a bare table path.
 		h.insertEntity(w, r, tableKey(account, path))
@@ -172,7 +206,7 @@ func (h *Handler) tablesCollectionOp(w http.ResponseWriter, r *http.Request, acc
 	case http.MethodGet:
 		h.listTables(w, r, account)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -182,7 +216,7 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request, account st
 	}
 
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "malformed request body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed request body"))
 		return
 	}
 
@@ -190,11 +224,19 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request, account st
 		// A duplicate table is TableAlreadyExists, distinct from the generic
 		// EntityAlreadyExists that a duplicate entity insert reports.
 		if cerrors.IsAlreadyExists(err) {
-			writeError(w, http.StatusConflict, "TableAlreadyExists", cerrors.Message(err))
+			writeErr(w, wire.WithReason(err, azurestorage.ReasonTableAlreadyExists))
 			return
 		}
 
 		writeErr(w, err)
+
+		return
+	}
+
+	// Prefer: return-no-content asks for 204 with no body, as for Insert Entity.
+	if strings.EqualFold(r.Header.Get("Prefer"), "return-no-content") {
+		w.Header().Set("Preference-Applied", "return-no-content")
+		w.WriteHeader(http.StatusNoContent)
 
 		return
 	}
@@ -230,9 +272,15 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, account str
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, name string) {
+// tableOp serves /Tables('name'): GET reads the table, DELETE deletes it.
+func (h *Handler) tableOp(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method == http.MethodGet {
+		h.getTable(w, r, name)
+		return
+	}
+
 	if r.Method != http.MethodDelete {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -241,7 +289,23 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
+	h.dropTableACL(r, name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getTable serves Query Tables for one table, GET /Tables('name'): 200 with
+// the table, or 404 TableNotFound. azurerm uses it to check that a table
+// exists.
+func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, key string) {
+	if err := h.ts.CheckTable(r.Context(), key); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"odata.metadata": fmt.Sprintf("%s://%s/$metadata#Tables/@Element", scheme(r), r.Host),
+		"TableName":      tableName(key),
+	})
 }
 
 // entityOp routes entity-level requests: /{table}() (query) and
@@ -249,7 +313,7 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, name strin
 func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, account, path string) {
 	table, predicate, ok := splitEntityPath(path)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidUri", "unrecognized table path")
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurestorage.ReasonInvalidURI, "unrecognized table path"))
 		return
 	}
 
@@ -263,7 +327,7 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, account, path
 
 	pk, rk, ok := parseKeyPredicate(predicate)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "malformed entity key predicate")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed entity key predicate"))
 		return
 	}
 
@@ -277,24 +341,27 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, account, path
 	case http.MethodDelete:
 		h.deleteEntity(w, r, table, pk, rk)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table string) {
 	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, azurestorage.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
 	q := r.URL.Query()
+	open := openKeys(r)
+	nextPK, nextRK := open.From(q.Get("NextPartitionKey"), q.Get("NextRowKey"))
 
 	res, err := h.ts.QueryEntities(r.Context(), table, driver.QueryOptions{
 		Filter:           q.Get("$filter"),
 		Top:              atoiDefault(q.Get("$top"), 0),
 		Select:           q.Get("$select"),
-		NextPartitionKey: q.Get("NextPartitionKey"),
-		NextRowKey:       q.Get("NextRowKey"),
+		NextPartitionKey: nextPK,
+		NextRowKey:       nextRK,
+		Within:           open,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -302,6 +369,7 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 	}
 
 	value := make([]map[string]any, 0, len(res.Entities))
+
 	for _, e := range res.Entities {
 		value = append(value, entityToJSON(e))
 	}
@@ -328,7 +396,7 @@ func (h *Handler) getEntity(w http.ResponseWriter, r *http.Request, table, pk, r
 		return
 	}
 
-	out := entityToJSON(ent)
+	out := entityToJSON(driver.ProjectEntity(ent, r.URL.Query().Get("$select")))
 	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
 
 	if etag := asString(ent[etagProp]); etag != "" {
@@ -341,7 +409,7 @@ func (h *Handler) getEntity(w http.ResponseWriter, r *http.Request, table, pk, r
 func (h *Handler) insertEntity(w http.ResponseWriter, r *http.Request, table string) {
 	ent, err := readEntity(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "malformed entity body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed entity body"))
 		return
 	}
 
@@ -377,7 +445,7 @@ func (h *Handler) updateEntity(
 ) {
 	ent, err := readEntity(w, r)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidInput", "malformed entity body")
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed entity body"))
 		return
 	}
 
@@ -429,10 +497,5 @@ func readEntity(w http.ResponseWriter, r *http.Request) (map[string]any, error) 
 		return nil, err
 	}
 
-	var ent map[string]any
-	if err := json.Unmarshal(data, &ent); err != nil {
-		return nil, err
-	}
-
-	return ent, nil
+	return decodeEntityJSON(data)
 }

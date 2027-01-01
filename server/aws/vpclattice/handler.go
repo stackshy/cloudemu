@@ -3,15 +3,19 @@
 // aws-sdk-go-v2/service/vpclattice client at a Server registered with this
 // handler and the operations work end-to-end against an in-memory driver.
 //
-// VPC Lattice uses path + HTTP-method routing (no X-Amz-Target). The Matches
+// VPC Lattice uses path + HTTP-method routing (no X-Amz-Target). The route
 // predicate claims the service's top-level collection prefixes so it does not
 // shadow other handlers; ServeHTTP dispatches on the first path segment.
 package vpclattice
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/vpclattice/driver"
 )
 
@@ -29,36 +33,46 @@ type segmentHandler func(w http.ResponseWriter, r *http.Request, rest []string)
 func New(d driver.VPCLattice) *Handler {
 	h := &Handler{lattice: d}
 	h.routes = map[string]segmentHandler{
-		"servicenetworks":                       h.serveServiceNetworks,
-		"services":                              h.serveServices,
-		"targetgroups":                          h.serveTargetGroups,
-		"servicenetworkvpcassociations":         h.serveSNVpcAssociations,
-		"servicenetworkvpcendpointassociations": h.serveSNVpcEndpointAssociations,
-		"servicenetworkserviceassociations":     h.serveSNServiceAssociations,
-		"servicenetworkresourceassociations":    h.serveSNResourceAssociations,
-		"resourceconfigurations":                h.serveResourceConfigurations,
-		"resourcegateways":                      h.serveResourceGateways,
-		"resourceendpointassociations":          h.serveResourceEndpointAssociations,
-		"accesslogsubscriptions":                h.serveAccessLogSubs,
-		"authpolicy":                            h.serveAuthPolicy,
-		"resourcepolicy":                        h.serveResourcePolicy,
-		"domainverifications":                   h.serveDomainVerifications,
-		"tags":                                  h.serveTags,
+		rootServiceNetworks:              h.serveServiceNetworks,
+		rootServices:                     h.serveServices,
+		rootTargetGroups:                 h.serveTargetGroups,
+		rootSNVpcAssociations:            h.serveSNVpcAssociations,
+		rootSNVpcEndpointAssociations:    h.serveSNVpcEndpointAssociations,
+		rootSNServiceAssociations:        h.serveSNServiceAssociations,
+		rootSNResourceAssociations:       h.serveSNResourceAssociations,
+		rootResourceConfigurations:       h.serveResourceConfigurations,
+		rootResourceGateways:             h.serveResourceGateways,
+		rootResourceEndpointAssociations: h.serveResourceEndpointAssociations,
+		rootAccessLogSubscriptions:       h.serveAccessLogSubs,
+		rootAuthPolicy:                   h.serveAuthPolicy,
+		rootResourcePolicy:               h.serveResourcePolicy,
+		rootDomainVerifications:          h.serveDomainVerifications,
+		rootTags:                         h.serveTags,
 	}
 
 	return h
 }
 
-// Matches claims a request only when its path root, HTTP method, and segment
-// shape all correspond to a real VPC Lattice route. This is deliberately strict
-// so that path-style S3 requests against a bucket literally named like a Lattice
-// root (e.g. `PUT /services/key`, `GET /tags`) are NOT hijacked and instead fall
-// through to the S3 catch-all handler registered after this one.
-//
-// A residual ambiguity remains for verbs Lattice and S3 share on an identical
-// path (e.g. `GET /services`: list-services vs. S3 list-bucket-"services"),
-// which is unavoidable for two REST services co-located on one endpoint.
-func (h *Handler) Matches(r *http.Request) bool {
+// Routes declares the VPC Lattice REST API, one route per root. /tags and
+// /resourcepolicy are shared with other services, so those calls are a
+// predicate the router tries in declared order.
+func (h *Handler) Routes() []server.Route {
+	roots := slices.Sorted(maps.Keys(h.routes))
+	routes := make([]server.Route, 0, len(roots))
+
+	for _, root := range roots {
+		if root == rootTags || root == rootResourcePolicy {
+			continue
+		}
+
+		routes = append(routes, server.Route{Service: SigningName, Match: server.Match{Template: "/" + root + "/**"}, Owns: h.claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(awsjson.RESTErrors()), append(routes, server.Route{Service: SigningName, Owns: h.claimsRequest}))
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func (h *Handler) claimsRequest(r *http.Request) bool {
 	segs := splitPath(r.URL.Path)
 	if len(segs) == 0 {
 		return false
@@ -82,9 +96,9 @@ func latticeClaims(method string, segs []string) bool {
 	rest := segs[1:]
 
 	switch segs[0] {
-	case "authpolicy", "resourcepolicy":
+	case rootAuthPolicy, rootResourcePolicy:
 		return claimsPolicyRoot(method, rest)
-	case "tags":
+	case rootTags:
 		return claimsTagsRoot(method, rest)
 	default:
 		return claimsResourceRoot(method, rest)
@@ -209,4 +223,4 @@ func splitPath(p string) []string {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "vpc-lattice" }
+func (*Handler) IAMService() string { return SigningName }

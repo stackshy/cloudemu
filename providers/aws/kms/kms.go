@@ -2,7 +2,6 @@
 package kms
 
 import (
-	"context"
 	"crypto"
 	"crypto/rsa"
 	"fmt"
@@ -14,7 +13,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -29,7 +27,8 @@ const (
 )
 
 // keyData is the full server-side state of a key: its public metadata plus the
-// secret material and settings never exposed in KeyMetadata.
+// secret material and settings never exposed in KeyMetadata. A stored key is
+// never edited in place: writers go through mutateKey, which edits a clone.
 type keyData struct {
 	meta driver.KeyMetadata
 	tags map[string]string
@@ -40,7 +39,8 @@ type keyData struct {
 	// blob names, so ciphertext created before a rotation still decrypts.
 	// Asymmetric keys keep their parsed private key in privKey instead.
 	materials [][]byte
-	privKey   crypto.PrivateKey
+	// privKey is replaced whole, never edited.
+	privKey crypto.PrivateKey //clonegen:share
 
 	// policies maps a policy name (only "default") to its policy document.
 	policies map[string]string
@@ -52,11 +52,11 @@ type keyData struct {
 	onDemandCount      int
 
 	// Import state (EXTERNAL-origin keys): the wrapping key pair and token
-	// minted by GetParametersForImport, used to unwrap ImportKeyMaterial.
-	importWrappingKey *rsa.PrivateKey
+	// minted by GetParametersForImport, used to unwrap ImportKeyMaterial until
+	// importExpiresAt.
+	importWrappingKey *rsa.PrivateKey //clonegen:share
 	importToken       []byte
-
-	mu sync.RWMutex
+	importExpiresAt   time.Time
 }
 
 // currentMaterial returns the newest symmetric/HMAC key version, or nil when
@@ -80,19 +80,33 @@ type aliasData struct {
 
 // Mock is an in-memory implementation of AWS KMS.
 type Mock struct {
-	keys    *memstore.Store[*keyData]
-	aliases *memstore.Store[*aliasData]
-	grants  *memstore.Store[*driver.Grant]
-	opts    *config.Options
+	keys            *memstore.Store[*keyData]
+	aliases         *memstore.Store[*aliasData]
+	grants          *memstore.Store[*driver.Grant]
+	customKeyStores *memstore.Store[*driver.CustomKeyStore]
+	opts            *config.Options
+
+	// cksMu serializes custom key store mutations (name/cluster/proxy
+	// uniqueness, connection-state transitions) and the placement of new keys
+	// into a store, so a check-then-act can't race.
+	cksMu sync.Mutex
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new KMS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		keys:    memstore.New[*keyData](),
-		aliases: memstore.New[*aliasData](),
-		grants:  memstore.New[*driver.Grant](),
+		writes:  writes,
+		keys:    memstore.New[*keyData](counted),
+		aliases: memstore.New[*aliasData](counted),
+		grants:  memstore.New[*driver.Grant](counted),
 		opts:    opts,
+
+		customKeyStores: memstore.New[*driver.CustomKeyStore](counted),
 	}
 }
 
@@ -112,12 +126,12 @@ func newKeyID(multiRegion bool) string {
 	return id
 }
 
-func (m *Mock) keyARN(ctx context.Context, keyID string) string {
-	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "key/"+keyID)
+func (m *Mock) keyARN(keyID string) string {
+	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, "key/"+keyID)
 }
 
-func (m *Mock) aliasARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, name)
+func (m *Mock) aliasARN(name string) string {
+	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, name)
 }
 
 // arnRegion returns the region field of a KMS ARN

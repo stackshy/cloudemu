@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	cwprovider "github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	cwserver "github.com/stackshy/cloudemu/v2/server/aws/cloudwatch"
 )
@@ -85,7 +86,7 @@ func TestJSONProtocolMatches(t *testing.T) {
 		return r
 	}
 
-	if !h.Matches(mk(jsonTarget + "DescribeAlarms")) {
+	if !servetest.Claims(h, mk(jsonTarget+"DescribeAlarms")) {
 		t.Fatal("Matches must claim a GraniteServiceVersion20100801 target")
 	}
 
@@ -95,7 +96,7 @@ func TestJSONProtocolMatches(t *testing.T) {
 		"GraniteServiceVersion20100801",
 		"GraniteServiceVersion20100801X.DescribeAlarms",
 	} {
-		if h.Matches(mk(target)) {
+		if servetest.Claims(h, mk(target)) {
 			t.Fatalf("Matches must not claim target %q", target)
 		}
 	}
@@ -357,7 +358,7 @@ func TestJSONProtocolErrors(t *testing.T) {
 	}{
 		{
 			name: "dashboard not found", op: "GetDashboard", body: `{"DashboardName":"nope"}`,
-			status: http.StatusNotFound, errType: "ResourceNotFound", queryError: "ResourceNotFound;Sender",
+			status: http.StatusNotFound, errType: "DashboardNotFoundError", queryError: "ResourceNotFound;Sender",
 		},
 		{
 			name: "invalid parameter value", op: "SetAlarmState", body: `{"AlarmName":"x","StateValue":"BOGUS","StateReason":"r"}`,

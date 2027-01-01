@@ -9,17 +9,16 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	rex "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2"
 	rextypes "github.com/aws/aws-sdk-go-v2/service/resourceexplorer2/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -46,6 +45,7 @@ func TestSDKResourceExplorer2(t *testing.T) {
 		DynamoDB:          cloud.DynamoDB,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -187,6 +187,7 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		S3:                cloud.S3,
 		VPC:               cloud.VPC,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -201,8 +202,15 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		assert.NotEmpty(t, aws.ToString(out.Arn))
 	})
 
-	t.Run("GetDefaultView returns the first created view", func(t *testing.T) {
+	t.Run("GetDefaultView returns the associated view", func(t *testing.T) {
 		created, err := client.CreateView(ctx, &rex.CreateViewInput{ViewName: aws.String("default-probe")})
+		require.NoError(t, err)
+
+		empty, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})
+		require.NoError(t, err)
+		assert.Empty(t, aws.ToString(empty.ViewArn), "CreateView must not auto-associate a default view")
+
+		_, err = client.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: created.View.ViewArn})
 		require.NoError(t, err)
 
 		got, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})
@@ -263,6 +271,7 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 	srv := awsserver.New(awsserver.Drivers{
 		S3:                cloud.S3,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -275,25 +284,25 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("")})
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, len(out.Resources), 3, "control bucket + EKS cluster + node group")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:cluster"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:cluster"),
 			"EKS cluster must be indexed")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:nodegroup"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:nodegroup"),
 			"EKS node group must be indexed")
 	})
 
-	t.Run("service:kubernetes narrows to the EKS resources", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+	t.Run("service:eks narrows to the EKS resources", func(t *testing.T) {
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 		assert.Len(t, out.Resources, 2, "cluster + node group, not the bucket")
 	})
 
 	t.Run("cluster ARN is EKS-shaped", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 
 		var clusterARN string
 		for _, r := range out.Resources {
-			if aws.ToString(r.ResourceType) == "kubernetes:cluster" {
+			if aws.ToString(r.ResourceType) == "eks:cluster" {
 				clusterARN = aws.ToString(r.Arn)
 			}
 		}
@@ -316,13 +325,7 @@ func rexHasResourceType(resources []rextypes.Resource, want string) bool {
 func newREXClient(t *testing.T, baseURL string) *rex.Client {
 	t.Helper()
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("k", "s", "")),
-	)
-	if err != nil {
-		t.Fatalf("awsconfig: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "k", "s", "")
 
 	return rex.NewFromConfig(cfg, func(o *rex.Options) {
 		o.BaseEndpoint = aws.String(baseURL)

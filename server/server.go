@@ -1,121 +1,90 @@
 // Package server provides a pluggable SDK-compatible HTTP server.
 //
-// The core Server is protocol-agnostic: it dispatches incoming requests to
-// registered Handlers via a Matches predicate. Each Handler is a self-contained
-// package (e.g. server/aws/s3, server/aws/dynamodb) that speaks its own wire
-// format. Adding a new service (AWS EC2, Azure Blob, GCP GCS) is one new
-// package and one Register call; the core server never changes.
+// The core Server is protocol-agnostic: its Router picks the Handler of each
+// request from the routes the handlers declare. Each Handler is a
+// self-contained package (e.g. server/aws/s3, server/aws/dynamodb) that speaks
+// its own wire format. A cloud builds its Server once, with New or MustNew,
+// from its gates and its handlers; adding a service is one new package and one
+// entry in that cloud's handler list.
 package server
 
-import "net/http"
+import (
+	"fmt"
+	"net/http"
+	"slices"
+)
 
-// Handler is a self-contained protocol handler registered with a Server.
-// Matches inspects the request and returns true if this handler should serve
-// it; ServeHTTP writes the response. Handlers are evaluated in registration
-// order, first match wins.
+// Handler is a self-contained protocol handler served by a Server. Routes
+// declares the requests it serves; ServeHTTP writes the response. The routes
+// are read once, when the server is built.
 type Handler interface {
-	Matches(r *http.Request) bool
+	Routes() []Route
 	ServeHTTP(w http.ResponseWriter, r *http.Request)
 }
 
-// PublicRequester is an optional Handler capability for services that serve some
-// operations without credentials (AWS noAuth operations such as Cognito
-// InitiateAuth, or an API Gateway invoke). PublicRequest reports whether the
-// handler serves r as one of those public operations. It must answer true only
-// for the exact public routes the handler itself serves, since an
-// authentication hook lets such requests through unsigned. It must decide from
-// the method, URL and headers alone and leave the body unread, because the
-// same request is then authorized from its body.
-type PublicRequester interface {
-	PublicRequest(r *http.Request) bool
-}
-
-// Server routes incoming HTTP requests to registered Handlers. Server itself
+// Server routes incoming HTTP requests to its Handlers. Server itself
 // implements http.Handler, so httptest.NewServer(srv) works.
-type Server struct {
-	handlers []Handler
-	// observer, when set, is called after a handler serves a request. It is a
-	// generic post-dispatch hook (protocol-agnostic) used, for example, to record
-	// API activity for CloudTrail. Nil by default, so it adds no behavior.
-	observer func(*http.Request)
-	// preDispatch, when set, runs before handler matching. It may authenticate
-	// the request, replace it (e.g. attaching a resolved principal to the
-	// context), and report whether dispatch should proceed. When it returns
-	// proceed=false it has already written the response. Nil by default, so it
-	// adds no behavior; the default request path is byte-for-byte unchanged.
-	preDispatch func(http.ResponseWriter, *http.Request) (*http.Request, bool)
-}
+type Server struct{ pipeline *Pipeline }
 
-// New creates a Server preloaded with the given handlers. Additional handlers
-// can be added later via Register.
-func New(handlers ...Handler) *Server {
-	return &Server{handlers: handlers}
-}
+// New builds the Server of one cloud from its gates and its handlers. It
+// fails when a gate is missing, a handler declares no routes or two routes
+// overlap. The order of hs matters only between routes the router cannot rank
+// by their keys (see NewRouter).
+//
+//nolint:gocritic // Gates is by value: the server keeps its own copy.
+func New(g Gates, hs ...Handler) (*Server, error) {
+	if err := g.check(); err != nil {
+		return nil, err
+	}
 
-// Register appends a handler. Handlers registered earlier take precedence, so
-// register more specific handlers before catch-all ones.
-func (s *Server) Register(h Handler) {
-	s.handlers = append(s.handlers, h)
-}
-
-// Handlers returns the registered handlers in registration order. The slice is
-// a copy, so a caller cannot reorder or replace the server's handlers through it.
-func (s *Server) Handlers() []Handler {
-	out := make([]Handler, len(s.handlers))
-	copy(out, s.handlers)
-
-	return out
-}
-
-// SetObserver installs a post-dispatch hook called with each request a handler
-// served. It is generic and optional; passing nil disables it.
-func (s *Server) SetObserver(fn func(*http.Request)) {
-	s.observer = fn
-}
-
-// SetPreDispatch installs a hook that runs before handler matching. It may
-// authenticate the request and return a replacement request (e.g. with a
-// principal on its context); returning proceed=false stops dispatch after the
-// hook has written the response. It is generic and optional; passing nil
-// disables it, restoring the default request path exactly.
-func (s *Server) SetPreDispatch(fn func(http.ResponseWriter, *http.Request) (*http.Request, bool)) {
-	s.preDispatch = fn
-}
-
-// ServeHTTP dispatches to the first handler whose Matches returns true, or
-// responds 501 Not Implemented if no handler matches.
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if s.preDispatch != nil {
-		var proceed bool
-		if r, proceed = s.preDispatch(w, r); !proceed {
-			return
+	for i, h := range hs {
+		if h == nil {
+			return nil, fmt.Errorf("%w at position %d of the %s handlers", errNilHandler, i, g.Cloud)
 		}
 	}
 
-	if h := s.Match(r); h != nil {
-		h.ServeHTTP(w, r)
-
-		if s.observer != nil {
-			s.observer(r)
-		}
-
-		return
+	rt, err := NewRouter(hs, slices.Clone(g.Normalizers)...)
+	if err != nil {
+		return nil, fmt.Errorf("%s handlers: %w", g.Cloud, err)
 	}
 
-	http.Error(w, "no handler registered for this request", http.StatusNotImplemented)
+	if err := g.checkRoutes(hs); err != nil {
+		return nil, err
+	}
+
+	return &Server{pipeline: &Pipeline{gates: g, router: rt}}, nil
 }
 
-// Match returns the handler that would serve r (the first registered handler
-// whose Matches returns true), or nil when none would. A pre-dispatch hook uses
-// it to bind a decision to the handler that actually runs. Matches may read the
-// request body (form parsing), so a caller that needs the body afterwards must
-// buffer and restore it.
-func (s *Server) Match(r *http.Request) Handler {
-	for _, h := range s.handlers {
-		if h.Matches(r) {
-			return h
-		}
+// MustNew is New for a cloud's assembly code, whose gates and handlers are
+// fixed: an error there is a programming mistake, so it panics.
+//
+//nolint:gocritic // by-value Gates like New.
+func MustNew(g Gates, hs ...Handler) *Server {
+	s, err := New(g, hs...)
+	if err != nil {
+		panic(err)
 	}
 
-	return nil
+	return s
+}
+
+// ServeHTTP runs the request through the pipeline and answers it.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.pipeline.serve(w, r) }
+
+// Pipeline returns the stages of the server, for a transport other than HTTP.
+func (s *Server) Pipeline() *Pipeline { return s.pipeline }
+
+// Resolve runs the normalizers and returns the request they produced, the
+// route that claims it and the handler that would serve it. Both are nil when
+// nothing serves the request. The body of r stays readable from its first
+// byte.
+func (s *Server) Resolve(r *http.Request) (*http.Request, *Route, Handler) {
+	if m := s.pipeline.router.mountOf(r); m != nil {
+		return m.Resolve(r)
+	}
+
+	r = s.pipeline.router.normalize(r)
+	route, h, _ := s.pipeline.routerOf(r).pick(r)
+
+	return r, route, h
 }

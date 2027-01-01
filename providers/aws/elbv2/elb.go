@@ -2,8 +2,10 @@
 package elbv2
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -28,6 +31,11 @@ var (
 	_ driver.RuleGetter                = (*Mock)(nil)
 	_ driver.TargetGroupAttributeStore = (*Mock)(nil)
 	_ driver.ListenerAttributeStore    = (*Mock)(nil)
+	_ driver.ListenerCertificateStore  = (*Mock)(nil)
+	_ driver.SSLPolicyDescriber        = (*Mock)(nil)
+	_ driver.AccountLimitsDescriber    = (*Mock)(nil)
+	_ driver.NameFilter                = (*Mock)(nil)
+	_ driver.ELBTagger                 = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
@@ -112,10 +120,32 @@ type Mock struct {
 	listenerAttrsMu sync.RWMutex
 	listenerAttrs   map[string]map[string]string // listenerARN -> attribute overrides
 
+	listenerCertsMu sync.RWMutex
+	listenerCerts   map[string][]string // listenerARN -> additional certificate ARNs
+
 	// subnetResolver derives a load balancer's VpcId from its subnets. Real
 	// ELBv2 infers VpcId rather than taking it as input; without the resolver
 	// wired in the field is simply left empty.
 	subnetResolver SubnetResolver
+
+	// sampler publishes the AWS/ApplicationELB and AWS/NetworkELB metrics.
+	sampler metricsSampler
+
+	// instanceResolver and functionResolver check instance and lambda targets.
+	instanceResolver InstanceResolver
+	functionResolver FunctionResolver
+
+	sslPolicies []driver.SSLPolicy
+
+	// tsMu guards trust stores and capacity reservations, and is held across a
+	// listener's mutual-authentication check and store so a trust store cannot be
+	// deleted in between. Lock order: tsMu, then the memstore locks.
+	tsMu        sync.Mutex
+	trustStores map[string]*trustStoreRec // trust store ARN -> record
+	capacity    map[string]*capacityRec   // load balancer ARN -> reservation
+	trustSettle *settle.Set               // trust store CREATING->ACTIVE windows
+	capSettle   *settle.Set               // capacity reservation pending->provisioned windows
+	objects     objstore.Reader           // S3 reader for CA bundles and CRLs; nil until SetObjectStore
 }
 
 // New creates a new ELB mock with the given configuration options.
@@ -134,7 +164,22 @@ func New(opts *config.Options) *Mock {
 		attrs:         make(map[string]driver.LBAttributes),
 		tgAttrs:       make(map[string]map[string]string),
 		listenerAttrs: make(map[string]map[string]string),
+		listenerCerts: make(map[string][]string),
+		sampler:       metricsSampler{lastSample: make(map[string]time.Time)},
+		sslPolicies:   loadSSLPolicies(),
+		trustStores:   make(map[string]*trustStoreRec),
+		capacity:      make(map[string]*capacityRec),
+		trustSettle:   settle.NewSet(),
+		capSettle:     settle.NewSet(),
 	}
+}
+
+// arnIDLen is the length of the hex id that ends a load balancer or target group ARN.
+const arnIDLen = 16
+
+// arnID returns the 16-hex-digit id that ends a load balancer or target group ARN.
+func arnID() string {
+	return strings.ReplaceAll(idgen.UUID(), "-", "")[:arnIDLen]
 }
 
 // CreateLoadBalancer creates a new load balancer.
@@ -144,6 +189,9 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "load balancer name is required")
 	}
+
+	cfg.Type = cmp.Or(cfg.Type, "application")
+	cfg.Scheme = cmp.Or(cfg.Scheme, "internet-facing")
 
 	// Real ELBv2 rejects a second load balancer with the same name in the
 	// account/region with DuplicateLoadBalancerName.
@@ -155,8 +203,11 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	}
 
 	id := idgen.GenerateID("lb-")
-	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "loadbalancer/"+cfg.Name)
-	dnsName := fmt.Sprintf("%s.%s.elb.amazonaws.com", cfg.Name, m.opts.Region)
+	// Real ARNs carry the type and a 16-hex id: loadbalancer/app/<name>/<id>.
+	// CloudWatch dimensions and Terraform's arn_suffix come from that suffix.
+	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID,
+		"loadbalancer/"+lbTypeSegment(cfg.Type)+"/"+cfg.Name+"/"+arnID())
+	dnsName := lbDNSName(&cfg, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
 	copy(subnets, cfg.Subnets)
@@ -171,7 +222,11 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 
 	ipType := cfg.IPAddressType
 	if ipType == "" {
-		ipType = "ipv4"
+		ipType = ipTypeIPv4
+	}
+
+	if err := validateIPAddressType(cfg.Type, ipType); err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -201,6 +256,8 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	// time; the stored final State stays "active".
 	window := settle.Pending(lbStateProvisioning, now, m.opts.SettleDuration(settle.DefaultLBSettle))
 	m.lbSettle.Set(arn, window)
+
+	m.emitLBCreated(ctx, &lb, now)
 
 	result := lb
 	result.State = window.Observe(now, result.State)
@@ -247,7 +304,7 @@ func canonicalHostedZoneID(region string) string {
 // ELBv2 rejects the call with OperationNotPermitted. This is the exact scenario
 // deletion protection exists to prevent, so honoring it stops an errant delete
 // (or a terraform destroy) from wiping a load balancer the user protected.
-func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
+func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 	// Only an existing load balancer can be protected; a missing ARN stays
 	// idempotent (no error), matching the API reference.
 	if _, ok := m.lbs.Get(arn); ok {
@@ -261,8 +318,16 @@ func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
 		}
 	}
 
+	deleted, existed := m.lbs.Get(arn)
+	deletedTGs := m.lbTargetGroups(arn)
+
 	m.lbs.Delete(arn)
 	m.lbSettle.Delete(arn)
+	m.deleteCapacity(arn)
+
+	if existed {
+		defer m.emitLBDeleted(ctx, &deleted, deletedTGs, m.opts.Clock.Now())
+	}
 
 	// Delete listeners for this load balancer and, with them, the rules under
 	// those listeners. Leaving the rules behind would leak them for the life of
@@ -287,6 +352,8 @@ func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
 		m.listenerAttrsMu.Lock()
 		delete(m.listenerAttrs, listenerARN)
 		m.listenerAttrsMu.Unlock()
+
+		m.dropListenerCerts(listenerARN)
 	}
 
 	// Drop the stored load-balancer attributes so a recreated ARN does not
@@ -348,7 +415,7 @@ func (m *Mock) CreateTargetGroup(_ context.Context, cfg driver.TargetGroupConfig
 	}
 
 	id := idgen.GenerateID("tg-")
-	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "targetgroup/"+cfg.Name)
+	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "targetgroup/"+cfg.Name+"/"+arnID())
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -420,7 +487,7 @@ const (
 // isHTTPProtocol reports whether p is an HTTP-family protocol (which carries a
 // path and an HTTP matcher on its health check).
 func isHTTPProtocol(p string) bool {
-	return p == protocolHTTP || p == "HTTPS"
+	return p == protocolHTTP || p == protocolHTTPS
 }
 
 // defaultHealthCheckProtocol reports the HealthCheckProtocol ELBv2 defaults to
@@ -673,6 +740,48 @@ func (m *Mock) DescribeTargetGroups(_ context.Context, arns []string) ([]driver.
 	return describeResources(m.tgs, arns), nil
 }
 
+// DescribeLoadBalancersByName returns the load balancers arns or names select.
+func (m *Mock) DescribeLoadBalancersByName(ctx context.Context, arns, names []string) ([]driver.LBInfo, error) {
+	found, err := byName(m.lbs, "load balancer", arns, names, func(lb *driver.LBInfo) (name, arn string) { return lb.Name, lb.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeLoadBalancers(ctx, found)
+}
+
+// DescribeTargetGroupsByName returns the target groups arns or names select.
+func (m *Mock) DescribeTargetGroupsByName(ctx context.Context, arns, names []string) ([]driver.TargetGroupInfo, error) {
+	found, err := byName(m.tgs, "target group", arns, names, func(tg *driver.TargetGroupInfo) (name, arn string) { return tg.Name, tg.ARN })
+	if err != nil {
+		return nil, err
+	}
+
+	return m.DescribeTargetGroups(ctx, found)
+}
+
+// byName adds the ARNs of the resources called names to arns. Names that find
+// nothing are not found, because no ARN at all means every resource.
+func byName[T any](store *memstore.Store[T], kind string, arns, names []string, id func(*T) (name, arn string)) ([]string, error) {
+	out := slices.Clone(arns)
+	all := store.All()
+
+	for _, want := range names {
+		for key := range all {
+			item := all[key]
+			if name, arn := id(&item); name == want {
+				out = append(out, arn)
+			}
+		}
+	}
+
+	if len(out) == 0 && len(names) > 0 {
+		return nil, errors.Newf(errors.NotFound, "%s %q not found", kind, names[0])
+	}
+
+	return out, nil
+}
+
 // describeResources is a generic helper for Describe* methods that list or filter by keys.
 func describeResources[T any](store *memstore.Store[T], keys []string) []T {
 	if len(keys) == 0 {
@@ -715,7 +824,7 @@ func filterToSlice[T any](store *memstore.Store[T], pred func(string, T) bool) [
 // CreateListener creates a new listener on a load balancer.
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
-func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
+func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
 	lb, ok := m.lbs.Get(cfg.LBARN)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", cfg.LBARN)
@@ -734,9 +843,13 @@ func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*dr
 	// A listener ARN embeds the load balancer's resource path plus a unique
 	// listener id, never the full load balancer ARN (which would nest a second
 	// "arn:" inside the value and break ARN parsers).
-	listenerID := idgen.GenerateID("")
 	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID,
-		fmt.Sprintf("listener/%s/%s", lb.Name, listenerID))
+		fmt.Sprintf("listener/%s/%s/%s/%s", lbTypeSegment(lb.Type), lb.Name, lbARNID(lb.ARN), arnID()))
+
+	sslPolicy, err := m.resolveSSLPolicy(lb.Type, cfg.Protocol, cfg.SslPolicy)
+	if err != nil {
+		return nil, err
+	}
 
 	li := driver.ListenerInfo{
 		ARN:            arn,
@@ -744,16 +857,62 @@ func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*dr
 		Protocol:       cfg.Protocol,
 		Port:           cfg.Port,
 		DefaultActions: cloneActions(cfg.DefaultActions),
-		SslPolicy:      cfg.SslPolicy,
+		SslPolicy:      sslPolicy,
 		Certificates:   cloneCertificates(cfg.Certificates),
 		Tags:           copyStringMap(cfg.Tags),
 	}
 
-	m.listeners.Set(arn, li)
+	if err = m.storeNewListener(&lb, &li, cfg.MutualAuth); err != nil {
+		return nil, err
+	}
+
+	// The listener attaches its target groups to the balancer, which is when
+	// their host-count metrics start.
+	m.emitLB(ctx, cfg.LBARN)
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
+}
+
+// storeNewListener stores li when its port is free. The lock keeps two calls
+// from taking the same port, and a trust store from being deleted between the
+// check that it exists and the listener being stored.
+func (m *Mock) storeNewListener(lb *driver.LBInfo, li *driver.ListenerInfo, ma *driver.MutualAuth) error {
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	if err := m.checkListenerPort(li); err != nil {
+		return err
+	}
+
+	if ma != nil {
+		resolved, err := m.resolveMutualAuth(lb, li.Protocol, li.ARN, ma)
+		if err != nil {
+			return err
+		}
+
+		li.MutualAuth = resolved
+	}
+
+	m.listeners.Set(li.ARN, *li)
+
+	return nil
+}
+
+// checkListenerPort refuses a port another listener of the load balancer has.
+// Callers hold tsMu.
+func (m *Mock) checkListenerPort(li *driver.ListenerInfo) error {
+	taken := m.listeners.Filter(func(arn string, other driver.ListenerInfo) bool {
+		return arn != li.ARN && other.LBARN == li.LBARN && other.Port == li.Port
+	})
+	if len(taken) > 0 {
+		return errors.NewReasonf(errors.AlreadyExists, driver.ELBReasonDuplicateListener,
+			"A listener already exists on this port for this load balancer '%s'", li.LBARN)
+	}
+
+	return nil
 }
 
 // cloneCertificates returns an independent copy of a certificate slice.
@@ -846,6 +1005,8 @@ func (m *Mock) DeleteListener(_ context.Context, arn string) error {
 	delete(m.listenerAttrs, arn)
 	m.listenerAttrsMu.Unlock()
 
+	m.dropListenerCerts(arn)
+
 	return nil
 }
 
@@ -857,6 +1018,7 @@ func (m *Mock) GetListener(_ context.Context, listenerARN string) (*driver.Liste
 	}
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
 }
@@ -867,9 +1029,15 @@ func (m *Mock) DescribeListeners(_ context.Context, lbARN string) ([]driver.List
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
 	}
 
-	return filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
+	out := filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
 		return li.LBARN == lbARN
-	}), nil
+	})
+
+	for i := range out {
+		out[i].MutualAuth = cloneMutualAuth(out[i].MutualAuth)
+	}
+
+	return out, nil
 }
 
 // CreateRule creates a new listener rule.
@@ -924,11 +1092,11 @@ func (m *Mock) CreateRule(_ context.Context, cfg driver.RuleConfig) (*driver.Rul
 }
 
 // ruleARN builds a rule ARN from the listener's resource path so it reads
-// arn:aws:elasticloadbalancing:REGION:ACCT:listener-rule/<lb>/<listener-id>/<rule-id>,
+// arn:aws:elasticloadbalancing:REGION:ACCT:listener-rule/<app|net|gwy>/<lb>/<lb-id>/<listener-id>/<rule-id>,
 // using resource type "listener-rule" with a single "arn:" prefix, never nesting
 // the full listener ARN inside the value (which breaks ARN parsers).
 func (m *Mock) ruleARN(listenerARN string) string {
-	ruleID := idgen.GenerateID("")
+	ruleID := arnID()
 	resource := "listener-rule/" + ruleID
 
 	if idx := strings.Index(listenerARN, ":listener/"); idx != -1 {
@@ -975,6 +1143,11 @@ func (m *Mock) DescribeRules(_ context.Context, listenerARN string) ([]driver.Ru
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInput) error {
+	// Always take tsMu: the listener is read and written back whole, so even a
+	// port-only change must not interleave with DeleteTrustStore's in-use scan.
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
 	li, ok := m.listeners.Get(input.ListenerARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "listener %q not found", input.ListenerARN)
@@ -997,7 +1170,12 @@ func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInpu
 	}
 
 	if input.SslPolicy != "" {
-		li.SslPolicy = input.SslPolicy
+		policy, err := m.resolveSSLPolicy(m.lbType(li.LBARN), li.Protocol, input.SslPolicy)
+		if err != nil {
+			return err
+		}
+
+		li.SslPolicy = policy
 	}
 
 	if len(input.Certificates) > 0 {
@@ -1006,6 +1184,14 @@ func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInpu
 
 	// Check the merged listener, so a switch to HTTPS without a certificate fails.
 	if err := validateModifiedListener(m.lbType(li.LBARN), &li, len(input.Certificates)); err != nil {
+		return err
+	}
+
+	if err := m.checkListenerPort(&li); err != nil {
+		return err
+	}
+
+	if err := m.applyModifiedMutualAuth(&li, input.MutualAuth); err != nil {
 		return err
 	}
 
@@ -1212,6 +1398,23 @@ func (m *Mock) SetSubnets(ctx context.Context, lbARN string, subnets []string) (
 	m.lbs.Set(lbARN, lb)
 
 	return lb.Subnets, nil
+}
+
+// SetIPAddressType changes the IP address type of a load balancer and returns it.
+func (m *Mock) SetIPAddressType(_ context.Context, lbARN, ipAddressType string) (string, error) {
+	lb, ok := m.lbs.Get(lbARN)
+	if !ok {
+		return "", errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
+	}
+
+	if err := validateIPAddressType(lb.Type, ipAddressType); err != nil {
+		return "", err
+	}
+
+	lb.IPAddressType = ipAddressType
+	m.lbs.Set(lbARN, lb)
+
+	return ipAddressType, nil
 }
 
 // GetLBAttributes returns the attributes for a load balancer.
@@ -1469,7 +1672,7 @@ func mergedListenerAttributes(lbType string, overrides map[string]string) map[st
 // back in before its drain window elapsed) cancels the drain and restarts
 // registration, including the arm bit, matching real ELBv2: RegisterTargets
 // on an in-service target resets its health tracking.
-func (m *Mock) RegisterTargets(_ context.Context, targetGroupARN string, targets []driver.Target) error {
+func (m *Mock) registerTargets(targetGroupARN string, targets []driver.Target) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
@@ -1513,7 +1716,7 @@ func (m *Mock) RegisterTargets(_ context.Context, targetGroupARN string, targets
 // window; when async settling is off the window elapses instantly, so the
 // target disappears from this call's Describe onward, the historical
 // synchronous behavior.
-func (m *Mock) DeregisterTargets(_ context.Context, targetGroupARN string, targets []driver.Target) error {
+func (m *Mock) deregisterTargets(targetGroupARN string, targets []driver.Target) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
@@ -1704,7 +1907,7 @@ func (m *Mock) observeTargetHealth(
 // group, taking it out of the automatic register/deregister lifecycle: its
 // state no longer advances via the initial->healthy or draining->removed
 // settle windows until the target is re-registered or deregistered again.
-func (m *Mock) SetTargetHealth(_ context.Context, targetGroupARN, targetID, state string) error {
+func (m *Mock) setTargetHealth(targetGroupARN, targetID, state string) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
@@ -1742,4 +1945,42 @@ func (m *Mock) SetTargetHealth(_ context.Context, targetGroupARN, targetID, stat
 	}
 
 	return nil
+}
+
+// lbARNID returns the 16-hex id that ends a load balancer ARN
+// (loadbalancer/app/<name>/<id>), or "" for a malformed ARN.
+func lbARNID(lbARN string) string {
+	i := strings.LastIndex(lbARN, "/")
+	if i < 0 {
+		return ""
+	}
+
+	return lbARN[i+1:]
+}
+
+// dnsSuffixDigits is the length of the numeric suffix of an ALB DNS name.
+const dnsSuffixDigits = 10
+
+// lbDNSName builds the DNS name a real load balancer gets: an ALB is
+// [internal-]<name>-<10 digits>.<region>.elb.amazonaws.com, an NLB is
+// <name>-<16 hex>.elb.<region>.amazonaws.com whatever its scheme.
+func lbDNSName(cfg *driver.LBConfig, region string) string {
+	if cfg.Type == lbTypeNetwork {
+		return fmt.Sprintf("%s-%s.elb.%s.amazonaws.com", cfg.Name, arnID(), region)
+	}
+
+	prefix := ""
+	if cfg.Scheme == "internal" && cfg.Type != lbTypeGateway {
+		prefix = "internal-"
+	}
+
+	hexID := arnID()
+	digits := make([]byte, dnsSuffixDigits)
+
+	for i := range digits {
+		v, _ := strconv.ParseUint(hexID[i:i+1], 16, 8)
+		digits[i] = byte('0' + v%10)
+	}
+
+	return fmt.Sprintf("%s%s-%s.%s.elb.amazonaws.com", prefix, cfg.Name, digits, region)
 }

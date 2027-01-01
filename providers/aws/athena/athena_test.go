@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
 )
 
@@ -346,6 +348,8 @@ func TestTagsLifecycle(t *testing.T) {
 
 	const arn = "arn:aws:athena:us-east-1:000000000000:workgroup/wg"
 
+	requireNoError(t, m.CreateWorkGroup(ctx, driver.WorkGroup{Name: "wg"}), "CreateWorkGroup")
+
 	// No tags yet.
 	got, err := m.ListTagsForResource(ctx, arn)
 	requireNoError(t, err, "ListTagsForResource empty")
@@ -423,7 +427,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	_, err := m.CreateNamedQuery(ctx, driver.NamedQuery{Name: "n", Database: "d", QueryString: "SELECT 1", WorkGroup: "wg"})
 	requireNoError(t, err, "CreateNamedQuery")
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err, "Snapshot")
 
 	restored := New(config.NewOptions())
@@ -434,5 +438,34 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if wg.Configuration.EnforceWorkGroupConfiguration == nil || *wg.Configuration.EnforceWorkGroupConfiguration {
 		t.Fatalf("explicit-false enforce not restored")
+	}
+}
+
+// A restore keeps what the user set on the seeded primary workgroup.
+func TestRestoreKeepsModifiedPrimary(t *testing.T) {
+	ctx := context.Background()
+	src := newMock(t)
+
+	requireNoError(t, src.UpdateWorkGroup(ctx, driver.DefaultWorkGroup, driver.WorkGroupUpdate{
+		Description: ptr("mine"),
+		ConfigurationUpdates: &driver.WorkGroupConfigurationUpdates{
+			EnforceWorkGroupConfiguration: ptr(true),
+			ResultConfigurationUpdates:    &driver.ResultConfigurationUpdates{OutputLocation: "s3://x/"},
+		},
+	}), "UpdateWorkGroup primary")
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err, "Snapshot")
+
+	dst := newMock(t)
+	requireNoError(t, dst.Restore(ctx, data), "Restore")
+
+	wg, err := dst.GetWorkGroup(ctx, driver.DefaultWorkGroup)
+	requireNoError(t, err, "GetWorkGroup primary")
+
+	cfg := wg.Configuration
+	if e := cfg.EnforceWorkGroupConfiguration; e == nil || !*e || wg.Description != "mine" ||
+		cfg.ResultConfiguration == nil || cfg.ResultConfiguration.OutputLocation != "s3://x/" {
+		t.Fatalf("restored primary = %+v, want the changed one", wg)
 	}
 }

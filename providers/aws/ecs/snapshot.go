@@ -5,7 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/reconcile"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -31,12 +35,15 @@ type ecsSnapshot struct {
 	Attributes        json.RawMessage `json:"attributes,omitempty"`
 	EngineHandles     json.RawMessage `json:"engineHandles,omitempty"`
 	CapacityProviders json.RawMessage `json:"capacityProviders,omitempty"`
+	TaskSets          json.RawMessage `json:"taskSets,omitempty"`
+	Deployments       json.RawMessage `json:"serviceDeployments,omitempty"`
+	Revisions         json.RawMessage `json:"serviceRevisions,omitempty"`
 	PortCounter       uint32          `json:"portCounter,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. ECS holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. ECS holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap ecsSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -44,7 +51,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.PortCounter = m.portCounter.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *ecsSnapshot) error {
@@ -62,6 +69,9 @@ func (m *Mock) snapshotStores(snap *ecsSnapshot) error {
 		{&snap.Attributes, m.attributes.Snapshot},
 		{&snap.EngineHandles, m.engineHandles.Snapshot},
 		{&snap.CapacityProviders, m.capacityProviders.Snapshot},
+		{&snap.TaskSets, m.taskSets.Snapshot},
+		{&snap.Deployments, m.serviceDeployments.Snapshot},
+		{&snap.Revisions, m.serviceRevisions.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -78,9 +88,9 @@ func (m *Mock) snapshotStores(snap *ecsSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities (ARNs and the
 // composite keys), so a restored task/service/cluster resolves exactly as before.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap ecsSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ecs: parse snapshot: %w", err)
 	}
 
@@ -108,6 +118,9 @@ func (m *Mock) restoreStores(snap *ecsSnapshot) error {
 		{snap.Attributes, m.attributes.LoadSnapshot},
 		{snap.EngineHandles, m.engineHandles.LoadSnapshot},
 		{snap.CapacityProviders, m.capacityProviders.LoadSnapshot},
+		{snap.TaskSets, m.taskSets.LoadSnapshot},
+		{snap.Deployments, m.serviceDeployments.LoadSnapshot},
+		{snap.Revisions, m.serviceRevisions.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -121,4 +134,69 @@ func (m *Mock) restoreStores(snap *ecsSnapshot) error {
 	}
 
 	return nil
+}
+
+// ReconcileEngines runs the containers of every engine-backed task again and
+// records the new handles. A task that ran to completion has no handle and
+// stays as it ended.
+func (m *Mock) ReconcileEngines(ctx context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
+	}
+
+	return reconcile.Each("task", m.engineHandles.Keys(), func(arn string) error { return m.rerunTask(ctx, arn) })
+}
+
+func (m *Mock) rerunTask(ctx context.Context, arn string) error {
+	// Whoever drops the handle owns the task's containers (see stopEngineTask).
+	if !m.engineHandles.Delete(arn) {
+		return nil
+	}
+
+	task, ok := m.tasks.Get(arn)
+	if !ok || task.LastStatus == statusStopped {
+		return nil
+	}
+
+	td, ok := m.resolveTaskDef(task.TaskDefinitionARN)
+	if !ok {
+		return errors.Newf(errors.NotFound, "task definition %q not found", task.TaskDefinitionARN)
+	}
+
+	handle, _, err := containerengine.Run(ctx, m.opts.ContainerEngine, config.ContainerRunSpec{
+		Name: trailingID(arn), Containers: engineContainers(td),
+	})
+	if err != nil || handle == "" {
+		return err
+	}
+
+	m.engineHandles.Set(arn, handle)
+
+	if !m.setRuntimeID(arn, handle) {
+		// Stopped meanwhile, and the stop found no handle.
+		m.reapEngine(ctx, arn)
+	}
+
+	return nil
+}
+
+// setRuntimeID records the engine handle on the containers of a task and
+// reports whether the task still runs.
+func (m *Mock) setRuntimeID(arn, handle string) bool {
+	m.placeMu.Lock()
+	defer m.placeMu.Unlock()
+
+	task, ok := m.tasks.Get(arn)
+	if !ok || task.LastStatus == statusStopped {
+		return false
+	}
+
+	updated := task.Clone()
+	for i := range updated.Containers {
+		updated.Containers[i].RuntimeID = handle
+	}
+
+	m.tasks.Set(arn, updated)
+
+	return true
 }

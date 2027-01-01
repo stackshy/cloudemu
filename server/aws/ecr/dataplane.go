@@ -1,0 +1,566 @@
+package ecr
+
+import (
+	"net"
+	"net/http"
+	"regexp"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsrestxml"
+	"github.com/stackshy/cloudemu/v2/server/wire/distribution"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+)
+
+// This file is the ECR registry v2 data plane: the OCI distribution HTTP API
+// (the Docker Registry HTTP API V2) that `docker login`, `docker push`,
+// `docker pull`, crane, oras and buildx speak to <account>.dkr.ecr.<region>
+// .amazonaws.com. It is a separate handler from the JSON control plane because
+// it routes on method and path, not X-Amz-Target:
+//
+//	GET    /v2/                                  API version check
+//	GET    /v2/<name>/tags/list                  tags, paginated by n and last
+//	GET    /v2/<name>/manifests/<ref>            manifest (HEAD, PUT, DELETE too)
+//	GET    /v2/<name>/blobs/<digest>             layer bytes (HEAD too)
+//	POST   /v2/<name>/blobs/uploads/             start, monolithic or mount upload
+//	PATCH  /v2/<name>/blobs/uploads/<id>         upload a chunk (GET, PUT, DELETE too)
+//
+// Without --enforce-auth every request is served. With it, a request needs the
+// Basic credential GetAuthorizationToken issues, and one without it gets an OCI
+// 401 with a Basic challenge.
+
+// Registry v2 header names and values.
+const (
+	headerAPIVersion    = "Docker-Distribution-Api-Version"
+	apiVersionValue     = "registry/2.0"
+	headerContentDigest = "Docker-Content-Digest"
+	headerUploadUUID    = "Docker-Upload-Uuid"
+	headerLocation      = "Location"
+	headerRange         = "Range"
+	headerContentRange  = "Content-Range"
+	headerContentType   = "Content-Type"
+	headerContentLength = "Content-Length"
+	headerAccept        = "Accept"
+	headerAuthenticate  = "WWW-Authenticate"
+	headerLink          = "Link"
+	headerETag          = "ETag"
+	contentTypeJSON     = "application/json; charset=utf-8"
+	contentTypeOctet    = "application/octet-stream"
+	v2Root              = "/v2"
+	v2Prefix            = "/v2/"
+	manifestsMarker     = "/manifests/"
+	blobsMarker         = "/blobs/"
+	uploadsMarker       = "/blobs/uploads/"
+	tagsListSuffix      = "/tags/list"
+	referrersMarker     = "/referrers/"
+	ecrServiceName      = "ecr.amazonaws.com"
+)
+
+// ECR exception names the provider tags its registry errors with.
+const (
+	excRepositoryNotFound = "RepositoryNotFoundException"
+	excImageNotFound      = "ImageNotFoundException"
+	excImageAlreadyExists = "ImageAlreadyExistsException"
+	excLayersNotFound     = "LayersNotFoundException"
+	excUploadNotFound     = "UploadNotFoundException"
+	excInvalidLayer       = "InvalidLayerException"
+	excInvalidLayerPart   = "InvalidLayerPartException"
+	excDigestMismatch     = "ImageDigestDoesNotMatchException"
+)
+
+var (
+	// repoNamePattern is the repository name pattern from the ECR API
+	// reference (the same one CreateRepository validates against): lowercase
+	// path components separated by "/", each made of [a-z0-9] runs joined by
+	// ".", "_", "__" or a run of "-".
+	repoNamePattern = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
+
+	// digestPattern is the only digest algorithm ECR accepts.
+	digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
+	// tagPattern is the OCI tag grammar.
+	tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+
+	// registryHostPattern matches the ECR registry endpoints: IPv4
+	// <account>.dkr.ecr[-fips].<region>.amazonaws.com[.cn] and dual-stack
+	// <account>.dkr-ecr[-fips].<region>.on.aws. Its first non-empty group is
+	// the region.
+	registryHostPattern = regexp.MustCompile(`^[0-9]{12}\.(?:dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?` +
+		`|dkr-ecr(?:-fips)?\.([a-z0-9-]+)\.on\.aws)$`)
+
+	// starportBucketPattern matches ECR's managed layer S3 bucket name.
+	starportBucketPattern = regexp.MustCompile(`^prod-([a-z0-9-]+)-starport-layer-bucket$`)
+)
+
+// DataPlaneOption configures an ECR registry v2 DataPlane handler.
+type DataPlaneOption func(*DataPlane)
+
+// WithBlobRedirect controls whether GET /v2/<name>/blobs/<digest> answers
+// with a 307 redirect to a presigned S3-style URL (true, the default matching
+// real ECR) or serves the blob bytes directly with 200 OK (false).
+func WithBlobRedirect(enabled bool) DataPlaneOption {
+	return func(d *DataPlane) {
+		d.blobRedirect = enabled
+	}
+}
+
+// DataPlane serves the ECR registry v2 (OCI distribution) API and the
+// presigned S3-style layer download URLs it redirects to.
+type DataPlane struct {
+	reg          crdriver.RegistryDataPlane
+	blobRedirect bool
+}
+
+// NewDataPlane returns the registry v2 handler for reg, and false when reg
+// does not implement the registry v2 surface (a driver other than the AWS
+// ECR provider), in which case no data plane should be registered.
+func NewDataPlane(reg crdriver.ContainerRegistry, opts ...DataPlaneOption) (*DataPlane, bool) {
+	backend, ok := reg.(crdriver.RegistryDataPlane)
+	if !ok {
+		return nil, false
+	}
+
+	dp := &DataPlane{reg: backend, blobRedirect: true}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(dp)
+		}
+	}
+
+	return dp, true
+}
+
+// RegistryHostRegion returns the region named by an ECR registry host
+// (<account>.dkr.ecr.<region>.amazonaws.com or the dual-stack
+// <account>.dkr-ecr.<region>.on.aws, with or without a port), or ""
+// for any other host. docker sends no SigV4 credential scope, so this is the
+// only place a registry v2 request names its region.
+func RegistryHostRegion(host string) string {
+	host = strings.ToLower(host)
+	if i := strings.LastIndexByte(host, ':'); i >= 0 && !strings.Contains(host[i:], "]") {
+		host = host[:i]
+	}
+
+	m := registryHostPattern.FindStringSubmatch(host)
+	if m == nil {
+		return ""
+	}
+
+	if m[1] != "" {
+		return m[1]
+	}
+
+	return m[2]
+}
+
+// routeKind is the registry v2 resource a path addresses.
+type routeKind int
+
+const (
+	routeBase routeKind = iota + 1
+	routeTags
+	routeManifest
+	routeBlob
+	routeUpload
+	routeReferrers
+)
+
+// route is a parsed registry v2 path: the resource kind, the repository name,
+// and the trailing reference (manifest reference, blob digest or upload id).
+type route struct {
+	kind routeKind
+	name string
+	ref  string
+}
+
+// parseRoute classifies a registry v2 path. Repository names may contain "/",
+// so each shape is found by its rightmost marker and the name is everything
+// before it. ok is false for any other path, including a name that is not a
+// valid ECR repository name, so paths of other /v2 services
+// (API Gateway v2 /v2/apis, SES v2 /v2/email) never match.
+func parseRoute(path string) (route, bool) {
+	if path == v2Root || path == v2Prefix {
+		return route{kind: routeBase}, true
+	}
+
+	tail, ok := strings.CutPrefix(path, v2Prefix)
+	if !ok {
+		return route{}, false
+	}
+
+	rt, ok := splitRoute(tail)
+	if !ok || !repoNamePattern.MatchString(rt.name) {
+		return route{}, false
+	}
+
+	return rt, true
+}
+
+// splitRoute splits the part of a path after /v2/ into a route.
+func splitRoute(tail string) (route, bool) {
+	if name, ok := strings.CutSuffix(tail, tagsListSuffix); ok {
+		return route{kind: routeTags, name: name}, true
+	}
+
+	shapes := []struct {
+		marker string
+		kind   routeKind
+		// emptyRef allows an empty trailing segment (POST .../blobs/uploads/).
+		emptyRef bool
+	}{
+		{uploadsMarker, routeUpload, true},
+		{referrersMarker, routeReferrers, false},
+		{manifestsMarker, routeManifest, false},
+		{blobsMarker, routeBlob, false},
+	}
+
+	for _, s := range shapes {
+		i := strings.LastIndex(tail, s.marker)
+		if i <= 0 {
+			continue
+		}
+
+		ref := tail[i+len(s.marker):]
+		if strings.Contains(ref, "/") || (ref == "" && !s.emptyRef) {
+			continue
+		}
+
+		return route{kind: s.kind, name: tail[:i], ref: ref}, true
+	}
+
+	return route{}, false
+}
+
+// StarportBucketRegion returns the region named by an ECR presigned layer
+// bucket path (/prod-<region>-starport-layer-bucket/...), or "" for any
+// other path.
+func StarportBucketRegion(path string) string {
+	trimmed, ok := strings.CutPrefix(path, "/")
+	if !ok {
+		return ""
+	}
+
+	bucket, _, _ := strings.Cut(trimmed, "/")
+
+	m := starportBucketPattern.FindStringSubmatch(bucket)
+	if m == nil {
+		return ""
+	}
+
+	return m[1]
+}
+
+// Routes declares the registry v2 API, on the registry hosts and on any host
+// under /v2, and the ECR layer bucket (Starport) path, whose bucket name no
+// template can spell, as a predicate the router tries in declared order.
+func (*DataPlane) Routes() []server.Route {
+	routes := []server.Route{
+		{
+			Service: iamServiceName,
+			Match: server.Match{Hosts: []string{
+				"*.dkr.ecr.*", "*.dkr.ecr-fips.*", "*.dkr-ecr.*", "*.dkr-ecr-fips.*",
+			}},
+		},
+		{Service: iamServiceName, Match: server.Match{Template: v2Root + "/**"}},
+		{Service: iamServiceName, Owns: claimsRegistry},
+	}
+
+	for i := range routes {
+		routes[i].Owns, routes[i].Auth = claimsRegistry, AuthBasic
+	}
+
+	// A layer URL is signed for S3, and the query parameter puts it before the
+	// route S3 has for such requests.
+	routes = append(routes, server.Route{
+		Service: iamServiceName,
+		Match:   server.Match{SigningName: s3ScopeName, Query: map[string]string{"X-Amz-Signature": ""}},
+		Owns:    claimsLayerDownload, Public: isPresignedLayer,
+	}, server.Route{Service: iamServiceName, Owns: claimsLayerDownload, Public: isPresignedLayer})
+
+	return server.WithCodec(server.PickCodec(codecOf), routes)
+}
+
+func claimsRegistry(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) == "" && claimsRequest(r)
+}
+
+// claimsLayerDownload reports whether r fetches a layer from the bucket a
+// registry redirects to. The URL carries its own signature, which the provider
+// checks with its expiry.
+func claimsLayerDownload(r *http.Request) bool {
+	return StarportBucketRegion(r.URL.Path) != "" && claimsRequest(r)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
+	if r.Header.Get("X-Amz-Target") != "" {
+		return false
+	}
+
+	if StarportBucketRegion(r.URL.Path) != "" {
+		if isForeignHost(r.Host) {
+			return false
+		}
+
+		svc := signingService(r)
+
+		return svc == "" || svc == iamServiceName || svc == s3ScopeName
+	}
+
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return false
+	}
+
+	if RegistryHostRegion(r.Host) != "" {
+		return true
+	}
+
+	return !foreignRequest(r, rt)
+}
+
+// isPresignedLayer reports whether r downloads a layer with a presigned URL. A
+// client that follows the redirect of the registry sends no other credential,
+// also under --enforce-auth. Registry /v2/ routes stay protected.
+func isPresignedLayer(r *http.Request) bool {
+	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && claimsLayerDownload(r) && sigv4.IsPresigned(r)
+}
+
+// foreignRoots are the first path segments other AWS services serve under
+// /v2/ on the shared endpoint.
+//
+//nolint:gochecknoglobals // read-only lookup table.
+var foreignRoots = map[string]bool{rootAPIGatewayAPIs: true, rootSESEmail: true}
+
+// First /v2/ path segments of API Gateway v2 and SES v2, and S3 scope name.
+const (
+	rootAPIGatewayAPIs = "apis"
+	rootSESEmail       = "email"
+	s3ScopeName        = "s3"
+)
+
+// foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…),
+// API Gateway execute-api and Lambda function URL hosts: every AWS handler
+// that routes on Host. (The API Gateway invocation data planes register ahead
+// of the registry; Lambda and S3 register after it.) It is deliberately broader than the S3
+// handler's own virtual-host grammar: declining a registry request on such a
+// host costs nothing (no registry endpoint has an ".s3" label), while
+// importing the S3 handler here would couple two unrelated wire packages.
+var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.|\.lambda-url\.`)
+
+func isForeignHost(host string) bool {
+	lower := strings.ToLower(host)
+	if h, _, err := net.SplitHostPort(lower); err == nil {
+		lower = h
+	}
+
+	return foreignHostPattern.MatchString(lower)
+}
+
+// signingService is the service a request is SigV4-signed for: from a full
+// signature (header or presigned URL), else from the Authorization header's
+// credential scope alone. "" means unsigned.
+func signingService(r *http.Request) string {
+	if svc := sigv4.Service(r); svc != "" {
+		return svc
+	}
+
+	return awsquery.CredentialScopeService(r.Header.Get("Authorization"))
+}
+
+// foreignRequest reports whether a registry-shaped request on a non-registry
+// Host belongs to another service (see the route).
+func foreignRequest(r *http.Request, rt route) bool {
+	if svc := signingService(r); svc != "" && svc != iamServiceName {
+		return true
+	}
+
+	if isForeignHost(r.Host) {
+		return true
+	}
+
+	first, _, _ := strings.Cut(rt.name, "/")
+
+	return foreignRoots[first]
+}
+
+// ServeHTTP dispatches a registry v2 request by resource kind, or serves a
+// presigned starport layer download.
+func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if StarportBucketRegion(r.URL.Path) != "" {
+		d.servePresignedBlob(w, r)
+		return
+	}
+
+	w.Header().Set(headerAPIVersion, apiVersionValue)
+
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		writeBackendErr(w, cerrors.New(cerrors.NotFound, "unknown registry path"))
+		return
+	}
+
+	switch rt.kind {
+	case routeBase:
+		d.serveBase(w, r)
+	case routeTags:
+		d.serveTags(w, r, rt.name)
+	case routeManifest:
+		d.serveManifest(w, r, rt)
+	case routeBlob:
+		d.serveBlob(w, r, rt)
+	case routeUpload:
+		d.serveUpload(w, r, rt)
+	case routeReferrers:
+		// The referrers API (OCI 1.1) is #1711. A 404 is how the distribution
+		// spec says a registry does not support it, and clients then fall back
+		// to the referrers tag schema; answering here keeps the path from
+		// reaching the S3 fallback.
+		writeBackendErr(w, cerrors.NewReason(cerrors.Unimplemented, distribution.CodeUnsupported, "the referrers API is not supported"))
+	}
+}
+
+// serveBase answers the API version check every client sends first.
+func (*DataPlane) serveBase(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeUnsupported(w)
+		return
+	}
+
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+
+	if r.Method == http.MethodGet {
+		_, _ = w.Write([]byte("{}"))
+	}
+}
+
+// digestDetail is the detail of an error about one referenced digest.
+type digestDetail struct {
+	Digest string `json:"digest"`
+}
+
+// tagList is the tags/list response body.
+type tagList struct {
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
+}
+
+func writeUnsupported(w http.ResponseWriter) {
+	writeBackendErr(w, cerrors.New(cerrors.Unimplemented, "The operation is unsupported."))
+}
+
+// isException reports whether err carries the ECR exception name exc.
+func isException(err error, exc string) bool {
+	return cerrors.ReasonOf(err) == exc
+}
+
+// codecOf returns the codec of the protocol r speaks: S3's for a layer download,
+// which S3 serves, else the registry's. A registry 401 carries the Basic
+// challenge real ECR sends, so docker knows to log in.
+func codecOf(r *http.Request) server.Codec {
+	if StarportBucketRegion(r.URL.Path) != "" {
+		return awsrestxml.S3(awsrestxml.S3Errors())
+	}
+
+	return distribution.Codec{Errors: registryErrors(), Challenge: func(r *http.Request) string {
+		return `Basic realm="https://` + r.Host + `/",service="` + ecrServiceName + `"`
+	}}
+}
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*DataPlane) IAMService() string { return iamServiceName }
+
+// OperationName returns the ECR API action a registry v2 request performs, the
+// name real ECR logs to CloudTrail for docker traffic and the action IAM
+// governs it by. It returns "" for the version check and upload bookkeeping,
+// which are not API actions.
+func (*DataPlane) OperationName(r *http.Request) string {
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return ""
+	}
+
+	key := operationKey{kind: rt.kind, method: r.Method}
+	if rt.kind == routeUpload && rt.ref == "" {
+		key.method = methodStartUpload
+	}
+
+	return operationNames[key]
+}
+
+// IAM service prefix, and the pseudo-method that keys an upload start (a POST
+// to .../blobs/uploads/ with no id) in operationNames.
+const (
+	iamServiceName    = "ecr"
+	methodStartUpload = "start"
+)
+
+// ECR actions registry v2 requests perform.
+const (
+	opListImages                  = "ListImages"
+	opBatchGetImage               = "BatchGetImage"
+	opPutImage                    = "PutImage"
+	opBatchDeleteImage            = "BatchDeleteImage"
+	opGetDownloadURLForLayer      = "GetDownloadUrlForLayer"
+	opBatchCheckLayerAvailability = "BatchCheckLayerAvailability"
+	opInitiateLayerUpload         = "InitiateLayerUpload"
+	opUploadLayerPart             = "UploadLayerPart"
+	opCompleteLayerUpload         = "CompleteLayerUpload"
+)
+
+type operationKey struct {
+	kind   routeKind
+	method string
+}
+
+//nolint:gochecknoglobals // read-only lookup table.
+var operationNames = map[operationKey]string{
+	{routeTags, http.MethodGet}:        opListImages,
+	{routeManifest, http.MethodGet}:    opBatchGetImage,
+	{routeManifest, http.MethodHead}:   opBatchGetImage,
+	{routeManifest, http.MethodPut}:    opPutImage,
+	{routeManifest, http.MethodDelete}: opBatchDeleteImage,
+	{routeBlob, http.MethodGet}:        opGetDownloadURLForLayer,
+	{routeBlob, http.MethodHead}:       opBatchCheckLayerAvailability,
+	{routeUpload, methodStartUpload}:   opInitiateLayerUpload,
+	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
+	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
+	{routeReferrers, http.MethodGet}:   opBatchGetImage, // ListImageReferrers needs ecr:BatchGetImage
+}
+
+// createOnPush creates a repository that does not exist yet when a push reaches
+// it and a repository creation template with CREATE_ON_PUSH matches the name. It
+// reports false after writing the error when creation fails (for instance a
+// template that needs a repository creation role has none): that is a DENIED or
+// UNKNOWN registry error carrying the reason, not NAME_UNKNOWN. When no template
+// applies it does nothing and the push fails with NAME_UNKNOWN, as on real ECR,
+// which does not create a repository with default settings.
+func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo string) bool {
+	creator, ok := d.reg.(crdriver.TemplateRepositoryCreator)
+	if !ok || !repoNamePattern.MatchString(repo) {
+		return true
+	}
+
+	if _, err := d.reg.GetRepository(r.Context(), repo); err == nil {
+		return true
+	}
+
+	_, err := creator.CreateRepositoryFromTemplate(r.Context(), repo, "CREATE_ON_PUSH")
+
+	switch {
+	case err == nil, isException(err, excRepositoryNotFound):
+		return true
+	case cerrors.GetCode(err) == cerrors.PermissionDenied:
+		writeBackendErr(w, err)
+	default:
+		writeBackendErr(w, cerrors.NewReason(cerrors.InvalidArgument, distribution.CodeUnknown, cerrors.Message(err)))
+	}
+
+	return false
+}

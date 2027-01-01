@@ -38,7 +38,8 @@ type createVpcConnectionRequest struct {
 
 // CreateVpcConnection mints a VPC connection in the AVAILABLE state, carrying
 // the client subnets and security groups verbatim in raw options so a later
-// Describe reflects them.
+// Describe reflects them. Under AsyncSettle it reports CREATING for a settle
+// window first (real VpcConnectionState has CREATING and no PENDING value).
 func (m *Mock) CreateVpcConnection(_ context.Context, body json.RawMessage) (*driver.VpcConnection, error) {
 	var req createVpcConnectionRequest
 	if len(body) > 0 {
@@ -58,9 +59,7 @@ func (m *Mock) CreateVpcConnection(_ context.Context, body json.RawMessage) (*dr
 		return nil, err
 	}
 
-	cd.mu.RLock()
 	clusterType := cd.cluster.ClusterType
-	cd.mu.RUnlock()
 
 	if clusterType != driver.ClusterTypeProvisioned {
 		return nil, badRequest("target cluster %s is not a provisioned cluster", req.TargetClusterArn)
@@ -79,11 +78,12 @@ func (m *Mock) CreateVpcConnection(_ context.Context, body json.RawMessage) (*dr
 
 	// The ARN embeds a fresh UUID; SetIfAbsent keeps the create atomic and guards
 	// the (impossible-but-cheap) collision.
-	if !m.vpcConns.SetIfAbsent(vpc.VpcConnectionARN, &vpcConnData{vpc: vpc}) {
+	vd := &vpcConnData{vpc: vpc, readyAt: m.settleUntil(vpcConnCreateSettle)}
+	if !m.vpcConns.SetIfAbsent(vpc.VpcConnectionARN, vd) {
 		return nil, badRequest("vpc connection already exists: %s", vpc.VpcConnectionARN)
 	}
 
-	out := snapshotVpcConnection(vpc)
+	out := m.observedVpcConnectionLocked(vd)
 
 	return &out, nil
 }
@@ -138,10 +138,7 @@ func (m *Mock) DescribeVpcConnection(_ context.Context, arn string) (*driver.Vpc
 		return nil, err
 	}
 
-	vd.mu.RLock()
-	defer vd.mu.RUnlock()
-
-	out := snapshotVpcConnection(vd.vpc)
+	out := m.observedVpcConnectionLocked(vd)
 
 	return &out, nil
 }
@@ -153,9 +150,7 @@ func (m *Mock) DeleteVpcConnection(_ context.Context, arn string) (*driver.VpcCo
 		return nil, err
 	}
 
-	vd.mu.RLock()
-	out := snapshotVpcConnection(vd.vpc)
-	vd.mu.RUnlock()
+	out := m.observedVpcConnectionLocked(vd)
 
 	m.vpcConns.Delete(arn)
 
@@ -203,9 +198,7 @@ func (m *Mock) snapshotVpcConnections(targetCluster string) []driver.VpcConnecti
 	all := make([]driver.VpcConnection, 0, len(vals))
 
 	for _, vd := range vals {
-		vd.mu.RLock()
-		snap := snapshotVpcConnection(vd.vpc)
-		vd.mu.RUnlock()
+		snap := m.observedVpcConnectionLocked(vd)
 
 		if targetCluster != "" && snap.TargetClusterARN != targetCluster {
 			continue
@@ -245,14 +238,13 @@ func (m *Mock) RejectClientVpcConnection(_ context.Context, clusterARN string, b
 		return err
 	}
 
-	vd.mu.Lock()
-	defer vd.mu.Unlock()
+	return m.editVpcConn(vd, func(vd *vpcConnData) error {
+		if vd.vpc.TargetClusterARN != clusterARN {
+			return badRequest("vpc connection %s does not target cluster %s", req.VpcConnectionArn, clusterARN)
+		}
 
-	if vd.vpc.TargetClusterARN != clusterARN {
-		return badRequest("vpc connection %s does not target cluster %s", req.VpcConnectionArn, clusterARN)
-	}
+		vd.vpc.State = vpcConnStateRejected
 
-	vd.vpc.State = vpcConnStateRejected
-
-	return nil
+		return nil
+	})
 }

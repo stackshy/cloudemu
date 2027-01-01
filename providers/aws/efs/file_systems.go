@@ -77,17 +77,22 @@ func (m *Mock) CreateFileSystem(_ context.Context, in driver.CreateFileSystemInp
 		AvailabilityZoneName:         in.AvailabilityZoneName,
 		AvailabilityZoneID:           azIDFromName(in.AvailabilityZoneName),
 		Tags:                         copyTags(in.Tags),
-		Protection:                   driver.FileSystemProtection{ReplicationOverwriteProtection: "ENABLED"},
+		Protection:                   driver.FileSystemProtection{ReplicationOverwriteProtection: driver.ProtectionEnabled},
 	}
 
-	m.fileSystems.Set(id, &fsData{
+	// Real EFS returns while the new file system is still "creating"; under
+	// AsyncSettle it reports that until the window elapses.
+	fd := &fsData{
 		fs:        fs,
 		mountTgts: map[string]*driver.MountTarget{},
 		accessPts: map[string]*driver.AccessPoint{},
 		backup:    backupOnCreate(in.Backup, in.AvailabilityZoneName),
-	})
+		readyAt:   m.settleDeadline(fileSystemCreateSettle),
+	}
 
-	out := fs
+	out := m.fsViewLocked(fd)
+
+	m.fileSystems.Set(id, fd)
 
 	return &out, nil
 }
@@ -107,33 +112,68 @@ func backupOnCreate(backup bool, availabilityZoneName string) string {
 // access points, and no replication configuration. The check and delete run
 // under the file system's write lock so a concurrent CreateMountTarget can't
 // attach to a file system mid-delete, and all index entries (token, access
-// points) are released.
+// points) are released. Under AsyncSettle the call returns while the file
+// system is "deleting" (as real EFS does) and it disappears once the window
+// elapses; a repeated delete of a "deleting" file system is a no-op.
 func (m *Mock) DeleteFileSystem(_ context.Context, fileSystemID string) error {
-	fd, ok := m.getFS(fileSystemID)
-	if !ok {
+	if _, ok := m.getFS(fileSystemID); !ok {
 		return notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	// "You cannot delete a file system that is part of an EFS replication
+	// configuration" (DeleteFileSystem API reference), as source or destination.
+	// replMu keeps the check atomic against CreateReplicationConfiguration.
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
 
-	if n := len(fd.mountTgts); n > 0 {
-		return inUse(driver.KindFileSystem,
-			"file system %q has %d mount target(s); delete them first", fileSystemID, n)
-	}
+	inReplication := m.inReplication(fileSystemID)
 
-	if n := len(fd.accessPts); n > 0 {
-		return inUse(driver.KindFileSystem,
-			"file system %q has %d access point(s); delete them first", fileSystemID, n)
-	}
+	var (
+		immediate bool
+		token     string
+	)
 
-	if fd.replication != nil {
-		return inUse(driver.KindFileSystem,
-			"file system %q has a replication configuration; delete it first", fileSystemID)
+	err := m.editFS(fileSystemID, func(fd *fsData) error {
+		if !fd.deleteAt.IsZero() {
+			return nil
+		}
+
+		if inReplication {
+			return inUse(driver.KindFileSystem,
+				"file system %q is part of a replication configuration; delete the replication configuration first", fileSystemID)
+		}
+
+		if n := len(fd.mountTgts); n > 0 {
+			return inUse(driver.KindFileSystem,
+				"file system %q has %d mount target(s); delete them first", fileSystemID, n)
+		}
+
+		if n := len(fd.accessPts); n > 0 {
+			return inUse(driver.KindFileSystem,
+				"file system %q has %d access point(s); delete them first", fileSystemID, n)
+		}
+
+		if at := m.settleDeadline(fileSystemDeleteSettle); !at.IsZero() {
+			fd.deleteAt = at
+
+			return nil
+		}
+
+		// Immediate delete (the default). Mark the record as deleting as well,
+		// so a request that resolved the file system before this delete (for
+		// example CreateAccessPoint or CreateMountTarget) is rejected instead
+		// of storing a child on a file system that is gone.
+		fd.deleteAt = m.now()
+		immediate, token = true, fd.fs.CreationToken
+
+		return nil
+	})
+	if err != nil || !immediate {
+		return err
 	}
 
 	m.fileSystems.Delete(fileSystemID)
-	m.tokenIndex.Delete(fd.fs.CreationToken)
+	m.tokenIndex.Delete(token)
 
 	return nil
 }
@@ -149,21 +189,21 @@ func (m *Mock) DescribeFileSystems(
 			return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 		}
 
-		fd.mu.RLock()
-		defer fd.mu.RUnlock()
-
-		return []driver.FileSystem{fd.fs}, nil
+		return []driver.FileSystem{m.fsViewLocked(fd)}, nil
 	}
 
 	all := m.fileSystems.All()
 	out := make([]driver.FileSystem, 0, len(all))
 
-	for _, fd := range all {
-		fd.mu.RLock()
-		if creationToken == "" || fd.fs.CreationToken == creationToken {
-			out = append(out, fd.fs)
+	for id := range all {
+		fd, ok := m.getFS(id)
+		if !ok {
+			continue
 		}
-		fd.mu.RUnlock()
+
+		if creationToken == "" || fd.fs.CreationToken == creationToken {
+			out = append(out, m.fsViewLocked(fd))
+		}
 	}
 
 	return out, nil
@@ -171,33 +211,103 @@ func (m *Mock) DescribeFileSystems(
 
 // UpdateFileSystem changes throughput settings.
 func (m *Mock) UpdateFileSystem(_ context.Context, in driver.UpdateFileSystemInput) (*driver.FileSystem, error) {
-	fd, ok := m.getFS(in.FileSystemID)
-	if !ok {
+	if _, ok := m.getFS(in.FileSystemID); !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", in.FileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	var out driver.FileSystem
 
-	if err := validateUpdate(&fd.fs, in); err != nil {
+	err := m.editFS(in.FileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
+
+		if err := validateUpdate(&fd.fs, in); err != nil {
+			return err
+		}
+
+		applyUpdate(&fd.fs, &in)
+		out = m.fsViewLocked(fd)
+
+		return nil
+	})
+	if err != nil {
 		return nil, err
 	}
 
+	return &out, nil
+}
+
+// applyUpdate applies UpdateFileSystem's throughput settings to fs.
+func applyUpdate(fs *driver.FileSystem, in *driver.UpdateFileSystemInput) {
 	if in.ThroughputMode != "" {
-		fd.fs.ThroughputMode = in.ThroughputMode
+		fs.ThroughputMode = in.ThroughputMode
 	}
 
-	if in.ThroughputMode == driver.ThroughputProvisioned || fd.fs.ThroughputMode == driver.ThroughputProvisioned {
+	if in.ThroughputMode == driver.ThroughputProvisioned || fs.ThroughputMode == driver.ThroughputProvisioned {
 		if in.ProvisionedThroughputInMibps > 0 {
-			fd.fs.ProvisionedThroughputInMibps = in.ProvisionedThroughputInMibps
+			fs.ProvisionedThroughputInMibps = in.ProvisionedThroughputInMibps
 		}
 	}
 
 	if in.ThroughputMode != "" && in.ThroughputMode != driver.ThroughputProvisioned {
-		fd.fs.ProvisionedThroughputInMibps = 0
+		fs.ProvisionedThroughputInMibps = 0
+	}
+}
+
+// UpdateFileSystemProtection sets a file system's replication-overwrite
+// protection (ENABLED | DISABLED). An empty value leaves the setting unchanged.
+// REPLICATING is in the API enum, but it is the state EFS itself sets on a
+// replication destination ("The file system is being used as the destination
+// file system in a replication configuration"), not one a caller chooses, so it
+// is rejected with BadRequest like any other value. The file system must be
+// "available", and a file system that is already the source or destination of
+// a replication configuration is rejected with ReplicationAlreadyExists.
+func (m *Mock) UpdateFileSystemProtection(
+	_ context.Context, fileSystemID, protection string,
+) (*driver.FileSystemProtection, error) {
+	switch protection {
+	case "", driver.ProtectionEnabled, driver.ProtectionDisabled:
+	default:
+		return nil, errors.Newf(errors.InvalidArgument,
+			"invalid ReplicationOverwriteProtection %q; valid values are ENABLED, DISABLED", protection)
 	}
 
-	out := fd.fs
+	if _, ok := m.getFS(fileSystemID); !ok {
+		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
+	}
+
+	// replMu makes the in-replication check and the write atomic against a
+	// concurrent CreateReplicationConfiguration; the scan reads every file
+	// system's replication.
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
+
+	inReplication := m.inReplication(fileSystemID)
+
+	var out driver.FileSystemProtection
+
+	err := m.editFS(fileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
+
+		if inReplication {
+			return conflict(driver.KindReplication,
+				"file system %q is already included in a replication configuration", fileSystemID)
+		}
+
+		if protection != "" {
+			fd.fs.Protection.ReplicationOverwriteProtection = protection
+		}
+
+		out = fd.fs.Protection
+
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
 
 	return &out, nil
 }
@@ -210,17 +320,28 @@ func (m *Mock) PutFileSystemPolicy(
 		return "", errors.New(errors.InvalidArgument, "Policy is required")
 	}
 
-	fd, ok := m.getFS(fileSystemID)
-	if !ok {
-		return "", notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
+	if err := m.setPolicy(fileSystemID, policy); err != nil {
+		return "", err
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
-
-	fd.policy = policy
-
 	return policy, nil
+}
+
+// setPolicy stores policy on an available file system.
+func (m *Mock) setPolicy(fileSystemID, policy string) error {
+	if _, ok := m.getFS(fileSystemID); !ok {
+		return notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
+	}
+
+	return m.editFS(fileSystemID, func(fd *fsData) error {
+		if err := m.requireAvailableLocked(fd); err != nil {
+			return err
+		}
+
+		fd.policy = policy
+
+		return nil
+	})
 }
 
 // DescribeFileSystemPolicy returns the resource policy, erroring when unset.
@@ -229,9 +350,6 @@ func (m *Mock) DescribeFileSystemPolicy(_ context.Context, fileSystemID string) 
 	if !ok {
 		return "", notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
-
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
 
 	if fd.policy == "" {
 		return "", notFound(driver.KindPolicy, "no policy set for file system %q", fileSystemID)
@@ -242,29 +360,20 @@ func (m *Mock) DescribeFileSystemPolicy(_ context.Context, fileSystemID string) 
 
 // DeleteFileSystemPolicy clears the resource policy.
 func (m *Mock) DeleteFileSystemPolicy(_ context.Context, fileSystemID string) error {
-	fd, ok := m.getFS(fileSystemID)
-	if !ok {
-		return notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
-	}
-
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
-
-	fd.policy = ""
-
-	return nil
+	return m.setPolicy(fileSystemID, "")
 }
 
-// resolveTagTarget maps a resource id (file system or access point) to its
-// tag map, so tagging works uniformly across resource types.
-func (m *Mock) resolveTagTarget(resourceID string) (*fsData, func() map[string]string, error) {
-	if fd, ok := m.getFS(resourceID); ok {
-		return fd, func() map[string]string { return fd.fs.Tags }, nil
+// resolveTagTarget maps a resource id (file system or access point) to the
+// owning file system id and a func returning its tag map in a given copy of
+// that file system, so tagging works uniformly across resource types.
+func (m *Mock) resolveTagTarget(resourceID string) (fsID string, tagsOf func(*fsData) map[string]string, err error) {
+	if _, ok := m.getFS(resourceID); ok {
+		return resourceID, func(fd *fsData) map[string]string { return fd.fs.Tags }, nil
 	}
 
-	if fsID, ok := m.apIndex.Get(resourceID); ok {
-		if fd, ok := m.getFS(fsID); ok {
-			return fd, func() map[string]string {
+	if owner, ok := m.apIndex.Get(resourceID); ok {
+		if _, ok := m.getFS(owner); ok {
+			return owner, func(fd *fsData) map[string]string {
 				if ap := fd.accessPts[resourceID]; ap != nil {
 					return ap.Tags
 				}
@@ -274,64 +383,89 @@ func (m *Mock) resolveTagTarget(resourceID string) (*fsData, func() map[string]s
 		}
 	}
 
-	return nil, nil, notFound(driver.KindFileSystem, "resource %q not found", resourceID)
+	return "", nil, notFound(driver.KindFileSystem, "resource %q not found", resourceID)
 }
 
 // TagResource adds or overwrites tags on a file system or access point.
 func (m *Mock) TagResource(_ context.Context, resourceID string, tags map[string]string) error {
-	fd, getTags, err := m.resolveTagTarget(resourceID)
+	fsID, getTags, err := m.resolveTagTarget(resourceID)
 	if err != nil {
 		return err
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	return m.editFS(fsID, func(fd *fsData) error {
+		target := getTags(fd)
 
-	target := getTags()
+		for k, v := range tags {
+			target[k] = v
 
-	for k, v := range tags {
-		target[k] = v
-
-		if fd.fs.FileSystemID == resourceID && k == nameTag {
-			fd.fs.Name = v
+			if fd.fs.FileSystemID == resourceID && k == nameTag {
+				fd.fs.Name = v
+			}
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 // UntagResource removes tags from a file system or access point.
 func (m *Mock) UntagResource(_ context.Context, resourceID string, tagKeys []string) error {
-	fd, getTags, err := m.resolveTagTarget(resourceID)
+	fsID, getTags, err := m.resolveTagTarget(resourceID)
 	if err != nil {
 		return err
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
+	return m.editFS(fsID, func(fd *fsData) error {
+		target := getTags(fd)
 
-	target := getTags()
+		for _, k := range tagKeys {
+			delete(target, k)
 
-	for _, k := range tagKeys {
-		delete(target, k)
-
-		if fd.fs.FileSystemID == resourceID && k == nameTag {
-			fd.fs.Name = ""
+			if fd.fs.FileSystemID == resourceID && k == nameTag {
+				fd.fs.Name = ""
+			}
 		}
-	}
 
-	return nil
+		return nil
+	})
 }
 
 // ListTagsForResource returns a copy of a resource's tags.
 func (m *Mock) ListTagsForResource(_ context.Context, resourceID string) (map[string]string, error) {
-	fd, getTags, err := m.resolveTagTarget(resourceID)
+	fsID, getTags, err := m.resolveTagTarget(resourceID)
 	if err != nil {
 		return nil, err
 	}
 
-	fd.mu.RLock()
-	defer fd.mu.RUnlock()
+	fd, ok := m.getFS(fsID)
+	if !ok {
+		return nil, notFound(driver.KindFileSystem, "resource %q not found", resourceID)
+	}
 
-	return copyTags(getTags()), nil
+	return copyTags(getTags(fd)), nil
+}
+
+// inReplication reports whether a file system is the source or a destination of
+// any replication configuration. Callers must not hold any file system's lock.
+func (m *Mock) inReplication(fileSystemID string) bool {
+	for _, fd := range m.fileSystems.All() {
+		rc := fd.replication
+		member := rc != nil && rc.SourceFileSystemID == fileSystemID
+
+		if rc != nil && !member {
+			for i := range rc.Destinations {
+				if rc.Destinations[i].FileSystemID == fileSystemID {
+					member = true
+
+					break
+				}
+			}
+		}
+
+		if member {
+			return true
+		}
+	}
+
+	return false
 }

@@ -5,8 +5,7 @@
 //
 // This is a distinct service from API Gateway REST v1 (server/aws/apigateway,
 // rooted at /restapis): the two share no path prefix, so registering this
-// handler never shadows v1. Both must register before the S3 REST catch-all,
-// which would otherwise claim /v2/apis as a bucket path.
+// handler never shadows v1.
 package apigatewayv2
 
 import (
@@ -15,12 +14,16 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
 const (
 	controlPrefix   = "/v2/apis"
 	tagsPrefix      = "/v2/tags/"
+	vpcLinksPrefix  = "/v2/vpclinks"
+	domainsPrefix   = "/v2/domainnames"
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 6 << 20
 )
@@ -29,8 +32,11 @@ const (
 const (
 	subRoutes       = "routes"
 	subIntegrations = "integrations"
+	subAuthorizers  = "authorizers"
 	subStages       = "stages"
 	subDeployments  = "deployments"
+	subModels       = "models"
+	subExports      = "exports"
 )
 
 // Path segment counts after the /v2/apis prefix is stripped.
@@ -38,25 +44,56 @@ const (
 	segsAPIItem = 1 // {apiId}
 	segsSubColl = 2 // {apiId}/{routes|integrations|stages}
 	segsSubItem = 3 // {apiId}/{routes|integrations|stages}/{itemId}
+	segsNested  = 4 // {apiId}/{routes|integrations|models}/{itemId}/{routeresponses|integrationresponses|template}
+	segsNestedI = 5 // {apiId}/{routes|integrations}/{itemId}/{routeresponses|integrationresponses}/{id}
 )
 
 // Handler serves apigatewayv2 requests against a driver.
 type Handler struct {
 	ag driver.APIGatewayV2
+	ex extended
+}
+
+// extended is the part of the API beyond the core control plane: VPC links,
+// custom domains, WebSocket responses and models, and OpenAPI import/export. The
+// in-memory backend provides all of it; a driver without it answers 501.
+type extended interface {
+	driver.VpcLinks
+	driver.DomainNames
+	driver.Responses
+	driver.Models
+	driver.ImportExport
 }
 
 // New returns an apigatewayv2 handler backed by d.
 func New(d driver.APIGatewayV2) *Handler {
-	return &Handler{ag: d}
+	h := &Handler{ag: d}
+	h.ex, _ = d.(extended)
+
+	return h
 }
 
-// Matches claims control-plane requests under /v2/apis and the tagging API
-// under /v2/tags/{arn}. No other AWS service uses these prefixes, and they are
-// disjoint from API Gateway REST v1 (/restapis, /tags); they must register
-// before S3's permissive REST catch-all.
-func (*Handler) Matches(r *http.Request) bool {
-	return r.URL.Path == "/v2/apis" || strings.HasPrefix(r.URL.Path, controlPrefix+"/") ||
-		strings.HasPrefix(r.URL.Path, tagsPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "apigateway"
+
+// Routes declares the HTTP API management and tagging paths.
+func (*Handler) Routes() []server.Route {
+	routes := make([]server.Route, 0, 4) //nolint:mnd // the four prefixes below.
+
+	for _, p := range []string{controlPrefix, tagsPrefix, vpcLinksPrefix, domainsPrefix} {
+		routes = append(routes, server.Route{Service: signingName, Match: server.Match{PathPrefix: p}, Owns: claimsRequest})
+	}
+
+	return server.WithCodec(awsjson.REST(errorTable()), routes)
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
+	p := r.URL.Path
+
+	return p == controlPrefix || strings.HasPrefix(p, controlPrefix+"/") || strings.HasPrefix(p, tagsPrefix) ||
+		p == vpcLinksPrefix || strings.HasPrefix(p, vpcLinksPrefix+"/") ||
+		p == domainsPrefix || strings.HasPrefix(p, domainsPrefix+"/")
 }
 
 // ServeHTTP routes the restJson1 management API under /v2/apis by segment
@@ -64,6 +101,11 @@ func (*Handler) Matches(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if strings.HasPrefix(r.URL.Path, tagsPrefix) {
 		h.serveTags(w, r)
+		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, vpcLinksPrefix) || strings.HasPrefix(r.URL.Path, domainsPrefix) {
+		h.serveAccount(w, r)
 		return
 	}
 
@@ -82,8 +124,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveSubCollection(w, r, segs[0], segs[1])
 	case segsSubItem:
 		h.serveSubItem(w, r, segs[0], segs[1], segs[2])
+	case segsNested:
+		h.serveNested(w, r, segs)
+	case segsNestedI:
+		h.serveNestedItem(w, r, segs)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -94,6 +140,8 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request) {
 		serveList(w, func() ([]driver.API, string, error) { return h.ag.GetAPIs(r.Context(), pageInput(r)) }, toAPIResponse)
 	case http.MethodPost:
 		h.createAPI(w, r)
+	case http.MethodPut:
+		h.importAPI(w, r, "")
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -136,6 +184,8 @@ func (h *Handler) serveAPIItem(w http.ResponseWriter, r *http.Request, apiID str
 		writeJSON(w, http.StatusOK, toAPIResponse(api))
 	case http.MethodPatch:
 		h.updateAPI(w, r, apiID)
+	case http.MethodPut:
+		h.importAPI(w, r, apiID)
 	case http.MethodDelete:
 		if err := h.ag.DeleteAPI(r.Context(), apiID); err != nil {
 			writeErr(w, err)
@@ -177,12 +227,16 @@ func (h *Handler) serveSubCollection(w http.ResponseWriter, r *http.Request, api
 		h.serveRoutes(w, r, apiID)
 	case subIntegrations:
 		h.serveIntegrations(w, r, apiID)
+	case subAuthorizers:
+		h.serveAuthorizers(w, r, apiID)
 	case subStages:
 		h.serveStages(w, r, apiID)
 	case subDeployments:
 		h.serveDeployments(w, r, apiID)
+	case subModels:
+		h.serveModels(w, r, apiID)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -193,12 +247,18 @@ func (h *Handler) serveSubItem(w http.ResponseWriter, r *http.Request, apiID, su
 		h.serveRouteItem(w, r, apiID, item)
 	case subIntegrations:
 		h.serveIntegrationItem(w, r, apiID, item)
+	case subAuthorizers:
+		h.serveAuthorizerItem(w, r, apiID, item)
 	case subStages:
 		h.serveStageItem(w, r, apiID, item)
 	case subDeployments:
 		h.serveDeploymentItem(w, r, apiID, item)
+	case subModels:
+		h.serveModelItem(w, r, apiID, item)
+	case subExports:
+		h.exportAPI(w, r, apiID, item)
 	default:
-		writeError(w, http.StatusNotFound, "NotFoundException", "unsupported apigatewayv2 path")
+		writeErr(w, cerrors.New(cerrors.NotFound, "unsupported apigatewayv2 path"))
 	}
 }
 
@@ -268,7 +328,7 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "BadRequestException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -282,31 +342,9 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "BadRequestException", "method not allowed")
-}
-
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"message": msg, "Message": msg})
-}
-
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", msg)
-	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "BadRequestException", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalServerErrorException", msg)
-	}
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "apigateway" }
+func (*Handler) IAMService() string { return signingName }

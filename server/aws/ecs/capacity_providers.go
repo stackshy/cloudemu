@@ -3,7 +3,11 @@ package ecs
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
+	"strconv"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
@@ -17,6 +21,8 @@ const describeCapacityProvidersDefaultPage = 10
 const (
 	keyCapacityProvider = "capacityProvider"
 	keyFailures         = "failures"
+	keyTaskSet          = "taskSet"
+	jsonNull            = "null"
 )
 
 type wireManagedScaling struct {
@@ -93,6 +99,18 @@ func (h *Handler) createCapacityProvider(w http.ResponseWriter, r *http.Request)
 	wire.WriteJSON(w, map[string]any{keyCapacityProvider: capacityProviderToWire(cp)})
 }
 
+// capacityProviderPosition orders capacity providers as DescribeCapacityProviders
+// does: in the order the request names them, or the Fargate ones first and then
+// by name.
+func capacityProviderPosition(requested []string) func(driver.CapacityProvider) []string {
+	return func(cp driver.CapacityProvider) []string {
+		at := slices.IndexFunc(requested, func(id string) bool { return id == cp.Name || strings.HasSuffix(id, "/"+cp.Name) })
+		stored := !strings.HasPrefix(cp.Name, "FARGATE")
+
+		return []string{pagination.IntPosition(int64(at)), strconv.FormatBool(stored), cp.Name}
+	}
+}
+
 func (h *Handler) describeCapacityProviders(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		CapacityProviders []string `json:"capacityProviders"`
@@ -118,9 +136,10 @@ func (h *Handler) describeCapacityProviders(w http.ResponseWriter, r *http.Reque
 		maxResults = describeCapacityProvidersDefaultPage
 	}
 
-	page, err := pagination.Paginate(providers, req.NextToken, maxResults)
+	page, err := pagination.KeyedPage(providers, capacityProviderPosition(req.CapacityProviders), pagination.Ascending,
+		req.NextToken, maxResults)
 	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", "invalid nextToken: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.AlreadyExists, "invalid nextToken: "+err.Error()))
 
 		return
 	}
@@ -196,7 +215,7 @@ func (h *Handler) deleteCapacityProvider(w http.ResponseWriter, r *http.Request)
 
 // nonNullRaw drops an absent or JSON-null raw block so the driver sees "not set".
 func nonNullRaw(raw json.RawMessage) json.RawMessage {
-	if len(raw) == 0 || string(raw) == "null" {
+	if len(raw) == 0 || string(raw) == jsonNull {
 		return nil
 	}
 

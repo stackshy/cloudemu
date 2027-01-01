@@ -10,12 +10,13 @@ package athena
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	athenadriver "github.com/stackshy/cloudemu/v2/services/athena/driver"
 )
 
@@ -31,20 +32,36 @@ type Handler struct {
 func New(d athenadriver.Athena) *Handler {
 	h := &Handler{athena: d}
 	h.routes = map[string]http.HandlerFunc{
-		"CreateWorkGroup":     h.createWorkGroup,
-		"GetWorkGroup":        h.getWorkGroup,
-		"UpdateWorkGroup":     h.updateWorkGroup,
-		"DeleteWorkGroup":     h.deleteWorkGroup,
-		"ListWorkGroups":      h.listWorkGroups,
-		"CreateNamedQuery":    h.createNamedQuery,
-		"GetNamedQuery":       h.getNamedQuery,
-		"DeleteNamedQuery":    h.deleteNamedQuery,
-		"ListNamedQueries":    h.listNamedQueries,
+		"CreateWorkGroup":    h.createWorkGroup,
+		"GetWorkGroup":       h.getWorkGroup,
+		"UpdateWorkGroup":    h.updateWorkGroup,
+		"DeleteWorkGroup":    h.deleteWorkGroup,
+		"ListWorkGroups":     h.listWorkGroups,
+		"CreateNamedQuery":   h.createNamedQuery,
+		"GetNamedQuery":      h.getNamedQuery,
+		"DeleteNamedQuery":   h.deleteNamedQuery,
+		"ListNamedQueries":   h.listNamedQueries,
+		"UpdateNamedQuery":   h.updateNamedQuery,
+		"BatchGetNamedQuery": h.batchGetNamedQuery,
+
+		"CreatePreparedStatement":   h.createPreparedStatement,
+		"GetPreparedStatement":      h.getPreparedStatement,
+		"UpdatePreparedStatement":   h.updatePreparedStatement,
+		"DeletePreparedStatement":   h.deletePreparedStatement,
+		"ListPreparedStatements":    h.listPreparedStatements,
+		"BatchGetPreparedStatement": h.batchGetPreparedStatement,
+		"BatchGetQueryExecution":    h.batchGetQueryExecution,
+
 		"StartQueryExecution": h.startQueryExecution,
 		"GetQueryExecution":   h.getQueryExecution,
 		"GetQueryResults":     h.getQueryResults,
 		"StopQueryExecution":  h.stopQueryExecution,
 		"ListQueryExecutions": h.listQueryExecutions,
+
+		"GetQueryRuntimeStatistics": h.getQueryRuntimeStatistics,
+		"ListEngineVersions":        h.listEngineVersions,
+		"ListExecutors":             h.listExecutors,
+
 		"GetDatabase":         h.getDatabase,
 		"ListDatabases":       h.listDatabases,
 		"GetTableMetadata":    h.getTableMetadata,
@@ -62,10 +79,12 @@ func New(d athenadriver.Athena) *Handler {
 	return h
 }
 
-// Matches returns true for Athena-shaped requests (X-Amz-Target of
-// "AmazonAthena.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "athena"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Athena operations based on X-Amz-Target.
@@ -78,8 +97,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Athena operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Athena operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -103,31 +121,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest Athena JSON error type. Errors
-// tagged with a specific Athena exception (via driver.APIError) take precedence
-// so InvalidRequestException / ResourceNotFoundException surface as themselves.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *athenadriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, athenadriver.ExResourceNotFound, msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, athenadriver.ExInvalidRequest, msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, athenadriver.ExTooManyRequests, msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, athenadriver.ExInternalServer, msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "athena" }
+func (*Handler) IAMService() string { return signingName }

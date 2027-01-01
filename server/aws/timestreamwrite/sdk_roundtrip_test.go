@@ -7,16 +7,24 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsts "github.com/aws/aws-sdk-go-v2/service/timestreamwrite"
 	tstypes "github.com/aws/aws-sdk-go-v2/service/timestreamwrite/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newClient(t *testing.T) *awsts.Client {
+	t.Helper()
+
+	c, _ := newClientWithCloud(t)
+
+	return c
+}
+
+func newClientWithCloud(t *testing.T) (*awsts.Client, *awsprovider.Provider) {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
@@ -25,19 +33,13 @@ func newClient(t *testing.T) *awsts.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	// A custom endpoint makes the aws-sdk-go-v2 client skip Timestream's endpoint
 	// discovery and hit the handler directly, mirroring terraform-provider-aws.
 	return awsts.NewFromConfig(cfg, func(o *awsts.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
-	})
+	}), cloud
 }
 
 func TestSDKDatabaseAndTableLifecycle(t *testing.T) {
@@ -226,5 +228,35 @@ func TestSDKCreateTableMissingDatabase(t *testing.T) {
 	var nfe *tstypes.ResourceNotFoundException
 	if !errors.As(err, &nfe) {
 		t.Fatalf("expected ResourceNotFoundException for a missing database, got %T: %v", err, err)
+	}
+}
+
+// A table created without RetentionProperties reads back Timestream's defaults
+// of 6 hours in memory and 73000 days on magnetic storage.
+func TestSDKCreateTableDefaultsRetention(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+
+	if _, err := c.CreateDatabase(ctx, &awsts.CreateDatabaseInput{DatabaseName: aws.String("defaults")}); err != nil {
+		t.Fatalf("CreateDatabase: %v", err)
+	}
+
+	if _, err := c.CreateTable(ctx, &awsts.CreateTableInput{
+		DatabaseName: aws.String("defaults"), TableName: aws.String("plain"),
+	}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	got, err := c.DescribeTable(ctx, &awsts.DescribeTableInput{
+		DatabaseName: aws.String("defaults"), TableName: aws.String("plain"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeTable: %v", err)
+	}
+
+	r := got.Table.RetentionProperties
+	if r == nil || aws.ToInt64(r.MemoryStoreRetentionPeriodInHours) != 6 ||
+		aws.ToInt64(r.MagneticStoreRetentionPeriodInDays) != 73000 {
+		t.Fatalf("retention = %+v, want 6h / 73000d", r)
 	}
 }

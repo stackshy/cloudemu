@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 const (
@@ -127,13 +127,26 @@ func TestAuthzMatrixEKS(t *testing.T) {
 	})
 
 	t.Run("tagging ARN of another account", func(t *testing.T) {
-		u := userWithPolicy(t, cloud, "ekstagger", allow("eks:ListTagsForResource"))
+		u := userWithPolicy(t, cloud, "ekstagger", policyDoc(stmt("Allow", "eks:*", eksARN+"cluster/prod")))
+		foreign := "arn:aws:eks:us-east-1:999999999999:cluster/prod"
+		tag := func(arn string) sreq {
+			return sreq{path: "/tags/" + arn, ctype: jsonCT, body: `{"tags":{"k":"v"}}`, service: eksSigned}
+		}
 
-		status, body := doSigned(t, ts, u, sreq{method: http.MethodGet, service: eksSigned,
-			path: "/tags/arn:aws:eks:us-east-1:999999999999:cluster/prod"})
-		wantDenied(t, status, body, accessDeny)
+		status, body := doSigned(t, ts, u, tag(foreign))
+		wantDenied(t, status, body, "eks:TagResource on resource: "+foreign)
 
-		status, body = doSigned(t, ts, u, sreq{method: http.MethodGet, service: eksSigned, path: "/tags/" + eksARN + "cluster/prod"})
+		all := userWithPolicy(t, cloud, "ekstaggerall", allow("eks:TagResource"))
+		if status, body = doSigned(t, ts, all, tag(foreign)); status != http.StatusNotFound {
+			t.Fatalf("tag a foreign ARN: %d %s, want 404", status, body)
+		}
+
+		tags, err := cloud.EKS.ListResourceTags(context.Background(), eksARN+"cluster/prod")
+		if err != nil || tags["k"] != "" {
+			t.Fatalf("local cluster tags = %v, %v, want no k", tags, err)
+		}
+
+		status, body = doSigned(t, ts, u, tag(eksARN+"cluster/prod"))
 		wantNotDenied(t, status, body)
 	})
 }

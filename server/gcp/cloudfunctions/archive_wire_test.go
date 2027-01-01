@@ -20,7 +20,7 @@ func newArchiveServer(t *testing.T) (*httptest.Server, *recordingEngine, *gcppro
 	t.Helper()
 
 	eng := newRecordingEngine()
-	cloud := cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithFunctionEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
 		CloudFunctions: cloud.CloudFunctions,
 		Storage:        cloud.GCS,
@@ -33,9 +33,10 @@ func newArchiveServer(t *testing.T) (*httptest.Server, *recordingEngine, *gcppro
 func createFromArchive(t *testing.T, ts *httptest.Server, name, entryPoint, archiveURL string) int {
 	t.Helper()
 
-	body, _ := json.Marshal(map[string]string{
+	body, _ := json.Marshal(map[string]any{
 		"entryPoint":       entryPoint,
 		"runtime":          "python312",
+		"httpsTrigger":     map[string]any{},
 		"sourceArchiveUrl": archiveURL,
 	})
 

@@ -47,7 +47,7 @@ func TestAuthzMatrixLambdaQualifiedDeny(t *testing.T) {
 		} {
 			rq.service = "lambda"
 			status, body := doSigned(t, ts, bob, rq)
-			wantDenied(t, status, body, lambdaDeny)
+			wantDenied(t, status, body, restDeny)
 		}
 	}
 
@@ -71,11 +71,11 @@ func TestAuthzMatrixLambdaQualifiedDeny(t *testing.T) {
 		// the Resource section of policies").
 		for _, ref := range []string{"f:$LATEST", "f"} {
 			status, body := doSigned(t, ts, bob, invokeReq(ref))
-			wantDenied(t, status, body, lambdaDeny)
+			wantDenied(t, status, body, restDeny)
 		}
 
 		status, body := doSigned(t, ts, bob, invokeReq("f", "Qualifier=$LATEST"))
-		wantDenied(t, status, body, lambdaDeny)
+		wantDenied(t, status, body, restDeny)
 
 		for _, ref := range []string{"f:prod", "f:1"} {
 			status, body := doSigned(t, ts, bob, invokeReq(ref))
@@ -99,10 +99,10 @@ func TestAuthzMatrixLambdaLatestPolicy(t *testing.T) {
 	policyPath := lambdaPath + "/f/policy?Qualifier=$LATEST"
 
 	status, body := doSigned(t, ts, bob, sreq{path: policyPath, ctype: "application/json", body: grant, service: "lambda"})
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	status, body = doSigned(t, ts, bob, sreq{path: lambdaPath + "/f:$LATEST/policy", ctype: "application/json", body: grant, service: "lambda"})
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 
 	status, body = doSigned(t, ts, boot, sreq{path: policyPath, ctype: "application/json", body: grant, service: "lambda"})
 	if status != http.StatusBadRequest {
@@ -120,7 +120,7 @@ func TestAuthzMatrixLambdaLatestPolicy(t *testing.T) {
 	}
 
 	status, body = doSigned(t, ts, nogrant, invokeReq("f"))
-	wantDenied(t, status, body, lambdaDeny)
+	wantDenied(t, status, body, restDeny)
 }
 
 // TestAuthzMatrixLambdaForeignARN checks a FunctionName ARN of another
@@ -165,4 +165,38 @@ func TestAuthzMatrixLambdaForeignARN(t *testing.T) {
 	if status != http.StatusCreated || !functionExists(cloud, "g") {
 		t.Fatalf("CreateFunction by local ARN: %d %s, want 201 creating g", status, body)
 	}
+}
+
+// TestAuthzMatrixLambdaRecreatedAliasGrant checks a resource-policy grant on
+// an alias does not outlive the alias: after DeleteAlias and a CreateAlias of
+// the same name, the principal the old alias named can no longer invoke it.
+func TestAuthzMatrixLambdaRecreatedAliasGrant(t *testing.T) {
+	ts, cloud := matrixServer(t, nil)
+	newFunction(t, cloud, "f", nil)
+
+	boot := userWithPolicy(t, cloud, "boot", "")
+	named := userWithPolicy(t, cloud, "named", allow("dynamodb:ListTables"))
+
+	if err := cloud.Lambda.AddPermission(context.Background(), "f", "prod", sdrv.PermissionStatement{
+		StatementID: "named", Action: "lambda:InvokeFunction", Principal: "arn:aws:iam::" + acctID + ":user/named",
+	}); err != nil {
+		t.Fatalf("AddPermission: %v", err)
+	}
+
+	status, body := doSigned(t, ts, named, invokeReq("f:prod"))
+	wantNotDenied(t, status, body)
+
+	status, body = doSigned(t, ts, boot, sreq{method: http.MethodDelete, path: lambdaPath + "/f/aliases/prod", service: "lambda"})
+	if status != http.StatusNoContent {
+		t.Fatalf("DeleteAlias: %d %s, want 204", status, body)
+	}
+
+	status, body = doSigned(t, ts, boot, sreq{path: lambdaPath + "/f/aliases", ctype: "application/json",
+		body: `{"Name":"prod","FunctionVersion":"1"}`, service: "lambda"})
+	if status != http.StatusCreated {
+		t.Fatalf("CreateAlias: %d %s, want 201", status, body)
+	}
+
+	status, body = doSigned(t, ts, named, invokeReq("f:prod"))
+	wantDenied(t, status, body, "lambda:InvokeFunction on resource: "+fnARN+"f:prod")
 }

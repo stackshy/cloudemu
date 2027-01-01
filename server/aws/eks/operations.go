@@ -7,10 +7,11 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // parseMaxResults reads the EKS maxResults query param (0 = server default).
@@ -33,11 +34,11 @@ func parseMaxResults(r *http.Request) int {
 func paginateNames(
 	w http.ResponseWriter, r *http.Request, names []string,
 ) (items []string, next string, ok bool) {
-	page, err := pagination.PaginateSorted(names,
-		func(a, b string) bool { return a < b },
+	page, err := pagination.KeyedPage(names,
+		func(v string) []string { return []string{v} }, pagination.Ascending,
 		r.URL.Query().Get("nextToken"), parseMaxResults(r))
 	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return nil, "", false
 	}
@@ -248,27 +249,28 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, name str
 
 // Update operations.
 
-// describeUpdate answers DescribeUpdate. An update of a nodegroup or add-on is
-// found only when the request names that nodegroup or add-on (nodegroupName,
-// addonName), and a cluster update only when it names neither, as in real EKS:
-// the parameter is required for a nodegroup or add-on update (EKS API
-// Reference, DescribeUpdate).
+// describeUpdate answers DescribeUpdate, reading the update through the node
+// group or add-on the request names.
 func (h *Handler) describeUpdate(w http.ResponseWriter, r *http.Request, clusterName, updateID string) {
-	upd, err := h.eks.DescribeUpdate(r.Context(), clusterName, updateID)
+	upd, err := h.readUpdate(r, clusterName, updateID)
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	q := r.URL.Query()
-	if upd.NodegroupName != q.Get("nodegroupName") || upd.AddonName != q.Get("addonName") {
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", "No update found for ID: "+updateID)
+	writeJSON(w, updateEnvelope{Update: toUpdateJSON(upd)})
+}
 
-		return
+func (h *Handler) readUpdate(r *http.Request, clusterName, updateID string) (*eksdriver.ClusterUpdate, error) {
+	d, ok := h.eks.(eksdriver.ResourceUpdateDescriber)
+	if !ok {
+		return h.eks.DescribeUpdate(r.Context(), clusterName, updateID)
 	}
 
-	writeJSON(w, updateEnvelope{Update: toUpdateJSON(upd)})
+	q := r.URL.Query()
+
+	return d.DescribeResourceUpdate(r.Context(), clusterName, q.Get("nodegroupName"), q.Get("addonName"), updateID)
 }
 
 func (h *Handler) listUpdates(w http.ResponseWriter, r *http.Request, clusterName string) {
@@ -320,8 +322,7 @@ func (h *Handler) createNodegroup(w http.ResponseWriter, r *http.Request, cluste
 		sc, ok := scalingFromJSON(body.ScalingConfig)
 		if !ok {
 			// EKS takes all three sizes on create, or none of them.
-			writeError(w, http.StatusBadRequest, "InvalidParameterException",
-				"scalingConfig must specify all of minSize, maxSize and desiredSize, or none of them")
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "scalingConfig must specify all of minSize, maxSize and desiredSize, or none of them"))
 
 			return
 		}

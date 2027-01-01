@@ -10,14 +10,15 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newGCPV2Service(t *testing.T) *cloudfunctions2.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -183,7 +184,7 @@ func TestSDKGen2TrafficAndConcurrency(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions2.Function{
 		BuildConfig:   &cloudfunctions2.BuildConfig{Runtime: "go121", EntryPoint: "Hello"},
-		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M"},
+		ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "256M", AvailableCpu: "1"},
 	}).FunctionId("traffic").Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

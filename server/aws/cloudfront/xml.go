@@ -2,12 +2,10 @@ package cloudfront
 
 import (
 	"encoding/xml"
-	"errors"
 	"net/http"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire"
-	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // xmlns is the CloudFront 2020-05-31 XML namespace stamped on response roots.
@@ -106,6 +104,7 @@ type distributionListResponse struct {
 	XMLName     xml.Name                 `xml:"DistributionList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -158,6 +157,7 @@ type invalidationListResponse struct {
 	XMLName     xml.Name                 `xml:"InvalidationList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -177,19 +177,6 @@ type tagsResponse struct {
 	Items   []tagXML `xml:"Items>Tag"`
 }
 
-// errorResponse is the CloudFront XML error envelope.
-type errorResponse struct {
-	XMLName xml.Name `xml:"ErrorResponse"`
-	Xmlns   string   `xml:"xmlns,attr"`
-	Error   errorXML `xml:"Error"`
-}
-
-type errorXML struct {
-	Type    string `xml:"Type"`
-	Code    string `xml:"Code"`
-	Message string `xml:"Message"`
-}
-
 // isoTime formats a timestamp the way CloudFront renders LastModifiedTime /
 // CreateTime: ISO8601 / RFC3339 in UTC.
 func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -198,54 +185,9 @@ func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 // returning false on a decode failure.
 func decodeXML(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := xml.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "MalformedXML", "the XML you provided was not well-formed: "+err.Error())
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, "MalformedXML", "the XML you provided was not well-formed: "+err.Error()))
 		return false
 	}
 
 	return true
-}
-
-// writeError writes a CloudFront XML error response with the given status.
-func writeError(w http.ResponseWriter, status int, code, msg string) {
-	wire.WriteXML(w, status, errorResponse{
-		Xmlns: xmlns,
-		Error: errorXML{Type: "Sender", Code: code, Message: msg},
-	})
-}
-
-// errCode maps a driver sentinel error to its CloudFront XML code and HTTP status.
-type errCode struct {
-	status int
-	code   string
-}
-
-// codeFor returns the CloudFront error code and HTTP status for a driver error,
-// falling back to a 500 InternalFailure for anything unrecognized.
-func codeFor(err error) errCode {
-	switch {
-	case errors.Is(err, cfdriver.ErrNoSuchDistribution):
-		return errCode{http.StatusNotFound, "NoSuchDistribution"}
-	case errors.Is(err, cfdriver.ErrNoSuchInvalidation):
-		return errCode{http.StatusNotFound, "NoSuchInvalidation"}
-	case errors.Is(err, cfdriver.ErrDistributionAlreadyExists):
-		return errCode{http.StatusConflict, "DistributionAlreadyExists"}
-	case errors.Is(err, cfdriver.ErrInvalidIfMatchVersion):
-		return errCode{http.StatusBadRequest, "InvalidIfMatchVersion"}
-	case errors.Is(err, cfdriver.ErrPreconditionFailed):
-		return errCode{http.StatusPreconditionFailed, "PreconditionFailed"}
-	case errors.Is(err, cfdriver.ErrDistributionNotDisabled):
-		return errCode{http.StatusConflict, "DistributionNotDisabled"}
-	case errors.Is(err, cfdriver.ErrCallerReferenceImmutable):
-		return errCode{http.StatusBadRequest, "IllegalUpdate"}
-	case errors.Is(err, cfdriver.ErrNoSuchResource):
-		return errCode{http.StatusNotFound, "NoSuchResource"}
-	default:
-		return errCode{http.StatusInternalServerError, "InternalFailure"}
-	}
-}
-
-// writeErr maps a driver error to its CloudFront XML error response.
-func writeErr(w http.ResponseWriter, err error) {
-	ec := codeFor(err)
-	writeError(w, ec.status, ec.code, err.Error())
 }

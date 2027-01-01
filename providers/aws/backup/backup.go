@@ -2,8 +2,11 @@
 // backup vaults (with access policy, event notifications and Vault Lock),
 // backup plans (with rule bodies and version history) and backup selections.
 //
-// The mock is control-plane only. There is NO backup-job / recovery-point data
-// plane. Computed fields (vault and plan ARNs, plan id, per-version VersionId,
+// Backup, copy and restore jobs act on the emulated resources through the wired
+// ResourceBackends: a backup takes the service's own snapshot and a restore
+// creates a new resource from it. Plan schedules never start jobs.
+//
+// Computed fields (vault and plan ARNs, plan id, per-version VersionId,
 // selection id and creation timestamps) are minted once at create and stored,
 // so repeated reads never drift. Rule, lifecycle, copy-action and
 // selection-condition blocks round-trip verbatim. Vault Lock is a state
@@ -15,14 +18,18 @@ package backup
 import (
 	"crypto/rand"
 	"encoding/base64"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/backup/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.Backup.
@@ -30,6 +37,9 @@ var _ driver.Backup = (*Mock)(nil)
 
 // defaultMaxResults caps a page when the caller requests none.
 const defaultMaxResults = 100
+
+// maxPageResults is the largest MaxResults the service model allows.
+const maxPageResults = 1000
 
 // versionIDBytes is the random byte count behind a base64-encoded VersionId.
 const versionIDBytes = 24
@@ -39,39 +49,97 @@ const (
 	serviceName = "backup"
 	kindVault   = "backup-vault"
 	kindPlan    = "backup-plan"
+
+	kindRecoveryPoint   = "recovery-point"
+	kindLegalHold       = "legal-hold"
+	kindFramework       = "framework"
+	kindReportPlan      = "report-plan"
+	kindRestoreTestPlan = "restore-testing-plan"
 )
 
 // Mock is an in-memory implementation of the AWS Backup control plane. Vaults
-// are keyed by name, plans by plan id and selections by selection id.
+// are keyed by name, plans by plan id, selections by selection id, jobs and
+// legal holds by id, recovery points by ARN, and the rest by name.
 type Mock struct {
+	// mu makes every read-modify-write of the stores atomic. It is never held
+	// while calling another service or another Region's mock.
+	mu sync.RWMutex
+
 	vaults     *memstore.Store[driver.Vault]
 	plans      *memstore.Store[driver.Plan]
 	selections *memstore.Store[driver.Selection]
+
+	points      *memstore.Store[pointRecord]
+	backupJobs  *memstore.Store[backupJobRecord]
+	copyJobs    *memstore.Store[copyJobRecord]
+	restoreJobs *memstore.Store[restoreJobRecord]
+	holds       *memstore.Store[driver.LegalHold]
+	frameworks  *memstore.Store[driver.Framework]
+	reportPlans *memstore.Store[driver.ReportPlan]
+	testPlans   *memstore.Store[driver.RestoreTestingPlan]
+	testSels    *memstore.Store[driver.RestoreTestingSelection]
+	region      *memstore.Cell[driver.RegionSettings]
+	// global is this Region's copy of the account-wide settings, which Account
+	// keeps the same in every Region. Settings is nil until the first update.
+	global *memstore.Cell[driver.GlobalSettings]
+
+	account    Account
+	backends   map[string]ResourceBackend
+	events     awsevents.Emitter
+	monitoring mondriver.Monitoring
+	sns        SNSPublisher
 	opts       *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AWS Backup mock with the given configuration options.
 func New(opts *config.Options) *Mock {
-	return &Mock{
-		vaults:     memstore.New[driver.Vault](),
-		plans:      memstore.New[driver.Plan](),
-		selections: memstore.New[driver.Selection](),
-		opts:       opts,
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	m := &Mock{
+		writes:      writes,
+		vaults:      memstore.New[driver.Vault](counted),
+		plans:       memstore.New[driver.Plan](counted),
+		selections:  memstore.New[driver.Selection](counted),
+		points:      memstore.New[pointRecord](counted),
+		backupJobs:  memstore.New[backupJobRecord](counted),
+		copyJobs:    memstore.New[copyJobRecord](counted),
+		restoreJobs: memstore.New[restoreJobRecord](counted),
+		holds:       memstore.New[driver.LegalHold](counted),
+		frameworks:  memstore.New[driver.Framework](counted),
+		reportPlans: memstore.New[driver.ReportPlan](counted),
+		testPlans:   memstore.New[driver.RestoreTestingPlan](counted),
+		testSels:    memstore.New[driver.RestoreTestingSelection](counted),
+		region:      memstore.NewCell(defaultRegionSettings(), counted),
+		global:      memstore.NewCell(driver.GlobalSettings{}, counted),
+		backends:    map[string]ResourceBackend{},
+		opts:        opts,
 	}
+
+	m.JoinAccount(NewAccount())
+
+	return m
 }
 
 func (m *Mock) now() time.Time {
 	return m.opts.Clock.Now().UTC()
 }
 
+// arn mints the ARN of a resource of the given kind.
+func (m *Mock) arn(kind, id string) string {
+	return idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, kind+":"+id)
+}
+
 // vaultARN mints the stable ARN reported for a backup vault.
 func (m *Mock) vaultARN(name string) string {
-	return idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, kindVault+":"+name)
+	return m.arn(kindVault, name)
 }
 
 // planARN mints the stable ARN reported for a backup plan.
 func (m *Mock) planARN(id string) string {
-	return idgen.AWSARN(serviceName, m.opts.Region, m.opts.AccountID, kindPlan+":"+id)
+	return m.arn(kindPlan, id)
 }
 
 // mintVersionID returns a fresh base64-encoded VersionId. AWS Backup VersionIds
@@ -87,27 +155,43 @@ func mintVersionID() string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// resourceRefFromARN extracts the (kind, key) pair from a backup vault or plan
-// ARN. A vault ARN of the form arn:aws:backup:{region}:{acct}:backup-vault:{name}
-// yields (backup-vault, name); a plan ARN yields (backup-plan, id).
+// resourceRefFromARN splits an AWS Backup ARN into its resource kind and key. A
+// vault ARN of the form arn:aws:backup:{region}:{acct}:backup-vault:{name} yields
+// (backup-vault, name).
 func resourceRefFromARN(arn string) (kind, key string) {
-	const arnParts = 6
-
-	if !strings.Contains(arn, ":"+serviceName+":") {
+	a, ok := parseARN(arn)
+	if !ok || a.service != serviceName {
 		return "", ""
 	}
 
-	parts := strings.SplitN(arn, ":", arnParts+1)
-	if len(parts) <= arnParts {
-		return "", ""
+	kind, key, _ = strings.Cut(a.resource, ":")
+
+	return kind, key
+}
+
+// checkPage rejects a MaxResults outside the range the service model allows. A
+// zero MaxResults means the caller sent none.
+func checkPage(page driver.Page) error {
+	if page.MaxResults < 0 || page.MaxResults > maxPageResults {
+		return invalidParam("maxResults must be between 1 and %d", maxPageResults)
 	}
 
-	resource := parts[arnParts-1]
-	if resource != kindVault && resource != kindPlan {
-		return "", ""
+	return nil
+}
+
+// pageOf returns one page of all and the token of the next one.
+func pageOf[T any](all []T, page driver.Page) (items []T, nextToken string, err error) {
+	err = checkPage(page)
+	if err != nil {
+		return nil, "", err
 	}
 
-	return resource, parts[arnParts]
+	start, end, next, err := paginate(len(all), page)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return all[start:end], next, nil
 }
 
 // paginate returns the offset window and next token for a slice of length n,
@@ -357,4 +441,132 @@ func copyVault(v *driver.Vault) driver.Vault {
 	out.LockDate = copyTime(v.LockDate)
 
 	return out
+}
+
+// Limits the AWS Backup API reference documents.
+const (
+	minStartWindowMinutes = 60
+	maxWindowMinutes      = 52_560_000
+	defaultStartWindow    = 8 * time.Hour
+	defaultCompleteWindow = 7 * hoursPerDay * time.Hour
+
+	minWarmDays      = 1
+	minColdDays      = 90
+	maxRetentionDays = 36_500
+	// removeLifecycle in a lifecycle member means never: an update clears the
+	// member, and a new recovery point is made without it.
+	removeLifecycle = -1
+)
+
+var roleARNPattern = regexp.MustCompile(`^arn:aws[a-z-]*:iam::\d{12}:role/.+$`)
+
+// orEmpty returns in, or an empty value when a Go caller passed nil.
+func orEmpty[T any](in *T) *T {
+	if in == nil {
+		return new(T)
+	}
+
+	return in
+}
+
+func validateRoleARN(arn string) error {
+	if !roleARNPattern.MatchString(arn) {
+		return invalidParam("Invalid IAM role ARN: %s", arn)
+	}
+
+	return nil
+}
+
+// requireParams takes name, value pairs and rejects the first empty value.
+func requireParams(pairs ...string) error {
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if pairs[i+1] == "" {
+			return missingParam(pairs[i] + " is required")
+		}
+	}
+
+	return nil
+}
+
+// firstError returns the first error that is not nil.
+func firstError(errs ...error) error {
+	for _, err := range errs {
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateWindows(start, complete *int64) error {
+	if start != nil && (*start < minStartWindowMinutes || *start > maxWindowMinutes) {
+		return invalidParam("StartWindowMinutes must be between %d and %d", minStartWindowMinutes, maxWindowMinutes)
+	}
+
+	if complete != nil && (*complete < 1 || *complete > maxWindowMinutes) {
+		return invalidParam("CompleteWindowMinutes must be between 1 and %d", maxWindowMinutes)
+	}
+
+	return nil
+}
+
+// dayCount returns a lifecycle member, with an absent one as removeLifecycle.
+func dayCount(d *int64) int64 {
+	if d == nil {
+		return removeLifecycle
+	}
+
+	return *d
+}
+
+// validateLifecycle checks a lifecycle's day counts. A recovery point has to
+// stay in cold storage for at least 90 days.
+func validateLifecycle(lc *driver.Lifecycle) error {
+	if lc == nil {
+		return nil
+	}
+
+	move, del := lc.MoveToColdStorageAfterDays, lc.DeleteAfterDays
+
+	for _, d := range []int64{dayCount(move), dayCount(del)} {
+		if d != removeLifecycle && (d < minWarmDays || d > maxRetentionDays) {
+			return invalidParam("Lifecycle days must be between %d and %d", minWarmDays, maxRetentionDays)
+		}
+	}
+
+	if dayCount(move) == removeLifecycle || dayCount(del) == removeLifecycle {
+		return nil
+	}
+
+	if *del < *move+minColdDays {
+		return invalidParam("DeleteAfterDays must be at least %d days after MoveToColdStorageAfterDays", minColdDays)
+	}
+
+	return nil
+}
+
+// retentionViolation says why a vault's Vault Lock rejects a lifecycle, or "".
+// A recovery point without DeleteAfterDays is kept forever.
+func retentionViolation(v *driver.Vault, lc *driver.Lifecycle) string {
+	if !v.Locked {
+		return ""
+	}
+
+	days := int64(removeLifecycle)
+	if lc != nil {
+		days = dayCount(lc.DeleteAfterDays)
+	}
+
+	forever := days == removeLifecycle
+
+	if v.MinRetentionDays != nil && !forever && days < *v.MinRetentionDays {
+		return "The retention period is shorter than the minimum retention period of the backup vault " + v.Name
+	}
+
+	if v.MaxRetentionDays != nil && (forever || days > *v.MaxRetentionDays) {
+		return "The retention period is longer than the maximum retention period of the backup vault " + v.Name
+	}
+
+	return ""
 }

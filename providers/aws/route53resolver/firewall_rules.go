@@ -2,9 +2,10 @@ package route53resolver
 
 import (
 	"context"
-	"sort"
+	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -13,17 +14,20 @@ func fwRuleKey(groupID, domainListID, qtype string) string {
 	return groupID + "|" + domainListID + "|" + qtype
 }
 
-func cloneFWRule(r *driver.FirewallRule) driver.FirewallRule { return *r }
-
 // ruleFromInput materializes a stored rule from an input, stamping timestamps.
 func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule {
+	blockResponse := in.BlockResponse
+	if in.Action == actionBlock && blockResponse == "" {
+		blockResponse = blockRespNoData
+	}
+
 	return &driver.FirewallRule{
 		FirewallRuleGroupID:             in.FirewallRuleGroupID,
 		FirewallDomainListID:            in.FirewallDomainListID,
 		Name:                            in.Name,
 		Priority:                        in.Priority,
 		Action:                          in.Action,
-		BlockResponse:                   in.BlockResponse,
+		BlockResponse:                   blockResponse,
 		BlockOverrideDomain:             in.BlockOverrideDomain,
 		BlockOverrideDNSType:            in.BlockOverrideDNSType,
 		BlockOverrideTTL:                in.BlockOverrideTTL,
@@ -40,11 +44,6 @@ func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule 
 
 // refreshRuleCount recomputes a rule group's RuleCount. Caller holds m.mu.
 func (m *Mock) refreshRuleCount(groupID string) {
-	g, ok := m.fwRuleGroups.Get(groupID)
-	if !ok {
-		return
-	}
-
 	var n int
 
 	for _, r := range m.fwRules.All() {
@@ -53,7 +52,11 @@ func (m *Mock) refreshRuleCount(groupID string) {
 		}
 	}
 
-	g.RuleCount = i32(n)
+	_, _ = m.fwRuleGroups.Mutate(groupID, func(p **driver.FirewallRuleGroup) error {
+		(*p).RuleCount = i32(n)
+
+		return nil
+	})
 }
 
 func (m *Mock) createRuleLocked(in *driver.FirewallRuleInput) (*driver.FirewallRule, error) {
@@ -66,6 +69,10 @@ func (m *Mock) createRuleLocked(in *driver.FirewallRuleInput) (*driver.FirewallR
 		return nil, errors.Newf(errors.AlreadyExists,
 			"firewall rule already exists in group %q for domain-list %q qtype %q",
 			in.FirewallRuleGroupID, in.FirewallDomainListID, in.Qtype)
+	}
+
+	if err := m.validateFirewallRule(in, ""); err != nil {
+		return nil, err
 	}
 
 	r := m.ruleFromInput(in)
@@ -103,7 +110,7 @@ func (m *Mock) deleteRuleLocked(groupID, domainListID, qtype string) (*driver.Fi
 	m.fwRules.Delete(key)
 	m.refreshRuleCount(groupID)
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 	out.Status = fwStatusDeleting
 
 	return &out, nil
@@ -118,7 +125,7 @@ func (m *Mock) CreateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -127,12 +134,19 @@ func (m *Mock) UpdateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// A missing rule is reported as NotFound before any priority check.
+	if key := fwRuleKey(in.FirewallRuleGroupID, in.FirewallDomainListID, in.Qtype); m.fwRules.Has(key) {
+		if err := m.validateFirewallRule(in, key); err != nil {
+			return nil, err
+		}
+	}
+
 	r, err := m.updateRuleLocked(in)
 	if err != nil {
 		return nil, err
 	}
 
-	out := cloneFWRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -146,33 +160,34 @@ func (m *Mock) DeleteFirewallRule(
 	return m.deleteRuleLocked(groupID, domainListID, qtype)
 }
 
-func (m *Mock) ListFirewallRules(_ context.Context, groupID string) ([]driver.FirewallRule, error) {
+func (m *Mock) ListFirewallRules(
+	_ context.Context, groupID string, o driver.ListOptions,
+) ([]driver.FirewallRule, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	out := make([]driver.FirewallRule, 0)
-
-	for _, r := range m.fwRules.All() {
-		if r.FirewallRuleGroupID == groupID {
-			out = append(out, cloneFWRule(r))
-		}
+	size, err := pageSize(o, boundsDefault)
+	if err != nil {
+		return nil, "", err
 	}
 
-	// Deterministic order: by priority, then a stable tiebreaker on
-	// (domain-list, qtype) so equal-priority rules never reorder across calls.
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].Priority != out[j].Priority {
-			return out[i].Priority < out[j].Priority
-		}
+	stored, _, _ := pagination.StorePage(m.fwRules, groupID+"|", "", 0, nil)
 
-		if out[i].FirewallDomainListID != out[j].FirewallDomainListID {
-			return out[i].FirewallDomainListID < out[j].FirewallDomainListID
-		}
+	out := make([]driver.FirewallRule, 0, len(stored))
+	for _, r := range stored {
+		out = append(out, *r.Clone())
+	}
 
-		return out[i].Qtype < out[j].Qtype
-	})
+	// Rules list by priority; domain list and qtype (the rest of the key)
+	// break ties, so a page ends at a position the next one starts after.
+	page, next, err := pagination.SortedPage(out, func(r driver.FirewallRule) []string {
+		return []string{pagination.IntPosition(int64(r.Priority)), r.FirewallDomainListID, r.Qtype}
+	}, pagination.Ascending, o.NextToken, size)
+	if err != nil {
+		return nil, "", driver.ErrInvalidNextToken()
+	}
 
-	return out, nil
+	return page, next, nil
 }
 
 // BatchCreateFirewallRules is atomic: it validates every entry (group exists,
@@ -185,6 +200,7 @@ func (m *Mock) BatchCreateFirewallRules(
 	defer m.mu.Unlock()
 
 	seen := make(map[string]struct{}, len(in))
+	seenPrio := make(map[string]struct{}, len(in))
 
 	for i := range in {
 		if !m.fwRuleGroups.Has(in[i].FirewallRuleGroupID) {
@@ -196,6 +212,18 @@ func (m *Mock) BatchCreateFirewallRules(
 			return nil, errors.Newf(errors.AlreadyExists,
 				"duplicate firewall rule in group %q for domain-list %q qtype %q",
 				in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype)
+		}
+
+		prio := in[i].FirewallRuleGroupID + "|" + strconv.Itoa(int(in[i].Priority))
+		if _, dup := seenPrio[prio]; dup {
+			return nil, validationErr("duplicate Priority %d in batch for firewall rule group %q",
+				in[i].Priority, in[i].FirewallRuleGroupID)
+		}
+
+		seenPrio[prio] = struct{}{}
+
+		if err := m.validateFirewallRule(&in[i], ""); err != nil {
+			return nil, err
 		}
 
 		seen[key] = struct{}{}
@@ -211,7 +239,7 @@ func (m *Mock) applyRuleBatch(in []driver.FirewallRuleInput) []driver.FirewallRu
 
 	for i := range in {
 		r := m.ruleFromInput(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 
 		m.fwRules.Set(fwRuleKey(in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype), r)
 		m.refreshRuleCount(in[i].FirewallRuleGroupID)
@@ -237,11 +265,15 @@ func (m *Mock) BatchUpdateFirewallRules(
 		}
 	}
 
+	if err := m.validateBatchPriorities(in); err != nil {
+		return nil, err
+	}
+
 	out := make([]driver.FirewallRule, 0, len(in))
 
 	for i := range in {
 		r, _ := m.updateRuleLocked(&in[i])
-		out = append(out, cloneFWRule(r))
+		out = append(out, *r.Clone())
 	}
 
 	return out, nil
@@ -270,4 +302,40 @@ func (m *Mock) BatchDeleteFirewallRules(
 	}
 
 	return out, nil
+}
+
+// validateBatchPriorities checks that applying every update leaves each rule
+// group with unique, positive priorities. Priorities are checked against the
+// final state so a batch may swap two rules' priorities.
+func (m *Mock) validateBatchPriorities(in []driver.FirewallRuleInput) error {
+	type slot struct {
+		group string
+		prio  int32
+	}
+
+	final := make(map[string]slot)
+	for key, r := range m.fwRules.All() {
+		final[key] = slot{r.FirewallRuleGroupID, r.Priority}
+	}
+
+	for i := range in {
+		if in[i].Priority < minFirewallRulePriority {
+			return validationErr("Priority must be a positive integer, got %d", in[i].Priority)
+		}
+
+		final[fwRuleKey(in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype)] =
+			slot{in[i].FirewallRuleGroupID, in[i].Priority}
+	}
+
+	seen := make(map[slot]struct{}, len(final))
+
+	for _, sl := range final {
+		if _, dup := seen[sl]; dup {
+			return validationErr("Priority %d is used by more than one rule in firewall rule group %q", sl.prio, sl.group)
+		}
+
+		seen[sl] = struct{}{}
+	}
+
+	return nil
 }

@@ -10,14 +10,15 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 func newGCPSDKService(t *testing.T) *cloudfunctions.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -45,6 +46,7 @@ func TestSDKCloudFunctionsCreateGetListDelete(t *testing.T) {
 		EntryPoint:        "Hello",
 		AvailableMemoryMb: 128,
 		Timeout:           "60s",
+		HttpsTrigger:      &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -158,8 +160,8 @@ func TestSDKCloudFunctionsCreateDefaults(t *testing.T) {
 }
 
 func TestSDKCloudFunctionsCall(t *testing.T) {
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	srv := gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions, ResourceIAM: cloud.ResourceIAM})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -175,8 +177,9 @@ func TestSDKCloudFunctionsCall(t *testing.T) {
 	parent := "projects/demo/locations/us-central1"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:    parent + "/functions/echo",
-		Runtime: "go121",
+		Name:         parent + "/functions/echo",
+		Runtime:      "go121",
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(context.Background()).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 
-	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -64,19 +63,34 @@ type cacheParameterGroupStatusXML struct {
 }
 
 type cacheClusterXML struct {
-	CacheClusterID          string                        `xml:"CacheClusterId"`
-	CacheClusterStatus      string                        `xml:"CacheClusterStatus"`
-	ReplicationGroupID      string                        `xml:"ReplicationGroupId,omitempty"`
-	AutoMinorVersionUpgrade bool                          `xml:"AutoMinorVersionUpgrade"`
-	CacheNodeType           string                        `xml:"CacheNodeType,omitempty"`
-	Engine                  string                        `xml:"Engine,omitempty"`
-	EngineVersion           string                        `xml:"EngineVersion,omitempty"`
-	NumCacheNodes           int                           `xml:"NumCacheNodes,omitempty"`
-	CacheClusterCreateAt    string                        `xml:"CacheClusterCreateTime,omitempty"`
-	ARN                     string                        `xml:"ARN,omitempty"`
-	CacheParameterGroup     *cacheParameterGroupStatusXML `xml:"CacheParameterGroup,omitempty"`
-	ConfigurationEndpt      *endpointXML                  `xml:"ConfigurationEndpoint,omitempty"`
-	CacheNodes              *cacheNodesXML                `xml:"CacheNodes,omitempty"`
+	CacheClusterID           string                        `xml:"CacheClusterId"`
+	CacheClusterStatus       string                        `xml:"CacheClusterStatus"`
+	ReplicationGroupID       string                        `xml:"ReplicationGroupId,omitempty"`
+	CacheSubnetGroupName     string                        `xml:"CacheSubnetGroupName,omitempty"`
+	AutoMinorVersionUpgrade  bool                          `xml:"AutoMinorVersionUpgrade"`
+	AtRestEncryptionEnabled  bool                          `xml:"AtRestEncryptionEnabled"`
+	TransitEncryptionEnabled bool                          `xml:"TransitEncryptionEnabled"`
+	AuthTokenEnabled         bool                          `xml:"AuthTokenEnabled"`
+	CacheNodeType            string                        `xml:"CacheNodeType,omitempty"`
+	Engine                   string                        `xml:"Engine,omitempty"`
+	EngineVersion            string                        `xml:"EngineVersion,omitempty"`
+	NumCacheNodes            int                           `xml:"NumCacheNodes,omitempty"`
+	CacheClusterCreateAt     string                        `xml:"CacheClusterCreateTime,omitempty"`
+	ARN                      string                        `xml:"ARN,omitempty"`
+	CacheParameterGroup      *cacheParameterGroupStatusXML `xml:"CacheParameterGroup,omitempty"`
+	ConfigurationEndpt       *endpointXML                  `xml:"ConfigurationEndpoint,omitempty"`
+	CacheNodes               *cacheNodesXML                `xml:"CacheNodes,omitempty"`
+
+	SecurityGroups             []securityGroupMembershipXML `xml:"SecurityGroups>member,omitempty"`
+	SnapshotRetentionLimit     int                          `xml:"SnapshotRetentionLimit"`
+	SnapshotWindow             string                       `xml:"SnapshotWindow,omitempty"`
+	PreferredMaintenanceWindow string                       `xml:"PreferredMaintenanceWindow,omitempty"`
+}
+
+// securityGroupMembershipXML mirrors AWS's SecurityGroupMembership.
+type securityGroupMembershipXML struct {
+	SecurityGroupID string `xml:"SecurityGroupId"`
+	Status          string `xml:"Status"`
 }
 
 // --- response envelopes, one per Action ---
@@ -118,6 +132,7 @@ type cacheClustersXML struct {
 }
 
 type describeCacheClustersResult struct {
+	Marker        string           `xml:"Marker,omitempty"`
 	CacheClusters cacheClustersXML `xml:"CacheClusters"`
 }
 
@@ -268,9 +283,18 @@ func splitEndpoint(endpoint string) *endpointXML {
 
 // toCacheClusterXML converts a driver CacheInfo into its ElastiCache XML shape.
 // A Memcached cluster reports NumCacheNodes nodes (Redis reports 1); a
-// CacheNode carrying the endpoint is emitted per node (DescribeCacheClusters
-// populates them only when ShowCacheNodeInfo is set, but including them
-// unconditionally is harmless).
+// CacheNode carrying the endpoint is emitted per node. DescribeCacheClusters
+// omits these nodes unless ShowCacheNodeInfo is true.
+// cacheNodeIDAt is the id of the i-th (1-based) node: the stored id after a
+// Memcached resize, else the default "0001".."NNNN" numbering.
+func cacheNodeIDAt(info *cachedriver.CacheInfo, i, numNodes int) string {
+	if len(info.CacheNodeIDs) == numNodes {
+		return info.CacheNodeIDs[i-1]
+	}
+
+	return fmt.Sprintf("%04d", i)
+}
+
 func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 	numNodes := info.NumCacheNodes
 	if numNodes < 1 {
@@ -286,16 +310,28 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 	}
 
 	out := cacheClusterXML{
-		CacheClusterID:          info.Name,
-		CacheClusterStatus:      info.Status,
-		ReplicationGroupID:      info.ReplicationGroupID,
-		AutoMinorVersionUpgrade: info.AutoMinorVersionUpgrade,
-		CacheNodeType:           info.NodeType,
-		Engine:                  info.Engine,
-		EngineVersion:           info.EngineVersion,
-		NumCacheNodes:           numNodes,
-		CacheClusterCreateAt:    info.CreatedAt,
-		ARN:                     info.ARN,
+		CacheClusterID:           info.Name,
+		CacheClusterStatus:       info.Status,
+		ReplicationGroupID:       info.ReplicationGroupID,
+		CacheSubnetGroupName:     info.SubnetGroupName,
+		AutoMinorVersionUpgrade:  info.AutoMinorVersionUpgrade,
+		AtRestEncryptionEnabled:  info.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled: info.TransitEncryptionEnabled,
+		AuthTokenEnabled:         info.AuthTokenEnabled,
+		CacheNodeType:            info.NodeType,
+		Engine:                   info.Engine,
+		EngineVersion:            info.EngineVersion,
+		NumCacheNodes:            numNodes,
+		CacheClusterCreateAt:     info.CreatedAt,
+		ARN:                      info.ARN,
+
+		SnapshotRetentionLimit:     info.SnapshotRetentionLimit,
+		SnapshotWindow:             info.SnapshotWindow,
+		PreferredMaintenanceWindow: info.PreferredMaintenanceWindow,
+	}
+
+	for _, id := range info.SecurityGroupIDs {
+		out.SecurityGroups = append(out.SecurityGroups, securityGroupMembershipXML{SecurityGroupID: id, Status: "active"})
 	}
 
 	if info.Engine != "" {
@@ -303,7 +339,7 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		// otherwise report the engine family's default (default.<family>).
 		paramGroup := info.ParameterGroupName
 		if paramGroup == "" {
-			paramGroup = ecprovider.DefaultParameterGroupName(info.Engine, info.EngineVersion)
+			paramGroup = cachedriver.DefaultParameterGroupName(info.Engine, info.EngineVersion)
 		}
 
 		out.CacheParameterGroup = &cacheParameterGroupStatusXML{
@@ -330,7 +366,7 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		nodes := make([]cacheNodeXML, 0)
 		for i := 1; i <= numNodes; i++ {
 			nodes = append(nodes, cacheNodeXML{
-				CacheNodeID:              fmt.Sprintf("%04d", i),
+				CacheNodeID:              cacheNodeIDAt(info, i, numNodes),
 				CacheNodeStatus:          info.Status,
 				CacheNodeCreateTime:      info.CreatedAt,
 				Endpoint:                 ep,

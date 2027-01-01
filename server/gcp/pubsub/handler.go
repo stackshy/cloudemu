@@ -11,27 +11,24 @@
 //	             modifyPushConfig/seek, getIamPolicy/setIamPolicy/testIamPermissions
 //	snapshots    create/get/list/delete
 //
-// Topic existence and labels are backed by the portable messagequeue driver;
-// Pub/Sub-native delivery (independent fan-out per subscription, publish-time
-// stamping, ordering keys, snapshots, seek, IAM) is modeled in this handler
-// because that behavior does not map onto the SQS-style driver.
+// The provider holds the topics with their message logs, the schemas, the
+// subscriptions with their cursors and the snapshots. The delivery to push
+// endpoints and triggers is still in this handler.
 package pubsub
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -40,6 +37,7 @@ const (
 	resTopics        = "topics"
 	resSubscriptions = "subscriptions"
 	resSnapshots     = "snapshots"
+	resSchemas       = "schemas"
 
 	verbGetIamPolicy       = "getIamPolicy"
 	verbSetIamPolicy       = "setIamPolicy"
@@ -50,18 +48,16 @@ const (
 	reasonMethodNotAllowed   = "METHOD_NOT_ALLOWED"
 	reasonAlreadyExists      = "ALREADY_EXISTS"
 	reasonFailedPrecondition = "FAILED_PRECONDITION"
-	reasonInternal           = "INTERNAL"
 
 	contentTypeJSON = "application/json"
-	maxBodyBytes    = 5 << 20
 
 	partsTypeOnly = 2 // /v1/projects/{p}/{type}
 	partsResource = 3 // /v1/projects/{p}/{type}/{name}
 	partsNested   = 4 // /v1/projects/{p}/{type}/{name}/{subtype}
 )
 
-// Matches accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts /v1/projects/{p}/{topics|subscriptions|snapshots}[...].
+func (*Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -73,7 +69,14 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	t, _ := splitColon(parts[1])
 
-	return t == resTopics || t == resSubscriptions || t == resSnapshots
+	return t == resTopics || t == resSubscriptions || t == resSnapshots || t == resSchemas
+}
+
+// Routes declares the topics, subscriptions, snapshots and schemas.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.PubSubAPI,
+		sharedpath.ProjectRoutes("pubsub", h.claims, resTopics, resSubscriptions, resSnapshots, resSchemas,
+			resSchemas+":"+verbValidate, resSchemas+":validateMessage"))
 }
 
 // ServeHTTP routes by URL shape.
@@ -85,8 +88,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	project := parts[0]
-	r = r.WithContext(projectctx.WithProject(r.Context(), project))
+	r = r.WithContext(scope.WithProject(r.Context(), project))
 	bareType, typeAction := splitColon(parts[1])
+
+	if bareType == resSchemas {
+		h.serveSchemas(w, r, parts, typeAction)
+		return
+	}
 
 	if len(parts) == partsTypeOnly {
 		if typeAction != "" {
@@ -94,7 +102,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		h.serveCollection(w, r, project, bareType)
+		h.serveCollection(w, r, bareType)
 
 		return
 	}
@@ -104,24 +112,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 4-segment nested collections: topics/{t}/subscriptions|snapshots.
 	if len(parts) >= partsNested {
 		sub, _ := splitColon(parts[3])
-		h.serveNested(w, r, project, bareType, name, sub)
+		h.serveNested(w, r, bareType, name, sub)
 
 		return
 	}
 
 	switch bareType {
 	case resTopics:
-		h.serveTopic(w, r, project, name, action)
+		h.serveTopic(w, r, name, action)
 	case resSubscriptions:
-		h.serveSubscription(w, r, project, name, action)
+		h.serveSubscription(w, r, name, action)
 	case resSnapshots:
-		h.serveSnapshot(w, r, project, name, action)
+		h.serveSnapshot(w, r, name, action)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown resource type: "+bareType)
 	}
 }
 
-func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, project, resType string) {
+func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, resType string) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
 		return
@@ -129,18 +137,18 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, projec
 
 	switch resType {
 	case resTopics:
-		h.listTopics(w, r, project)
+		h.listTopics(w, r)
 	case resSubscriptions:
-		h.listSubscriptions(w, r, project)
+		h.listSubscriptions(w, r)
 	case resSnapshots:
-		h.listSnapshots(w, r, project)
+		h.listSnapshots(w, r)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unknown collection type")
 	}
 }
 
 // serveNested handles topics/{t}/subscriptions and topics/{t}/snapshots list.
-func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, project, bareType, name, sub string) {
+func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, bareType, name, sub string) {
 	if bareType != resTopics || r.Method != http.MethodGet {
 		writeError(w, http.StatusNotFound, reasonNotFound, "unsupported nested path")
 		return
@@ -148,256 +156,13 @@ func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, project, b
 
 	switch sub {
 	case resSubscriptions:
-		h.listTopicSubscriptions(w, r, project, name)
+		h.listTopicSubscriptions(w, r, name)
 	case resSnapshots:
-		h.listTopicSnapshots(w, project, name)
+		h.listTopicSnapshots(w, r, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unsupported nested collection: "+sub)
 	}
 }
-
-// ---------- Topics ----------
-
-func (h *Handler) serveTopic(w http.ResponseWriter, r *http.Request, project, name, action string) {
-	switch action {
-	case "publish":
-		h.publish(w, r, project, name)
-		return
-	case verbGetIamPolicy, verbSetIamPolicy, verbTestIamPermissions:
-		h.serveIam(w, r, resTopics, name, action)
-		return
-	}
-
-	switch r.Method {
-	case http.MethodPut:
-		h.createTopic(w, r, project, name)
-	case http.MethodGet:
-		h.getTopic(w, r, project, name)
-	case http.MethodPatch:
-		h.patchTopic(w, r, project, name)
-	case http.MethodDelete:
-		h.deleteTopic(w, r, name)
-	default:
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-	}
-}
-
-func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, project, name string) {
-	var body topic
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
-		return
-	}
-
-	info, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: name, Tags: body.Labels})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	h.mu.Lock()
-	ts := h.topicLog(h.key(r, name))
-	ts.labels = copyLabels(info.Tags)
-	ts.labelsSet = true
-	ts.msgRetentionDuration = body.MessageRetentionDuration
-	ts.schemaSettings = body.SchemaSettings
-	ts.kmsKeyName = body.KmsKeyName
-	ts.messageStoragePolicy = body.MessageStoragePolicy
-	ts.satisfiesPzs = body.SatisfiesPzs
-	h.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, h.topicView(project, name, info.Tags))
-}
-
-func (h *Handler) getTopic(w http.ResponseWriter, r *http.Request, project, name string) {
-	q, err := h.findQueueByName(r, name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, h.topicView(project, q.Name, q.Tags))
-}
-
-// patchTopic applies topics.patch: only the fields named by updateMask are
-// merged. Labels are the modeled updatable field.
-func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, name string) {
-	var req updateTopicRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	q, err := h.findQueueByName(r, name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	masks := maskFromRequest(r, req.UpdateMask)
-	if len(masks) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "updateMask must be specified and non-empty")
-		return
-	}
-
-	h.mu.Lock()
-	ts := h.topicLog(h.key(r, name))
-
-	if !ts.labelsSet {
-		ts.labels = copyLabels(q.Tags)
-		ts.labelsSet = true
-	}
-
-	applyTopicMask(ts, &req.Topic, masks)
-	h.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, h.topicView(project, name, q.Tags))
-}
-
-// applyTopicMask merges the fields named by masks from src into the stored topic
-// state. Unmodeled mask paths are ignored (mirrors real topics.patch tolerance).
-func applyTopicMask(ts *topicState, src *topic, masks []string) {
-	for _, m := range masks {
-		switch m {
-		case "labels":
-			ts.labels = copyLabels(src.Labels)
-		case "messageRetentionDuration":
-			ts.msgRetentionDuration = src.MessageRetentionDuration
-		case "schemaSettings":
-			ts.schemaSettings = src.SchemaSettings
-		case "kmsKeyName":
-			ts.kmsKeyName = src.KmsKeyName
-		case "messageStoragePolicy":
-			ts.messageStoragePolicy = src.MessageStoragePolicy
-		}
-	}
-}
-
-func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name string) {
-	q, err := h.findQueueByName(r, name)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if err := h.mq.DeleteQueue(r.Context(), q.URL); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	// Detach subscriptions from the deleted topic (real Pub/Sub reports their
-	// topic as "_deleted-topic_"). The message log is kept so already-published
-	// messages can still drain.
-	topicKey := h.key(r, name)
-
-	h.mu.Lock()
-	for _, sub := range h.subs {
-		if sub.topic == topicKey {
-			sub.cfg.Topic = deletedTopicName
-		}
-	}
-	h.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
-func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, project string) {
-	queues, err := h.mq.ListQueues(r.Context(), "")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	items := make([]topic, 0, len(queues))
-	for i := range queues {
-		items = append(items, h.topicView(project, queues[i].Name, queues[i].Tags))
-	}
-
-	page, err := pagination.PaginateSorted(items, func(a, b topic) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, listTopicsResponse{Topics: page.Items, NextPageToken: page.NextPageToken})
-}
-
-func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	var req publishRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	if _, err := h.findQueueByName(r, name); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	publishTime := time.Now().UTC()
-	out := publishResponse{MessageIDs: make([]string, 0, len(req.Messages))}
-	delivery := make([]publishedMessage, 0, len(req.Messages))
-
-	// Store every message on the topic log first, capturing its index (for
-	// push auto-ack) and wire shape (for push / function delivery).
-	topicKey := h.key(r, name)
-
-	h.mu.Lock()
-	ts := h.topicLog(topicKey)
-
-	for i := range req.Messages {
-		sm := storedMessage{
-			body:        decodeData(req.Messages[i].Data),
-			attributes:  req.Messages[i].Attributes,
-			orderingKey: req.Messages[i].OrderingKey,
-			publishTime: publishTime,
-		}
-		id := h.appendMessageLocked(topicKey, &sm)
-		out.MessageIDs = append(out.MessageIDs, id)
-		delivery = append(delivery, publishedMessage{idx: len(ts.messages) - 1, msg: buildPubsubMessage(id, &sm)})
-	}
-
-	pushSubs := h.pushSubscribersLocked(topicKey)
-	h.mu.Unlock()
-
-	// Fan out to push endpoints and event-triggered functions outside the lock,
-	// best-effort: a slow or failing target never fails the publish.
-	h.dispatchPublished(r.Context(), project, name, delivery, pushSubs)
-
-	writeJSON(w, http.StatusOK, out)
-}
-
-// PublishMessage publishes one message to a topic programmatically, mirroring
-// the publish() HTTP path: the message is appended to the topic log (so pull
-// subscriptions receive it) and fanned out to push endpoints and event-
-// triggered functions. It backs cross-service publishers (e.g. a Cloud
-// Monitoring pubsub notification channel) that publish without an HTTP request.
-// Best-effort: it returns the assigned message id and never fails the caller.
-func (h *Handler) PublishMessage(
-	ctx context.Context, project, topic string, data []byte, attributes map[string]string,
-) string {
-	publishTime := time.Now().UTC()
-	sm := storedMessage{body: string(data), attributes: attributes, publishTime: publishTime}
-
-	topicKey := h.keyFor(project, topic)
-
-	h.mu.Lock()
-	ts := h.topicLog(topicKey)
-	id := h.appendMessageLocked(topicKey, &sm)
-	delivery := []publishedMessage{{idx: len(ts.messages) - 1, msg: buildPubsubMessage(id, &sm)}}
-	pushSubs := h.pushSubscribersLocked(topicKey)
-	h.mu.Unlock()
-
-	h.dispatchPublished(ctx, project, topic, delivery, pushSubs)
-
-	return id
-}
-
-// ---------- helpers ----------
 
 func splitPath(p string) []string {
 	rest := strings.TrimPrefix(p, pathPrefix)
@@ -429,33 +194,6 @@ func snapshotName(project, name string) string {
 	return "projects/" + project + "/snapshots/" + name
 }
 
-// topicView builds a topic response: name plus the effective labels (the
-// handler-side override set on create/patch when present, otherwise the
-// messagequeue driver's tags) and the extended fields persisted on create/patch.
-func (h *Handler) topicView(project, name string, fallbackTags map[string]string) topic {
-	t := topic{Name: topicName(project, name), Labels: fallbackTags}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	ts, ok := h.topics[h.keyFor(project, name)]
-	if !ok {
-		return t
-	}
-
-	if ts.labelsSet {
-		t.Labels = ts.labels
-	}
-
-	t.MessageRetentionDuration = ts.msgRetentionDuration
-	t.SchemaSettings = ts.schemaSettings
-	t.KmsKeyName = ts.kmsKeyName
-	t.MessageStoragePolicy = ts.messageStoragePolicy
-	t.SatisfiesPzs = ts.satisfiesPzs
-
-	return t
-}
-
 // maskFromRequest resolves the patch field mask, preferring the JSON body
 // updateMask (Go SDK path) and falling back to the ?updateMask= query parameter
 // that terraform and gcloud send. GCP field masks are comma-separated.
@@ -482,19 +220,6 @@ func parseMask(mask string) []string {
 	return out
 }
 
-func copyLabels(src map[string]string) map[string]string {
-	if src == nil {
-		return nil
-	}
-
-	dst := make(map[string]string, len(src))
-	for k, v := range src {
-		dst[k] = v
-	}
-
-	return dst
-}
-
 // shortName returns the trailing segment of a resource path.
 func shortName(full string) string {
 	if i := strings.LastIndex(full, "/"); i >= 0 {
@@ -502,21 +227,6 @@ func shortName(full string) string {
 	}
 
 	return full
-}
-
-func (h *Handler) findQueueByName(r *http.Request, name string) (*mqdriver.QueueInfo, error) {
-	queues, err := h.mq.ListQueues(r.Context(), "")
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range queues {
-		if queues[i].Name == name {
-			return &queues[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "%s not found", name)
 }
 
 func pageSize(r *http.Request) int {
@@ -533,40 +243,25 @@ func encodeData(raw string) string {
 	return base64.StdEncoding.EncodeToString([]byte(raw))
 }
 
-// decodeData tolerates unencoded payloads: some test clients send raw JSON.
-func decodeData(data string) string {
-	if b, err := base64.StdEncoding.DecodeString(data); err == nil {
-		return string(b)
-	}
-
-	return data
-}
-
-func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
-		return false
-	}
-
-	return true
-}
-
 func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	writeJSON(w, status, map[string]any{
-		"error": map[string]any{
-			"code":    status,
-			"message": msg,
-			"status":  reason,
-		},
-	})
+func writeError(w http.ResponseWriter, status int, reason, msg string, details ...any) {
+	wire.NoteError(w, reason, msg)
+
+	body := map[string]any{
+		"code":    status,
+		"message": msg,
+		"status":  reason,
+	}
+	if len(details) > 0 {
+		body["details"] = details
+	}
+
+	writeJSON(w, status, map[string]any{"error": body})
 }
 
 // writeErr maps a CloudEmu canonical error to the matching GCP HTTP status and
@@ -576,18 +271,6 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 // which never leak the internal error-taxonomy name into the message an SDK
 // surfaces to the caller.
 func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, reasonNotFound, msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, reasonAlreadyExists, msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, reasonFailedPrecondition, msg)
-	default:
-		writeError(w, http.StatusInternalServerError, reasonInternal, msg)
-	}
+	e := gcprest.Errors().Resolve(err)
+	writeError(w, e.HTTP, e.Status, cerrors.Message(err))
 }

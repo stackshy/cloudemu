@@ -119,7 +119,7 @@ func validatePutDocument(d *driver.PutDocument) error {
 // synchronously (PROCESSING first under async settling). A document the service
 // cannot ingest comes back in the returned failures with an InvalidRequest code
 // instead of failing the whole batch. Putting an existing id replaces it.
-func (m *Mock) BatchPutDocument(_ context.Context, in *driver.PutDocumentsInput) ([]driver.FailedDocument, error) {
+func (m *Mock) BatchPutDocument(ctx context.Context, in *driver.PutDocumentsInput) ([]driver.FailedDocument, error) {
 	if err := validatePutDocuments(in); err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func (m *Mock) BatchPutDocument(_ context.Context, in *driver.PutDocumentsInput)
 		m.beginSettle(docSettleKey(key), driver.DocStatusProcessing)
 	}
 
-	m.recordIndexedMetrics(in.IndexID, len(in.Documents)-len(failed), len(failed))
+	m.recordIndexedMetrics(ctx, in.IndexID, len(in.Documents)-len(failed), len(failed))
 
 	return failed, nil
 }
@@ -188,7 +188,7 @@ func failedDoc(id, msg string) driver.FailedDocument {
 // BatchDeleteDocument removes documents from an index. Ids that are not in the
 // index are ignored, as in the real service, and a later BatchGetDocumentStatus
 // reports them NOT_FOUND.
-func (m *Mock) BatchDeleteDocument(_ context.Context, in *driver.DeleteDocumentsInput) ([]driver.FailedDocument, error) {
+func (m *Mock) BatchDeleteDocument(ctx context.Context, in *driver.DeleteDocumentsInput) ([]driver.FailedDocument, error) {
 	if err := validateDocumentIDs("DocumentIdList", in.IndexID, in.DocumentIDs); err != nil {
 		return nil, err
 	}
@@ -218,7 +218,7 @@ func (m *Mock) BatchDeleteDocument(_ context.Context, in *driver.DeleteDocuments
 	}
 
 	if t := in.MetricTarget; t != nil {
-		m.addDeletedMetric(in.IndexID, t, deleted)
+		m.addDeletedMetric(ctx, in.IndexID, t, deleted)
 	}
 
 	return []driver.FailedDocument{}, nil

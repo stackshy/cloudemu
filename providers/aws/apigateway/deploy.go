@@ -21,32 +21,46 @@ func (m *Mock) CreateDeployment(
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Deployment
 
-	if err := validateDeployable(ad.resources); err != nil {
-		return nil, err
-	}
-
-	if in.StageName != "" {
-		if err := validateStageName(in.StageName); err != nil {
-			return nil, err
+	editErr := m.editAPI(ad, func(ad *apiData) error {
+		if err := validateDeployable(ad.resources); err != nil {
+			return err
 		}
-	}
 
-	dep := &driver.Deployment{
-		ID: genID(), RestAPIID: restAPIID, Description: in.Description, CreatedDate: m.now(),
-	}
-	ad.deployments[dep.ID] = dep
-	ad.trees[dep.ID] = copyTree(ad.resources)
+		if in.StageName != "" {
+			if err := validateStageName(in.StageName); err != nil {
+				return err
+			}
 
-	if in.StageName != "" {
-		m.deployToStage(ad, dep.ID, &in)
-	}
+			if err := validateStageVariables(in.Variables); err != nil {
+				return err
+			}
 
-	out := *dep
+			// The variables are merged into an existing stage's, which may push it over the limit.
+			if st, ok := ad.stages[in.StageName]; ok && mergedVariableCount(st.Variables, in.Variables) > maxStageVariables {
+				return cerrors.New(cerrors.InvalidArgument, msgStageVariableLimits)
+			}
+		}
 
-	return &out, nil
+		dep := &driver.Deployment{
+			ID: genID(), RestAPIID: restAPIID, Description: in.Description, CreatedDate: m.now(),
+		}
+		ad.deployments[dep.ID] = dep
+		ad.trees[dep.ID] = copyTree(ad.resources)
+
+		if in.StageName != "" {
+			m.deployToStage(ad, dep.ID, &in)
+		}
+
+		out := *dep
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // deployToStage points the named stage at deploymentID, creating the stage
@@ -116,9 +130,6 @@ func (m *Mock) GetDeployments(_ context.Context, restAPIID string) ([]driver.Dep
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	out := make([]driver.Deployment, 0, len(ad.deployments))
 	for _, d := range ad.deployments {
 		out = append(out, *d)
@@ -144,9 +155,6 @@ func (m *Mock) GetDeployment(_ context.Context, restAPIID, deploymentID string) 
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	d, ok := ad.deployments[deploymentID]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
@@ -168,24 +176,23 @@ func (m *Mock) DeleteDeployment(_ context.Context, restAPIID, deploymentID strin
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	if _, ok := ad.deployments[deploymentID]; !ok {
-		return cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
-	}
-
-	for _, st := range ad.stages {
-		if st.DeploymentID == deploymentID {
-			return cerrors.New(cerrors.FailedPrecondition,
-				"Active stages pointing to this deployment must be moved or deleted")
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.deployments[deploymentID]; !ok {
+			return cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
 		}
-	}
 
-	delete(ad.deployments, deploymentID)
-	delete(ad.trees, deploymentID)
+		for _, st := range ad.stages {
+			if st.DeploymentID == deploymentID {
+				return cerrors.New(cerrors.FailedPrecondition,
+					"Active stages pointing to this deployment must be moved or deleted")
+			}
+		}
 
-	return nil
+		delete(ad.deployments, deploymentID)
+		delete(ad.trees, deploymentID)
+
+		return nil
+	})
 }
 
 // CreateStage points a named stage at an existing deployment.
@@ -198,36 +205,46 @@ func (m *Mock) CreateStage(_ context.Context, restAPIID string, in driver.Create
 		return nil, cerrors.New(cerrors.InvalidArgument, "deploymentId is required")
 	}
 
+	if err := validateStageVariables(in.Variables); err != nil {
+		return nil, err
+	}
+
 	ad, err := m.getAPI(restAPIID)
 	if err != nil {
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	var result *driver.Stage
 
-	if _, ok := ad.deployments[in.DeploymentID]; !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
-	}
+	err = m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.deployments[in.DeploymentID]; !ok {
+			return cerrors.New(cerrors.NotFound, msgDeploymentNotFound)
+		}
 
-	if _, exists := ad.stages[in.StageName]; exists {
-		return nil, cerrors.New(cerrors.AlreadyExists, msgStageExists)
-	}
+		if _, exists := ad.stages[in.StageName]; exists {
+			return cerrors.New(cerrors.AlreadyExists, msgStageExists)
+		}
 
-	if _, ok := ad.docVersions[in.DocumentationVersion]; in.DocumentationVersion != "" && !ok {
-		return nil, cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
-	}
+		if _, ok := ad.docVersions[in.DocumentationVersion]; in.DocumentationVersion != "" && !ok {
+			return cerrors.New(cerrors.NotFound, msgDocVersionNotFound)
+		}
 
-	st := &driver.Stage{
-		StageName: in.StageName, RestAPIID: restAPIID, DeploymentID: in.DeploymentID,
-		Description: in.Description, CreatedDate: m.now(), Variables: copyStrMap(in.Variables),
-		DocumentationVersion: in.DocumentationVersion,
-	}
-	ad.stages[in.StageName] = st
+		st := &driver.Stage{
+			StageName: in.StageName, RestAPIID: restAPIID, DeploymentID: in.DeploymentID,
+			Description: in.Description, CreatedDate: m.now(), Variables: copyStrMap(in.Variables),
+			DocumentationVersion: in.DocumentationVersion, Tags: copyStrMap(in.Tags),
+			TracingEnabled: in.TracingEnabled, CacheClusterEnabled: in.CacheClusterEnabled, CacheClusterSize: in.CacheClusterSize,
+		}
+		ad.stages[in.StageName] = st
 
-	out := copyStage(st)
+		out := copyStage(st)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 // GetStages lists every stage of a REST API.
@@ -238,9 +255,6 @@ func (m *Mock) GetStages(_ context.Context, restAPIID string) ([]driver.Stage, e
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	out := make([]driver.Stage, 0, len(ad.stages))
 	for _, s := range ad.stages {
@@ -260,16 +274,15 @@ func (m *Mock) DeleteStage(_ context.Context, restAPIID, stageName string) error
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.stages[stageName]; !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stageName)
+		}
 
-	if _, ok := ad.stages[stageName]; !ok {
-		return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stageName)
-	}
+		delete(ad.stages, stageName)
 
-	delete(ad.stages, stageName)
-
-	return nil
+		return nil
+	})
 }
 
 // GetStage returns a named stage.
@@ -278,9 +291,6 @@ func (m *Mock) GetStage(_ context.Context, restAPIID, stageName string) (*driver
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	st, ok := ad.stages[stageName]
 	if !ok {
@@ -295,6 +305,34 @@ func (m *Mock) GetStage(_ context.Context, restAPIID, stageName string) (*driver
 func copyStage(s *driver.Stage) driver.Stage {
 	out := *s
 	out.Variables = copyStrMap(s.Variables)
+	out.Tags = copyStrMap(s.Tags)
+
+	if s.AccessLogSettings != nil {
+		als := *s.AccessLogSettings
+		out.AccessLogSettings = &als
+	}
+
+	if s.MethodSettings != nil {
+		out.MethodSettings = make(map[string]*driver.MethodSetting, len(s.MethodSettings))
+
+		for k, v := range s.MethodSettings {
+			ms := *v
+			out.MethodSettings[k] = &ms
+		}
+	}
 
 	return out
+}
+
+// mergedVariableCount is the number of distinct variable names after adding to cur.
+func mergedVariableCount(cur, add map[string]string) int {
+	n := len(cur)
+
+	for k := range add {
+		if _, ok := cur[k]; !ok {
+			n++
+		}
+	}
+
+	return n
 }

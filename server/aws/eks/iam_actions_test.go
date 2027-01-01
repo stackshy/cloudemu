@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -67,6 +67,20 @@ func TestIAMChecks(t *testing.T) {
 				condLoggingTypePrefix + "api": "true", condLoggingTypePrefix + "audit": "true",
 				"aws:RequestTag/k": "v", condTagKeys: "k",
 			}},
+		{name: "create cluster with the other settings", method: "POST", target: "/clusters",
+			body: `{"name":"c3","deletionProtection":false,"bootstrapSelfManagedAddons":true,"upgradePolicy":{"supportType":"STANDARD"},` +
+				`"zonalShiftConfig":{"enabled":true},"computeConfig":{"enabled":true},"storageConfig":{"blockStorage":{"enabled":false}},` +
+				`"kubernetesNetworkConfig":{"elasticLoadBalancing":{"enabled":true}},"controlPlaneScalingConfig":{"tier":"tier-xl"},` +
+				`"resourcesVpcConfig":{"controlPlaneEgressMode":"AWS_MANAGED"},"encryptionConfig":[{"provider":{"keyArn":"k1"}}]}`,
+			checks: []check{{"eks:CreateCluster", "*"}},
+			cond: map[string]string{
+				condDeletionProtection: "false", condSelfManagedAddons: "true", condSupportType: "STANDARD", condZonalShift: "true",
+				condComputeConfig: "true", condBlockStorage: "false", condLoadBalancing: "true", condScalingTier: "tier-xl",
+				condEgressMode: "AWS_MANAGED", condEncryptionKeys: "k1",
+			}},
+		{name: "update config turns deletion protection off", method: "POST", target: "/clusters/prod/update-config",
+			body: `{"deletionProtection":false}`, checks: []check{{"eks:UpdateClusterConfig", cl.ARN}},
+			cond: map[string]string{condDeletionProtection: "false"}},
 		{name: "create cluster with a bad body", method: "POST", target: "/clusters", body: `{`, unknown: true},
 		{name: "describe cluster", method: "GET", target: "/clusters/prod", checks: []check{{"eks:DescribeCluster", cl.ARN}},
 			cond: map[string]string{"aws:ResourceTag/env": "prod"}},
@@ -120,8 +134,14 @@ func TestIAMChecks(t *testing.T) {
 		{name: "untag nodegroup with an id", method: "DELETE", target: "/tags/" + ng + "/1234?tagKeys=team",
 			checks: []check{{"eks:UntagResource", ng}}, cond: map[string]string{condTagKeys: "team"}},
 		{name: "list access entry tags", method: "GET", target: "/tags/" + entry.ARN, checks: []check{{"eks:ListTagsForResource", entry.ARN}}},
-		{name: "tags of another account", method: "GET", target: "/tags/" + strings.Replace(cl.ARN, s.AccountID, "999999999999", 1), unknown: true},
-		{name: "tags of another region", method: "GET", target: "/tags/" + strings.Replace(cl.ARN, s.Region, "xx-west-9", 1), unknown: true},
+		{name: "tags of another account are checked on that account's ARN", method: "GET",
+			target: "/tags/" + strings.Replace(cl.ARN, s.AccountID, "999999999999", 1),
+			checks: []check{{"eks:ListTagsForResource", strings.Replace(cl.ARN, s.AccountID, "999999999999", 1)}}},
+		{name: "tags of another partition name are checked on this one", method: "GET",
+			target: "/tags/" + strings.Replace(cl.ARN, "arn:aws:", "arn:aws-cn:", 1),
+			checks: []check{{"eks:ListTagsForResource", cl.ARN}}},
+		{name: "tags of a value that names nothing", method: "GET", target: "/tags/arn:aws:s3:::b",
+			checks: []check{{"eks:ListTagsForResource", "arn:aws:s3:::b"}}},
 		{name: "tags of a cluster name", method: "GET", target: "/tags/prod", unknown: true},
 		{name: "unknown sub-resource", method: "GET", target: "/clusters/prod/other", unknown: true},
 		{name: "wrong method", method: "PUT", target: "/clusters/prod", unknown: true},

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	driver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
@@ -34,7 +36,7 @@ func TestRestoreKeepsETagSequence(t *testing.T) {
 		t.Fatalf("update: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -57,7 +59,7 @@ func TestRestoreKeepsETagSequence(t *testing.T) {
 
 	cfg.TTL = 1200
 
-	if _, _, err := dst.UpsertRecordAtomic(ctx, cfg, first.ETag, ""); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("stale If-Match after restore: err=%v, want FailedPrecondition", err)
+	if _, _, err := dst.UpsertRecordAtomic(ctx, cfg, first.ETag, ""); cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale If-Match after restore: err=%v, want Aborted", err)
 	}
 }

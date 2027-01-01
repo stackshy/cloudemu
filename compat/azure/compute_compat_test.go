@@ -15,6 +15,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/internal/compat"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -28,7 +29,7 @@ import (
 //
 // ARM is a control plane whose SDK refuses bearer tokens over plaintext, so the
 // harness boots a TLS server (BootAzureTLS) and pairs a static credential
-// (FakeAzureCred) with the test server transport.
+// (sdkconfig.AzureCredential) with the test server transport.
 func TestAzureComputeCompat(t *testing.T) {
 	const (
 		svc  = "compute"
@@ -60,7 +61,7 @@ func TestAzureComputeCompat(t *testing.T) {
 		},
 	}
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-compat", compat.FakeAzureCred(), opts)
+	client, err := armcompute.NewVirtualMachinesClient("sub-compat", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewVirtualMachinesClient: %v", err)
 	}
@@ -74,9 +75,29 @@ func TestAzureComputeCompat(t *testing.T) {
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
+				StorageProfile: &armcompute.StorageProfile{
+					ImageReference: &armcompute.ImageReference{
+						Publisher: to.Ptr("Canonical"),
+						Offer:     to.Ptr("0001-com-ubuntu-server-jammy"),
+						SKU:       to.Ptr("22_04-lts-gen2"),
+						Version:   to.Ptr("latest"),
+					},
+				},
 				OSProfile: &armcompute.OSProfile{
 					ComputerName:  to.Ptr(vmNm),
 					AdminUsername: to.Ptr("azureuser"),
+				},
+				NetworkProfile: &armcompute.NetworkProfile{
+					NetworkAPIVersion: to.Ptr(armcompute.NetworkAPIVersionTwoThousandTwenty1101),
+					NetworkInterfaceConfigurations: []*armcompute.VirtualMachineNetworkInterfaceConfiguration{{
+						Name: to.Ptr(vmNm + "-nic"),
+						Properties: &armcompute.VirtualMachineNetworkInterfaceConfigurationProperties{
+							Primary: to.Ptr(true),
+							IPConfigurations: []*armcompute.VirtualMachineNetworkInterfaceIPConfiguration{{
+								Name: to.Ptr("ipconfig1"),
+							}},
+						},
+					}},
 				},
 			},
 		}, nil)

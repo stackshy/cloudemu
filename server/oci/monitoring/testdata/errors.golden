@@ -1,0 +1,61 @@
+[pairs]
+## ocirest.WriteError 400 InvalidParameter
+status: 400
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "InvalidParameter",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 404 NotAuthorizedOrNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 405 MethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## ocirest.WriteError 501 NotImplemented
+status: 501
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotImplemented",
+  "message": "golden \"msg\" & <tag>"
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "MethodNotAllowed",
+  "message": "GET is not allowed on /"
+}
+
+## writeNotFound
+status: 404
+Content-Type: application/json
+Opc-Request-Id: {reqid}
+
+{
+  "code": "NotAuthorizedOrNotFound",
+  "message": "unknown monitoring path /"
+}
+

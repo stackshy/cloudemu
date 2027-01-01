@@ -19,6 +19,8 @@ type ConnectivityResult struct {
 	ACLVerdict *ACLVerdict
 }
 
+const hopInstance = "instance"
+
 // RouteHop represents one step in the network path.
 type RouteHop struct {
 	Type       string // "instance", "subnet", "route-table", "gateway", "nat-gateway", "peering", "local"

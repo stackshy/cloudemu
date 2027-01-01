@@ -15,14 +15,21 @@
 //	GET    .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Get
 //	PATCH  .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Update (partial merge, not a full replace)
 //	DELETE .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Delete
+//	GET    .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}       : Vaults.GetDeleted
+//	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkNameAvailability : Vaults.CheckNameAvailability
+//	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkMhsmNameAvailability : same, for Managed HSM names
+//	GET    .../providers/Microsoft.KeyVault/deletedVaults                         : Vaults.ListDeleted
+//	GET    .../providers/Microsoft.KeyVault/deletedManagedHSMs                    : always empty (no Managed HSM)
+//	POST   .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}/purge : Vaults.BeginPurgeDeleted
 //	GET    .../resourceGroups/{rg}/providers/Microsoft.KeyVault/vaults : Vaults.ListByResourceGroup
 //	GET    .../subscriptions/{sub}/providers/Microsoft.KeyVault/vaults  : Vaults.ListBySubscription
 package keyvault
 
 import (
-	"context"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -38,41 +45,46 @@ func NewVaultARM(v secretsdriver.KeyVaultVaults) *VaultARMHandler {
 	return &VaultARMHandler{vaults: v}
 }
 
-// PurgeResourceGroup deletes every vault in the resource group, with its access
-// policies, secrets, keys and certificates, backing the resource-group cascade.
-func (h *VaultARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return azurearm.PurgeVia(ctx, h.vaults, subscription, resourceGroup)
-}
-
-// Matches claims ARM URLs targeting Microsoft.KeyVault/vaults. The provider name
-// is unique among Azure handlers, so registration order is unconstrained; it
-// registers before the permissive BlobStorage fallback.
-func (*VaultARMHandler) Matches(r *http.Request) bool {
+// claims accepts ARM URLs targeting Microsoft.KeyVault/vaults. The provider
+// name is unique among Azure handlers.
+func (*VaultARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp))
+	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp) ||
+		isDeletedHSMPath(&rp) || isNameCheckPath(&rp))
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *VaultARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(vaultProviderName, h.claims,
+		vaultResourceType,
+		typeDeletedVaults,
+		typeDeletedManagedHSMs,
+		resourceLocations,
+		checkNameAvailabilityType,
+		checkMhsmNameType,
+	)
 }
 
 // ServeHTTP routes on the parsed path shape and method.
 func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
-	if isDeletedVaultsPath(&rp) {
-		serveDeletedVaults(w, r, &rp)
+	if h.serveSubscriptionLevel(w, r, &rp) {
 		return
 	}
 
 	// Collection list: no vault name (subscription- or RG-scoped list).
 	if rp.ResourceName == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -81,14 +93,7 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isAccessPolicyPath(&rp) {
-		h.serveAccessPolicy(w, r, &rp)
-		return
-	}
-
-	// Real Key Vault has these vault children; cloudemu does not model them
-	// over ARM, so they never reach (and never overwrite) the vault.
-	if azurearm.GuardLeaf(w, r, &rp, "secrets", "keys", "privateEndpointConnections") {
+	if h.serveVaultChild(w, r, &rp) {
 		return
 	}
 
@@ -102,6 +107,35 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPatch:
 		h.updateVault(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
+}
+
+// serveSubscriptionLevel handles the vault-less paths (name checks and the
+// deleted-vault surface), returning true when it served the request.
+func (h *VaultARMHandler) serveSubscriptionLevel(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	switch {
+	case isNameCheckPath(rp):
+		h.checkNameAvailability(w, r, rp.ResourceType)
+	case isDeletedVaultsPath(rp):
+		h.serveDeletedVaults(w, r, rp)
+	case isDeletedHSMPath(rp):
+		h.serveDeletedHSMs(w, r, rp)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// serveVaultChild handles the sub-resources of a vault (access policies and the
+// vault children cloudemu does not model over ARM, which must never reach or
+// overwrite the vault), returning true when it served the request.
+func (h *VaultARMHandler) serveVaultChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	if isAccessPolicyPath(rp) {
+		h.serveAccessPolicy(w, r, rp)
+		return true
+	}
+
+	return azurearm.GuardLeaf(w, r, rp, "secrets", "keys", "privateEndpointConnections")
 }

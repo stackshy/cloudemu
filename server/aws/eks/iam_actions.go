@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -27,18 +27,22 @@ const (
 	condPolicyARN          = "eks:policyArn"
 	condAccessScope        = "eks:accessScope"
 	condNamespaces         = "eks:namespaces"
+	condSelfManagedAddons  = "eks:bootstrapSelfManagedAddons"
+	condDeletionProtection = "eks:deletionProtection"
+	condSupportType        = "eks:supportType"
+	condZonalShift         = "eks:zonalShiftEnabled"
+	condComputeConfig      = "eks:computeConfigEnabled"
+	condBlockStorage       = "eks:blockStorageEnabled"
+	condLoadBalancing      = "eks:elasticLoadBalancingEnabled"
+	condScalingTier        = "eks:controlPlaneScalingTier"
+	condEgressMode         = "eks:controlPlaneEgressMode"
+	condEncryptionKeys     = "eks:encryptionConfigProviderKeyArns"
 	condTagKeys            = "aws:TagKeys"
 	condRequestTagPrefix   = "aws:RequestTag/"
 	condResourceTagPrefix  = "aws:ResourceTag/"
-	actionTagResource      = serviceName + ":" + opTagResource
+	actionTagResource      = signingName + ":" + opTagResource
 	missingChildIDWildcard = "*"
 )
-
-// WriteAccessDenied writes the 403 EKS returns when IAM denies a call: an
-// AccessDeniedException in the restJson1 error shape.
-func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
-	writeError(w, http.StatusForbidden, "AccessDeniedException", msg)
-}
 
 // IAMChecks names the IAM actions and resource ARNs a request needs.
 func (h *Handler) IAMChecks(r *http.Request, s awsauthz.Scope) ([]awsauthz.Check, bool) {
@@ -95,14 +99,14 @@ func (c *checkSet) add(action, resource string) {
 }
 
 func (c *checkSet) clusterARN() string {
-	return c.scope.ARN(serviceName, arnKindCluster+"/"+c.args.cluster)
+	return c.scope.ARN(signingName, arnKindCluster+"/"+c.args.cluster)
 }
 
 // childARN is the ARN of the nodegroup, Fargate profile or add-on name of the
 // request's cluster, in the shape the provider gives them
 // (<kind>/<cluster>/<name>).
 func (c *checkSet) childARN(kind, name string) string {
-	return c.scope.ARN(serviceName, kind+"/"+c.args.cluster+"/"+name)
+	return c.scope.ARN(signingName, kind+"/"+c.args.cluster+"/"+name)
 }
 
 func (c *checkSet) set(key, value string) {
@@ -173,7 +177,7 @@ func (c *checkSet) vpc(v *vpcConfigRequest) {
 // handler will reject the request without side effects.
 type iamRule func(c *checkSet, op opID) bool
 
-func action(op opID) string { return serviceName + ":" + op }
+func action(op opID) string { return signingName + ":" + op }
 
 // onAny: the operation's own action, which takes no resource.
 func onAny(c *checkSet, op opID) bool {
@@ -279,6 +283,7 @@ func createClusterChecks(c *checkSet, op opID) bool {
 	c.set(condKubernetesVersion, body.Version)
 	c.vpc(body.ResourcesVpcConfig)
 	c.logging(body.Logging)
+	c.clusterSettings()
 
 	if ac := body.AccessConfig; ac != nil {
 		c.set(condAuthMode, ac.AuthenticationMode)
@@ -301,6 +306,7 @@ func updateClusterConfigChecks(c *checkSet, op opID) bool {
 	onCluster(c, op)
 	c.vpc(body.ResourcesVpcConfig)
 	c.logging(body.Logging)
+	c.clusterSettings()
 
 	if body.AccessConfig != nil {
 		c.set(condAuthMode, body.AccessConfig.AuthenticationMode)
@@ -381,7 +387,7 @@ func (c *checkSet) accessEntry(op opID) *eksdriver.AccessEntry {
 
 	e, err := c.h.eks.DescribeAccessEntry(c.r.Context(), c.args.cluster, c.args.child)
 	if err != nil {
-		c.add(action(op), c.scope.ARN(serviceName, arnKindAccessEntry+"/"+c.args.cluster+"/"+missingChildIDWildcard))
+		c.add(action(op), c.scope.ARN(signingName, arnKindAccessEntry+"/"+c.args.cluster+"/"+missingChildIDWildcard))
 		return nil
 	}
 
@@ -435,27 +441,8 @@ func disassociatePolicyChecks(c *checkSet, op opID) bool {
 	return true
 }
 
-// tagChecks: the tagging action on the resource the tagging ARN names, rebuilt
-// from the names the provider resolves it by. An ARN of another account or
-// region, or one that is not an EKS resource ARN, names nothing here and
-// dispatch answers it with an error.
+// tagChecks: the tagging action on the resource the tagging ARN names.
 func tagChecks(c *checkSet, op opID) bool {
-	t := &c.args.tag
-	if t.foreign(c.scope.AccountID, c.scope.Region) {
-		return false
-	}
-
-	c.args.cluster = t.cluster
-
-	resource := c.args.tagARN
-
-	switch t.kind {
-	case arnKindCluster:
-		resource = c.clusterARN()
-	case arnKindNodegroup, arnKindFargate, arnKindAddon:
-		resource = c.childARN(t.kind, t.name)
-	}
-
 	switch op {
 	case opTagResource:
 		var body struct {
@@ -471,10 +458,11 @@ func tagChecks(c *checkSet, op opID) bool {
 		c.setList(condTagKeys, c.r.URL.Query()["tagKeys"])
 	}
 
-	c.add(action(op), resource)
+	t, _ := parseTagARN(c.args.tagARN)
+	c.add(action(op), t.resource(c.scope, c.args.tagARN))
 
-	if tagger, ok := c.h.eks.(clusterTagger); ok {
-		if tags, err := tagger.ListResourceTags(c.r.Context(), resource); err == nil {
+	if tagger, ok := c.h.eks.(eksdriver.ResourceTagger); ok {
+		if tags, err := tagger.ListResourceTags(c.r.Context(), c.args.tagARN); err == nil {
 			c.resourceTags(tags)
 		}
 	}

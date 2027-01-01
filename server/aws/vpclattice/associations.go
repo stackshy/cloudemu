@@ -117,13 +117,13 @@ func (h *Handler) listSNVpcAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]wireSNVpcAssoc, 0, len(as))
-	for i := range as {
-		items = append(items, snVpcToWire(&as[i]))
-	}
-
-	writeJSON(w, map[string]any{"items": items})
+	writeItems(w, r, as, snVpcPosition, snVpcToWire)
 }
+
+// snVpcPosition orders the associations by id.
+//
+//nolint:gocritic // hugeParam: the signature is fixed by pagination.
+func snVpcPosition(a driver.SNVpcAssociation) []string { return []string{a.ID} }
 
 func (h *Handler) serveSNVpcEndpointAssociations(w http.ResponseWriter, r *http.Request, rest []string) {
 	if len(rest) != 0 || r.Method != http.MethodGet {
@@ -139,12 +139,7 @@ func (h *Handler) serveSNVpcEndpointAssociations(w http.ResponseWriter, r *http.
 		return
 	}
 
-	items := make([]wireSNVpcAssoc, 0, len(as))
-	for i := range as {
-		items = append(items, snVpcToWire(&as[i]))
-	}
-
-	writeJSON(w, map[string]any{"items": items})
+	writeItems(w, r, as, snVpcPosition, snVpcToWire)
 }
 
 // --- SN ↔ Service ---
@@ -239,12 +234,7 @@ func (h *Handler) listSNSvcAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]wireSNSvcAssoc, 0, len(as))
-	for i := range as {
-		items = append(items, snSvcToWire(&as[i]))
-	}
-
-	writeJSON(w, map[string]any{"items": items})
+	writeItems(w, r, as, func(v driver.SNServiceAssociation) []string { return []string{v.ID} }, snSvcToWire)
 }
 
 // --- SN ↔ Resource ---
@@ -338,10 +328,5 @@ func (h *Handler) listSNResAssocs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]wireSNResAssoc, 0, len(as))
-	for i := range as {
-		items = append(items, snResToWire(&as[i]))
-	}
-
-	writeJSON(w, map[string]any{"items": items})
+	writeItems(w, r, as, func(v driver.SNResourceAssociation) []string { return []string{v.ID} }, snResToWire)
 }

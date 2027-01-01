@@ -10,12 +10,11 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	cwl "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs"
 	cwltypes "github.com/aws/aws-sdk-go-v2/service/cloudwatchlogs/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -28,13 +27,7 @@ func newLogsClient(t *testing.T) *cwl.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return cwl.NewFromConfig(cfg, func(o *cwl.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -715,8 +708,8 @@ func TestSDKPutLogEventsBatchValidation(t *testing.T) {
 		LogGroupName:  aws.String("/pv/g"),
 		LogStreamName: aws.String("s1"),
 		LogEvents: []cwltypes.InputLogEvent{
-			{Timestamp: aws.Int64(base.UnixMilli()), Message: aws.String("early")},
-			{Timestamp: aws.Int64(base.Add(25 * time.Hour).UnixMilli()), Message: aws.String("too late")},
+			{Timestamp: aws.Int64(base.Add(-25 * time.Hour).UnixMilli()), Message: aws.String("early")},
+			{Timestamp: aws.Int64(base.UnixMilli()), Message: aws.String("too late")},
 		},
 	})
 	if !errors.As(err, &invalid) {

@@ -2,8 +2,11 @@ package keyspaces
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -33,7 +36,7 @@ func TestSnapshotRoundTripKeyspaces(t *testing.T) {
 		t.Fatalf("TagResource: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -61,4 +64,35 @@ func TestSnapshotRoundTripKeyspaces(t *testing.T) {
 	if len(tags) != 1 || tags[0].Key != "env" || tags[0].Value != "prod" {
 		t.Fatalf("restored tags = %+v", tags)
 	}
+}
+
+// Snapshot must not hand json.Marshal the live tag maps: TagResource mutates
+// them in place, so a concurrent tag write raced the marshal (go test -race).
+func TestSnapshotConcurrentWithTagResource(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	mustKeyspace(t, m, "app")
+
+	arn := m.keyspaceARN("app")
+	if err := m.TagResource(ctx, arn, map[string]string{"env": "prod"}); err != nil {
+		t.Fatalf("TagResource: %v", err)
+	}
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for i := 0; i < 500; i++ {
+			_ = m.TagResource(ctx, arn, map[string]string{"k" + strconv.Itoa(i%50): "v"})
+		}
+	}()
+
+	for i := 0; i < 200; i++ {
+		if _, err := snapshottest.Take(ctx, m, snapshot.Options{}); err != nil {
+			t.Fatalf("Snapshot: %v", err)
+		}
+	}
+
+	<-done
 }

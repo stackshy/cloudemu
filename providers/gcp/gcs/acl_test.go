@@ -1,0 +1,69 @@
+package gcs
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestACLSnapshotRestoreKeepsBucketDefaultAndObjectACLs(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	require.NoError(t, src.CreateBucket(ctx, "bucket"))
+	_, err := src.SetACLGCS(ctx, "bucket", aclScopeDefaultObject, "", aclModeInsert, []byte(`{"entity":"allUsers","role":"READER"}`))
+	require.NoError(t, err)
+	require.NoError(t, src.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
+	_, err = src.SetACLGCS(ctx, "bucket", aclScopeBucket, "", aclModeInsert, []byte(`{"entity":"user-a@x.com","role":"WRITER"}`))
+	require.NoError(t, err)
+
+	// Emptying a bucket ACL must survive the round-trip as empty, not revert to
+	// the projectPrivate default.
+	require.NoError(t, src.CreateBucket(ctx, "empty"))
+	require.NoError(t, src.ReplaceACLGCS(ctx, "empty", aclScopeBucket, "", []byte(`[]`)))
+
+	snap, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, snap))
+
+	for scope, want := range map[string]string{aclScopeBucket: "user-a@x.com", aclScopeDefaultObject: "allUsers"} {
+		raw, lerr := dst.ListACLGCS(ctx, "bucket", scope, "")
+		require.NoError(t, lerr)
+		assert.Contains(t, string(raw), want, scope)
+	}
+
+	raw, err := dst.ListACLGCS(ctx, "bucket", aclScopeObject, "o")
+	require.NoError(t, err)
+	assert.Contains(t, string(raw), "allUsers")
+
+	raw, err = dst.ListACLGCS(ctx, "empty", aclScopeBucket, "")
+	require.NoError(t, err)
+	assert.JSONEq(t, `[]`, string(raw))
+}
+
+func TestACLRejectedWhileUBLAEnabled(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bucket"))
+
+	on := true
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bucket", &on, ""))
+
+	_, err := m.ListACLGCS(ctx, "bucket", aclScopeBucket, "")
+	require.Error(t, err)
+
+	_, err = m.PutObjectGCS(ctx, "bucket", "o", []byte("x"), "text/plain", nil,
+		&driver.GCSObjectAttrs{PredefinedACL: "publicRead"}, driver.GCSPrecondition{})
+	require.Error(t, err)
+
+	// A plain write on a UBLA bucket works and carries no legacy ACL.
+	require.NoError(t, m.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
+}

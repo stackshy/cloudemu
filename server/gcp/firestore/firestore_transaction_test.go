@@ -15,6 +15,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -141,7 +142,7 @@ func TestFirestoreConcurrentTransactionsNoLostUpdates(t *testing.T) {
 // batchGet / commit) so the conflict is deterministic instead of depending on
 // goroutine timing.
 func TestFirestoreTransactionAbortsOnConflictingWrite(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects(dbProject))
 	srv := gcpserver.New(gcpserver.Drivers{Firestore: cloudP.Firestore})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

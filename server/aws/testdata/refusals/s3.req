@@ -1,0 +1,61 @@
+# setup a bucket
+PUT s3:/bucket-one
+
+# versioning without a status
+PUT s3:/bucket-one?versioning
+<VersioningConfiguration></VersioningConfiguration>
+
+# versioning with another status
+PUT s3:/bucket-one?versioning
+<VersioningConfiguration><Status>On</Status></VersioningConfiguration>
+
+# another versioning status of a missing bucket
+PUT s3:/ghost?versioning
+<VersioningConfiguration><Status>On</Status></VersioningConfiguration>
+
+# part 0 of a missing upload
+PUT s3:/bucket-one/k?partNumber=0&uploadId=none
+x
+
+# part 10001 of a missing upload
+PUT s3:/bucket-one/k?partNumber=10001&uploadId=none
+x
+
+# an unreadable part number
+PUT s3:/bucket-one/k?partNumber=x&uploadId=none
+x
+
+# part 1 of a missing upload
+PUT s3:/bucket-one/k?partNumber=1&uploadId=none
+x
+
+# complete a missing upload without parts
+POST s3:/bucket-one/k?uploadId=none
+<CompleteMultipartUpload></CompleteMultipartUpload>
+
+# complete a missing upload
+POST s3:/bucket-one/k?uploadId=none
+<CompleteMultipartUpload><Part><PartNumber>1</PartNumber><ETag>"x"</ETag></Part></CompleteMultipartUpload>
+
+# setup an object without a content type
+PUT s3:/bucket-one/plain
+x
+
+# type the object without a content type
+GET s3:/bucket-one/plain
+
+# setup a lifecycle without a minimum size
+PUT s3:/bucket-one?lifecycle
+<LifecycleConfiguration><Rule><ID>r</ID><Status>Enabled</Status><Filter><Prefix></Prefix></Filter><Expiration><Days>1</Days></Expiration></Rule></LifecycleConfiguration>
+
+# the lifecycle
+GET s3:/bucket-one?lifecycle
+
+# setup an archived object
+PUT s3:/bucket-one/cold
+X-Amz-Storage-Class: GLACIER
+x
+
+# restore with an unknown tier
+POST s3:/bucket-one/cold?restore
+<RestoreRequest><Days>1</Days><Tier>Fast</Tier></RestoreRequest>

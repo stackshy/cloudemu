@@ -1,114 +1,147 @@
 # Contributing to CloudEmu
 
-Thanks for helping out. This page covers the dev setup and how changes get merged.
+Thanks for helping out! You don't need a cloud account for any of this, only [Go](https://go.dev/dl/) 1.25 or newer.
 
-## Getting started
+## Your first pull request
 
-1. Fork the repository.
-2. Clone your fork:
+1. Pick a [good first issue](https://github.com/stackshy/cloudemu/labels/good%20first%20issue) that nobody has yet, and write `/take` in a comment. It is then assigned to you, so nobody else starts on it. You can have three open issues at a time. Each one tells you which file to change and how to see the problem.
+
+2. Fork the repository, then:
+
    ```bash
    git clone https://github.com/<your-username>/cloudemu.git
    cd cloudemu
-   ```
-3. Create a feature branch from `development`:
-   ```bash
-   git checkout development
-   git checkout -b feature/your-feature-name
+   git checkout -b fix/my-change origin/development
+   go run ./cmd/cloudemu serve
    ```
 
-## Development setup
+3. Follow the steps in the issue against that server and watch it go wrong.
 
-Requirements:
-- Go 1.25.0+
-- golangci-lint v2
+4. Fix it, and write a test that fails without your fix.
 
-```bash
-go build ./...     # compile all packages
-go test ./...      # run all tests
-go vet ./...       # static analysis
-```
+5. Open the pull request against `development`. Say what you changed and why.
 
-## Code standards
+6. CodeRabbit writes the first review by itself, and looks again after each push. Fix what it found, or answer under the comment if you think it is wrong. It is a program and makes mistakes. If no review comes, write `@coderabbitai review` in a comment of its own.
 
-- Max line length: 140 characters
-- Max cyclomatic complexity: 10
-- Max function length: 100 lines / 50 statements
-- No magic numbers. Use named constants.
-- Import order: stdlib, third-party, local module (enforced by `gci`)
-- Thread safety: all mock implementations must use `sync.RWMutex`
+   When all its comments are resolved and CI isn't red, one maintainer gets your pull request and the label `human-review`. From then on CodeRabbit stays quiet, and only that maintainer reviews it. If CodeRabbit leaves a comment open that you fixed, resolve it yourself.
 
-### Linting
+7. When it is approved and green, a maintainer clicks **Merge when ready**. GitHub puts it in the merge queue, builds changed code together with the changes before it, checks the rules of the code base, and merges it when that passes. If it fails, GitHub takes your pull request out of the queue and you see the red check. You don't have to update your branch only because `development` moved.
 
-Run the linter before you open a PR:
+Stuck? Ask on the issue or in [Discussions](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
+
+## Find your way around
+
+[How CloudEmu works](docs/architecture.md) explains the parts and the rules on one page. It also takes you through [adding an operation](docs/architecture.md#add-an-operation), file by file.
+
+Before a bigger change, such as a new service, tell us your plan in an issue. That saves you from writing code we can't merge.
+
+## Before you push
 
 ```bash
+go build ./...
+go vet ./...
+go test ./...
 golangci-lint run --timeout=9m ./...
 ```
 
-Fix every issue. If you need a `//nolint` directive, add a comment explaining why.
+You need [golangci-lint](https://golangci-lint.run/welcome/install/) version 2. If about 20 Firestore tests fail, your Go is newer than 1.25. Set `GOEXPERIMENT=nojsonv2` and run them again.
 
-## Making changes
+If you changed an interface in `services/`, also run `go generate ./...` and commit what it writes. Don't edit those files by hand.
 
-### Adding a feature to an existing service
+A few habits that keep reviews short:
 
-1. Add types and methods to the driver interface (`services/<service>/driver/driver.go`).
-2. Implement them in all 3 providers (AWS, Azure, GCP).
-3. Wire them through the portable API layer (`services/<service>/<service>.go`).
-4. Add integration tests to `cloudemu_test.go`.
-5. Add unit tests to each provider's test file.
-6. Run the linter and the full test suite.
+- What works on AWS, Azure and GCP should behave the same on all three. If you add a feature to one, look at the others.
+- Return errors with `cerrors.New` or `cerrors.Newf`, make IDs with `idgen`, and keep state in a `memstore.Store`.
+- Take the time from the clock in `config`. Tests can then use a `config.FakeClock` and don't have to wait.
+- Lines have at most 140 characters, and functions at most 100 lines. The linter tells you about the rest. If you have to silence it, say why in a comment.
 
-### Adding a new service
+## Run the real-user suite
 
-1. Create the driver interface in `services/<service>/driver/driver.go`.
-2. Create provider implementations in `providers/{aws,azure,gcp}/<service>/`.
-3. Add a field to each Provider struct.
-4. Initialize it in each `New()` factory.
-5. Add the portable API wrapper.
-6. Add tests.
+These tests start the finished `cloudemu` program and use it with real SDKs, command-line tools and Terraform. Run the ones you need by name, since all of them take long:
 
-### Rules
+```bash
+BIN="$(mktemp -d)/cloudemu" && go build -o "$BIN" ./cmd/cloudemu
+CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
+```
 
-- All 3 providers (AWS, Azure, GCP) must implement the same behavior.
-- Use `cerrors.New()` / `cerrors.Newf()` for error codes.
-- Use `config.FakeClock` for deterministic time in tests.
-- Use `memstore.Store[V]` for in-memory storage.
-- Use `idgen` for cloud-native IDs.
+The same test on the Docker image:
 
-## Submitting changes
+```bash
+docker build -t cloudemu:local .
+CLOUDEMU_IMAGE=cloudemu:local CLOUDEMU_BIN="$BIN" go test -count=1 -run 'TestServeStateRoundTrip' ./cmd/cloudemu
+```
 
-1. Make sure the tests pass: `go test ./...`
-2. Make sure the linter passes: `golangci-lint run --timeout=9m ./...`
-3. Push your branch and open a PR against `development`.
-4. In the PR description, say what changed and why.
+Terraform for one cloud:
 
-## Reporting issues
+```bash
+(cd contrib/terraform && CLOUDEMU_BIN="$BIN" CLOUDEMU_TF_LEG=aws go test -count=1 -timeout 40m -run 'TestTerraformLifecycle' ./...)
+```
 
-- Use GitHub Issues for bugs and feature requests.
-- For bugs, include steps to reproduce.
-- Add the labels that apply (aws, azure, gcp, enhancement, bug).
+[Testing like a real user](docs/contributing/testing.md) has the settings and shows how to add a test.
 
-## Releases (maintainers)
+## When CI is red
 
-Pushing a `v*` tag triggers `.github/workflows/release.yml`. It runs
-GoReleaser, which builds cross-platform binaries, publishes a GitHub Release with
-`checksums.txt`, and pushes a Homebrew cask to `github.com/stackshy/homebrew-tap`
-(this is what makes `brew install stackshy/tap/cloudemu` work).
+Most failures need one command. Run it and commit what it changed:
 
-One-time setup for the Homebrew push:
+- **Format**: `gofmt -w` on your files
+- **Checks**, go mod tidy: `go mod tidy`
+- **Checks**, generated files: `go generate ./...`
+- **Compat matrix**: `go run ./internal/compatgen`
 
-1. The public tap repo `github.com/stackshy/homebrew-tap` must exist.
-2. Add a repository secret named `HOMEBREW_TAP_TOKEN`: a Personal Access Token
-   with write access to the tap repo. GoReleaser uses it to commit the cask.
-   Without it, the release still publishes and only the Homebrew push is skipped.
+**Build**, **Test** and **Lint** say what is wrong in their log. Test runs the tests of what you changed.
 
-Check config changes locally before tagging:
+**Docker image**, **Engines image**, **Real-user**, **Terraform** and **Contrib** run the real-user tests above and the modules in `contrib/`.
+
+The other steps of **Checks** fail when a rule of the code base is broken. The message names the rule, and [Architecture](docs/architecture.md#the-rules) explains it.
+
+**Dependency Review** looks for security problems in new dependencies.
+
+Everything else, such as the race detector and all other tests, runs twice a day on `development`.
+
+A test called `TestGuard...` checks a rule and not a feature. Its message says what to do.
+
+## Report a bug
+
+[Open an issue](https://github.com/stackshy/cloudemu/issues/new/choose) with the commands or code that show it, what you expected and what you got. If you know what the real cloud does, tell us that too.
+
+## Releases
+
+For maintainers. Pushing a tag that starts with `v` builds the binaries, publishes the GitHub release with `checksums.txt`, and updates the Homebrew tap. The Homebrew part needs the secret `HOMEBREW_TAP_TOKEN`, a token that may write to `stackshy/homebrew-tap`. Without it, everything else is still published.
+
+If the release job is lost on the way and there is no release for the tag, start it again for the same tag, and never move or delete a tag that is out:
+
+```sh
+gh workflow run release.yml -f tag=v2.17.0
+```
+
+If you change the release configuration, try it first:
 
 ```sh
 go run github.com/goreleaser/goreleaser/v2@latest check
 go run github.com/goreleaser/goreleaser/v2@latest release --snapshot --clean --skip=publish
 ```
 
+### Go modules in contrib
+
+`contrib/testcontainers`, `contrib/realengine` and `contrib/dockerengine` are Go modules that people install with `go get`. Each has its own version and its own tag, for example `contrib/realengine/v0.1.0`. A tag starting with `v` does nothing for them.
+
+In this repository they always use the CloudEmu next to them. People who install one get the CloudEmu version in its `go.mod` instead, so that release must have everything the module uses. If it doesn't, release CloudEmu first and then raise the version.
+
+Try the commit before you tag it, because a tag can't be taken back:
+
+```sh
+cd "$(mktemp -d)" && go mod init example.com/try
+go get github.com/stackshy/cloudemu/contrib/realengine/...@<commit>
+go build github.com/stackshy/cloudemu/contrib/realengine/...
+```
+
+If that builds, push the tag:
+
+```sh
+git tag contrib/realengine/v0.1.0 <commit>
+git push origin contrib/realengine/v0.1.0
+```
+
 ## License
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+Your contributions are published under the [MIT License](LICENSE).

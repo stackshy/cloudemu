@@ -10,14 +10,12 @@ import (
 	"fmt"
 	"math/big"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -49,8 +47,10 @@ const (
 // and closedAt (zero while open) time-stamp the shard's lifetime so ListShards
 // can honor the timestamp-based ShardFilter types.
 type shardState struct {
-	shard     driver.Shard
-	records   []driver.Record
+	shard driver.Shard
+	// records is append-only: a writer appends past the length every
+	// published copy sees, so clones share the array.
+	records   []driver.Record //clonegen:share
 	closed    bool
 	createdAt time.Time
 	closedAt  time.Time
@@ -62,11 +62,25 @@ type streamData struct {
 	shards    []*shardState
 	consumers map[string]*driver.Consumer
 	tags      map[string]string
-	policy    string
-	maxRecKiB int32
-	warmMiBps int32
-	seq       int64 // per-stream monotonic sequence counter
-	mu        sync.RWMutex
+	// consumerTags holds tags on stream consumers, keyed by consumer name.
+	consumerTags map[string]map[string]string
+	// lastSubscribe is when each consumer+shard last opened a fresh
+	// SubscribeToShard subscription (transient, not snapshotted).
+	lastSubscribe map[string]time.Time
+	policy        string
+	maxRecKiB     int32
+	warmMiBps     int32
+	seq           int64 // per-stream monotonic sequence counter
+	// createWin overlays CREATING on the stored ACTIVE status for the settle
+	// window after CreateStream; deleteWin (with deleting set) reports DELETING
+	// until the stream is purged. Both are inactive unless config.AsyncSettle
+	// is on, and are transient (not snapshotted), like every settle window.
+	createWin settle.Window
+	// updateWin overlays UPDATING after a reshard, encryption change or
+	// warm-throughput change under AsyncSettle.
+	updateWin settle.Window
+	deleteWin settle.Window
+	deleting  bool
 }
 
 // EventSourceInvoker delivers a Kinesis event batch to whatever Lambda
@@ -100,6 +114,9 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 
 	opts *config.Options
+
+	// closed ends the open subscriptions.
+	closed *signal
 }
 
 // New creates a new Kinesis mock with the given configuration options.
@@ -109,6 +126,7 @@ func New(opts *config.Options) *Mock {
 		arnToName: memstore.New[string](),
 		settings:  driver.AccountSettings{CommitmentStatus: "DISABLED"},
 		opts:      opts,
+		closed:    newSignal(),
 	}
 }
 
@@ -121,9 +139,8 @@ func (m *Mock) SetLambdaInvoker(i EventSourceInvoker) {
 // deliverToLambda delivers a batch of just-appended records to the Lambda
 // event-source-mappings targeting the stream, as a real Kinesis ESM poller
 // would. It runs after the stream lock is released so a mapped Lambda may
-// safely call back into Kinesis, and always on a fresh background context that
-// carries forward only the re-entrant delivery depth (internal/recursionguard):
-// InvokeExternal's guard, the single choke point every delivery funnels
+// safely call back into Kinesis, and goes on when the caller is canceled. ctx
+// carries the re-entrant delivery depth (internal/recursionguard): InvokeExternal's guard, the single choke point every delivery funnels
 // through, bounds a handler that writes back into its own source stream. A
 // no-op when no invoker is wired or the batch is empty.
 func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs []driver.LambdaEventRecord) {
@@ -131,22 +148,22 @@ func (m *Mock) deliverToLambda(callerCtx context.Context, streamARN string, recs
 		return
 	}
 
-	ctx := recursionguard.WithDepth(context.Background(), recursionguard.Depth(callerCtx))
-	region := regionctx.RegionOr(callerCtx, m.opts.Region)
+	ctx := context.WithoutCancel(callerCtx)
+	region := m.opts.Region
 	payload := driver.BuildLambdaKinesisEvent(streamARN, region, recs)
 	_, _ = m.esmInvoker.DeliverEventSourceBatch(ctx, streamARN, payload)
 }
 
-func (m *Mock) streamARN(ctx context.Context, name string) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "stream/"+name)
+func (m *Mock) streamARN(name string) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID, "stream/"+name)
 }
 
 // consumerARN builds an enhanced-fan-out consumer ARN. Real Kinesis appends the
 // consumer's creation timestamp (Unix seconds) to the ARN, the documented
 // Consumer.ConsumerARN pattern ends in ":[0-9]+", so that recreating a consumer
 // with the same name yields a distinct ARN.
-func (m *Mock) consumerARN(ctx context.Context, streamName, consumerName string, createdAt time.Time) string {
-	return idgen.AWSARN("kinesis", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID,
+func (m *Mock) consumerARN(streamName, consumerName string, createdAt time.Time) string {
+	return idgen.AWSARN("kinesis", m.opts.Region, m.opts.AccountID,
 		fmt.Sprintf("stream/%s/consumer/%s:%d", streamName, consumerName, createdAt.Unix()))
 }
 
@@ -189,7 +206,7 @@ func (m *Mock) resolve(name, arn string) (*streamData, error) {
 		name = n
 	}
 
-	sd, ok := m.streams.Get(name)
+	sd, ok := m.lookup(name)
 	if !ok {
 		return nil, errNotFoundName(name)
 	}
@@ -199,9 +216,24 @@ func (m *Mock) resolve(name, arn string) (*streamData, error) {
 
 // nextSeq returns the next monotonic sequence number string for a stream.
 func (sd *streamData) nextSeq() string {
-	n := atomic.AddInt64(&sd.seq, 1)
+	sd.seq++
 
-	return formatSeq(n)
+	return formatSeq(sd.seq)
+}
+
+// edit applies fn to a copy of the stream sd and stores the copy when fn
+// succeeds.
+func (m *Mock) edit(sd *streamData, fn func(*streamData) error) error {
+	name := sd.desc.StreamName
+
+	found, err := m.streams.Mutate(name, func(p **streamData) error {
+		return fn(*p)
+	})
+	if !found {
+		return errNotFoundName(name)
+	}
+
+	return err
 }
 
 func formatSeq(n int64) string {

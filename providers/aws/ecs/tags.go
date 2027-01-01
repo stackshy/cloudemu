@@ -8,6 +8,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
+// tagList is the stored tag set of one resource, a named type so the tags
+// store hands each writer a clone.
+type tagList []driver.Tag
+
 // maxUserTags is the ECS per-resource tag limit. Tags whose key starts with
 // the reserved aws: prefix do not count against it.
 const maxUserTags = 50
@@ -45,7 +49,7 @@ func (m *Mock) TagResource(_ context.Context, resourceARN string, tags []driver.
 	overLimit := false
 
 	m.tags.SetIfAbsent(key, nil)
-	m.tags.Update(key, func(existing []driver.Tag) []driver.Tag {
+	m.tags.Update(key, func(existing tagList) tagList {
 		merged := mergeTags(existing, tags)
 		if userTagCount(merged) > maxUserTags {
 			overLimit = true
@@ -83,7 +87,7 @@ func (m *Mock) UntagResource(_ context.Context, resourceARN string, tagKeys []st
 		drop[k] = true
 	}
 
-	m.tags.Update(key, func(existing []driver.Tag) []driver.Tag {
+	m.tags.Update(key, func(existing tagList) tagList {
 		kept := make([]driver.Tag, 0, len(existing))
 
 		for _, t := range existing {
@@ -117,8 +121,8 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceARN string) ([]dri
 // TagResource/UntagResource mutate only it, so the entity's own Tags field is a
 // create-time snapshot that goes stale after the first tag write. Describe
 // paths read through here so they agree with ListTagsForResource. fallback is
-// used only when the ARN was never recorded (e.g. a snapshot taken before the
-// resource's tags were tracked).
+// used only when the ARN has no entry: the resource is stored and its tags are
+// not recorded yet, or a delete just removed them.
 func (m *Mock) liveTags(arn string, fallback []driver.Tag) []driver.Tag {
 	if tags, ok := m.tags.Get(arn); ok {
 		return copyTags(tags)
@@ -232,6 +236,7 @@ const (
 	arnTypeTask             = "task"
 	arnTypeContainerInst    = "container-instance"
 	arnTypeCapacityProvider = "capacity-provider"
+	arnTypeTaskSet          = "task-set"
 )
 
 // storedARN returns the stored ARN of the resource an ECS ARN names.
@@ -265,6 +270,11 @@ func (m *Mock) storedARN(resourceARN, resourceType, rest string) (string, bool) 
 			ci, ok := m.resolveInstance(resourceARN)
 
 			return arnOf(ci, ok, func(ci *driver.ContainerInstance) string { return ci.ARN })
+		},
+		arnTypeTaskSet: func() (string, bool) {
+			ts, ok := m.taskSets.Get(rest)
+
+			return arnOf(ts, ok, func(ts *driver.TaskSet) string { return ts.ARN })
 		},
 		arnTypeCapacityProvider: func() (string, bool) {
 			if isBuiltinCapacityProvider(rest) {

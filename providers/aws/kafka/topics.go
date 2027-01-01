@@ -59,22 +59,31 @@ func (m *Mock) CreateTopic(_ context.Context, clusterARN string, body json.RawMe
 		RawOptions:         topicConfigs(req.Configs),
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var result *driver.Topic
 
-	if cd.topics == nil {
-		cd.topics = map[string]driver.Topic{}
-	}
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
+		}
 
-	if _, dup := cd.topics[req.TopicName]; dup {
-		return nil, conflict("topic already exists: %s", req.TopicName)
-	}
+		if cd.topics == nil {
+			cd.topics = map[string]driver.Topic{}
+		}
 
-	cd.topics[req.TopicName] = topic
+		if _, dup := cd.topics[req.TopicName]; dup {
+			return conflict("topic already exists: %s", req.TopicName)
+		}
 
-	out := snapshotTopic(topic)
+		cd.topics[req.TopicName] = topic
 
-	return &out, nil
+		out := snapshotTopic(topic)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // topicConfigs carries a non-empty configs blob into the topic's raw options.
@@ -86,8 +95,7 @@ func topicConfigs(configs json.RawMessage) map[string]json.RawMessage {
 	return map[string]json.RawMessage{"configs": append(json.RawMessage(nil), configs...)}
 }
 
-// getTopic resolves a topic within a cluster, holding no lock. The caller must
-// hold cd.mu appropriately; getTopic itself only reads under a passed lock.
+// getTopic resolves a topic within a cluster.
 func (cd *clusterData) getTopic(name string) (driver.Topic, bool) {
 	t, ok := cd.topics[name]
 
@@ -100,9 +108,6 @@ func (m *Mock) DescribeTopic(_ context.Context, clusterARN, topicName string) (*
 	if err != nil {
 		return nil, err
 	}
-
-	cd.mu.RLock()
-	defer cd.mu.RUnlock()
 
 	t, ok := cd.getTopic(topicName)
 	if !ok {
@@ -123,14 +128,11 @@ func (m *Mock) ListTopics(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	all := make([]driver.Topic, 0, len(cd.topics))
 
 	for name := range cd.topics {
 		all = append(all, snapshotTopic(cd.topics[name]))
 	}
-
-	cd.mu.RUnlock()
 
 	sort.Slice(all, func(i, j int) bool { return all[i].TopicName < all[j].TopicName })
 
@@ -165,27 +167,36 @@ func (m *Mock) UpdateTopic(
 		}
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var result *driver.Topic
 
-	t, ok := cd.getTopic(topicName)
-	if !ok {
-		return nil, notFound("topic not found: %s", topicName)
-	}
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
+		}
 
-	if req.PartitionCount > 0 {
-		t.NumberOfPartitions = req.PartitionCount
-	}
+		t, ok := cd.getTopic(topicName)
+		if !ok {
+			return notFound("topic not found: %s", topicName)
+		}
 
-	if len(req.Configs) > 0 {
-		t.RawOptions = topicConfigs(req.Configs)
-	}
+		if req.PartitionCount > 0 {
+			t.NumberOfPartitions = req.PartitionCount
+		}
 
-	cd.topics[topicName] = t
+		if len(req.Configs) > 0 {
+			t.RawOptions = topicConfigs(req.Configs)
+		}
 
-	out := snapshotTopic(t)
+		cd.topics[topicName] = t
 
-	return &out, nil
+		out := snapshotTopic(t)
+
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteTopic removes a topic from a cluster.
@@ -195,16 +206,19 @@ func (m *Mock) DeleteTopic(_ context.Context, clusterARN, topicName string) erro
 		return err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	return m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
+		}
 
-	if _, ok := cd.getTopic(topicName); !ok {
-		return notFound("topic not found: %s", topicName)
-	}
+		if _, ok := cd.getTopic(topicName); !ok {
+			return notFound("topic not found: %s", topicName)
+		}
 
-	delete(cd.topics, topicName)
+		delete(cd.topics, topicName)
 
-	return nil
+		return nil
+	})
 }
 
 // DescribeTopicPartitions returns a synthetic-but-well-formed partition list
@@ -218,9 +232,7 @@ func (m *Mock) DescribeTopicPartitions(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	t, ok := cd.getTopic(topicName)
-	cd.mu.RUnlock()
 
 	if !ok {
 		return nil, "", notFound("topic not found: %s", topicName)

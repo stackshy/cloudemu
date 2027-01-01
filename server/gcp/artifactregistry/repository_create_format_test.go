@@ -3,6 +3,7 @@ package artifactregistry_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	ar "google.golang.org/api/artifactregistry/v1"
@@ -70,5 +71,24 @@ func TestCreateRepositoryFormatAccepted(t *testing.T) {
 
 	if got.Format != "DOCKER" {
 		t.Fatalf("format=%q want DOCKER", got.Format)
+	}
+}
+
+// Every format the API has can be created.
+func TestCreateRepositoryEveryFormat(t *testing.T) {
+	svc, _ := newARService(t)
+
+	for _, format := range []string{"DOCKER", "MAVEN", "NPM", "APT", "YUM", "PYTHON", "KFP", "GO", "GENERIC"} {
+		id := strings.ToLower(format)
+
+		if _, err := svc.Projects.Locations.Repositories.Create(testParent, &ar.Repository{Format: format}).RepositoryId(id).Do(); err != nil {
+			t.Errorf("create %s: %v", format, err)
+			continue
+		}
+
+		got, err := svc.Projects.Locations.Repositories.Get(testParent + "/repositories/" + id).Do()
+		if err != nil || got.Format != format {
+			t.Errorf("get %s = %+v, %v", format, got, err)
+		}
 	}
 }

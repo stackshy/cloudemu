@@ -28,10 +28,14 @@ func (m *Mock) CreateResolverRule(
 
 	if prior, ok := m.idempotentID("rule", in.CreatorRequestID); ok {
 		if r, found := m.rules.Get(prior); found {
-			out := cloneRule(r)
+			out := *r.Clone()
 
 			return &out, nil
 		}
+	}
+
+	if err := m.validateRuleInput(in); err != nil {
+		return nil, err
 	}
 
 	id := idgen.GenerateID("rslvr-rr-")
@@ -60,7 +64,7 @@ func (m *Mock) CreateResolverRule(
 		m.tags.Set(r.ARN, copyTags(in.Tags))
 	}
 
-	out := cloneRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -74,7 +78,7 @@ func (m *Mock) GetResolverRule(_ context.Context, id string) (*driver.ResolverRu
 		return nil, ruleNotFound(id)
 	}
 
-	out := cloneRule(r)
+	out := *r.Clone()
 
 	return &out, nil
 }
@@ -90,7 +94,7 @@ func (m *Mock) UpdateResolverRule(
 		return nil, ruleNotFound(id)
 	}
 
-	updated := cloneRule(r)
+	updated := *r.Clone()
 	if in.Name != nil {
 		updated.Name = *in.Name
 	}
@@ -106,7 +110,7 @@ func (m *Mock) UpdateResolverRule(
 	updated.ModifiedAt = m.now()
 	m.rules.Set(id, &updated)
 
-	out := cloneRule(&updated)
+	out := *updated.Clone()
 
 	return &out, nil
 }
@@ -122,8 +126,7 @@ func (m *Mock) DeleteResolverRule(_ context.Context, id string) (*driver.Resolve
 
 	for _, a := range m.ruleAssocs.All() {
 		if a.ResolverRuleID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"resolver rule %q still has VPC associations", id)
+			return nil, inUse("resolver rule %q still has VPC associations", id)
 		}
 	}
 
@@ -131,18 +134,18 @@ func (m *Mock) DeleteResolverRule(_ context.Context, id string) (*driver.Resolve
 	m.rulePolicies.Delete(r.ARN)
 	m.tags.Delete(r.ARN)
 
-	out := cloneRule(r)
+	out := *r.Clone()
 	out.Status = ruleStatusDeleting
 	out.ModifiedAt = m.now()
 
 	return &out, nil
 }
 
-func (m *Mock) ListResolverRules(_ context.Context) ([]driver.ResolverRule, error) {
+func (m *Mock) ListResolverRules(_ context.Context, o driver.ListOptions) ([]driver.ResolverRule, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.rules.All(), cloneRule), nil
+	return listStore(m.rules, cloneRule, o, boundsDefault, ruleFilters)
 }
 
 func (m *Mock) AssociateResolverRule(
@@ -219,11 +222,13 @@ func (m *Mock) GetResolverRuleAssociation(_ context.Context, assocID string) (*d
 	return &out, nil
 }
 
-func (m *Mock) ListResolverRuleAssociations(_ context.Context) ([]driver.ResolverRuleAssociation, error) {
+func (m *Mock) ListResolverRuleAssociations(
+	_ context.Context, o driver.ListOptions,
+) ([]driver.ResolverRuleAssociation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.ruleAssocs.All(), cloneAssoc), nil
+	return listStore(m.ruleAssocs, cloneAssoc, o, boundsDefault, ruleAssocFilters)
 }
 
 func (m *Mock) PutResolverRulePolicy(_ context.Context, arn, policy string) error {

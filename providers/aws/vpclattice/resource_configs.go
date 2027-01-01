@@ -14,10 +14,9 @@ func resourceConfigNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "resource configuration %q not found", id)
 }
 
-func cloneResourceConfig(c *driver.ResourceConfiguration) driver.ResourceConfiguration {
-	out := *c
-	out.PortRanges = append([]string(nil), c.PortRanges...)
-	out.Definition = append([]byte(nil), c.Definition...)
+func (m *Mock) cloneResourceConfig(c *driver.ResourceConfiguration) driver.ResourceConfiguration {
+	out := *c.Clone()
+	out.Status = m.observe(c.ID, c.Status)
 
 	return out
 }
@@ -52,8 +51,9 @@ func (m *Mock) CreateResourceConfiguration(
 	}
 	m.resourceConfigs.Set(id, c)
 	m.writeTags(c.ARN, in.Tags)
+	m.beginSettle(id)
 
-	out := cloneResourceConfig(c)
+	out := m.cloneResourceConfig(c)
 
 	return &out, nil
 }
@@ -69,7 +69,7 @@ func (m *Mock) GetResourceConfiguration(_ context.Context, identifier string) (*
 		return nil, resourceConfigNotFound(id)
 	}
 
-	out := cloneResourceConfig(c)
+	out := m.cloneResourceConfig(c)
 
 	return &out, nil
 }
@@ -82,26 +82,30 @@ func (m *Mock) UpdateResourceConfiguration(
 
 	id := idFromIdentifier(in.ID)
 
-	c, ok := m.resourceConfigs.Get(id)
-	if !ok {
+	var c *driver.ResourceConfiguration
+
+	if found, _ := m.resourceConfigs.Mutate(id, func(p **driver.ResourceConfiguration) error {
+		c = *p
+		if in.PortRanges != nil {
+			c.PortRanges = append([]string(nil), in.PortRanges...)
+		}
+
+		if len(in.Definition) > 0 {
+			c.Definition = append([]byte(nil), in.Definition...)
+		}
+
+		if in.AllowAssociationToShared != nil {
+			c.AllowAssociationToShared = *in.AllowAssociationToShared
+		}
+
+		c.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, resourceConfigNotFound(id)
 	}
 
-	if in.PortRanges != nil {
-		c.PortRanges = append([]string(nil), in.PortRanges...)
-	}
-
-	if len(in.Definition) > 0 {
-		c.Definition = append([]byte(nil), in.Definition...)
-	}
-
-	if in.AllowAssociationToShared != nil {
-		c.AllowAssociationToShared = *in.AllowAssociationToShared
-	}
-
-	c.LastUpdatedAt = m.now()
-
-	out := cloneResourceConfig(c)
+	out := m.cloneResourceConfig(c)
 
 	return &out, nil
 }
@@ -116,6 +120,7 @@ func (m *Mock) DeleteResourceConfiguration(_ context.Context, identifier string)
 		return resourceConfigNotFound(id)
 	}
 
+	m.statusSettle.Clear(id)
 	m.resourceConfigs.Delete(id)
 
 	return nil
@@ -125,5 +130,5 @@ func (m *Mock) ListResourceConfigurations(_ context.Context) ([]driver.ResourceC
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.resourceConfigs.All(), cloneResourceConfig), nil
+	return sortedValues(m.resourceConfigs.All(), m.cloneResourceConfig), nil
 }

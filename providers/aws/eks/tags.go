@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // arnKind identifies which EKS store an ARN points at.
@@ -22,6 +23,13 @@ const (
 // (arn:aws:eks:<region>:<account>:<resource-path>); the resource path is the
 // sixth field and itself may contain slashes.
 const arnParts = 6
+
+// The positions of the service, region and account fields of an ARN.
+const (
+	arnService      = 2
+	arnRegionField  = 3
+	arnAccountField = 4
+)
 
 // childSegs is the minimum slash-separated segment count for a child-resource
 // ARN path (<kind>/<cluster>/<name>[/<uuid>]); clusterSegs is the minimum for a
@@ -42,82 +50,127 @@ const (
 //	addon/<cluster>/<name>[/<uuid>]
 //	access-entry/<cluster>/<role|user>/<account>/<name>/<uuid>
 //
-// A bare, non-ARN value is treated as a cluster name so direct programmatic
-// callers keep working.
-func parseResourceRef(arn string) (kind arnKind, key string) {
-	path := arn
-	if fields := strings.SplitN(arn, ":", arnParts); len(fields) == arnParts {
+// A value that is not an ARN is a resource path or a bare cluster name, so
+// direct programmatic callers keep working. An ARN has to be an EKS one, and
+// one that names none of these paths is not found.
+func parseResourceRef(arn string) (kind arnKind, key string, err error) {
+	path, isARN := arn, strings.HasPrefix(arn, "arn:")
+
+	if isARN {
+		fields := strings.SplitN(arn, ":", arnParts)
+		if len(fields) != arnParts || fields[arnService] != "eks" {
+			return arnCluster, "", cerrors.NewReasonf(cerrors.InvalidArgument, eksdriver.ReasonBadRequest, "Invalid ARN: %s", arn)
+		}
+
 		path = fields[arnParts-1]
 	}
 
+	if kind, key, ok := parseResourcePath(arn, path); ok {
+		return kind, key, nil
+	}
+
+	if isARN {
+		return arnCluster, "", errNoResource(arn)
+	}
+
+	return arnCluster, path, nil
+}
+
+// parseResourcePath reads the <kind>/<cluster>[/<name>...] part of an ARN.
+func parseResourcePath(arn, path string) (kind arnKind, key string, ok bool) {
 	segs := strings.Split(path, "/")
 
 	switch segs[0] {
 	case "nodegroup":
 		if len(segs) >= childSegs {
-			return arnNodegroup, nodegroupKey(segs[1], segs[2])
+			return arnNodegroup, nodegroupKey(segs[1], segs[2]), true
 		}
 	case "fargateprofile":
 		if len(segs) >= childSegs {
-			return arnFargate, fargateKey(segs[1], segs[2])
+			return arnFargate, fargateKey(segs[1], segs[2]), true
 		}
 	case "addon":
 		if len(segs) >= childSegs {
-			return arnAddon, addonKey(segs[1], segs[2])
+			return arnAddon, addonKey(segs[1], segs[2]), true
 		}
 	case "access-entry":
 		// Access entries are looked up by their full ARN.
-		return arnAccessEntry, arn
+		return arnAccessEntry, arn, true
 	case "cluster":
-		if len(segs) >= clusterSegs {
-			return arnCluster, segs[1]
+		if len(segs) == clusterSegs {
+			return arnCluster, segs[1], true
 		}
 	}
 
-	// Fallback: the value is not a recognizable EKS resource path, so treat it
-	// as a bare cluster name.
-	return arnCluster, path
+	return arnCluster, "", false
+}
+
+func errNoResource(arn string) error {
+	return cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
+}
+
+// checkOwner refuses an ARN of another account or region than the resource
+// stored under the same name, whose ARN is stored.
+func checkOwner(arn, stored string) error {
+	want := strings.SplitN(stored, ":", arnParts)
+	got := strings.SplitN(arn, ":", arnParts)
+
+	if len(got) != arnParts || len(want) != arnParts {
+		return nil
+	}
+
+	if got[arnRegionField] != want[arnRegionField] || got[arnAccountField] != want[arnAccountField] {
+		return cerrors.NewReasonf(cerrors.NotFound, eksdriver.ReasonNotFound, "resource %q not found", arn)
+	}
+
+	return nil
 }
 
 // resourceTags returns a copy of the tags on the resource the ARN identifies
 // and a setter that writes an updated tag map back. NotFound is returned when
 // the resource does not exist. Callers hold m.mu.
 func (m *Mock) resourceTags(arn string) (tags map[string]string, set func(map[string]string), err error) {
-	kind, key := parseResourceRef(arn)
+	kind, key, err := parseResourceRef(arn)
+	if err != nil {
+		return nil, nil, err
+	}
 
-	//nolint:exhaustive // arnCluster (and any fallback) is handled by the default branch.
+	stored, tags, set, ok := m.taggedResource(kind, key)
+	if !ok {
+		return nil, nil, errNoResource(arn)
+	}
+
+	if err := checkOwner(arn, stored); err != nil {
+		return nil, nil, err
+	}
+
+	return tags, set, nil
+}
+
+// taggedResource returns the ARN, the tags and the tag setter of the resource
+// of kind stored under key.
+func (m *Mock) taggedResource(kind arnKind, key string) (arn string, tags map[string]string, set func(map[string]string), ok bool) {
 	switch kind {
 	case arnNodegroup:
 		ng, ok := m.nodegroups.Get(key)
-		if !ok {
-			return nil, nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
-		}
 
-		return ng.Tags, func(t map[string]string) { ng.Tags = t; m.nodegroups.Set(key, ng) }, nil
+		return ng.ARN, ng.Tags, func(t map[string]string) { ng.Tags = t; m.nodegroups.Set(key, ng) }, ok
 	case arnFargate:
 		fp, ok := m.fargateProfiles.Get(key)
-		if !ok {
-			return nil, nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
-		}
 
-		return fp.Tags, func(t map[string]string) { fp.Tags = t; m.fargateProfiles.Set(key, fp) }, nil
+		return fp.ARN, fp.Tags, func(t map[string]string) { fp.Tags = t; m.fargateProfiles.Set(key, fp) }, ok
 	case arnAddon:
 		ad, ok := m.addons.Get(key)
-		if !ok {
-			return nil, nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
-		}
 
-		return ad.Tags, func(t map[string]string) { ad.Tags = t; m.addons.Set(key, ad) }, nil
+		return ad.ARN, ad.Tags, func(t map[string]string) { ad.Tags = t; m.addons.Set(key, ad) }, ok
 	case arnAccessEntry:
-		return m.accessEntryTags(arn)
-	default: // arnCluster
-		c, ok := m.clusters.Get(key)
-		if !ok {
-			return nil, nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
-		}
-
-		return c.Tags, func(t map[string]string) { c.Tags = t; m.clusters.Set(key, c) }, nil
+		return m.accessEntryTags(key)
+	case arnCluster:
 	}
+
+	c, ok := m.clusters.Get(key)
+
+	return c.ARN, c.Tags, func(t map[string]string) { c.Tags = t; m.clusters.Set(key, c) }, ok
 }
 
 // TagResource adds or overwrites tags on any EKS resource identified by ARN
@@ -185,13 +238,13 @@ func (m *Mock) ListResourceTags(_ context.Context, arn string) (map[string]strin
 
 // accessEntryTags finds an access entry by ARN for the tagging calls.
 // Callers hold m.mu.
-func (m *Mock) accessEntryTags(arn string) (tags map[string]string, set func(map[string]string), err error) {
+func (m *Mock) accessEntryTags(arn string) (stored string, tags map[string]string, set func(map[string]string), ok bool) {
 	//nolint:gocritic // Store.All copies values out anyway; the per-iter copy here is no extra cost.
 	for key, e := range m.accessEntries.All() {
 		if e.ARN == arn {
-			return e.Tags, func(t map[string]string) { e.Tags = t; m.accessEntries.Set(key, e) }, nil
+			return e.ARN, e.Tags, func(t map[string]string) { e.Tags = t; m.accessEntries.Set(key, e) }, true
 		}
 	}
 
-	return nil, nil, cerrors.Newf(cerrors.NotFound, "resource %q not found", arn)
+	return "", nil, nil, false
 }

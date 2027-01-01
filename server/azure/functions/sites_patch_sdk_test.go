@@ -1,10 +1,16 @@
 package functions_test
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/appservice/armappservice/v3"
+	"github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 // TestSDKSitePatchPartialUpdate drives WebApps_Update (PATCH) through the real
@@ -172,4 +178,56 @@ func stateOf(s armappservice.Site) string {
 	}
 
 	return *s.Properties.State
+}
+
+// TestSiteUpdateClearsAppSettings checks what the function itself runs with: a
+// PATCH or PUT that sends appSettings empty clears its environment, and one
+// that leaves the block out keeps it.
+func TestSiteUpdateClearsAppSettings(t *testing.T) {
+	cloud := cloudemu.NewAzure()
+	srv := httptest.NewServer(azureserver.New(azureserver.Drivers{Functions: cloud.Functions}))
+	t.Cleanup(srv.Close)
+
+	ensureRG(t, srv.Client(), srv.URL, subID, rgName)
+
+	environment := func() map[string]string {
+		info, err := cloud.Functions.GetFunction(context.Background(), "app1")
+		if err != nil {
+			t.Fatalf("GetFunction: %v", err)
+		}
+
+		return info.Environment
+	}
+
+	send := func(method, body string) {
+		t.Helper()
+		doReq(t, srv.URL, method, sitesURL("app1")+"?api-version=2022-03-01", strings.NewReader(body), http.StatusOK)
+	}
+
+	send(http.MethodPut, siteBodyWithHandler)
+
+	send(http.MethodPatch, `{"properties":{"siteConfig":{"linuxFxVersion":"Python|3.11"}}}`)
+
+	if env := environment(); env["FOO"] != "bar" {
+		t.Fatalf("environment after a PATCH without appSettings = %v, want FOO=bar", env)
+	}
+
+	send(http.MethodPatch, `{"properties":{"siteConfig":{"appSettings":[]}}}`)
+
+	if env := environment(); len(env) != 0 {
+		t.Fatalf("environment after a PATCH with empty appSettings = %v, want none", env)
+	}
+
+	send(http.MethodPut, siteBodyWithHandler)
+	send(http.MethodPut, `{"location":"eastus","properties":{"siteConfig":{"linuxFxVersion":"Python|3.11"}}}`)
+
+	if env := environment(); env["FOO"] != "bar" {
+		t.Fatalf("environment after a PUT without appSettings = %v, want FOO=bar", env)
+	}
+
+	send(http.MethodPut, `{"location":"eastus","properties":{"siteConfig":{"appSettings":[]}}}`)
+
+	if env := environment(); len(env) != 0 {
+		t.Fatalf("environment after a PUT with empty appSettings = %v, want none", env)
+	}
 }

@@ -2,7 +2,6 @@ package sesv2_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -59,11 +58,28 @@ func TestCreateDomainIdentityGetsDkimTokens(t *testing.T) {
 
 	// DKIM tokens are domain-independent selectors and never embed the domain
 	// (real SES tokens are used to build "<token>._domainkey.<domain>" CNAMEs).
+	seen := make(map[string]bool, len(id.DkimTokens))
 	for _, tok := range id.DkimTokens {
-		if strings.Contains(tok, "example.com") || strings.Contains(tok, ".") {
-			t.Fatalf("DKIM token should be a bare selector, got %q", tok)
+		if len(tok) != 32 || !isLowerAlphaNum(tok) {
+			t.Fatalf("DKIM token should be 32 lowercase alphanumeric characters, got %q", tok)
+		}
+
+		if seen[tok] {
+			t.Fatalf("DKIM tokens should be distinct, got duplicate %q", tok)
+		}
+
+		seen[tok] = true
+	}
+}
+
+func isLowerAlphaNum(s string) bool {
+	for _, r := range s {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+			return false
 		}
 	}
+
+	return true
 }
 
 func TestCreateEmailIdentityRequiresName(t *testing.T) {
@@ -119,8 +135,8 @@ func TestSendEmailRequiresVerifiedIdentity(t *testing.T) {
 	})
 
 	// Real SES v2 rejects an unverified sender with MessageRejected, not NotFound.
-	apiErr, ok := err.(*driver.APIError)
-	if !ok || apiErr.Exception != driver.ExMessageRejected {
+	apiErr, ok := err.(*errors.Error)
+	if !ok || apiErr.Reason != driver.ExMessageRejected {
 		t.Fatalf("send from unverified should be MessageRejected, got %v", err)
 	}
 }
@@ -386,5 +402,48 @@ func TestReputationEntityMaterializesHealthy(t *testing.T) {
 	all, err := m.ListReputationEntities(ctx)
 	if err != nil || len(all) != 1 {
 		t.Fatalf("ListReputationEntities = %d, %v", len(all), err)
+	}
+}
+
+func TestTemplateRequiresContent(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateEmailTemplate(ctx, driver.TemplateInput{Name: "empty"}); !errors.IsInvalidArgument(err) {
+		t.Fatalf("create with empty content: want InvalidArgument, got %v", err)
+	}
+
+	if _, err := m.GetEmailTemplate(ctx, "empty"); !errors.IsNotFound(err) {
+		t.Fatalf("rejected template was stored: %v", err)
+	}
+
+	in := driver.TemplateInput{Name: "t", Content: driver.TemplateContent{Text: "Body"}}
+	if err := m.CreateEmailTemplate(ctx, in); err != nil {
+		t.Fatalf("create with text only: %v", err)
+	}
+
+	if err := m.UpdateEmailTemplate(ctx, driver.TemplateInput{Name: "t"}); !errors.IsInvalidArgument(err) {
+		t.Fatalf("update with empty content: want InvalidArgument, got %v", err)
+	}
+
+	got, err := m.GetEmailTemplate(ctx, "t")
+	if err != nil || got.Content.Text != "Body" {
+		t.Fatalf("rejected update changed the template: %+v, %v", got, err)
+	}
+}
+
+func TestConfigurationSetTLSPolicyDefault(t *testing.T) {
+	m, ctx := newMock(t), context.Background()
+
+	for name, policy := range map[string]string{"plain": "", "strict": "REQUIRE"} {
+		if err := m.CreateConfigurationSet(ctx, driver.CreateConfigurationSetInput{Name: name, TLSPolicy: policy}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, want := range map[string]string{"plain": "OPTIONAL", "strict": "REQUIRE"} {
+		if cs, err := m.GetConfigurationSet(ctx, name); err != nil || cs.TLSPolicy != want {
+			t.Errorf("%s: %+v, %v, want TLS policy %s", name, cs, err, want)
+		}
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/loadtesting"
+	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d loadTestDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(tests, func(lt *loadtesting.LoadTest) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(tests, func(lt *driver.LoadTest) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServiceLoadTesting,
 			Type:    resourcediscovery.TypeLoadTest,
@@ -38,7 +39,7 @@ func (d loadTestDiscovery) DiscoverResources(
 // loadTestProps projects a load test's provisioning state into its inventory
 // row's properties bag, matching the provisioningState a real Resource Graph row
 // carries. Returns nil when unset so an empty properties block is omitted.
-func loadTestProps(lt *loadtesting.LoadTest) map[string]any {
+func loadTestProps(lt *driver.LoadTest) map[string]any {
 	if lt.ProvisioningState == "" {
 		return nil
 	}

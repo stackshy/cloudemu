@@ -29,6 +29,7 @@ func TestClassify(t *testing.T) {
 		{method: "DELETE", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a?tagKeys=k", op: opUntagResource},
 		{method: "GET", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a", op: opListTagsForResource},
 		{method: "PUT", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a", op: opUnknown, fail: failTagsMethod},
+		{method: "GET", target: "/tags/a", op: opUnknown, fail: failBadARN},
 
 		{method: "POST", target: c, op: opCreateCluster},
 		{method: "GET", target: c + "/", op: opListClusters},
@@ -106,13 +107,17 @@ func TestParseTagARN(t *testing.T) {
 		{pre + "cluster/c/extra", tagRef{}},
 		{pre + "nodegroup/c", tagRef{}},
 		{pre + "podidentityassociation/c/a", tagRef{}},
-		{"arn:aws:eks::123456789012:cluster/c", tagRef{}},
 		{"arn:aws:s3:::b", tagRef{}},
 		{"c", tagRef{}},
 	}
 
 	for _, tc := range cases {
-		if got := parseTagARN(tc.arn); got != tc.want {
+		got, ok := parseTagARN(tc.arn)
+		if !ok {
+			got = tagRef{}
+		}
+
+		if got != tc.want {
 			t.Errorf("%q: got %+v, want %+v", tc.arn, got, tc.want)
 		}
 	}

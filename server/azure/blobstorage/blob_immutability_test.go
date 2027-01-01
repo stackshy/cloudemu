@@ -67,15 +67,15 @@ func TestSDKBlobImmutabilityPolicy(t *testing.T) {
 
 	svcClient, fc := immutabilityFixture(t)
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := svcClient.UploadBuffer(ctx, "c1", "doc", []byte("original"), nil); err != nil {
+	if _, err := svcClient.UploadBuffer(ctx, "ctr1", "doc", []byte("original"), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 
-	blobClient := svcClient.ServiceClient().NewContainerClient("c1").NewBlobClient("doc")
+	blobClient := svcClient.ServiceClient().NewContainerClient("ctr1").NewBlobClient("doc")
 
 	until := fc.Now().Add(24 * time.Hour)
 
@@ -105,25 +105,25 @@ func TestSDKBlobImmutabilityPolicy(t *testing.T) {
 	}
 
 	// Within the window: delete and overwrite are both blocked.
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "doc", nil); !isBlocked(err) {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "doc", nil); !isBlocked(err) {
 		t.Fatalf("delete within window = %v, want blocked", err)
 	}
 
 	requireImmutableError(t,
-		mustErr(svcClient.UploadBuffer(ctx, "c1", "doc", []byte("overwrite"), nil)),
+		mustErr(svcClient.UploadBuffer(ctx, "ctr1", "doc", []byte("overwrite"), nil)),
 		"BlobImmutableDueToPolicy")
 
 	// The original content is untouched by the blocked overwrite.
-	assertBlobBody(t, ctx, svcClient, "c1", "doc", "original")
+	assertBlobBody(t, ctx, svcClient, "ctr1", "doc", "original")
 
 	// Advance past the retain-until date: WORM protection lifts.
 	fc.Advance(25 * time.Hour)
 
-	if _, err := svcClient.UploadBuffer(ctx, "c1", "doc", []byte("now-editable"), nil); err != nil {
+	if _, err := svcClient.UploadBuffer(ctx, "ctr1", "doc", []byte("now-editable"), nil); err != nil {
 		t.Fatalf("overwrite after expiry: %v", err)
 	}
 
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "doc", nil); err != nil {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "doc", nil); err != nil {
 		t.Fatalf("delete after expiry: %v", err)
 	}
 }
@@ -135,15 +135,15 @@ func TestSDKBlobImmutabilityLocked(t *testing.T) {
 
 	svcClient, fc := immutabilityFixture(t)
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := svcClient.UploadBuffer(ctx, "c1", "ledger", []byte("record"), nil); err != nil {
+	if _, err := svcClient.UploadBuffer(ctx, "ctr1", "ledger", []byte("record"), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 
-	blobClient := svcClient.ServiceClient().NewContainerClient("c1").NewBlobClient("ledger")
+	blobClient := svcClient.ServiceClient().NewContainerClient("ctr1").NewBlobClient("ledger")
 
 	locked := fc.Now().Add(48 * time.Hour)
 
@@ -173,7 +173,7 @@ func TestSDKBlobImmutabilityLocked(t *testing.T) {
 	}
 
 	// Delete is still blocked within the (extended) window.
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "ledger", nil); !isBlocked(err) {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "ledger", nil); !isBlocked(err) {
 		t.Fatalf("delete under locked policy = %v, want blocked", err)
 	}
 }
@@ -185,15 +185,15 @@ func TestSDKBlobLegalHold(t *testing.T) {
 
 	svcClient, _ := immutabilityFixture(t)
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := svcClient.UploadBuffer(ctx, "c1", "held", []byte("evidence"), nil); err != nil {
+	if _, err := svcClient.UploadBuffer(ctx, "ctr1", "held", []byte("evidence"), nil); err != nil {
 		t.Fatalf("upload: %v", err)
 	}
 
-	blobClient := svcClient.ServiceClient().NewContainerClient("c1").NewBlobClient("held")
+	blobClient := svcClient.ServiceClient().NewContainerClient("ctr1").NewBlobClient("held")
 
 	holdResp, err := blobClient.SetLegalHold(ctx, true, nil)
 	if err != nil {
@@ -205,12 +205,12 @@ func TestSDKBlobLegalHold(t *testing.T) {
 	}
 
 	// Under legal hold, delete and overwrite are blocked (no time window applies).
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "held", nil); !isBlocked(err) {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "held", nil); !isBlocked(err) {
 		t.Fatalf("delete under legal hold = %v, want blocked", err)
 	}
 
 	requireImmutableError(t,
-		mustErr(svcClient.UploadBuffer(ctx, "c1", "held", []byte("tamper"), nil)),
+		mustErr(svcClient.UploadBuffer(ctx, "ctr1", "held", []byte("tamper"), nil)),
 		"BlobImmutableDueToLegalHold")
 
 	// Get Blob Properties reports the hold.
@@ -228,7 +228,7 @@ func TestSDKBlobLegalHold(t *testing.T) {
 		t.Fatalf("SetLegalHold(false): %v", err)
 	}
 
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "held", nil); err != nil {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "held", nil); err != nil {
 		t.Fatalf("delete after clearing hold: %v", err)
 	}
 }

@@ -21,9 +21,10 @@ type tagJSON struct {
 // --- request envelopes ---
 
 type createEventBusRequest struct {
-	Name        string    `json:"Name"`
-	Description string    `json:"Description"`
-	Tags        []tagJSON `json:"Tags"`
+	Name            string    `json:"Name"`
+	EventSourceName string    `json:"EventSourceName"`
+	Description     string    `json:"Description"`
+	Tags            []tagJSON `json:"Tags"`
 }
 
 type nameRequest struct {
@@ -37,13 +38,14 @@ type listEventBusesRequest struct {
 }
 
 type putRuleRequest struct {
-	Name               string `json:"Name"`
-	EventBusName       string `json:"EventBusName"`
-	Description        string `json:"Description"`
-	EventPattern       string `json:"EventPattern"`
-	ScheduleExpression string `json:"ScheduleExpression"`
-	RoleArn            string `json:"RoleArn"`
-	State              string `json:"State"`
+	Name               string    `json:"Name"`
+	EventBusName       string    `json:"EventBusName"`
+	Description        string    `json:"Description"`
+	EventPattern       string    `json:"EventPattern"`
+	ScheduleExpression string    `json:"ScheduleExpression"`
+	RoleArn            string    `json:"RoleArn"`
+	State              string    `json:"State"`
+	Tags               []tagJSON `json:"Tags"`
 }
 
 type ruleRefRequest struct {
@@ -67,6 +69,7 @@ type targetJSON struct {
 	InputTransformer json.RawMessage `json:"InputTransformer,omitempty"`
 	DeadLetterConfig json.RawMessage `json:"DeadLetterConfig,omitempty"`
 	RetryPolicy      json.RawMessage `json:"RetryPolicy,omitempty"`
+	HTTPParameters   json.RawMessage `json:"HttpParameters,omitempty"`
 }
 
 type putTargetsRequest struct {
@@ -102,6 +105,8 @@ type putEventsEntry struct {
 
 type putEventsRequest struct {
 	Entries []putEventsEntry `json:"Entries"`
+	// EndpointID names the global endpoint the request was sent through.
+	EndpointID string `json:"EndpointId"`
 }
 
 type testEventPatternRequest struct {
@@ -203,16 +208,12 @@ type testEventPatternResponse struct {
 // ID from the bus name, e.g. "arn:aws:events:us-east-1:123456789012:event-bus/my-bus".
 const eventBusARNInfix = ":event-bus/"
 
-// busNameOrDefault resolves an optional EventBusName to the driver-facing bus
-// name, mirroring the driver's default-bus behavior. Real EventBridge accepts
+// busName resolves an EventBusName to the driver-facing bus name. An empty one
+// stays empty: the driver takes the default bus. Real EventBridge accepts
 // either the bus name or its ARN in every EventBusName-shaped parameter (see
 // e.g. the DescribeEventBus API's Name parameter: "The name or ARN of the
 // event bus..."), so an ARN is resolved to the bus name it references.
-func busNameOrDefault(name string) string {
-	if name == "" {
-		return defaultBusName
-	}
-
+func busName(name string) string {
 	if idx := strings.LastIndex(name, eventBusARNInfix); idx != -1 {
 		return name[idx+len(eventBusARNInfix):]
 	}
@@ -295,19 +296,6 @@ func paginateByCursor[T any](items []T, nextToken string, limit int, keyOf func(
 	return items, ""
 }
 
-// isValidDetail reports whether a PutEvents entry's Detail is acceptable:
-// empty (defaulted downstream) or a well-formed JSON object. Real EventBridge
-// fails any other Detail with ErrorCode=MalformedDetail.
-func isValidDetail(detail string) bool {
-	if detail == "" {
-		return true
-	}
-
-	var obj map[string]json.RawMessage
-
-	return json.Unmarshal([]byte(detail), &obj) == nil
-}
-
 // entryTime converts a PutEvents entry's optional wire-form timestamp (Unix
 // epoch seconds) to a time.Time. A nil entry (the caller omitted Time) yields
 // the zero time, which the driver defaults to the PutEvents call's own time,
@@ -341,6 +329,10 @@ func toTargetJSON(t *ebdriver.Target) targetJSON {
 		out.RetryPolicy = json.RawMessage(t.RetryPolicy)
 	}
 
+	if t.HTTPParameters != "" {
+		out.HTTPParameters = json.RawMessage(t.HTTPParameters)
+	}
+
 	return out
 }
 
@@ -354,5 +346,6 @@ func fromTargetJSON(t *targetJSON) ebdriver.Target {
 		InputTransformer: string(t.InputTransformer),
 		DeadLetterConfig: string(t.DeadLetterConfig),
 		RetryPolicy:      string(t.RetryPolicy),
+		HTTPParameters:   string(t.HTTPParameters),
 	}
 }

@@ -16,10 +16,16 @@ func TestSDKPubSubTopicFieldsRoundTrip(t *testing.T) {
 
 	const name = "projects/demo/topics/cfg"
 
+	if _, err := svc.Projects.Schemas.Create("projects/demo", &pubsubv1.Schema{
+		Type: "AVRO", Definition: `"string"`,
+	}).SchemaId("s1-id").Context(ctx).Do(); err != nil {
+		t.Fatalf("Schema.Create: %v", err)
+	}
+
 	created, err := svc.Projects.Topics.Create(name, &pubsubv1.Topic{
 		MessageRetentionDuration: "604800s",
 		SchemaSettings: &pubsubv1.SchemaSettings{
-			Schema:   "projects/demo/schemas/s1",
+			Schema:   "projects/demo/schemas/s1-id",
 			Encoding: "JSON",
 		},
 	}).Context(ctx).Do()
@@ -40,8 +46,8 @@ func TestSDKPubSubTopicFieldsRoundTrip(t *testing.T) {
 		t.Errorf("get messageRetentionDuration=%q, want 604800s", got.MessageRetentionDuration)
 	}
 
-	if got.SchemaSettings == nil || got.SchemaSettings.Schema != "projects/demo/schemas/s1" {
-		t.Fatalf("get schemaSettings=%+v, want schema projects/demo/schemas/s1", got.SchemaSettings)
+	if got.SchemaSettings == nil || got.SchemaSettings.Schema != "projects/demo/schemas/s1-id" {
+		t.Fatalf("get schemaSettings=%+v, want schema projects/demo/schemas/s1-id", got.SchemaSettings)
 	}
 
 	if got.SchemaSettings.Encoding != "JSON" {

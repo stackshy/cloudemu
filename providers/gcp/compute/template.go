@@ -2,15 +2,11 @@ package compute
 
 import (
 	"context"
-	"sync/atomic"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
-
-//nolint:gochecknoglobals // atomic counter for template versioning
-var templateVersion uint64
 
 // CreateLaunchTemplate creates a new instance template.
 //
@@ -26,12 +22,10 @@ func (m *Mock) CreateLaunchTemplate(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "template %q already exists", cfg.Name)
 	}
 
-	ver := int(atomic.AddUint64(&templateVersion, 1)) //nolint:gosec // overflow impossible in mock
-
 	tmpl := &driver.LaunchTemplate{
 		ID:             idgen.GCPID(m.opts.ProjectID, "instanceTemplates", cfg.Name),
 		Name:           cfg.Name,
-		Version:        ver,
+		Version:        1,
 		InstanceConfig: cfg.InstanceConfig,
 		CreatedAt:      m.opts.Clock.Now().UTC().Format(timeFormat),
 	}

@@ -15,14 +15,9 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
-
-type fakeCred struct{}
-
-func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcore.AccessToken, error) {
-	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
-}
 
 func newSnapshotsClient(t *testing.T, ts *httptest.Server) *armcompute.SnapshotsClient {
 	t.Helper()
@@ -45,7 +40,7 @@ func newSnapshotsClient(t *testing.T, ts *httptest.Server) *armcompute.Snapshots
 		},
 	}
 
-	client, err := armcompute.NewSnapshotsClient("sub-1", fakeCred{}, opts)
+	client, err := armcompute.NewSnapshotsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +65,7 @@ func TestSDKSnapshotRoundTrip(t *testing.T) {
 
 	// Create a source disk via the disks SDK client first: snapshots need a
 	// real source.
-	disksClient, err := armcompute.NewDisksClient("sub-1", fakeCred{}, &arm.ClientOptions{
+	disksClient, err := armcompute.NewDisksClient("sub-1", sdkconfig.AzureCredential(), &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud: cloud.Configuration{
 				ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",

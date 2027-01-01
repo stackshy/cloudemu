@@ -67,6 +67,10 @@ func Provision(ctx context.Context, engine config.DatabaseEngine, inst *rdsdrive
 		Username:   cfg.MasterUsername,
 		Password:   cfg.MasterUserPassword,
 	})
+	if cerrors.IsInvalidArgument(err) {
+		return err
+	}
+
 	if err != nil {
 		return cerrors.Newf(cerrors.Internal, "provision database engine: %v", err)
 	}
@@ -88,12 +92,19 @@ func RotatePassword(ctx context.Context, engine config.DatabaseEngine, inst *rds
 		return nil
 	}
 
+	return Reprovision(ctx, engine, inst, newPassword)
+}
+
+// Reprovision backs an instance that is already recorded, with the engine key,
+// user and database name it has. Providers call it after a restore too: the
+// engine is empty then.
+func Reprovision(ctx context.Context, engine config.DatabaseEngine, inst *rdsdriver.Instance, password string) error {
 	cfg := rdsdriver.InstanceConfig{
 		ID:                 inst.ID,
 		Engine:             inst.Engine,
 		DBName:             inst.DBName,
 		MasterUsername:     inst.MasterUsername,
-		MasterUserPassword: newPassword,
+		MasterUserPassword: password,
 	}
 
 	return Provision(ctx, engine, inst, &cfg)
@@ -177,4 +188,15 @@ func (m *multiEngine) Deprovision(ctx context.Context, instanceID string) error 
 	}
 
 	return engine.Deprovision(ctx, instanceID)
+}
+
+// Release is Deprovision for a resource whose record is already deleted: the
+// delete stands whatever the engine does, so a failure goes to failed (see
+// config.Options.EngineTeardownFailed) and not to the caller. It runs after the
+// provider lock is released and also when the client of the delete is gone. The
+// caller holds the resource's engine key, so a create of the same name waits.
+func Release(ctx context.Context, engine config.DatabaseEngine, inst *rdsdriver.Instance, failed func(id string, err error)) {
+	if err := Deprovision(context.WithoutCancel(ctx), engine, inst); err != nil {
+		failed(inst.ID, err)
+	}
 }

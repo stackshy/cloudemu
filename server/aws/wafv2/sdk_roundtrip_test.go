@@ -9,12 +9,11 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awswaf "github.com/aws/aws-sdk-go-v2/service/wafv2"
 	waftypes "github.com/aws/aws-sdk-go-v2/service/wafv2/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -27,13 +26,7 @@ func newWAFClient(t *testing.T) *awswaf.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awswaf.NewFromConfig(cfg, func(o *awswaf.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -241,8 +234,8 @@ func TestSDKCheckCapacity(t *testing.T) {
 		t.Fatalf("CheckCapacity: %v", err)
 	}
 
-	if out.Capacity != 3 {
-		t.Fatalf("want capacity 3 for one rate-based rule, got %d", out.Capacity)
+	if out.Capacity != 2 {
+		t.Fatalf("want capacity 2 for one rate-based rule, got %d", out.Capacity)
 	}
 }
 
@@ -305,7 +298,8 @@ func TestSDKPermissionPolicy(t *testing.T) {
 	}
 
 	arn := aws.ToString(rg.Summary.ARN)
-	policy := `{"Version":"2012-10-17","Statement":[]}`
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},` +
+		`"Action":["wafv2:CreateWebACL","wafv2:UpdateWebACL","wafv2:PutFirewallManagerRuleGroups"]}]}`
 
 	if _, err := c.PutPermissionPolicy(ctx, &awswaf.PutPermissionPolicyInput{
 		ResourceArn: aws.String(arn), Policy: aws.String(policy),

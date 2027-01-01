@@ -169,7 +169,7 @@ func TestStorageRootListAndServiceOps(t *testing.T) {
 	st, body, _ := storageDo(t, ts, "", "", http.MethodPut, "/ctr1?restype=container", "", nil)
 	expectStatus(t, "create container", st, http.StatusCreated, body)
 
-	st, body, _ = storageDo(t, ts, "", "", http.MethodPut, "/q1", "", nil)
+	st, body, _ = storageDo(t, ts, "", "", http.MethodPut, "/que1", "", nil)
 	expectStatus(t, "create queue", st, http.StatusCreated, body)
 
 	_, body, _ = storageDo(t, ts, "", "azsdk-go-azblob/v1.6.0", http.MethodGet, "/?comp=list", "", nil)
@@ -178,8 +178,8 @@ func TestStorageRootListAndServiceOps(t *testing.T) {
 	}
 
 	_, body, _ = storageDo(t, ts, "", queueUA, http.MethodGet, "/?comp=list", "", nil)
-	if !strings.Contains(body, "<Name>q1</Name>") {
-		t.Fatalf("bare-host queue list = %s, want q1", body)
+	if !strings.Contains(body, "<Name>que1</Name>") {
+		t.Fatalf("bare-host queue list = %s, want que1", body)
 	}
 
 	const props = "/?restype=service&comp=properties"
@@ -233,16 +233,16 @@ func TestBareHostRootListByUserAgent(t *testing.T) {
 	st, body, _ := storageDo(t, ts, "", "", http.MethodPut, "/ctr1?restype=container", "", nil)
 	expectStatus(t, "create container", st, http.StatusCreated, body)
 
-	st, body, _ = storageDo(t, ts, "", "", http.MethodPut, "/q1", "", nil)
+	st, body, _ = storageDo(t, ts, "", "", http.MethodPut, "/que1", "", nil)
 	expectStatus(t, "create queue", st, http.StatusCreated, body)
 
 	tests := []struct {
 		name, ua, want string
 	}{
 		{"blob client with queue-like app id", "myqueue-worker azsdk-go-azblob/v1.6.0 (go1.25; darwin)", "ctr1"},
-		{"azqueue", queueUA, "q1"},
-		{"python queue sdk", "azsdk-python-storage-queue/12.10.0 Python/3.12", "q1"},
-		{"net queue sdk", "azsdk-net-Storage.Queues/12.19.0 (.NET 8.0)", "q1"},
+		{"azqueue", queueUA, "que1"},
+		{"python queue sdk", "azsdk-python-storage-queue/12.10.0 Python/3.12", "que1"},
+		{"net queue sdk", "azsdk-net-Storage.Queues/12.19.0 (.NET 8.0)", "que1"},
 		{"no user agent", "", "ctr1"},
 		{"table client with queue-like app id", "queue-sync azsdk-go-aztables/v1.3.0", "ctr1"},
 	}

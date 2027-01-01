@@ -1,0 +1,544 @@
+package objectstorage
+
+import (
+	"context"
+	"maps"
+	"sort"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
+)
+
+// Encryption algorithms the bucket reports: the Oracle-managed default, or a
+// customer key held in Vault.
+const (
+	algorithmAES256 = "AES256"
+	algorithmKMS    = "oci:kms"
+)
+
+// validPublicAccess and friends reject a value OCI would not accept, rather
+// than storing something the emulator would report back unchanged.
+func validPublicAccess(v string) bool {
+	switch v {
+	case AccessNone, AccessObjectRead, AccessObjectReadWithoutList:
+		return true
+	}
+
+	return false
+}
+
+func validStorageTier(v string) bool {
+	switch v {
+	case TierStandard, TierArchive, TierInfrequentAccess:
+		return true
+	}
+
+	return false
+}
+
+func validVersioning(v string) bool {
+	switch v {
+	case VersioningDisabled, VersioningEnabled, VersioningSuspended:
+		return true
+	}
+
+	return false
+}
+
+func validAutoTiering(v string) bool {
+	return v == AutoTieringDisabled || v == AutoTieringInfreq
+}
+
+// maxBucketNameLen is OCI's bucket name limit.
+const maxBucketNameLen = 256
+
+// validateBucketName enforces OCI's bucket name rule: letters, digits,
+// hyphens, underscores and periods, up to 256 characters.
+func validateBucketName(name string) error {
+	if name == "" {
+		return cerrors.New(cerrors.InvalidArgument, "bucket name cannot be empty")
+	}
+
+	if len(name) > maxBucketNameLen {
+		return cerrors.Newf(cerrors.InvalidArgument, "bucket name exceeds %d characters", maxBucketNameLen)
+	}
+
+	for _, c := range name {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '_', c == '.':
+		default:
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"bucket name %q may hold only letters, digits, '-', '_' and '.'", name)
+		}
+	}
+
+	return nil
+}
+
+// renameBucketLocked moves a bucket and everything under it to a new name. Its
+// PARs follow it. Callers hold mu for writing.
+func (m *Mock) renameBucketLocked(bkt *bucketData, newName string) {
+	for _, id := range bkt.pars.Keys() {
+		bkt.pars.Update(id, func(par *parData) *parData {
+			par.Bucket = newName
+
+			return par
+		})
+	}
+
+	moved := bkt.Clone()
+	moved.Name = newName
+
+	m.buckets.Delete(bkt.Name)
+	m.buckets.Set(newName, moved)
+}
+
+// CreateBucketWith creates a bucket with OCI's bucket settings, recording the
+// compartment it lands in.
+//
+//nolint:gocritic // BucketSpec is a request shape, passed by value like the driver's own config structs.
+func (m *Mock) CreateBucketWith(ctx context.Context, spec driver.OCIBucketSpec) (*driver.OCIBucket, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
+	return m.createBucket(ctx, &spec)
+}
+
+func (m *Mock) createBucket(ctx context.Context, spec *driver.OCIBucketSpec) (*driver.OCIBucket, error) {
+	if err := validateBucketName(spec.Name); err != nil {
+		return nil, err
+	}
+
+	if err := validateSpec(spec); err != nil {
+		return nil, err
+	}
+
+	release := m.bucketOps.HoldKeys(ctx, spec.Name)
+	defer release()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.buckets.Has(spec.Name) {
+		return nil, cerrors.NewReasonf(cerrors.AlreadyExists, driver.OCIReasonBucketExists, "bucket %q already exists", spec.Name)
+	}
+
+	bkt := &bucketData{
+		ID:                  idgen.OCID(typeBucket, m.opts.Realm, m.opts.OCIRegion()),
+		Name:                spec.Name,
+		Namespace:           m.namespace,
+		CompartmentID:       orDefault(spec.CompartmentID, m.opts.CompartmentID),
+		CreatedBy:           m.opts.TenancyOCID,
+		TimeCreated:         m.now(),
+		ETag:                newETag(),
+		PublicAccessType:    orDefault(spec.PublicAccessType, AccessNone),
+		StorageTier:         orDefault(spec.StorageTier, TierStandard),
+		Versioning:          orDefault(spec.Versioning, VersioningDisabled),
+		KMSKeyID:            spec.KMSKeyID,
+		AutoTiering:         orDefault(spec.AutoTiering, AutoTieringDisabled),
+		ObjectEventsEnabled: spec.ObjectEventsEnabled,
+		Metadata:            spec.Metadata,
+		FreeformTags:        spec.FreeformTags,
+		DefinedTags:         spec.DefinedTags,
+		objects:             memstore.New[*objectData](memstore.WithCounter(m.writes)),
+		multiparts:          memstore.New[*multipartUpload](memstore.WithCounter(m.writes)),
+		pars:                memstore.New[*parData](memstore.WithCounter(m.writes)),
+		retention:           memstore.New[*retentionRuleData](memstore.WithCounter(m.writes)),
+		versions:            memstore.New[[]*objectVersion](memstore.WithCounter(m.writes)),
+	}
+
+	// The clone keeps nothing of the caller's maps.
+	m.buckets.Set(bkt.Name, bkt.Clone())
+
+	return projectBucket(bkt), nil
+}
+
+func validateSpec(spec *driver.OCIBucketSpec) error {
+	if spec.PublicAccessType != "" && !validPublicAccess(spec.PublicAccessType) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported publicAccessType %q", spec.PublicAccessType)
+	}
+
+	if spec.StorageTier != "" && !validStorageTier(spec.StorageTier) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported storageTier %q", spec.StorageTier)
+	}
+
+	if spec.Versioning != "" && !validVersioning(spec.Versioning) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported versioning %q", spec.Versioning)
+	}
+
+	if spec.AutoTiering != "" && !validAutoTiering(spec.AutoTiering) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported autoTiering %q", spec.AutoTiering)
+	}
+
+	return nil
+}
+
+// BucketDetails returns one bucket as OCI reports it.
+func (m *Mock) BucketDetails(_ context.Context, name string) (*driver.OCIBucket, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err := m.bucketLocked(name)
+	if err != nil {
+		return nil, err
+	}
+
+	return projectBucket(bkt), nil
+}
+
+// UpdateBucket applies a partial update, replacing only the fields set.
+//
+//nolint:gocritic // BucketUpdate is a request shape, passed by value like BucketSpec.
+func (m *Mock) UpdateBucket(ctx context.Context, name string, upd driver.OCIBucketUpdate) (*driver.OCIBucket, error) {
+	if upd.Namespace != "" && upd.Namespace != m.namespace {
+		return nil, cerrors.New(cerrors.InvalidArgument,
+			"moving a bucket to another namespace is not emulated; namespace must be "+m.namespace)
+	}
+
+	if err := validateUpdate(upd); err != nil {
+		return nil, err
+	}
+
+	keys := []string{name}
+	if renamed(name, &upd) {
+		keys = append(keys, *upd.Name)
+	}
+
+	release := m.bucketOps.HoldKeys(ctx, keys...)
+	defer release()
+
+	upd = upd.Clone() // the bucket keeps the maps
+
+	return m.changeBucket(name, &upd, func(bkt *bucketData) error { return m.checkUpdateLocked(bkt, &upd) })
+}
+
+// changeBucket applies an update to a bucket once check allows it. Object bytes
+// stay where they are. The caller holds the keys of the old and the new name.
+func (m *Mock) changeBucket(name string, upd *driver.OCIBucketUpdate, check func(*bucketData) error) (*driver.OCIBucket, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	bkt, err := m.bucketLocked(name)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := check(bkt); err != nil {
+		return nil, err
+	}
+
+	var seeded map[string]string
+	if upd.Versioning != nil && *upd.Versioning == VersioningEnabled {
+		seeded = seedVersionsLocked(bkt)
+	}
+
+	return m.commitBucketChange(name, upd, seeded)
+}
+
+// commitBucketChange is changeBucket after its check. Callers hold mu.
+func (m *Mock) commitBucketChange(name string, upd *driver.OCIBucketUpdate, seeded map[string]string) (*driver.OCIBucket, error) {
+	if renamed(name, upd) {
+		bkt, err := m.bucketLocked(name)
+		if err != nil {
+			return nil, err
+		}
+
+		m.renameBucketLocked(bkt, *upd.Name)
+		name = *upd.Name
+	}
+
+	var out *driver.OCIBucket
+
+	err := m.changeBucketRecord(name, func(bkt *bucketData) error {
+		if upd.Versioning != nil {
+			bkt.Versioning = *upd.Versioning
+			startHistoryLocked(bkt, seeded)
+		}
+
+		applyUpdate(bkt, upd)
+		bkt.ETag = newETag()
+		out = projectBucket(bkt)
+
+		return nil
+	})
+
+	return out, err
+}
+
+// checkUpdateLocked applies the update's if-match and refuses a rename onto an
+// existing bucket. Callers hold mu.
+func (m *Mock) checkUpdateLocked(bkt *bucketData, upd *driver.OCIBucketUpdate) error {
+	if err := checkETag(bkt.ETag, upd.IfMatch, ""); err != nil {
+		return err
+	}
+
+	if renamed(bkt.Name, upd) && m.buckets.Has(*upd.Name) {
+		return cerrors.NewReasonf(cerrors.AlreadyExists, driver.OCIReasonBucketExists, "bucket %q already exists", *upd.Name)
+	}
+
+	return nil
+}
+
+func renamed(name string, upd *driver.OCIBucketUpdate) bool {
+	return upd.Name != nil && *upd.Name != name
+}
+
+//nolint:gocritic // BucketUpdate is a request shape, passed by value like BucketSpec.
+func validateUpdate(upd driver.OCIBucketUpdate) error {
+	if upd.Name != nil {
+		if err := validateBucketName(*upd.Name); err != nil {
+			return err
+		}
+	}
+
+	if upd.Versioning != nil && *upd.Versioning == VersioningDisabled {
+		return cerrors.New(cerrors.InvalidArgument,
+			"versioning cannot be set back to Disabled once enabled; use Suspended")
+	}
+
+	return validateUpdateValues(&upd)
+}
+
+// validateUpdateValues rejects an enumerated setting OCI would not accept.
+func validateUpdateValues(upd *driver.OCIBucketUpdate) error {
+	if upd.PublicAccessType != nil && !validPublicAccess(*upd.PublicAccessType) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported publicAccessType %q", *upd.PublicAccessType)
+	}
+
+	if upd.Versioning != nil && !validVersioning(*upd.Versioning) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported versioning %q", *upd.Versioning)
+	}
+
+	if upd.AutoTiering != nil && !validAutoTiering(*upd.AutoTiering) {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported autoTiering %q", *upd.AutoTiering)
+	}
+
+	return nil
+}
+
+func applyUpdate(bkt *bucketData, upd *driver.OCIBucketUpdate) {
+	if upd.CompartmentID != nil {
+		bkt.CompartmentID = *upd.CompartmentID
+	}
+
+	if upd.PublicAccessType != nil {
+		bkt.PublicAccessType = *upd.PublicAccessType
+	}
+
+	if upd.KMSKeyID != nil {
+		bkt.KMSKeyID = *upd.KMSKeyID
+	}
+
+	if upd.AutoTiering != nil {
+		bkt.AutoTiering = *upd.AutoTiering
+	}
+
+	if upd.ObjectEventsEnabled != nil {
+		bkt.ObjectEventsEnabled = *upd.ObjectEventsEnabled
+	}
+
+	if upd.Metadata != nil {
+		bkt.Metadata = upd.Metadata
+	}
+
+	if upd.FreeformTags != nil {
+		bkt.FreeformTags = upd.FreeformTags
+	}
+
+	if upd.DefinedTags != nil {
+		bkt.DefinedTags = upd.DefinedTags
+	}
+}
+
+// ListBucketsIn returns the buckets in a compartment, ordered by name.
+func (m *Mock) ListBucketsIn(_ context.Context, compartmentID string) ([]driver.OCIBucket, error) {
+	if compartmentID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	names := m.buckets.Keys()
+	sort.Strings(names)
+
+	out := make([]driver.OCIBucket, 0, len(names))
+
+	for _, n := range names {
+		bkt, ok := m.buckets.Get(n)
+		if !ok || bkt.CompartmentID != compartmentID {
+			continue
+		}
+
+		out = append(out, *projectBucket(bkt))
+	}
+
+	return out, nil
+}
+
+// projectBucket copies a bucket out from under mu, summing the objects it
+// holds for the approximate counts OCI reports on request.
+func projectBucket(bkt *bucketData) *driver.OCIBucket {
+	bkt = bkt.Clone()
+
+	var count, size int64
+
+	for _, name := range bkt.objects.Keys() {
+		if obj, ok := bkt.objects.Get(name); ok {
+			count++
+			size += obj.Size
+		}
+	}
+
+	return &driver.OCIBucket{
+		ID:                  bkt.ID,
+		Name:                bkt.Name,
+		Namespace:           bkt.Namespace,
+		CompartmentID:       bkt.CompartmentID,
+		CreatedBy:           bkt.CreatedBy,
+		TimeCreated:         bkt.TimeCreated,
+		ETag:                bkt.ETag,
+		PublicAccessType:    bkt.PublicAccessType,
+		StorageTier:         bkt.StorageTier,
+		Versioning:          bkt.Versioning,
+		KMSKeyID:            bkt.KMSKeyID,
+		AutoTiering:         bkt.AutoTiering,
+		ObjectEventsEnabled: bkt.ObjectEventsEnabled,
+		Metadata:            bkt.Metadata,
+		FreeformTags:        bkt.FreeformTags,
+		DefinedTags:         bkt.DefinedTags,
+		ApproximateCount:    count,
+		ApproximateSize:     size,
+	}
+}
+
+func orDefault(v, fallback string) string {
+	if v == "" {
+		return fallback
+	}
+
+	return v
+}
+
+// PutBucketTagging sets a bucket's freeform tags.
+func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.FreeformTags = maps.Clone(tags)
+
+		return nil
+	})
+}
+
+// GetBucketTagging returns a bucket's freeform tags.
+func (m *Mock) GetBucketTagging(_ context.Context, bucket string) (map[string]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err := m.bucketLocked(bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	if bkt.FreeformTags == nil {
+		return map[string]string{}, nil
+	}
+
+	return maps.Clone(bkt.FreeformTags), nil
+}
+
+// DeleteBucketTagging clears a bucket's freeform tags.
+func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.FreeformTags = nil
+
+		return nil
+	})
+}
+
+// PutEncryptionConfig points a bucket at a KMS key. OCI encrypts every bucket
+// with an Oracle-managed key by default, so the only thing configurable is
+// which customer key replaces it — encryption itself cannot be turned off.
+func (m *Mock) PutEncryptionConfig(_ context.Context, bucket string, cfg driver.EncryptionConfig) error {
+	if !cfg.Enabled {
+		return cerrors.New(cerrors.InvalidArgument,
+			"OCI Object Storage encryption cannot be disabled; every bucket is encrypted at rest")
+	}
+
+	if cfg.Algorithm != "" && cfg.Algorithm != algorithmAES256 && cfg.Algorithm != algorithmKMS {
+		return cerrors.Newf(cerrors.InvalidArgument, "unsupported encryption algorithm %q", cfg.Algorithm)
+	}
+
+	if cfg.Algorithm == algorithmKMS && cfg.KeyID == "" {
+		return cerrors.New(cerrors.InvalidArgument, "kmsKeyId is required for customer-managed encryption")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.changeBucketRecord(bucket, func(bkt *bucketData) error {
+		bkt.KMSKeyID = cfg.KeyID
+		bkt.ETag = newETag()
+
+		return nil
+	})
+}
+
+// GetEncryptionConfig reports the bucket's encryption. It is always enabled;
+// the algorithm reflects whether a customer KMS key is assigned.
+func (m *Mock) GetEncryptionConfig(_ context.Context, bucket string) (*driver.EncryptionConfig, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, err := m.bucketLocked(bucket)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg := driver.EncryptionConfig{Enabled: true, Algorithm: algorithmAES256}
+	if bkt.KMSKeyID != "" {
+		cfg.Algorithm, cfg.KeyID = algorithmKMS, bkt.KMSKeyID
+	}
+
+	return &cfg, nil
+}
+
+// StoredBytes returns the bytes of the objects in bucket per storage tier. A
+// versioned bucket pays for every version it keeps.
+func (m *Mock) StoredBytes(_ context.Context, bucket string) (map[string]int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return nil, bucketNotFound(m.namespace, bucket)
+	}
+
+	out := map[string]int64{}
+
+	for _, chain := range bkt.versions.All() {
+		for _, v := range chain {
+			if !v.deleteMarker {
+				out[orDefault(v.storageTier, TierStandard)] += v.size
+			}
+		}
+	}
+
+	for name, obj := range bkt.objects.All() {
+		// The history of a name holds its current object too.
+		if chain, _ := bkt.versions.Get(name); len(chain) == 0 {
+			out[orDefault(obj.StorageTier, TierStandard)] += obj.Size
+		}
+	}
+
+	return out, nil
+}

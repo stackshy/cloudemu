@@ -300,8 +300,9 @@ type ApplyGuardrailInput struct {
 }
 
 // ApplyGuardrailOutput is the result of evaluating content against a guardrail.
-// The emulator never intervenes, so Action is always NONE and no policy units
-// are consumed.
+// The emulator evaluates the custom denied words of the word policy: a match
+// returns GUARDRAIL_INTERVENED with the guardrail's blocked message as the only
+// output; anything else returns NONE with the content unchanged.
 type ApplyGuardrailOutput struct {
 	Action  string
 	Outputs []string
@@ -311,6 +312,8 @@ type ApplyGuardrailOutput struct {
 // satisfy. It spans the control plane (model catalog, customization jobs,
 // custom models, guardrails, provisioned throughput, invocation logging) and
 // the runtime (InvokeModel, Converse).
+//
+//cloudemu:primary
 type Bedrock interface {
 	ListFoundationModels(ctx context.Context, filter FoundationModelFilter) ([]FoundationModel, error)
 	GetFoundationModel(ctx context.Context, modelID string) (*FoundationModel, error)

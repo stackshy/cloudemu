@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -24,7 +25,7 @@ func (h *Handler) routeVNetPeering(w http.ResponseWriter, r *http.Request, rp az
 
 	if rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -41,7 +42,7 @@ func (h *Handler) routeVNetPeering(w http.ResponseWriter, r *http.Request, rp az
 	case http.MethodDelete:
 		h.deleteVNetPeering(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -49,7 +50,7 @@ func (h *Handler) routeVNetPeering(w http.ResponseWriter, r *http.Request, rp az
 func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{})
+		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{Value: []vnetPeeringResponse{}})
 		return
 	}
 
@@ -59,7 +60,7 @@ func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp az
 		return
 	}
 
-	out := vnetPeeringListResponse{}
+	out := vnetPeeringListResponse{Value: []vnetPeeringResponse{}}
 
 	for _, p := range meta.ListAzureVNetPeerings(r.Context(), vnet.ID) {
 		out.Value = append(out.Value, toVNetPeeringResponse(p, rp))
@@ -70,10 +71,8 @@ func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp az
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getVNetPeering(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
-	meta, ok := h.azureMeta()
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"virtual network peerings are not supported by this networking driver")
+	if _, ok := h.azureMeta(); !ok {
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "virtual network peerings are not supported by this networking driver"))
 
 		return
 	}
@@ -84,23 +83,20 @@ func (h *Handler) getVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	p, found := meta.GetAzureVNetPeering(r.Context(), vnet.ID, rp.SubResourceName)
-	if !found {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"virtual network peering "+rp.SubResourceName+" not found")
-
+	p, err := findChild(r.Context(), h.net, vnet.ID, rp.SubResourceName, netdriver.AzureNetworkChildLookup.FindAzureVNetPeering)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toVNetPeeringResponse(p, rp))
+	azurearm.WriteJSON(w, http.StatusOK, toVNetPeeringResponse(*p, rp))
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"virtual network peerings are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "virtual network peerings are not supported by this networking driver"))
 
 		return
 	}
@@ -117,24 +113,11 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	remoteVNet, remoteARMID, ok := h.resolvePeeringRemote(w, r, body.Properties.RemoteVirtualNetwork)
-	if !ok {
-		return
-	}
-
-	if remoteVNet.ID == vnet.ID {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "a virtual network cannot peer with itself")
-		return
-	}
-
 	localID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeVNet, rp.ResourceName)
-
-	_, remoteAddrPrefixes := h.vnetLocationPrefixes(r.Context(), remoteVNet)
 
 	peering := netdriver.AzureVNetPeering{
 		Name:                      rp.SubResourceName,
-		RemoteVirtualNetworkID:    remoteARMID,
-		RemoteAddressSpace:        remoteAddrPrefixes,
+		RemoteVirtualNetworkID:    refID(body.Properties.RemoteVirtualNetwork),
 		AllowVirtualNetworkAccess: boolOr(body.Properties.AllowVirtualNetworkAccess, true),
 		AllowForwardedTraffic:     boolOr(body.Properties.AllowForwardedTraffic, false),
 		AllowGatewayTransit:       boolOr(body.Properties.AllowGatewayTransit, false),
@@ -146,69 +129,54 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 	// remote VNet pointing back at this one) also exists, at which point real
 	// ARM reports both sides Connected; see the peeringState citation on
 	// AzureVNetPeering in services/networking/driver/azure_network_metadata.go.
-	if reciprocal := findReciprocalPeering(r.Context(), meta, remoteVNet.ID, localID); reciprocal != "" {
+	remoteID, reciprocal := h.reciprocalPeering(r.Context(), meta, peering.RemoteVirtualNetworkID, localID)
+	if reciprocal != "" {
 		peering.PeeringState = netdriver.AzurePeeringStateConnected
-
-		_ = meta.SetAzureVNetPeeringState(r.Context(), remoteVNet.ID, reciprocal, netdriver.AzurePeeringStateConnected)
 	}
 
 	updated, err := meta.UpsertAzureVNetPeering(r.Context(), vnet.ID, peering)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writePeeringErr(w, err, localID+"/"+subResVNetPeerings+"/"+rp.SubResourceName, localID, peering.RemoteVirtualNetworkID)
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "peering-create-"+rp.SubResourceName, toVNetPeeringResponse(updated, rp))
+	if reciprocal != "" {
+		_ = meta.SetAzureVNetPeeringState(r.Context(), remoteID, reciprocal, netdriver.AzurePeeringStateConnected)
+	}
+
+	writeAcceptedAsync(w, r, toVNetPeeringResponse(updated, rp))
 }
 
-// resolvePeeringRemote validates and resolves a PUT body's required
-// remoteVirtualNetwork reference, writing the appropriate error response
-// itself. ok is false when a response was already written and the caller
-// must stop. armID is the reference's own ARM id, echoed back verbatim on the
-// stored peering (it may name a different subscription/resource group than
-// the local one).
-func (h *Handler) resolvePeeringRemote(
-	w http.ResponseWriter, r *http.Request, ref *armIDRef,
-) (remote *netdriver.VPCInfo, armID string, ok bool) {
-	if ref == nil || ref.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "remoteVirtualNetwork is required")
-		return nil, "", false
+// reciprocalPeering returns the driver id of the remote VNet and the name of
+// the peering on it that points back at localVNetARMID, the other half of a
+// two-way peering. The name is empty when there is none.
+func (h *Handler) reciprocalPeering(
+	ctx context.Context, meta netdriver.AzureNetworkMetadata, remoteVNetARMID, localVNetARMID string,
+) (remoteID, name string) {
+	rp, parsed := azurearm.ParsePath(remoteVNetARMID)
+	if !parsed || rp.ResourceType != typeVNet {
+		return "", ""
 	}
 
-	remoteRP, parsed := azurearm.ParsePath(ref.ID)
-	if !parsed || remoteRP.ResourceType != typeVNet {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "malformed remoteVirtualNetwork id")
-		return nil, "", false
-	}
-
-	vnet, err := findVNetInGroup(r.Context(), h.net, remoteRP.ResourceGroup, remoteRP.ResourceName)
+	remote, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return nil, "", false
+		return "", ""
 	}
 
-	return vnet, ref.ID, true
-}
-
-// findReciprocalPeering scans every peering stored on the remote VNet for one
-// whose own remoteVirtualNetwork reference points back at localVNetARMID:
-// the other half of a two-way peering.
-func findReciprocalPeering(ctx context.Context, meta netdriver.AzureNetworkMetadata, remoteVNetID, localVNetARMID string) string {
-	for _, p := range meta.ListAzureVNetPeerings(ctx, remoteVNetID) {
+	for _, p := range meta.ListAzureVNetPeerings(ctx, remote.ID) {
 		if strings.EqualFold(p.RemoteVirtualNetworkID, localVNetARMID) {
-			return p.Name
+			return remote.ID, p.Name
 		}
 	}
 
-	return ""
+	return remote.ID, ""
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteVNetPeering(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"virtual network peerings are not supported by this networking driver")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "virtual network peerings are not supported by this networking driver"))
 
 		return
 	}
@@ -233,7 +201,7 @@ func (h *Handler) deleteVNetPeering(w http.ResponseWriter, r *http.Request, rp a
 		h.disconnectReciprocalPeering(r.Context(), meta, deleted.RemoteVirtualNetworkID, localID)
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "peering-delete-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // disconnectReciprocalPeering transitions the surviving reciprocal peering (the
@@ -245,22 +213,12 @@ func (h *Handler) deleteVNetPeering(w http.ResponseWriter, r *http.Request, rp a
 func (h *Handler) disconnectReciprocalPeering(
 	ctx context.Context, meta netdriver.AzureNetworkMetadata, remoteVNetARMID, localVNetARMID string,
 ) {
-	remoteRP, parsed := azurearm.ParsePath(remoteVNetARMID)
-	if !parsed || remoteRP.ResourceType != typeVNet {
-		return
-	}
-
-	remoteVNet, err := findVNetInGroup(ctx, h.net, remoteRP.ResourceGroup, remoteRP.ResourceName)
-	if err != nil {
-		return
-	}
-
-	reciprocal := findReciprocalPeering(ctx, meta, remoteVNet.ID, localVNetARMID)
+	remoteID, reciprocal := h.reciprocalPeering(ctx, meta, remoteVNetARMID, localVNetARMID)
 	if reciprocal == "" {
 		return
 	}
 
-	_ = meta.SetAzureVNetPeeringState(ctx, remoteVNet.ID, reciprocal, netdriver.AzurePeeringStateDisconnected)
+	_ = meta.SetAzureVNetPeeringState(ctx, remoteID, reciprocal, netdriver.AzurePeeringStateDisconnected)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -293,4 +251,21 @@ func boolOr(v *bool, def bool) bool {
 	}
 
 	return *v
+}
+
+// writePeeringErr answers a refused peering; an address-space overlap gets
+// ARM's VnetAddressSpacesOverlap message naming both VNets.
+func writePeeringErr(w http.ResponseWriter, err error, peeringID, localID, remoteID string) {
+	if cerrors.ReasonOf(err) == netdriver.AzureReasonVnetAddressSpacesOverlap {
+		overlap, _ := cerrors.DetailOf[netdriver.AzureOverlappingPrefixes](err)
+
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonVnetAddressSpacesOverlap,
+			"Cannot create or update peering "+peeringID+
+				". Virtual networks "+localID+" and "+remoteID+
+				" cannot be peered because their address spaces overlap. Overlapping address prefixes: "+strings.Join(overlap.Prefixes, ", ")))
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }

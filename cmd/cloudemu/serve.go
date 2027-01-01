@@ -34,6 +34,10 @@ func runServe(args []string) error {
 
 	fs := newServeFlagSet(&c)
 	if err := fs.Parse(args); err != nil {
+		return ignoreHelp(err)
+	}
+
+	if err := serveflags.RejectArgs(fs); err != nil {
 		return err
 	}
 
@@ -55,6 +59,7 @@ func runServe(args []string) error {
 	}
 
 	cfg := c.ToServerkitConfig(sel)
+	cfg.Version = version
 
 	app, err := serverkit.New(&cfg)
 	if err != nil {

@@ -22,15 +22,14 @@ package vnet
 
 import (
 	"context"
-	"maps"
 	"net/http"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 const (
@@ -39,12 +38,11 @@ const (
 	typeNSG        = "networkSecurityGroups"
 	typeRouteTable = "routeTables"
 	typePublicIP   = "publicIPAddresses"
-	typeLocations  = "locations"
 	// internalTagPrefix marks the wire-internal bookkeeping tags (ARM name /
 	// resource-group anchors, association references) the (rg, name) lookups
 	// depend on; stripInternal hides them from responses and an UpdateTags PATCH
 	// preserves them across a wholesale user-tag replacement.
-	internalTagPrefix = "cloudemu:"
+	internalTagPrefix = netdriver.AzureInternalTagPrefix
 	armNameTag        = "cloudemu:azureNetName"
 	armSubnetTag      = "cloudemu:azureSubnet"
 	armNSGTag         = "cloudemu:azureNSGName"
@@ -71,13 +69,9 @@ const (
 	// property), so both the subnet response and the NAT gateway's
 	// read-only subnets list can reflect the association.
 	armSubnetNATTag = "cloudemu:azureSubnetNATGateway"
-	// armSubnetNSGTag stores the full ARM resource id of the network security
-	// group a subnet is associated with (set via the subnet's own
-	// networkSecurityGroup property), mirroring armSubnetNATTag.
-	armSubnetNSGTag = "cloudemu:azureSubnetNSG"
 	// armSubnetRouteTableTag stores the full ARM resource id of the route table a
 	// subnet is associated with (set via the subnet's own routeTable property),
-	// mirroring armSubnetNSGTag.
+	// mirroring armSubnetNATTag.
 	armSubnetRouteTableTag = "cloudemu:azureSubnetRouteTable"
 	// armSubnetPENPTag / armSubnetPLSNPTag store a subnet's
 	// privateEndpointNetworkPolicies / privateLinkServiceNetworkPolicies
@@ -118,12 +112,7 @@ const (
 
 // Handler serves Microsoft.Network ARM requests against a networking driver.
 type Handler struct {
-	// patchMu serializes the read-modify-write UpdateTags PATCH handlers so two
-	// concurrent PATCHes to the same resource cannot drop a write (the driver's
-	// Get and Put are individually locked, but the get-then-put across them is
-	// not atomic). It guards only that get-modify-put window.
-	patchMu sync.Mutex
-	net     netdriver.Networking
+	net netdriver.Networking
 }
 
 // New returns a network handler.
@@ -131,10 +120,9 @@ func New(n netdriver.Networking) *Handler {
 	return &Handler{net: n}
 }
 
-// Matches returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
-// or networkSecurityGroups (and the locations operationStatuses sub-path used
-// by async polling).
-func (*Handler) Matches(r *http.Request) bool {
+// claims returns true for ARM URLs targeting Microsoft.Network/virtualNetworks
+// or another type the handler serves.
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -146,22 +134,53 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case typeVNet, typeNSG, typeRouteTable, typePublicIP, typePublicIPPrefix, typeNIC, typeNATGateway, typeASG,
-		typeVNGateway, typeLNGateway, typeConnection, typePrivateEndpoint, typePrivateLinkService, typeLocations:
+		typeVNGateway, typeLNGateway, typeConnection, typePrivateEndpoint, typePrivateLinkService:
 		return true
 	}
 
-	return false
+	return isNetResourceType(rp.ResourceType)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims,
+		typeVNet,
+		typeNSG,
+		typeRouteTable,
+		typePublicIP,
+		typePublicIPPrefix,
+		typeNIC,
+		typeNATGateway,
+		typeASG,
+		typeVNGateway,
+		typeLNGateway,
+		typeConnection,
+		typePrivateEndpoint,
+		typePrivateLinkService,
+		netdriver.AzureTypeNetworkWatchers,
+		netdriver.AzureTypeDdosProtectionPlans,
+		netdriver.AzureTypeVirtualWans,
+		netdriver.AzureTypeIPGroups,
+		netdriver.AzureTypeServiceEndpointPolicies,
+	)
 }
 
 // ServeHTTP routes the request based on path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
-	if serveLocationsOperationStatus(w, rp) {
+	if r.Method == http.MethodPut && rp.ResourceName != "" {
+		// The Network resource provider answers 201 on create and 200 on
+		// replace, each with Azure-AsyncOperation.
+		azurearm.ServePut(w, r, func(pw http.ResponseWriter, pr *http.Request) {
+			prp, _ := azurearm.ParsePath(pr.URL.Path)
+			h.routeByResourceType(pw, pr, prp)
+		})
+
 		return
 	}
 
@@ -170,7 +189,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // routeByResourceType dispatches to the per-type router. Split out of ServeHTTP
 // so the dispatch stays under the cyclomatic-complexity gate as resource types
-// are added (the same reason serveLocationsOperationStatus is separate).
+// are added.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
@@ -196,8 +215,7 @@ func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp
 			return
 		}
 
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"unsupported resource type: "+rp.ResourceType)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported resource type: "+rp.ResourceType))
 	}
 }
 
@@ -209,7 +227,8 @@ func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeOptionalResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) bool {
-	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp)
+	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp) ||
+		h.routeNetResource(w, r, rp)
 }
 
 // routeGatewayResourceType dispatches the site-to-site VPN resource types
@@ -229,25 +248,6 @@ func (h *Handler) routeGatewayResourceType(w http.ResponseWriter, r *http.Reques
 	default:
 		return false
 	}
-
-	return true
-}
-
-// serveLocationsOperationStatus answers the locations/operationStatuses poll
-// URL that async (202) operations point at, reporting Succeeded. It returns true
-// when it handled the request. Split out of ServeHTTP so the main dispatch stays
-// under the cyclomatic-complexity gate as resource types are added.
-//
-//nolint:gocritic // rp is a request-scoped value
-func serveLocationsOperationStatus(w http.ResponseWriter, rp azurearm.ResourcePath) bool {
-	if rp.ResourceType != typeLocations || rp.SubResource != "operationStatuses" {
-		return false
-	}
-
-	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
-		"name":   rp.SubResourceName,
-		"status": "Succeeded",
-	})
 
 	return true
 }
@@ -278,7 +278,7 @@ func (h *Handler) routeVNet(w http.ResponseWriter, r *http.Request, rp azurearm.
 	// of an IPAddressAvailabilityResult.
 	if strings.EqualFold(rp.SubResource, subResCheckIPAvail) && rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return
 		}
 
@@ -306,7 +306,7 @@ func (h *Handler) routeVNet(w http.ResponseWriter, r *http.Request, rp azurearm.
 	case http.MethodDelete:
 		h.deleteVNet(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -329,7 +329,7 @@ func (h *Handler) routeSubnet(w http.ResponseWriter, r *http.Request, rp azurear
 	case http.MethodDelete:
 		h.deleteSubnet(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -350,7 +350,12 @@ func (h *Handler) routeNSG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "defaultSecurityRules") {
+	if strings.EqualFold(rp.SubResource, subResDefaultSecurityRules) {
+		h.serveDefaultSecurityRules(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -364,7 +369,7 @@ func (h *Handler) routeNSG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 	case http.MethodDelete:
 		h.deleteNSG(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -373,7 +378,7 @@ func (h *Handler) routeNSG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -385,40 +390,38 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	prefixes := vnetPrefixes(&req)
 
+	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
+		req.Properties.Subnets); verr != nil {
+		azurearm.WriteCErr(w, verr)
+		return
+	}
+
+	if verr := h.checkOmittedSubnetsFree(r.Context(), rp, req.Properties.Subnets); verr != nil {
+		azurearm.WriteCErr(w, verr)
+		return
+	}
+
 	info, err := h.upsertVNet(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureVNetMetadata(r.Context(), info.ID,
-			netdriver.AzureVNetMetadata{Location: loc, AddressPrefixes: prefixes})
+			netdriver.AzureVNetMetadata{Location: req.Location, AddressPrefixes: prefixes})
 	}
 
 	// Materialize any inline subnets so they become real, addressable children
 	// (Subnets.Get resolves them) rather than a body-only echo, and make this
 	// PUT authoritative over the whole subnets collection.
 	if err := h.materializeSubnets(r.Context(), info.ID, req.Properties.Subnets); err != nil {
-		// A subnet this PUT's body omits but that's still in use by a NIC: ARM
-		// answers 400 InUseSubnetCannotBeDeleted, not the generic 409 WriteCErr
-		// would emit for FailedPrecondition.
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted", cerrors.Message(err))
-			return
-		}
-
-		writeSubnetValidationError(w, err)
+		azurearm.WriteCErr(w, err)
 
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "vnet-create-"+rp.ResourceName, h.vnetResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.vnetResponse(r.Context(), info, rp))
 }
 
 // vnetPrefixes extracts the full address-prefix list from a vnet request.
@@ -478,21 +481,19 @@ func (p *subnetRequestProps) pluralPrefixTag() string {
 	return strings.Join(list, ",")
 }
 
-// validateSubnetCIDRs validates every candidate prefix a subnet request carries
-// (real ARM validates each), preserving the single-prefix error for a request
-// that carries none.
+// validateSubnetCIDRs validates every prefix a subnet request carries. One that
+// carries none is checked as an empty prefix.
 func (h *Handler) validateSubnetCIDRs(ctx context.Context, vpcID, subnetName string, prefixes []string) error {
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
+	if !ok {
+		return nil
+	}
+
 	if len(prefixes) == 0 {
-		return h.validateSubnetCIDR(ctx, vpcID, subnetName, "")
+		prefixes = []string{""}
 	}
 
-	for _, cidr := range prefixes {
-		if err := h.validateSubnetCIDR(ctx, vpcID, subnetName, cidr); err != nil {
-			return err
-		}
-	}
-
-	return nil
+	return rules.CheckSubnetRanges(ctx, vpcID, subnetName, prefixes)
 }
 
 // upsertVNet reuses an existing virtual network of the same name (so a repeated
@@ -596,11 +597,16 @@ func (h *Handler) upsertWantedSubnets(
 			return nil, verr
 		}
 
-		if _, err := h.net.CreateSubnet(ctx, netdriver.SubnetConfig{
+		cfg := netdriver.SubnetConfig{
 			VPCID:     vpcID,
 			CIDRBlock: primaryPrefix(prefixes),
 			Tags:      inlineSubnetTags(&subs[i]),
-		}); err != nil {
+		}
+		if nsg := subs[i].Properties.NetworkSecurityGroup; nsg != nil {
+			cfg.NetworkSecurityGroupID = nsg.ID
+		}
+
+		if _, err := h.net.CreateSubnet(ctx, cfg); err != nil {
 			return nil, err
 		}
 	}
@@ -619,7 +625,7 @@ func (h *Handler) updateInlineSubnet(
 	prefixes := sub.Properties.addressPrefixList()
 	cidr := primaryPrefix(prefixes)
 
-	if cidr != "" && cidr != existing.CIDRBlock {
+	if cidr != "" {
 		if verr := h.validateSubnetCIDRs(ctx, vpcID, sub.Name, prefixes); verr != nil {
 			return verr
 		}
@@ -648,7 +654,7 @@ func inlineRefID(ref *armIDRef) string {
 }
 
 // inlineSubnetTags builds the tag set for a subnet materialized from a
-// whole-VNet PUT body, carrying over its NAT gateway / NSG references.
+// whole-VNet PUT body, carrying over its NAT gateway and route table references.
 func inlineSubnetTags(sub *subnetRequest) map[string]string {
 	tags := mergeTags(nil, armSubnetTag, sub.Name)
 
@@ -658,10 +664,6 @@ func inlineSubnetTags(sub *subnetRequest) map[string]string {
 
 	if sub.Properties.NatGateway != nil {
 		tags = mergeTags(tags, armSubnetNATTag, sub.Properties.NatGateway.ID)
-	}
-
-	if sub.Properties.NetworkSecurityGroup != nil {
-		tags = mergeTags(tags, armSubnetNSGTag, sub.Properties.NetworkSecurityGroup.ID)
 	}
 
 	if sub.Properties.RouteTable != nil {
@@ -680,17 +682,14 @@ func inlineSubnetTags(sub *subnetRequest) map[string]string {
 }
 
 // deleteOmittedSubnets removes every previously-existing subnet whose name
-// isn't in wanted, refusing (without deleting anything further) the first one
-// still in use by a NIC: the same guard deleteSubnet applies standalone.
-func (h *Handler) deleteOmittedSubnets(ctx context.Context, haveByName map[string]netdriver.SubnetInfo, wanted map[string]struct{}) error {
+// isn't in wanted. It stops at the first one DeleteSubnet refuses, because a NIC
+// still uses it.
+func (h *Handler) deleteOmittedSubnets(ctx context.Context, haveByName map[string]netdriver.SubnetInfo,
+	wanted map[string]struct{},
+) error {
 	for name, info := range haveByName {
 		if _, ok := wanted[name]; ok {
 			continue
-		}
-
-		if h.subnetInUseByNICs(ctx, info.ID) {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"subnet %q is in use by a network interface and cannot be deleted", name)
 		}
 
 		if err := h.net.DeleteSubnet(ctx, info.ID); err != nil {
@@ -720,7 +719,7 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	out := vnetListResponse{}
+	out := vnetListResponse{Value: []vnetResponse{}}
 
 	for i := range infos {
 		// Skip anchors fabricated only to satisfy the driver's mandatory VPCID
@@ -750,20 +749,29 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
+// writeDeleteErr writes the answer to a failed delete. ARM deletes are
+// idempotent: a resource that is already gone answers 204, not 404.
+func writeDeleteErr(w http.ResponseWriter, err error) {
+	if cerrors.IsNotFound(err) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
-	// A virtual network with a subnet still bound to a network interface cannot
-	// be deleted; ARM answers 400 with this code, which armnetwork switches on.
-	if h.vnetSubnetInUse(r.Context(), rp.ResourceName) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted",
-			"virtual network "+rp.ResourceName+" has a subnet in use by a network interface")
-
+	// DeleteVPC cascade-deletes the child subnets at the driver layer (the single
+	// source of truth), so they stop being globally addressable with their parent.
+	if err := h.net.DeleteVPC(r.Context(), info.ID); err != nil {
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -771,227 +779,7 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		meta.DeleteAzureVNetMetadata(r.Context(), info.ID)
 	}
 
-	// DeleteVPC cascade-deletes the child subnets at the driver layer (the single
-	// source of truth), so they stop being globally addressable with their parent.
-	if err := h.net.DeleteVPC(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAcceptedAsync(w, r, rp.Subscription, "vnet-delete-"+rp.ResourceName, nil)
-}
-
-// PurgePhase orders this purger in the resource-group cascade: virtual networks
-// release the public IPs and subnets every consumer references, so they go
-// last.
-func (*Handler) PurgePhase() int { return resourcegroups.PhaseNetwork }
-
-// PurgeResourceGroup deletes every Microsoft.Network resource this handler owns
-// in the given resource group: network interfaces, NAT gateways, public IPs,
-// virtual networks (with their subnets) and network security groups. It backs
-// the resource-group cascade delete: when an RG is removed, the resources
-// created under it must go too rather than lingering as globally addressable
-// orphans. Deletion is forceful (the in-use guards that gate an individual
-// DELETE do not apply: the whole group is going away), and best-effort: a
-// single driver-level failure is returned but does not stop the remaining
-// teardown. The subscription is unused (the emulator is single-estate).
-//
-// Order matters for the reference chains the emulator models: NICs come first
-// (the owning VMs are purged by the compute purger before this one runs, so a
-// NIC's virtualMachine back-reference is already cleared and its DELETE
-// succeeds); NAT gateways next (deleting one frees the Elastic IP association it
-// holds); then public IPs (now unassociated, so ReleaseAddress succeeds); and
-// finally the virtual networks and NSGs.
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
-	var firstErr error
-
-	recordErr := func(err error) {
-		if err != nil && firstErr == nil {
-			firstErr = err
-		}
-	}
-
-	recordErr(h.purgeNICs(ctx, resourceGroup))
-	recordErr(h.purgeNATGateways(ctx, resourceGroup))
-	recordErr(h.purgePublicIPs(ctx, resourceGroup))
-	recordErr(h.purgeVNets(ctx, resourceGroup))
-	recordErr(h.purgeNSGs(ctx, resourceGroup))
-	recordErr(h.purgeRouteTables(ctx, resourceGroup))
-	h.purgeASGs(ctx, resourceGroup)
-	h.purgePublicIPPrefixes(ctx, resourceGroup)
-	h.purgeNetworkGateways(ctx, resourceGroup)
-	h.purgePrivateLink(ctx, resourceGroup)
-
-	return firstErr
-}
-
-// purgeNICs deletes every network interface in the resource group. NICs are
-// stored resource-group-natively (not tag-scoped), so the driver list already
-// filters to the group. The owning VMs are torn down by the compute purger
-// first, so each NIC's virtualMachine back-reference is cleared and the delete
-// is not blocked by the attached-NIC guard.
-func (h *Handler) purgeNICs(ctx context.Context, resourceGroup string) error {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return nil
-	}
-
-	nics, err := svc.ListNetworkInterfaces(ctx, resourceGroup)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range nics {
-		if derr := svc.DeleteNetworkInterface(ctx, nics[i].ResourceGroup, nics[i].Name); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// purgeNATGateways deletes every NAT gateway tagged for the resource group,
-// freeing any Elastic IP allocation each one held so the public IPs can then be
-// released.
-func (h *Handler) purgeNATGateways(ctx context.Context, resourceGroup string) error {
-	nats, err := h.net.DescribeNATGateways(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range nats {
-		if !strings.EqualFold(tagOr(nats[i].Tags, armNATGatewayRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if derr := h.net.DeleteNATGateway(ctx, nats[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// purgePublicIPs releases every public IP tagged for the resource group. NAT
-// gateways are purged first, so a public IP that backed one is no longer
-// associated and ReleaseAddress succeeds.
-func (h *Handler) purgePublicIPs(ctx context.Context, resourceGroup string) error {
-	eips, err := h.net.DescribeAddresses(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range eips {
-		if !strings.EqualFold(tagOr(eips[i].Tags, armPublicIPRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if derr := h.net.ReleaseAddress(ctx, eips[i].AllocationID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// purgeVNets deletes every virtual network (with its subnets and metadata) in
-// the resource group, returning the first delete error encountered.
-//
-//nolint:dupl // mirrors purgeNSGs over a distinct resource type and store by design
-func (h *Handler) purgeVNets(ctx context.Context, resourceGroup string) error {
-	vpcs, err := h.net.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range vpcs {
-		if !strings.EqualFold(tagOr(vpcs[i].Tags, armVNetRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if meta, ok := h.azureMeta(); ok {
-			meta.DeleteAzureVNetMetadata(ctx, vpcs[i].ID)
-		}
-
-		// DeleteVPC cascade-deletes the vnet's child subnets at the driver layer.
-		if derr := h.net.DeleteVPC(ctx, vpcs[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// purgeNSGs deletes every network security group (with its metadata) in the
-// resource group, returning the first delete error encountered.
-//
-//nolint:dupl // mirrors purgeRouteTables over a distinct resource type and store by design
-func (h *Handler) purgeNSGs(ctx context.Context, resourceGroup string) error {
-	nsgs, err := h.net.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return err
-	}
-
-	var firstErr error
-
-	for i := range nsgs {
-		if !strings.EqualFold(tagOr(nsgs[i].Tags, armNSGRGTag, ""), resourceGroup) {
-			continue
-		}
-
-		if meta, ok := h.azureMeta(); ok {
-			meta.DeleteAzureNSGMetadata(ctx, nsgs[i].ID)
-		}
-
-		if derr := h.net.DeleteSecurityGroup(ctx, nsgs[i].ID); derr != nil && firstErr == nil {
-			firstErr = derr
-		}
-	}
-
-	return firstErr
-}
-
-// vnetSubnetInUse reports whether any network interface's ipConfiguration
-// references a subnet of the named virtual network.
-func (h *Handler) vnetSubnetInUse(ctx context.Context, vnetName string) bool {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return false
-	}
-
-	nics, err := svc.ListNetworkInterfaces(ctx, "")
-	if err != nil {
-		return false
-	}
-
-	for i := range nics {
-		for j := range nics[i].IPConfigs {
-			if subnetVNetName(nics[i].IPConfigs[j].SubnetID) == vnetName {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// subnetVNetName extracts the virtual-network name from an ARM subnet resource
-// id (.../virtualNetworks/{vnet}/subnets/{name}).
-func subnetVNetName(subnetID string) string {
-	sp, ok := azurearm.ParsePath(subnetID)
-	if !ok || sp.ResourceType != typeVNet {
-		return ""
-	}
-
-	return sp.ResourceName
+	writeAcceptedAsync(w, r, nil)
 }
 
 // Subnet operations.
@@ -1028,7 +816,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	prefixes := req.Properties.addressPrefixList()
 
 	if verr := h.validateSubnetCIDRs(r.Context(), vnet.ID, rp.SubResourceName, prefixes); verr != nil {
-		writeSubnetValidationError(w, verr)
+		azurearm.WriteCErr(w, verr)
 		return
 	}
 
@@ -1046,7 +834,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 
 	body := toSubnetResponse(info, rp)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "subnet-create-"+rp.SubResourceName, body)
+	writeAcceptedAsync(w, r, body)
 }
 
 // resolveSubnetNATGateway validates and resolves an optional natGateway
@@ -1102,7 +890,7 @@ func (*Handler) resolveSubnetRef(
 
 	rp, parsed := azurearm.ParsePath(ref.ID)
 	if !parsed || rp.ResourceType != expectType {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "malformed "+label+" id")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed "+label+" id"))
 		return "", false
 	}
 
@@ -1137,10 +925,6 @@ func (h *Handler) upsertSubnet(
 		tags = mergeTags(tags, armSubnetNATTag, natGatewayID)
 	}
 
-	if nsgID != "" {
-		tags = mergeTags(tags, armSubnetNSGTag, nsgID)
-	}
-
 	if routeTableID != "" {
 		tags = mergeTags(tags, armSubnetRouteTableTag, routeTableID)
 	}
@@ -1149,17 +933,19 @@ func (h *Handler) upsertSubnet(
 		VPCID:     vpcID,
 		CIDRBlock: cidr,
 		Tags:      tags,
+
+		NetworkSecurityGroupID: nsgID,
 	})
 }
 
 // updateExistingSubnet applies an in-place CreateOrUpdate to an existing subnet:
-// it changes the address prefix when it differs and REPLACES the NSG / NAT
+// it writes the address prefix and REPLACES the NSG / NAT
 // gateway associations from the request body (an omitted reference, empty id,
 // clears that association, matching ARM's full-replacement semantics).
 func (h *Handler) updateExistingSubnet(
 	ctx context.Context, existing *netdriver.SubnetInfo, cidr, prefixTag, natGatewayID, nsgID, routeTableID string,
 ) (*netdriver.SubnetInfo, error) {
-	if cidr != "" && cidr != existing.CIDRBlock {
+	if cidr != "" {
 		if u, ok := h.net.(netdriver.SubnetCIDRUpdater); ok {
 			if err := u.UpdateSubnetCIDR(ctx, existing.ID, cidr); err != nil {
 				return nil, err
@@ -1175,8 +961,12 @@ func (h *Handler) updateExistingSubnet(
 		return nil, err
 	}
 
-	if err := h.replaceSubnetAssociation(ctx, existing, armSubnetNSGTag, nsgID); err != nil {
-		return nil, err
+	if links, ok := h.net.(netdriver.AzureSecurityGroupLinks); ok {
+		if err := links.SetAzureSubnetNSG(ctx, existing.ID, nsgID); err != nil {
+			return nil, err
+		}
+
+		existing.NetworkSecurityGroupID = nsgID
 	}
 
 	if err := h.replaceSubnetAssociation(ctx, existing, armSubnetNATTag, natGatewayID); err != nil {
@@ -1244,23 +1034,6 @@ func tagsWithout(in map[string]string, key string) map[string]string {
 	return out
 }
 
-// findSubnetInVNet resolves a subnet by (vnet, name): subnet names are only
-// unique within a vnet, mirroring subnetCIDR's scoped lookup.
-func findSubnetInVNet(ctx context.Context, n netdriver.Networking, vpcID, name string) (*netdriver.SubnetInfo, error) {
-	subs, err := n.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range subs {
-		if subs[i].VPCID == vpcID && tagOr(subs[i].Tags, armSubnetTag, "") == name {
-			return &subs[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "subnet %s not found", name)
-}
-
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getSubnet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	// A subnet is addressed under its parent virtual network; resolve that vnet
@@ -1298,7 +1071,7 @@ func (h *Handler) listSubnets(w http.ResponseWriter, r *http.Request, rp azurear
 		return
 	}
 
-	out := subnetListResponse{}
+	out := subnetListResponse{Value: []subnetResponse{}}
 
 	for i := range infos {
 		if infos[i].VPCID != vnet.ID {
@@ -1327,75 +1100,51 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 		return
 	}
 
-	// A subnet still bound to a NIC ipConfiguration cannot be deleted; real
-	// ARM answers 400 InUseSubnetCannotBeDeleted (verified against the real
-	// error: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/error-codes/publicipaddr-inusesubnet-netsecgrp-error).
-	if h.subnetInUseByNICs(r.Context(), info.ID) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted",
-			"subnet "+rp.SubResourceName+" is in use by a network interface and cannot be deleted")
-
-		return
-	}
-
 	if err := h.net.DeleteSubnet(r.Context(), info.ID); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "subnet-delete-"+rp.SubResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
-// subnetInUseByNICs reports whether any network interface's ipConfiguration
-// references the subnet with the given driver id, resolving each NIC's
-// ARM subnet reference the same way subnetCIDR does.
-func (h *Handler) subnetInUseByNICs(ctx context.Context, subnetDriverID string) bool {
-	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
-	if !ok {
-		return false
+// checkOmittedSubnetsFree refuses, before a VNet PUT changes anything, a body
+// whose subnets list leaves out a subnet a NIC still uses.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.ResourcePath, subs []subnetRequest) error {
+	rules, ok := h.net.(netdriver.AzureSubnetRules)
+	if subs == nil || !ok {
+		return nil
 	}
 
-	nics, err := svc.ListNetworkInterfaces(ctx, "")
+	vnet, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		return false
+		return nil //nolint:nilerr // a VNet that does not exist yet has no subnets to drop
 	}
 
-	subs, err := h.net.DescribeSubnets(ctx, nil)
-	if err != nil {
-		return false
-	}
-
-	for i := range nics {
-		for j := range nics[i].IPConfigs {
-			if resolveSubnetDriverID(ctx, h.net, subs, nics[i].IPConfigs[j].SubnetID) == subnetDriverID {
-				return true
-			}
-		}
-	}
-
-	return false
-}
-
-// resolveSubnetDriverID maps an ARM subnet resource id
-// (.../virtualNetworks/{vn}/subnets/{name}) to the driver's own subnet id, or
-// "" if it doesn't resolve to any known subnet.
-func resolveSubnetDriverID(ctx context.Context, n netdriver.Networking, subs []netdriver.SubnetInfo, armSubnetID string) string {
-	sp, ok := azurearm.ParsePath(armSubnetID)
-	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
-		return ""
-	}
-
-	vnet, err := findVNetByName(ctx, n, sp.ResourceName)
-	if err != nil {
-		return ""
-	}
-
+	wanted := make(map[string]bool, len(subs))
 	for i := range subs {
-		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return subs[i].ID
+		wanted[subs[i].Name] = true
+	}
+
+	stored, err := h.net.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	for i := range stored {
+		name := tagOr(stored[i].Tags, armSubnetTag, "")
+		if stored[i].VPCID != vnet.ID || wanted[name] {
+			continue
+		}
+
+		if ferr := rules.CheckSubnetUnused(ctx, stored[i].ID); ferr != nil {
+			return ferr
 		}
 	}
 
-	return ""
+	return nil
 }
 
 // NSG operations.
@@ -1403,7 +1152,7 @@ func resolveSubnetDriverID(ctx context.Context, n netdriver.Networking, subs []n
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -1415,7 +1164,7 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	rules := toAzureNSGRules(req.Properties.SecurityRules)
 
-	if verr := validateSecurityRuleBatch(rules); verr != nil {
+	if verr := netdriver.ValidateAzureNSGRules(rules); verr != nil {
 		azurearm.WriteCErr(w, verr)
 		return
 	}
@@ -1426,19 +1175,14 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	loc := req.Location
-	if loc == "" {
-		loc = defaultLoc
-	}
-
 	if meta, ok := h.azureMeta(); ok {
 		_ = meta.PutAzureNSGMetadata(r.Context(), info.ID, netdriver.AzureNSGMetadata{
-			Location:      loc,
+			Location:      req.Location,
 			SecurityRules: rules,
 		})
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "nsg-create-"+rp.ResourceName, h.nsgResponse(r.Context(), info, rp))
+	writeAcceptedAsync(w, r, h.nsgResponse(r.Context(), info, rp))
 }
 
 // upsertNSG reuses an existing NSG of the same name (idempotent re-PUT) or
@@ -1466,7 +1210,7 @@ func (h *Handler) upsertNSG(ctx context.Context, rg, name string,
 	if len(vpcs) > 0 {
 		anchor = vpcs[0].ID
 	} else {
-		v, vErr := h.net.CreateVPC(ctx, netdriver.VPCConfig{
+		v, vErr := h.net.CreateVPC(opdriver.WithoutSlot(ctx), netdriver.VPCConfig{
 			CIDRBlock: "10.0.0.0/16",
 			Tags:      map[string]string{armSyntheticAnchorTag: "true"},
 		})
@@ -1503,7 +1247,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	out := nsgListResponse{}
+	out := nsgListResponse{Value: []nsgResponse{}}
 
 	for i := range infos {
 		itemRG := tagOr(infos[i].Tags, armNSGRGTag, "")
@@ -1530,27 +1274,12 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
-	// Real ARM refuses to delete an NSG still associated with any subnet or NIC,
-	// answering 400 InUseNetworkSecurityGroupCannotBeDeleted and naming the
-	// associated resources; the association must be dropped first.
-	//
-	// The reference scan reads the subnets/NICs stores and the delete writes the
-	// security-groups store: two independent memstores. Their per-store locks
-	// cannot span both, so this check-then-delete is not atomic; a subnet PUT
-	// that associates the NSG in the same instant may slip through. Real ARM has
-	// the same eventual-consistency window, and making it atomic would need a
-	// cross-store lock the emulator does not model, so the narrow gap is
-	// accepted here.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
-
-	if refs := append(h.nsgAssociatedSubnets(r.Context(), id), h.nsgAssociatedNICs(r.Context(), id)...); len(refs) > 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseNetworkSecurityGroupCannotBeDeleted",
-			inUseMessage("Network security group", rp.ResourceName, refs))
-
+	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -1558,12 +1287,7 @@ func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 		meta.DeleteAzureNSGMetadata(r.Context(), info.ID)
 	}
 
-	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAcceptedAsync(w, r, rp.Subscription, "nsg-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // PublicIP operations.
@@ -1589,14 +1313,14 @@ func (h *Handler) routePublicIP(w http.ResponseWriter, r *http.Request, rp azure
 	case http.MethodDelete:
 		h.deletePublicIP(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -1645,7 +1369,7 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request, rp azur
 
 	body := h.toPublicIPResponse(r.Context(), info, rp)
 
-	writeAcceptedAsync(w, r, rp.Subscription, "publicip-create-"+rp.ResourceName, body)
+	writeAcceptedAsync(w, r, body)
 }
 
 // upsertPublicIP reuses an existing public IP of the same name (idempotent
@@ -1698,36 +1422,12 @@ func (h *Handler) deletePublicIP(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	// A NIC's ipConfiguration reference doesn't go through
-	// AssociateAddress/eip.AssociationID (that's reserved for AWS-style
-	// instance/NAT-gateway attachment), so it needs its own in-use check here
-	// (the same scan the ipConfiguration back-reference already does). This scan
-	// reads the NICs store while ReleaseAddress deletes from the public-IP store,
-	// so it shares the same non-atomic, ARM-like consistency window documented on
-	// the NSG guard; the eip's own association guard (ReleaseAddress) is atomic.
-	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIP, rp.ResourceName)
-
-	if h.publicIPConfigurationRef(r.Context(), rp.Subscription, id) != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "PublicIPAddressCannotBeDeleted",
-			"public IP "+rp.ResourceName+" is still referenced by a network interface ipConfiguration")
-
-		return
-	}
-
 	if err := h.net.ReleaseAddress(r.Context(), info.AllocationID); err != nil {
-		// A public IP still bound to a NIC/NAT gateway: ARM answers 400 with
-		// this specific code, not the generic 409 WriteCErr would emit.
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteError(w, http.StatusBadRequest, "PublicIPAddressCannotBeDeleted", cerrors.Message(err))
-			return
-		}
-
 		azurearm.WriteCErr(w, err)
-
 		return
 	}
 
-	writeAcceptedAsync(w, r, rp.Subscription, "publicip-delete-"+rp.ResourceName, nil)
+	writeAcceptedAsync(w, r, nil)
 }
 
 // listPublicIPs lists public IPs in rp's resource group, or every public IP in
@@ -1743,7 +1443,7 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	out := publicIPListResponse{}
+	out := publicIPListResponse{Value: []publicIPResponse{}}
 
 	for i := range infos {
 		if rp.ResourceGroup != "" && !strings.EqualFold(tagOr(infos[i].Tags, armPublicIPRGTag, ""), rp.ResourceGroup) {
@@ -1757,114 +1457,6 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request, rp azure
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-// Lookup helpers: driver indexes by its own ID, so we match by tag.
-
-func findVNetByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.VPCInfo, error) {
-	infos, err := n.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNameTag, "") == name {
-			return &infos[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", name)
-}
-
-// findVNetInGroup resolves a virtual network by both its ARM name and resource
-// group, so a same-named vnet in a different group is not returned. rg == ""
-// falls back to name-only (an unscoped lookup, e.g. a legacy path with no
-// group). Resource-group comparison is case-insensitive, matching ARM.
-//
-//nolint:dupl // mirrors findNSGInGroup over a distinct resource type and tag by design
-func findVNetInGroup(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.VPCInfo, error) {
-	infos, err := n.DescribeVPCs(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNameTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armVNetRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "virtualNetwork %s not found", name)
-}
-
-// findNSGInGroup resolves a network security group by both its ARM name and
-// resource group; see findVNetInGroup for the rg semantics.
-//
-//nolint:dupl // mirrors findVNetInGroup over a distinct resource type and tag by design
-func findNSGInGroup(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := n.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNSGTag, "") != name {
-			continue
-		}
-
-		if rg != "" && !strings.EqualFold(tagOr(infos[i].Tags, armNSGRGTag, ""), rg) {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", name)
-}
-
-func findNSGByName(ctx context.Context, n netdriver.Networking, name string) (*netdriver.SecurityGroupInfo, error) {
-	infos, err := n.DescribeSecurityGroups(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armNSGTag, "") == name {
-			return &infos[i], nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "networkSecurityGroup %s not found", name)
-}
-
-// findPublicIPByName matches by both the ARM name tag and, when rg is
-// non-empty, the resource-group tag: a public IP in a different resource
-// group with the same name must not match (see armPublicIPRGTag).
-func findPublicIPByName(ctx context.Context, n netdriver.Networking, rg, name string) (*netdriver.ElasticIP, error) {
-	infos, err := n.DescribeAddresses(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range infos {
-		if tagOr(infos[i].Tags, armPublicIPTag, "") != name {
-			continue
-		}
-
-		if rg != "" && tagOr(infos[i].Tags, armPublicIPRGTag, "") != rg {
-			continue
-		}
-
-		return &infos[i], nil
-	}
-
-	return nil, cerrors.Newf(cerrors.NotFound, "publicIPAddress %s not found", name)
 }
 
 // Response shaping helpers.
@@ -1922,9 +1514,7 @@ func (h *Handler) vnetLocationPrefixes(ctx context.Context, info *netdriver.VPCI
 		return location, prefixes
 	}
 
-	if md.Location != "" {
-		location = md.Location
-	}
+	location = md.Location
 
 	if len(md.AddressPrefixes) > 0 {
 		prefixes = md.AddressPrefixes
@@ -1982,8 +1572,8 @@ func toSubnetResponse(info *netdriver.SubnetInfo, rp azurearm.ResourcePath) subn
 		out.Properties.NatGateway = &armIDRef{ID: ngID}
 	}
 
-	if nsgID := tagOr(info.Tags, armSubnetNSGTag, ""); nsgID != "" {
-		out.Properties.NetworkSecurityGroup = &armIDRef{ID: nsgID}
+	if info.NetworkSecurityGroupID != "" {
+		out.Properties.NetworkSecurityGroup = &armIDRef{ID: info.NetworkSecurityGroupID}
 	}
 
 	if rtID := tagOr(info.Tags, armSubnetRouteTableTag, ""); rtID != "" {
@@ -2005,9 +1595,7 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 
 	if meta, ok := h.azureMeta(); ok {
 		if md, found := meta.GetAzureNSGMetadata(ctx, info.ID); found {
-			if md.Location != "" {
-				location = md.Location
-			}
+			location = md.Location
 
 			rules = fromAzureNSGRules(id, md.SecurityRules)
 			resourceGUID = md.ResourceGUID
@@ -2024,7 +1612,7 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 		Properties: nsgResponseProps{
 			ProvisioningState:    "Succeeded",
 			SecurityRules:        rules,
-			DefaultSecurityRules: defaultSecurityRules(id),
+			DefaultSecurityRules: defaultSecurityRules(id, netdriver.AzureDefaultNSGRules()),
 			Subnets:              h.nsgAssociatedSubnets(ctx, id),
 			NetworkInterfaces:    h.nsgAssociatedNICs(ctx, id),
 			ResourceGUID:         resourceGUID,
@@ -2033,10 +1621,10 @@ func (h *Handler) nsgResponse(ctx context.Context, info *netdriver.SecurityGroup
 }
 
 // nsgAssociatedSubnets scans every subnet for a networkSecurityGroup
-// reference (armSubnetNSGTag) matching nsgARMID, the read-only back-reference
+// reference matching nsgARMID, the read-only back-reference
 // real ARM reports on a networkSecurityGroups GET.
 func (h *Handler) nsgAssociatedSubnets(ctx context.Context, nsgARMID string) []armIDRef {
-	return h.subnetsAssociatedByTag(ctx, armSubnetNSGTag, nsgARMID)
+	return h.subnetsAssociated(ctx, nsgARMID, func(s *netdriver.SubnetInfo) string { return s.NetworkSecurityGroupID })
 }
 
 // subnetsAssociatedByTag scans every subnet for an association tag (tagKey)
@@ -2044,6 +1632,11 @@ func (h *Handler) nsgAssociatedSubnets(ctx context.Context, nsgARMID string) []a
 // back-reference an NSG / route table reports once a subnet points at it. armID
 // supplies the subscription/resource-group for the built subnet ids.
 func (h *Handler) subnetsAssociatedByTag(ctx context.Context, tagKey, armID string) []armIDRef {
+	return h.subnetsAssociated(ctx, armID, func(s *netdriver.SubnetInfo) string { return tagOr(s.Tags, tagKey, "") })
+}
+
+// subnetsAssociated is subnetsAssociatedByTag for any reference a subnet holds.
+func (h *Handler) subnetsAssociated(ctx context.Context, armID string, refOf func(*netdriver.SubnetInfo) string) []armIDRef {
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
 		return nil
@@ -2054,7 +1647,7 @@ func (h *Handler) subnetsAssociatedByTag(ctx context.Context, tagKey, armID stri
 	var out []armIDRef
 
 	for i := range subs {
-		if !strings.EqualFold(tagOr(subs[i].Tags, tagKey, ""), armID) {
+		if !strings.EqualFold(refOf(&subs[i]), armID) {
 			continue
 		}
 
@@ -2112,19 +1705,6 @@ func subnetResourceID(nsgARMID, vnetName, subnetName string) string {
 		"/subnets/" + subnetName
 }
 
-// inUseMessage renders the ARM "cannot be deleted, still in use" body shared by
-// the NSG / route table / NAT gateway delete-in-use guards, naming the
-// associated resources the caller must disassociate first.
-func inUseMessage(resourceType, name string, refs []armIDRef) string {
-	ids := make([]string, 0, len(refs))
-	for i := range refs {
-		ids = append(ids, refs[i].ID)
-	}
-
-	return resourceType + " " + name + " cannot be deleted because it is in use by the following resources: " +
-		strings.Join(ids, ", ") + ". In order to delete the resource, remove the association with the listed resource(s)."
-}
-
 // nicResourceID builds a NIC ARM id sharing the subscription of nsgARMID,
 // used only for the NSG's read-only associated-NICs back-reference.
 func nicResourceID(nsgARMID, nicResourceGroup, nicName string) string {
@@ -2140,21 +1720,19 @@ func nicResourceID(nsgARMID, nicResourceGroup, nicName string) string {
 func (h *Handler) toPublicIPResponse(
 	ctx context.Context, info *netdriver.ElasticIP, rp azurearm.ResourcePath,
 ) publicIPResponse {
-	location := orDefault(info.Location, defaultLoc)
-
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typePublicIP, rp.ResourceName)
 
 	out := publicIPResponse{
 		ID:       id,
 		Name:     rp.ResourceName,
 		Type:     providerName + "/" + typePublicIP,
-		Location: location,
+		Location: info.Location,
 		Tags:     stripInternal(info.Tags),
 		Zones:    info.Zones,
 		Properties: publicIPRespProps{
 			ProvisioningState:        "Succeeded",
 			PublicIPAllocationMethod: info.AllocationMethod,
-			PublicIPAddressVersion:   orDefault(info.IPVersion, "IPv4"),
+			PublicIPAddressVersion:   info.IPVersion,
 			IPAddress:                info.PublicIP,
 			IdleTimeoutInMinutes:     info.IdleTimeoutMinutes,
 			ResourceGUID:             info.ResourceGUID,
@@ -2162,7 +1740,7 @@ func (h *Handler) toPublicIPResponse(
 	}
 
 	if info.SKU != "" {
-		out.SKU = &publicIPSKU{Name: info.SKU, Tier: orDefault(info.SKUTier, "Regional")}
+		out.SKU = &publicIPSKU{Name: info.SKU, Tier: info.SKUTier}
 	}
 
 	if info.DNSDomainNameLabel != "" {
@@ -2192,7 +1770,7 @@ func (h *Handler) toPublicIPResponse(
 // publicIPConfigurationRef scans network interfaces for an ipConfiguration
 // referencing the public IP with the given ARM id, matching the back-reference
 // a real publicIPAddresses GET reports once a NIC attaches the address (mirrors
-// vnetResponse's subnet-by-VPCID scan and vnetSubnetInUse's NIC scan).
+// vnetResponse's subnet-by-VPCID scan).
 func (h *Handler) publicIPConfigurationRef(ctx context.Context, sub, publicIPARMID string) *armIDRef {
 	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
 	if !ok {
@@ -2224,25 +1802,13 @@ func (h *Handler) publicIPConfigurationRef(ctx context.Context, sub, publicIPARM
 //
 // We use sync-200-with-body for creates (when body is non-nil) and
 // 202-with-async-header for deletes.
-func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, sub, opID string, body any) {
+func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, body any) {
 	if body != nil {
 		azurearm.WriteJSON(w, http.StatusOK, body)
 		return
 	}
 
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	}
-
-	statusURL := scheme + "://" + r.Host +
-		"/subscriptions/" + sub +
-		"/providers/Microsoft.Network/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
-
-	w.Header().Set("Azure-AsyncOperation", statusURL)
-	w.Header().Set("Location", statusURL)
-	w.Header().Set("Retry-After", "0")
+	azurearm.AcceptAsync(w, r)
 	w.WriteHeader(http.StatusAccepted)
 }
 
@@ -2254,21 +1820,6 @@ func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, sub, opID string
 // left intact.
 type armTagsObject struct {
 	Tags map[string]string `json:"tags,omitempty"`
-}
-
-// replacementTags normalizes an UpdateTags PATCH body's tags for wholesale
-// replacement. Real Azure's resource-level UpdateTags SETS the tag collection,
-// it does not merge (the merge/replace/delete modes live only on the generic
-// Microsoft.Resources/tags API). A populated map replaces the stored set (cloned
-// so the store never aliases the request); a present-but-empty map ({}) wipes it
-// (nil). The caller applies this only when the body carried a tags key, so an
-// absent tags key leaves the stored set untouched.
-func replacementTags(in map[string]string) map[string]string {
-	if len(in) == 0 {
-		return nil
-	}
-
-	return maps.Clone(in)
 }
 
 func mergeTags(in map[string]string, key, val string) map[string]string {
@@ -2289,17 +1840,6 @@ func tagOr(m map[string]string, key, fallback string) string {
 	}
 
 	return fallback
-}
-
-// orDefault returns v, or fallback when v is empty. Used to surface the ARM
-// defaults (IPv4, Regional) a real GET always reports for a public IP whose
-// stored record predates the field being modeled.
-func orDefault(v, fallback string) string {
-	if v == "" {
-		return fallback
-	}
-
-	return v
 }
 
 func stripInternal(in map[string]string) map[string]string {

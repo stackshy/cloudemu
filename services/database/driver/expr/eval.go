@@ -384,6 +384,12 @@ func sizeOf(v any) (any, bool) {
 		return float64(len(x)), true
 	case map[string]any:
 		return float64(len(x)), true
+	case StringSet:
+		return float64(len(x)), true
+	case NumberSet:
+		return float64(len(x)), true
+	case BinarySet:
+		return float64(len(x)), true
 	}
 
 	return nil, false

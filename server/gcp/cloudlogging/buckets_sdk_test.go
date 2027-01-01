@@ -163,27 +163,21 @@ func TestSDKBucketsLockedGuards(t *testing.T) {
 	_, err = svc.Projects.Locations.Buckets.Patch(bucketName, &logging.LogBucket{
 		RetentionDays: 10,
 	}).UpdateMask("retentionDays").Context(ctx).Do()
-	assertConflict(t, "Patch(reduce retention on locked bucket)", err)
+	assertFailedPrecondition(t, "Patch(reduce retention on locked bucket)", err)
 
 	_, err = svc.Projects.Locations.Buckets.Patch(bucketName, &logging.LogBucket{
 		Locked: false,
 	}).UpdateMask("locked").Context(ctx).Do()
-	assertConflict(t, "Patch(unlock a locked bucket)", err)
+	assertFailedPrecondition(t, "Patch(unlock a locked bucket)", err)
 
-	// Raising retention on a locked bucket is still allowed.
-	raised, err := svc.Projects.Locations.Buckets.Patch(bucketName, &logging.LogBucket{
+	// A locked bucket's retention cannot be changed in either direction.
+	_, err = svc.Projects.Locations.Buckets.Patch(bucketName, &logging.LogBucket{
 		RetentionDays: 90,
 	}).UpdateMask("retentionDays").Context(ctx).Do()
-	if err != nil {
-		t.Fatalf("Buckets.Patch(raise retention on locked bucket): %v", err)
-	}
-
-	if raised.RetentionDays != 90 {
-		t.Errorf("raised retentionDays = %d, want 90", raised.RetentionDays)
-	}
+	assertFailedPrecondition(t, "Patch(raise retention on locked bucket)", err)
 
 	_, err = svc.Projects.Locations.Buckets.Delete(bucketName).Context(ctx).Do()
-	assertConflict(t, "Delete(locked bucket)", err)
+	assertFailedPrecondition(t, "Delete(locked bucket)", err)
 }
 
 // TestSDKBucketsSpecialBuckets guards the _Default/_Required auto-provisioned
@@ -228,7 +222,7 @@ func TestSDKBucketsSpecialBuckets(t *testing.T) {
 	_, err = svc.Projects.Locations.Buckets.Patch(parent+"/buckets/_Required", &logging.LogBucket{
 		RetentionDays: 500,
 	}).UpdateMask("retentionDays").Context(ctx).Do()
-	assertConflict(t, "Patch(_Required)", err)
+	assertFailedPrecondition(t, "Patch(_Required)", err)
 
 	if _, err := svc.Projects.Locations.Buckets.Create(parent, &logging.LogBucket{}).
 		BucketId("_Default").Context(ctx).Do(); err == nil {
@@ -236,9 +230,10 @@ func TestSDKBucketsSpecialBuckets(t *testing.T) {
 	}
 }
 
-// assertConflict fails t unless err is a googleapi.Error with a 409 status,
-// the mapping for both AlreadyExists and FailedPrecondition (see gcprest.WriteCErr).
-func assertConflict(t *testing.T, op string, err error) {
+// assertFailedPrecondition fails t unless err is a googleapi.Error with the FAILED_PRECONDITION
+// mapping (HTTP 400).
+
+func assertFailedPrecondition(t *testing.T, op string, err error) {
 	t.Helper()
 
 	if err == nil {
@@ -250,7 +245,7 @@ func assertConflict(t *testing.T, op string, err error) {
 		t.Fatalf("%s: err = %v, want *googleapi.Error", op, err)
 	}
 
-	if gerr.Code != http.StatusConflict {
-		t.Fatalf("%s: status = %d, want %d", op, gerr.Code, http.StatusConflict)
+	if gerr.Code != http.StatusBadRequest {
+		t.Fatalf("%s: status = %d, want %d", op, gerr.Code, http.StatusBadRequest)
 	}
 }

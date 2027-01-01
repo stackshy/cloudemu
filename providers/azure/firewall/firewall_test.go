@@ -157,3 +157,30 @@ func TestFirewallPolicyLifecycle(t *testing.T) {
 		t.Fatalf("get after delete: %v, want NotFound", err)
 	}
 }
+
+func TestDeletePolicyInUse(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	if _, _, err := m.CreateOrUpdateFirewallPolicy(ctx, "rg", "pol", driver.FirewallPolicy{}); err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+
+	if _, _, err := m.CreateOrUpdateAzureFirewall(ctx, "rg", "fw", driver.AzureFirewall{
+		FirewallPolicyID: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Network/firewallPolicies/pol",
+	}); err != nil {
+		t.Fatalf("create firewall: %v", err)
+	}
+
+	if err := m.DeleteFirewallPolicy(ctx, "rg", "pol"); cerrors.ReasonOf(err) != driver.ReasonPolicyInUse {
+		t.Errorf("delete a used policy = %v, want %s", err, driver.ReasonPolicyInUse)
+	}
+
+	if err := m.DeleteAzureFirewall(ctx, "rg", "fw"); err != nil {
+		t.Fatalf("delete firewall: %v", err)
+	}
+
+	if err := m.DeleteFirewallPolicy(ctx, "rg", "pol"); err != nil {
+		t.Errorf("delete a free policy: %v", err)
+	}
+}

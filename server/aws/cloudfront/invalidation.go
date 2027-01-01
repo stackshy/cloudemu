@@ -23,6 +23,11 @@ func (h *Handler) createInvalidation(w http.ResponseWriter, r *http.Request, dis
 		return
 	}
 
+	if req.Paths.Quantity != len(req.Paths.Items) {
+		writeErr(w, cfdriver.ErrInconsistentQuantities)
+		return
+	}
+
 	inv, err := h.cf.CreateInvalidation(r.Context(), distID, &cfdriver.CreateInvalidationInput{
 		CallerReference: req.CallerReference,
 		Paths:           req.Paths.Items,
@@ -43,19 +48,32 @@ func (h *Handler) listInvalidations(w http.ResponseWriter, r *http.Request, dist
 		return
 	}
 
-	resp := invalidationListResponse{
-		Xmlns:       xmlns,
-		MaxItems:    listMaxItems,
-		IsTruncated: false,
-		Quantity:    len(invs),
-		Items:       make([]invalidationSummaryXML, 0, len(invs)),
+	maxItems, marker, ok := pageParams(w, r)
+	if !ok {
+		return
 	}
 
-	for i := range invs {
+	page, next, err := pageByKey(invs, marker, maxItems, func(v *cfdriver.Invalidation) string { return v.ID })
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	resp := invalidationListResponse{
+		Xmlns:       xmlns,
+		Marker:      marker,
+		NextMarker:  next,
+		MaxItems:    maxItems,
+		IsTruncated: next != "",
+		Quantity:    len(page),
+		Items:       make([]invalidationSummaryXML, 0, len(page)),
+	}
+
+	for i := range page {
 		resp.Items = append(resp.Items, invalidationSummaryXML{
-			ID:         invs[i].ID,
-			CreateTime: isoTime(invs[i].CreateTime),
-			Status:     invs[i].Status,
+			ID:         page[i].ID,
+			CreateTime: isoTime(page[i].CreateTime),
+			Status:     page[i].Status,
 		})
 	}
 

@@ -16,7 +16,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -100,7 +99,7 @@ func TestRunInstances(t *testing.T) {
 			assertEqual(t, tc.expectLen, len(instances))
 
 			for _, inst := range instances {
-				assertEqual(t, compute.StateRunning, inst.State)
+				assertEqual(t, driver.StateRunning, inst.State)
 				assertEqual(t, "ami-12345", inst.ImageID)
 				assertEqual(t, "t2.micro", inst.InstanceType)
 				assertNotEmpty(t, inst.ID)
@@ -176,7 +175,7 @@ func TestStartInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("idempotent on already running", func(t *testing.T) {
@@ -186,7 +185,7 @@ func TestStartInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 
 	t.Run("not found", func(t *testing.T) {
@@ -218,7 +217,7 @@ func TestStopInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateStopped, result[0].State)
+		assertEqual(t, driver.StateStopped, result[0].State)
 	})
 
 	t.Run("idempotent on already stopped", func(t *testing.T) {
@@ -228,7 +227,7 @@ func TestStopInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateStopped, result[0].State)
+		assertEqual(t, driver.StateStopped, result[0].State)
 	})
 
 	t.Run("rejects stop on terminated", func(t *testing.T) {
@@ -255,7 +254,7 @@ func TestRebootInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateRunning, result[0].State)
+		assertEqual(t, driver.StateRunning, result[0].State)
 	})
 }
 
@@ -271,7 +270,7 @@ func TestTerminateInstances(t *testing.T) {
 		requireNoError(t, err)
 
 		result, _ := m.DescribeInstances(ctx, []string{id}, nil)
-		assertEqual(t, compute.StateTerminated, result[0].State)
+		assertEqual(t, driver.StateTerminated, result[0].State)
 	})
 
 	t.Run("cannot terminate terminated", func(t *testing.T) {
@@ -380,22 +379,22 @@ func TestLifecycleStateMachine(t *testing.T) {
 	// running -> stop -> stopped
 	requireNoError(t, m.StopInstances(ctx, []string{id}))
 	desc, _ := m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateStopped, desc[0].State)
+	assertEqual(t, driver.StateStopped, desc[0].State)
 
 	// stopped -> start -> running
 	requireNoError(t, m.StartInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateRunning, desc[0].State)
+	assertEqual(t, driver.StateRunning, desc[0].State)
 
 	// running -> reboot -> running
 	requireNoError(t, m.RebootInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateRunning, desc[0].State)
+	assertEqual(t, driver.StateRunning, desc[0].State)
 
 	// running -> terminate -> terminated
 	requireNoError(t, m.TerminateInstances(ctx, []string{id}))
 	desc, _ = m.DescribeInstances(ctx, []string{id}, nil)
-	assertEqual(t, compute.StateTerminated, desc[0].State)
+	assertEqual(t, driver.StateTerminated, desc[0].State)
 }
 
 // Volume Tests
@@ -415,6 +414,46 @@ func TestCreateVolume(t *testing.T) {
 			cfg:       driver.VolumeConfig{Size: 50},
 			expectErr: false,
 		},
+		{
+			name:      "zero size without snapshot",
+			cfg:       driver.VolumeConfig{Size: 0},
+			expectErr: true,
+		},
+		{
+			name:      "negative size",
+			cfg:       driver.VolumeConfig{Size: -1},
+			expectErr: true,
+		},
+		{
+			name:      "size from snapshot",
+			cfg:       driver.VolumeConfig{SnapshotID: "snap-0123456789abcdef0"},
+			expectErr: false,
+		},
+		{
+			name:      "largest gp3",
+			cfg:       driver.VolumeConfig{Size: 16384, VolumeType: "gp3"},
+			expectErr: false,
+		},
+		{
+			name:      "gp3 above maximum",
+			cfg:       driver.VolumeConfig{Size: 16385, VolumeType: "gp3"},
+			expectErr: true,
+		},
+		{
+			name:      "io2 above 16 TiB",
+			cfg:       driver.VolumeConfig{Size: 65536, VolumeType: "io2"},
+			expectErr: false,
+		},
+		{
+			name:      "io2 above maximum",
+			cfg:       driver.VolumeConfig{Size: 65537, VolumeType: "io2"},
+			expectErr: true,
+		},
+		{
+			name:      "standard above maximum",
+			cfg:       driver.VolumeConfig{Size: 1025, VolumeType: "standard"},
+			expectErr: true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -423,6 +462,9 @@ func TestCreateVolume(t *testing.T) {
 			ctx := context.Background()
 
 			vol, err := m.CreateVolume(ctx, tc.cfg)
+			if tc.expectErr && !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("CreateVolume(%+v) error = %v, want InvalidArgument", tc.cfg, err)
+			}
 			assertError(t, err, tc.expectErr)
 
 			if tc.expectErr {
@@ -1014,7 +1056,7 @@ func TestCreateVolumePerformanceDefaults(t *testing.T) {
 		{"empty type defaults to gp3", driver.VolumeConfig{Size: 10}, 3000, 125},
 		{"gp2 derives from size", driver.VolumeConfig{Size: 100, VolumeType: "gp2"}, 300, 0},
 		{"gp2 floors at 100", driver.VolumeConfig{Size: 10, VolumeType: "gp2"}, 100, 0},
-		{"gp2 caps at 16000", driver.VolumeConfig{Size: 20000, VolumeType: "gp2"}, 16000, 0},
+		{"gp2 caps at 16000", driver.VolumeConfig{Size: 16384, VolumeType: "gp2"}, 16000, 0},
 		{"io1 passes through", driver.VolumeConfig{Size: 100, VolumeType: "io1", IOPS: 2000}, 2000, 0},
 	}
 
@@ -2308,29 +2350,6 @@ func TestListLaunchTemplates(t *testing.T) {
 		templates, err := m.ListLaunchTemplates(ctx)
 		requireNoError(t, err)
 		assertEqual(t, 3, len(templates))
-	})
-}
-
-func TestSetInstanceVPC(t *testing.T) {
-	m := newTestMock()
-	ctx := context.Background()
-
-	t.Run("success", func(t *testing.T) {
-		instances, err := m.RunInstances(ctx, defaultConfig(), 1)
-		requireNoError(t, err)
-
-		err = m.SetInstanceVPC(instances[0].ID, "vpc-123")
-		requireNoError(t, err)
-
-		desc, err := m.DescribeInstances(ctx, []string{instances[0].ID}, nil)
-		requireNoError(t, err)
-		assertEqual(t, 1, len(desc))
-		assertEqual(t, "vpc-123", desc[0].VPCID)
-	})
-
-	t.Run("instance not found", func(t *testing.T) {
-		err := m.SetInstanceVPC("i-nonexistent", "vpc-123")
-		assertError(t, err, true)
 	})
 }
 

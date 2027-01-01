@@ -7,8 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/errors"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	csdriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -18,8 +21,8 @@ const (
 )
 
 // DataPlaneHandler serves the Azure OpenAI inference + Assistants data plane and
-// AML online-endpoint scoring. Routing is path-based; the account scope is
-// derived from the request Host subdomain (e.g. {account}.openai.azure.com).
+// AML online-endpoint scoring. Routing is path-based; the account is the one
+// the scope stage read from the host ({account}.openai.azure.com).
 type DataPlaneHandler struct {
 	dp csdriver.DataPlane
 }
@@ -29,12 +32,20 @@ func NewDataPlane(drv csdriver.DataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the /openai/ data-plane surface and the /score AML scoring
+// claims accepts the /openai/ data-plane surface and the /score AML scoring
 // endpoint.
-func (*DataPlaneHandler) Matches(r *http.Request) bool {
+func (*DataPlaneHandler) claims(r *http.Request) bool {
 	p := r.URL.Path
 
 	return strings.HasPrefix(p, openaiRoot) || p == scorePath
+}
+
+// Routes declares the Azure OpenAI and online endpoint scoring paths.
+func (h *DataPlaneHandler) Routes() []server.Route {
+	return server.WithCodec(azurearm.DataPlane(azurearm.DataPlaneErrors()), []server.Route{
+		{Service: csProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{PathPrefix: openaiRoot}, Owns: h.claims},
+		{Service: mlProvider, DataPlane: scope.DataPlaneCognitive, Match: server.Match{Template: scorePath}, Owns: h.claims},
+	})
 }
 
 // ServeHTTP routes by path.
@@ -46,7 +57,7 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, "/openai"), "/"), "/")
-	account := accountFromHost(r.Host)
+	account := hostResource(r)
 
 	switch parts[0] {
 	case collDeployments:
@@ -56,43 +67,28 @@ func (h *DataPlaneHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "threads":
 		h.serveThreads(w, r, account, parts)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown data-plane resource: "+parts[0])
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown data-plane resource: "+parts[0]))
 	}
 }
 
-// accountFromHost extracts the account label from an Azure AI data-plane host
-// such as {account}.openai.azure.com. Falls back to "default" for hosts that
-// don't carry an account subdomain (e.g. a bare httptest 127.0.0.1).
-func accountFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	for _, infix := range []string{".openai.", ".services.ai.", ".cognitiveservices."} {
-		if i := strings.Index(host, infix); i > 0 {
-			return host[:i]
-		}
+// defaultAccount holds the data of requests whose host names no account.
+const defaultAccount = "default"
+
+// hostResource returns the account r addresses, or for a scoring call the
+// online endpoint.
+func hostResource(r *http.Request) string {
+	if req, _ := scope.FromContext(r.Context()); req.DataPlane.Key != "" {
+		return req.DataPlane.Key
 	}
 
-	return "default"
-}
-
-// endpointFromHost extracts the AML online-endpoint name from an inference host
-// such as {endpoint}.{region}.inference.ml.azure.com (region optional), taking
-// the leading DNS label. Falls back to accountFromHost for other hosts.
-func endpointFromHost(host string) string {
-	host, _, _ = strings.Cut(host, ":")
-	if i := strings.Index(host, ".inference.ml.azure.com"); i > 0 {
-		label, _, _ := strings.Cut(host[:i], ".")
-
-		return label
-	}
-
-	return accountFromHost(host)
+	return defaultAccount
 }
 
 func (h *DataPlaneHandler) serveInference(w http.ResponseWriter, r *http.Request, account string, parts []string) {
 	// /openai/deployments/{deployment}/{action}
 	const minSegs = 3
 	if len(parts) < minSegs || r.Method != http.MethodPost {
-		dpErr(w, http.StatusNotFound, "unsupported inference path")
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unsupported inference path"))
 
 		return
 	}
@@ -107,7 +103,7 @@ func (h *DataPlaneHandler) serveInference(w http.ResponseWriter, r *http.Request
 	case "embeddings":
 		h.embeddings(w, r, account, deployment)
 	default:
-		dpErr(w, http.StatusNotFound, "unknown inference action: "+action)
+		dpCErr(w, cerrors.New(cerrors.NotFound, "unknown inference action: "+action))
 	}
 }
 
@@ -259,19 +255,19 @@ func usageJSON(u csdriver.TokenUsage) map[string]any {
 
 func (h *DataPlaneHandler) score(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		dpErr(w, http.StatusMethodNotAllowed, "method not allowed")
+		dpCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 
 		return
 	}
 
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return
 	}
 
-	out, cerr := h.dp.ScoreOnlineEndpoint(r.Context(), endpointFromHost(r.Host), body)
+	out, cerr := h.dp.ScoreOnlineEndpoint(r.Context(), hostResource(r), body)
 	if cerr != nil {
 		dpCErr(w, cerr)
 
@@ -292,13 +288,13 @@ func (h *DataPlaneHandler) score(w http.ResponseWriter, r *http.Request) {
 func dpDecode(w http.ResponseWriter, r *http.Request, v any) bool {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxDPBody))
 	if err != nil {
-		dpErr(w, http.StatusBadRequest, "failed to read body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "failed to read body"))
 
 		return false
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		dpErr(w, http.StatusBadRequest, "invalid JSON body")
+		dpCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON body"))
 
 		return false
 	}
@@ -312,40 +308,7 @@ func dpJSON(w http.ResponseWriter, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func dpErr(w http.ResponseWriter, status int, msg string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	// Azure OpenAI / azcore.ResponseError treat error.code as a string identifier.
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": msg, "code": codeForStatus(status)}})
-}
-
-// codeForStatus maps an HTTP status to the string error-code identifier Azure
-// data-plane clients expect in error.code.
-func codeForStatus(status int) string {
-	switch status {
-	case http.StatusBadRequest:
-		return "BadRequest"
-	case http.StatusNotFound:
-		return "NotFound"
-	case http.StatusMethodNotAllowed:
-		return "MethodNotAllowed"
-	case http.StatusConflict:
-		return "Conflict"
-	default:
-		return "InternalServerError"
-	}
-}
-
 // dpCErr maps a typed cloud error to the OpenAI-style error envelope.
 func dpCErr(w http.ResponseWriter, err error) {
-	switch {
-	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, errors.Message(err))
-	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, errors.Message(err))
-	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, errors.Message(err))
-	default:
-		dpErr(w, http.StatusInternalServerError, errors.Message(err))
-	}
+	azurearm.WriteDataPlaneCErr(w, azurearm.DataPlaneErrors(), err)
 }

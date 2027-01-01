@@ -38,7 +38,7 @@ func TestSDKQueueRoundTrip(t *testing.T) {
 	}
 
 	// Create queue.
-	if _, err := svcClient.CreateQueue(ctx, "q1", nil); err != nil {
+	if _, err := svcClient.CreateQueue(ctx, "que1", nil); err != nil {
 		t.Fatalf("CreateQueue: %v", err)
 	}
 
@@ -60,12 +60,12 @@ func TestSDKQueueRoundTrip(t *testing.T) {
 			}
 		}
 
-		if !seen["q1"] {
+		if !seen["que1"] {
 			t.Errorf("q1 not in queue list: %v", seen)
 		}
 	}
 
-	qClient, err := azqueue.NewQueueClientWithNoCredential(ts.URL+"/q1", &azqueue.ClientOptions{
+	qClient, err := azqueue.NewQueueClientWithNoCredential(ts.URL+"/que1", &azqueue.ClientOptions{
 		ClientOptions: policy.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 	})
 	if err != nil {

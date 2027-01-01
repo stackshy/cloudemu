@@ -7,14 +7,16 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 func dataPlaneVersion(t *testing.T, api *kubernetes.APIServer, uid string) (gitVersion, minor string) {
 	t.Helper()
 
 	rec := httptest.NewRecorder()
-	api.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
+	k8sserver.New(api).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/k8s/"+uid+"/version", http.NoBody))
 
 	var body struct {
 		Minor      string `json:"minor"`
@@ -33,7 +35,7 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 	api := kubernetes.NewAPIServer()
 	m.SetK8sAPI(api)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1", InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
@@ -41,11 +43,11 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 
 	uid := m.k8sUIDs[clusterKey("us-central1", "c1")]
 
-	if git, minor := dataPlaneVersion(t, api, uid); git != "v"+StubMasterVer || minor != "30+" {
-		t.Fatalf("after create: gitVersion %q minor %q, want v%s / 30+", git, minor, StubMasterVer)
+	if git, minor := dataPlaneVersion(t, api, uid); git != "v"+gkedriver.StubMasterVer || minor != "30+" {
+		t.Fatalf("after create: gitVersion %q minor %q, want v%s / 30+", git, minor, gkedriver.StubMasterVer)
 	}
 
-	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{MasterVersion: "1.31.4-gke.1256000"}); err != nil {
+	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", &gkedriver.UpdateClusterInput{MasterVersion: "1.31.4-gke.1256000"}); err != nil {
 		t.Fatalf("UpdateCluster: %v", err)
 	}
 
@@ -54,7 +56,7 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 	}
 
 	// An update that leaves the master alone keeps /version.
-	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{LoggingService: "none"}); err != nil {
+	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", &gkedriver.UpdateClusterInput{LoggingService: "none"}); err != nil {
 		t.Fatalf("UpdateCluster logging: %v", err)
 	}
 

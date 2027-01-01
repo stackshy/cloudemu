@@ -60,14 +60,7 @@ func (m *Mock) GetKnowledgeBase(_ context.Context, id string) (*driver.Knowledge
 
 // ListKnowledgeBases lists one page of knowledge bases.
 func (m *Mock) ListKnowledgeBases(_ context.Context, page driver.Page) ([]driver.KnowledgeBase, string, error) {
-	all := m.knowledge.SortedValues()
-	out := make([]driver.KnowledgeBase, 0, len(all))
-
-	for _, kb := range all {
-		out = append(out, cloneKnowledgeBase(kb))
-	}
-
-	return paginate(out, page)
+	return listStore(m.knowledge, "", page, nil, cloneKnowledgeBase)
 }
 
 // UpdateKnowledgeBase updates a knowledge base's mutable fields.
@@ -77,6 +70,9 @@ func (m *Mock) UpdateKnowledgeBase(_ context.Context, id string, cfg driver.Know
 	if err := validateKnowledgeBase(cfg); err != nil {
 		return nil, err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	kb, ok := m.knowledge.Get(id)
 	if !ok {
@@ -101,9 +97,13 @@ func (m *Mock) UpdateKnowledgeBase(_ context.Context, id string, cfg driver.Know
 	return &result, nil
 }
 
-// DeleteKnowledgeBase deletes a knowledge base, its tags and, cascading like
-// real AWS, every data source and ingestion job that belongs to it.
+// DeleteKnowledgeBase deletes a knowledge base, its tags and resource policy
+// and, cascading like real AWS, every data source, ingestion job and document
+// that belongs to it.
 func (m *Mock) DeleteKnowledgeBase(_ context.Context, id string) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	kb, ok := m.knowledge.Get(id)
 	if !ok {
 		return "", errors.Newf(errors.NotFound, "knowledge base %q not found", id)
@@ -111,8 +111,10 @@ func (m *Mock) DeleteKnowledgeBase(_ context.Context, id string) (string, error)
 
 	m.knowledge.Delete(id)
 	m.dropTags(kb.ARN)
+	m.policies.Delete(kb.ARN)
 	m.deleteDataSourcesForKnowledgeBase(id)
 	m.deleteJobsForKnowledgeBase(id)
+	deleteByPrefix(m.documents, id+"/")
 
 	return statusDeleting, nil
 }

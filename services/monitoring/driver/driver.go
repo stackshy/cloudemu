@@ -29,7 +29,8 @@ type StatisticSet struct {
 // MetricDatum is a single metric data point. A datum carries either a single
 // Value, a pre-aggregated StatisticValues set, or paired Values/Counts arrays
 // (each Values[i] observed Counts[i] times); the later two let a caller publish
-// aggregated data without the individual observations.
+// aggregated data without the individual observations. A datum read back from a
+// metric store may carry a StatisticValues set together with its Values.
 type MetricDatum struct {
 	Namespace       string
 	MetricName      string
@@ -40,6 +41,9 @@ type MetricDatum struct {
 	StatisticValues *StatisticSet
 	Values          []float64
 	Counts          []float64
+	// GCP carries the Cloud Monitoring series identity of a point written
+	// through timeSeries.create. Nil for every other writer.
+	GCP *GCPPointMeta `json:",omitempty"`
 }
 
 // GetMetricInput configures a metric retrieval operation.
@@ -95,6 +99,7 @@ type AlarmConfig struct {
 	Dimensions              map[string]string
 	ComparisonOperator      string // "GreaterThanThreshold", "LessThanThreshold", etc.
 	Threshold               float64
+	ThresholdSet            bool // the caller gave Threshold, also when it is 0
 	Period                  int
 	EvaluationPeriods       int
 	DatapointsToAlarm       int // M in the M-of-N rule; 0 defaults to EvaluationPeriods
@@ -234,6 +239,8 @@ type AlarmHistoryEntry struct {
 }
 
 // Monitoring is the interface that monitoring provider implementations must satisfy.
+//
+//cloudemu:primary
 type Monitoring interface {
 	PutMetricData(ctx context.Context, data []MetricDatum) error
 	GetMetricData(ctx context.Context, input GetMetricInput) (*MetricDataResult, error)

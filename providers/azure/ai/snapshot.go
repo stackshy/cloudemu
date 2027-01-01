@@ -16,33 +16,38 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // counter is captured so ids minted after a restore do not collide. The wired
 // *config.Options and monitoring backend are intentionally not serialized.
 type aiSnapshot struct {
-	Accounts         json.RawMessage `json:"accounts,omitempty"`
-	AccountKeys      json.RawMessage `json:"accountKeys,omitempty"`
-	Deployments      json.RawMessage `json:"deployments,omitempty"`
-	Projects         json.RawMessage `json:"projects,omitempty"`
-	RaiPolicies      json.RawMessage `json:"raiPolicies,omitempty"`
-	CommitmentPlans  json.RawMessage `json:"commitmentPlans,omitempty"`
-	PrivateEndpoints json.RawMessage `json:"privateEndpoints,omitempty"`
-	Assistants       json.RawMessage `json:"assistants,omitempty"`
-	Threads          json.RawMessage `json:"threads,omitempty"`
-	Messages         json.RawMessage `json:"messages,omitempty"`
-	Runs             json.RawMessage `json:"runs,omitempty"`
-	MLWorkspaces     json.RawMessage `json:"mlWorkspaces,omitempty"`
-	Computes         json.RawMessage `json:"computes,omitempty"`
-	MLEndpoints      json.RawMessage `json:"mlEndpoints,omitempty"`
-	MLDeploys        json.RawMessage `json:"mlDeploys,omitempty"`
-	Jobs             json.RawMessage `json:"jobs,omitempty"`
-	Assets           json.RawMessage `json:"assets,omitempty"`
-	Datastores       json.RawMessage `json:"datastores,omitempty"`
-	Connections      json.RawMessage `json:"connections,omitempty"`
-	MLSchedules      json.RawMessage `json:"mlSchedules,omitempty"`
-	Registries       json.RawMessage `json:"registries,omitempty"`
-	Seq              int64           `json:"seq,omitempty"`
+	Accounts           json.RawMessage `json:"accounts,omitempty"`
+	DeletedAccounts    json.RawMessage `json:"deletedAccounts,omitempty"`
+	AccountKeys        json.RawMessage `json:"accountKeys,omitempty"`
+	Deployments        json.RawMessage `json:"deployments,omitempty"`
+	Projects           json.RawMessage `json:"projects,omitempty"`
+	RaiPolicies        json.RawMessage `json:"raiPolicies,omitempty"`
+	RaiBlocklists      json.RawMessage `json:"raiBlocklists,omitempty"`
+	RaiBlocklistItems  json.RawMessage `json:"raiBlocklistItems,omitempty"`
+	CommitmentPlans    json.RawMessage `json:"commitmentPlans,omitempty"`
+	PrivateEndpoints   json.RawMessage `json:"privateEndpoints,omitempty"`
+	AccountConnections json.RawMessage `json:"accountConnections,omitempty"`
+	ProjectConnections json.RawMessage `json:"projectConnections,omitempty"`
+	Assistants         json.RawMessage `json:"assistants,omitempty"`
+	Threads            json.RawMessage `json:"threads,omitempty"`
+	Messages           json.RawMessage `json:"messages,omitempty"`
+	Runs               json.RawMessage `json:"runs,omitempty"`
+	MLWorkspaces       json.RawMessage `json:"mlWorkspaces,omitempty"`
+	Computes           json.RawMessage `json:"computes,omitempty"`
+	MLEndpoints        json.RawMessage `json:"mlEndpoints,omitempty"`
+	MLDeploys          json.RawMessage `json:"mlDeploys,omitempty"`
+	Jobs               json.RawMessage `json:"jobs,omitempty"`
+	Assets             json.RawMessage `json:"assets,omitempty"`
+	Datastores         json.RawMessage `json:"datastores,omitempty"`
+	Connections        json.RawMessage `json:"connections,omitempty"`
+	MLSchedules        json.RawMessage `json:"mlSchedules,omitempty"`
+	Registries         json.RawMessage `json:"registries,omitempty"`
+	Seq                int64           `json:"seq,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused:
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused:
 // Azure AI holds no bulk object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap aiSnapshot
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
@@ -50,7 +55,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	snap.Seq = m.seq.Load()
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *aiSnapshot) error {
@@ -59,12 +64,17 @@ func (m *Mock) snapshotStores(snap *aiSnapshot) error {
 		fn  func() ([]byte, error)
 	}{
 		{&snap.Accounts, m.accounts.Snapshot},
+		{&snap.DeletedAccounts, m.deletedAccounts.Snapshot},
 		{&snap.AccountKeys, m.accountKeys.Snapshot},
 		{&snap.Deployments, m.deployments.Snapshot},
 		{&snap.Projects, m.projects.Snapshot},
 		{&snap.RaiPolicies, m.raiPolicies.Snapshot},
+		{&snap.RaiBlocklists, m.raiBlocklists.Snapshot},
+		{&snap.RaiBlocklistItems, m.raiBlocklistItems.Snapshot},
 		{&snap.CommitmentPlans, m.commitmentPlans.Snapshot},
 		{&snap.PrivateEndpoints, m.privateEndpoints.Snapshot},
+		{&snap.AccountConnections, m.accountConnections.Snapshot},
+		{&snap.ProjectConnections, m.projectConnections.Snapshot},
 		{&snap.Assistants, m.assistants.Snapshot},
 		{&snap.Threads, m.threads.Snapshot},
 		{&snap.Messages, m.messages.Snapshot},
@@ -95,9 +105,9 @@ func (m *Mock) snapshotStores(snap *aiSnapshot) error {
 
 // Restore rebuilds the mock's state under the original identities: every
 // account/deployment/workspace id is preserved so cross-references resolve.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap aiSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("ai: parse snapshot: %w", err)
 	}
 
@@ -116,12 +126,17 @@ func (m *Mock) restoreStores(snap *aiSnapshot) error {
 		fn  func([]byte) error
 	}{
 		{snap.Accounts, m.accounts.LoadSnapshot},
+		{snap.DeletedAccounts, m.deletedAccounts.LoadSnapshot},
 		{snap.AccountKeys, m.accountKeys.LoadSnapshot},
 		{snap.Deployments, m.deployments.LoadSnapshot},
 		{snap.Projects, m.projects.LoadSnapshot},
 		{snap.RaiPolicies, m.raiPolicies.LoadSnapshot},
+		{snap.RaiBlocklists, m.raiBlocklists.LoadSnapshot},
+		{snap.RaiBlocklistItems, m.raiBlocklistItems.LoadSnapshot},
 		{snap.CommitmentPlans, m.commitmentPlans.LoadSnapshot},
 		{snap.PrivateEndpoints, m.privateEndpoints.LoadSnapshot},
+		{snap.AccountConnections, m.accountConnections.LoadSnapshot},
+		{snap.ProjectConnections, m.projectConnections.LoadSnapshot},
 		{snap.Assistants, m.assistants.LoadSnapshot},
 		{snap.Threads, m.threads.LoadSnapshot},
 		{snap.Messages, m.messages.LoadSnapshot},

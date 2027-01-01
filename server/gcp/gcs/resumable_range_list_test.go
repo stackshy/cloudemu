@@ -14,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -22,7 +23,7 @@ import (
 func newGCSTestClient(t *testing.T) *storage.Client {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)
@@ -61,7 +62,7 @@ func TestSDKGCSResumableUpload(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -121,7 +122,7 @@ func TestSDKGCSResumableUpload(t *testing.T) {
 // arriving after a gap is never accepted as final: it must not commit a
 // truncated object even when its Content-Range claims to carry the last byte.
 func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Storage: cloudP.GCS})
 
 	ts := httptest.NewServer(srv)
@@ -140,7 +141,7 @@ func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -149,7 +150,7 @@ func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
 
 	// Initialise a resumable session and read back its session URI.
 	initReq, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		ts.URL+"/upload/storage/v1/b/b1/o?uploadType=resumable&name=gapped",
+		ts.URL+"/upload/storage/v1/b/bucket1/o?uploadType=resumable&name=gapped",
 		strings.NewReader(`{"name":"gapped"}`))
 	initReq.Header.Set("Content-Type", "application/json")
 
@@ -214,7 +215,7 @@ func TestSDKGCSRangeReader(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -260,7 +261,7 @@ func TestSDKGCSListDelimiterPagination(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -313,7 +314,7 @@ func TestSDKGCSDeleteBucketWithNoncurrentVersions(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", &storage.BucketAttrs{VersioningEnabled: true}); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}

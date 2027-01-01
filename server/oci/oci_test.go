@@ -4,43 +4,47 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/ociwork"
 	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
 func TestNewServesWorkRequests(t *testing.T) {
-	store := workrequest.New(config.NewOptions(config.WithRegion("us-ashburn-1")))
-	id := store.Accept("CREATE_INSTANCE", "ocid1.compartment.oc1..abc")
+	ops := operations.New(config.NewOptions().Clock, operations.Limits{})
 
-	srv := ociserver.New(ociserver.Drivers{WorkRequests: store})
+	op, err := ops.Record(ociwork.Request(config.NewOptions(config.WithRegion("us-ashburn-1")),
+		"compute", "ocid1.compartment.oc1..abc", "CREATE_INSTANCE"))
+	require.NoError(t, err)
 
-	ts := httptest.NewServer(srv)
+	ts := httptest.NewServer(ociserver.New(ociserver.Drivers{Operations: ops}))
 	defer ts.Close()
 
-	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests/" + id)
+	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests/" + op.Name)
 	require.NoError(t, err)
 
 	defer resp.Body.Close()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	var wr workrequest.WorkRequest
+	var wr ocirest.WorkRequestBody
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&wr))
-	assert.Equal(t, id, wr.ID)
+	assert.Equal(t, op.Name, wr.ID)
 }
 
-func TestNewCreatesWorkRequestStoreWhenAbsent(t *testing.T) {
-	// A caller assembling Drivers by hand must still get a working poller.
-	srv := ociserver.New(ociserver.Drivers{Region: "eu-frankfurt-1"})
-
-	ts := httptest.NewServer(srv)
+// TestNewWithoutOperationsHasNoPoller: a server assembled without a registry
+// has no work requests to serve.
+func TestNewWithoutOperationsHasNoPoller(t *testing.T) {
+	ts := httptest.NewServer(ociserver.New(ociserver.Drivers{Region: "eu-frankfurt-1"}))
 	defer ts.Close()
 
 	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests?compartmentId=ocid1.compartment.oc1..abc")
@@ -48,7 +52,7 @@ func TestNewCreatesWorkRequestStoreWhenAbsent(t *testing.T) {
 
 	defer resp.Body.Close()
 
-	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, http.StatusNotImplemented, resp.StatusCode)
 }
 
 func TestUnroutedRequestIsNotImplemented(t *testing.T) {
@@ -94,10 +98,68 @@ func TestDriversFromProviderBuildsServer(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	defer ts.Close()
 
-	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests?compartmentId=ocid1.compartment.oc1..abc")
+	resp, err := ts.Client().Get(ts.URL + "/20160918/workRequests?compartmentId=" + config.DefaultTenancyOCID)
 	require.NoError(t, err)
 
 	defer resp.Body.Close()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
+}
+
+// New wires the Notifications handler's compartment check from Identity, so a
+// topic create into a compartment that does not exist is 404 while the tenancy
+// root, which always exists, is accepted.
+func TestNotificationsCompartmentCheckIsWiredFromIdentity(t *testing.T) {
+	srv := ociserver.New(ociserver.DriversFrom(ociprovider.New()))
+
+	ts := httptest.NewServer(srv)
+	defer ts.Close()
+
+	create := func(compartmentID string) int {
+		t.Helper()
+
+		body := strings.NewReader(`{"name":"wired-` + strconv.Itoa(len(compartmentID)) +
+			`","compartmentId":"` + compartmentID + `"}`)
+
+		resp, err := ts.Client().Post(ts.URL+"/20181201/topics", "application/json", body)
+		require.NoError(t, err)
+
+		defer resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	assert.Equal(t, http.StatusNotFound, create("ocid1.compartment.oc1..bogus"))
+	assert.Equal(t, http.StatusCreated, create(config.DefaultTenancyOCID))
+}
+
+// TestNoSQLHandlerIsRegistered checks the NoSQL surface is reachable once the
+// driver is wired, and that the shared work request poller still owns its own
+// path under the same API version.
+func TestNoSQLHandlerIsRegistered(t *testing.T) {
+	p := ociprovider.New(config.WithCompartmentID("ocid1.compartment.oc1..dev"))
+
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(p)))
+	defer ts.Close()
+
+	resp, err := ts.Client().Get(ts.URL + "/20190828/tables?compartmentId=ocid1.compartment.oc1..dev")
+	require.NoError(t, err)
+
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var coll struct {
+		Items []map[string]any `json:"items"`
+	}
+
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&coll))
+	assert.Empty(t, coll.Items)
+
+	polled, err := ts.Client().Get(ts.URL + "/20190828/workRequests?compartmentId=ocid1.compartment.oc1..dev")
+	require.NoError(t, err)
+
+	defer polled.Body.Close()
+
+	assert.Equal(t, http.StatusOK, polled.StatusCode)
 }

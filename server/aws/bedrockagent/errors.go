@@ -1,10 +1,11 @@
 package bedrockagent
 
 import (
-	"encoding/json"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 )
 
 // errorBody is the JSON body shape Bedrock Agent returns for failures. The SDK
@@ -15,42 +16,23 @@ type errorBody struct {
 	Message string `json:"message"`
 }
 
-// writeError writes a restJson1 error response with the given HTTP status,
-// Bedrock Agent-shaped error type, and message.
-func writeError(w http.ResponseWriter, status int, errType, msg string) {
-	w.Header().Set("Content-Type", contentTypeJSON)
-	w.Header().Set("X-Amzn-Errortype", errType)
-	w.WriteHeader(status)
-
-	_ = json.NewEncoder(w).Encode(errorBody{Type: errType, Message: msg})
+// errorTable holds the answers that differ from the shared ones.
+func errorTable() wire.Table[awsjson.Entry] {
+	return awsjson.RESTErrors().With(wire.Table[awsjson.Entry]{Reasons: map[string]awsjson.Entry{
+		awsjson.ReasonMethodNotAllowed: {Status: http.StatusMethodNotAllowed, Type: "ValidationException"},
+	}})
 }
 
-// writeErr maps cloudemu canonical errors to Bedrock Agent-shaped responses.
+// writeErr writes err as Agents for Bedrock answers it.
 func writeErr(w http.ResponseWriter, err error) {
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", cerrors.Message(err))
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ConflictException", cerrors.Message(err))
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		writeError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
-	case cerrors.IsThrottled(err):
-		writeError(w, http.StatusTooManyRequests, "ThrottlingException", cerrors.Message(err))
-	case cerrors.IsPermissionDenied(err):
-		writeError(w, http.StatusForbidden, "AccessDeniedException", cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		writeError(w, http.StatusBadRequest, "ServiceQuotaExceededException", cerrors.Message(err))
-	default:
-		writeError(w, http.StatusInternalServerError, "InternalServerException", cerrors.Message(err))
-	}
+	e, msg := errorTable().Resolve(err), cerrors.Message(err)
+	awsjson.WriteRESTError(w, e, msg, errorBody{Type: e.Type, Message: msg})
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "ValidationException", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func notFound(w http.ResponseWriter, p string) {
-	writeError(w, http.StatusNotFound, "ResourceNotFoundException", "unsupported path: "+p)
+	writeErr(w, cerrors.New(cerrors.NotFound, "unsupported path: "+p))
 }

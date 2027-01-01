@@ -1,8 +1,10 @@
 package serveflags
 
 import (
+	"errors"
 	"flag"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 	"time"
@@ -24,9 +26,10 @@ func noEnv(string) string { return "" }
 //nolint:gochecknoglobals // test fixture: the pinned common-flag name set
 var commonFlagNames = []string{
 	"account-id", "admin", "admin-token", "admin-token-file", "advertise-host", "async-settle",
-	"aws-port", "azure-port", "azure-subscription",
-	"endpoints-file", "enforce-auth", "gcp-grpc-port", "gcp-port", "host", "init-dir", "k8s-nodes", "k8s-port",
-	"k8s-progression", "k8s-progression-interval", "latency", "log-requests", "oci-port",
+	"aws-port", "azure-cert-file", "azure-port", "azure-subscription",
+	"endpoints-file", "enforce-auth", "gcp-grpc-port", "gcp-port", "gcp-project", "host", "init-dir", "k8s-nodes", "k8s-port",
+	"k8s-progression", "k8s-progression-interval", "latency", "log-requests", "oci-kms-endpoint-domain",
+	"oci-port", "oci-tenancy",
 	"persist", "persist-interval", "persist-metadata-only", "persist-strategy", "project-id",
 	"providers", "quiet", "region", "shutdown-timeout", "state-file", "tick-interval", "tls-cert", "tls-host",
 	"tls-key", "vcr", "vcr-cassette", "vcr-strict",
@@ -75,6 +78,7 @@ func TestRegisterCommonDefaults(t *testing.T) {
 		"aws-port":                 "4566",
 		"shutdown-timeout":         defaultShutdownTimeout.String(),
 		"tick-interval":            time.Second.String(),
+		"oci-kms-endpoint-domain":  "",
 	}
 
 	for name, want := range cases {
@@ -98,6 +102,7 @@ func TestRegisterCommonEnvFallback(t *testing.T) {
 		"CLOUDEMU_K8S_PROGRESSION":          "true",
 		"CLOUDEMU_K8S_PROGRESSION_INTERVAL": "5s",
 		"CLOUDEMU_TICK_INTERVAL":            "250ms",
+		"CLOUDEMU_OCI_KMS_ENDPOINT_DOMAIN":  "kms.localhost",
 	}
 	getenv := func(k string) string { return env[k] }
 
@@ -128,6 +133,10 @@ func TestRegisterCommonEnvFallback(t *testing.T) {
 
 	if c.TickInterval != 250*time.Millisecond {
 		t.Fatalf("tick-interval = %v, want 250ms (env)", c.TickInterval)
+	}
+
+	if c.OCIKMSEndpointDomain != "kms.localhost" {
+		t.Fatalf("oci-kms-endpoint-domain = %q, want kms.localhost (env)", c.OCIKMSEndpointDomain)
 	}
 }
 
@@ -172,8 +181,9 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 		"--k8s-port", "5005", "--advertise-host", "10.0.0.1",
 		"--account-id", "210987654321", "--region", "eu-west-2", "--project-id", "proj-x",
 		"--azure-subscription", "11111111-1111-1111-1111-111111111111",
+		"--azure-subscription", "22222222-2222-2222-2222-222222222222",
 		"--latency", "20ms",
-		"--tls-cert", "/c.pem", "--tls-key", "/k.pem", "--tls-host", "a", "--tls-host", "b",
+		"--tls-cert", "/c.pem", "--tls-key", "/k.pem", "--tls-host", "a", "--tls-host", "b", "--azure-cert-file", "/az.pem",
 		"--endpoints-file", "/eps.json", "--admin-token", "tok-1", "--admin-token-file", "/tok",
 		"--admin=false", "--log-requests", "--quiet", "--enforce-auth", "--async-settle",
 		"--shutdown-timeout", "3s",
@@ -181,7 +191,7 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 		"--persist-strategy", "manual", "--persist-interval", "7s",
 		"--init-dir", "/seeds",
 		"--k8s-progression", "--k8s-progression-interval", "4s", "--k8s-nodes", "3",
-		"--tick-interval", "2s",
+		"--tick-interval", "2s", "--oci-kms-endpoint-domain", "kms.test",
 		"--vcr", "record", "--vcr-cassette", "/c.json", "--vcr-strict=false",
 	}
 	if err := fs.Parse(args); err != nil {
@@ -206,10 +216,10 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 	assertEqual(t, "oci-port", sk.Ports["oci"], "5004")
 	assertEqual(t, "k8s-port", sk.K8sPort, "5005")
 	assertEqual(t, "advertise-host", sk.AdvertiseHost, "10.0.0.1")
-	assertEqual(t, "azure-subscription", sk.AzureSubscription, "11111111-1111-1111-1111-111111111111")
 	assertEqual(t, "latency", sk.Latency, 20*time.Millisecond)
 	assertEqual(t, "tls-cert", sk.TLSCert, "/c.pem")
 	assertEqual(t, "tls-key", sk.TLSKey, "/k.pem")
+	assertEqual(t, "azure-cert-file", sk.AzureCertFile, "/az.pem")
 	assertEqual(t, "endpoints-file", sk.EndpointsFile, "/eps.json")
 	assertEqual(t, "admin", sk.Admin, false)
 	assertEqual(t, "admin-token", sk.AdminToken, "tok-1")
@@ -229,12 +239,17 @@ func TestToServerkitConfigRoundTrip(t *testing.T) {
 	assertEqual(t, "k8s-progression-interval", sk.K8sProgressionInterval, 4*time.Second)
 	assertEqual(t, "k8s-nodes", sk.K8sNodes, 3)
 	assertEqual(t, "tick-interval", sk.TickInterval, 2*time.Second)
+	assertEqual(t, "oci-kms-endpoint-domain", sk.OCIKMSEndpointDomain, "kms.test")
 	assertEqual(t, "vcr", sk.VCRMode, "record")
 	assertEqual(t, "vcr-cassette", sk.VCRCassette, "/c.json")
 	assertEqual(t, "vcr-strict", sk.VCRStrict, false)
 
 	if !reflect.DeepEqual([]string(sk.TLSHosts), []string{"a", "b"}) {
 		t.Fatalf("tls-hosts = %v, want [a b]", sk.TLSHosts)
+	}
+
+	if want := []string{"11111111-1111-1111-1111-111111111111", "22222222-2222-2222-2222-222222222222"}; !slices.Equal(sk.AzureSubscriptions, want) {
+		t.Fatalf("azure subscriptions = %v, want %v", sk.AzureSubscriptions, want)
 	}
 
 	// The identity options are seeded into BaseOptions.
@@ -275,9 +290,37 @@ func TestValidate(t *testing.T) {
 		t.Fatalf("valid config rejected: %v", err)
 	}
 
+	for region, reject := range map[string]bool{"us-west-2": false, "zz-fake-1": true, "": true} {
+		for providers, runsAWS := range map[string]bool{"aws,gcp": true, "gcp": false} {
+			err := (&CommonConfig{Providers: providers, Region: region}).Validate()
+			if got := errors.Is(err, ErrUnknownRegion); got != (reject && runsAWS) {
+				t.Errorf("--providers %s --region %q: err = %v", providers, region, err)
+			}
+		}
+	}
+
 	okVCR := &CommonConfig{VCRMode: "replay", VCRCassette: "/c.json"}
 	if err := okVCR.Validate(); err != nil {
 		t.Fatalf("valid vcr config rejected: %v", err)
+	}
+}
+
+func TestCheckStorage(t *testing.T) {
+	cases := []struct {
+		storage, dir string
+		persist      bool
+		want         error
+	}{
+		{StorageLocalFS, "", true, ErrStorageDirRequired},
+		{StorageLocalFS, "/objects", true, nil},
+		{StorageLocalFS, "", false, nil},
+		{"off", "", true, nil},
+	}
+
+	for _, c := range cases {
+		if err := CheckStorage(c.storage, c.dir, c.persist); err != c.want {
+			t.Errorf("CheckStorage(%q, %q, %v) = %v, want %v", c.storage, c.dir, c.persist, err, c.want)
+		}
 	}
 }
 

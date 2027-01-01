@@ -39,6 +39,13 @@ type FileSystemSize struct {
 	ValueInStandard int64
 }
 
+// Replication-overwrite protection values (FileSystemProtection).
+const (
+	ProtectionEnabled     = "ENABLED"
+	ProtectionDisabled    = "DISABLED"
+	ProtectionReplicating = "REPLICATING"
+)
+
 // FileSystemProtection is the replication-overwrite protection setting.
 type FileSystemProtection struct {
 	ReplicationOverwriteProtection string // ENABLED | DISABLED | REPLICATING
@@ -90,6 +97,8 @@ type UpdateFileSystemInput struct {
 // file systems + policy + tags here; mount targets, access points, and the
 // configuration surface (lifecycle/backup/replication/preferences) are added
 // by embedded sub-interfaces in later files of this package.
+//
+//cloudemu:primary
 type EFS interface {
 	MountTargets
 	AccessPoints
@@ -100,6 +109,11 @@ type EFS interface {
 	DeleteFileSystem(ctx context.Context, fileSystemID string) error
 	DescribeFileSystems(ctx context.Context, fileSystemID, creationToken string) ([]FileSystem, error)
 	UpdateFileSystem(ctx context.Context, in UpdateFileSystemInput) (*FileSystem, error)
+	// UpdateFileSystemProtection sets the replication-overwrite protection. An
+	// empty value leaves the current setting unchanged.
+	UpdateFileSystemProtection(
+		ctx context.Context, fileSystemID, replicationOverwriteProtection string,
+	) (*FileSystemProtection, error)
 
 	// File system policy.
 	PutFileSystemPolicy(ctx context.Context, fileSystemID, policy string, bypassCheck bool) (string, error)

@@ -223,7 +223,7 @@ func TestKnownDriverOperationReplaysTypedResponse(t *testing.T) {
 		{
 			name:     "spanner",
 			create:   "/v1/projects/demo/instances",
-			body:     `{"instanceId":"sp1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"sp1","nodeCount":1}}`,
+			body:     `{"instanceId":"sp1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"sp1-name","nodeCount":1}}`,
 			pollBase: "/v1/",
 			wantType: "type.googleapis.com/google.spanner.admin.instance.v1.Instance",
 		},

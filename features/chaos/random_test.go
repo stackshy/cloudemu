@@ -27,7 +27,7 @@ func TestRandFloatDistributionRoughlyMatchesProbability(t *testing.T) {
 	hits := 0
 
 	for range samples {
-		if eff := e.Check("storage", "Op"); eff.Error != nil {
+		if eff := e.Check(call("storage", "Op")); eff.Error != nil {
 			hits++
 		}
 	}
@@ -52,7 +52,7 @@ func TestRandFloatBoundsZeroProb(t *testing.T) {
 	e.Apply(chaos.ProbabilisticFailure("storage", "Op", errors.New("x"), 0.0, time.Hour))
 
 	for range 1000 {
-		if eff := e.Check("storage", "Op"); eff.Error != nil {
+		if eff := e.Check(call("storage", "Op")); eff.Error != nil {
 			t.Fatalf("p=0.0 should never inject, got %v", eff.Error)
 		}
 	}
@@ -67,7 +67,7 @@ func TestRandFloatBoundsOneProb(t *testing.T) {
 	e.Apply(chaos.ProbabilisticFailure("storage", "Op", errors.New("x"), 1.0, time.Hour))
 
 	for range 1000 {
-		if eff := e.Check("storage", "Op"); eff.Error == nil {
+		if eff := e.Check(call("storage", "Op")); eff.Error == nil {
 			t.Fatal("p=1.0 should always inject")
 		}
 	}

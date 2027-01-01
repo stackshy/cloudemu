@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newTestMock() *Mock {
@@ -192,6 +193,50 @@ func TestCreateSubnet(t *testing.T) {
 			assertNotEmpty(t, info.ID)
 			assertEqual(t, v.ID, info.VPCID)
 			assertEqual(t, "available", info.State)
+		})
+	}
+}
+
+// TestCreateSubnetPicksZone: a subnet created without a zone lands in the first
+// zone of the request's region.
+func TestCreateSubnetPicksZone(t *testing.T) {
+	tests := []struct {
+		name      string
+		region    string
+		ctxRegion string
+		zone      string
+		want      string
+	}{
+		{name: "empty zone uses us-east-1a", region: "us-east-1", want: "us-east-1a"},
+		{name: "empty zone uses eu-west-1a", region: "eu-west-1", want: "eu-west-1a"},
+		{name: "request scope overrides configured region", region: "us-east-1", ctxRegion: "ap-south-1", want: "ap-south-1a"},
+		{name: "explicit zone is preserved", region: "us-east-1", zone: "us-east-1c", want: "us-east-1c"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(config.NewOptions(
+				config.WithClock(config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))),
+				config.WithRegion(tc.region),
+			))
+			vpc := createTestVPC(m)
+
+			ctx := context.Background()
+			if tc.ctxRegion != "" {
+				ctx = scope.WithRegion(ctx, tc.ctxRegion)
+			}
+
+			info, err := m.CreateSubnet(ctx, driver.SubnetConfig{
+				VPCID:            vpc.ID,
+				CIDRBlock:        vpc.CIDRBlock,
+				AvailabilityZone: tc.zone,
+			})
+			assertError(t, err, false)
+			assertEqual(t, tc.want, info.AvailabilityZone)
+
+			subnets, err := m.DescribeSubnets(ctx, []string{info.ID})
+			assertError(t, err, false)
+			assertEqual(t, tc.want, subnets[0].AvailabilityZone)
 		})
 	}
 }

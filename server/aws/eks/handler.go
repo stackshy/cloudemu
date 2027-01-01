@@ -13,7 +13,7 @@
 // EKS uses REST/JSON (not the AWS query protocol). URL paths follow the
 // shape the SDK emits, e.g. POST /clusters, POST
 // /clusters/{name}/node-groups, POST /clusters/{name}/addons/{addon}/update.
-// The handler's Matches predicate is rooted at /clusters, /tags/ and a few
+// The handler's route is rooted at /clusters, /tags/ and a few
 // exact top-level GET paths so it does not shadow the catch-all S3 handler
 // that may be registered alongside.
 package eks
@@ -24,8 +24,11 @@ import (
 	"net/url"
 	"strings"
 
-	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 const (
@@ -56,8 +59,7 @@ const (
 	segAccessPolicies  = "access-policies"
 )
 
-// Path-segment counts the dispatcher branches on. Naming each one keeps the
-// switch inside ServeHTTP free of magic numbers.
+// Path-segment counts classify branches on.
 const (
 	pathSegsCluster            = 1 // /clusters/{name}
 	pathSegsClusterSubresource = 2 // /clusters/{name}/{action}
@@ -72,28 +74,11 @@ type Handler struct {
 	// identities, when set, resolves the cluster creator the way STS
 	// GetCallerIdentity reports the caller.
 	identities *awsidentity.Resolver
-	// accountID and region are the account and region this handler serves.
-	accountID, region string
-}
-
-// Option configures a Handler.
-type Option func(*Handler)
-
-// WithScope sets the account and region this handler serves. A tagging ARN
-// of another account or region then names no resource here. Empty values skip
-// that check.
-func WithScope(accountID, region string) Option {
-	return func(h *Handler) { h.accountID, h.region = accountID, region }
 }
 
 // New returns an EKS handler backed by the supplied driver.
-func New(eks eksdriver.EKS, opts ...Option) *Handler {
-	h := &Handler{eks: eks}
-	for _, o := range opts {
-		o(h)
-	}
-
-	return h
+func New(eks eksdriver.EKS) *Handler {
+	return &Handler{eks: eks}
 }
 
 // SetIdentities wires the resolver CreateCluster uses to find the creator.
@@ -101,11 +86,24 @@ func New(eks eksdriver.EKS, opts ...Option) *Handler {
 // key alone, so sessions STS minted are not recognized.
 func (h *Handler) SetIdentities(r *awsidentity.Resolver) { h.identities = r }
 
-// Matches claims requests rooted at /clusters or /tags/, plus the exact
-// GET paths for ListAccessPolicies, DescribeAddonVersions and
-// DescribeAddonConfiguration. It rejects anything else so the catch-all S3
-// handler can serve unrelated REST URLs without interference.
-func (*Handler) Matches(r *http.Request) bool {
+// signingName is the SigV4 signing name of the service.
+const signingName = "eks"
+
+// Routes declares the EKS REST API. EKS answers every /tags/ path no service
+// before it claimed, so its tag route is a predicate the router tries in
+// declared order, after theirs.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.REST(errorTable()), []server.Route{
+		{Service: signingName, Match: server.Match{Template: pathPrefix + "/**"}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAccessPolicies, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonVersions, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Match: server.Match{Template: pathAddonSchemas, Methods: []string{http.MethodGet}}, Owns: claimsRequest},
+		{Service: signingName, Owns: claimsRequest},
+	})
+}
+
+// claimsRequest reports whether r is a request this handler serves.
+func claimsRequest(r *http.Request) bool {
 	p := r.URL.Path
 
 	switch p {
@@ -247,7 +245,7 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 	case opDescribeAddonConfiguration:
 		h.describeAddonConfiguration(w, r)
 	case opTagResource, opUntagResource, opListTagsForResource:
-		h.serveTags(w, r, op, a)
+		h.serveTags(w, r, op, a.tagARN)
 	default:
 		return false
 	}
@@ -260,16 +258,18 @@ func (h *Handler) serveAccountOp(w http.ResponseWriter, r *http.Request, op opID
 func (h *Handler) writeUnknown(w http.ResponseWriter, a *opArgs) {
 	switch a.fail {
 	case failNotFound:
-		writeError(w, http.StatusNotFound, "ResourceNotFoundException", a.failMsg)
+		writeErr(w, cerrors.New(cerrors.NotFound, a.failMsg))
 	case failMalformed:
-		writeError(w, http.StatusBadRequest, "InvalidParameterException", a.failMsg)
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, a.failMsg))
 	case failTagsMethod:
-		if _, ok := h.eks.(clusterTagger); !ok {
-			writeError(w, http.StatusNotImplemented, "InvalidRequestException", "tagging not supported")
+		if _, ok := h.eks.(eksdriver.ResourceTagger); !ok {
+			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 			return
 		}
 
-		writeError(w, http.StatusMethodNotAllowed, "InvalidRequestException", "method not allowed")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTagMethod, "method not allowed"))
+	case failBadARN:
+		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, eksdriver.ReasonBadRequest, a.failMsg))
 	case failMethod:
 		methodNotAllowed(w)
 	}
@@ -301,14 +301,14 @@ func splitPath(escaped string) (parts []string, ok bool) {
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidParameterException", "invalid JSON: "+err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 
 		return false
 	}
@@ -326,4 +326,4 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return serviceName }
+func (*Handler) IAMService() string { return signingName }

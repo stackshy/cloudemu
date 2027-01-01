@@ -1,44 +1,22 @@
 package eks
 
 import (
-	"context"
 	"net/http"
-)
 
-// clusterTagger is the AWS-specific EKS tagging surface, asserted against the
-// provider (not part of the portable EKS driver).
-type clusterTagger interface {
-	TagResource(ctx context.Context, arn string, tags map[string]string) error
-	UntagResource(ctx context.Context, arn string, keys []string) error
-	ListResourceTags(ctx context.Context, arn string) (map[string]string, error)
-}
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
+)
 
 // serveTags runs the EKS tagging API at /tags/{resourceArn}:
 // TagResource (POST), UntagResource (DELETE, ?tagKeys=...) and
 // ListTagsForResource (GET).
-//
-// The ARN must be an EKS resource ARN of this account and region. The provider
-// resolves a resource by the names in the ARN alone, so without this check an
-// ARN of another account would act on the resource of the same name here, and
-// a bare name would act on a cluster.
-func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	tagger, ok := h.eks.(clusterTagger)
+func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, op opID, arn string) {
+	tagger, ok := h.eks.(eksdriver.ResourceTagger)
 	if !ok {
-		writeError(w, http.StatusNotImplemented, "InvalidRequestException", "tagging not supported")
+		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
 		return
 	}
-
-	if a.tag.kind == "" {
-		writeError(w, http.StatusBadRequest, "BadRequestException", "Invalid ARN: "+a.tagARN)
-		return
-	}
-
-	if a.tag.foreign(h.accountID, h.region) {
-		writeError(w, http.StatusNotFound, "NotFoundException", "Resource not found: "+a.tagARN)
-		return
-	}
-
-	arn := a.tagARN
 
 	switch op {
 	case opTagResource:

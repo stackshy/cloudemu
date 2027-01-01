@@ -54,7 +54,7 @@ const (
 	ServiceAzureML    = "machinelearningservices"
 	ServiceCognitive  = "cognitiveservices"
 	// ServiceContainerApps buckets Azure Container Apps resources: managed
-	// environments and the container apps that run in them (Microsoft.App).
+	// environments and the apps and jobs that run in them (Microsoft.App).
 	ServiceContainerApps = "containerapps"
 	// ServiceLoadTesting buckets Azure Load Testing resources
 	// (Microsoft.LoadTestService/loadTests).
@@ -62,6 +62,9 @@ const (
 	// ServiceSignalR buckets Azure SignalR Service resources
 	// (Microsoft.SignalRService/signalR).
 	ServiceSignalR = "signalr"
+	// ServiceOpenShift buckets Azure Red Hat OpenShift clusters
+	// (Microsoft.RedHatOpenShift/openShiftClusters).
+	ServiceOpenShift = "openshift"
 	// ServiceWebPubSub buckets Azure Web PubSub Service resources
 	// (Microsoft.SignalRService/webPubSub).
 	ServiceWebPubSub = "webpubsub"
@@ -166,6 +169,15 @@ const (
 	TypeModel             = "Model"
 	TypeEndpoint          = "Endpoint"
 	TypeNotebookInstance  = "NotebookInstance"
+	TypeEndpointConfig    = "EndpointConfig"
+	TypeModelPackageGroup = "ModelPackageGroup"
+	TypePipeline          = "Pipeline"
+	TypeFeatureGroup      = "FeatureGroup"
+	TypeMLCluster         = "MLCluster"
+	TypeMLProject         = "MLProject"
+	TypeMonitoringSched   = "MonitoringSchedule"
+	TypeMLImage           = "MLImage"
+	TypeWorkteam          = "Workteam"
 	TypeDataset           = "Dataset"
 	TypeAccount           = "Account"
 )
@@ -183,12 +195,34 @@ const TypeUserAssignedIdentity = "UserAssignedIdentity"
 // the cloudemu:sqlvm tag, so it needs no stored state and no driver capability.
 const TypeSQLVirtualMachine = "SqlVirtualMachine"
 
+// Azure compute placement and encryption resources
+// (Microsoft.Compute/proximityPlacementGroups and diskEncryptionSets), emitted
+// under ServiceCompute by the provider adapter.
+const (
+	TypeProximityPlacementGroup = "ProximityPlacementGroup"
+	TypeDiskEncryptionSet       = "DiskEncryptionSet"
+)
+
+// Azure dedicated hosts, capacity reservations and Compute Gallery resources
+// (Microsoft.Compute/hostGroups, capacityReservationGroups and galleries, with
+// their children), emitted under ServiceCompute by the provider adapter.
+const (
+	TypeDedicatedHostGroup       = "DedicatedHostGroup"
+	TypeDedicatedHost            = "DedicatedHost"
+	TypeCapacityReservationGroup = "CapacityReservationGroup"
+	TypeCapacityReservation      = "CapacityReservation"
+	TypeGallery                  = "Gallery"
+	TypeGalleryImage             = "GalleryImage"
+	TypeGalleryImageVersion      = "GalleryImageVersion"
+)
+
 // Container Apps portable types (ServiceContainerApps). ManagedEnvironment is the
-// isolation boundary; ContainerApp is the workload. Both are Azure-only, so they
+// isolation boundary; apps and jobs run in it. All are Azure-only, so they
 // live in their own block rather than reflowing the shared type table above.
 const (
 	TypeManagedEnvironment = "ManagedEnvironment"
 	TypeContainerApp       = "ContainerApp"
+	TypeContainerAppJob    = "ContainerAppJob"
 )
 
 // TypeLoadTest is the portable type for an Azure Load Testing resource
@@ -198,6 +232,11 @@ const TypeLoadTest = "LoadTest"
 // TypeSignalR is the portable type for an Azure SignalR Service resource
 // (Microsoft.SignalRService/signalR). Azure-only, so it lives in its own line.
 const TypeSignalR = "SignalR"
+
+// TypeOpenShiftCluster is the portable type for an Azure Red Hat OpenShift
+// cluster (Microsoft.RedHatOpenShift/openShiftClusters). Azure-only, so it lives
+// in its own line.
+const TypeOpenShiftCluster = "OpenShiftCluster"
 
 // TypeWebPubSub is the portable type for an Azure Web PubSub Service resource
 // (Microsoft.SignalRService/webPubSub). Azure-only, so it lives in its own line.
@@ -332,6 +371,8 @@ func (e *Engine) walkCompute(ctx context.Context) ([]Resource, error) {
 		props := map[string]any{}
 		putStr(props, "priority", inst.Priority)
 		putStr(props, "licenseType", inst.LicenseType)
+		putFloat(props, "ocpus", inst.OCPUs)
+		putFloat(props, "memoryInGBs", inst.MemoryInGBs)
 		// osType nests under storageProfile.osDisk to match the real Azure ARG
 		// VM shape (a discoverer reads it there). Only Azure VMs set OSType; the
 		// AWS/GCP compute mocks leave it empty, so no Azure shape leaks onto them.
@@ -603,6 +644,13 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 		})
 	}
 
+	firewalls, err := e.walkGCPFirewalls(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("walkNetworking firewalls: %w", err)
+	}
+
+	out = append(out, firewalls...)
+
 	eips, err := e.drivers.Networking.DescribeAddresses(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("walkNetworking addresses: %w", err)
@@ -690,6 +738,31 @@ func (e *Engine) walkNetworking(ctx context.Context) ([]Resource, error) {
 	out = append(out, e.walkApplicationSecurityGroups(ctx)...)
 
 	return append(out, e.walkPublicIPPrefixes(ctx)...), nil
+}
+
+// walkGCPFirewalls lists the GCP firewall rules, which take the place of
+// security groups there. The other clouds have none.
+func (e *Engine) walkGCPFirewalls(ctx context.Context) ([]Resource, error) {
+	svc, ok := netdriver.NetworkingAs[netdriver.GCPFirewalls](e.drivers.Networking)
+	if !ok {
+		return nil, nil
+	}
+
+	rules, err := svc.ListGCPFirewalls(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	out := make([]Resource, 0, len(rules))
+
+	for i := range rules {
+		out = append(out, Resource{
+			Provider: e.provider, Service: ServiceNetworking, Type: TypeSecurityGroup,
+			ID: rules[i].ID, ARN: e.networkARN(netKindSecurityGroup, rules[i].ID, ""), Region: e.region,
+		})
+	}
+
+	return out, nil
 }
 
 // walkPublicIPPrefixes adds Azure public IP prefixes when the driver models them
@@ -839,6 +912,10 @@ func (e *Engine) walkStorage(ctx context.Context) ([]Resource, error) {
 			return nil, err
 		}
 
+		if err := e.applyStoredBytes(ctx, &res); err != nil {
+			return nil, err
+		}
+
 		out = append(out, res)
 	}
 
@@ -883,10 +960,32 @@ func (e *Engine) walkStorageAccounts(ctx context.Context) ([]Resource, map[strin
 			return nil, nil, err
 		}
 
+		if err := e.applyStoredBytes(ctx, &res); err != nil {
+			return nil, nil, err
+		}
+
 		out = append(out, res)
 	}
 
 	return out, names, nil
+}
+
+// applyStoredBytes records what the bucket res stores, for a driver that can
+// tell. A bucket deleted since it was listed stores nothing.
+func (e *Engine) applyStoredBytes(ctx context.Context, res *Resource) error {
+	usage, ok := e.drivers.Storage.(storagedriver.BucketUsage)
+	if !ok {
+		return nil
+	}
+
+	stored, err := usage.StoredBytes(ctx, res.ID)
+	if err != nil && !cerrors.IsNotFound(err) {
+		return fmt.Errorf("walkStorage usage %q: %w", res.ID, err)
+	}
+
+	res.StoredBytes = stored
+
+	return nil
 }
 
 // applyStorageAttrs folds a bucket's optional storage-account attributes onto
@@ -1311,6 +1410,12 @@ func putStr(m map[string]any, key, val string) {
 }
 
 func putInt(m map[string]any, key string, val int) {
+	if val > 0 {
+		m[key] = val
+	}
+}
+
+func putFloat(m map[string]any, key string, val float64) {
 	if val > 0 {
 		m[key] = val
 	}

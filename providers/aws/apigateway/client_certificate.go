@@ -103,6 +103,8 @@ func (m *Mock) GetClientCertificate(_ context.Context, id string) (*driver.Clien
 }
 
 // GetClientCertificates lists certificates oldest first, one page at a time.
+//
+//nolint:dupl // the same list-sort-page shape as the sibling collections by design
 func (m *Mock) GetClientCertificates(_ context.Context, page driver.PageInput) (*driver.ClientCertificatePage, error) {
 	m.regionMu.RLock()
 
@@ -187,15 +189,11 @@ func (m *Mock) stagesUsingCert(id string) []string {
 	var users []string
 
 	for apiID, ad := range m.apis.All() {
-		ad.mu.RLock()
-
 		for name, st := range ad.stages {
 			if st.ClientCertificateID == id {
 				users = append(users, fmt.Sprintf("%s/%s", apiID, name))
 			}
 		}
-
-		ad.mu.RUnlock()
 	}
 
 	sort.Strings(users)

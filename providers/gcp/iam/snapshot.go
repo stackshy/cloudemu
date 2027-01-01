@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -27,6 +25,10 @@ type iamSnapshot struct {
 	AccessKeys       json.RawMessage `json:"accessKeys,omitempty"`
 	InstanceProfiles json.RawMessage `json:"instanceProfiles,omitempty"`
 
+	DeletedUsers json.RawMessage `json:"deletedUsers,omitempty"`
+	DeletedRoles json.RawMessage `json:"deletedRoles,omitempty"`
+	Generations  json.RawMessage `json:"generations,omitempty"`
+
 	UserPolicies map[string]map[string]bool `json:"userPolicies,omitempty"`
 	RolePolicies map[string]map[string]bool `json:"rolePolicies,omitempty"`
 	GroupUsers   map[string]map[string]bool `json:"groupUsers,omitempty"`
@@ -45,9 +47,12 @@ type policySnapshot struct {
 	VersionCounter int                  `json:"versionCounter,omitempty"`
 }
 
-// Snapshot captures the entire IAM state as JSON. includeAssets is unused: IAM
+// Snapshot captures the entire IAM state as JSON. IncludeBodies is unused: IAM
 // holds no bulk object bodies, so everything is always captured.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
+	m.life.Lock()
+	defer m.life.Unlock()
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -63,7 +68,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 
 	//nolint:gosec // G117: persist intentionally serializes IAM access-key material so a snapshot/restore round-trip is transparent.
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotPolicies() map[string]*policySnapshot {
@@ -89,6 +94,9 @@ func (m *Mock) snapshotStores(snap *iamSnapshot) error {
 		{&snap.Groups, m.groups.Snapshot},
 		{&snap.AccessKeys, m.accessKeys.Snapshot},
 		{&snap.InstanceProfiles, m.instanceProfiles.Snapshot},
+		{&snap.DeletedUsers, m.deletedUsers.Snapshot},
+		{&snap.DeletedRoles, m.deletedRoles.Snapshot},
+		{&snap.Generations, m.generations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -105,9 +113,9 @@ func (m *Mock) snapshotStores(snap *iamSnapshot) error {
 
 // Restore rebuilds every store and attachment map under the original
 // identities. It is called on a freshly built (empty) mock.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap iamSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("iam: parse snapshot: %w", err)
 	}
 
@@ -132,44 +140,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.groupUsers = snap.GroupUsers
 	}
 
-	projectctx.WarnAdopted("iam", m.adoptLegacyRoles(), m.opts.ProjectID)
-
 	return nil
-}
-
-// adoptLegacyRoles rekeys custom roles restored from a snapshot taken before
-// project scoping. A role created over the wire kept its project in Path, so it
-// lands back in that project; any other legacy role belongs to the default
-// project. It returns how many roles were adopted into the default project.
-// Caller holds m.mu.
-func (m *Mock) adoptLegacyRoles() int {
-	n := 0
-
-	for name, r := range m.roles.All() {
-		if _, _, ok := projectctx.Split(name); ok {
-			continue
-		}
-
-		project := m.opts.ProjectID
-		if r.Path != "" && !strings.Contains(r.Path, "/") {
-			project = r.Path
-		}
-
-		key := projectctx.Key(project, name)
-		m.roles.Delete(name)
-		m.roles.Set(key, r)
-
-		if pol, ok := m.rolePolicies[name]; ok {
-			delete(m.rolePolicies, name)
-			m.rolePolicies[key] = pol
-		}
-
-		if project == m.opts.ProjectID {
-			n++
-		}
-	}
-
-	return n
 }
 
 func (m *Mock) restorePolicies(policies map[string]*policySnapshot) {
@@ -191,6 +162,9 @@ func (m *Mock) restoreStores(snap *iamSnapshot) error {
 		{snap.Groups, m.groups.LoadSnapshot},
 		{snap.AccessKeys, m.accessKeys.LoadSnapshot},
 		{snap.InstanceProfiles, m.instanceProfiles.LoadSnapshot},
+		{snap.DeletedUsers, m.deletedUsers.LoadSnapshot},
+		{snap.DeletedRoles, m.deletedRoles.LoadSnapshot},
+		{snap.Generations, m.generations.LoadSnapshot},
 	}
 
 	for _, l := range loads {

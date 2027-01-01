@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // serviceRequest is the ARM service PUT/PATCH body. location, tags, zones, sku
@@ -148,8 +148,8 @@ type nameAvailabilityResponse struct {
 
 // serviceInputFromRequest builds a service create/update Input from a request
 // body and its If-Match header.
-func serviceInputFromRequest(req *serviceRequest, ifMatch string) apimanagement.ServiceInput {
-	in := apimanagement.ServiceInput{Tags: req.Tags, Zones: req.Zones, Properties: req.Properties, IfMatch: ifMatch}
+func serviceInputFromRequest(req *serviceRequest, ifMatch string) driver.ServiceInput {
+	in := driver.ServiceInput{Tags: req.Tags, Zones: req.Zones, Properties: req.Properties, IfMatch: ifMatch}
 
 	if req.Sku != nil {
 		if req.Sku.Name != "" {
@@ -161,7 +161,7 @@ func serviceInputFromRequest(req *serviceRequest, ifMatch string) apimanagement.
 	}
 
 	if req.Identity != nil {
-		in.Identity = &apimanagement.ManagedIdentity{
+		in.Identity = &driver.ManagedIdentity{
 			Type:            req.Identity.Type,
 			UserAssignedIDs: userAssignedKeys(req.Identity.UserAssignedIdentities),
 		}
@@ -188,7 +188,7 @@ func userAssignedKeys(m map[string]json.RawMessage) []string {
 // toServiceResponse projects a stored service onto the ARM wire
 // representation. The properties block is the provider's, verbatim: it already
 // carries the defaults and computed fields.
-func toServiceResponse(s *apimanagement.Service) serviceResponse {
+func toServiceResponse(s *driver.Service) serviceResponse {
 	return serviceResponse{
 		ID:         s.ARMID(),
 		Name:       s.Name,
@@ -204,7 +204,7 @@ func toServiceResponse(s *apimanagement.Service) serviceResponse {
 }
 
 // toDeletedServiceResponse projects a soft-deleted service onto the wire.
-func toDeletedServiceResponse(d *apimanagement.DeletedService) deletedServiceResponse {
+func toDeletedServiceResponse(d *driver.DeletedService) deletedServiceResponse {
 	return deletedServiceResponse{
 		ID:       d.ARMID(),
 		Name:     d.Service.Name,
@@ -218,18 +218,47 @@ func toDeletedServiceResponse(d *apimanagement.DeletedService) deletedServiceRes
 	}
 }
 
-// toChildResponse projects a child resource under serviceID/segment.
-func toChildResponse(serviceID, segment string, c *apimanagement.ChildResource) childResponse {
+// canonicalSegments gives each child collection the casing ARM ids and types
+// use.
+//
+//nolint:gochecknoglobals // static lookup table
+var canonicalSegments = map[string]string{
+	"namedvalues": "namedValues", actListValue: "listValue", actListSecrets: "listSecrets",
+}
+
+// canonicalSegment returns seg in ARM's casing.
+func canonicalSegment(seg string) string {
+	if c, ok := canonicalSegments[strings.ToLower(seg)]; ok {
+		return c
+	}
+
+	return strings.ToLower(seg)
+}
+
+// toChildResponse projects a child resource under serviceID/path. path is the
+// collection path below the service ("apis", "apis/{id}/operations"); the
+// type drops the parent's id segment.
+func toChildResponse(serviceID, path string, c *driver.ChildResource) childResponse {
+	segs := strings.Split(path, "/")
+	typ := canonicalSegment(segs[0])
+
+	segs[0] = canonicalSegment(segs[0])
+
+	if len(segs) == nestedListSegs {
+		segs[2] = canonicalSegment(segs[2])
+		typ += "/" + segs[2]
+	}
+
 	return childResponse{
-		ID:         serviceID + "/" + segment + "/" + c.Name,
+		ID:         serviceID + "/" + strings.Join(segs, "/") + "/" + c.Name,
 		Name:       c.Name,
-		Type:       serviceArmType + "/" + segment,
+		Type:       serviceArmType + "/" + typ,
 		Properties: c.Properties,
 	}
 }
 
 // toTenantAccessResponse projects a tenant access entity without its keys.
-func toTenantAccessResponse(serviceID string, t *apimanagement.TenantAccess) tenantAccessResponse {
+func toTenantAccessResponse(serviceID string, t *driver.TenantAccess) tenantAccessResponse {
 	return tenantAccessResponse{
 		ID:         serviceID + "/tenant/" + t.Name,
 		Name:       t.Name,
@@ -240,7 +269,7 @@ func toTenantAccessResponse(serviceID string, t *apimanagement.TenantAccess) ten
 
 // toIdentityWire projects a stored managed identity onto the wire block,
 // synthesizing per-identity principal/client ids for each user-assigned entry.
-func toIdentityWire(id *apimanagement.ManagedIdentity) *identityWire {
+func toIdentityWire(id *driver.ManagedIdentity) *identityWire {
 	if id == nil {
 		return nil
 	}

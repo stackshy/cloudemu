@@ -3,8 +3,6 @@ package lambda
 import (
 	"context"
 	"maps"
-
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // TagFunction adds or overwrites tags on a function (Lambda TagResource).
@@ -14,16 +12,20 @@ func (m *Mock) TagFunction(_ context.Context, name string, tags map[string]strin
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+		return m.errFunctionNotFound(name, "")
 	}
 
-	if fd.info.Tags == nil {
-		fd.info.Tags = make(map[string]string, len(tags))
+	// Real Lambda rejects TagResource while an update is InProgress.
+	if err := m.checkNotUpdating(&fd); err != nil {
+		return err
 	}
 
-	for k, v := range tags {
-		fd.info.Tags[k] = v
-	}
+	// Copy before editing: GetFunction and ListFunctionTags read the stored
+	// map without mu.
+	next := make(map[string]string, len(fd.info.Tags)+len(tags))
+	maps.Copy(next, fd.info.Tags)
+	maps.Copy(next, tags)
+	fd.info.Tags = next
 
 	m.funcs.Set(name, fd)
 
@@ -37,12 +39,15 @@ func (m *Mock) UntagFunction(_ context.Context, name string, keys []string) erro
 
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+		return m.errFunctionNotFound(name, "")
 	}
 
+	next := maps.Clone(fd.info.Tags)
 	for _, k := range keys {
-		delete(fd.info.Tags, k)
+		delete(next, k)
 	}
+
+	fd.info.Tags = next
 
 	m.funcs.Set(name, fd)
 
@@ -53,7 +58,7 @@ func (m *Mock) UntagFunction(_ context.Context, name string, keys []string) erro
 func (m *Mock) ListFunctionTags(_ context.Context, name string) (map[string]string, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+		return nil, m.errFunctionNotFound(name, "")
 	}
 
 	return maps.Clone(fd.info.Tags), nil

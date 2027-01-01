@@ -10,13 +10,12 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -29,15 +28,7 @@ func newSDKClient(t *testing.T) *awss3.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awss3.NewFromConfig(cfg, func(o *awss3.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
@@ -517,6 +508,37 @@ func TestSDKDeleteObjects(t *testing.T) {
 	}
 	if len(list.Contents) != 1 || aws.ToString(list.Contents[0].Key) != "c" {
 		t.Fatalf("remaining = %+v, want just [c]", list.Contents)
+	}
+}
+
+// A version-id of "null" deletes the object through the server too. The handler
+// reports success for a missing version, so HeadObject proves the delete.
+func TestSDKDeleteObjectsNullVersion(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+	mustCreateBucket(t, client, "nullver")
+
+	if _, err := client.PutObject(ctx, &awss3.PutObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"), Body: bytes.NewReader([]byte("x")),
+	}); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+	out, err := client.DeleteObjects(ctx, &awss3.DeleteObjectsInput{
+		Bucket: aws.String("nullver"),
+		Delete: &types.Delete{Objects: []types.ObjectIdentifier{
+			{Key: aws.String("k"), VersionId: aws.String("null")},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("DeleteObjects: %v", err)
+	}
+	if len(out.Errors) != 0 {
+		t.Fatalf("Errors = %+v, want none", out.Errors)
+	}
+	if _, err := client.HeadObject(ctx, &awss3.HeadObjectInput{
+		Bucket: aws.String("nullver"), Key: aws.String("k"),
+	}); err == nil {
+		t.Fatal("object is still there")
 	}
 }
 

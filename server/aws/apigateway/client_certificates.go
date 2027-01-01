@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -99,7 +100,7 @@ func pageInput(w http.ResponseWriter, r *http.Request) (driver.PageInput, bool) 
 	if raw := q.Get("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			writeError(w, http.StatusBadRequest, "BadRequestException", "Invalid limit specified: "+raw)
+			writeErr(w, cerrors.New(cerrors.InvalidArgument, "Invalid limit specified: "+raw))
 			return in, false
 		}
 
@@ -121,7 +122,9 @@ func ownsTagsPath(p string) bool {
 	_, resource, found := strings.Cut(arn, "::")
 
 	return found && strings.Contains(arn, ":apigateway:") &&
-		(strings.HasPrefix(resource, controlPrefix+"/") || strings.HasPrefix(resource, certsPrefix+"/"))
+		(strings.HasPrefix(resource, controlPrefix+"/") || strings.HasPrefix(resource, certsPrefix+"/") ||
+			strings.HasPrefix(resource, apiKeysPrefix+"/") || strings.HasPrefix(resource, usagePlansPrefix+"/") ||
+			strings.HasPrefix(resource, domainNamesPrefix+"/") || strings.HasPrefix(resource, vpcLinksPrefix+"/"))
 }
 
 type tagsBody struct {
