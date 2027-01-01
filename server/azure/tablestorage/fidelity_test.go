@@ -1,10 +1,13 @@
 package tablestorage_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sort"
 	"strings"
 	"testing"
@@ -155,6 +158,115 @@ func TestQueryMalformedFilterRejected(t *testing.T) {
 		t.Fatal("malformed $filter 'Age gt' returned no error")
 	} else if !strings.Contains(err.Error(), "InvalidInput") {
 		t.Fatalf("error = %v, want InvalidInput (400)", err)
+	}
+}
+
+// TestDoubleWholeValueKeepsDecimalPoint confirms whole Edm.Double values keep
+// their decimal point both for direct inserts and batch inserts.
+func TestDoubleWholeValueKeepsDecimalPoint(t *testing.T) {
+	ctx := context.Background()
+	_, ts := newTableClient(t, "doubles")
+
+	request := func(method, target string, body []byte, contentType string) []byte {
+		t.Helper()
+
+		req, err := http.NewRequestWithContext(ctx, method, target, bytes.NewReader(body))
+		if err != nil {
+			t.Fatalf("new request: %v", err)
+		}
+
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s %s: %v", method, target, err)
+		}
+		defer resp.Body.Close()
+
+		out, err := io.ReadAll(resp.Body)
+		if err != nil {
+			t.Fatalf("read response: %v", err)
+		}
+
+		if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
+			t.Fatalf("%s %s returned %d: %s", method, target, resp.StatusCode, out)
+		}
+
+		return out
+	}
+
+	inserted := request(http.MethodPost, ts.URL+"/doubles", []byte(
+		`{"PartitionKey":"org","RowKey":"plain","x":1.0,"count":3}`,
+	), "application/json")
+
+	contentType, batchBody := buildRawBatch(t, "doubles", [][]byte{
+		[]byte(`{"PartitionKey":"org","RowKey":"batch","x":2.0,"count":4}`),
+	})
+	request(http.MethodPost, ts.URL+"/$batch", batchBody, contentType)
+
+	checkNumberFields := func(context string, raw []byte, wantX, wantCount string) map[string]json.RawMessage {
+		t.Helper()
+
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatalf("unmarshal %s: %v", context, err)
+		}
+
+		if gotValue := string(fields["x"]); gotValue != wantX {
+			t.Errorf("%s x = %s, want %s", context, gotValue, wantX)
+		}
+
+		if gotValue := string(fields["count"]); gotValue != wantCount {
+			t.Errorf("%s count = %s, want %s", context, gotValue, wantCount)
+		}
+
+		return fields
+	}
+
+	checkNumberFields("insert response", inserted, "1.0", "3")
+
+	for _, tc := range []struct {
+		rowKey string
+		x      string
+		count  string
+	}{
+		{"plain", "1.0", "3"},
+		{"batch", "2.0", "4"},
+	} {
+		target := ts.URL + "/doubles(PartitionKey='org',RowKey='" + tc.rowKey + "')"
+		checkNumberFields(tc.rowKey, request(http.MethodGet, target, nil, ""), tc.x, tc.count)
+	}
+
+	queryTarget := ts.URL + "/doubles()?$filter=" + url.QueryEscape("PartitionKey eq 'org'")
+
+	var result struct {
+		Entities []json.RawMessage `json:"value"`
+	}
+
+	if err := json.Unmarshal(request(http.MethodGet, queryTarget, nil, ""), &result); err != nil {
+		t.Fatalf("unmarshal query response: %v", err)
+	}
+
+	if len(result.Entities) != 2 {
+		t.Fatalf("query returned %d entities, want 2", len(result.Entities))
+	}
+
+	for _, raw := range result.Entities {
+		var rowKey string
+		if err := json.Unmarshal(raw, &struct {
+			RowKey *string `json:"RowKey"`
+		}{RowKey: &rowKey}); err != nil {
+			t.Fatalf("unmarshal query RowKey: %v", err)
+		}
+
+		wantX, wantCount := "1.0", "3"
+		if rowKey == "batch" {
+			wantX, wantCount = "2.0", "4"
+		}
+
+		checkNumberFields("query "+rowKey, raw, wantX, wantCount)
 	}
 }
 

@@ -1,7 +1,9 @@
 package tablestorage
 
 import (
+	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -9,6 +11,8 @@ import (
 
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
+
+var errTrailingJSON = errors.New("unexpected trailing JSON value")
 
 // tableNameFromDelete extracts "name" from a "Tables('name')" path.
 func tableNameFromDelete(path string) string {
@@ -112,8 +116,9 @@ func unquote(s string) string {
 
 // entityToJSON copies an entity's properties into a fresh JSON map. The
 // PartitionKey/RowKey and user properties round-trip verbatim, except an
-// Edm.Int64 (stored as a native int64) is rendered as a JSON string, which is
-// how Table Storage encodes 64-bit integers on the wire.
+// Edm.Int64 (stored as a native int64) is rendered as a JSON string and an
+// Edm.Double keeps a decimal point, which is how Table Storage distinguishes
+// those types on the wire.
 func entityToJSON(e driver.Entity) map[string]any {
 	out := make(map[string]any, len(e)+1)
 	for k, v := range e {
@@ -122,10 +127,75 @@ func entityToJSON(e driver.Entity) map[string]any {
 			continue
 		}
 
+		if n, ok := v.(float64); ok {
+			out[k] = json.Number(formatDouble(n))
+			continue
+		}
+
 		out[k] = v
 	}
 
 	return out
+}
+
+// formatDouble renders a finite float with a decimal point. strconv's shortest
+// representation drops ".0" from whole values, which would make Edm.Double
+// indistinguishable from Edm.Int32 in a Table Storage response.
+func formatDouble(n float64) string {
+	s := strconv.FormatFloat(n, 'g', -1, 64)
+	if strings.ContainsRune(s, '.') {
+		return s
+	}
+
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		return s[:i] + ".0" + s[i:]
+	}
+
+	return s + ".0"
+}
+
+// decodeEntityJSON decodes an entity while retaining enough numeric detail to
+// distinguish an integer literal from a Double literal. encoding/json's default
+// float64 representation erases that distinction before the provider sees it.
+func decodeEntityJSON(data []byte) (map[string]any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+
+	var ent map[string]any
+	if err := dec.Decode(&ent); err != nil {
+		return nil, err
+	}
+
+	if _, err := dec.Token(); err != io.EOF {
+		if err == nil {
+			return nil, errTrailingJSON
+		}
+
+		return nil, err
+	}
+
+	for k, v := range ent {
+		if n, ok := v.(json.Number); ok {
+			ent[k] = normalizeJSONNumber(n)
+		}
+	}
+
+	return ent, nil
+}
+
+func normalizeJSONNumber(n json.Number) any {
+	s := n.String()
+	if !strings.ContainsAny(s, ".eE") {
+		if i, err := strconv.ParseInt(s, 10, 32); err == nil {
+			return int32(i)
+		}
+	}
+
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		return f
+	}
+
+	return n
 }
 
 // atoiDefault parses s as an int, returning def when s is empty or invalid.

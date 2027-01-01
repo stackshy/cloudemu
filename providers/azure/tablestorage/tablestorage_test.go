@@ -234,6 +234,41 @@ func TestInt64TypedStoreFilter(t *testing.T) {
 	}
 }
 
+// TestDoubleWholeValueRetainsType confirms a JSON number with a decimal point
+// stays a float64 through a batch insert instead of being coerced to an integer.
+func TestDoubleWholeValueRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "whole",
+		"x":            float64(1),
+	}
+
+	if _, err := m.ApplyBatch(ctx, "tbl", []driver.BatchOp{{
+		Type:         driver.BatchInsert,
+		PartitionKey: "p",
+		RowKey:       "whole",
+		Entity:       entity,
+	}}); err != nil {
+		t.Fatalf("ApplyBatch: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "whole")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
+	}
+}
+
 // partition is a set of keys of one partition.
 type partition string
 
