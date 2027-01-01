@@ -6236,6 +6236,7 @@ services/storage/driver.GCSBucketSettings.ReplaceBucketExtrasGCS(context.Context
 services/storage/driver.GCSBucketSettings.SetBucketDefaultHoldGCS(context.Context, string, bool) error
 services/storage/driver.GCSBucketSettings.SetBucketExtrasGCS(context.Context, string, map[string]json.RawMessage) error
 services/storage/driver.GCSBucketSettings.ValidateEncryptionGCS(context.Context, json.RawMessage) error
+services/storage/driver.GCSBucketSettings.ValidateLocationGCS(context.Context, string) error
 services/storage/driver.GCSBucketSettings.ValidateStorageClassGCS(context.Context, string) error
 services/storage/driver.GCSComposer.ComposeWithAttrsGCS(context.Context, string, string, []GCSComposeSource, string, map[string]string, *GCSObjectAttrs, GCSPrecondition) (*ObjectInfo, error)
 services/storage/driver.GCSExtensions.BucketAttrsGCS(context.Context, string) (GCSBucketMeta, error)
@@ -6274,6 +6275,7 @@ services/storage/driver.GCSRetention.BucketRetentionPolicyGCS(context.Context, s
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS(context.Context, string) error
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyIfGCS(context.Context, string, *int64) error
 services/storage/driver.GCSRetention.SetBucketRetentionPolicyGCS(context.Context, string, int64) error
+services/storage/driver.GCSRetention.SetInitialRetentionPolicyGCS(context.Context, string, int64) error
 services/storage/driver.GCSRewriter.RewriteObjectGCS(context.Context, *GCSRewriteRequest) (*GCSRewriteResult, error)
 services/storage/driver.GCSServiceAccount.ServiceAccountEmailGCS(context.Context, string) (string, error)
 services/storage/driver.GCSSoftDelete.BucketSoftDeletePolicyGCS(context.Context, string) (int64, string, error)

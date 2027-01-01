@@ -221,6 +221,12 @@ func TestGCSBucketCreateAndPatchState(t *testing.T) {
 	_, err := backend.GetBucketGCS(ctx, "placed")
 	assert.True(t, cerrors.IsNotFound(err), "got %v", err)
 
+	// A policy set at create is recorded under the same name as a later change.
+	inj.Set(inject.Rule{Native: "gcs", Operation: "SetBucketRetentionPolicyGCS"}, errors.New("injected"), inject.NewCountdown(1))
+	w = serveWrapped(h, http.MethodPost, "/storage/v1/b?project=p1",
+		`{"name":"faulted","retentionPolicy":{"retentionPeriod":"10"}}`, "")
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+
 	w = serveWrapped(h, http.MethodPost, "/storage/v1/b?project=p1",
 		`{"name":"kept","retentionPolicy":{"retentionPeriod":"10"}}`, "")
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())

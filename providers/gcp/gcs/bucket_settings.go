@@ -158,7 +158,7 @@ func mergeEncryption(current, patch json.RawMessage) (json.RawMessage, error) {
 		}
 	}
 
-	// An older snapshot can hold a JSON null, which empties the map.
+	// A stored JSON null leaves no map to write into.
 	if merged == nil {
 		merged = make(map[string]json.RawMessage)
 	}

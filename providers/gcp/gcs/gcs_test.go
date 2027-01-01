@@ -1226,9 +1226,9 @@ func sizeProblem(got, want int, contentRange string) string {
 		"There should have been %d byte(s) according to the Content-Range header %q.", got, want, contentRange)
 }
 
-// TestNullEncryptionFromOldSnapshot: an older writer could save a JSON null
+// TestRestoredNullEncryption: a restored bucket can hold a JSON null
 // encryption setting, which a later key update must replace.
-func TestNullEncryptionFromOldSnapshot(t *testing.T) {
+func TestRestoredNullEncryption(t *testing.T) {
 	ctx := context.Background()
 	src, _ := newClockMock(t)
 	require.NoError(t, src.editSettings("bkt", func(s *bucketSettings) error {
