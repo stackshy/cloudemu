@@ -110,6 +110,8 @@ services/serverless/driver.FunctionDocuments.DocumentKeys	allow	-	replaced by GC
 services/serverless/driver.FunctionDocuments.WriteFunctionDocument	allow	-	replaced by GCPFunctions; no provider implements it
 services/serverless/driver.LayerContents.GetLayerVersionContent	allow	-	the function engine reads the layer bytes; the wire has the download URL
 services/serverless/driver.Serverless.RegisterHandler	allow	-	a Go function as the function body: it exists only in process
+services/servicenetworking/driver.ServiceNetworking.DeleteConnection	allow	-	the server deletes with DeleteServiceConnection, which also takes the service and peering name
+services/servicenetworking/driver.ServiceNetworking.ListConnections	allow	-	the server lists with ListServiceConnections, which also takes the service
 services/sesv2/driver.SESV2.ListSentMessages	allow	-	a test reads what was sent; no cloud has a call for it
 services/spanner/driver.Spanner.UpdateDatabaseDdl	allow	-	the server changes the schema with ApplyDatabaseDdl, which returns the operation
 services/storage/driver.AzureSoftDeleteBlob.SoftDeleteEnabled	allow	-	the blob provider asks it; the server reads the blob service properties

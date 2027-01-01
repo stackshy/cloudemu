@@ -117,6 +117,7 @@ type listJSON struct {
 type operationJSON struct {
 	Name     string          `json:"name,omitempty"`
 	Done     bool            `json:"done"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
 
@@ -186,13 +187,21 @@ func writeVaultOperation(w http.ResponseWriter, op *bdrdriver.Operation, v *bdrd
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: raw})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: raw,
+	})
 }
 
 // writeEmptyOperation writes a completed operation whose response is
 // google.protobuf.Empty (delete, and polls with no vault to return).
 func writeEmptyOperation(w http.ResponseWriter, op *bdrdriver.Operation) {
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: op.Name, Done: true, Response: emptyResponse})
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: op.Name, Done: true,
+		Metadata: gcprest.OperationMetadata(opMetaTypeURL, op.CreateTime, op.TargetName, op.Type),
+		Response: emptyResponse,
+	})
 }
 
 // writeErr maps a driver error onto the Google JSON error envelope.

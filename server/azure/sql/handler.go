@@ -15,6 +15,7 @@
 //	GET    .../providers/Microsoft.Sql/servers/{s}/databases/{d}        : Get database
 //	DELETE .../providers/Microsoft.Sql/servers/{s}/databases/{d}        : Delete database
 //	GET    .../providers/Microsoft.Sql/servers/{s}/databases            : List databases on a server
+//	GET    .../subscriptions/{sub}/providers/Microsoft.Sql/locations/{l}/capabilities : List location capabilities
 //
 // Mutating ops return 200 OK with the resource body inline so the SDK's LRO
 // poller terminates on the first response.
@@ -33,6 +34,7 @@ const (
 	providerName             = "Microsoft.Sql"
 	resourceServers          = "servers"
 	resourceManagedInstances = "managedInstances"
+	resourceLocations        = "locations"
 	subResourceDatabases     = "databases"
 
 	subFirewallRules  = "firewallRules"
@@ -40,6 +42,7 @@ const (
 	subElasticPools   = "elasticPools"
 	subFailoverGroups = "failoverGroups"
 	subAdministrators = "administrators"
+	subCapabilities   = "capabilities"
 
 	// subTDE is the transparentDataEncryption sub-resource of a database. It
 	// surfaces as rp.SubResourceAction under a database path, and its
@@ -82,12 +85,25 @@ func (*Handler) claims(r *http.Request) bool {
 		return false
 	}
 
-	return rp.ResourceType == resourceServers || rp.ResourceType == resourceManagedInstances
+	switch rp.ResourceType {
+	case resourceServers, resourceManagedInstances:
+		return true
+	case resourceLocations:
+		return isLocationCapabilitiesPath(&rp)
+	default:
+		return false
+	}
 }
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, resourceServers, resourceManagedInstances)
+	return server.ARMRoutes(
+		providerName,
+		h.claims,
+		resourceServers,
+		resourceManagedInstances,
+		resourceLocations+"/"+subCapabilities,
+	)
 }
 
 // ServeHTTP routes the request based on path shape and method.
@@ -95,6 +111,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
+		return
+	}
+
+	if isLocationCapabilitiesPath(&rp) {
+		h.serveLocationCapabilities(w, r, &rp)
 		return
 	}
 

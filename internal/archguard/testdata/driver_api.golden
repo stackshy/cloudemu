@@ -4748,6 +4748,7 @@ services/networking/driver.OCINetworkDetails.Defaults(string) OCIDefaultResource
 services/networking/driver.OCINetworkDetails.Scope(string) scope.Scope
 services/networking/driver.OCINetworkDetails.SetTags(string, map[string]string) error
 services/networking/driver.OCINetworkDetails.SetVCNDefinedTags(string, map[string]map[string]string) error
+services/networking/driver.OCINetworkDetails.SubnetDomainName(string) string
 services/networking/driver.OCINetworkDetails.VCNCIDRs(string) []string
 services/networking/driver.OCIRuleReplacer.ReplaceNetworkACLRules(context.Context, string, []NetworkACLRule) error
 services/networking/driver.OCIRuleReplacer.ReplaceRoutes(context.Context, string, []Route) error
@@ -5210,6 +5211,7 @@ services/relationaldb/driver.GlobalClusters.ModifyGlobalCluster(context.Context,
 services/relationaldb/driver.GlobalClusters.RemoveFromGlobalCluster(context.Context, string, string) (*GlobalCluster, error)
 services/relationaldb/driver.InstanceBackups.DeleteBackupRun(context.Context, string, string) error
 services/relationaldb/driver.InstanceFinder.FindInstances(context.Context, []string, map[string][]string) ([]Instance, error)
+services/relationaldb/driver.LocationCapabilities.GetLocationCapabilities(context.Context, string) (*LocationCapability, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedDatabase(context.Context, ManagedDatabaseConfig) (*ManagedDatabase, error)
 services/relationaldb/driver.ManagedInstances.CreateManagedInstance(context.Context, ManagedInstanceConfig) (*ManagedInstance, error)
 services/relationaldb/driver.ManagedInstances.DeleteManagedDatabase(context.Context, string, string) error
@@ -5870,7 +5872,9 @@ services/servicedirectory/driver.ServiceDirectory.PatchNamespace(context.Context
 services/servicedirectory/driver.ServiceDirectory.PatchService(context.Context, *ServiceConfig, []string) (*Service, error)
 services/servicenetworking/driver.ServiceNetworking.Connect(context.Context, ConnectionConfig) (*Connection, error)
 services/servicenetworking/driver.ServiceNetworking.DeleteConnection(context.Context, string) error
+services/servicenetworking/driver.ServiceNetworking.DeleteServiceConnection(context.Context, string, string, string) error
 services/servicenetworking/driver.ServiceNetworking.ListConnections(context.Context, string) ([]Connection, error)
+services/servicenetworking/driver.ServiceNetworking.ListServiceConnections(context.Context, string, string) ([]Connection, error)
 services/servicenetworking/driver.ServiceNetworking.UpdateConnection(context.Context, ConnectionConfig) (*Connection, error)
 services/servicequotas/driver.ContextGetter.GetServiceQuotaForContext(context.Context, *GetQuotaInput) (*Quota, error)
 services/servicequotas/driver.HistoryPager.ListRequestedServiceQuotaChangeHistoryByQuota(context.Context, *HistoryInput) ([]ChangeRequest, string, error)

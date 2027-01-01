@@ -21,8 +21,8 @@ func newTestHandler(t *testing.T) *Handler {
 	h := New(snprov.New(config.NewOptions()))
 
 	for _, network := range []string{"projects/p/global/networks/a", "projects/p/global/networks/b"} {
-		req := httptest.NewRequest(http.MethodPatch, connPath+"?network="+network,
-			strings.NewReader(`{"reservedPeeringRanges":["r1"]}`))
+		req := httptest.NewRequest(http.MethodPost, connPath,
+			strings.NewReader(`{"network":"`+network+`","reservedPeeringRanges":["r1"]}`))
 		rec := httptest.NewRecorder()
 
 		h.ServeHTTP(rec, req)
@@ -73,7 +73,7 @@ func TestRemove_RequiresNetwork(t *testing.T) {
 
 			h := newTestHandler(t)
 
-			req := httptest.NewRequest(http.MethodDelete, connPath+tt.query, nil)
+			req := httptest.NewRequest(http.MethodDelete, connPath+"/"+peeringName+tt.query, nil)
 			rec := httptest.NewRecorder()
 
 			h.ServeHTTP(rec, req)
@@ -98,7 +98,7 @@ func TestRemove_DeletesOnlyTheNamedNetwork(t *testing.T) {
 	h := newTestHandler(t)
 
 	req := httptest.NewRequest(http.MethodDelete,
-		connPath+"?network=projects/p/global/networks/a", nil)
+		connPath+"/"+peeringName+"?network=projects/p/global/networks/a", nil)
 	rec := httptest.NewRecorder()
 
 	h.ServeHTTP(rec, req)
@@ -124,18 +124,14 @@ func TestUpsert_BodyIsCapped(t *testing.T) {
 	h := New(snprov.New(config.NewOptions()))
 
 	huge := `{"reservedPeeringRanges":["` + strings.Repeat("a", 2<<20) + `"]}`
-	req := httptest.NewRequest(http.MethodPatch, connPath+"?network=projects/p/global/networks/a",
+	req := httptest.NewRequest(http.MethodPatch, connPath+"/"+peeringName+"?network=projects/p/global/networks/a",
 		strings.NewReader(huge))
 	rec := httptest.NewRecorder()
 
 	h.ServeHTTP(rec, req)
 
-	// The decode is deliberately tolerant of an unreadable body, so the
-	// request still completes. What matters is that the stored body is the
-	// empty fallback rather than the multi-megabyte payload.
-	stored := connections(t, h, "projects/p/global/networks/a")
-	if len(stored) != 1 || len(stored[0].ReservedPeeringRanges) != 0 {
-		t.Errorf("stored %d connections, or a range of the oversized body: the body cap did not apply", len(stored))
+	if rec.Code != http.StatusBadRequest || connectionCount(t, h) != 0 {
+		t.Errorf("oversized request = %d, want 400 and no stored connection", rec.Code)
 	}
 }
 
@@ -189,9 +185,9 @@ func TestCreateListDelete_KeyedByBodyNetwork(t *testing.T) {
 	}
 }
 
-// TestDeleteIsDecidedByMethodAndPath: a body carrying consumerNetwork deletes
-// only on POST to a single connection; a PATCH or a POST to the collection with
-// the same body keeps the connection, and a create reports service and peering.
+// TestDeleteIsDecidedByMethodAndPath: a DeleteConnectionRequest deletes only on
+// POST to a single connection; on a PATCH or a POST to the collection it is not
+// a Connection, so it is 400 and keeps the connection.
 func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 	t.Parallel()
 
@@ -201,11 +197,14 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 		name      string
 		method    string
 		path      string
+		wantCode  int
 		wantCount int
 	}{
-		{name: "patch keeps it", method: http.MethodPatch, path: connPath + "/-?updateMask=reservedPeeringRanges", wantCount: 1},
-		{name: "collection post keeps it", method: http.MethodPost, path: connPath, wantCount: 1},
-		{name: "post to the connection deletes it", method: http.MethodPost, path: connPath + "/" + peeringName, wantCount: 0},
+		{name: "patch keeps it", method: http.MethodPatch, path: connPath + "/-?updateMask=reservedPeeringRanges",
+			wantCode: http.StatusBadRequest, wantCount: 1},
+		{name: "collection post keeps it", method: http.MethodPost, path: connPath, wantCode: http.StatusBadRequest, wantCount: 1},
+		{name: "post to the connection deletes it", method: http.MethodPost, path: connPath + "/" + peeringName,
+			wantCode: http.StatusOK, wantCount: 0},
 	}
 
 	for _, tt := range tests {
@@ -226,12 +225,73 @@ func TestDeleteIsDecidedByMethodAndPath(t *testing.T) {
 			rec = httptest.NewRecorder()
 			h.ServeHTTP(rec, httptest.NewRequest(tt.method, tt.path, strings.NewReader(`{"consumerNetwork":"`+network+`"}`)))
 
-			if rec.Code != http.StatusOK {
-				t.Fatalf("%s %s: got %d", tt.method, tt.path, rec.Code)
+			if rec.Code != tt.wantCode {
+				t.Fatalf("%s %s: got %d, want %d", tt.method, tt.path, rec.Code, tt.wantCode)
 			}
 
 			if got := connectionCount(t, h); got != tt.wantCount {
 				t.Fatalf("got %d connections, want %d", got, tt.wantCount)
+			}
+		})
+	}
+}
+
+// TestUnsupportedPathsAreRejected: only the collection and one connection under
+// it are served. Any other shape is 501 and changes nothing; without the slash
+// a POST used to delete the connection.
+func TestUnsupportedPathsAreRejected(t *testing.T) {
+	t.Parallel()
+
+	const (
+		network = "projects/123/global/networks/n3"
+		body    = `{"consumerNetwork":"` + network + `"}`
+		created = `{"network":"` + network + `"}`
+	)
+
+	tests := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{name: "patch on the collection", method: http.MethodPatch, path: connPath, body: created},
+		{name: "put on the collection", method: http.MethodPut, path: connPath, body: created},
+		{name: "delete on the collection", method: http.MethodDelete, path: connPath + "?network=" + network},
+		{name: "no slash before the peering", method: http.MethodPost, path: connPath + peeringName, body: body},
+		{name: "no slash, delete", method: http.MethodDelete, path: connPath + peeringName + "?network=" + network},
+		{name: "no slash, patch", method: http.MethodPatch, path: connPath + peeringName, body: created},
+		{name: "no slash, list", method: http.MethodGet, path: connPath + peeringName},
+		{name: "verb on the collection", method: http.MethodPost, path: connPath + ":deleteConnection", body: created},
+		{name: "verb without a peering", method: http.MethodPost, path: connPath + "/:deleteConnection", body: created},
+		{name: "trailing slash", method: http.MethodPost, path: connPath + "/", body: created},
+		{name: "extra segment", method: http.MethodPost, path: connPath + "/" + peeringName + "/x", body: body},
+		{name: "two service segments", method: http.MethodPost, path: "/v1/services/a/b/connections", body: created},
+		{name: "get of one connection", method: http.MethodGet, path: connPath + "/" + peeringName},
+		{name: "patch with the delete verb", method: http.MethodPatch,
+			path: connPath + "/" + peeringName + ":deleteConnection", body: created},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := New(snprov.New(config.NewOptions()))
+			serve := func(method, path, body string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+				return rec
+			}
+
+			serve(http.MethodPost, connPath, created)
+
+			rec := serve(tt.method, tt.path, tt.body)
+			if rec.Code != http.StatusNotImplemented || !strings.Contains(rec.Body.String(), "UNIMPLEMENTED") {
+				t.Errorf("%s %s = %d %s, want 501 UNIMPLEMENTED", tt.method, tt.path, rec.Code, rec.Body)
+			}
+
+			if got := connectionCount(t, h); got != 1 {
+				t.Errorf("got %d connections, want 1", got)
 			}
 		})
 	}

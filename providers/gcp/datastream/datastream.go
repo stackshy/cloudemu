@@ -79,7 +79,7 @@ func (m *Mock) newOp(
 
 // toOperation is a record in the driver's shape.
 func toOperation(rec *opdriver.Operation) *dsdriver.Operation {
-	return &dsdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type}
+	return &dsdriver.Operation{Name: rec.Name, Done: rec.Done, TargetName: rec.Target, Type: rec.Type, CreateTime: rec.Created}
 }
 
 // create provisions a new resource in the given collection with computed output

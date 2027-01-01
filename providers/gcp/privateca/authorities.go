@@ -65,7 +65,7 @@ func (m *Mock) DeleteCertificateAuthority(_ context.Context, project, location, 
 	r.UpdateTime = m.opts.Clock.Now().UTC()
 	m.authorities.Set(key, r)
 
-	return m.newOp(project, location, "delete", key, nil)
+	return m.newOp(project, location, "delete", key, &r)
 }
 
 // EnableCertificateAuthority transitions a DISABLED or STAGED CA to ENABLED.

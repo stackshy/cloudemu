@@ -230,6 +230,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The operation a mutation starts reports this version on every poll.
+	r = r.WithContext(agdriver.WithAPIVersion(r.Context(), rt.version))
+
 	col := h.collections()[rt.level]
 	if rt.name == "" {
 		h.serveCollection(w, r, &rt, col)

@@ -56,7 +56,7 @@ These are the GCP services CloudEmu has. Follow a link to see the operations. Th
 - [SecretManager](./secretmanager.md): 7 operations
 - [SecureSourceManager](./securesourcemanager.md): 19 operations
 - [ServiceDirectory](./servicedirectory.md): 15 operations
-- [ServiceNetworking](./servicenetworking.md): 4 operations
+- [ServiceNetworking](./servicenetworking.md): 6 operations
 - [ServiceUsage](./serviceusage.md): 6 operations
 - [Spanner](./spanner.md): 27 operations
 - [VPC](./vpc.md): 57 operations
