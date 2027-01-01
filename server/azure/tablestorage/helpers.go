@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -13,6 +14,11 @@ import (
 )
 
 var errTrailingJSON = errors.New("unexpected trailing JSON value")
+
+const (
+	odataTypeSuffix = "@odata.type"
+	edmDouble       = "Edm.Double"
+)
 
 // tableNameFromDelete extracts "name" from a "Tables('name')" path.
 func tableNameFromDelete(path string) string {
@@ -176,26 +182,34 @@ func decodeEntityJSON(data []byte) (map[string]any, error) {
 
 	for k, v := range ent {
 		if n, ok := v.(json.Number); ok {
-			ent[k] = normalizeJSONNumber(n)
+			edmType, _ := ent[k+odataTypeSuffix].(string)
+
+			normalized, err := normalizeJSONNumber(n, edmType)
+			if err != nil {
+				return nil, fmt.Errorf("property %q: %w", k, err)
+			}
+
+			ent[k] = normalized
 		}
 	}
 
 	return ent, nil
 }
 
-func normalizeJSONNumber(n json.Number) any {
+func normalizeJSONNumber(n json.Number, edmType string) (any, error) {
 	s := n.String()
-	if !strings.ContainsAny(s, ".eE") {
+	if edmType != edmDouble && !strings.ContainsAny(s, ".eE") {
 		if i, err := strconv.ParseInt(s, 10, 32); err == nil {
-			return int32(i)
+			return int32(i), nil
 		}
 	}
 
-	if f, err := strconv.ParseFloat(s, 64); err == nil {
-		return f
+	f, err := strconv.ParseFloat(s, 64)
+	if err != nil {
+		return nil, err
 	}
 
-	return n
+	return f, nil
 }
 
 // atoiDefault parses s as an int, returning def when s is empty or invalid.

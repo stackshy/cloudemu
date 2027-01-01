@@ -40,6 +40,10 @@ const (
 	// edmInt64 is the OData type for a 64-bit integer, which Azure encodes on the
 	// wire as a JSON string alongside an odataTypeSuffix companion.
 	edmInt64 = "Edm.Int64"
+
+	// edmDouble marks a JSON number as floating point even when its value is
+	// whole and its canonical JSON representation has no decimal point.
+	edmDouble = "Edm.Double"
 )
 
 // storedEntity is one row plus its server-maintained system properties.
@@ -358,18 +362,41 @@ func sanitize(e driver.Entity) driver.Entity {
 func coerceEDMTypes(e driver.Entity) {
 	for k, v := range e {
 		edmType, _ := e[k+odataTypeSuffix].(string)
-		if edmType != edmInt64 {
-			continue
-		}
 
-		s, ok := v.(string)
-		if !ok {
-			continue
-		}
+		switch edmType {
+		case edmInt64:
+			s, ok := v.(string)
+			if !ok {
+				continue
+			}
 
-		if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-			e[k] = n
+			if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+				e[k] = n
+			}
+		case edmDouble:
+			if n, ok := edmDoubleValue(v); ok {
+				e[k] = n
+			}
 		}
+	}
+}
+
+func edmDoubleValue(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case int:
+		return float64(n), true
+	case int32:
+		return float64(n), true
+	case int64:
+		return float64(n), true
+	case json.Number:
+		f, err := strconv.ParseFloat(n.String(), 64)
+
+		return f, err == nil
+	default:
+		return 0, false
 	}
 }
 

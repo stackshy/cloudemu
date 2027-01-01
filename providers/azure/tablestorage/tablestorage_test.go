@@ -2,6 +2,7 @@ package tablestorage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -261,6 +262,37 @@ func TestDoubleWholeValueRetainsType(t *testing.T) {
 	}
 
 	got, err := m.GetEntity(ctx, "tbl", "p", "whole")
+	if err != nil {
+		t.Fatalf("GetEntity: %v", err)
+	}
+
+	if value, ok := got["x"].(float64); !ok || value != 1 {
+		t.Errorf("stored x = %v (%T), want float64(1)", got["x"], got["x"])
+	}
+}
+
+// TestDoubleAnnotationRetainsType covers the provider side of an
+// Edm.Double-annotated whole number arriving before JSON normalization.
+func TestDoubleAnnotationRetainsType(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+
+	if err := m.CreateTable(ctx, "tbl"); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
+
+	entity := driver.Entity{
+		"PartitionKey": "p",
+		"RowKey":       "annotated",
+		"x":            json.Number("1"),
+		"x@odata.type": edmDouble,
+	}
+
+	if _, err := m.InsertEntity(ctx, "tbl", "p", "annotated", entity); err != nil {
+		t.Fatalf("InsertEntity: %v", err)
+	}
+
+	got, err := m.GetEntity(ctx, "tbl", "p", "annotated")
 	if err != nil {
 		t.Fatalf("GetEntity: %v", err)
 	}
