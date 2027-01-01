@@ -100,11 +100,15 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 	return quotaEnforce(resourcePlural, objectNameOf(obj), matches)
 }
 
-// checkPVCResizeQuotaLocked enforces PVC storage quota increases on update or
-// patch without mutating status.used. Callers hold s.mu and call
-// releaseQuotaLocked after storing a successful resize.
+// checkPVCResizeQuotaLocked enforces PVC storage quota increases (and
+// nil-to-class storage class assignments) on update or patch without mutating
+// status.used. Callers hold s.mu and call releaseQuotaLocked after storing a
+// successful update.
 func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *unstructured.Unstructured) *metav1.Status {
-	if pvcStorageClassName(cur) != pvcStorageClassName(next) {
+	curSC, curHasClass := pvcStorageClass(cur)
+	nextSC, nextHasClass := pvcStorageClass(next)
+
+	if curHasClass && curSC != nextSC {
 		return pvcStorageClassImmutableStatus(next.GetName())
 	}
 
@@ -115,7 +119,7 @@ func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *un
 
 	curQty, _ := pvcStorageRequest(cur)
 	nextQty, nextSpec := pvcStorageRequest(next)
-	sc := pvcStorageClassName(next)
+	assigningClass := !curHasClass && nextHasClass && nextSC != ""
 
 	for _, obj := range sortedQuotasInNamespace(store, namespace) {
 		hard, _, err := unstructured.NestedStringMap(obj.Object, "spec", "hard")
@@ -123,7 +127,9 @@ func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *un
 			continue
 		}
 
-		if status := s.checkOnePVCResizeQuotaLocked(obj, hard, sc, curQty, nextQty, nextSpec, next.GetName()); status != nil {
+		if status := s.checkOnePVCResizeQuotaLocked(
+			obj, hard, nextSC, assigningClass, curQty, nextQty, nextSpec, next.GetName(),
+		); status != nil {
 			return status
 		}
 	}
@@ -132,26 +138,23 @@ func (s *ClusterState) checkPVCResizeQuotaLocked(namespace string, cur, next *un
 }
 
 func (s *ClusterState) checkOnePVCResizeQuotaLocked(
-	quota *unstructured.Unstructured, hard map[string]string, sc string,
+	quota *unstructured.Unstructured, hard map[string]string, sc string, assigningClass bool,
 	curQty, nextQty resource.Quantity, nextSpec bool, pvcName string,
 ) *metav1.Status {
 	storageKeys := matchingPVCStorageKeys(hard, sc)
-	if len(storageKeys) == 0 {
-		return nil
-	}
-
-	if !nextSpec {
+	if len(storageKeys) > 0 && !nextSpec {
 		return quotaMissingResourcesStatus(resourcePVCs, pvcName, quota.GetName(), storageKeys)
 	}
 
 	delta := nextQty.DeepCopy()
 	delta.Sub(curQty)
 
-	if delta.Sign() <= 0 {
-		return nil
-	}
+	for _, k := range sortedKeys(hard) {
+		req, check := pvcUpdateDelta(k, sc, assigningClass, nextQty, delta)
+		if !check {
+			continue
+		}
 
-	for _, k := range storageKeys {
 		limit, err := resource.ParseQuantity(hard[k])
 		if err != nil {
 			continue
@@ -159,14 +162,34 @@ func (s *ClusterState) checkOnePVCResizeQuotaLocked(
 
 		used, _ := s.quotaUsedQuantityLocked(quota.GetNamespace(), k, nil)
 		after := used.DeepCopy()
-		after.Add(delta)
+		after.Add(req)
 
 		if after.Cmp(limit) > 0 {
-			return quotaQuantityExceededStatus(quota.GetName(), k, delta, used, limit)
+			return quotaQuantityExceededStatus(quota.GetName(), k, req, used, limit)
 		}
 	}
 
 	return nil
+}
+
+func pvcUpdateDelta(
+	key, sc string, assigningClass bool, nextQty, delta resource.Quantity,
+) (req resource.Quantity, check bool) {
+	keySC, isStorage, isCount := pvcStorageClassForKey(key)
+
+	if isStorage && (keySC == "" || keySC == sc) {
+		if assigningClass && keySC != "" {
+			return nextQty.DeepCopy(), nextQty.Sign() > 0
+		}
+
+		return delta, delta.Sign() > 0
+	}
+
+	if assigningClass && isCount && keySC == sc && keySC != "" {
+		return *resource.NewQuantity(1, resource.DecimalSI), true
+	}
+
+	return resource.Quantity{}, false
 }
 
 func matchingPVCStorageKeys(hard map[string]string, sc string) []string {

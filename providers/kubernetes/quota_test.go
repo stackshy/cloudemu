@@ -1474,3 +1474,82 @@ func TestResourceQuota_DirectProviderAndSnapshotRestore(t *testing.T) {
 	assert.Equal(t, "300m", used["requests.cpu"])
 	assert.Equal(t, "2Gi", used["requests.storage"])
 }
+
+func TestResourceQuota_PVCNilToClassAssignment(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := t.Context()
+	pvcs := f.cs.CoreV1().PersistentVolumeClaims("default")
+	quotas := f.cs.CoreV1().ResourceQuotas("default")
+	scStorageKey := corev1.ResourceName("fast.storageclass.storage.k8s.io/requests.storage")
+	scCountKey := corev1.ResourceName("fast.storageclass.storage.k8s.io/persistentvolumeclaims")
+
+	_, err := quotas.Create(ctx, newQuota(corev1.ResourceList{
+		"requests.storage": resource.MustParse("10Gi"),
+		scStorageKey:       resource.MustParse("4Gi"),
+		scCountKey:         resource.MustParse("1"),
+	}), metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	// Omitted spec.storageClassName (nil) can be assigned once to "fast" when within quota.
+	nilPVC := newPVC("omitted", "", "3Gi")
+	nilPVC.Spec.StorageClassName = nil
+	created, err := pvcs.Create(ctx, nilPVC, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	fast := "fast"
+	created.Spec.StorageClassName = &fast
+	_, err = pvcs.Update(ctx, created, metav1.UpdateOptions{})
+	require.NoError(t, err)
+
+	q, err := quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedSC := q.Status.Used[scStorageKey]
+	usedCount := q.Status.Used[scCountKey]
+	assert.Equal(t, "3Gi", usedSC.String())
+	assert.Equal(t, "1", usedCount.String())
+
+	// A second omitted-class PVC cannot transition into "fast" because count quota is full.
+	nilPVC2 := newPVC("omitted-count", "", "1Gi")
+	nilPVC2.Spec.StorageClassName = nil
+	created2, err := pvcs.Create(ctx, nilPVC2, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	created2.Spec.StorageClassName = &fast
+	_, err = pvcs.Update(ctx, created2, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "fast.storageclass.storage.k8s.io/persistentvolumeclaims")
+
+	still2, err := pvcs.Get(ctx, "omitted-count", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Nil(t, still2.Spec.StorageClassName)
+
+	// Destination class storage limit also refuses nil-to-class assignment when full size exceeds remaining quota.
+	require.NoError(t, pvcs.Delete(ctx, "omitted", metav1.DeleteOptions{}))
+
+	nilTooBig := newPVC("omitted-big", "", "5Gi")
+	nilTooBig.Spec.StorageClassName = nil
+	createdBig, err := pvcs.Create(ctx, nilTooBig, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	createdBig.Spec.StorageClassName = &fast
+	_, err = pvcs.Update(ctx, createdBig, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsForbidden(err))
+	assert.Contains(t, err.Error(), "fast.storageclass.storage.k8s.io/requests.storage")
+
+	q, err = quotas.Get(ctx, "q", metav1.GetOptions{})
+	require.NoError(t, err)
+	usedSC = q.Status.Used[scStorageKey]
+	assert.Equal(t, "0", usedSC.String())
+
+	// Explicit empty storageClassName "" -> "fast" remains rejected as immutable (422 Invalid).
+	empty := ""
+	explicitEmpty := newPVC("explicit-empty", "", "1Gi")
+	explicitEmpty.Spec.StorageClassName = &empty
+	createdEmpty, err := pvcs.Create(ctx, explicitEmpty, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	createdEmpty.Spec.StorageClassName = &fast
+	_, err = pvcs.Update(ctx, createdEmpty, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsInvalid(err))
+	assert.Contains(t, err.Error(), "storage class is immutable")
+}
