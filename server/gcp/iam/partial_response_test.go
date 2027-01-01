@@ -135,8 +135,10 @@ func TestFieldsKeepsErrorsAndRejectsBadMask(t *testing.T) {
 		t.Fatalf("missing role = HTTP %d %v", code, out)
 	}
 
-	code, out = iamCall(t, svc, http.MethodPost, accounts+"?fields=name(", `{"accountId":"bad-mask"}`, "")
-	requireErrorBody(t, code, out, `Invalid field selection "name(".`)
+	for _, mask := range []string{"name(", "name)"} {
+		code, out = iamCall(t, svc, http.MethodPost, accounts+"?fields="+mask, `{"accountId":"bad-mask"}`, "")
+		requireErrorBody(t, code, out, `Invalid field selection "`+mask+`".`)
+	}
 
 	if code, out = iamCall(t, svc, http.MethodGet, accounts, "", ""); code != http.StatusOK || len(out["accounts"].([]any)) != 0 {
 		t.Fatalf("a rejected create stored the account: HTTP %d %v", code, out)
