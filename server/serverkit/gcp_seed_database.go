@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -44,14 +45,24 @@ func (d *gcpSeedDatabase) CreateTable(ctx context.Context, cfg dbdriver.TableCon
 		)
 	}
 
-	d.mu.Lock()
-	d.partitionKeys[cfg.Name] = cfg.PartitionKey
-	d.mu.Unlock()
-
+	table := cfg.Name
+	partitionKey := cfg.PartitionKey
 	cfg.Name = d.tableKey(cfg.Name)
 	cfg.PartitionKey = firestorevalue.KeyID
 
-	return d.Database.CreateTable(ctx, cfg)
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	err := d.Database.CreateTable(ctx, cfg)
+	if err == nil {
+		d.partitionKeys[table] = partitionKey
+	} else if cerrors.IsAlreadyExists(err) {
+		if _, mapped := d.partitionKeys[table]; !mapped {
+			d.partitionKeys[table] = partitionKey
+		}
+	}
+
+	return err
 }
 
 func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[string]any) error {

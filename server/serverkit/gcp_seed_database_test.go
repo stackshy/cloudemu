@@ -15,6 +15,7 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/seed"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
@@ -117,6 +118,29 @@ func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
 	item, err := cloud.Firestore.Mock.GetItem(ctx, collection, map[string]any{firestorevalue.KeyID: "u2"})
 	if err != nil || item["name"] != "Grace" {
 		t.Fatalf("GetItem after duplicate create = %#v, err %v", item, err)
+	}
+}
+
+func TestGCPSeedDatabaseRejectedCreateKeepsPartitionKey(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+
+	if err := database.CreateTable(ctx, dbdriver.TableConfig{
+		Name: "users", PartitionKey: "id",
+	}); err != nil {
+		t.Fatalf("first CreateTable: %v", err)
+	}
+
+	err := database.CreateTable(ctx, dbdriver.TableConfig{
+		Name: "users", PartitionKey: "slug",
+	})
+	if !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("duplicate CreateTable error = %v, want AlreadyExists", err)
+	}
+
+	if err := database.PutItem(ctx, "users", map[string]any{"id": "u1", "name": "Ada"}); err != nil {
+		t.Fatalf("PutItem after rejected CreateTable: %v", err)
 	}
 }
 
