@@ -140,3 +140,39 @@ func TestGCSRecordedOperationNames(t *testing.T) {
 		})
 	}
 }
+
+func TestGCSResumableOperationNames(t *testing.T) {
+	rec, inj := recorder.New(config.RealClock{}), inject.NewInjector()
+	backend := cloudemu.NewGCP(config.WithInterceptors(rec, inj)).GCS
+	require.NoError(t, backend.CreateBucket(t.Context(), "intercepted"))
+	h := gcs.New(backend)
+	w := serveWrapped(h, http.MethodPost, "/upload/storage/v1/b/intercepted/o?uploadType=resumable&name=k", "{}", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	session := w.Header().Get("Location")
+	require.NotEmpty(t, session)
+
+	const appendOp, takeOp = "AppendResumableUpload", "TakeResumableUpload"
+	injected := cerrors.New(cerrors.PermissionDenied, "injected")
+	for _, op := range []string{appendOp, takeOp} {
+		inj.Set(inject.Rule{Native: "gcs", Operation: op}, injected, inject.NewCountdown(1))
+	}
+
+	put := func(body, contentRange string, status int) {
+		t.Helper()
+		w := serveWrapped(h, http.MethodPut, session, body, contentRange)
+		require.Equal(t, status, w.Code, w.Body.String())
+	}
+
+	put("ab", "bytes 0-1/3", http.StatusForbidden)
+	put("ab", "bytes 0-1/3", http.StatusPermanentRedirect)
+	require.Zero(t, rec.CallCountFor("storage", takeOp))
+	put("c", "bytes 2-2/3", http.StatusForbidden)
+	_, err := backend.HeadObject(t.Context(), "intercepted", "k")
+	require.True(t, cerrors.IsNotFound(err))
+
+	put("c", "bytes 2-2/3", http.StatusOK)
+	w = serveWrapped(h, http.MethodGet, "/intercepted/k", "", "")
+	require.Equal(t, "abc", w.Body.String())
+	require.Equal(t, 4, rec.CallCountFor("storage", appendOp))
+	require.Equal(t, 2, rec.CallCountFor("storage", takeOp))
+}

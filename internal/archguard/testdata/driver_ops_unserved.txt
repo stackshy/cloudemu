@@ -127,7 +127,6 @@ services/storage/driver.GCSExtensions.BucketIAMPolicy	allow	-	the server reads w
 services/storage/driver.GCSExtensions.ComposeObjectGCS	allow	-	the server composes with ComposeWithAttrsGCS
 services/storage/driver.GCSRetention.LockBucketRetentionPolicyGCS	allow	-	the server locks with LockBucketRetentionPolicyIfGCS, which also takes ifMetagenerationMatch
 services/storage/driver.ResumableUploads.AppendResumableUpload	allow	-	the server appends with AppendResumableChunk, which also takes the declared end and total
-services/storage/driver.ResumableUploads.TakeResumableUpload	allow	-	the server appends with AppendResumableChunk, which also closes a completed session and returns the object
 services/subscriptions/driver.Subscriptions.CreateSubscription	allow	-	the Azure API creates subscriptions through billing, which serve does with --azure-subscription
 services/tagsatscope/driver.ResourceTags.SetTags	allow	-	Tags At Scope changes tags inside the provider
 services/vpcaccess/driver.VPCAccess.GetOperation	allow	-	the shared operations poll of the GCP server answers it

@@ -32,6 +32,7 @@ type resumableUpload struct {
 	body      memstore.Body
 	created   time.Time
 	expiresAt time.Time
+	sealed    bool
 }
 
 // resumableUploadSnapshot is an open session in a snapshot.
@@ -40,13 +41,18 @@ type resumableUploadSnapshot struct {
 	Body      *snapshot.BodyRef       `json:"body"`
 	Created   time.Time               `json:"created"`
 	ExpiresAt time.Time               `json:"expiresAt"`
+	Sealed    bool                    `json:"sealed,omitempty"`
+}
+
+func noResumableSession() error {
+	return cerrors.New(cerrors.NotFound, "resumable upload session not found")
 }
 
 // getLocked returns the open session of id. Callers hold s.mu.
 func (s *resumableUploads) getLocked(id string, now time.Time) (*resumableUpload, error) {
 	u, ok := s.sessions[id]
 	if !ok || !now.Before(u.expiresAt) {
-		return nil, cerrors.New(cerrors.NotFound, "resumable upload session not found")
+		return nil, noResumableSession()
 	}
 
 	return u, nil
@@ -83,7 +89,7 @@ func (s *resumableUploads) snapshot(bodies *snapshot.Bodies) map[string]*resumab
 	out := make(map[string]*resumableUploadSnapshot, len(s.sessions))
 	for id, u := range s.sessions {
 		out[id] = &resumableUploadSnapshot{
-			Target: u.target, Body: bodies.Ref(u.body), Created: u.created, ExpiresAt: u.expiresAt,
+			Target: u.target, Body: bodies.Ref(u.body), Created: u.created, ExpiresAt: u.expiresAt, Sealed: u.sealed,
 		}
 	}
 
@@ -97,12 +103,14 @@ func (s *resumableUploads) restore(seg *snapshot.Segment, saved map[string]*resu
 	defer s.mu.Unlock()
 
 	for id, u := range saved {
-		body, _, err := seg.Body(*u.Body)
+		body, omitted, err := seg.Body(*u.Body)
 		if err != nil {
 			return fmt.Errorf("resumable upload %s: %w", id, err)
 		}
 
-		s.putLocked(id, &resumableUpload{target: u.Target, body: body, created: u.Created, expiresAt: u.ExpiresAt})
+		s.putLocked(id, &resumableUpload{
+			target: u.Target, body: body, created: u.Created, expiresAt: u.ExpiresAt, sealed: u.Sealed && !omitted,
+		})
 	}
 
 	return nil
@@ -155,7 +163,10 @@ func (m *Mock) AppendResumableUpload(ctx context.Context, id string, offset int6
 }
 
 // AppendResumableChunk checks the range against the actual session and
-// appends only the part not held yet. Completion and removal are atomic.
+// appends only the part not held yet. A deferred take may fail or be retried,
+// so seal the completed bytes under the same lock as the append.
+//
+//cloudemu:name AppendResumableUpload
 func (m *Mock) AppendResumableChunk(
 	_ context.Context, id string, chunk *driver.GCSUploadChunk, data []byte,
 ) (*driver.ResumableProgress, error) {
@@ -167,11 +178,36 @@ func (m *Mock) AppendResumableChunk(
 		return nil, err
 	}
 
-	held, size := u.body.Len(), int64(len(data))
-
-	err = checkUploadChunk(chunk, size, held)
+	complete, err := u.appendChunk(chunk, data)
 	if err != nil {
 		return nil, err
+	}
+
+	result := &driver.ResumableProgress{Stored: u.body.Len(), Complete: complete}
+	if !complete {
+		return result, nil
+	}
+
+	if chunk != nil && chunk.DeferTake {
+		u.sealed = true
+
+		return result, nil
+	}
+
+	delete(m.resumables.sessions, id)
+
+	result.Target, _ = memstore.CloneTree(u.target).(*driver.ResumableUpload)
+	result.Data = u.body.Bytes()
+
+	return result, nil
+}
+
+// appendChunk reports whether the session now holds the entire object.
+func (u *resumableUpload) appendChunk(chunk *driver.GCSUploadChunk, data []byte) (bool, error) {
+	held, size := u.body.Len(), int64(len(data))
+
+	if err := checkUploadChunk(chunk, size, held); err != nil {
+		return false, err
 	}
 
 	start, total := int64(0), size
@@ -183,18 +219,14 @@ func (m *Mock) AppendResumableChunk(
 	}
 
 	if overlap := held - start; overlap >= 0 && overlap < size {
+		if u.sealed {
+			return false, noResumableSession()
+		}
+
 		u.body = u.body.Append(data[overlap:])
 	}
 
-	result := &driver.ResumableProgress{Stored: u.body.Len()}
-	if result.Stored == total {
-		delete(m.resumables.sessions, id)
-
-		result.Target, _ = memstore.CloneTree(u.target).(*driver.ResumableUpload)
-		result.Data = u.body.Bytes()
-	}
-
-	return result, nil
+	return u.body.Len() == total, nil
 }
 
 func checkUploadChunk(chunk *driver.GCSUploadChunk, size, held int64) error {

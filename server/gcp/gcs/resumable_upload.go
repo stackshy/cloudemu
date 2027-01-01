@@ -135,7 +135,11 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, i
 			return
 		}
 
-		chunk = &storagedriver.GCSUploadChunk{ContentRange: raw, Start: start, End: end, Total: total, OpenEnd: end == rangeOpenEnd}
+		// Ranged uploads have separate append and take operations so callers can
+		// record and inject failures at either step.
+		chunk = &storagedriver.GCSUploadChunk{
+			ContentRange: raw, Start: start, End: end, Total: total, OpenEnd: end == rangeOpenEnd, DeferTake: true,
+		}
 	}
 
 	result, err := h.resumable.AppendResumableChunk(r.Context(), id, chunk, data)
@@ -144,14 +148,22 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
-	up := result.Target
-	if up == nil {
+	if !result.Complete {
 		writeResumeIncomplete(w, r, result.Stored)
 		return
 	}
 
+	up, body := result.Target, result.Data
+	if up == nil {
+		up, body, err = h.resumable.TakeResumableUpload(r.Context(), id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	withDeclaredHashes(r, &up.Attrs)
-	h.storeObject(w, r, up.Bucket, up.Key, up.ContentType, result.Data, up.Metadata, &up.Attrs, up.Precondition)
+	h.storeObject(w, r, up.Bucket, up.Key, up.ContentType, body, up.Metadata, &up.Attrs, up.Precondition)
 }
 
 // writeResumeIncomplete signals the client that the bytes so far are stored and

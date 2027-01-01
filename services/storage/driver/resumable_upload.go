@@ -19,14 +19,17 @@ type GCSUploadChunk struct {
 	ContentRange      string
 	Start, End, Total int64
 	OpenEnd           bool
+	// DeferTake leaves the completed bytes sealed for TakeResumableUpload.
+	DeferTake bool
 }
 
-// ResumableProgress holds the accepted length and, for a completed upload,
-// its target and assembled bytes. A completed session is closed.
+// ResumableProgress reports the accepted length. On completion the session
+// closes and returns its target and bytes unless the caller requested DeferTake.
 type ResumableProgress struct {
-	Stored int64
-	Target *ResumableUpload
-	Data   []byte
+	Stored   int64
+	Complete bool
+	Target   *ResumableUpload
+	Data     []byte
 }
 
 // ResumableUploads holds objects sent in several requests over a session.

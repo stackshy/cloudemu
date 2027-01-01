@@ -239,3 +239,36 @@ func TestResumableUploadChecksTargetAndRange(t *testing.T) {
 	}
 	wantNoSession(t, m, id)
 }
+
+func TestResumableDeferredTakeSnapshot(t *testing.T) {
+	ctx := t.Context()
+	src, _ := newClockMock(t)
+	id := startResumable(t, src)
+	chunk := &driver.GCSUploadChunk{End: 2, Total: 3, DeferTake: true}
+	progress, err := src.AppendResumableChunk(ctx, id, chunk, []byte("abc"))
+	requireNoError(t, err)
+	if !progress.Complete || progress.Target != nil || progress.Data != nil {
+		t.Fatalf("unexpected progress before take: %+v", progress)
+	}
+
+	for _, bodies := range []bool{true, false} {
+		seg, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: bodies})
+		requireNoError(t, err)
+		dst, _ := newClockMock(t)
+		requireNoError(t, dst.Restore(ctx, seg))
+		if bodies {
+			// A concurrent append cannot change the bytes after the last chunk.
+			_, err = dst.AppendResumableUpload(ctx, id, 3, []byte("extra"))
+			requireCode(t, err, cerrors.NotFound)
+		} else {
+			appendResumable(t, dst, id, 0, "abc", 3)
+		}
+
+		_, data, err := dst.TakeResumableUpload(ctx, id)
+		requireNoError(t, err)
+		if string(data) != "abc" {
+			t.Fatalf("include bodies %v: got %q", bodies, data)
+		}
+		wantNoSession(t, dst, id)
+	}
+}

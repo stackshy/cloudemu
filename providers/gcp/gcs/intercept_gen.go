@@ -48,7 +48,7 @@ func (a *API) AppendResumableChunk(ctx context.Context, id string, chunk *driver
 		return a.Mock.AppendResumableChunk(ctx, id, chunk, data)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "AppendResumableChunk", CanFail: true},
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "AppendResumableUpload", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id, "chunk": chunk, "data": data} },
 		func(ctx context.Context) (*driver.ResumableProgress, error) {
 			return a.Mock.AppendResumableChunk(ctx, id, chunk, data)
