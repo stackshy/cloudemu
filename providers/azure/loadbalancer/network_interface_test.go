@@ -69,7 +69,7 @@ func TestPoolMembersOnEveryRead(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, upserted.PoolMembers, "pool upsert")
 
-	stored, ok := m.azureLBs.Get(azureLBKey(memberRG, "lb"))
+	stored, ok := m.azureLBs.Get(azureLBKey(m.opts.AccountID, memberRG, "lb"))
 	require.True(t, ok)
 	assert.Nil(t, stored.PoolMembers, "members are computed, never stored")
 }
