@@ -2,8 +2,8 @@
 // (Microsoft.LoadTestService/loadTests). Real armloadtesting LoadTestsClient
 // requests hit this handler the same way they hit management.azure.com.
 //
-// Every operation is synchronous (sync-200/201): CreateOrUpdate and Delete
-// complete in-line, so there is no long-running-operation plumbing to wire.
+// Every operation finishes in-line: writes answer sync-200/201, a delete 202
+// with the poll URL of the finished operation.
 package loadtesting
 
 import (
@@ -185,20 +185,12 @@ func (h *Handler) get(w http.ResponseWriter, r *http.Request, rp *azurearm.Resou
 }
 
 func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.Delete(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The armloadtesting client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
-	w.WriteHeader(http.StatusNoContent)
+	azurearm.WriteAsyncDelete(w, r)
 }
 
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {

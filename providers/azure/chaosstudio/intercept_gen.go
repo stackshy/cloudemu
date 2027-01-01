@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/chaosstudio/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -34,12 +35,15 @@ func (a *API) CreateOrUpdate(ctx context.Context, sub string, rg string, name st
 		return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
 	}
 
-	return intercept.Call2(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true},
+	return intercept.Call2Op(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "CreateOrUpdate", CanFail: true, OpKind: "arm"},
 		func() map[string]any {
 			return map[string]any{"sub": sub, "rg": rg, "name": name, "location": location, "in": in}
 		},
 		func(ctx context.Context) (driver.Experiment, bool, error) {
 			return a.Mock.CreateOrUpdate(ctx, sub, rg, name, location, in)
+		},
+		func(ctx context.Context, out driver.Experiment, out2 bool) (opdriver.Start, bool) {
+			return a.Mock.createOrUpdateOperation(ctx, sub, rg, name, location, in, out, out2)
 		})
 }
 
@@ -51,9 +55,12 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "Delete", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "chaosstudio", Native: a.native, Operation: "Delete", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) DiscoverExperiments(ctx context.Context) ([]driver.Experiment, error) {
