@@ -16,6 +16,38 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
+// TestProjectNumberInUserData keeps a number in a value that is not a reference
+// to a Compute Engine resource.
+func TestProjectNumberInUserData(t *testing.T) {
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
+	t.Cleanup(ts.Close)
+
+	svc, err := compute.NewService(context.Background(),
+		option.WithEndpoint(ts.URL+"/compute/v1/"), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	secret := "projects/" + cloud.ResourceManager.NumberForID("demo") + "/secrets/token"
+
+	if _, err := svc.Instances.Insert("demo", "us-central1-a", &compute.Instance{
+		Name: "vm1", MachineType: "zones/us-central1-a/machineTypes/e2-micro",
+		Metadata: &compute.Metadata{Items: []*compute.MetadataItems{{Key: "secret", Value: &secret}}},
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Instances.Get("demo", "us-central1-a", "vm1").Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Metadata == nil || len(got.Metadata.Items) != 1 || *got.Metadata.Items[0].Value != secret {
+		t.Errorf("metadata = %+v, want the secret name %q unchanged", got.Metadata, secret)
+	}
+}
+
 // TestProjectNumberInReferences names a project by its number in the
 // references inside request bodies.
 func TestProjectNumberInReferences(t *testing.T) {

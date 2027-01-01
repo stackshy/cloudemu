@@ -25,10 +25,10 @@ type projectNumbers interface {
 }
 
 // normalizeProjectNumber lets a request name its project by number wherever it
-// may use the ID: where the API names the project in the path, and in the
-// project query parameter, and in the references of a Compute Engine body. The
-// number is replaced with the ID, which is what every service keys on. A signed URL is left as it is: its signature covers
-// the path and the query.
+// may use the ID: where the API names the project in the path, in the project
+// query parameter, and in the references of a Compute Engine body. The number is
+// replaced with the ID, which is what every service keys on. A signed URL is
+// left as it is: its signature covers the path and the query.
 func normalizeProjectNumber(d *Drivers) server.Normalizer {
 	numbers, ok := d.ResourceManager.(projectNumbers)
 
@@ -141,8 +141,9 @@ func byProjectID(numbers projectNumbers, path string) (string, bool) {
 }
 
 // computeReference matches a JSON string that starts as a reference to a
-// Compute Engine resource of a project named by number.
-var computeReference = regexp.MustCompile(`("(?:https?://[^"/]+/compute/(?:v1|beta)/)?projects/)([0-9]+)/`)
+// Compute Engine resource of a project named by number. Another value, such as
+// the name of a secret in the metadata of an instance, does not match.
+var computeReference = regexp.MustCompile(`("(?:https?://[^"/]+/compute/(?:v1|beta)/)?projects/)([0-9]+)(/(?:global|regions|zones)/)`)
 
 // computeBodyByProjectID returns the JSON body of a Compute Engine write with
 // the project numbers in its references replaced by IDs. A reference there can
@@ -172,7 +173,7 @@ func computeBodyByProjectID(numbers projectNumbers, r *http.Request) ([]byte, bo
 
 		changed = true
 
-		return []byte(string(parts[1]) + id + "/")
+		return slices.Concat(parts[1], []byte(id), parts[3])
 	})
 
 	if !changed {
