@@ -22145,6 +22145,16 @@
         ]
       },
       {
+        "name": "AzureVNetPutRules",
+        "doc": "AzureVNetPutRules is an OPTIONAL, type-asserted capability next to",
+        "operations": [
+          {
+            "name": "CheckAzureVNetPut",
+            "doc": "CheckAzureVNetPut refuses what CheckSubnetsInSpace refuses, for the address"
+          }
+        ]
+      },
+      {
         "name": "ClientVPN",
         "doc": "ClientVPN is an OPTIONAL AWS capability (type-asserted).",
         "operations": [

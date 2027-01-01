@@ -21,10 +21,15 @@ var _ driver.AzureNetworkMetadata = (*Mock)(nil)
 //
 //cloudemu:operation arm
 func (m *Mock) PutAzureVNetMetadata(_ context.Context, id string, meta driver.AzureVNetMetadata) error {
-	if existing, ok := m.azureVNetMeta.Get(id); ok && existing.ResourceGUID != "" {
+	existing, ok := m.azureVNetMeta.Get(id)
+	if ok && existing.ResourceGUID != "" {
 		meta.ResourceGUID = existing.ResourceGUID
 	} else {
 		meta.ResourceGUID = generateGUID()
+	}
+
+	if ok && len(meta.AddressPrefixes) == 0 {
+		meta.AddressPrefixes = existing.AddressPrefixes
 	}
 
 	m.azureVNetMeta.Set(id, cloneVNetMeta(meta))

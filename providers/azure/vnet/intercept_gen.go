@@ -179,6 +179,19 @@ func (a *API) CheckAzureIPAddress(ctx context.Context, vnetName string, ipAddres
 		})
 }
 
+func (a *API) CheckAzureVNetPut(ctx context.Context, put *driver.AzureVNetPut) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CheckAzureVNetPut(ctx, put)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "networking", Native: a.native, Operation: "CheckAzureVNetPut", CanFail: true},
+		func() map[string]any { return map[string]any{"put": put} },
+		func(ctx context.Context) error { return a.Mock.CheckAzureVNetPut(ctx, put) })
+}
+
 func (a *API) CheckSubnetRanges(ctx context.Context, vpcID string, name string, prefixes []string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"net"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,6 +14,7 @@ import (
 
 var (
 	_ driver.AzureSubnetRules      = (*Mock)(nil)
+	_ driver.AzureVNetPutRules     = (*Mock)(nil)
 	_ driver.AzureIPAvailabilities = (*Mock)(nil)
 )
 
@@ -300,6 +302,68 @@ func reservedAddressRanges() []string {
 		"169.254.0.0/16",     // link-local
 		"168.63.129.16/32",   // internal DNS
 	}
+}
+
+// CheckAzureVNetPut implements driver.AzureVNetPutRules.
+func (m *Mock) CheckAzureVNetPut(ctx context.Context, put *driver.AzureVNetPut) error {
+	space := put.AddressPrefixes
+
+	var stored []driver.AzureSubnetRange
+
+	// A network that does not exist yet has no address space and no subnets.
+	if existing, err := m.FindAzureVNet(ctx, put.ResourceGroup, put.Name); err == nil {
+		stored = m.storedRanges(existing.ID)
+
+		if vnet, ok := m.vpcs.Get(existing.ID); ok && len(space) == 0 {
+			space = m.addressSpace(ctx, vnet)
+		}
+	}
+
+	return m.CheckSubnetsInSpace(ctx, put.Name, space, rangesAfterPut(put.Subnets, stored))
+}
+
+// storedRanges lists the subnets the virtual network has.
+func (m *Mock) storedRanges(vnetID string) []driver.AzureSubnetRange {
+	var stored []driver.AzureSubnetRange
+
+	for _, subnet := range m.subnets.SortedValues() {
+		if subnet.VPCID == vnetID {
+			stored = append(stored, driver.AzureSubnetRange{Name: subnet.Tags[armSubnetNameTag], CIDR: subnet.CIDRBlock, Stored: true})
+		}
+	}
+
+	return stored
+}
+
+// rangesAfterPut lists the ranges a virtual network PUT leaves the network with:
+// those of its subnets, or the stored ones when it has none. A subnet without a
+// prefix is listed with the one it has stored, or with an empty one.
+func rangesAfterPut(subnets []driver.AzureVNetPutSubnet, stored []driver.AzureSubnetRange) []driver.AzureSubnetRange {
+	if subnets == nil {
+		return stored
+	}
+
+	var ranges []driver.AzureSubnetRange
+
+	for _, subnet := range subnets {
+		prefixes := subnet.Prefixes
+
+		if len(prefixes) == 0 && subnet.Name != "" {
+			at := slices.IndexFunc(stored, func(s driver.AzureSubnetRange) bool { return s.Name == subnet.Name })
+			if at >= 0 {
+				ranges = append(ranges, stored[at])
+				continue
+			}
+
+			prefixes = []string{""}
+		}
+
+		for _, prefix := range prefixes {
+			ranges = append(ranges, driver.AzureSubnetRange{Name: subnet.Name, CIDR: prefix})
+		}
+	}
+
+	return ranges
 }
 
 // CheckSubnetsInSpace refuses an address space that is not valid or leaves out

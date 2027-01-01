@@ -200,6 +200,60 @@ func TestCheckSubnetsInSpaceOverlap(t *testing.T) {
 	}
 }
 
+func TestCheckAzureVNetPut(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vnet, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.5.0.0/16", Tags: map[string]string{armVNetNameTag: "vn", armVNetRGTag: "rg"}})
+	require.NoError(t, err)
+
+	both := []string{"10.5.0.0/16", "10.6.0.0/16"}
+	require.NoError(t, m.PutAzureVNetMetadata(ctx, vnet.ID, driver.AzureVNetMetadata{AddressPrefixes: both}))
+	require.NoError(t, m.PutAzureVNetMetadata(ctx, vnet.ID, driver.AzureVNetMetadata{Location: "westus"}))
+
+	meta, ok := m.GetAzureVNetMetadata(ctx, vnet.ID)
+	require.True(t, ok)
+	require.Equal(t, both, meta.AddressPrefixes, "an update without an address space keeps it")
+
+	_, err = m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: vnet.ID, CIDRBlock: "10.5.9.0/24", Tags: map[string]string{armSubnetNameTag: "kept"}})
+	require.NoError(t, err)
+
+	kept := driver.AzureVNetPutSubnet{Name: "kept"}
+	with := func(cidr string) []driver.AzureVNetPutSubnet {
+		return []driver.AzureVNetPutSubnet{kept, {Name: "new", Prefixes: []string{cidr}}}
+	}
+
+	for _, c := range []struct {
+		name    string
+		vnet    string
+		space   []string
+		subnets []driver.AzureVNetPutSubnet
+		code    string
+	}{
+		{name: "in the second stored range", vnet: "vn", subnets: with("10.6.1.0/24")},
+		{name: "outside the stored space", vnet: "vn", subnets: with("10.9.0.0/24"), code: driver.AzureCodeNetcfgSubnetRangeOutsideVnet},
+		{name: "on a stored subnet", vnet: "vn", subnets: with("10.5.9.128/25"), code: driver.AzureCodeNetcfgSubnetRangesOverlap},
+		{name: "space without a stored subnet", vnet: "vn", space: both[1:], code: driver.AzureCodeNetcfgSubnetRangeOutsideVnet},
+		{name: "space without a named subnet", vnet: "vn", space: both[1:], subnets: with("10.6.1.0/24"),
+			code: driver.AzureCodeNetcfgSubnetRangeOutsideVnet},
+		{name: "space without a dropped subnet", vnet: "vn", space: both[1:], subnets: with("10.6.1.0/24")[1:]},
+		{name: "new network", vnet: "other", space: both, subnets: with("10.6.1.0/24")[1:]},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			err := m.CheckAzureVNetPut(ctx, &driver.AzureVNetPut{ResourceGroup: "rg", Name: c.vnet, AddressPrefixes: c.space, Subnets: c.subnets})
+			if c.code == "" {
+				require.NoError(t, err)
+				return
+			}
+
+			require.Equal(t, c.code, cerrors.ReasonOf(err))
+		})
+	}
+
+	err = m.CheckAzureVNetPut(ctx, &driver.AzureVNetPut{ResourceGroup: "rg", Name: "other", AddressPrefixes: both, Subnets: []driver.AzureVNetPutSubnet{kept}})
+	require.True(t, cerrors.IsInvalidArgument(err), "a new subnet needs a prefix: %v", err)
+}
+
 func TestSubnetRangesIPv6(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()

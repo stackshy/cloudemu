@@ -416,4 +416,9 @@ func TestSDKVNetPutWithoutAddressSpaceKeepsIt(t *testing.T) {
 	if len(prefixes) != 2 || *prefixes[0] != "10.5.0.0/16" || *prefixes[1] != "10.6.0.0/16" {
 		t.Fatalf("got %d address prefixes, want both ranges kept", len(prefixes))
 	}
+
+	subnets := got.Properties.Subnets
+	if len(subnets) != 1 || *subnets[0].Name != "s" || *subnets[0].Properties.AddressPrefix != "10.6.1.0/24" {
+		t.Fatalf("got %d subnets, want only s, moved to 10.6.1.0/24", len(subnets))
+	}
 }

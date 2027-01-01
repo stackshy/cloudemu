@@ -240,6 +240,12 @@ AzureSubnetRules are the ARM checks of a subnet. Only the Azure VNet mock
 - `CheckSubnetUnused`: CheckSubnetUnused refuses a subnet that a network interface still uses.
 - `CheckSubnetsInSpace`: CheckSubnetsInSpace refuses an address space for the virtual network that
 
+### AzureVNetPutRules
+
+AzureVNetPutRules is an OPTIONAL, type-asserted capability next to
+
+- `CheckAzureVNetPut`: CheckAzureVNetPut refuses what CheckSubnetsInSpace refuses, for the address
+
 ### NetworkInterfaceAttacher
 
 NetworkInterfaceAttacher is the AWS-specific ENI attach surface
