@@ -44,7 +44,7 @@ func TestEngineCallDoesNotHoldServiceLock(t *testing.T) {
 // A new blob deletes the replaced bytes once it can be read. A block staged
 // meanwhile belongs to the next commit, so the blocks must be dropped before.
 func TestOverwriteKeepsBlocksStagedAfterTheBlobShows(t *testing.T) {
-	for name, overwrite := range blobOverwrites() {
+	for _, name := range blockBlobOverwrites() {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			rec := &enginetest.Recorder{}
@@ -53,7 +53,7 @@ func TestOverwriteKeepsBlocksStagedAfterTheBlobShows(t *testing.T) {
 			require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("old"), "text/plain", nil))
 
 			rec.During(t, "storage.Delete",
-				func() error { return overwrite(ctx, m) },
+				func() error { return blobOverwrites()[name](ctx, m) },
 				func() error { return m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("next")) })
 
 			ctr, ok := m.containers.Get("c1")

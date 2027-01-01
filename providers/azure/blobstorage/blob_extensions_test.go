@@ -120,6 +120,12 @@ func blobOverwrites() map[string]func(ctx context.Context, m *Mock) error {
 	}
 }
 
+// blockBlobOverwrites names the blobOverwrites that leave a block blob. Azure
+// refuses Put Block on the other types.
+func blockBlobOverwrites() []string {
+	return []string{"put block blob", "copy blob", "multipart upload"}
+}
+
 // A new blob drops the uncommitted blocks of its name, so they neither fix the
 // length of the next ID nor can be committed any more.
 func TestOverwriteDropsStagedBlocks(t *testing.T) {
@@ -151,7 +157,7 @@ func TestOverwriteDropsStagedBlocks(t *testing.T) {
 
 // After a new block blob, the next Put Block can have an ID of another length.
 func TestOverwriteAllowsAnotherBlockIDLength(t *testing.T) {
-	for _, name := range []string{"put block blob", "copy blob", "multipart upload"} {
+	for _, name := range blockBlobOverwrites() {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			m := newTestMock()
