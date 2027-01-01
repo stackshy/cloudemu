@@ -41,6 +41,7 @@ cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestParseSnapshotFlags
 cmd/cloudemu:TestPersistGRPCWritesAreSaved/P17
 cmd/cloudemu:TestPollTCP
+cmd/cloudemu:TestPortChecksFollowServeFlags
 cmd/cloudemu:TestProcessAlive
 cmd/cloudemu:TestProcessAliveIgnoresZombies
 cmd/cloudemu:TestReadEndpointsDialsLoopback
@@ -616,6 +617,7 @@ cmd/cloudemu:TestWaitForEndpointsTimeout
 cmd/cloudemu:TestWaitServerReady
 cmd/cloudemu:TestWriteDoctorReportAllClear
 cmd/cloudemu:TestWriteDoctorReportBlockingPort
+cmd/cloudemu:TestWriteEnvPrintsTheOCIOnRamp
 internal/servetest:TestAzureCLIProxy
 internal/servetest:TestAzureCLIProxyConcurrent
 internal/servetest:TestCheckErrorsGoldenRoundTrip
