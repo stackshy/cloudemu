@@ -297,8 +297,8 @@ func New(opts ...config.Option) *Provider {
 	p.GCS.SetProjectNumbers(p.ResourceManager.Mock.NumberForID)
 	p.KMS.SetAncestry(p.ResourceManager.Mock.GetAncestry)
 	// State does not find a project that was purged, NumberForID still does.
-	p.KMS.SetProjects(func(ref string) bool {
-		_, ok := p.ResourceManager.Mock.State(context.Background(), scope.Scope{Project: ref})
+	p.KMS.SetProjects(func(ctx context.Context, ref string) bool {
+		_, ok := p.ResourceManager.Mock.State(ctx, scope.Scope{Project: ref})
 		return ok
 	})
 	p.GCE.SetProjectNumberResolver(p.ResourceManager.Mock.IDForNumber)

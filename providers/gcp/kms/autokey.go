@@ -28,25 +28,25 @@ func (m *Mock) SetAncestry(fn Ancestry) {
 }
 
 // SetProjects wires the check that a project, named by ID or number, exists.
-func (m *Mock) SetProjects(exists func(idOrNumber string) bool) {
+func (m *Mock) SetProjects(exists func(ctx context.Context, idOrNumber string) bool) {
 	m.projectExists = exists
 }
 
 // keyProjectExists reports whether the key project of a config is there.
-func (m *Mock) keyProjectExists(keyProject string) bool {
-	return m.projectExists == nil || m.projectExists(strings.TrimPrefix(keyProject, "projects/"))
+func (m *Mock) keyProjectExists(ctx context.Context, keyProject string) bool {
+	return m.projectExists == nil || m.projectExists(ctx, strings.TrimPrefix(keyProject, "projects/"))
 }
 
 func autokeyName(parent string) string { return parent + "/autokeyConfig" }
 
 // GetAutokeyConfig returns the settings of parent, unset ones until written.
-func (m *Mock) GetAutokeyConfig(_ context.Context, parent string) (driver.GCPAutokeyConfig, error) {
+func (m *Mock) GetAutokeyConfig(ctx context.Context, parent string) (driver.GCPAutokeyConfig, error) {
 	m.mu.RLock()
 	cfg := m.storedAutokey(parent)
 	m.mu.RUnlock()
 
 	// The project check asks Resource Manager, so it runs outside the lock.
-	if cfg.KeyProject != "" && !m.keyProjectExists(cfg.KeyProject) {
+	if cfg.KeyProject != "" && !m.keyProjectExists(ctx, cfg.KeyProject) {
 		cfg.State = autokeyStateKeyGone
 	}
 
@@ -75,7 +75,7 @@ func autokeyEtag(cfg *driver.GCPAutokeyConfig) string {
 // UpdateAutokeyConfig writes the key project and resolution mode that mask
 // names. An etag in in must be the one of the stored config.
 func (m *Mock) UpdateAutokeyConfig(
-	_ context.Context, in *driver.GCPAutokeyConfig, mask []string,
+	ctx context.Context, in *driver.GCPAutokeyConfig, mask []string,
 ) (driver.GCPAutokeyConfig, error) {
 	if err := checkAutokeyUpdate(in, mask); err != nil {
 		return driver.GCPAutokeyConfig{}, err
@@ -95,7 +95,7 @@ func (m *Mock) UpdateAutokeyConfig(
 
 		// Real Cloud KMS checks the caller's permission on the key project,
 		// which no one has on a project that is not there.
-		if next.KeyProject != "" && !m.keyProjectExists(next.KeyProject) {
+		if next.KeyProject != "" && !m.keyProjectExists(ctx, next.KeyProject) {
 			return driver.GCPAutokeyConfig{}, cerrors.Newf(cerrors.PermissionDenied,
 				"Permission 'cloudkms.cryptoKeys.setIamPolicy' denied on %s (or it may not exist)", next.KeyProject)
 		}
