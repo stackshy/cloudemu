@@ -119,6 +119,12 @@ type ConnectionStringEntry struct {
 	Description      string
 }
 
+// RestoreParameters locates the cluster a PointInTimeRestore create copies from.
+type RestoreParameters struct {
+	SourceResourceID string
+	PointInTimeUTC   string
+}
+
 // ClusterInput carries the mutable fields of a cluster create/update request. The
 // pointer/slice fields distinguish "not supplied" (nil, preserve existing) from an
 // explicit value, so a PATCH overlays only what it names. AdministratorPassword is
@@ -130,6 +136,7 @@ type ClusterInput struct {
 	AdministratorPassword *string
 	ServerVersion         *string
 	CreateMode            *string
+	RestoreParameters     *RestoreParameters
 	PublicNetworkAccess   *string
 	PreviewFeatures       []string
 	Compute               *Compute
