@@ -158,6 +158,11 @@ func mergeEncryption(current, patch json.RawMessage) (json.RawMessage, error) {
 		}
 	}
 
+	// An older snapshot can hold a JSON null, which empties the map.
+	if merged == nil {
+		merged = make(map[string]json.RawMessage)
+	}
+
 	for k, v := range sent {
 		if s := string(v); s == jsonNull || s == `""` {
 			delete(merged, k)

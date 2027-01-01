@@ -462,6 +462,11 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.checkBucketCreate(r.Context(), &body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := h.bucket.CreateBucket(r.Context(), body.Name); err != nil {
 		writeErr(w, err)
 		return
@@ -491,6 +496,20 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeResource(w, r, h.bucketView(r, body.Name, h.bucketCreated(r.Context(), body.Name)))
+}
+
+// checkBucketCreate rejects a bad location or storage class before the bucket
+// exists, so that no failed cleanup can leave it behind.
+func (h *Handler) checkBucketCreate(ctx context.Context, body *bucketResource) error {
+	if h.settings == nil {
+		return nil
+	}
+
+	if err := h.settings.ValidateLocationGCS(ctx, body.Location); err != nil {
+		return err
+	}
+
+	return h.settings.ValidateStorageClassGCS(ctx, body.StorageClass)
 }
 
 // defaultMaxBuckets is the buckets.list page size when maxResults is unset.
@@ -701,7 +720,10 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		_ = h.ext.SetBucketAttrsGCS(r.Context(), name, "", body.StorageClass)
 	}
 
-	_ = h.ext.TouchBucket(r.Context(), name)
+	// A retention change has already advanced the metageneration.
+	if body.RetentionPolicy == nil || h.retention == nil {
+		_ = h.ext.TouchBucket(r.Context(), name)
+	}
 
 	writeResource(w, r, h.bucketView(r, name, h.bucketCreated(r.Context(), name)))
 }
@@ -869,7 +891,11 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 				return nil
 			}
 
-			return h.applyRetention(ctx, name, body.RetentionPolicy)
+			if h.retention == nil {
+				return nil
+			}
+
+			return h.applyRetention(ctx, name, body.RetentionPolicy, h.retention.SetBucketRetentionPolicyGCS)
 		},
 		func() error {
 			if body.Cors == nil {

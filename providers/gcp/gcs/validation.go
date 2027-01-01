@@ -67,6 +67,12 @@ func (*Mock) ValidateStorageClassGCS(_ context.Context, class string) error {
 	return validateStorageClass(class)
 }
 
+// ValidateLocationGCS checks the location of a new bucket before the bucket is
+// created.
+func (*Mock) ValidateLocationGCS(_ context.Context, location string) error {
+	return validateLocation(strings.ToUpper(location))
+}
+
 // zoneSuffixPattern is what follows the region in a zone code: "-A", or "-AI1A"
 // for an AI zone.
 var zoneSuffixPattern = regexp.MustCompile(`-(?:AI\d+)?[A-Z]$`)

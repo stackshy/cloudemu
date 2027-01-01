@@ -84,6 +84,7 @@ GCSBucketSettings is object retention, the default event-based hold and the
 - `SetBucketDefaultHoldGCS`
 - `SetBucketExtrasGCS`
 - `ValidateEncryptionGCS`
+- `ValidateLocationGCS`: ValidateLocationGCS checks the location of a new bucket before it is
 - `ValidateStorageClassGCS`
 
 ### GCSComposer
@@ -157,6 +158,7 @@ GCSRetention is the retention policy of a bucket.
 - `LockBucketRetentionPolicyGCS`
 - `LockBucketRetentionPolicyIfGCS`: LockBucketRetentionPolicyIfGCS requires the current bucket metageneration.
 - `SetBucketRetentionPolicyGCS`
+- `SetInitialRetentionPolicyGCS`: SetInitialRetentionPolicyGCS sets the policy of a bucket being created,
 
 ### GCSRewriter
 

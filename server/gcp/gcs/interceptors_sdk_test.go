@@ -1,6 +1,7 @@
 package gcs_test
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/gcs"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // TestSDKInterceptorsOnProvider: an error injected on the provider reaches the
@@ -175,4 +178,55 @@ func TestGCSResumableOperationNames(t *testing.T) {
 	require.Equal(t, "abc", w.Body.String())
 	require.Equal(t, 4, rec.CallCountFor("storage", appendOp))
 	require.Equal(t, 2, rec.CallCountFor("storage", takeOp))
+}
+
+// TestGCSListingReportsACLFailure: a full-projection listing fails when an ACL
+// lookup does, and still omits ACLs under uniform bucket-level access.
+func TestGCSListingReportsACLFailure(t *testing.T) {
+	ctx := context.Background()
+	inj := inject.NewInjector()
+	backend := cloudemu.NewGCP(config.WithInterceptors(inj)).GCS
+	require.NoError(t, backend.CreateBucket(ctx, "acls"))
+	require.NoError(t, backend.PutObject(ctx, "acls", "k", []byte("x"), "", nil))
+
+	h := gcs.New(backend)
+	list := "/storage/v1/b/acls/o?projection=full"
+	injected := errors.New("injected")
+	inj.Set(inject.Rule{Native: "gcs", Operation: "ListACLGCS"}, injected, inject.NewCountdown(1))
+
+	w := serveWrapped(h, http.MethodGet, list, "", "")
+	assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+
+	on := true
+	require.NoError(t, backend.SetBucketIAMConfigGCS(ctx, "acls", &on, ""))
+
+	w = serveWrapped(h, http.MethodGet, list, "", "")
+	assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.NotContains(t, w.Body.String(), `"acl"`)
+}
+
+// TestGCSBucketCreateAndPatchState: a rejected location leaves no bucket even
+// when a delete would fail, and a retention patch advances the metageneration
+// once.
+func TestGCSBucketCreateAndPatchState(t *testing.T) {
+	ctx := context.Background()
+	inj := inject.NewInjector()
+	backend := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithInterceptors(inj)).GCS
+	h := gcs.New(backend)
+	inj.Set(inject.Rule{Native: "gcs", Operation: "DeleteBucket"}, errors.New("injected"), inject.NewCountdown(1))
+
+	w := serveWrapped(h, http.MethodPost, "/storage/v1/b?project=p1", `{"name":"placed","location":"mars-1"}`, "")
+	assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+	_, err := backend.GetBucketGCS(ctx, "placed")
+	assert.True(t, cerrors.IsNotFound(err), "got %v", err)
+
+	w = serveWrapped(h, http.MethodPost, "/storage/v1/b?project=p1",
+		`{"name":"kept","retentionPolicy":{"retentionPeriod":"10"}}`, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"metageneration":"1"`)
+
+	w = serveWrapped(h, http.MethodPatch, "/storage/v1/b/kept", `{"retentionPolicy":{"retentionPeriod":"20"}}`, "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), `"metageneration":"2"`)
 }

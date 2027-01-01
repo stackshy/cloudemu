@@ -82,8 +82,10 @@ func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) err
 		return err
 	}
 
-	if err := h.applyRetention(ctx, body.Name, body.RetentionPolicy); err != nil {
-		return err
+	if h.retention != nil {
+		if err := h.applyRetention(ctx, body.Name, body.RetentionPolicy, h.retention.SetInitialRetentionPolicyGCS); err != nil {
+			return err
+		}
 	}
 
 	if queryBool(r.URL.Query(), "enableObjectRetention") && h.settings != nil {

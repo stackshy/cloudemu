@@ -31465,6 +31465,10 @@
             "name": "ValidateEncryptionGCS"
           },
           {
+            "name": "ValidateLocationGCS",
+            "doc": "ValidateLocationGCS checks the location of a new bucket before it is"
+          },
+          {
             "name": "ValidateStorageClassGCS"
           }
         ]
@@ -31641,6 +31645,10 @@
           },
           {
             "name": "SetBucketRetentionPolicyGCS"
+          },
+          {
+            "name": "SetInitialRetentionPolicyGCS",
+            "doc": "SetInitialRetentionPolicyGCS sets the policy of a bucket being created,"
           }
         ]
       },

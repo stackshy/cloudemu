@@ -14,12 +14,30 @@ var _ driver.GCSRetention = (*Mock)(nil)
 // seconds). A locked policy can only be increased: attempting to shorten or
 // remove it returns driver.GCSReasonRetentionPolicyNotMet. A period of 0 on an unlocked
 // bucket removes the policy. effectiveTime is stamped once, when the policy is
-// first established, and preserved across later increases.
+// first established, and preserved across later increases. The change advances
+// the bucket's metageneration.
 func (m *Mock) SetBucketRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
+	return m.setRetention(bucket, periodSeconds, true)
+}
+
+// SetInitialRetentionPolicyGCS sets the policy that is part of a bucket's
+// creation, so the new bucket stays at its first metageneration.
+//
+//cloudemu:name SetBucketRetentionPolicyGCS
+func (m *Mock) SetInitialRetentionPolicyGCS(_ context.Context, bucket string, periodSeconds int64) error {
+	return m.setRetention(bucket, periodSeconds, false)
+}
+
+func (m *Mock) setRetention(bucket string, periodSeconds int64, advance bool) error {
 	return m.editSettings(bucket, func(s *bucketSettings) error {
 		if s.retentionLocked && periodSeconds < s.retentionPeriod {
 			return cerrors.NewReason(cerrors.PermissionDenied, driver.GCSReasonRetentionPolicyNotMet,
 				"cannot shorten or remove a locked retention policy")
+		}
+
+		if advance {
+			s.metageneration = max(s.metageneration, 1) + 1
+			s.updated = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 		}
 
 		if periodSeconds <= 0 {

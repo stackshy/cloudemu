@@ -1316,6 +1316,21 @@ func (a *API) SetBucketVersioning(ctx context.Context, bucket string, enabled bo
 		func(ctx context.Context) error { return a.Mock.SetBucketVersioning(ctx, bucket, enabled) })
 }
 
+func (a *API) SetInitialRetentionPolicyGCS(ctx context.Context, bucket string, periodSeconds int64) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.SetInitialRetentionPolicyGCS(ctx, bucket, periodSeconds)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "SetBucketRetentionPolicyGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"bucket": bucket, "periodSeconds": periodSeconds} },
+		func(ctx context.Context) error {
+			return a.Mock.SetInitialRetentionPolicyGCS(ctx, bucket, periodSeconds)
+		})
+}
+
 func (a *API) SetLifecycleGCS(ctx context.Context, bucket string, doc []byte) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1473,6 +1488,19 @@ func (a *API) ValidateLifecycleGCS(ctx context.Context, doc []byte) error {
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateLifecycleGCS", CanFail: true},
 		func() map[string]any { return map[string]any{"doc": doc} },
 		func(ctx context.Context) error { return a.Mock.ValidateLifecycleGCS(ctx, doc) })
+}
+
+func (a *API) ValidateLocationGCS(ctx context.Context, location string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ValidateLocationGCS(ctx, location)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "storage", Native: a.native, Operation: "ValidateLocationGCS", CanFail: true},
+		func() map[string]any { return map[string]any{"location": location} },
+		func(ctx context.Context) error { return a.Mock.ValidateLocationGCS(ctx, location) })
 }
 
 func (a *API) ValidatePredefinedACLGCS(ctx context.Context, bucket string, scope string, predefined string) error {

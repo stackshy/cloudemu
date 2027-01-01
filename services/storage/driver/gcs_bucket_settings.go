@@ -8,6 +8,9 @@ import (
 // GCSBucketSettings is object retention, the default event-based hold and the
 // settings a bucket keeps as they were sent.
 type GCSBucketSettings interface {
+	// ValidateLocationGCS checks the location of a new bucket before it is
+	// created.
+	ValidateLocationGCS(ctx context.Context, location string) error
 	ValidateStorageClassGCS(ctx context.Context, class string) error
 	ValidateEncryptionGCS(ctx context.Context, encryption json.RawMessage) error
 	ReplaceBucketExtrasGCS(ctx context.Context, bucket string, settings map[string]json.RawMessage) error

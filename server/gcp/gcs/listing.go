@@ -62,7 +62,11 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 
 	for i := range result.Objects {
 		item := toObjectResourceFromInfo(&result.Objects[i], bucket, r)
-		h.withObjectACL(r, &item)
+		if err := h.addObjectACL(r, &item); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		out.Items = append(out.Items, item)
 	}
 

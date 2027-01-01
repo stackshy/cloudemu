@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -9,6 +10,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
@@ -1221,4 +1224,59 @@ func TestCheckUploadChunkGCS(t *testing.T) {
 func sizeProblem(got, want int, contentRange string) string {
 	return fmt.Sprintf("Invalid request. There were %d byte(s) in the request body. "+
 		"There should have been %d byte(s) according to the Content-Range header %q.", got, want, contentRange)
+}
+
+// TestNullEncryptionFromOldSnapshot: an older writer could save a JSON null
+// encryption setting, which a later key update must replace.
+func TestNullEncryptionFromOldSnapshot(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newClockMock(t)
+	require.NoError(t, src.editSettings("bkt", func(s *bucketSettings) error {
+		s.extras = map[string]json.RawMessage{extraEncryption: json.RawMessage("null")}
+		return nil
+	}))
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
+	require.NoError(t, err)
+
+	dst, _ := newClockMock(t)
+	require.NoError(t, dst.Restore(ctx, seg))
+
+	const key = `{"defaultKmsKeyName":"projects/p/locations/us/keyRings/r/cryptoKeys/k"}`
+	require.NoError(t, dst.SetBucketExtrasGCS(ctx, "bkt", map[string]json.RawMessage{extraEncryption: json.RawMessage(key)}))
+
+	_, extras, err := dst.BucketSettingsGCS(ctx, "bkt")
+	require.NoError(t, err)
+	assert.JSONEq(t, key, string(extras[extraEncryption]))
+}
+
+// TestBucketIAMConditionsNeedUniformAccess: a conditional binding is accepted
+// only on a bucket with uniform bucket-level access.
+func TestBucketIAMConditionsNeedUniformAccess(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockMock(t)
+	policy := []byte(`{"version":3,"bindings":[{"role":"roles/storage.objectViewer",` +
+		`"members":["user:a@example.com"],"condition":{"title":"t","expression":"true"}}]}`)
+
+	_, err := m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", policy)
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+
+	on := true
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bkt", &on, ""))
+
+	_, err = m.CompareAndSetBucketIAMPolicy(ctx, "bkt", "", policy)
+	require.NoError(t, err)
+}
+
+// TestValidateLocation: a create can check its location before the bucket
+// exists.
+func TestValidateLocation(t *testing.T) {
+	m, _ := newClockMock(t)
+
+	for _, ok := range []string{"", "us-central1", "EU"} {
+		assert.NoError(t, m.ValidateLocationGCS(context.Background(), ok))
+	}
+
+	err := m.ValidateLocationGCS(context.Background(), "mars-1")
+	assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
 }

@@ -52,3 +52,14 @@ func (h *Handler) iamConfigView(ctx context.Context, bucket string) *iamConfigur
 
 	return cfg
 }
+
+// uniformAccess reports whether the bucket has uniform bucket-level access on.
+func (h *Handler) uniformAccess(ctx context.Context, bucket string) bool {
+	if h.iamCfg == nil {
+		return false
+	}
+
+	enabled, _, _, err := h.iamCfg.BucketIAMConfigGCS(ctx, bucket)
+
+	return err == nil && enabled
+}
