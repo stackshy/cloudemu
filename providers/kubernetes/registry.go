@@ -118,13 +118,18 @@ func (r *registry) storeForKey(key string) *registryStore {
 }
 
 // addStore materializes a store for a (CRD-defined) kind if absent. Idempotent:
-// re-applying a CRD keeps the existing store and its objects.
+// re-applying a CRD keeps the existing store and its objects, and takes over
+// the categories. The def is replaced, not changed: readers hold it without mu.
 func (r *registry) addStore(d *resourceDef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	key := regKey(d.group, d.version, d.plural)
-	if _, ok := r.stores[key]; ok {
+	if st, ok := r.stores[key]; ok {
+		def := *st.def
+		def.categories = d.categories
+		r.stores[key] = &registryStore{def: &def, items: st.items, watch: st.watch}
+
 		return
 	}
 
