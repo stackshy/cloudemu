@@ -335,6 +335,10 @@ func TestRecordNameInsideZone(t *testing.T) {
 		{zone: "example.com", name: "example.com.other.org", refused: true},
 		{zone: `a\056b.example`, name: `x.a\056b.example`},
 		{zone: `a\056b.example`, name: `x.a\134056b.example`, refused: true},
+		{zone: `a\b.example`, name: `x.a\134b.example`},
+		{zone: `a\134b.example`, name: `x.a\b.example`},
+		{zone: `\200.example`, name: `x.\200.example`},
+		{zone: `\200.example`, name: `x.\201.example`, refused: true},
 	}
 
 	for _, action := range []driver.RecordChangeAction{driver.RecordCreate, driver.RecordUpsert} {

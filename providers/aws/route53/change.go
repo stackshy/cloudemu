@@ -2,7 +2,6 @@ package route53
 
 import (
 	"context"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -275,26 +274,43 @@ func sameDNSName(a, b string) bool {
 	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
 }
 
-// octalEscape matches the \ooo form Route 53 writes special characters in.
-var octalEscape = regexp.MustCompile(`\\[0-3][0-7]{2}`)
+// zoneMatchName writes a name so that two spellings of it compare equal: the
+// \ooo escapes become the bytes they stand for, ASCII letters become lower case
+// and the trailing dot goes. An escaped dot stays escaped, because it is part of
+// a label and not the end of one. Every backslash is written as an escape, so a
+// literal one equals \134.
+func zoneMatchName(name string) string {
+	name = strings.TrimSuffix(name, ".")
+	out := make([]byte, 0, len(name))
 
-// unescapeName writes the \ooo escapes of a name as the characters they stand
-// for, so "0\057" equals "0/". An escaped dot stays escaped: it is part of a
-// label, not the end of one. So does a backslash, which could start an escape.
-func unescapeName(name string) string {
-	return octalEscape.ReplaceAllStringFunc(name, func(esc string) string {
-		ch, err := strconv.ParseUint(esc[1:], 8, 8)
-		if err != nil || ch == '.' || ch == '\\' {
-			return esc
+	for i := 0; i < len(name); i++ {
+		ch, escaped := name[i], false
+
+		if ch == '\\' && i+3 < len(name) {
+			if v, err := strconv.ParseUint(name[i+1:i+4], 8, 8); err == nil {
+				ch, escaped = byte(v), true
+				i += 3
+			}
 		}
 
-		return string([]byte{byte(ch)})
-	})
+		switch {
+		case ch == '\\':
+			out = append(out, `\134`...)
+		case ch == '.' && escaped:
+			out = append(out, `\056`...)
+		case ch >= 'A' && ch <= 'Z':
+			out = append(out, ch-'A'+'a')
+		default:
+			out = append(out, ch)
+		}
+	}
+
+	return string(out)
 }
 
 // inZone reports whether a record name is the zone's own name or below it.
 func inZone(name, zoneName string) bool {
-	name, zoneName = nameKey(unescapeName(name)), nameKey(unescapeName(zoneName))
+	name, zoneName = zoneMatchName(name), zoneMatchName(zoneName)
 
 	return name == zoneName || strings.HasSuffix(name, "."+zoneName)
 }
