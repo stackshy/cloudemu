@@ -22,6 +22,9 @@ func bucketIAMPolicyEtag(raw []byte) string {
 	return riamdriver.InitialEtag()
 }
 
+// kindPolicy is the resource kind of a bucket IAM policy.
+const kindPolicy = "storage#policy"
+
 // stampIAMPolicy sets the server-owned fields on a validated bucket policy.
 func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
 	var doc map[string]any
@@ -29,9 +32,10 @@ func stampIAMPolicy(raw []byte, bucket, etag string) ([]byte, error) {
 		return nil, err
 	}
 
-	doc["kind"] = "storage#policy"
+	doc["kind"] = kindPolicy
 	doc["resourceId"] = "projects/_/buckets/" + bucket
 	doc["etag"] = etag
+
 	if _, ok := doc["bindings"]; !ok {
 		doc["bindings"] = []any{}
 	}
@@ -51,7 +55,7 @@ func defaultBucketIAMPolicy(bucket, project string) ([]byte, error) {
 	viewers := []string{"projectViewer:" + project}
 
 	return json.Marshal(map[string]any{
-		"kind":       "storage#policy",
+		"kind":       kindPolicy,
 		"resourceId": "projects/_/buckets/" + bucket,
 		"version":    1,
 		"bindings": []binding{

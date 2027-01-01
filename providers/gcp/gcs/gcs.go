@@ -796,6 +796,7 @@ func (m *Mock) removeObject(
 	defer release()
 
 	current, exists := bkt.objects.Get(key)
+
 	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
 		return objectChange{}, err
 	}

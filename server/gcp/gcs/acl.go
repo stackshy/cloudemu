@@ -146,8 +146,10 @@ func (h *Handler) aclEntity(w http.ResponseWriter, r *http.Request, t aclTarget,
 
 	switch r.Method {
 	case http.MethodGet:
-		var raw []byte
-		var err error
+		var (
+			raw []byte
+			err error
+		)
 
 		if t.generation != 0 {
 			raw, err = h.acl.GetObjectACLGCS(r.Context(), t.bucket, t.object, entity, t.generation)
@@ -196,8 +198,10 @@ func (h *Handler) writeACLRaw(w http.ResponseWriter, r *http.Request, t aclTarge
 }
 
 func (h *Handler) listACL(w http.ResponseWriter, r *http.Request, t aclTarget) {
-	var raw []byte
-	var err error
+	var (
+		raw []byte
+		err error
+	)
 
 	if t.generation != 0 {
 		raw, err = h.acl.ListObjectACLGCS(r.Context(), t.bucket, t.object, t.generation)

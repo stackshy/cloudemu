@@ -75,6 +75,7 @@ func (h *Handler) startResumable(w http.ResponseWriter, r *http.Request, bucket 
 // readResumableMetadata decodes optional JSON without discarding malformed bodies.
 func readResumableMetadata(w http.ResponseWriter, r *http.Request) (uploadMetadata, bool) {
 	var meta uploadMetadata
+
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxPutBodyBytes))
 	if err != nil {
 		writeErr(w, cerrors.New(cerrors.InvalidArgument, "could not read body: "+err.Error()))
@@ -124,8 +125,10 @@ func (h *Handler) uploadResumableChunk(w http.ResponseWriter, r *http.Request, i
 	}
 
 	var chunk *storagedriver.GCSUploadChunk
+
 	if r.Header.Values("Content-Range") != nil {
 		raw := r.Header.Get("Content-Range")
+
 		start, end, total, ok := parseContentRange(raw)
 		if !ok {
 			writeErr(w, cerrors.New(cerrors.InvalidArgument, "malformed Content-Range"))

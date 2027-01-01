@@ -145,6 +145,7 @@ func (m *Mock) StartResumableUpload(ctx context.Context, up *driver.ResumableUpl
 // until the caller takes the upload.
 func (m *Mock) AppendResumableUpload(ctx context.Context, id string, offset int64, data []byte) (int64, error) {
 	chunk := &driver.GCSUploadChunk{Start: offset, End: offset + int64(len(data)) - 1, Total: -1}
+
 	progress, err := m.AppendResumableChunk(ctx, id, chunk, data)
 	if err != nil {
 		return 0, err
@@ -167,7 +168,9 @@ func (m *Mock) AppendResumableChunk(
 	}
 
 	held, size := u.body.Len(), int64(len(data))
-	if err = checkUploadChunk(chunk, size, held); err != nil {
+
+	err = checkUploadChunk(chunk, size, held)
+	if err != nil {
 		return nil, err
 	}
 
@@ -186,6 +189,7 @@ func (m *Mock) AppendResumableChunk(
 	result := &driver.ResumableProgress{Stored: u.body.Len()}
 	if result.Stored == total {
 		delete(m.resumables.sessions, id)
+
 		result.Target, _ = memstore.CloneTree(u.target).(*driver.ResumableUpload)
 		result.Data = u.body.Bytes()
 	}

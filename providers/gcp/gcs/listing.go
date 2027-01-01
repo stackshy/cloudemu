@@ -269,6 +269,7 @@ func walkFilteredNames[V any](names pagination.Ranger[V], f *listFilter, from st
 	prefix func(string) bool, object func(pagination.Name[V]) bool) {
 	o := f.opts
 	sel := pagination.Names{Prefix: o.Prefix, From: max(from, o.StartOffset), Delimiter: o.Delimiter}
+
 	if f.glob != nil {
 		sel.Delimiter = ""
 	}
@@ -276,30 +277,45 @@ func walkFilteredNames[V any](names pagination.Ranger[V], f *listFilter, from st
 	lastPrefix := from
 
 	pagination.WalkNames(names, sel, func(n pagination.Name[V]) bool {
-		if o.EndOffset != "" && n.Key >= o.EndOffset {
+		switch {
+		case o.EndOffset != "" && n.Key >= o.EndOffset:
 			return false
+		case n.CommonPrefix != "":
+			more, item := f.commonPrefix(n.CommonPrefix, n.Key, lastPrefix, prefix)
+
+			return more && (!item || object(n))
 		}
 
-		if n.CommonPrefix != "" {
-			if n.CommonPrefix > lastPrefix && !prefix(n.CommonPrefix) {
-				return false
-			}
+		more, item := f.name(n.Key, &lastPrefix, prefix)
 
-			return n.CommonPrefix != n.Key || !f.trailingIncluded(n.Key) || object(n)
-		}
-
-		if o.Delimiter != "" && f.glob != nil {
-			if !f.walkPrefixes(n.Key, &lastPrefix, prefix) {
-				return false
-			}
-
-			if strings.HasSuffix(n.Key, o.Delimiter) && !f.trailingIncluded(n.Key) {
-				return true
-			}
-		}
-
-		return !f.globMatches(n.Key) || object(n)
+		return more && (!item || object(n))
 	})
+}
+
+// commonPrefix emits the prefix of a subtree the walk skips. It reports whether
+// to go on, and whether the name is also listed as an item.
+func (f *listFilter) commonPrefix(dir, key, last string, emit func(string) bool) (more, item bool) {
+	if dir > last && !emit(dir) {
+		return false, false
+	}
+
+	return true, dir == key && f.trailingIncluded(key)
+}
+
+// name emits the prefixes a glob match has above key. It reports whether to go
+// on, and whether key is listed as an item.
+func (f *listFilter) name(key string, last *string, emit func(string) bool) (more, item bool) {
+	if f.opts.Delimiter != "" && f.glob != nil {
+		if !f.walkPrefixes(key, last, emit) {
+			return false, false
+		}
+
+		if strings.HasSuffix(key, f.opts.Delimiter) && !f.trailingIncluded(key) {
+			return true, false
+		}
+	}
+
+	return true, f.globMatches(key)
 }
 
 // walkPrefixes emits each matching directory once, including nested matches.

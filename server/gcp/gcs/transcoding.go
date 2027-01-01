@@ -71,6 +71,7 @@ func writeDecompressed(w http.ResponseWriter, info *storagedriver.ObjectInfo, da
 
 	setDecompressedHeaders(w, info)
 	w.WriteHeader(http.StatusOK)
+
 	if head {
 		return true
 	}
