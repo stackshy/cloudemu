@@ -442,6 +442,34 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 	return m.updateFunction(ctx, name, cfg)
 }
 
+// deployUpdate re-deploys to the engine with the post-merge runtime and handler,
+// so the function runs the new code, not the stale deployment. It returns the
+// deployed code, which is empty when nothing was deployed.
+func (m *Mock) deployUpdate(
+	ctx context.Context, key string, fd *funcData, info *driver.FunctionInfo, cfg *driver.FunctionConfig,
+) (code []byte, framework string, backed bool, err error) {
+	code, framework = cfg.Code, cfg.Framework
+
+	// New settings of a deployed function need the kept package deployed again.
+	if len(code) == 0 && fd.engineBacked && fd.code.Len() > 0 && changesExecution(&fd.info, info) {
+		code, framework = fd.code.Bytes(), fd.framework
+	}
+
+	if len(code) == 0 {
+		return nil, framework, fd.engineBacked, nil
+	}
+
+	backed, err = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+		Name: key, Runtime: info.Runtime, Handler: info.Handler, Framework: framework,
+		Code: code, Environment: info.Environment, Timeout: info.Timeout,
+	})
+	if err != nil {
+		return nil, "", false, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", info.Name, err)
+	}
+
+	return code, framework, backed, nil
+}
+
 // updateFunction writes a deploy of either generation to the portable function.
 //
 //nolint:gocritic // hugeParam: works on its own copy.
@@ -459,30 +487,15 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 	applyConfigUpdates(&info, cfg)
 	info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
-	// A code update re-deploys to the engine using the post-merge runtime/handler
-	// so the function runs the new code, not the stale deployment. This external
-	// call happens outside the store lock (Deploy may be slow), based on the fd
-	// snapshot read above; the write-back below is what must be atomic.
-	backed := fd.engineBacked
-	deployed := false
-	code, framework := cfg.Code, cfg.Framework
-
-	// New settings of a deployed function need the kept package deployed again.
-	if len(code) == 0 && fd.engineBacked && fd.code.Len() > 0 && changesExecution(&fd.info, &info) {
-		code, framework = fd.code.Bytes(), fd.framework
+	// This external call happens outside the store lock (Deploy may be slow),
+	// based on the fd snapshot read above; the write-back below is what must be
+	// atomic.
+	code, framework, backed, err := m.deployUpdate(ctx, key, &fd, &info, &cfg)
+	if err != nil {
+		return nil, err
 	}
 
-	if len(code) > 0 {
-		backed, err = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
-			Name: key, Runtime: info.Runtime, Handler: info.Handler, Framework: framework,
-			Code: code, Environment: info.Environment, Timeout: info.Timeout,
-		})
-		if err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", info.Name, err)
-		}
-
-		deployed = true
-	}
+	deployed := len(code) > 0
 
 	// Update applies the merge under the store's write lock, so a concurrent
 	// DeleteFunction (Get+Delete) can't be interleaved between our read and this

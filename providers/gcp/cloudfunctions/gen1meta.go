@@ -113,7 +113,7 @@ func mergeAndCheckGen1(stored, patch *driver.Gen1Metadata, mask updateMask) (dri
 // HoldGen1Function implements driver.GCPFunctions. A patch is checked, deployed
 // and recorded in three calls; holding the function makes them one step.
 //
-//cloudemu:nointercept serialises the patches of one function; no Cloud Functions operation
+//cloudemu:nointercept serializes the patches of one function; no Cloud Functions operation
 func (m *Mock) HoldGen1Function(ctx context.Context, name string) (release func()) {
 	return m.gen1Patches.HoldKeys(ctx, name)
 }

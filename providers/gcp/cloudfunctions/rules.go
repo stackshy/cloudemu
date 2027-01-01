@@ -533,7 +533,7 @@ func checkGen1Deploy(meta *driver.Gen1Metadata) error {
 }
 
 // gen1TimeoutPattern is a protobuf JSON Duration that is not negative.
-var gen1TimeoutPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,9})?s$`)
+var gen1TimeoutPattern = regexp.MustCompile(`^\d+(\.\d{1,9})?s$`)
 
 // checkGen1Timeout rejects a timeout of the metadata that is no Duration in the
 // published range. An empty one is unset.

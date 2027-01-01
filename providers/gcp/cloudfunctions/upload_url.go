@@ -201,8 +201,8 @@ func (m *Mock) storeUpload(ctx context.Context, project, token string, code []by
 	case cerrors.IsInvalidArgument(err):
 		return false, nil
 	case cerrors.IsAlreadyExists(err):
-		if err := m.checkUploadBucket(ctx, project, target.Bucket); err != nil {
-			return false, err
+		if owned := m.checkUploadBucket(ctx, project, target.Bucket); owned != nil {
+			return false, owned
 		}
 	case err != nil:
 		return false, err
