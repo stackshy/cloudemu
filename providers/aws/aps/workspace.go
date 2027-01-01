@@ -33,6 +33,10 @@ func (m *Mock) CreateWorkspace(ctx context.Context, in *driver.CreateWorkspaceIn
 		return nil, err
 	}
 
+	if err := checkTags(in.Tags); err != nil {
+		return nil, err
+	}
+
 	now := m.now()
 
 	return idempotency.Do(ctx, m.workspaceTokens, in.ClientToken, now, m.DescribeWorkspace,
@@ -99,11 +103,17 @@ func (m *Mock) UpdateWorkspaceAlias(ctx context.Context, workspaceID, alias stri
 		return err
 	}
 
-	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
-		w.Alias = alias
+	_, err = updateOnce(ctx, m, []string{"update-alias", workspaceID},
+		func() (driver.Workspace, error) { return m.getWorkspace(workspaceID) },
+		func() (driver.Workspace, error) {
+			return driver.Workspace{}, m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
+				w.Alias = alias
 
-		return nil
-	})
+				return nil
+			})
+		})
+
+	return err
 }
 
 // DeleteWorkspace removes a workspace and all of its child resources. Scrapers

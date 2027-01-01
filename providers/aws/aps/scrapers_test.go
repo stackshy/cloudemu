@@ -230,6 +230,10 @@ func TestScrapeConfigurationValidation(t *testing.T) {
 		{"api server with a word for a port", job("static_configs: [{targets: ['kubernetes.default.svc:invalid']}]"), false, true},
 		{"api server with a port out of range", job("static_configs: [{targets: ['kubernetes.default.svc:65536']}]"), false, true},
 		{"api server with no port number", job("static_configs: [{targets: ['kubernetes.default.svc:']}]"), false, true},
+		{"discovery that is not a list", job("kubernetes_sd_configs: true"), false, false},
+		{"discovery with a scalar entry", job("kubernetes_sd_configs: [pod]"), false, false},
+		{"discovery from an alias", "scrape_configs:\n  - job_name: a\n    kubernetes_sd_configs: &sd [{role: pod}]\n" +
+			"  - job_name: b\n    kubernetes_sd_configs: *sd\n", true, true},
 		{"host target", job("static_configs: [{targets: ['db.example.com:9100']}]"), false, true},
 		{"dns discovery", job("dns_sd_configs: [{names: [a]}]"), false, true},
 		{"ec2 discovery", job("ec2_sd_configs: [{region: us-east-1}]"), false, false},

@@ -32,17 +32,23 @@ type QueryLoggingConfiguration struct {
 }
 
 // QueryLoggingConfigurationInput is the input to Create- and
-// UpdateQueryLoggingConfiguration. ClientToken is only used on create.
+// UpdateQueryLoggingConfiguration.
 type QueryLoggingConfigurationInput struct {
 	WorkspaceID  string
 	Destinations []QueryLoggingDestination
 	ClientToken  string
 }
 
-// LabelSetLimit caps the active series matching one label set. An empty LabelSet
-// is the default bucket: series that match no other label set.
+// LabelSetLimit caps the active series matching one label set. Both members are
+// required, so nil means missing. An empty LabelSet is the default bucket: series
+// that match no other label set.
 type LabelSetLimit struct {
-	LabelSet  map[string]string
+	LabelSet map[string]string
+	Limits   *LabelSetLimits
+}
+
+// LabelSetLimits are the limits of one label set.
+type LabelSetLimits struct {
 	MaxSeries *int64
 }
 

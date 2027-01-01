@@ -5,8 +5,8 @@ import "context"
 type clientTokenKey struct{}
 
 // WithClientToken returns a copy of ctx carrying the client token a request was
-// sent with. Every APS write takes one, but only a create replays by it, so the
-// other operations have no parameter for it. The service checks the format of a
+// sent with. Most APS writes take one. The inputs of the creates have it as a
+// member too; the other operations only have it here. The service checks the format of a
 // token that is present, the empty one included, on every operation that takes
 // one.
 func WithClientToken(ctx context.Context, token string) context.Context {

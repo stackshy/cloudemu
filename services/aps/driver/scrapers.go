@@ -101,9 +101,11 @@ type Scraper struct {
 	Logging *ScraperLoggingConfiguration
 }
 
-// CreateScraperInput is the input to CreateScraper.
+// CreateScraperInput is the input to CreateScraper. AliasSet reports that the
+// request names an alias: an empty Alias is then an error.
 type CreateScraperInput struct {
 	Alias             string
+	AliasSet          bool
 	ConfigurationBlob string
 	Source            ScraperSource
 	Destination       ScraperDestination
@@ -116,10 +118,12 @@ type CreateScraperInput struct {
 // UpdateScraperInput is the input to UpdateScraper. An empty or nil member is
 // left unchanged, except that a new Destination without a RoleConfiguration
 // drops the scraper's role configuration, and a non-nil empty Exporters removes
-// the exporter.
+// the exporter. AliasSet reports that the request names an alias: an empty Alias
+// is then an error.
 type UpdateScraperInput struct {
 	ScraperID         string
 	Alias             string
+	AliasSet          bool
 	ConfigurationBlob string
 	Destination       *ScraperDestination
 	Exporters         []ScraperExporter

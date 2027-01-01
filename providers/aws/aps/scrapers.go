@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -21,6 +22,9 @@ const (
 	maxScraperGroups      = 5
 	maxScraperExporters   = 1
 	maxKafkaFilterLen     = 256
+	maxNetworkIDLen       = 255
+	maxFilterValues       = 20
+	maxFilterValueLen     = 256
 	scraperIDPrefix       = "s-"
 	fieldSource           = "source"
 	fieldDestination      = "destination"
@@ -37,8 +41,8 @@ const (
 )
 
 var (
-	clusterArnPattern   = regexp.MustCompile(`^arn:aws[-a-z]*:eks:[-a-z0-9]+:\d{12}:cluster/.+$`)
-	workspaceArnPattern = regexp.MustCompile(`^arn:aws[-a-z]*:aps:[-a-z0-9]+:(\d{12}):workspace/(.+)$`)
+	clusterArnPattern   = regexp.MustCompile(`^arn:aws[-a-z]*:eks:([-a-z0-9]+):\d{12}:cluster/.+$`)
+	workspaceArnPattern = regexp.MustCompile(`^arn:aws[-a-z]*:aps:([-a-z0-9]+):(\d{12}):workspace/(.+)$`)
 	datasetArnPattern   = regexp.MustCompile(`^arn:aws[-a-z]*:cloudwatch:[-a-z0-9]+:\d{12}:dataset/.+$`)
 	domainArnPattern    = regexp.MustCompile(`^arn:aws[-a-z]*:es:[-a-z0-9]+:\d{12}:domain/.+$`)
 	kafkaArnPattern     = regexp.MustCompile(`^arn:aws[-a-z]*:kafka:[-a-z0-9]+:\d{12}:cluster/.+$`)
@@ -117,11 +121,15 @@ func (m *Mock) CreateScraper(ctx context.Context, in *driver.CreateScraperInput)
 		return nil, err
 	}
 
-	if err := checkScraperAlias(in.Alias); err != nil {
+	if err := checkScraperAlias(in.Alias, in.AliasSet); err != nil {
 		return nil, err
 	}
 
-	if err := checkSource(in.Source); err != nil {
+	if err := m.checkSource(in.Source); err != nil {
+		return nil, err
+	}
+
+	if err := checkTags(in.Tags); err != nil {
 		return nil, err
 	}
 
@@ -178,10 +186,16 @@ func (m *Mock) UpdateScraper(ctx context.Context, in *driver.UpdateScraperInput)
 		return nil, err
 	}
 
-	if err := checkScraperAlias(in.Alias); err != nil {
+	if err := checkScraperAlias(in.Alias, in.AliasSet); err != nil {
 		return nil, err
 	}
 
+	return updateOnce(ctx, m, []string{"update-scraper", in.ScraperID},
+		func() (*driver.Scraper, error) { return m.DescribeScraper(ctx, in.ScraperID) },
+		func() (*driver.Scraper, error) { return m.modifyScraper(in) })
+}
+
+func (m *Mock) modifyScraper(in *driver.UpdateScraperInput) (*driver.Scraper, error) {
 	if _, err := m.getScraper(in.ScraperID); err != nil {
 		return nil, err
 	}
@@ -278,12 +292,8 @@ func (m *Mock) ListScrapers(
 		return nil, "", err
 	}
 
-	for key := range filters {
-		switch key {
-		case driver.ScraperFilterStatus, driver.ScraperFilterSourceArn, driver.ScraperFilterDestinationArn, driver.ScraperFilterAlias:
-		default:
-			return nil, "", validation("filters", "unsupported filter key %q, use status, sourceArn, destinationArn or alias", key)
-		}
+	if err := checkFilters(filters); err != nil {
+		return nil, "", err
 	}
 
 	stored := m.scrapers.SortedValues()
@@ -298,6 +308,28 @@ func (m *Mock) ListScrapers(
 	start, end, next := paginate(len(filtered), page)
 
 	return filtered[start:end], next, nil
+}
+
+func checkFilters(filters map[string][]string) error {
+	for key, values := range filters {
+		switch key {
+		case driver.ScraperFilterStatus, driver.ScraperFilterSourceArn, driver.ScraperFilterDestinationArn, driver.ScraperFilterAlias:
+		default:
+			return validation("filters", "unsupported filter key %q, use status, sourceArn, destinationArn or alias", key)
+		}
+
+		if len(values) == 0 || len(values) > maxFilterValues {
+			return validation("filters", "filter %s must have 1 to %d values", key, maxFilterValues)
+		}
+
+		for _, v := range values {
+			if v == "" || utf8.RuneCountInString(v) > maxFilterValueLen {
+				return validation("filters", "a value of filter %s must be 1 to %d characters long", key, maxFilterValueLen)
+			}
+		}
+	}
+
+	return nil
 }
 
 func matchesFilters(s *driver.Scraper, filters map[string][]string) bool {
@@ -332,8 +364,8 @@ func matchesFilters(s *driver.Scraper, filters map[string][]string) bool {
 }
 
 // checkScraperAlias checks the optional alias of a scraper.
-func checkScraperAlias(alias string) error {
-	if alias == "" {
+func checkScraperAlias(alias string, set bool) error {
+	if alias == "" && !set {
 		return nil
 	}
 
@@ -354,7 +386,7 @@ func checkScraper(s *driver.Scraper) error {
 	return checkScrapeConfiguration(s.ConfigurationBlob, s.Source, s.Exporters)
 }
 
-func checkSource(s driver.ScraperSource) error {
+func (m *Mock) checkSource(s driver.ScraperSource) error {
 	if (s.EKS == nil) == (s.VPC == nil) {
 		return validation(fieldSource, "source must have exactly one of eksConfiguration and vpcConfiguration")
 	}
@@ -367,8 +399,8 @@ func checkSource(s driver.ScraperSource) error {
 		return checkNetworking(s.VPC.SubnetIDs, s.VPC.SecurityGroupIDs)
 	}
 
-	if !clusterArnPattern.MatchString(s.EKS.ClusterArn) {
-		return validation("clusterArn", "clusterArn %q is not an Amazon EKS cluster ARN", s.EKS.ClusterArn)
+	if arn := clusterArnPattern.FindStringSubmatch(s.EKS.ClusterArn); len(arn) == 0 || arn[1] != m.opts.Region {
+		return validation("clusterArn", "clusterArn %q is not an Amazon EKS cluster ARN in region %s", s.EKS.ClusterArn, m.opts.Region)
 	}
 
 	return checkNetworking(s.EKS.SubnetIDs, s.EKS.SecurityGroupIDs)
@@ -379,19 +411,21 @@ func checkNetworking(subnets, groups []string) error {
 		return validation("subnetIds", "subnetIds must have 1 to %d entries", maxScraperSubnets)
 	}
 
-	if len(groups) > maxScraperGroups {
-		return validation("securityGroupIds", "securityGroupIds must have at most %d entries", maxScraperGroups)
+	if len(groups) > maxScraperGroups || (groups != nil && len(groups) == 0) {
+		return validation("securityGroupIds", "securityGroupIds must have 1 to %d entries when present", maxScraperGroups)
 	}
 
-	for _, id := range subnets {
-		if !subnetPattern.MatchString(id) {
-			return validation("subnetIds", "invalid subnet id %q", id)
-		}
+	if err := checkNetworkIDs("subnetIds", subnets, subnetPattern); err != nil {
+		return err
 	}
 
-	for _, id := range groups {
-		if !groupPattern.MatchString(id) {
-			return validation("securityGroupIds", "invalid security group id %q", id)
+	return checkNetworkIDs("securityGroupIds", groups, groupPattern)
+}
+
+func checkNetworkIDs(field string, ids []string, pattern *regexp.Regexp) error {
+	for _, id := range ids {
+		if len(id) > maxNetworkIDLen || !pattern.MatchString(id) {
+			return validation(field, "invalid id %q in %s", id, field)
 		}
 	}
 
@@ -414,11 +448,11 @@ func (m *Mock) checkDestination(d driver.ScraperDestination) error {
 	}
 
 	arn := workspaceArnPattern.FindStringSubmatch(d.AMP.WorkspaceArn)
-	if arn == nil {
-		return validation("workspaceArn", "workspaceArn %q is not a workspace ARN", d.AMP.WorkspaceArn)
+	if len(arn) == 0 || arn[1] != m.opts.Region {
+		return validation("workspaceArn", "workspaceArn %q is not a workspace ARN in region %s", d.AMP.WorkspaceArn, m.opts.Region)
 	}
 
-	if account, id := arn[1], arn[2]; account == m.opts.AccountID && !m.workspaces.Has(id) {
+	if account, id := arn[2], arn[3]; account == m.opts.AccountID && !m.workspaces.Has(id) {
 		return workspaceNotFound(id)
 	}
 

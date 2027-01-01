@@ -53,7 +53,8 @@ func (h *Handler) createScraper(w http.ResponseWriter, r *http.Request) {
 	}
 
 	in := &driver.CreateScraperInput{
-		Alias:             req.Alias,
+		Alias:             stringOrEmpty(req.Alias),
+		AliasSet:          req.Alias != nil,
 		ConfigurationBlob: req.ScrapeConfiguration.ConfigurationBlob,
 		Source:            driver.ScraperSource{EKS: (*driver.EKSSource)(req.Source.EKS), VPC: (*driver.VPCSource)(req.Source.VPC)},
 		Exporters:         mapSlice(req.Exporters, exporterToDriver),
@@ -80,7 +81,8 @@ func (h *Handler) updateScraper(w http.ResponseWriter, r *http.Request, id strin
 
 	s, err := h.aps.UpdateScraper(ctx, &driver.UpdateScraperInput{
 		ScraperID:         id,
-		Alias:             req.Alias,
+		Alias:             stringOrEmpty(req.Alias),
+		AliasSet:          req.Alias != nil,
 		ConfigurationBlob: req.ScrapeConfiguration.ConfigurationBlob,
 		Destination:       destinationToDriver(req.Destination),
 		Exporters:         mapSlice(req.Exporters, exporterToDriver),
@@ -165,6 +167,14 @@ func scraperToWire(s *driver.Scraper) scraperJSON {
 		Exporters:         mapSlice(s.Exporters, exporterToWire),
 		RoleConfiguration: (*roleConfigurationJSON)(s.RoleConfiguration),
 	}
+}
+
+func stringOrEmpty(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
 }
 
 func destinationToDriver(d *destinationJSON) *driver.ScraperDestination {

@@ -63,6 +63,12 @@ func (m *Mock) UpdateLoggingConfiguration(
 		return nil, err
 	}
 
+	return updateOnce(ctx, m, []string{"update-logging", workspaceID},
+		func() (*driver.LoggingConfiguration, error) { return m.DescribeLoggingConfiguration(ctx, workspaceID) },
+		func() (*driver.LoggingConfiguration, error) { return m.updateLogging(workspaceID, logGroupArn) })
+}
+
+func (m *Mock) updateLogging(workspaceID, logGroupArn string) (*driver.LoggingConfiguration, error) {
 	var result *driver.LoggingConfiguration
 
 	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {

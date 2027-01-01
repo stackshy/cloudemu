@@ -28,12 +28,7 @@ func (h *Handler) describeWorkspaceConfiguration(w http.ResponseWriter, r *http.
 
 	limits := make([]labelSetJSON, len(cfg.LimitsPerLabelSet))
 	for i, l := range cfg.LimitsPerLabelSet {
-		limits[i] = labelSetJSON{LabelSet: l.LabelSet, Limits: labelSetLimitsJSON{MaxSeries: l.MaxSeries}}
-
-		// labelSet is a required member, also for the default bucket.
-		if l.LabelSet == nil {
-			limits[i].LabelSet = map[string]string{}
-		}
+		limits[i] = labelSetJSON{LabelSet: l.LabelSet, Limits: (*labelSetLimitsJSON)(l.Limits)}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]workspaceConfigurationJSON{"workspaceConfiguration": {
@@ -59,7 +54,7 @@ func (h *Handler) updateWorkspaceConfiguration(w http.ResponseWriter, r *http.Re
 		OutOfOrderTimeWindowInSeconds: req.OutOfOrderTimeWindowInSeconds,
 		RuleQueryOffsetInSeconds:      req.RuleQueryOffsetInSeconds,
 		LimitsPerLabelSet: mapSlice(req.LimitsPerLabelSet, func(l *labelSetJSON) driver.LabelSetLimit {
-			return driver.LabelSetLimit{LabelSet: l.LabelSet, MaxSeries: l.Limits.MaxSeries}
+			return driver.LabelSetLimit{LabelSet: l.LabelSet, Limits: (*driver.LabelSetLimits)(l.Limits)}
 		}),
 	})
 	if err != nil {

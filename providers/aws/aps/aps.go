@@ -303,6 +303,19 @@ func checkClientToken(ctx context.Context, inputToken string) error {
 	return nil
 }
 
+// updateOnce runs an update unless the client token on ctx shows that it already
+// ran; a retry then gets the resource as it is now, so it cannot undo a later
+// update. scope names the operation and the resource.
+func updateOnce[T any](
+	ctx context.Context, m *Mock, scope []string, current, update func() (T, error),
+) (T, error) {
+	token, _ := driver.ClientTokenFrom(ctx)
+
+	return idempotency.Do(ctx, m.rgTokens, idempotency.Scoped(token, scope...), m.now(),
+		func(context.Context, string) (T, error) { return current() }, update,
+		func(T) string { return scope[len(scope)-1] })
+}
+
 // checkPage checks the page size of a list operation. Zero means the default.
 func checkPage(page driver.Page) error {
 	if page.MaxResults < 0 || page.MaxResults > maxPageSize {

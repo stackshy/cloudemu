@@ -76,7 +76,10 @@ func copyLimits(in []driver.LabelSetLimit) []driver.LabelSetLimit {
 	out := slices.Clone(in)
 	for i := range out {
 		out[i].LabelSet = maps.Clone(in[i].LabelSet)
-		out[i].MaxSeries = clone(in[i].MaxSeries)
+
+		if out[i].Limits = clone(in[i].Limits); out[i].Limits != nil {
+			out[i].Limits.MaxSeries = clone(in[i].Limits.MaxSeries)
+		}
 	}
 
 	return out

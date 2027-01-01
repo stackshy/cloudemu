@@ -125,9 +125,7 @@ type CreateWorkspaceInput struct {
 }
 
 // RuleGroupsNamespaceInput is the input to CreateRuleGroupsNamespace and
-// PutRuleGroupsNamespace. Data is the base64 string the caller sent. ClientToken
-// is only meaningful on CreateRuleGroupsNamespace (Put is create-or-replace and
-// needs no dedup).
+// PutRuleGroupsNamespace. Data is the base64 string the caller sent.
 type RuleGroupsNamespaceInput struct {
 	WorkspaceID string
 	Name        string

@@ -72,6 +72,14 @@ func (m *Mock) UpdateWorkspaceConfiguration(
 		return nil, err
 	}
 
+	return updateOnce(ctx, m, []string{"update-configuration", in.WorkspaceID},
+		func() (*driver.WorkspaceConfiguration, error) {
+			return m.DescribeWorkspaceConfiguration(ctx, in.WorkspaceID)
+		},
+		func() (*driver.WorkspaceConfiguration, error) { return m.updateConfiguration(in) })
+}
+
+func (m *Mock) updateConfiguration(in *driver.UpdateWorkspaceConfigurationInput) (*driver.WorkspaceConfiguration, error) {
 	var result *driver.WorkspaceConfiguration
 
 	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
@@ -147,7 +155,11 @@ func checkLabelSets(workspaceID string, limits []driver.LabelSetLimit) error {
 	seen := make(map[string]bool, len(limits))
 
 	for i := range limits {
-		if limits[i].MaxSeries != nil && *limits[i].MaxSeries < 0 {
+		if limits[i].LabelSet == nil || limits[i].Limits == nil {
+			return validation("limitsPerLabelSet", "an entry of limitsPerLabelSet must have a labelSet and limits")
+		}
+
+		if n := limits[i].Limits.MaxSeries; n != nil && *n < 0 {
 			return validation("maxSeries", "maxSeries must not be negative")
 		}
 

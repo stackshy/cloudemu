@@ -4,6 +4,8 @@ import (
 	"context"
 	"maps"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
@@ -13,6 +15,34 @@ import (
 // name).
 var arnPattern = regexp.MustCompile(
 	`^arn:aws[-a-z]*:aps:[-a-z0-9]+:[0-9]*:(?:(workspace|scraper)/([^/]+)|(rulegroupsnamespace|anomalydetector)/([^/]+)/(.+))$`)
+
+// Tag limits from the APS service model.
+const (
+	maxTags        = 50
+	maxTagKeyLen   = 128
+	maxTagValueLen = 256
+)
+
+var tagPattern = regexp.MustCompile(`^[\p{L}\p{Z}\p{N}_.:/=+\-@]*$`)
+
+// checkTags checks the tags of a resource.
+func checkTags(tags map[string]string) error {
+	if len(tags) > maxTags {
+		return validation("tags", "a resource must have at most %d tags", maxTags)
+	}
+
+	for key, value := range tags {
+		if key == "" || utf8.RuneCountInString(key) > maxTagKeyLen || !tagPattern.MatchString(key) {
+			return validation("tags", "tag key %q must be 1 to %d letters, digits, spaces or any of _.:/=+-@", key, maxTagKeyLen)
+		}
+
+		if utf8.RuneCountInString(value) > maxTagValueLen || !tagPattern.MatchString(value) {
+			return validation("tags", "tag value %q must be at most %d letters, digits, spaces or any of _.:/=+-@", value, maxTagValueLen)
+		}
+	}
+
+	return nil
+}
 
 // arnResource holds the parsed pieces of an APS resource ARN. parent is the
 // workspace id of a child resource.
@@ -40,25 +70,35 @@ func parseARN(arn string) (arnResource, error) {
 // TagResource adds or overwrites tags on a workspace, rule-groups namespace,
 // anomaly detector or scraper.
 func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[string]string) error {
-	return m.mutateTags(resourceArn, func(t map[string]string) map[string]string {
+	if err := checkTags(tags); err != nil {
+		return err
+	}
+
+	for key := range tags {
+		if strings.HasPrefix(key, "aws:") {
+			return validation("tags", "tag key %q must not begin with aws:", key)
+		}
+	}
+
+	return m.mutateTags(resourceArn, func(t map[string]string) (map[string]string, error) {
 		if t == nil {
 			t = map[string]string{}
 		}
 
 		maps.Copy(t, tags)
 
-		return t
+		return t, checkTags(t)
 	})
 }
 
 // UntagResource removes tags by key from a tagged resource.
 func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
-	return m.mutateTags(resourceArn, func(t map[string]string) map[string]string {
+	return m.mutateTags(resourceArn, func(t map[string]string) (map[string]string, error) {
 		for _, k := range tagKeys {
 			delete(t, k)
 		}
 
-		return t
+		return t, nil
 	})
 }
 
@@ -107,7 +147,7 @@ func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[s
 
 // mutateTags applies mutate to the tags of the resource named by resourceArn.
 // mutate owns the map it is given.
-func (m *Mock) mutateTags(resourceArn string, mutate func(map[string]string) map[string]string) error {
+func (m *Mock) mutateTags(resourceArn string, mutate func(map[string]string) (map[string]string, error)) error {
 	res, err := parseARN(resourceArn)
 	if err != nil {
 		return err
@@ -115,40 +155,40 @@ func (m *Mock) mutateTags(resourceArn string, mutate func(map[string]string) map
 
 	switch res.kind {
 	case kindScraper:
-		return m.updateScraper(res.id, func(s *driver.Scraper) error {
-			s.Tags = mutate(s.Tags)
+		return m.updateScraper(res.id, func(s *driver.Scraper) (err error) {
+			s.Tags, err = mutate(s.Tags)
 
-			return nil
+			return err
 		})
 	case kindRuleGroupsNamespace:
-		return m.updateWorkspace(res.parent, func(w *driver.Workspace) error {
+		return m.updateWorkspace(res.parent, func(w *driver.Workspace) (err error) {
 			ns, ok := w.RuleGroups[res.id]
 			if !ok {
 				return namespaceNotFound(res.parent, res.id)
 			}
 
-			ns.Tags = mutate(ns.Tags)
+			ns.Tags, err = mutate(ns.Tags)
 			w.RuleGroups[res.id] = ns
 
-			return nil
+			return err
 		})
 	case kindAnomalyDetector:
-		return m.updateWorkspace(res.parent, func(w *driver.Workspace) error {
+		return m.updateWorkspace(res.parent, func(w *driver.Workspace) (err error) {
 			d, ok := w.AnomalyDetectors[res.id]
 			if !ok {
 				return detectorNotFound(res.parent, res.id)
 			}
 
-			d.Tags = mutate(d.Tags)
+			d.Tags, err = mutate(d.Tags)
 			w.AnomalyDetectors[res.id] = d
 
-			return nil
+			return err
 		})
 	default:
-		return m.updateWorkspace(res.id, func(w *driver.Workspace) error {
-			w.Tags = mutate(w.Tags)
+		return m.updateWorkspace(res.id, func(w *driver.Workspace) (err error) {
+			w.Tags, err = mutate(w.Tags)
 
-			return nil
+			return err
 		})
 	}
 }

@@ -38,8 +38,8 @@ type labelSetLimitsJSON struct {
 }
 
 type labelSetJSON struct {
-	LabelSet map[string]string  `json:"labelSet"`
-	Limits   labelSetLimitsJSON `json:"limits"`
+	LabelSet map[string]string   `json:"labelSet"`
+	Limits   *labelSetLimitsJSON `json:"limits"`
 }
 
 // workspaceConfigurationRequest is UpdateWorkspaceConfiguration's body. An empty
@@ -196,7 +196,7 @@ type roleConfigurationJSON struct {
 // scraperRequest is the body of CreateScraper and UpdateScraper; the latter has
 // no source or tags.
 type scraperRequest struct {
-	Alias               string                  `json:"alias"`
+	Alias               *string                 `json:"alias"`
 	ScrapeConfiguration scrapeConfigurationJSON `json:"scrapeConfiguration"`
 	Source              sourceJSON              `json:"source"`
 	Destination         *destinationJSON        `json:"destination"`

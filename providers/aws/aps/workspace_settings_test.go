@@ -55,6 +55,13 @@ func TestQueryLoggingLifecycle(t *testing.T) {
 	// The stored threshold does not alias the caller's.
 	*in.Destinations[0].QSPThreshold = 7
 
+	stored, err := m.DescribeQueryLoggingConfiguration(ctx, id)
+	requireNoError(t, err)
+
+	if *stored.Destinations[0].QSPThreshold != 100 {
+		t.Fatalf("stored threshold = %d, want 100", *stored.Destinations[0].QSPThreshold)
+	}
+
 	_, err = m.UpdateQueryLoggingConfiguration(ctx, queryLogging(id, 0))
 	requireNoError(t, err)
 
@@ -111,8 +118,8 @@ func TestWorkspaceConfiguration(t *testing.T) {
 	}
 
 	limits := []driver.LabelSetLimit{
-		{LabelSet: map[string]string{"env": "prod"}, MaxSeries: ptr(int64(1000))},
-		{MaxSeries: ptr(int64(5))},
+		{LabelSet: map[string]string{"env": "prod"}, Limits: &driver.LabelSetLimits{MaxSeries: ptr(int64(1000))}},
+		{LabelSet: map[string]string{}, Limits: &driver.LabelSetLimits{MaxSeries: ptr(int64(5))}},
 	}
 
 	_, err = m.UpdateWorkspaceConfiguration(ctx, &driver.UpdateWorkspaceConfigurationInput{WorkspaceID: id, LimitsPerLabelSet: limits})
@@ -155,7 +162,7 @@ func TestWorkspaceConfigurationValidation(t *testing.T) {
 	id := createWorkspace(t, m, "cfg").WorkspaceID
 
 	set := func(labels map[string]string) driver.UpdateWorkspaceConfigurationInput {
-		return driver.UpdateWorkspaceConfigurationInput{LimitsPerLabelSet: []driver.LabelSetLimit{{LabelSet: labels}}}
+		return driver.UpdateWorkspaceConfigurationInput{LimitsPerLabelSet: []driver.LabelSetLimit{{LabelSet: labels, Limits: &driver.LabelSetLimits{}}}}
 	}
 
 	for name, in := range map[string]driver.UpdateWorkspaceConfigurationInput{
@@ -167,8 +174,12 @@ func TestWorkspaceConfigurationValidation(t *testing.T) {
 		"bad label name":     set(map[string]string{"a-b": "c"}),
 		"blank label value":  set(map[string]string{"a": " "}),
 		"bad metric name":    set(map[string]string{"__name__": "a b"}),
-		"negative maxSeries": {LimitsPerLabelSet: []driver.LabelSetLimit{{MaxSeries: ptr(int64(-1))}}},
-		"repeated label set": {LimitsPerLabelSet: []driver.LabelSetLimit{{}, {LabelSet: map[string]string{}}}},
+		"negative maxSeries": {LimitsPerLabelSet: []driver.LabelSetLimit{{LabelSet: map[string]string{}, Limits: &driver.LabelSetLimits{MaxSeries: ptr(int64(-1))}}}},
+		"repeated label set": {LimitsPerLabelSet: []driver.LabelSetLimit{
+			{LabelSet: map[string]string{}, Limits: &driver.LabelSetLimits{}}, {LabelSet: map[string]string{}, Limits: &driver.LabelSetLimits{}},
+		}},
+		"no label set": {LimitsPerLabelSet: []driver.LabelSetLimit{{Limits: &driver.LabelSetLimits{}}}},
+		"no limits":    {LimitsPerLabelSet: []driver.LabelSetLimit{{LabelSet: map[string]string{}}}},
 	} {
 		in.WorkspaceID = id
 

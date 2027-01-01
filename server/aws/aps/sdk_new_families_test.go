@@ -108,6 +108,17 @@ func TestSDKStatusCodes(t *testing.T) {
 	must(t, err)
 	wantStatus(t, "PutRuleGroupsNamespace", put.ResultMetadata, http.StatusAccepted)
 
+	arn := strings.Replace(aws.ToString(ws.Arn), ":workspace/", ":rulegroupsnamespace/", 1) + "/ns"
+	for op, got := range map[string]struct {
+		name, arn *string
+		status    *amptypes.RuleGroupsNamespaceStatus
+	}{"create": {create.Name, create.Arn, create.Status}, "put": {put.Name, put.Arn, put.Status}} {
+		if aws.ToString(got.name) != "ns" || aws.ToString(got.arn) != arn ||
+			got.status.StatusCode != amptypes.RuleGroupsNamespaceStatusCodeActive {
+			t.Errorf("%s: name %s, arn %s, status %+v", op, aws.ToString(got.name), aws.ToString(got.arn), got.status)
+		}
+	}
+
 	logging, err := c.CreateLoggingConfiguration(ctx, &awsamp.CreateLoggingConfigurationInput{
 		WorkspaceId: ws.WorkspaceId, LogGroupArn: aws.String(testLogGroup),
 	})

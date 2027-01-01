@@ -104,6 +104,18 @@ func (m *Mock) UpdateQueryLoggingConfiguration(
 		return nil, err
 	}
 
+	if in.ClientToken != "" {
+		ctx = driver.WithClientToken(ctx, in.ClientToken)
+	}
+
+	return updateOnce(ctx, m, []string{"update-query-logging", in.WorkspaceID},
+		func() (*driver.QueryLoggingConfiguration, error) {
+			return m.DescribeQueryLoggingConfiguration(ctx, in.WorkspaceID)
+		},
+		func() (*driver.QueryLoggingConfiguration, error) { return m.updateQueryLogging(in) })
+}
+
+func (m *Mock) updateQueryLogging(in *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error) {
 	var result *driver.QueryLoggingConfiguration
 
 	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {

@@ -267,10 +267,8 @@ func (j *scrapeJob) check(eks bool, interval time.Duration) error {
 		allowed = append(allowed, sdDNS)
 	}
 
-	for key := range j.Rest {
-		if strings.HasSuffix(key, sdSuffix) && !slices.Contains(allowed, key) {
-			return invalidScrapeConfig("job %s: %s is not supported, use %s", j.JobName, key, strings.Join(allowed, " or "))
-		}
+	if err := j.checkDiscovery(allowed); err != nil {
+		return err
 	}
 
 	// The remaining restrictions are documented for collectors in an EKS cluster.
@@ -283,6 +281,29 @@ func (j *scrapeJob) check(eks bool, interval time.Duration) error {
 	}
 
 	return j.checkTargets()
+}
+
+// checkDiscovery checks that the job has only the allowed service discovery
+// sections, each a list of mappings.
+func (j *scrapeJob) checkDiscovery(allowed []string) error {
+	for key := range j.Rest {
+		if !strings.HasSuffix(key, sdSuffix) {
+			continue
+		}
+
+		if !slices.Contains(allowed, key) {
+			return invalidScrapeConfig("job %s: %s is not supported, use %s", j.JobName, key, strings.Join(allowed, " or "))
+		}
+
+		var entries []map[string]yaml.Node
+
+		section := j.Rest[key]
+		if err := section.Decode(&entries); err != nil {
+			return invalidScrapeConfig("job %s: %s: %v", j.JobName, key, err)
+		}
+	}
+
+	return nil
 }
 
 func (j *scrapeJob) checkAuthorization() error {

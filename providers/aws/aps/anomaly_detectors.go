@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -64,6 +65,10 @@ func (m *Mock) CreateAnomalyDetector(ctx context.Context, in *driver.CreateAnoma
 		return nil, err
 	}
 
+	if err := checkTags(in.Tags); err != nil {
+		return nil, err
+	}
+
 	token := idempotency.Scoped(in.ClientToken, opAnomalyDetector, in.WorkspaceID)
 
 	return idempotency.Do(ctx, m.rgTokens, token, m.now(),
@@ -117,6 +122,14 @@ func (m *Mock) PutAnomalyDetector(ctx context.Context, in *driver.PutAnomalyDete
 		return nil, err
 	}
 
+	return updateOnce(ctx, m, []string{"put-anomaly-detector", in.WorkspaceID, in.DetectorID},
+		func() (*driver.AnomalyDetector, error) {
+			return m.DescribeAnomalyDetector(ctx, in.WorkspaceID, in.DetectorID)
+		},
+		func() (*driver.AnomalyDetector, error) { return m.replaceDetector(in) })
+}
+
+func (m *Mock) replaceDetector(in *driver.PutAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
 	var result *driver.AnomalyDetector
 
 	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
@@ -254,7 +267,7 @@ func checkDetectorLabels(labels map[string]string) error {
 			return validation("labels", "invalid label name %q", name)
 		}
 
-		if value == "" || len(value) > maxDetectorLabelLen {
+		if value == "" || utf8.RuneCountInString(value) > maxDetectorLabelLen {
 			return validation("labels", "the value of label %q must be 1 to %d characters long", name, maxDetectorLabelLen)
 		}
 	}
@@ -264,7 +277,7 @@ func checkDetectorLabels(labels map[string]string) error {
 
 func checkForest(f *driver.RandomCutForest) error {
 	switch {
-	case f.Query == "" || len(f.Query) > maxDetectorQueryLen:
+	case f.Query == "" || utf8.RuneCountInString(f.Query) > maxDetectorQueryLen:
 		return validation("query", "query must be 1 to %d characters long", maxDetectorQueryLen)
 	case !aggregatedQueryPattern.MatchString(f.Query):
 		return validation("query", "query must be wrapped by one of the aggregation operators avg, count, group, max, min, "+

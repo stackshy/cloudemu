@@ -46,7 +46,11 @@ func (m *Mock) PutAlertManagerDefinition(
 		return nil, err
 	}
 
-	return m.setAlertManager(workspaceID, data, true)
+	return updateOnce(ctx, m, []string{"put-alert-manager", workspaceID},
+		func() (*driver.AlertManagerDefinition, error) {
+			return m.DescribeAlertManagerDefinition(ctx, workspaceID)
+		},
+		func() (*driver.AlertManagerDefinition, error) { return m.setAlertManager(workspaceID, data, true) })
 }
 
 func (m *Mock) setAlertManager(workspaceID, data string, replace bool) (*driver.AlertManagerDefinition, error) {

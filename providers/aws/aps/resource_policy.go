@@ -26,6 +26,8 @@ type policyStatement struct {
 	NotPrincipal *principals `json:"NotPrincipal"`
 	Action       stringList  `json:"Action"`
 	NotAction    stringList  `json:"NotAction"`
+	Resource     stringList  `json:"Resource"`
+	NotResource  stringList  `json:"NotResource"`
 }
 
 // stringList is a policy element that is a string or a list of them.
@@ -80,7 +82,8 @@ func (*principals) UnmarshalJSON(raw []byte) error {
 
 func (s *policyStatement) complete() bool {
 	return (s.Effect == "Allow" || s.Effect == "Deny") &&
-		(s.Principal != nil || s.NotPrincipal != nil) && (s.Action != nil || s.NotAction != nil)
+		(s.Principal == nil) != (s.NotPrincipal == nil) && (s.Action == nil) != (s.NotAction == nil) &&
+		(s.Resource == nil || s.NotResource == nil)
 }
 
 func policyNotFound(workspaceID string) error {
@@ -127,7 +130,7 @@ func checkPolicyDocument(document string) error {
 	for i := range statements {
 		if !statements[i].complete() {
 			return validation(fieldPolicyDocument, "statement %d of policyDocument must have an Effect of Allow or Deny, "+
-				"a Principal and an Action", i+1)
+				"one of Principal and NotPrincipal, one of Action and NotAction, and not both Resource and NotResource", i+1)
 		}
 	}
 
@@ -165,6 +168,8 @@ func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePoli
 
 	token := idempotency.Scoped(in.ClientToken, opResourcePolicy, in.WorkspaceID)
 
+	put := *in
+
 	return idempotency.Do(ctx, m.rgTokens, token, m.now(),
 		func(ctx context.Context, revision string) (*driver.ResourcePolicy, error) {
 			p, err := m.DescribeResourcePolicy(ctx, in.WorkspaceID)
@@ -174,9 +179,15 @@ func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePoli
 					"the resource policy of workspace %s has changed since the request with this client token", in.WorkspaceID)
 			}
 
+			// The policy is gone, so the retry may write it again, but not over one
+			// that is put in the meantime.
+			if err != nil && put.RevisionID == "" {
+				put.RevisionID = driver.NoPolicyRevision
+			}
+
 			return p, err
 		},
-		func() (*driver.ResourcePolicy, error) { return m.putPolicy(in) },
+		func() (*driver.ResourcePolicy, error) { return m.putPolicy(&put) },
 		func(p *driver.ResourcePolicy) string { return p.RevisionID })
 }
 

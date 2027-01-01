@@ -62,6 +62,10 @@ func (m *Mock) CreateRuleGroupsNamespace(
 		return nil, err
 	}
 
+	if err := checkTags(in.Tags); err != nil {
+		return nil, err
+	}
+
 	now := m.now()
 
 	return idempotency.Do(ctx, m.rgTokens, idempotency.Scoped(in.ClientToken, in.WorkspaceID, in.Name), now,
@@ -91,7 +95,15 @@ func (m *Mock) PutRuleGroupsNamespace(
 		return nil, err
 	}
 
-	return m.setNamespace(in, m.now(), true)
+	if in.ClientToken != "" {
+		ctx = driver.WithClientToken(ctx, in.ClientToken)
+	}
+
+	return updateOnce(ctx, m, []string{"put-namespace", in.WorkspaceID, in.Name},
+		func() (*driver.RuleGroupsNamespace, error) {
+			return m.DescribeRuleGroupsNamespace(ctx, in.WorkspaceID, in.Name)
+		},
+		func() (*driver.RuleGroupsNamespace, error) { return m.setNamespace(in, m.now(), true) })
 }
 
 // setNamespace inserts a namespace, or replaces an existing one if replace is
@@ -360,7 +372,7 @@ func (r *rule) check(group string) error {
 
 func (r *rule) checkRecording(group string) error {
 	switch {
-	case r.For != "" || r.KeepFiringFor != "":
+	case !isZeroDuration(r.For) || !isZeroDuration(r.KeepFiringFor):
 		return malformedRules("group %q, rule %q: 'for' and 'keep_firing_for' are invalid in a recording rule", group, r.Record)
 	case len(r.Annotations) > 0:
 		return malformedRules("group %q, rule %q: invalid field 'annotations' in recording rule", group, r.Record)
@@ -369,6 +381,14 @@ func (r *rule) checkRecording(group string) error {
 	default:
 		return nil
 	}
+}
+
+// isZeroDuration reports whether a duration is unset or zero, which Prometheus
+// does not tell apart.
+func isZeroDuration(s string) bool {
+	d, ok := parsePromDuration(s)
+
+	return s == "" || (ok && d == 0)
 }
 
 func (r *rule) checkAlerting(group string) error {
