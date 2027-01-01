@@ -260,7 +260,7 @@ func (h *Handler) writeUnknown(w http.ResponseWriter, a *opArgs) {
 	case failNotFound:
 		writeErr(w, cerrors.New(cerrors.NotFound, a.failMsg))
 	case failMalformed:
-		writeErr(w, cerrors.New(cerrors.InvalidArgument, a.failMsg))
+		writeErr(w, a.err)
 	case failTagsMethod:
 		if _, ok := h.eks.(eksdriver.ResourceTagger); !ok {
 			writeErr(w, cerrors.NewReason(cerrors.Unimplemented, awsjson.ReasonNotSupported, "tagging not supported"))
@@ -268,8 +268,6 @@ func (h *Handler) writeUnknown(w http.ResponseWriter, a *opArgs) {
 		}
 
 		writeErr(w, cerrors.NewReason(cerrors.Unimplemented, reasonTagMethod, "method not allowed"))
-	case failBadARN:
-		writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, eksdriver.ReasonBadRequest, a.failMsg))
 	case failMethod:
 		methodNotAllowed(w)
 	}

@@ -3,6 +3,9 @@ package eks
 import (
 	"net/http"
 	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	eksdriver "github.com/stackshy/cloudemu/v2/services/eks/driver"
 )
 
 // opID names the EKS API operation a request runs. classify picks it from the
@@ -68,13 +71,12 @@ const (
 	failMethod failKind = iota
 	// failNotFound is an unrecognized path (404 ResourceNotFoundException).
 	failNotFound
-	// failMalformed is a path with a bad percent-escape (400).
+	// failMalformed is a path that does not parse (400): a bad percent-escape,
+	// or a tagging path value that is not an ARN. err says which.
 	failMalformed
 	// failTagsMethod is a tagging request with a method the tagging API does
 	// not serve.
 	failTagsMethod
-	// failBadARN is a tagging request whose path value is not an ARN.
-	failBadARN
 )
 
 // opArgs is what classify extracts from the request.
@@ -92,11 +94,19 @@ type opArgs struct {
 	// message.
 	fail    failKind
 	failMsg string
+	// err is the parse error of a failMalformed request.
+	err error
 }
 
 // unknown returns the opUnknown result for an error branch.
 func unknown(a *opArgs, kind failKind, msg string) (opID, opArgs) {
 	a.fail, a.failMsg = kind, msg
+	return opUnknown, *a
+}
+
+// malformed returns the opUnknown result of a path that does not parse.
+func malformed(a *opArgs, err error) (opID, opArgs) {
+	a.fail, a.err = failMalformed, err
 	return opUnknown, *a
 }
 
@@ -127,7 +137,7 @@ func classify(r *http.Request) (opID, opArgs) {
 
 	parts, ok := splitPath(r.URL.EscapedPath())
 	if !ok {
-		return unknown(&opArgs{}, failMalformed, "malformed path: "+r.URL.Path)
+		return malformed(&opArgs{}, cerrors.New(cerrors.InvalidArgument, "malformed path: "+r.URL.Path))
 	}
 
 	return classifyClusterPath(r.Method, r.URL.Path, parts)
@@ -142,11 +152,14 @@ func classifyTags(method, arn string) (opID, opArgs) {
 		http.MethodPost: opTagResource, http.MethodDelete: opUntagResource, http.MethodGet: opListTagsForResource,
 	}, &a)
 
-	switch {
-	case op == opUnknown:
+	if op == opUnknown {
 		a.fail = failTagsMethod
-	case !strings.HasPrefix(arn, "arn:"):
-		return unknown(&a, failBadARN, "Invalid ARN: "+arn)
+
+		return op, a
+	}
+
+	if _, ok := parseARNFields(arn); !ok {
+		return malformed(&a, cerrors.NewReason(cerrors.InvalidArgument, eksdriver.ReasonBadRequest, "Invalid ARN: "+arn))
 	}
 
 	return op, a

@@ -65,7 +65,7 @@ func TestAuthzMatrixEKS(t *testing.T) {
 		wantNotDenied(t, status, body)
 
 		status, body = doSigned(t, ts, u, get("/prod/node-groups/ng"))
-		wantDenied(t, status, body, accessDeny)
+		wantDenied(t, status, body, restDeny)
 
 		if status, body = doSigned(t, ts, u, get("/dev/node-groups/gone")); status != http.StatusNotFound {
 			t.Fatalf("missing nodegroup in scope: %d %s, want 404", status, body)
@@ -96,7 +96,7 @@ func TestAuthzMatrixEKS(t *testing.T) {
 		wantNotDenied(t, status, body)
 
 		status, body = doSigned(t, ts, u, get("/prod"))
-		wantDenied(t, status, body, accessDeny)
+		wantDenied(t, status, body, restDeny)
 
 		create := func(name, version string) sreq {
 			return sreq{path: eksPath, ctype: jsonCT, service: eksSigned, body: `{"name":"` + name + `","version":"` + version +

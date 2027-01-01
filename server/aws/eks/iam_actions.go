@@ -72,10 +72,6 @@ func (h *Handler) IAMChecksWithContext(r *http.Request, s awsauthz.Scope) ([]aws
 		return nil, nil, false
 	}
 
-	if s.Partition == "" {
-		s.Partition = "aws"
-	}
-
 	c := &checkSet{h: h, r: r, scope: s, args: &a, cond: map[string]string{}}
 	if !rule(c, op) {
 		return nil, nil, false

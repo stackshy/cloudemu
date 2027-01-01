@@ -25,20 +25,36 @@ type tagRef struct {
 	cluster, name string
 }
 
+// The fields of an ARN: arn:partition:service:region:account:resource.
+const (
+	arnFields = 6
+
+	arnFieldService  = 2
+	arnFieldRegion   = 3
+	arnFieldAccount  = 4
+	arnFieldResource = 5
+)
+
+// parseARNFields splits an ARN. ok is false when the value is not shaped like
+// one.
+func parseARNFields(arn string) (fields []string, ok bool) {
+	fields = strings.SplitN(arn, ":", arnFields)
+
+	return fields, len(fields) == arnFields && fields[0] == "arn"
+}
+
 // parseTagARN reads a tagging ARN the way the provider resolves it: a
 // cluster by cluster/<name>, a nodegroup, Fargate profile or add-on by
 // <kind>/<cluster>/<name> (a trailing id is ignored), and an access entry by
 // its whole ARN. ok is false for any other value.
 func parseTagARN(arn string) (tagRef, bool) {
-	const fields = 6 // arn, partition, service, region, account, resource
-
-	parts := strings.SplitN(arn, ":", fields)
-	if len(parts) != fields || parts[0] != "arn" || parts[2] != signingName {
+	fields, ok := parseARNFields(arn)
+	if !ok || fields[arnFieldService] != signingName {
 		return tagRef{}, false
 	}
 
-	ref, ok := parseResourcePath(strings.Split(parts[5], "/"))
-	ref.region, ref.account = parts[3], parts[4]
+	ref, ok := parseResourcePath(strings.Split(fields[arnFieldResource], "/"))
+	ref.region, ref.account = fields[arnFieldRegion], fields[arnFieldAccount]
 
 	return ref, ok
 }

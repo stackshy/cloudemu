@@ -29,7 +29,8 @@ func TestClassify(t *testing.T) {
 		{method: "DELETE", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a?tagKeys=k", op: opUntagResource},
 		{method: "GET", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a", op: opListTagsForResource},
 		{method: "PUT", target: "/tags/arn:aws:eks:us-east-1:1:cluster/a", op: opUnknown, fail: failTagsMethod},
-		{method: "GET", target: "/tags/a", op: opUnknown, fail: failBadARN},
+		{method: "GET", target: "/tags/a", op: opUnknown, fail: failMalformed},
+		{method: "GET", target: "/tags/arn:aws:eks", op: opUnknown, fail: failMalformed},
 
 		{method: "POST", target: c, op: opCreateCluster},
 		{method: "GET", target: c + "/", op: opListClusters},

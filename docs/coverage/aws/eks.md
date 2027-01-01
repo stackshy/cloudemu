@@ -52,6 +52,12 @@ ResourceTagger is an OPTIONAL capability, discovered by type assertion: the
 - `TagResource`
 - `UntagResource`
 
+### ResourceUpdateDescriber
+
+ResourceUpdateDescriber reads an update through the resource it belongs to.
+
+- `DescribeResourceUpdate`: DescribeResourceUpdate returns an update of the node group or add-on
+
 ## Not in scope
 
 Nothing is written down for this service yet. The README says [what CloudEmu does not do](../../../README.md#what-it-does-not-do) in general.
