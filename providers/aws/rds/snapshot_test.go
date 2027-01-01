@@ -33,7 +33,7 @@ func TestSnapshotRoundTripRDS(t *testing.T) {
 	}
 
 	if _, err := src.CreateInstance(ctx, rdsdriver.InstanceConfig{
-		ID: "db1", Engine: "postgres", AllocatedStorage: 20, MasterUsername: "admin", MasterUserPassword: "pw",
+		ID: "db1", Engine: "postgres", AllocatedStorage: 20, MasterUsername: "admin", MasterUserPassword: "secret-pw",
 	}); err != nil {
 		t.Fatalf("create instance: %v", err)
 	}
