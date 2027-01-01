@@ -93,15 +93,37 @@ func newEntry(entity, role string) aclEntry {
 	return e
 }
 
-// entityNumber is the project number a project entity names. An entity written
-// with a project ID has none to report.
+// entityNumber is the project number a project entity names. One written with a
+// project ID gets the fallback until numberEntities looks the project up.
 func entityNumber(entity string) string {
-	suffix := entity[strings.LastIndex(entity, "-")+1:]
-	if _, err := strconv.ParseUint(suffix, 10, 64); err != nil {
+	project := entityProject(entity)
+	if _, err := strconv.ParseUint(project, 10, 64); err != nil {
 		return fallbackProjectNumber
 	}
 
-	return suffix
+	return project
+}
+
+// entityProject is the ID or number in project-{team}-{project}.
+func entityProject(entity string) string {
+	_, project, _ := strings.Cut(strings.TrimPrefix(entity, "project-"), "-")
+
+	return project
+}
+
+// numberEntities gives the entries that name a project by its ID that
+// project's number.
+func (m *Mock) numberEntities(entries []aclEntry) {
+	for i := range entries {
+		if entries[i].ProjectTeam == nil {
+			continue
+		}
+
+		project := entityProject(entries[i].Entity)
+		if _, err := strconv.ParseUint(project, 10, 64); err != nil {
+			entries[i].ProjectTeam = &aclProjectTeam{ProjectNumber: m.projectNumber(project), Team: entries[i].ProjectTeam.Team}
+		}
+	}
 }
 
 // splitProjectEntity parses project-{owners|editors|viewers}-{projectId}.
@@ -388,6 +410,9 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 
 	var out aclEntry
 
+	named := []aclEntry{newEntry(in.Entity, in.Role)}
+	m.numberEntities(named)
+
 	err := m.editACL(ctx, bucket, scope, object, mode, func(s *bucketSettings, cur []aclEntry) ([]aclEntry, error) {
 		idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
 
@@ -402,7 +427,8 @@ func (m *Mock) SetACLGCS(ctx context.Context, bucket, scope, object, mode string
 			return nil, cerrors.New(cerrors.InvalidArgument, "Required: role")
 		}
 
-		out = newEntry(in.Entity, role)
+		out = named[0]
+		out.Role = role
 
 		if err := publicACLBlocked(s, []aclEntry{out}); err != nil {
 			return nil, err
@@ -435,6 +461,8 @@ func (m *Mock) ReplaceACLGCS(ctx context.Context, bucket, scope, object string, 
 	if err != nil {
 		return err
 	}
+
+	m.numberEntities(out)
 
 	return m.replaceACL(ctx, bucket, scope, object, out)
 }
@@ -525,9 +553,9 @@ func (m *Mock) ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object,
 // caller's predefinedAcl or explicit acl when given, else a snapshot of the
 // bucket's default object ACL taken now. A bucket with UBLA enabled has no
 // legacy ACLs, so an explicit ACL request is rejected and nothing is stored.
-func (m *Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, error) {
+func (m *Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs, named namedACL) ([]aclEntry, error) {
 	s := bkt.settings.Load()
-	requested := attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0
+	requested := asksForACL(attrs)
 
 	if s.ublaEnabled {
 		if requested {
@@ -541,16 +569,37 @@ func (m *Mock) newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]ac
 		return cloneACL(s.defaultObjectACL), nil
 	}
 
+	if named.err != nil {
+		return nil, named.err
+	}
+
+	if err := publicACLBlocked(s, named.entries); err != nil {
+		return nil, err
+	}
+
+	return named.entries, nil
+}
+
+// namedACL is the ACL a write asks for, built before the write takes the object
+// so that no project is looked up while it holds it.
+type namedACL struct {
+	entries []aclEntry
+	err     error
+}
+
+func asksForACL(attrs *driver.GCSObjectAttrs) bool {
+	return attrs.PredefinedACL != "" || len(attrs.ACLJSON) > 0
+}
+
+func (m *Mock) buildNamedACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) namedACL {
+	if !asksForACL(attrs) {
+		return namedACL{}
+	}
+
 	entries, err := requestedObjectACL(attrs, m.projectNumber(bkt.Project))
-	if err != nil {
-		return nil, err
-	}
+	m.numberEntities(entries)
 
-	if err := publicACLBlocked(s, entries); err != nil {
-		return nil, err
-	}
-
-	return entries, nil
+	return namedACL{entries: entries, err: err}
 }
 
 func requestedObjectACL(attrs *driver.GCSObjectAttrs, number string) ([]aclEntry, error) {

@@ -520,6 +520,8 @@ type objectWrite struct {
 func (m *Mock) writeObject(
 	ctx context.Context, bkt *bucketMeta, key string, w *objectWrite,
 ) (*driver.ObjectInfo, []objectChange, error) {
+	named := m.buildNamedACL(bkt, &w.attrs)
+
 	release := m.objectOps.HoldKeys(ctx, objectOp(bkt.Name, key))
 	defer release()
 
@@ -533,7 +535,7 @@ func (m *Mock) writeObject(
 		return nil, nil, err
 	}
 
-	objACL, err := m.newObjectACL(bkt, &w.attrs)
+	objACL, err := m.newObjectACL(bkt, &w.attrs, named)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1033,7 +1035,7 @@ func (m *Mock) writeCopy(ctx context.Context, dstBkt *bucketMeta, dstKey string,
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	dstACL, err := m.newObjectACL(dstBkt, &driver.GCSObjectAttrs{})
+	dstACL, err := m.newObjectACL(dstBkt, &driver.GCSObjectAttrs{}, namedACL{})
 	if err != nil {
 		return nil, err
 	}
@@ -1229,7 +1231,7 @@ func (m *Mock) writeMultipart(
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
-	mpACL, err := m.newObjectACL(bkt, &driver.GCSObjectAttrs{})
+	mpACL, err := m.newObjectACL(bkt, &driver.GCSObjectAttrs{}, namedACL{})
 	if err != nil {
 		return nil, err
 	}
