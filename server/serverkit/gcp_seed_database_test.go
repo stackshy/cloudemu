@@ -1,0 +1,192 @@
+package serverkit
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+
+	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
+	"github.com/stackshy/cloudemu/v2/seed"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+)
+
+const seedFirestoreProject = "seed-project"
+
+const seedFirestoreFixture = `{
+	"tables": [{
+		"name": "users",
+		"partitionKey": "id",
+		"items": [{"id": "u1", "name": "Ada"}]
+	}]
+}`
+
+type seedFirestoreDocument struct {
+	Name   string `json:"name"`
+	Fields map[string]struct {
+		StringValue string `json:"stringValue"`
+	} `json:"fields"`
+}
+
+type seedFirestoreListResponse struct {
+	Documents []seedFirestoreDocument `json:"documents"`
+}
+
+type seedFirestoreQueryResult struct {
+	Document *seedFirestoreDocument `json:"document"`
+}
+
+func seedFirestoreApp(t *testing.T, initDir string) *App {
+	t.Helper()
+
+	return newTestApp(t, Config{
+		Providers:   []string{providerGCP},
+		Host:        "127.0.0.1",
+		Ports:       map[string]string{providerGCP: "0"},
+		Admin:       true,
+		InitDir:     initDir,
+		BaseOptions: []config.Option{config.WithProjectID(seedFirestoreProject)},
+		Out:         io.Discard,
+	})
+}
+
+func TestGCPSeedDatabaseUsesFirestoreNamespaceAndDocumentID(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+	database := newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)
+	original := map[string]any{"id": "u1", "name": "Ada"}
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		Items:        []map[string]any{original},
+	}}}
+
+	if err := seed.Apply(ctx, fixtures, seed.Target{Database: database}); err != nil {
+		t.Fatalf("seed.Apply: %v", err)
+	}
+
+	collection := seedFirestoreProject + "\x00(default)\x00users"
+	tables, err := cloud.Firestore.Mock.ListTables(ctx)
+	if err != nil || len(tables) != 1 || tables[0] != collection {
+		t.Fatalf("collections = %q, err %v; want [%q]", tables, err, collection)
+	}
+
+	item, err := cloud.Firestore.Mock.GetItem(ctx, collection, map[string]any{firestorevalue.KeyID: "u1"})
+	if err != nil {
+		t.Fatalf("GetItem: %v", err)
+	}
+	if item[firestorevalue.KeyID] != "u1" || item["id"] != "u1" || item["name"] != "Ada" {
+		t.Fatalf("stored item = %#v, want internal id, original id, and name", item)
+	}
+	if _, mutated := original[firestorevalue.KeyID]; mutated {
+		t.Fatalf("fixture item was mutated: %#v", original)
+	}
+}
+
+func TestGCPSeedDatabaseMapsItemsWhenCollectionAlreadyExists(t *testing.T) {
+	ctx := t.Context()
+	cloud := cloudemu.NewGCP(config.WithProjectID(seedFirestoreProject))
+	collection := seedFirestoreProject + "\x00(default)\x00users"
+
+	if err := cloud.Firestore.Mock.CreateTable(ctx, dbdriver.TableConfig{
+		Name: collection, PartitionKey: firestorevalue.KeyID,
+	}); err != nil {
+		t.Fatalf("pre-create collection: %v", err)
+	}
+
+	fixtures := seed.Fixtures{Tables: []seed.Table{{
+		Name:         "users",
+		PartitionKey: "id",
+		Items:        []map[string]any{{"id": "u2", "name": "Grace"}},
+	}}}
+	target := seed.Target{Database: newGCPSeedDatabase(cloud.Firestore.Mock, cloud.ProjectID)}
+
+	if err := seed.Apply(ctx, fixtures, target, seed.IgnoreExisting()); err != nil {
+		t.Fatalf("seed.Apply with existing collection: %v", err)
+	}
+
+	item, err := cloud.Firestore.Mock.GetItem(ctx, collection, map[string]any{firestorevalue.KeyID: "u2"})
+	if err != nil || item["name"] != "Grace" {
+		t.Fatalf("GetItem after duplicate create = %#v, err %v", item, err)
+	}
+}
+
+func assertFirestoreDocument(t *testing.T, h http.Handler, path string) {
+	t.Helper()
+
+	rec := adminDo(h, http.MethodGet, path, "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body.String())
+	}
+
+	var doc seedFirestoreDocument
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode GET %s: %v", path, err)
+	}
+
+	wantName := "projects/" + seedFirestoreProject + "/databases/(default)/documents/users/u1"
+	if doc.Name != wantName {
+		t.Fatalf("document name = %q, want %q", doc.Name, wantName)
+	}
+	if doc.Fields["id"].StringValue != "u1" || doc.Fields["name"].StringValue != "Ada" {
+		t.Fatalf("document fields = %#v, want id=u1 and name=Ada", doc.Fields)
+	}
+}
+
+func TestGCPFirestoreFixtureIsReadableThroughREST(t *testing.T) {
+	app := seedFirestoreApp(t, "")
+	h := app.handlerFor(app.backends[providerGCP], app.seedFor(providerGCP))
+
+	rec := adminDo(h, http.MethodPost, "/_cloudemu/seed", "", seedFirestoreFixture)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /_cloudemu/seed = %d %s", rec.Code, rec.Body.String())
+	}
+
+	docs := "/v1/projects/" + seedFirestoreProject + "/databases/(default)/documents/users"
+	assertFirestoreDocument(t, h, docs+"/u1")
+
+	rec = adminDo(h, http.MethodGet, docs+"?pageSize=10", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("LIST %s = %d %s", docs, rec.Code, rec.Body.String())
+	}
+
+	var list seedFirestoreListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil {
+		t.Fatalf("decode LIST %s: %v", docs, err)
+	}
+	if len(list.Documents) != 1 || list.Documents[0].Fields["name"].StringValue != "Ada" {
+		t.Fatalf("LIST %s documents = %#v", docs, list.Documents)
+	}
+
+	query := `{"structuredQuery":{"from":[{"collectionId":"users"}]}}`
+	queryPath := "/v1/projects/" + seedFirestoreProject + "/databases/(default)/documents:runQuery"
+	rec = adminDo(h, http.MethodPost, queryPath, "", query)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST %s = %d %s", queryPath, rec.Code, rec.Body.String())
+	}
+
+	var results []seedFirestoreQueryResult
+	if err := json.Unmarshal(rec.Body.Bytes(), &results); err != nil {
+		t.Fatalf("decode POST %s: %v", queryPath, err)
+	}
+	if len(results) != 1 || results[0].Document == nil ||
+		results[0].Document.Fields["name"].StringValue != "Ada" {
+		t.Fatalf("POST %s results = %#v", queryPath, results)
+	}
+}
+
+func TestGCPFirestoreInitDirFixtureIsReadableThroughREST(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "firestore.json"), []byte(seedFirestoreFixture), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	app := seedFirestoreApp(t, dir)
+	h := app.handlerFor(app.backends[providerGCP], app.seedFor(providerGCP))
+	docs := "/v1/projects/" + seedFirestoreProject + "/databases/(default)/documents/users"
+	assertFirestoreDocument(t, h, docs+"/u1")
+}

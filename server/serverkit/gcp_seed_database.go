@@ -1,0 +1,78 @@
+package serverkit
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"sync"
+
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
+)
+
+// gcpSeedDatabase adapts provider-agnostic table fixtures to the table keys and
+// document IDs the Firestore REST handler uses. The handler namespaces every
+// collection by project and database and keys documents on firestorevalue.KeyID;
+// fixture tables carry a bare collection name and a user field for their key.
+type gcpSeedDatabase struct {
+	dbdriver.Database
+	project       string
+	mu            sync.Mutex
+	partitionKeys map[string]string
+}
+
+var _ dbdriver.Database = (*gcpSeedDatabase)(nil)
+
+func newGCPSeedDatabase(database dbdriver.Database, project string) *gcpSeedDatabase {
+	return &gcpSeedDatabase{
+		Database:      database,
+		project:       project,
+		partitionKeys: make(map[string]string),
+	}
+}
+
+func (d *gcpSeedDatabase) tableKey(name string) string {
+	return d.project + "\x00" + dbdriver.FirestoreDefaultDatabase + "\x00" + name
+}
+
+func (d *gcpSeedDatabase) CreateTable(ctx context.Context, cfg dbdriver.TableConfig) error {
+	d.mu.Lock()
+	d.partitionKeys[cfg.Name] = cfg.PartitionKey
+	d.mu.Unlock()
+
+	cfg.Name = d.tableKey(cfg.Name)
+	cfg.PartitionKey = firestorevalue.KeyID
+	// Firestore documents have a single document ID, not a composite key.
+	cfg.SortKey = ""
+
+	return d.Database.CreateTable(ctx, cfg)
+}
+
+func (d *gcpSeedDatabase) PutItem(ctx context.Context, table string, item map[string]any) error {
+	d.mu.Lock()
+	partitionKey, ok := d.partitionKeys[table]
+	d.mu.Unlock()
+
+	if !ok {
+		return fmt.Errorf("firestore seed collection %q has not been created", table)
+	}
+
+	value, ok := item[partitionKey]
+	if !ok || value == nil {
+		return fmt.Errorf("firestore seed item in collection %q is missing partition key %q", table, partitionKey)
+	}
+
+	id := fmt.Sprint(value)
+	if id == "" {
+		return fmt.Errorf("firestore seed item in collection %q has an empty partition key %q", table, partitionKey)
+	}
+
+	item = maps.Clone(item)
+	if item == nil {
+		item = make(map[string]any)
+	}
+
+	item[firestorevalue.KeyID] = id
+
+	return d.Database.PutItem(ctx, d.tableKey(table), item)
+}
