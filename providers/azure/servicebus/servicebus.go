@@ -307,6 +307,10 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 		return nil, cerrors.New(cerrors.InvalidArgument, "FIFO queue name must end with .fifo")
 	}
 
+	if err := checkMetadataNames(cfg.Metadata); err != nil {
+		return nil, err
+	}
+
 	url := fmt.Sprintf("https://%s.servicebus.windows.net/%s", m.opts.AccountID, cfg.Name)
 	arn := idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.ServiceBus", "queues", cfg.Name)
 

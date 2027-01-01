@@ -187,12 +187,52 @@ func (m *Mock) GetQueueMetadata(_ context.Context, queueURL string) (driver.Azur
 
 // SetQueueMetadata replaces the queue's user metadata (Azure Set Queue Metadata).
 func (m *Mock) SetQueueMetadata(_ context.Context, queueURL string, metadata map[string]string) error {
+	if err := checkMetadataNames(metadata); err != nil {
+		return err
+	}
+
 	meta := make(map[string]string, len(metadata))
 	for k, v := range metadata {
 		meta[k] = v
 	}
 
 	return m.editQueue(queueURL, func(qd *queueData) { qd.metadata = meta })
+}
+
+// checkMetadataNames rejects metadata keys that are not valid C# identifiers
+// (ASCII letter or underscore first, then letters, digits or underscores),
+// which Azure requires so metadata serializes cleanly as XML elements.
+func checkMetadataNames(metadata map[string]string) error {
+	for k := range metadata {
+		if !isValidMetadataName(k) {
+			return cerrors.NewReason(cerrors.InvalidArgument, "InvalidMetadata",
+				"The metadata specified is invalid. It has characters that are not permitted.")
+		}
+	}
+
+	return nil
+}
+
+func isValidMetadataName(name string) bool {
+	if name == "" {
+		return false
+	}
+
+	for i := range len(name) {
+		c := name[i]
+		isLetter := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+		isDigit := c >= '0' && c <= '9'
+
+		if i == 0 && !isLetter && c != '_' {
+			return false
+		}
+
+		if !isLetter && !isDigit && c != '_' {
+			return false
+		}
+	}
+
+	return true
 }
 
 const (

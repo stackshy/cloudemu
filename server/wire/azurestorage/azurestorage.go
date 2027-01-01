@@ -38,6 +38,7 @@ const (
 	ReasonInvalidBlockList                        = "InvalidBlockList"
 	ReasonInvalidDuplicateRow                     = "InvalidDuplicateRow"
 	ReasonInvalidHeaderValue                      = "InvalidHeaderValue"
+	ReasonInvalidMetadata                         = "InvalidMetadata"
 	ReasonInvalidPageRange                        = "InvalidPageRange"
 	ReasonInvalidQueryParameterValue              = "InvalidQueryParameterValue"
 	ReasonInvalidRange                            = "InvalidRange"
@@ -90,6 +91,7 @@ func Errors() wire.Table[Entry] {
 			ReasonInvalidBlockList,
 			ReasonInvalidDuplicateRow,
 			ReasonInvalidHeaderValue,
+			ReasonInvalidMetadata,
 			ReasonInvalidQueryParameterValue,
 			ReasonInvalidResourceName,
 			ReasonInvalidURI,
