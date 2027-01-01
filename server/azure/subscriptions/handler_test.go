@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -168,4 +169,44 @@ func TestSubscriptionsDoNotShadowResourceGroups(t *testing.T) {
 	status := getJSON(t, ts, "/subscriptions/"+subID+"/resourcegroups/rg1?api-version=2021-04-01", &env)
 	assert.Equal(t, http.StatusNotFound, status)
 	assert.Equal(t, "ResourceGroupNotFound", env.Error.Code)
+}
+
+// Tags set on a subscription through tags/default show on the subscription
+// itself, in Get and in the list.
+func TestSubscriptionTagsShowOnGetAndList(t *testing.T) {
+	ts := newServer(t)
+
+	put, err := http.NewRequestWithContext(context.Background(), http.MethodPut,
+		ts.URL+"/subscriptions/"+subID+"/providers/Microsoft.Resources/tags/default?api-version=2021-04-01",
+		strings.NewReader(`{"properties":{"tags":{"s":"1"}}}`))
+	require.NoError(t, err)
+	put.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(put)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Contains(t, []int{http.StatusOK, http.StatusCreated}, resp.StatusCode)
+
+	var got struct {
+		Tags map[string]string `json:"tags"`
+	}
+	require.Equal(t, http.StatusOK, getJSON(t, ts, "/subscriptions/"+subID+"?api-version=2022-12-01", &got))
+	assert.Equal(t, map[string]string{"s": "1"}, got.Tags)
+
+	var list struct {
+		Value []struct {
+			SubscriptionID string            `json:"subscriptionId"`
+			Tags           map[string]string `json:"tags"`
+		} `json:"value"`
+	}
+	require.Equal(t, http.StatusOK, getJSON(t, ts, "/subscriptions?api-version=2022-12-01", &list))
+
+	found := false
+	for _, v := range list.Value {
+		if v.SubscriptionID == subID {
+			found = true
+			assert.Equal(t, map[string]string{"s": "1"}, v.Tags)
+		}
+	}
+	assert.True(t, found, "subscription %s in list", subID)
 }
