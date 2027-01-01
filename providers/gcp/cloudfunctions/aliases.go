@@ -5,7 +5,6 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -24,10 +23,7 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
 	}
 
-	aliasARN := idgen.GCPID(
-		m.opts.ProjectID, "functions",
-		cfg.FunctionName+"/aliases/"+cfg.Name,
-	)
+	aliasARN := fd.info.ARN + "/aliases/" + cfg.Name
 
 	a := driver.Alias{
 		FunctionName:    cfg.FunctionName,

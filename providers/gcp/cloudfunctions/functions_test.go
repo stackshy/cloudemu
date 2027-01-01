@@ -5,12 +5,14 @@ import (
 	"errors"
 	"sync"
 	"sync/atomic"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -1074,4 +1076,42 @@ func TestConcurrentCreatesOfOneID(t *testing.T) {
 		wg.Wait()
 		require.Equal(t, int32(1), created.Load())
 	}
+}
+
+// TestAliasOfAResourceName builds the alias name under the function's own.
+func TestAliasOfAResourceName(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: eastFn, Runtime: "go126"})
+	require.NoError(t, err)
+
+	version, err := m.PublishVersion(ctx, eastFn, "")
+	require.NoError(t, err)
+
+	alias, err := m.CreateAlias(ctx, driver.AliasConfig{FunctionName: eastFn, Name: "live", FunctionVersion: version.Version})
+	require.NoError(t, err)
+	assert.Equal(t, eastFn+"/aliases/live", alias.AliasARN)
+}
+
+// TestPurgeOneIDInTwoLocations removes both functions of an id, and one that has
+// no 1st gen metadata.
+func TestPurgeOneIDInTwoLocations(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	plain := strings.Replace(eastFn, "/functions/fn", "/functions/plain", 1)
+
+	for _, name := range []string{eastFn, westFn, plain} {
+		_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: name, Runtime: "go126"})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, m.PutGen1Metadata(ctx, eastFn, driver.Gen1Metadata{}))
+	require.NoError(t, m.PutGen1Metadata(ctx, westFn, driver.Gen1Metadata{}))
+
+	require.NoError(t, m.Purge(ctx, scope.Scope{Project: strings.Split(eastFn, "/")[1]}))
+
+	left, err := m.ListFunctions(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, left)
 }

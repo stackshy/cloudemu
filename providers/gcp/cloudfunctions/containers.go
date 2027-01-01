@@ -22,6 +22,8 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 		}
 	}
 
+	// Metadata goes first, so a bare id is seen as free once the last function
+	// of that id has gone.
 	for _, name := range m.gen1.Keys() {
 		if !containers.InProject(name, in.Project) {
 			continue
@@ -29,7 +31,7 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 
 		m.gen1.Delete(name)
 
-		if m.hasGen1Named(path.Base(name)) {
+		if m.funcs.Has(name) || m.hasGen1Named(path.Base(name)) {
 			continue
 		}
 
@@ -38,11 +40,22 @@ func (m *Mock) Purge(ctx context.Context, in scope.Scope) error {
 		}
 	}
 
+	// A function stored under its resource name belongs to that project alone.
+	for _, name := range m.funcs.Keys() {
+		if !functionResourcePattern.MatchString(name) || !containers.InProject(name, in.Project) {
+			continue
+		}
+
+		if err := m.DeleteFunction(ctx, name); err != nil && !cerrors.IsNotFound(err) {
+			return err
+		}
+	}
+
 	return nil
 }
 
-// hasGen1Named reports whether a function of any project has the short name. The
-// functions are stored by it, so the one there now belongs to that project.
+// hasGen1Named reports whether a function of any project has the short name. One
+// created by its bare id is stored by it, so it belongs to that project then.
 func (m *Mock) hasGen1Named(short string) bool {
 	return slices.ContainsFunc(m.gen1.Keys(), func(name string) bool { return path.Base(name) == short })
 }

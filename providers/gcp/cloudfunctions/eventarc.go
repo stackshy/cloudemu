@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
@@ -95,7 +96,7 @@ func (m *Mock) pubsubTargets(ctx context.Context, project, topic string) (gen1, 
 	metas, _ := m.ListGen1Metadata(ctx) // best effort, like the delivery
 
 	for i := range metas {
-		if gen1PubsubTriggerMatches(metas[i].EventTrigger, topic, fullTopic) {
+		if gen1PubsubTriggerMatches(metas[i].EventTrigger, fullTopic) {
 			gen1 = append(gen1, metas[i].Name)
 		}
 	}
@@ -103,7 +104,14 @@ func (m *Mock) pubsubTargets(ctx context.Context, project, topic string) (gen1, 
 	fns, _ := m.ListGen2Functions(ctx)
 
 	for i := range fns {
-		if et := fns[i].EventTrigger; et != nil && topicRefMatches(et.PubsubTopic, topic, fullTopic) {
+		et := fns[i].EventTrigger
+		if et == nil {
+			continue
+		}
+
+		// A bare topic id names a topic of the function's own project.
+		bare := et.PubsubTopic == topic && containers.InProject(fns[i].Name, project)
+		if bare || et.PubsubTopic == fullTopic {
 			gen2 = append(gen2, fns[i].Name)
 		}
 	}
@@ -158,24 +166,9 @@ func buildGen2PubsubEvent(project, topic, function string, msg pubsubMessageEven
 }
 
 // gen1PubsubTriggerMatches reports whether a gen1 eventTrigger is a Pub/Sub
-// trigger on the given topic. The "/topics/" guard keeps a same-named GCS
-// bucket or Firestore document trigger from matching a topic.
-func gen1PubsubTriggerMatches(et *driver.Gen1EventTrigger, topic, fullTopic string) bool {
-	if et == nil || !strings.Contains(et.Resource, "/topics/") {
-		return false
-	}
-
-	return topicRefMatches(et.Resource, topic, fullTopic)
-}
-
-// topicRefMatches reports whether a topic reference (a full resource name or, as
-// a tolerance, a bare topic id) points at the topic.
-func topicRefMatches(ref, topic, fullTopic string) bool {
-	if ref == "" {
-		return false
-	}
-
-	return ref == fullTopic || path.Base(ref) == topic
+// trigger on the topic. Its resource is the full topic name.
+func gen1PubsubTriggerMatches(et *driver.Gen1EventTrigger, fullTopic string) bool {
+	return et != nil && et.Resource == fullTopic
 }
 
 // storageFilterBucket is the event filter that binds a 2nd gen Cloud Storage
