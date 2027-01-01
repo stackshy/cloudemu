@@ -64,7 +64,10 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 	// Register a backing MIG for every node pool the cluster materialized (the
 	// default pool plus any caller-specified pools), so their node counts read
 	// back through compute instanceGroupManagers.
-	h.reconcileClusterMIGs(r.Context(), p.project, p.location, body.Cluster.Name)
+	if err := h.reconcileClusterMIGs(r.Context(), p.project, p.location, body.Cluster.Name); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -220,7 +223,10 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	h.resyncPoolMIGs(r.Context(), p, before)
+	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -427,7 +433,10 @@ func (h *Handler) setLocations(w http.ResponseWriter, r *http.Request, p *gkePat
 		return
 	}
 
-	h.resyncPoolMIGs(r.Context(), p, before)
+	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -488,7 +497,10 @@ func (h *Handler) createNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.syncNodePoolMIG(r.Context(), p.project, np)
+	if err := h.syncNodePoolMIG(r.Context(), p.project, np); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -559,7 +571,10 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	h.resyncPoolMIGs(r.Context(), p, before)
+	if err := h.resyncPoolMIGs(r.Context(), p, before); err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
@@ -613,7 +628,10 @@ func (h *Handler) setNodePoolSize(w http.ResponseWriter, r *http.Request, p *gke
 	}
 
 	if np, gerr := h.gke.GetNodePool(r.Context(), p.location, p.name, p.subName); gerr == nil {
-		h.syncNodePoolMIG(r.Context(), p.project, np)
+		if serr := h.syncNodePoolMIG(r.Context(), p.project, np); serr != nil {
+			writeErr(w, serr)
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))

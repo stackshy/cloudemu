@@ -235,3 +235,33 @@ func TestManagedInstanceGroupSnapshot(t *testing.T) {
 
 	assert.True(t, cerrors.IsAlreadyExists(dst.ClaimGCPManagedInstanceGroup(groupProject, groupZone, "mig")))
 }
+
+type oneManager struct{}
+
+func (oneManager) GetInstanceGroupManagerGCP(
+	_ context.Context, _, scope, name string,
+) (*computedriver.GCPInstanceGroupManager, error) {
+	return &computedriver.GCPInstanceGroupManager{Name: name, Zone: scope}, nil
+}
+
+// The update callback of a managed group runs under the group lock, as the
+// callback of a stored group runs under its store's.
+func TestManagedGroupUpdateCallbackIsLocked(t *testing.T) {
+	const zone = "us-central1-a"
+
+	m := newTestMock()
+	m.SetInstanceGroupManagers(oneManager{})
+	require.NoError(t, m.RegisterGCPManagedInstanceGroup(m.project(context.Background()), zone, "web"))
+
+	var called bool
+
+	_ = m.UpdateGCPResource(context.Background(), collInstanceGroups, zone, "web", func(*driver.GCPResource) {
+		called = true
+
+		if m.groupMu.TryLock() {
+			m.groupMu.Unlock()
+			t.Error("the callback ran without the group lock")
+		}
+	})
+	assert.True(t, called)
+}

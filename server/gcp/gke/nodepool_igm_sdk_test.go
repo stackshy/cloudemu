@@ -2,6 +2,8 @@ package gke_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -9,10 +11,12 @@ import (
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"google.golang.org/api/container/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
 // TestSDKGKENodePoolNodeCountRoundTrip is the cross-service regression for GKE
@@ -101,6 +105,66 @@ func TestSDKGKENodePoolNodeCountRoundTrip(t *testing.T) {
 		Project: project, Zone: zone, InstanceGroupManager: name,
 	}); err == nil {
 		t.Error("backing MIG still present after node pool delete")
+	}
+}
+
+// TestSDKGKENodePoolFailsWhenItsGroupNameIsTaken covers an unmanaged instance
+// group that has the name of a node pool's MIG: the create call must fail rather
+// than leave the pool without its MIG.
+func TestSDKGKENodePoolFailsWhenItsGroupNameIsTaken(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	srv := gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations})
+
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	project, loc := "mock-project", "us-central1-a"
+
+	gkeSvc, err := container.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("container.NewService: %v", err)
+	}
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.Create(parent(project, loc), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{Name: "host"},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create cluster: %v", err)
+	}
+
+	create := func() error {
+		_, err := gkeSvc.Projects.Locations.Clusters.NodePools.Create(clusterName(project, loc, "host"),
+			&container.CreateNodePoolRequest{NodePool: &container.NodePool{Name: "pool", InitialNodeCount: 1}}).Context(ctx).Do()
+
+		return err
+	}
+
+	if err := create(); err != nil {
+		t.Fatalf("create node pool: %v", err)
+	}
+
+	pool := nodePoolName(project, loc, "host", "pool")
+
+	np, err := gkeSvc.Projects.Locations.Clusters.NodePools.Get(pool).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get node pool: %v", err)
+	}
+
+	zone, name := parseMIGURL(t, np.InstanceGroupUrls[0])
+
+	if _, err := gkeSvc.Projects.Locations.Clusters.NodePools.Delete(pool).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete node pool: %v", err)
+	}
+
+	if err := cloud.LB.PutGCPResource(ctx, lbdriver.GCPResource{
+		Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: name,
+	}); err != nil {
+		t.Fatalf("put unmanaged group: %v", err)
+	}
+
+	var apiErr *googleapi.Error
+	if err := create(); !errors.As(err, &apiErr) || apiErr.Code != http.StatusConflict {
+		t.Fatalf("create node pool over an unmanaged group: %v, want 409", err)
 	}
 }
 

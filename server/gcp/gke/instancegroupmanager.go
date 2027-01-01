@@ -21,7 +21,7 @@ import (
 // at (via compute instanceGroupManagers.list). With no MIG behind the pool, that
 // sum was always 0.
 type InstanceGroupManagerRegistrar interface {
-	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager)
+	UpsertInstanceGroupManagerGCP(ctx context.Context, igm computedriver.GCPInstanceGroupManager) error
 	DeleteInstanceGroupManagerGCP(ctx context.Context, project, zone, name string) error
 }
 
@@ -44,22 +44,27 @@ func migName(location, cluster, pool string) string {
 // in, every one with targetSize equal to the pool's node count (GKE's node count
 // is per zone). A no-op when no compute registrar is wired. project is the
 // project the request addressed.
-func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedriver.NodePool) {
+func (h *Handler) syncNodePoolMIG(ctx context.Context, project string, np *gkedriver.NodePool) error {
 	if h.migs == nil || np == nil {
-		return
+		return nil
 	}
 
 	name := migName(np.Location, np.ClusterName, np.Name)
 
 	for _, zone := range np.Zones() {
-		h.migs.UpsertInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
+		err := h.migs.UpsertInstanceGroupManagerGCP(ctx, computedriver.GCPInstanceGroupManager{
 			Project:          project,
 			Name:             name,
 			Zone:             zone,
 			TargetSize:       int(np.NodeCount),
 			BaseInstanceName: "gke-" + np.ClusterName + "-" + np.Name,
 		})
+		if err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
 
 // removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
@@ -77,19 +82,23 @@ func (h *Handler) removeNodePoolMIG(ctx context.Context, project string, zones [
 // reconcileClusterMIGs upserts a backing MIG for every node pool in a cluster.
 // Used after cluster creation, which materializes the default (and any
 // caller-specified) node pools in one call.
-func (h *Handler) reconcileClusterMIGs(ctx context.Context, project, location, cluster string) {
+func (h *Handler) reconcileClusterMIGs(ctx context.Context, project, location, cluster string) error {
 	if h.migs == nil {
-		return
+		return nil
 	}
 
 	pools, err := h.gke.ListNodePools(ctx, location, cluster)
 	if err != nil {
-		return
+		return err
 	}
 
 	for i := range pools {
-		h.syncNodePoolMIG(ctx, project, &pools[i])
+		if err := h.syncNodePoolMIG(ctx, project, &pools[i]); err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
 
 // removeClusterMIGs deletes the backing MIGs of every node pool in a cluster.
@@ -131,14 +140,14 @@ func (h *Handler) poolZones(ctx context.Context, p *gkePath) map[string][]string
 
 // resyncPoolMIGs brings the cluster's MIGs in line with its pools after a change
 // that may have moved them: zones that left are deleted, current ones upserted.
-func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[string][]string) {
+func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[string][]string) error {
 	if h.migs == nil {
-		return
+		return nil
 	}
 
 	pools, err := h.gke.ListNodePools(ctx, p.location, p.name)
 	if err != nil {
-		return
+		return err
 	}
 
 	for i := range pools {
@@ -156,8 +165,12 @@ func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[str
 		}
 
 		h.removeNodePoolMIG(ctx, p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
-		h.syncNodePoolMIG(ctx, p.project, &pools[i])
+		if err := h.syncNodePoolMIG(ctx, p.project, &pools[i]); err != nil {
+			return err
+		}
 	}
+
+	return nil
 }
 
 // instanceGroupUrls returns the node pool's instanceGroupUrls, one per zone,

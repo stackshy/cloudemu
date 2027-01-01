@@ -69,7 +69,7 @@ func (m *Mock) hasUnmanagedGroup(project, scope, name string) bool {
 }
 
 // RegisterGCPManagedInstanceGroup records a managed instance group without a
-// claim first.
+// claim first. A group being deleted stays retiring and is refused with Aborted.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool
 func (m *Mock) RegisterGCPManagedInstanceGroup(project, scope, name string) error {
@@ -80,7 +80,12 @@ func (m *Mock) RegisterGCPManagedInstanceGroup(project, scope, name string) erro
 		return groupExists(project, collInstanceGroups, scope, name)
 	}
 
-	m.managedGroups.Set(managedGroupKey(project, scope, name), managedGroup{})
+	key := managedGroupKey(project, scope, name)
+	if g, ok := m.managedGroups.Get(key); ok && g.Retiring {
+		return cerrors.Newf(cerrors.Aborted, "The resource 'instanceGroupManagers/%s' is being deleted", name)
+	}
+
+	m.managedGroups.Set(key, managedGroup{})
 
 	return nil
 }
@@ -173,6 +178,10 @@ func (m *Mock) checkManagedMembers(ctx context.Context, collection, scope, name 
 	if !ok {
 		return nil
 	}
+
+	// The group is read first: no call to Compute Engine is made under the lock.
+	m.groupMu.Lock()
+	defer m.groupMu.Unlock()
 
 	mutate(probe)
 

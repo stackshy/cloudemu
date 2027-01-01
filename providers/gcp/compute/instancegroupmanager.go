@@ -203,10 +203,28 @@ func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) er
 	}
 
 	if !m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
-		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, false)
+		m.freeInstanceGroup(igm.Project, igm.Scope(), igm.Name)
 	}
 
 	return err
+}
+
+// freeInstanceGroup frees the name of a MIG that is gone. No lock covers both
+// services, so it takes the name back when an upsert stored the MIG meanwhile.
+func (m *Mock) freeInstanceGroup(project, location, name string) {
+	m.setInstanceGroup(project, location, name, false)
+	m.keepInstanceGroup(project, location, name)
+}
+
+// keepInstanceGroup registers the name of a stored MIG that lost it.
+func (m *Mock) keepInstanceGroup(project, location, name string) {
+	if m.instanceGroups == nil || !m.migs.Has(migKey(project, location, name)) ||
+		m.instanceGroups.HasGCPManagedInstanceGroup(project, location, name) {
+		return
+	}
+
+	// A refusal means the name went to another group meanwhile.
+	_ = m.instanceGroups.RegisterGCPManagedInstanceGroup(project, location, name)
 }
 
 // storeIfTemplatesExist checks the templates and stores the MIG in one step
@@ -230,13 +248,15 @@ func (m *Mock) storeIfTemplatesExist(igm *driver.GCPInstanceGroupManager) error 
 // original creation timestamp on an update. It is the idempotent write GKE uses
 // to keep a node pool's backing MIG targetSize in sync with the pool's node
 // count, so a repeated reconcile (cluster create, pool create, pool resize)
-// never errors on an already-present group.
+// never errors on an already-present group. It returns AlreadyExists when an
+// unmanaged group has the name and Aborted while the MIG is being deleted; no
+// MIG is stored then.
 //
 //cloudemu:nointercept a step of the GKE call that changes the node pool; no Compute Engine operation
 //nolint:gocritic // hugeParam: value struct is the natural record shape here.
-func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPInstanceGroupManager) {
+func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPInstanceGroupManager) error {
 	if igm.Name == "" || igm.Zone == "" {
-		return
+		return nil
 	}
 
 	igm.Project = m.orDefault(igm.Project)
@@ -250,13 +270,17 @@ func (m *Mock) UpsertInstanceGroupManagerGCP(_ context.Context, igm driver.GCPIn
 	}
 
 	if m.instanceGroups != nil {
-		// An unmanaged group keeps its name: the pool gets no MIG then.
 		if err := m.instanceGroups.RegisterGCPManagedInstanceGroup(igm.Project, igm.Zone, igm.Name); err != nil {
-			return
+			return err
 		}
 	}
 
 	m.migs.Set(migKey(igm.Project, igm.Zone, igm.Name), igm)
+
+	// A delete may have freed the name between the two steps.
+	m.keepInstanceGroup(igm.Project, igm.Zone, igm.Name)
+
+	return nil
 }
 
 // GetInstanceGroupManagerGCP returns a MIG by project, zone (or region) and
@@ -320,7 +344,7 @@ func (m *Mock) DeleteInstanceGroupManagerGCP(_ context.Context, project, zone, n
 	// Only the caller that removed the MIG frees its name: a create for the same
 	// name may hold the claim now.
 	if m.migs.Delete(migKey(project, zone, name)) {
-		m.setInstanceGroup(project, zone, name, false)
+		m.freeInstanceGroup(project, zone, name)
 	}
 
 	return nil
@@ -352,7 +376,7 @@ func (m *Mock) DeleteUnusedInstanceGroupManagerGCP(_ context.Context, project, l
 		return missing
 	}
 
-	m.setInstanceGroup(project, location, name, false)
+	m.freeInstanceGroup(project, location, name)
 
 	return nil
 }

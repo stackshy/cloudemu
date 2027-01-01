@@ -120,6 +120,7 @@ providers/gcp/kms nextAutokey | Aborted |  | 409 aborted | etag mismatch on %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s has purpose %s; this operation requires %s
 providers/gcp/kms usableVersion | FailedPrecondition |  | 400 failedPrecondition | %s is not enabled, current state is: %s
 providers/gcp/loadbalancer CheckGCPUnused | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The ... resource '...' is already being used by '...'
+providers/gcp/loadbalancer RegisterGCPManagedInstanceGroup | Aborted |  | 409 aborted | The resource 'instanceGroupManagers/%s' is being deleted
 providers/gcp/loadbalancer groupInUse | FailedPrecondition | resourceInUseByAnotherResource | 400 resourceInUseByAnotherResource | The %s resource '%s' is already being used by '%s'
 providers/gcp/memorystore FailoverCache | FailedPrecondition |  | 400 failedPrecondition | failover is only supported on STANDARD_HA instances
 providers/gcp/memorystore RescheduleMaintenance | FailedPrecondition |  | 400 failedPrecondition | instance %q has no scheduled maintenance

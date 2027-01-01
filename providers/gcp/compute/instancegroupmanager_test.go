@@ -77,13 +77,13 @@ func TestInstanceGroupManagerResize(t *testing.T) {
 func TestInstanceGroupManagerUpsertPreservesCreatedAt(t *testing.T) {
 	m := newTestMock()
 
-	m.UpsertInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "u", Zone: "us-central1-a", TargetSize: 2})
+	require.NoError(t, m.UpsertInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "u", Zone: "us-central1-a", TargetSize: 2}))
 	first, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "us-central1-a", "u")
 	require.NoError(t, err)
 
 	// A second upsert (e.g. a node-pool resize reconcile) updates targetSize but
 	// keeps the original creation timestamp.
-	m.UpsertInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "u", Zone: "us-central1-a", TargetSize: 7})
+	require.NoError(t, m.UpsertInstanceGroupManagerGCP(t.Context(), driver.GCPInstanceGroupManager{Name: "u", Zone: "us-central1-a", TargetSize: 7}))
 	second, err := m.GetInstanceGroupManagerGCP(t.Context(), "", "us-central1-a", "u")
 	require.NoError(t, err)
 
@@ -147,17 +147,94 @@ func TestInstanceGroupManagerSharesGroupNames(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "web")))
 	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, web))
 
-	m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "pool", Zone: zone})
+	require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "pool", Zone: zone}))
 	assert.True(t, cerrors.IsAlreadyExists(lb.PutGCPResource(ctx, unmanaged("pool"))))
 	require.NoError(t, m.DeleteUnusedInstanceGroupManagerGCP(ctx, "", zone, "pool"))
 	require.NoError(t, lb.PutGCPResource(ctx, unmanaged("pool")))
 }
 
 // claimHook runs afterClaim once a managed group has claimed its name, between
-// the claim and the store of its manager.
+// the claim and the store of its manager, afterRegister between the two steps of
+// an upsert, and beforeFree once before a name is freed.
 type claimHook struct {
 	*loadbalancer.Mock
-	afterClaim func()
+	afterClaim    func()
+	afterRegister func()
+	beforeFree    func()
+}
+
+func (h *claimHook) RegisterGCPManagedInstanceGroup(project, scope, name string) error {
+	err := h.Mock.RegisterGCPManagedInstanceGroup(project, scope, name)
+	if run := h.afterRegister; err == nil && run != nil {
+		h.afterRegister = nil
+		run()
+	}
+
+	return err
+}
+
+func (h *claimHook) SetGCPManagedInstanceGroup(project, scope, name string, exists bool) {
+	if run := h.beforeFree; !exists && run != nil {
+		h.beforeFree = nil
+		run()
+	}
+
+	h.Mock.SetGCPManagedInstanceGroup(project, scope, name, exists)
+}
+
+// A delete that runs during an upsert must not leave a MIG without its name.
+func TestInstanceGroupManagerUpsertAndDeleteKeepTheName(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	pool := driver.GCPInstanceGroupManager{Name: "pool", Zone: zone, TargetSize: 1}
+
+	for name, run := range map[string]func(*testing.T, *Mock, *claimHook){
+		"delete between register and store": func(t *testing.T, m *Mock, hook *claimHook) {
+			hook.afterRegister = func() { require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool")) }
+			require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool))
+		},
+		"upsert between the removal and the free": func(t *testing.T, m *Mock, hook *claimHook) {
+			hook.beforeFree = func() { require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool)) }
+			require.NoError(t, m.DeleteInstanceGroupManagerGCP(ctx, "", zone, "pool"))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := newTestMock()
+			lb := loadbalancer.New(m.opts)
+			hook := &claimHook{Mock: lb}
+			m.SetInstanceGroups(hook)
+			require.NoError(t, m.UpsertInstanceGroupManagerGCP(ctx, pool))
+
+			run(t, m, hook)
+
+			_, err := m.GetInstanceGroupManagerGCP(ctx, "", zone, "pool")
+			require.NoError(t, err)
+			require.NoError(t, m.ValidateRestored(ctx))
+		})
+	}
+}
+
+func TestInstanceGroupManagerUpsertRefusesRetiringGroup(t *testing.T) {
+	const zone = "us-central1-a"
+
+	ctx := context.Background()
+	m := newTestMock()
+	lb := loadbalancer.New(m.opts)
+	m.SetInstanceGroups(lb)
+
+	require.NoError(t, m.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1}))
+	require.NoError(t, lb.RetireGCPManagedInstanceGroup(m.orDefault(""), zone, "web"))
+
+	err := m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 5})
+	assert.Equal(t, cerrors.Aborted, cerrors.GetCode(err), "upsert: %v", err)
+
+	got, err := m.GetInstanceGroupManagerGCP(ctx, "", zone, "web")
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.TargetSize)
+
+	_, err = lb.CreateTargetGroup(ctx, backendOf("zones/"+zone+"/instanceGroups/web"))
+	assert.True(t, cerrors.IsInvalidArgument(err), "backend service: %v", err)
 }
 
 func (h *claimHook) ClaimGCPManagedInstanceGroup(project, scope, name string) error {
@@ -229,7 +306,8 @@ func TestInstanceGroupManagerUpsertKeepsUnmanagedName(t *testing.T) {
 	require.NoError(t, lb.PutGCPResource(ctx, lbdriver.GCPResource{
 		Collection: lbdriver.GCPInstanceGroupCollection, Scope: zone, Name: "web",
 	}))
-	m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1})
+	err := m.UpsertInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "web", Zone: zone, TargetSize: 1})
+	assert.True(t, cerrors.IsAlreadyExists(err), "upsert: %v", err)
 
 	groups, err := lb.ListGCPResources(ctx, lbdriver.GCPInstanceGroupCollection, zone)
 	require.NoError(t, err)
