@@ -339,6 +339,10 @@ func validateCluster(sub, rg, name, location string) error {
 const (
 	restoreSourceRequired    = "restoreParameters.sourceResourceId is required for a PointInTimeRestore"
 	restoreSourceNotACluster = "restoreParameters.sourceResourceId %q is not a mongoCluster resource id"
+
+	// clusterResourceIDSegments is the number of segments in a mongoCluster ARM id:
+	// subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}.
+	clusterResourceIDSegments = 8
 )
 
 // restoreCreateMode is the createMode that copies an existing cluster.
@@ -375,7 +379,7 @@ func (m *Mock) requireRestoreSource(sub string, in *driver.ClusterInput) error {
 func splitClusterResourceID(fallbackSub, id string) (sub, rg, name string) {
 	sub = fallbackSub
 	parts := strings.Split(strings.Trim(id, "/"), "/")
-	if len(parts) != 8 {
+	if len(parts) != clusterResourceIDSegments {
 		return sub, "", ""
 	}
 
