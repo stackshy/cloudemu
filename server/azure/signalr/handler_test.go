@@ -294,7 +294,10 @@ func TestWireRestart(t *testing.T) {
 		t.Fatalf("create: %d (%s)", code, raw)
 	}
 
-	_, before := do(t, srv, http.MethodGet, path, "")
+	getCode, before := do(t, srv, http.MethodGet, path, "")
+	if getCode != http.StatusOK {
+		t.Fatalf("get before restart: %d (%s)", getCode, before)
+	}
 
 	code, raw := do(t, srv, http.MethodPost, restartPath, "")
 	if code != http.StatusNoContent {
@@ -305,13 +308,14 @@ func TestWireRestart(t *testing.T) {
 		t.Errorf("restart returned a body: %s", raw)
 	}
 
-	_, after := do(t, srv, http.MethodGet, path, "")
-	if !bytes.Equal(before, after) {
+	getCode, after := do(t, srv, http.MethodGet, path, "")
+	if getCode != http.StatusOK || !bytes.Equal(before, after) {
 		t.Errorf("restart changed the resource:\n before: %s\n after: %s", before, after)
 	}
 
-	if code, raw := do(t, srv, http.MethodGet, restartPath, ""); code == http.StatusNoContent || code == http.StatusOK {
-		t.Errorf("GET restart: %d (%s), want an error", code, raw)
+	code, raw = do(t, srv, http.MethodGet, restartPath, "")
+	if code != http.StatusMethodNotAllowed || !bytes.Contains(raw, []byte(`"code":"MethodNotAllowed"`)) {
+		t.Errorf("GET restart: %d (%s), want 405 MethodNotAllowed", code, raw)
 	}
 
 	deeper := basePath + "sig1/restart/extra" + apiVer
