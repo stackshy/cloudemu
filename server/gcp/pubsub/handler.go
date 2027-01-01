@@ -19,7 +19,6 @@ package pubsub
 import (
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -248,20 +247,20 @@ func pageSizeOrErr(w http.ResponseWriter, r *http.Request) (int, bool) {
 	return n, true
 }
 
-var (
-	errPageSizeType     = errors.New("Invalid value at 'page_size' (TYPE_INT32)")
-	errPageSizeNegative = errors.New("page_size must not be negative")
-)
+// pageSizeError says why the text of a page size cannot be decoded.
+type pageSizeError string
+
+func (e pageSizeError) Error() string { return string(e) }
 
 // parsePageSize decodes the text of a page size.
 func parsePageSize(v string) (int, error) {
 	n, err := strconv.ParseInt(v, 10, 32)
 	if err != nil {
-		return 0, fmt.Errorf("%w, %q", errPageSizeType, v)
+		return 0, pageSizeError(fmt.Sprintf("Invalid value at 'page_size' (TYPE_INT32), %q", v))
 	}
 
 	if n < 0 {
-		return 0, fmt.Errorf("%w, got %d", errPageSizeNegative, n)
+		return 0, pageSizeError(fmt.Sprintf("page_size must not be negative, got %d", n))
 	}
 
 	return int(n), nil
