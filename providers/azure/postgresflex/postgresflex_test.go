@@ -391,6 +391,39 @@ func TestCreateInstanceSeedsDefaultDatabases(t *testing.T) {
 	}
 }
 
+func TestSeedDefaultDatabasesKeepsExisting(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	// A database created with a default name while the server was still
+	// provisioning (the reserved server already answers subresource calls)
+	// must not be clobbered by the defaults.
+	m.mu.Lock()
+	m.databases.Set(childKey("srv", defaultPostgresDatabase), rdsdriver.Database{
+		Server: "srv", Name: defaultPostgresDatabase, Charset: "UTF8", Collation: "de_DE.utf8",
+	})
+	m.mu.Unlock()
+
+	m.seedDefaultDatabases("srv")
+
+	db, err := m.GetDatabase(ctx, "srv", defaultPostgresDatabase)
+	if err != nil {
+		t.Fatalf("GetDatabase: %v", err)
+	}
+	if db.Collation != "de_DE.utf8" {
+		t.Errorf("seed clobbered the existing database: collation = %q", db.Collation)
+	}
+
+	// The other default is still seeded.
+	if _, err := m.GetDatabase(ctx, "srv", defaultMaintenanceDatabase); err != nil {
+		t.Errorf("GetDatabase(%q): %v", defaultMaintenanceDatabase, err)
+	}
+}
+
 func TestSetConfigurationValidatesParameter(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()

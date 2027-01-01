@@ -362,14 +362,20 @@ func (m *Mock) rollbackReserved(id string) {
 
 // seedDefaultDatabases creates the logical databases real Azure gives every
 // new server: postgres, which clients connect to by default, and
-// azure_maintenance, which Azure reserves for its own maintenance work. The
-// caller does not hold the lock.
+// azure_maintenance, which Azure reserves for its own maintenance work. A
+// database that already holds one of the names — created while the server was
+// still provisioning — is left untouched. The caller does not hold the lock.
 func (m *Mock) seedDefaultDatabases(id string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, name := range []string{defaultPostgresDatabase, defaultMaintenanceDatabase} {
-		m.databases.Set(childKey(id, name), rdsdriver.Database{
+		key := childKey(id, name)
+		if _, ok := m.databases.Get(key); ok {
+			continue
+		}
+
+		m.databases.Set(key, rdsdriver.Database{
 			Server:    id,
 			Name:      name,
 			Charset:   defaultCharset,
