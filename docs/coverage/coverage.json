@@ -8476,7 +8476,7 @@
       },
       {
         "name": "CheckAggregateResourceSource",
-        "doc": "CheckAggregateResourceSource returns an error when the aggregator has"
+        "doc": "CheckAggregateResourceSource refuses a key of another account or Region."
       },
       {
         "name": "DeleteAggregationAuthorization"

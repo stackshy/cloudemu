@@ -8,7 +8,7 @@ This page lists what CloudEmu can do for Config on AWS. In Go, it is the interfa
 - `AssociateResourceTypes`: Recorder resource-type association.
 - `BatchGetAggregateResourceConfig`
 - `BatchGetResourceConfig`
-- `CheckAggregateResourceSource`: CheckAggregateResourceSource returns an error when the aggregator has
+- `CheckAggregateResourceSource`: CheckAggregateResourceSource refuses a key of another account or Region.
 - `DeleteAggregationAuthorization`
 - `DeleteConfigRule`
 - `DeleteConfigurationAggregator`
