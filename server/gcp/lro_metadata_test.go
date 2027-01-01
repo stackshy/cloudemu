@@ -125,34 +125,27 @@ func TestDeleteOperationsCarryEmptyResponse(t *testing.T) {
 		})
 	}
 
-	// apiVersion is the version that started the operation, on either poll
-	// path. The @type stays in the proto package of the poll.
-	t.Run("apigateway start version", func(t *testing.T) {
+	t.Run("apigateway v1beta", func(t *testing.T) {
+		ts := fullServer(t)
+		callLRO(t, ts, http.MethodPost, "/v1beta/"+lroGlobal+"apis?apiId=res1", `{}`)
+
+		op := callLRO(t, ts, http.MethodDelete, "/v1beta/"+lroGlobal+"apis/res1", "")
+		if got := callLRO(t, ts, http.MethodGet, "/v1beta/"+op.Name, ""); got.Response["@type"] != empty {
+			t.Errorf("v1beta poll = %+v, want response %s", got, empty)
+		}
+	})
+
+	t.Run("accesscontextmanager", func(t *testing.T) {
 		ts := fullServer(t)
 
-		for start, id := range map[string]string{"v1": "res1", "v1beta": "res2"} {
-			api := "/" + start + "/" + lroGlobal + "apis"
-			ops := map[string]lroOperation{
-				"create": callLRO(t, ts, http.MethodPost, api+"?apiId="+id, `{}`),
-				"patch":  callLRO(t, ts, http.MethodPatch, api+"/"+id+"?updateMask=displayName", `{"displayName":"n"}`),
-				"delete": callLRO(t, ts, http.MethodDelete, api+"/"+id, ""),
-			}
+		op := callLRO(t, ts, http.MethodPost, "/v1/accessPolicies", `{"parent":"organizations/123","title":"p"}`)
+		policy, _ := op.Response["name"].(string)
 
-			for verb, op := range ops {
-				if op.Metadata["apiVersion"] != start {
-					t.Errorf("%s %s reply metadata = %v", start, verb, op.Metadata)
-				}
+		callLRO(t, ts, http.MethodPost, "/v1/"+policy+"/accessLevels",
+			`{"name":"`+policy+`/accessLevels/lvl","title":"l","basic":{"conditions":[{"ipSubnetworks":["10.0.0.0/8"]}]}}`)
 
-				for _, poll := range []string{"v1", "v1beta"} {
-					got := callLRO(t, ts, http.MethodGet, "/"+poll+"/"+op.Name, "").Metadata
-					wantType := "type.googleapis.com/google.cloud.apigateway." + poll + ".OperationMetadata"
-
-					if got["apiVersion"] != start || got["@type"] != wantType {
-						t.Errorf("%s %s polled at %s: metadata = %v", start, verb, poll, got)
-					}
-				}
-			}
-		}
+		check(t, ts, "/v1/"+policy+"/accessLevels/lvl")
+		check(t, ts, "/v1/"+policy)
 	})
 }
 
@@ -219,14 +212,33 @@ func TestOperationsCarryMetadata(t *testing.T) {
 		})
 	}
 
-	t.Run("apigateway v1beta", func(t *testing.T) {
+	// apiVersion is the version that started the operation, on either poll
+	// path. The @type stays in the proto package of the poll.
+	t.Run("apigateway start version", func(t *testing.T) {
 		ts := fullServer(t)
-		op := callLRO(t, ts, http.MethodPost, "/v1beta/"+lroGlobal+"apis?apiId=res1", `{}`)
 
-		got := callLRO(t, ts, http.MethodGet, "/v1beta/"+op.Name, "").Metadata
-		if !reflect.DeepEqual(got, op.Metadata) || got["apiVersion"] != "v1beta" ||
-			got["@type"] != "type.googleapis.com/google.cloud.apigateway.v1beta.OperationMetadata" {
-			t.Errorf("v1beta metadata: reply %v, poll %v", op.Metadata, got)
+		for start, id := range map[string]string{"v1": "res1", "v1beta": "res2"} {
+			api := "/" + start + "/" + lroGlobal + "apis"
+			ops := map[string]lroOperation{
+				"create": callLRO(t, ts, http.MethodPost, api+"?apiId="+id, `{}`),
+				"patch":  callLRO(t, ts, http.MethodPatch, api+"/"+id+"?updateMask=displayName", `{"displayName":"n"}`),
+				"delete": callLRO(t, ts, http.MethodDelete, api+"/"+id, ""),
+			}
+
+			for verb, op := range ops {
+				if op.Metadata["apiVersion"] != start {
+					t.Errorf("%s %s reply metadata = %v", start, verb, op.Metadata)
+				}
+
+				for _, poll := range []string{"v1", "v1beta"} {
+					got := callLRO(t, ts, http.MethodGet, "/"+poll+"/"+op.Name, "").Metadata
+					wantType := "type.googleapis.com/google.cloud.apigateway." + poll + ".OperationMetadata"
+
+					if got["apiVersion"] != start || got["@type"] != wantType {
+						t.Errorf("%s %s polled at %s: metadata = %v", start, verb, poll, got)
+					}
+				}
+			}
 		}
 	})
 }
