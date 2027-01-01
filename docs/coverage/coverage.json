@@ -9366,6 +9366,24 @@
         ]
       },
       {
+        "name": "GCPSettings",
+        "doc": "GCPSettings reads and writes the settings of a location.",
+        "operations": [
+          {
+            "name": "LocationSettings",
+            "doc": "LocationSettings returns the settings, empty until they are set."
+          },
+          {
+            "name": "UpdateProjectConfig",
+            "doc": "UpdateProjectConfig writes the platform logs fields of in that mask"
+          },
+          {
+            "name": "UpdateVPCSCConfig",
+            "doc": "UpdateVPCSCConfig writes the policy of in that mask names."
+          }
+        ]
+      },
+      {
         "name": "GCPTagCreator",
         "doc": "GCPTagCreator is packages.tags.create, which refuses a tag that exists.",
         "operations": [
@@ -32957,6 +32975,9 @@
         "name": "GetBatchPredictionJob"
       },
       {
+        "name": "GetCacheConfig"
+      },
+      {
         "name": "GetCachedContent"
       },
       {
@@ -33015,6 +33036,9 @@
       },
       {
         "name": "GetPipelineJob"
+      },
+      {
+        "name": "GetRAGEngineConfig"
       },
       {
         "name": "GetSchedule"
@@ -33153,6 +33177,12 @@
       },
       {
         "name": "UndeployModel"
+      },
+      {
+        "name": "UpdateCacheConfig"
+      },
+      {
+        "name": "UpdateRAGEngineConfig"
       },
       {
         "name": "UploadModel"

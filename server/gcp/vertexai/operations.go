@@ -66,6 +66,15 @@ func renderResource(op *opdriver.Operation) (json.RawMessage, error) {
 		runtimesColl:         resource("NotebookRuntime", nbRuntimeJSON),
 		runtimeTemplatesColl: resource("NotebookRuntimeTemplate", nbTemplateJSON),
 	}[path.Base(path.Dir(op.Target))]
+
+	// A setting is one per project or location, so its own name says which it is.
+	switch path.Base(op.Target) {
+	case cacheConfigSeg:
+		render, ok = resource("CacheConfig", cacheConfigJSON), true
+	case ragEngineConfigSeg:
+		render, ok = resource("RagEngineConfig", ragEngineConfigJSON), true
+	}
+
 	if !ok {
 		return nil, cerrors.Newf(cerrors.Internal, "operation %s: no message for %s of %s", op.Name, op.Type, op.Target)
 	}
