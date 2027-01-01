@@ -426,6 +426,7 @@ func (m *Mock) DeleteDatabase(ctx context.Context, server, name string) (err err
 	if gate := m.otherSubscription(ctx, server); gate != nil {
 		return gate
 	}
+
 	if isMasterDatabaseName(name) {
 		return cerrors.NewReason(
 			cerrors.InvalidArgument,
