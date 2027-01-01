@@ -279,6 +279,10 @@ func (m *Mock) updateLocked(
 
 // DeleteEntity removes an entity, honoring the If-Match precondition.
 func (m *Mock) DeleteEntity(_ context.Context, table, partitionKey, rowKey, ifMatch string) error {
+	if err := requireDeleteIfMatch(ifMatch); err != nil {
+		return err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return err
@@ -304,6 +308,16 @@ func deleteLocked(td *tableData, partitionKey, rowKey, ifMatch string) error {
 	}
 
 	delete(td.entities, key)
+
+	return nil
+}
+
+// requireDeleteIfMatch rejects an unconditional delete. Azure requires an
+// If-Match header; "*" is the explicit wildcard for an unconditional delete.
+func requireDeleteIfMatch(ifMatch string) error {
+	if ifMatch == "" {
+		return errors.New(errors.InvalidArgument, "the If-Match header is required for Delete Entity")
+	}
 
 	return nil
 }
@@ -526,6 +540,10 @@ func (m *Mock) ApplyBatch(_ context.Context, table string, ops []driver.BatchOp)
 		return nil, err
 	}
 
+	if err := checkBatchDeleteIfMatch(ops); err != nil {
+		return nil, err
+	}
+
 	td, err := m.table(table)
 	if err != nil {
 		return nil, err
@@ -574,6 +592,22 @@ func checkBatchEntities(ops []driver.BatchOp) error {
 		}
 
 		seen[ops[i].RowKey] = struct{}{}
+	}
+
+	return nil
+}
+
+// checkBatchDeleteIfMatch rejects a change set whose delete omits If-Match. The
+// returned BatchFailure identifies the offending operation before any op runs.
+func checkBatchDeleteIfMatch(ops []driver.BatchOp) error {
+	for i := range ops {
+		if ops[i].Type != driver.BatchDelete {
+			continue
+		}
+
+		if err := requireDeleteIfMatch(ops[i].IfMatch); err != nil {
+			return errors.WithDetail(err, driver.BatchFailure{Index: i})
+		}
 	}
 
 	return nil
