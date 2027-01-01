@@ -34,11 +34,14 @@ cmd/cloudemu:TestEnginesHintSharedBetweenServeAndDoctor
 cmd/cloudemu:TestGuardEveryPersistStrategyRestarts
 cmd/cloudemu:TestGuardLeanBuildsHaveNoTestSupport
 cmd/cloudemu:TestGuardRowsRunInEveryMode
+cmd/cloudemu:TestHelpAndUnknownOptionsChangeNothing
 cmd/cloudemu:TestHelpIsNoError
+cmd/cloudemu:TestHelpPrintsTheUsage
 cmd/cloudemu:TestHostPortOf
 cmd/cloudemu:TestKillChildReaps
 cmd/cloudemu:TestLeanBinaryHasNoEngineDeps
 cmd/cloudemu:TestLeanBinaryHasNoServicePB
+cmd/cloudemu:TestLogsFollowFlags
 cmd/cloudemu:TestMetadataOnlyKeepsSavedBodies
 cmd/cloudemu:TestMetadataOnlyRestoreIsConsistent
 cmd/cloudemu:TestParseSnapshotFlags
@@ -63,6 +66,7 @@ cmd/cloudemu:TestRunLifecycleUnknown
 cmd/cloudemu:TestRunStartAlreadyRunning
 cmd/cloudemu:TestRunStopStaleState
 cmd/cloudemu:TestServeAccountIDValueIsNotAnEngineFlag
+cmd/cloudemu:TestServeChaos/serve/chaos-one-operation
 cmd/cloudemu:TestServeContainers/aws/container/dependency-errors
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/bad-signature
 cmd/cloudemu:TestServeEnforceAuth/aws/auth/dynamodb-shape
@@ -194,6 +198,8 @@ cmd/cloudemu:TestServeWireErrors/x17/sns-query/reached
 cmd/cloudemu:TestServeWireErrors/x17/sns-query/shape
 cmd/cloudemu:TestServeWorkers/serve/shutdown-with-backlog
 cmd/cloudemu:TestSnapshotListReadsHeaderOnly
+cmd/cloudemu:TestSnapshotRefusesHomeWithoutValue
+cmd/cloudemu:TestSnapshotRefusesUnknownOptions
 cmd/cloudemu:TestSnapshotSaveDaemonDown
 cmd/cloudemu:TestSnapshotSaveListLoadDelete
 cmd/cloudemu:TestSnapshotSaveRejectsBundleWithoutEnd

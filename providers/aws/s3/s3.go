@@ -6,6 +6,7 @@ import (
 	"crypto/md5" //nolint:gosec // S3 object ETags are defined as MD5 digests, not a security primitive
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -35,6 +36,12 @@ const (
 	s3DefaultContentType = "binary/octet-stream"
 
 	reasonMalformedXML = "MalformedXML"
+
+	// reasonMalformedPolicy is the S3 error of a bucket policy S3 cannot read.
+	reasonMalformedPolicy = "MalformedPolicy"
+	// rawConfigPolicy is the RawBucketConfig sub-resource of a bucket policy,
+	// the one configuration document S3 requires to be JSON.
+	rawConfigPolicy = "policy"
 )
 
 var (
@@ -2242,6 +2249,12 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
+	if name == rawConfigPolicy {
+		if err := checkBucketPolicy(body); err != nil {
+			return err
+		}
+	}
+
 	stored := make([]byte, len(body))
 	copy(stored, body)
 
@@ -2254,6 +2267,22 @@ func (m *Mock) PutBucketConfig(_ context.Context, bucket, name string, body []by
 
 		return nil
 	})
+}
+
+// checkBucketPolicy refuses a bucket policy S3 cannot read: the document must
+// be a JSON object carrying a Statement. A full policy grammar is not checked;
+// S3 itself answers MalformedPolicy when it cannot read the policy.
+func checkBucketPolicy(body []byte) error {
+	var doc struct {
+		Statement json.RawMessage `json:"Statement"`
+	}
+
+	if json.Unmarshal(body, &doc) != nil || len(doc.Statement) == 0 || string(doc.Statement) == "null" {
+		return cerrors.NewReason(cerrors.InvalidArgument, reasonMalformedPolicy,
+			"The bucket policy is not a valid JSON document with a Statement")
+	}
+
+	return nil
 }
 
 // GetBucketConfig returns a stored configuration document, or

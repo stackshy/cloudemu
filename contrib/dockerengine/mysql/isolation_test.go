@@ -8,8 +8,9 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/mysql"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/mysql"
 )
 
 // TestMySQLRejectsRootUser proves a "root" master username fails loudly at

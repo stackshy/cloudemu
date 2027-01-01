@@ -79,6 +79,7 @@ func batchRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupBatch, version: "v1", kind: "CronJob", listKind: "CronJobList",
 			plural: "cronjobs", namespaced: true, hasStatus: true,
+			prepareCreate: prepareCronJob, validateUpdate: prepareCronJob,
 		},
 	}
 }
@@ -135,7 +136,7 @@ func autoscalingRegistryDefs() []*resourceDef {
 		{
 			group: apiGroupAutoscaling, version: "v2", kind: "HorizontalPodAutoscaler",
 			listKind: "HorizontalPodAutoscalerList", plural: "horizontalpodautoscalers", namespaced: true, hasStatus: true,
-			reconcile: reconcileHPA,
+			validateCreate: validateHPA, validateUpdate: validateHPA, reconcile: reconcileHPA,
 		},
 	}
 }

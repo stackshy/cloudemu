@@ -27,12 +27,23 @@ package datafactory
 
 import (
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 )
+
+const (
+	managedVNetSubResource = "managedVirtualNetworks"
+	operationsType         = "operations"
+	operationsPath         = "providers/" + providerName + "/operations"
+)
+
+type emptyListResult struct {
+	Value []any `json:"value"`
+}
 
 // Handler serves Microsoft.DataFactory/factories ARM requests against a Data
 // Factory driver.
@@ -48,6 +59,10 @@ func New(df dfdriver.Factories) *Handler {
 // claims accepts ARM URLs targeting Microsoft.DataFactory/factories. The
 // provider namespace is disjoint from every other Azure handler.
 func (*Handler) claims(r *http.Request) bool {
+	if isOperationsPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -58,11 +73,21 @@ func (*Handler) claims(r *http.Request) bool {
 
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, factoriesType)
+	return server.ARMRoutes(providerName, h.claims, factoriesType, operationsType)
+}
+
+func isOperationsPath(urlPath string) bool {
+	return strings.EqualFold(strings.Trim(urlPath, "/"), operationsPath)
 }
 
 // ServeHTTP routes on path shape and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isOperationsPath(r.URL.Path) {
+		h.serveOperations(w, r)
+
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
@@ -82,8 +107,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	// A factory child resource (linked services, datasets, pipelines, triggers,
 	// ...) is a separate resource type the core control plane does not model yet.
-	// Reject cleanly rather than misparsing it as a factory request.
+	// managedVirtualNetworks returns an empty list so Terraform can read/import
+	// azurerm_data_factory cleanly.
 	if rp.SubResource != "" {
+		if strings.EqualFold(rp.SubResource, managedVNetSubResource) && rp.SubResourceName == "" {
+			h.listManagedVirtualNetworks(w, r, &rp)
+			return
+		}
+
 		writeSubResourceDeferred(w)
 		return
 	}
@@ -100,6 +131,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		writeMethodNotAllowed(w)
 	}
+}
+
+func (h *Handler) listManagedVirtualNetworks(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	if _, err := h.df.GetFactory(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, emptyListResult{Value: []any{}})
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

@@ -261,7 +261,8 @@ func applySelect(d map[string]any, sel []string) map[string]any {
 
 // orderResults sorts rs by the $orderby clause ("field [asc|desc]"), falling
 // back to the index key field (ascending) when no clause is given. Only the
-// first clause is honored.
+// first clause is honored. As in Azure, a missing or null value sorts first in
+// ascending order and last in descending order.
 func orderResults(rs []driver.SearchResult, orderBy, keyField string) {
 	field, desc := keyField, false
 
@@ -279,7 +280,16 @@ func orderResults(rs []driver.SearchResult, orderBy, keyField string) {
 	}
 
 	sort.SliceStable(rs, func(i, j int) bool {
-		c := compareAny(rs[i].Document[field], rs[j].Document[field])
+		a, b := rs[i].Document[field], rs[j].Document[field]
+		if a == nil || b == nil {
+			if desc {
+				return a != nil && b == nil
+			}
+
+			return a == nil && b != nil
+		}
+
+		c := compareAny(a, b)
 		if desc {
 			return c > 0
 		}

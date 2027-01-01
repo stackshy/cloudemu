@@ -3,6 +3,8 @@ package vnet
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -224,10 +226,12 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 }
 
 // DeleteVPC deletes the virtual network with the given ID, cascade-deleting its
-// child subnets. Real Azure removes a VNet's subnets along with it (they are
-// child resources of the VNet), so a caller that reaches the driver directly
-// (the typed Go API or the in-process library) gets the same cascade the ARM
-// wire performs, rather than leaving globally-addressable subnet rows orphaned.
+// child subnets and the private DNS links that point at it. Real Azure removes
+// a VNet's subnets along with it (they are child resources of the VNet), and
+// removes its private DNS virtual network links with it too, so a caller that
+// reaches the driver directly (the typed Go API or the in-process library)
+// gets the same cascade the ARM wire performs, rather than leaving
+// globally-addressable subnet rows (or links to a gone network) orphaned.
 //
 // The subnet scan reads the subnets store while the delete writes the vnets
 // store: two independent memstores whose per-store locks cannot span both, so a
@@ -256,6 +260,10 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 		return cerrors.Newf(cerrors.NotFound, "vnet %q not found", id)
 	}
 
+	// Resolve the ARM id while the vnet still exists: private DNS links
+	// point at it by that id (by the driver id when set directly).
+	armID := m.vnetID(ctx, id)
+
 	for sid, s := range m.subnets.All() {
 		if s.VPCID == id {
 			m.subnets.Delete(sid)
@@ -264,7 +272,49 @@ func (m *Mock) deleteVPC(ctx context.Context, id string) (err error) {
 
 	m.vpcs.Delete(id)
 
+	m.removePrivateDNSLinks(ctx, armID, id)
+
 	return nil
+}
+
+// removePrivateDNSLinks removes every private DNS link that points at one
+// of the given networks (ARM id and driver id, case-insensitive), as Azure
+// removes a deleted network's links with it: a later zone delete then sees
+// only links to live networks instead of refusing over a dead one. It runs
+// after the network itself is deleted, and a link create re-checks its
+// network after storing it, outside the private DNS store locks, so a link
+// created for this network either landed before the sweep (and is removed
+// here) or is refused and taken back out. Individual failures are ignored:
+// a link deleted concurrently is already gone, which is the state the
+// cascade wants.
+func (m *Mock) removePrivateDNSLinks(ctx context.Context, virtualNetworkIDs ...string) {
+	if m.privateDNS == nil {
+		return
+	}
+
+	zones, err := m.privateDNS.ListPrivateZones(ctx, "")
+	if err != nil {
+		return
+	}
+
+	for _, zone := range zones {
+		links, err := m.privateDNS.ListVirtualNetworkLinks(ctx, zone.ResourceGroup, zone.Name)
+		if err != nil {
+			continue
+		}
+
+		for _, link := range links {
+			if link.VirtualNetworkID == "" {
+				continue
+			}
+
+			if slices.ContainsFunc(virtualNetworkIDs, func(id string) bool {
+				return id != "" && strings.EqualFold(link.VirtualNetworkID, id)
+			}) {
+				_ = m.privateDNS.DeleteVirtualNetworkLink(ctx, link.ResourceGroup, link.ZoneName, link.Name)
+			}
+		}
+	}
 }
 
 // DescribeVPCs returns virtual networks matching the given IDs, or all if ids is empty.

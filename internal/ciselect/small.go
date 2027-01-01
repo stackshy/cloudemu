@@ -13,16 +13,21 @@ import (
 // maxServices is how many services a small change may touch.
 const maxServices = 3
 
-// slowReaders are readers a small change leaves to the run of every 3 hours: they start
+// slowReaders are readers a small change leaves to the full run: they start
 // serve or write the generated pages, which the Checks job does too.
 func slowReaders() []string { return []string{serveDir, coverage, harness} }
+
+// guardLists are the lists of the guards, such as the golden file of the driver
+// interfaces, which most changes of a service extend. Only the guards and a test
+// of persist read them, and a small change runs both.
+const guardLists = guards + "/testdata"
 
 // narrow cuts the plan down to the services of a small change: every code file
 // belongs to the packages of at most maxServices services, and nothing else of
 // the repository is built on them but the provider, the server and the handlers
 // that name them. In doubt the plan stays as it is.
 func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
-	if p.Why != "" || p.Text || !p.Code {
+	if p.Shared != "" || p.Text || !p.Code {
 		return
 	}
 
@@ -37,10 +42,6 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 
 	p.Small = of
 	p.Tests = s.testsOf(p.Tests, of, dirs, graphs)
-	p.Raced = slices.DeleteFunc(slices.Clone(dirs), func(d string) bool { return head.tests[d] == nil })
-	p.Contrib, p.ImageLegs = nil, nil
-	p.Compat = s.hasCell(of, head)
-
 	p.Clouds = nil
 
 	for _, name := range of {
@@ -52,9 +53,15 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 	p.Legs = smallLegs(p.Clouds)
 	p.SkipRows = s.otherStates(of)
 
-	p.Terraform, p.SkipFixtures = s.terraform(of)
-	if len(p.Terraform) > 0 {
-		p.Contrib = []string{terraform}
+	// The tests of the compat page are fast, and a service with a cell can break them.
+	if s.hasCell(of, head) {
+		for _, c := range p.Clouds {
+			if dir := compatDir + "/" + c; head.tests[dir] != nil {
+				p.Tests = append(p.Tests, dir)
+			}
+		}
+
+		p.Tests = sorted(p.Tests)
 	}
 }
 
@@ -62,7 +69,7 @@ func (p *plan) narrow(changes []change, graphs []*graph, s *services) {
 // or why it is shared.
 func (s *services) touched(changes []change, graphs []*graph) (of, dirs []string, why string) {
 	for _, c := range changes {
-		if c.reading() || c.alwaysChecked() {
+		if c.reading() || c.alwaysChecked() || under(c.file, guardLists) {
 			continue
 		}
 
@@ -212,32 +219,56 @@ func (s *services) otherStates(of []string) string {
 	return strings.Join(out, "|")
 }
 
-// terraform returns the legs with a fixture that uses one of the services, on
-// the binary, and the -skip pattern of the other fixtures. A fixture that names
-// no service runs for every service of its cloud.
-func (s *services) terraform(of []string) (legs []string, skip string) {
-	var others []string
+// fixturesOnly cuts the Terraform job down to the rows of the changed fixtures,
+// when nothing else of its module changed. A directory without a row of
+// TestTerraformLifecycle belongs to another test, and every leg runs.
+func (p *plan) fixturesOnly(changes []change, s *services) {
+	var dirs []string
 
-	for _, x := range s.fixtures {
-		uses := slices.ContainsFunc(of, func(name string) bool {
-			return slices.Contains(x.services, name) || len(x.services) == 0 && strings.HasPrefix(name, x.leg+"/")
-		})
-		if !uses {
-			others = append(others, regexp.QuoteMeta(x.name))
+	for _, c := range changes {
+		rest, ok := strings.CutPrefix(c.file, "contrib/"+terraform+"/")
+		if !ok {
+			if under(c.file, harness) {
+				return
+			}
 
 			continue
 		}
 
-		if x.leg == aws {
-			legs = append(legs, "aws-serve")
-		} else {
+		name, ok := strings.CutPrefix(rest, "fixtures/")
+		dir, _, _ := strings.Cut(name, "/")
+
+		if !ok || !slices.ContainsFunc(s.fixtures, func(x fixture) bool { return x.dir() == dir }) {
+			return
+		}
+
+		dirs = append(dirs, dir)
+	}
+
+	if len(dirs) > 0 {
+		p.Terraform, p.SkipFixtures = s.terraform(dirs)
+	}
+}
+
+// terraform returns the legs of the fixtures in dirs, and the -skip pattern of
+// the other fixtures.
+func (s *services) terraform(dirs []string) (legs []string, skip string) {
+	var others []string
+
+	for _, x := range s.fixtures {
+		switch {
+		case !slices.Contains(dirs, x.dir()):
+			others = append(others, regexp.QuoteMeta(x.name))
+		case x.leg != aws:
 			legs = append(legs, x.leg)
+		default:
+			legs = append(legs, "aws-serve")
+
+			if x.both {
+				legs = append(legs, "aws-inprocess")
+			}
 		}
 	}
 
-	if len(others) > 0 {
-		skip = "^" + lifecycleTest + "$/^(" + strings.Join(others, "|") + ")$"
-	}
-
-	return sorted(legs), skip
+	return sorted(legs), "^" + lifecycleTest + "$/^(" + strings.Join(others, "|") + ")$"
 }

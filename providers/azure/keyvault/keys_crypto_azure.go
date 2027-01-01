@@ -294,6 +294,10 @@ func sign(v *keyVersion, alg string, digest []byte) ([]byte, error) {
 		return nil, errors.Newf(errors.InvalidArgument, "unsupported signature algorithm %q", alg)
 	}
 
+	if len(digest) != h.Size() {
+		return nil, errors.Newf(errors.InvalidArgument, "digest length %d does not match %s hash size %d", len(digest), alg, h.Size())
+	}
+
 	switch kind {
 	case kindRSA:
 		if v.rsaKey == nil {

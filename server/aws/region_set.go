@@ -79,15 +79,14 @@ type RegionSet struct {
 // NewRegionSet returns the regions of base, whose own region is the default
 // one. Another region gets a provider with the options and the global services
 // of base on the first request that reaches it. wire returns the drivers of a
-// region's provider; the inventory behind Cost Explorer and Resource Explorer
-// spans all regions.
+// region's provider; the inventory behind Cost Explorer spans all regions.
 func NewRegionSet(base *awsprovider.Provider, wire func(*awsprovider.Provider) Drivers) *RegionSet {
 	var s *RegionSet
 
 	inventory := NewAggregatingInventory(func() []*resourcediscovery.Engine { return s.LiveEngines() })
 
 	home := wire(base)
-	home.CostExplorer, home.ResourceExplorerLister = inventory, inventory
+	home.CostExplorer = inventory
 	home.assemble()
 
 	hs := handlers(home)
@@ -97,7 +96,7 @@ func NewRegionSet(base *awsprovider.Provider, wire func(*awsprovider.Provider) D
 	s.build = func(region string) *Entry {
 		p := base.Sibling(region)
 		d := wire(p)
-		d.CostExplorer, d.ResourceExplorerLister = inventory, inventory
+		d.CostExplorer = inventory
 		d.Clock = home.Clock
 
 		hs := handlers(d)
@@ -288,7 +287,7 @@ func (s *RegionSet) LiveProviders() map[string]*awsprovider.Provider {
 }
 
 // LiveEngines returns the resource-discovery engine of every built region, for
-// the cross-region cost/Resource-Explorer aggregator.
+// the cross-region cost aggregator.
 func (s *RegionSet) LiveEngines() []*resourcediscovery.Engine {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -320,17 +319,15 @@ func (s *RegionSet) Close() error {
 }
 
 // AggregatingInventory fans ListAll/List out over every live region's engine, so
-// Cost Explorer sums all regions and Resource Explorer's aggregator index spans
-// them. It satisfies both services/cost.Inventory and
-// resourceexplorer2.ResourceLister structurally.
+// Cost Explorer sums all regions. It satisfies services/cost.Inventory
+// structurally.
 type AggregatingInventory struct {
 	engines func() []*resourcediscovery.Engine
 }
 
 // NewAggregatingInventory returns a cross-region inventory that queries every
 // engine the supplied function reports at call time (so newly-created regions
-// are included automatically). Assign it to Drivers.CostExplorer and
-// Drivers.ResourceExplorerLister.
+// are included automatically). Assign it to Drivers.CostExplorer.
 func NewAggregatingInventory(engines func() []*resourcediscovery.Engine) *AggregatingInventory {
 	return &AggregatingInventory{engines: engines}
 }
@@ -354,7 +351,7 @@ func (a *AggregatingInventory) ListAll(ctx context.Context) ([]resourcediscovery
 
 // List concatenates every region's filtered inventory for the query.
 //
-//nolint:gocritic // q is by value to satisfy resourcediscovery.Engine.List and the ResourceLister interface.
+//nolint:gocritic // q is by value to match resourcediscovery.Engine.List.
 func (a *AggregatingInventory) List(ctx context.Context, q resourcediscovery.Query) ([]resourcediscovery.Resource, error) {
 	var all []resourcediscovery.Resource
 

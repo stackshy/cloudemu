@@ -179,3 +179,57 @@ func TestComputeSDKRoundTrip(t *testing.T) {
 	require.True(t, ok, "got %v", err)
 	assert.Equal(t, 404, svcErr.GetHTTPStatusCode())
 }
+
+func TestBootVolumeSDKRoundTrip(t *testing.T) {
+	c := newSDKClients(t)
+	ctx := context.Background()
+	compartment := common.String(config.DefaultTenancyOCID)
+
+	launched := c.launch(t)
+
+	listed, err := c.storage.ListBootVolumes(ctx, core.ListBootVolumesRequest{CompartmentId: launched.CompartmentId})
+	require.NoError(t, err)
+	require.NotEmpty(t, listed.Items)
+	source := listed.Items[0]
+	require.NotNil(t, source.SizeInMBs)
+	assert.Equal(t, int64(50*1024), *source.SizeInMBs)
+
+	created, err := c.storage.CreateBootVolume(ctx, core.CreateBootVolumeRequest{CreateBootVolumeDetails: core.CreateBootVolumeDetails{
+		CompartmentId: compartment,
+		DisplayName:   common.String("sdk-clone"),
+		SizeInGBs:     common.Int64(60),
+		SourceDetails: core.BootVolumeSourceFromBootVolumeDetails{Id: source.Id},
+	}})
+	require.NoError(t, err)
+	require.NotNil(t, created.SizeInMBs)
+	assert.Equal(t, int64(60*1024), *created.SizeInMBs)
+
+	got, err := c.storage.GetBootVolume(ctx, core.GetBootVolumeRequest{BootVolumeId: created.Id})
+	require.NoError(t, err)
+	require.NotNil(t, got.SizeInMBs)
+	assert.Equal(t, int64(60*1024), *got.SizeInMBs)
+
+	updated, err := c.storage.UpdateBootVolume(ctx, core.UpdateBootVolumeRequest{
+		BootVolumeId: created.Id,
+		UpdateBootVolumeDetails: core.UpdateBootVolumeDetails{
+			DisplayName: common.String("sdk-renamed"),
+			SizeInGBs:   common.Int64(100),
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, updated.SizeInMBs)
+	assert.Equal(t, int64(100*1024), *updated.SizeInMBs)
+
+	listed, err = c.storage.ListBootVolumes(ctx, core.ListBootVolumesRequest{CompartmentId: compartment})
+	require.NoError(t, err)
+	byID := map[string]core.BootVolume{}
+	for _, bv := range listed.Items {
+		byID[*bv.Id] = bv
+	}
+	require.Contains(t, byID, *source.Id)
+	require.NotNil(t, byID[*source.Id].SizeInMBs)
+	assert.Equal(t, int64(50*1024), *byID[*source.Id].SizeInMBs)
+	require.Contains(t, byID, *created.Id)
+	require.NotNil(t, byID[*created.Id].SizeInMBs)
+	assert.Equal(t, int64(100*1024), *byID[*created.Id].SizeInMBs)
+}

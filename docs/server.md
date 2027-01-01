@@ -46,6 +46,8 @@ curl -X POST http://127.0.0.1:4566/_cloudemu/seed --data @fixtures.json
 
 On port 4566 this makes S3 buckets and DynamoDB tables. The same file on 4569 makes Cloud Storage buckets and Firestore collections.
 
+On GCP, each table maps to a collection in the default Firestore database. A table with only a partition key uses that value as the document ID; numbers are written as fixed decimal values (`1000000`, not `1e+06`) and booleans as `true` or `false`. When a table also has a sort key, the document ID is `k:<partition>.<sort>`. Bytes outside the ASCII unreserved set are percent-encoded, and `%`, `.` and `/` are always encoded, so different key pairs cannot collide on the separator. Key values must be non-empty strings, booleans or numbers.
+
 To load files at every start, put them in a folder and add `--init-dir <folder>`. They go into every cloud that is running.
 
 ## Empty it
@@ -124,6 +126,26 @@ These commands need a server from `cloudemu start`. For `serve` and Docker, use 
 curl http://127.0.0.1:4566/_cloudemu/snapshot > backup.json
 curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot -T backup.json
 ```
+
+The server can also keep save points in its memory. Save one, empty the server, and go back. The `aws` commands need the test credentials from [Connect your code](connect.md#aws):
+
+```sh
+aws --endpoint-url http://127.0.0.1:4566 s3 mb s3://demo
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before
+curl -X POST http://127.0.0.1:4566/_cloudemu/reset
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before/rewind
+aws --endpoint-url http://127.0.0.1:4566 s3 ls # demo is there again
+```
+
+You can also copy, list and delete them:
+
+```sh
+curl -X POST http://127.0.0.1:4566/_cloudemu/snapshot/before/fork/copy
+curl http://127.0.0.1:4566/_cloudemu/snapshot/
+curl -X DELETE http://127.0.0.1:4566/_cloudemu/snapshot/before
+```
+
+These save points are gone when the server stops. The ones of `cloudemu snapshot save` are files and stay.
 
 ## Run real databases, functions and containers
 

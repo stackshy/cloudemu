@@ -45,3 +45,43 @@ func TestOverlappingAzurePrefixes(t *testing.T) {
 		t.Fatalf("overlap = %v", got)
 	}
 }
+
+func TestValidateAzureNSGRuleValues(t *testing.T) {
+	base := AzureNSGRule{
+		Name: "r1", Priority: 100, Direction: "Inbound", Access: "Allow", Protocol: "Tcp",
+		SourcePortRange: "*", DestinationPortRange: "22",
+	}
+
+	cases := []struct {
+		name string
+		set  func(*AzureNSGRule)
+		ok   bool
+	}{
+		{"lower case", func(r *AzureNSGRule) { r.Protocol, r.Direction, r.Access = "udp", "outbound", "deny" }, true},
+		{"any protocol", func(r *AzureNSGRule) { r.Protocol = "*" }, true},
+		{"esp", func(r *AzureNSGRule) { r.Protocol = "Esp" }, true},
+		{"port bounds", func(r *AzureNSGRule) { r.DestinationPortRange = "0-65535" }, true},
+		{"unknown protocol", func(r *AzureNSGRule) { r.Protocol = "Foo" }, false},
+		{"unknown direction", func(r *AzureNSGRule) { r.Direction = "Sideways" }, false},
+		{"unknown access", func(r *AzureNSGRule) { r.Access = "Maybe" }, false},
+		{"port too high", func(r *AzureNSGRule) { r.DestinationPortRange = "70000" }, false},
+		{"reversed range", func(r *AzureNSGRule) { r.SourcePortRange = "90-80" }, false},
+		{"bad entry in list", func(r *AzureNSGRule) {
+			r.DestinationPortRange, r.DestinationPortRanges = "", []string{"80", "http"}
+		}, false},
+	}
+
+	for _, c := range cases {
+		rule := base
+		c.set(&rule)
+
+		err := ValidateAzureNSGRule(&rule, nil)
+		if c.ok && err != nil {
+			t.Errorf("%s: %v", c.name, err)
+		}
+
+		if !c.ok && !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s: want InvalidArgument, got %v", c.name, err)
+		}
+	}
+}

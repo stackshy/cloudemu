@@ -77,13 +77,15 @@ var (
 	_ scope.Member          = (*Mock)(nil)
 )
 
-// rgTag and subTag mirror the tag keys the ARM wire handlers for disks,
-// snapshots, images and SSH public keys record the owning resource group and
-// subscription under (subTag also on VMs). They are duplicated here, not
-// imported, because the driver layer must not depend on the wire server layer.
+// rgTag, subTag and publicKeyTag mirror the tag keys the ARM wire handlers
+// for disks, snapshots, images and SSH public keys record the owning
+// resource group, subscription and public key under (subTag also on VMs).
+// They are duplicated here, not imported, because the driver layer must not
+// depend on the wire server layer.
 const (
-	rgTag  = "cloudemu:azureRG"
-	subTag = "cloudemu:azureSub"
+	rgTag        = "cloudemu:azureRG"
+	subTag       = "cloudemu:azureSub"
+	publicKeyTag = "cloudemu:publicKey"
 )
 
 // DeleteInstances removes Azure VMs outright. Each VM gets the same teardown as

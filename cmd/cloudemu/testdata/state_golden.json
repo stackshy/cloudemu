@@ -1,6 +1,6 @@
 {
   "format": "cloudemu-snapshot",
-  "formatVersion": 6,
+  "formatVersion": 7,
   "meta": {
     "createdAt": "2026-12-28T14:10:30Z",
     "providers": [

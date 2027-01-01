@@ -9,14 +9,14 @@ import (
 
 	gcpcompute "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
-	"google.golang.org/api/option"
-
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dockerx"
-	"github.com/stackshy/cloudemu/v2/contrib/dockerengine/internal/dtest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"google.golang.org/api/option"
+
+	"github.com/stackshy/cloudemu/contrib/dockerengine/compute"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dockerx"
+	"github.com/stackshy/cloudemu/contrib/dockerengine/internal/dtest"
 )
 
 const (

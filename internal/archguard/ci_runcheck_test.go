@@ -37,8 +37,7 @@ type jsonStep struct {
 	goTest string // the go test line
 }
 
-// selectedSkip is how a job leaves out what a pull request of single services
-// does not touch. SKIP is empty in every other run, and an empty pattern skips
+// selectedSkip is how a job leaves out what a pull request does not touch. SKIP is empty in every other run, and an empty pattern skips
 // nothing.
 const selectedSkip = ` -skip "$SKIP"`
 
@@ -350,7 +349,7 @@ func checkConditions(wf ciWorkflow) []string {
 		j := wf.Jobs[id]
 
 		// The Go cache job fills the cache of development and checks nothing.
-		onlyCache := j.Name == goCacheJobName && j.If == "${{ "+saveCondition+" }}"
+		onlyCache := j.Name == goCacheJobName && j.If == goCacheIf
 
 		if id != missedJob && !onlyCache && !slices.ContainsFunc(jobConditions, func(re *regexp.Regexp) bool { return re.MatchString(strings.TrimSpace(j.If)) }) {
 			out = append(out, fmt.Sprintf("%s: job %q runs only if %q; a job runs always, on a classifier output, or nightly", id, j.Name, j.If))

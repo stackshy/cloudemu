@@ -47,7 +47,8 @@ type IPSet struct {
 
 // Accelerator is a Global Accelerator. AcceleratorArn, IpSets, DnsName,
 // DualStackDnsName, Status and CreatedTime are minted once at create and stable
-// across reads; LastModifiedTime advances on update.
+// across reads; LastModifiedTime advances on update. DualStackDnsName is empty
+// unless IpAddressType is DUAL_STACK.
 type Accelerator struct {
 	AcceleratorArn   string
 	Name             string

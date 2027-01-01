@@ -283,6 +283,23 @@ func (a *API) CreateLaunchTemplate(ctx context.Context, cfg driver.LaunchTemplat
 		})
 }
 
+func (a *API) CreateOrUpdateKeyPairScoped(ctx context.Context, subscription string, resourceGroup string, name string, publicKey *string, tags map[string]string) (*driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateOrUpdateKeyPairScoped(ctx, subscription, resourceGroup, name, publicKey, tags)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "CreateOrUpdateKeyPairScoped", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "publicKey": publicKey, "tags": tags}
+		},
+		func(ctx context.Context) (*driver.KeyPairInfo, error) {
+			return a.Mock.CreateOrUpdateKeyPairScoped(ctx, subscription, resourceGroup, name, publicKey, tags)
+		})
+}
+
 func (a *API) CreateScaleSet(ctx context.Context, s driver.ScaleSet) (*driver.ScaleSet, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -910,6 +927,23 @@ func (a *API) GenerateKeyPair(ctx context.Context, name string) (*driver.KeyPair
 		func(ctx context.Context) (*driver.KeyPairInfo, error) { return a.Mock.GenerateKeyPair(ctx, name) })
 }
 
+func (a *API) GenerateKeyPairOfType(ctx context.Context, subscription string, resourceGroup string, name string, encryptionType string) (*driver.KeyPairInfo, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GenerateKeyPairOfType(ctx, subscription, resourceGroup, name, encryptionType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GenerateKeyPairOfType", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"subscription": subscription, "resourceGroup": resourceGroup, "name": name, "encryptionType": encryptionType}
+		},
+		func(ctx context.Context) (*driver.KeyPairInfo, error) {
+			return a.Mock.GenerateKeyPairOfType(ctx, subscription, resourceGroup, name, encryptionType)
+		})
+}
+
 func (a *API) GenerateKeyPairScoped(ctx context.Context, subscription string, resourceGroup string, name string) (*driver.KeyPairInfo, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1054,6 +1088,21 @@ func (a *API) GetDiskEncryptionSet(ctx context.Context, subscription string, res
 		},
 		func(ctx context.Context) (*driver.AzureDiskEncryptionSet, error) {
 			return a.Mock.GetDiskEncryptionSet(ctx, subscription, resourceGroup, name)
+		})
+}
+
+func (a *API) GetExtensionImageVersion(ctx context.Context, publisher string, typ string, version string) (*driver.AzureExtensionImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.GetExtensionImageVersion(ctx, publisher, typ, version)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "GetExtensionImageVersion", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "typ": typ, "version": version} },
+		func(ctx context.Context) (*driver.AzureExtensionImage, error) {
+			return a.Mock.GetExtensionImageVersion(ctx, publisher, typ, version)
 		})
 }
 
@@ -1430,6 +1479,36 @@ func (a *API) ListDiskEncryptionSets(ctx context.Context, subscription string, r
 		})
 }
 
+func (a *API) ListExtensionImageTypes(ctx context.Context, publisher string) ([]driver.AzureExtensionImage, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListExtensionImageTypes(ctx, publisher)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListExtensionImageTypes", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher} },
+		func(ctx context.Context) ([]driver.AzureExtensionImage, error) {
+			return a.Mock.ListExtensionImageTypes(ctx, publisher)
+		})
+}
+
+func (a *API) ListExtensionImageVersions(ctx context.Context, publisher string, typ string) ([]driver.AzureExtensionImageVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListExtensionImageVersions(ctx, publisher, typ)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListExtensionImageVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"publisher": publisher, "typ": typ} },
+		func(ctx context.Context) ([]driver.AzureExtensionImageVersion, error) {
+			return a.Mock.ListExtensionImageVersions(ctx, publisher, typ)
+		})
+}
+
 func (a *API) ListGalleries(ctx context.Context, subscription string, resourceGroup string) ([]driver.AzureGallery, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -1492,6 +1571,19 @@ func (a *API) ListLaunchTemplates(ctx context.Context) ([]driver.LaunchTemplate,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListLaunchTemplates", CanFail: true},
 		nil,
 		func(ctx context.Context) ([]driver.LaunchTemplate, error) { return a.Mock.ListLaunchTemplates(ctx) })
+}
+
+func (a *API) ListOperations(ctx context.Context) ([]driver.AzureOperation, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListOperations(ctx)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "compute", Native: a.native, Operation: "ListOperations", CanFail: true},
+		nil,
+		func(ctx context.Context) ([]driver.AzureOperation, error) { return a.Mock.ListOperations(ctx) })
 }
 
 func (a *API) ListPlatformImageOffers(ctx context.Context, publisher string) ([]driver.AzureImageOffer, error) {

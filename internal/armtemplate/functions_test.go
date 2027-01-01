@@ -367,3 +367,54 @@ func TestNormalizeKeepsIntegers(t *testing.T) {
 		t.Errorf("round trip = %s", b)
 	}
 }
+
+func TestProvidersFunction(t *testing.T) {
+	c := testContext(t)
+	c.env.Providers = func(namespace string) (Provider, bool) {
+		if !strings.EqualFold(namespace, "Microsoft.Compute") {
+			return Provider{}, false
+		}
+
+		return Provider{Namespace: "Microsoft.Compute", Types: []ProviderType{
+			{Name: "availabilitySets", Locations: []string{"eastus"}, APIVersions: []string{"2024-07-01", "2023-09-01"}},
+			{Name: "virtualMachineScaleSets", Locations: []string{"eastus", "westus"}, APIVersions: []string{"2024-03-01", "2023-09-01"}},
+		}}, true
+	}
+
+	cases := []fnCase{
+		{"[providers('Microsoft.Compute','virtualMachineScaleSets').apiVersions[0]]", "2024-03-01"},
+		{"[providers('microsoft.compute','VIRTUALMACHINESCALESETS').locations[1]]", "westus"},
+		{"[providers('Microsoft.Compute','virtualMachineScaleSets').resourceType]", "virtualMachineScaleSets"},
+		{"[providers('Microsoft.Compute').namespace]", "Microsoft.Compute"},
+		{"[providers('Microsoft.Compute').resourceTypes[0].resourceType]", "availabilitySets"},
+		{"[length(providers('Microsoft.Compute').resourceTypes)]", int64(2)},
+		{"[providers('Microsoft.Compute').resourceTypes[1].apiVersions[1]]", "2023-09-01"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.expr, func(t *testing.T) {
+			got, err := c.evalValue(tc.expr)
+			if err != nil {
+				t.Fatalf("eval %s: %v", tc.expr, err)
+			}
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("eval %s = %#v, want %#v", tc.expr, got, tc.want)
+			}
+		})
+	}
+
+	for _, expr := range []string{
+		"[providers('Microsoft.Foo')]",
+		"[providers('Microsoft.Compute','noSuchType').apiVersions[0]]",
+	} {
+		if _, err := c.evalValue(expr); err == nil {
+			t.Errorf("eval %s should fail", expr)
+		}
+	}
+
+	// Without a catalog providers() fails rather than inventing a version.
+	if _, err := testContext(t).evalValue("[providers('Microsoft.Compute','availabilitySets').apiVersions[0]]"); err == nil {
+		t.Error("providers() without a catalog should fail")
+	}
+}

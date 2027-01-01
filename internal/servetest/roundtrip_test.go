@@ -435,7 +435,7 @@ func TestRoundTripFlagValue(t *testing.T) {
 }
 
 func TestRoundTripSnapshotSegments(t *testing.T) {
-	before := `{"format":"cloudemu-snapshot","formatVersion":6,"meta":{"name":"a"},"idCounter":4,` +
+	before := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"a"},"idCounter":4,` +
 		`"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
 		`"aws":{"iam":{"state":{"roles":[]}}},` +
 		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +

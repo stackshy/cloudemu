@@ -26,6 +26,21 @@ func NewAPI(m *Mock, chain *intercept.Chain, native string) *API {
 	return &API{Mock: m, chain: chain, native: native}
 }
 
+func (a *API) AuthorizeClusterSecurityGroupIngress(ctx context.Context, name string, rule rdbdriver.RedshiftIngressRule) (*rdbdriver.RedshiftSecurityGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.AuthorizeClusterSecurityGroupIngress(ctx, name, rule)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "AuthorizeClusterSecurityGroupIngress", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "rule": rule} },
+		func(ctx context.Context) (*rdbdriver.RedshiftSecurityGroup, error) {
+			return a.Mock.AuthorizeClusterSecurityGroupIngress(ctx, name, rule)
+		})
+}
+
 func (a *API) CreateCluster(ctx context.Context, cfg rdbdriver.ClusterConfig) (*rdbdriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -53,6 +68,21 @@ func (a *API) CreateClusterParameterGroup(ctx context.Context, name string, fami
 		},
 		func(ctx context.Context) (*rdbdriver.RedshiftParameterGroup, error) {
 			return a.Mock.CreateClusterParameterGroup(ctx, name, family, description, tags)
+		})
+}
+
+func (a *API) CreateClusterSecurityGroup(ctx context.Context, name string, description string, tags map[string]string) (*rdbdriver.RedshiftSecurityGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateClusterSecurityGroup(ctx, name, description, tags)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateClusterSecurityGroup", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "description": description, "tags": tags} },
+		func(ctx context.Context) (*rdbdriver.RedshiftSecurityGroup, error) {
+			return a.Mock.CreateClusterSecurityGroup(ctx, name, description, tags)
 		})
 }
 
@@ -116,6 +146,21 @@ func (a *API) CreateInstance(ctx context.Context, arg1 rdbdriver.InstanceConfig)
 		func(ctx context.Context) (*rdbdriver.Instance, error) { return a.Mock.CreateInstance(ctx, arg1) })
 }
 
+func (a *API) CreateScheduledAction(ctx context.Context, name string, in rdbdriver.RedshiftScheduledActionInput) (*rdbdriver.RedshiftScheduledAction, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.CreateScheduledAction(ctx, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "CreateScheduledAction", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "in": in} },
+		func(ctx context.Context) (*rdbdriver.RedshiftScheduledAction, error) {
+			return a.Mock.CreateScheduledAction(ctx, name, in)
+		})
+}
+
 func (a *API) CreateSnapshot(ctx context.Context, arg1 rdbdriver.SnapshotConfig) (*rdbdriver.Snapshot, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -166,6 +211,19 @@ func (a *API) DeleteClusterParameterGroup(ctx context.Context, name string) erro
 	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteClusterParameterGroup", CanFail: true},
 		func() map[string]any { return map[string]any{"name": name} },
 		func(ctx context.Context) error { return a.Mock.DeleteClusterParameterGroup(ctx, name) })
+}
+
+func (a *API) DeleteClusterSecurityGroup(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteClusterSecurityGroup(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteClusterSecurityGroup", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteClusterSecurityGroup(ctx, name) })
 }
 
 func (a *API) DeleteClusterSnapshot(ctx context.Context, id string) error {
@@ -233,6 +291,19 @@ func (a *API) DeleteInstance(ctx context.Context, arg1 string) error {
 		func(ctx context.Context) error { return a.Mock.DeleteInstance(ctx, arg1) })
 }
 
+func (a *API) DeleteScheduledAction(ctx context.Context, name string) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DeleteScheduledAction(ctx, name)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DeleteScheduledAction", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name} },
+		func(ctx context.Context) error { return a.Mock.DeleteScheduledAction(ctx, name) })
+}
+
 func (a *API) DeleteSnapshot(ctx context.Context, arg1 string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -289,6 +360,21 @@ func (a *API) DescribeClusterParameters(ctx context.Context, name string) ([]rdb
 		})
 }
 
+func (a *API) DescribeClusterSecurityGroups(ctx context.Context, f *rdbdriver.RedshiftSecurityGroupFilter) ([]rdbdriver.RedshiftSecurityGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeClusterSecurityGroups(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeClusterSecurityGroups", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftSecurityGroup, error) {
+			return a.Mock.DescribeClusterSecurityGroups(ctx, f)
+		})
+}
+
 func (a *API) DescribeClusterSnapshots(ctx context.Context, ids []string, clusterID string) ([]rdbdriver.ClusterSnapshot, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -316,6 +402,21 @@ func (a *API) DescribeClusterSubnetGroups(ctx context.Context, names []string) (
 		func() map[string]any { return map[string]any{"names": names} },
 		func(ctx context.Context) ([]rdbdriver.RedshiftSubnetGroup, error) {
 			return a.Mock.DescribeClusterSubnetGroups(ctx, names)
+		})
+}
+
+func (a *API) DescribeClusterVersions(ctx context.Context, version string, family string) ([]rdbdriver.RedshiftClusterVersion, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeClusterVersions(ctx, version, family)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeClusterVersions", CanFail: true},
+		func() map[string]any { return map[string]any{"version": version, "family": family} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftClusterVersion, error) {
+			return a.Mock.DescribeClusterVersions(ctx, version, family)
 		})
 }
 
@@ -347,6 +448,19 @@ func (a *API) DescribeEventSubscriptions(ctx context.Context, name string) ([]rd
 		})
 }
 
+func (a *API) DescribeEvents(ctx context.Context, in *rdbdriver.RedshiftEventsInput) ([]rdbdriver.RedshiftEvent, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeEvents(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeEvents", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftEvent, error) { return a.Mock.DescribeEvents(ctx, in) })
+}
+
 func (a *API) DescribeInstances(ctx context.Context, arg1 []string) ([]rdbdriver.Instance, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -358,6 +472,81 @@ func (a *API) DescribeInstances(ctx context.Context, arg1 []string) ([]rdbdriver
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeInstances", CanFail: true},
 		func() map[string]any { return map[string]any{"arg1": arg1} },
 		func(ctx context.Context) ([]rdbdriver.Instance, error) { return a.Mock.DescribeInstances(ctx, arg1) })
+}
+
+func (a *API) DescribeLoggingStatus(ctx context.Context, id string) (*rdbdriver.RedshiftLoggingStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeLoggingStatus(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeLoggingStatus", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*rdbdriver.RedshiftLoggingStatus, error) {
+			return a.Mock.DescribeLoggingStatus(ctx, id)
+		})
+}
+
+func (a *API) DescribeOrderableClusterOptions(ctx context.Context, version string, nodeType string) ([]rdbdriver.RedshiftOrderableOption, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeOrderableClusterOptions(ctx, version, nodeType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeOrderableClusterOptions", CanFail: true},
+		func() map[string]any { return map[string]any{"version": version, "nodeType": nodeType} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftOrderableOption, error) {
+			return a.Mock.DescribeOrderableClusterOptions(ctx, version, nodeType)
+		})
+}
+
+func (a *API) DescribeReservedNodeOfferings(ctx context.Context, id string) ([]rdbdriver.RedshiftReservedNodeOffering, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeReservedNodeOfferings(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeReservedNodeOfferings", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftReservedNodeOffering, error) {
+			return a.Mock.DescribeReservedNodeOfferings(ctx, id)
+		})
+}
+
+func (a *API) DescribeReservedNodes(ctx context.Context, id string) ([]rdbdriver.RedshiftReservedNode, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeReservedNodes(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeReservedNodes", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftReservedNode, error) {
+			return a.Mock.DescribeReservedNodes(ctx, id)
+		})
+}
+
+func (a *API) DescribeScheduledActions(ctx context.Context, f rdbdriver.RedshiftScheduledActionFilter) ([]rdbdriver.RedshiftScheduledAction, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeScheduledActions(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeScheduledActions", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftScheduledAction, error) {
+			return a.Mock.DescribeScheduledActions(ctx, f)
+		})
 }
 
 func (a *API) DescribeSnapshots(ctx context.Context, arg1 []string, arg2 string) ([]rdbdriver.Snapshot, error) {
@@ -375,6 +564,21 @@ func (a *API) DescribeSnapshots(ctx context.Context, arg1 []string, arg2 string)
 		})
 }
 
+func (a *API) DescribeTaggedResources(ctx context.Context, f *rdbdriver.RedshiftTagFilter) ([]rdbdriver.RedshiftTaggedResource, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DescribeTaggedResources(ctx, f)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeTaggedResources", CanFail: true},
+		func() map[string]any { return map[string]any{"f": f} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftTaggedResource, error) {
+			return a.Mock.DescribeTaggedResources(ctx, f)
+		})
+}
+
 func (a *API) DescribeTags(ctx context.Context, resourceName string) (map[string]string, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -386,6 +590,36 @@ func (a *API) DescribeTags(ctx context.Context, resourceName string) (map[string
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DescribeTags", CanFail: true},
 		func() map[string]any { return map[string]any{"resourceName": resourceName} },
 		func(ctx context.Context) (map[string]string, error) { return a.Mock.DescribeTags(ctx, resourceName) })
+}
+
+func (a *API) DisableLogging(ctx context.Context, id string) (*rdbdriver.RedshiftLoggingStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.DisableLogging(ctx, id)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "DisableLogging", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id} },
+		func(ctx context.Context) (*rdbdriver.RedshiftLoggingStatus, error) {
+			return a.Mock.DisableLogging(ctx, id)
+		})
+}
+
+func (a *API) EnableLogging(ctx context.Context, id string, in *rdbdriver.RedshiftLoggingStatus) (*rdbdriver.RedshiftLoggingStatus, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.EnableLogging(ctx, id, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "EnableLogging", CanFail: true},
+		func() map[string]any { return map[string]any{"id": id, "in": in} },
+		func(ctx context.Context) (*rdbdriver.RedshiftLoggingStatus, error) {
+			return a.Mock.EnableLogging(ctx, id, in)
+		})
 }
 
 func (a *API) GetClusterCredentials(ctx context.Context, in rdbdriver.ClusterCredentialsInput) (*rdbdriver.ClusterCredentials, error) {
@@ -400,6 +634,21 @@ func (a *API) GetClusterCredentials(ctx context.Context, in rdbdriver.ClusterCre
 		func() map[string]any { return map[string]any{"in": in} },
 		func(ctx context.Context) (*rdbdriver.ClusterCredentials, error) {
 			return a.Mock.GetClusterCredentials(ctx, in)
+		})
+}
+
+func (a *API) ListEventCategories(ctx context.Context, sourceType string) ([]rdbdriver.RedshiftEventCategories, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ListEventCategories(ctx, sourceType)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ListEventCategories", CanFail: true},
+		func() map[string]any { return map[string]any{"sourceType": sourceType} },
+		func(ctx context.Context) ([]rdbdriver.RedshiftEventCategories, error) {
+			return a.Mock.ListEventCategories(ctx, sourceType)
 		})
 }
 
@@ -463,6 +712,23 @@ func (a *API) ModifyClusterSnapshot(ctx context.Context, id string, retention *i
 		})
 }
 
+func (a *API) ModifyClusterSubnetGroup(ctx context.Context, name string, description *string, subnetIDs []string) (*rdbdriver.RedshiftSubnetGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyClusterSubnetGroup(ctx, name, description, subnetIDs)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyClusterSubnetGroup", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"name": name, "description": description, "subnetIDs": subnetIDs}
+		},
+		func(ctx context.Context) (*rdbdriver.RedshiftSubnetGroup, error) {
+			return a.Mock.ModifyClusterSubnetGroup(ctx, name, description, subnetIDs)
+		})
+}
+
 func (a *API) ModifyEventSubscription(ctx context.Context, name string, in rdbdriver.ModifyRedshiftEventSubscriptionInput) (*rdbdriver.RedshiftEventSubscription, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -491,6 +757,21 @@ func (a *API) ModifyInstance(ctx context.Context, arg1 string, arg2 rdbdriver.Mo
 		func(ctx context.Context) (*rdbdriver.Instance, error) { return a.Mock.ModifyInstance(ctx, arg1, arg2) })
 }
 
+func (a *API) ModifyScheduledAction(ctx context.Context, name string, in rdbdriver.RedshiftScheduledActionInput) (*rdbdriver.RedshiftScheduledAction, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ModifyScheduledAction(ctx, name, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ModifyScheduledAction", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "in": in} },
+		func(ctx context.Context) (*rdbdriver.RedshiftScheduledAction, error) {
+			return a.Mock.ModifyScheduledAction(ctx, name, in)
+		})
+}
+
 func (a *API) PauseCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -502,6 +783,21 @@ func (a *API) PauseCluster(ctx context.Context, id string) (*rdbdriver.Cluster, 
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "PauseCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*rdbdriver.Cluster, error) { return a.Mock.PauseCluster(ctx, id) })
+}
+
+func (a *API) PurchaseReservedNodeOffering(ctx context.Context, offeringID string, count *int) (*rdbdriver.RedshiftReservedNode, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.PurchaseReservedNodeOffering(ctx, offeringID, count)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "PurchaseReservedNodeOffering", CanFail: true},
+		func() map[string]any { return map[string]any{"offeringID": offeringID, "count": count} },
+		func(ctx context.Context) (*rdbdriver.RedshiftReservedNode, error) {
+			return a.Mock.PurchaseReservedNodeOffering(ctx, offeringID, count)
+		})
 }
 
 func (a *API) RebootCluster(ctx context.Context, id string) error {
@@ -547,6 +843,19 @@ func (a *API) ResetClusterParameterGroup(ctx context.Context, name string, param
 		})
 }
 
+func (a *API) ResizeCluster(ctx context.Context, in rdbdriver.RedshiftResizeInput) (*rdbdriver.Cluster, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.ResizeCluster(ctx, in)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ResizeCluster", CanFail: true},
+		func() map[string]any { return map[string]any{"in": in} },
+		func(ctx context.Context) (*rdbdriver.Cluster, error) { return a.Mock.ResizeCluster(ctx, in) })
+}
+
 func (a *API) RestoreClusterFromSnapshot(ctx context.Context, input rdbdriver.RestoreClusterInput) (*rdbdriver.Cluster, error) {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()
@@ -588,6 +897,21 @@ func (a *API) ResumeCluster(ctx context.Context, id string) (*rdbdriver.Cluster,
 	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "ResumeCluster", CanFail: true},
 		func() map[string]any { return map[string]any{"id": id} },
 		func(ctx context.Context) (*rdbdriver.Cluster, error) { return a.Mock.ResumeCluster(ctx, id) })
+}
+
+func (a *API) RevokeClusterSecurityGroupIngress(ctx context.Context, name string, rule rdbdriver.RedshiftIngressRule) (*rdbdriver.RedshiftSecurityGroup, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.RevokeClusterSecurityGroupIngress(ctx, name, rule)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "relationaldb", Native: a.native, Operation: "RevokeClusterSecurityGroupIngress", CanFail: true},
+		func() map[string]any { return map[string]any{"name": name, "rule": rule} },
+		func(ctx context.Context) (*rdbdriver.RedshiftSecurityGroup, error) {
+			return a.Mock.RevokeClusterSecurityGroupIngress(ctx, name, rule)
+		})
 }
 
 func (a *API) StartCluster(ctx context.Context, id string) error {

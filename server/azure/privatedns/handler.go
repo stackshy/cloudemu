@@ -21,10 +21,11 @@
 //	GET    .../resourceGroups/{rg}/…/privateDnsZones        : PrivateZones.ListByResourceGroup
 //	PUT    .../privateDnsZones/{z}/virtualNetworkLinks/{l}  : VirtualNetworkLinks.CreateOrUpdate
 //	GET    .../privateDnsZones/{z}/virtualNetworkLinks/{l}  : VirtualNetworkLinks.Get
-//	PATCH  .../privateDnsZones/{z}/virtualNetworkLinks/{l}  : VirtualNetworkLinks.Update (tags replace)
+//	PATCH  .../privateDnsZones/{z}/virtualNetworkLinks/{l}  : VirtualNetworkLinks.Update (tags / registrationEnabled)
 //	DELETE .../privateDnsZones/{z}/virtualNetworkLinks/{l}  : VirtualNetworkLinks.Delete
 //	GET    .../privateDnsZones/{z}/virtualNetworkLinks      : VirtualNetworkLinks.List
 //	PUT    .../privateDnsZones/{z}/{type}/{name}            : RecordSets.CreateOrUpdate
+//	PATCH  .../privateDnsZones/{z}/{type}/{name}            : RecordSets.Update
 //	GET    .../privateDnsZones/{z}/{type}/{name}            : RecordSets.Get
 //	DELETE .../privateDnsZones/{z}/{type}/{name}            : RecordSets.Delete
 //	GET    .../privateDnsZones/{z}/{type}                   : RecordSets.ListByType
@@ -179,6 +180,8 @@ func (h *Handler) serveRecord(w http.ResponseWriter, r *http.Request, rp *azurea
 	switch r.Method {
 	case http.MethodPut:
 		h.createOrUpdateRecord(w, r, rp)
+	case http.MethodPatch:
+		h.updateRecord(w, r, rp)
 	case http.MethodGet:
 		h.getRecord(w, r, rp)
 	case http.MethodDelete:

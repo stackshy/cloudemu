@@ -16,7 +16,7 @@ import (
 
 const (
 	// maxMerges is how many merges a report looks at, the newest first: about
-	// those of 3 busy hours.
+	// those of a busy day.
 	maxMerges = 45
 	// maxGreen is how many green runs of an event it looks at for a full one.
 	maxGreen = 50
@@ -27,7 +27,9 @@ const (
 	testJob   = "Test"
 	raceJob   = "Race"
 	compatJob = "Compat matrix"
-	lintJob   = "Lint"
+	// compileJob compiles the contrib modules without their tests.
+	compileJob = "Contrib compile"
+	lintJob    = "Lint"
 
 	releaseJob   = "Release builds"
 	realUserJob  = "Real-user"
@@ -168,8 +170,9 @@ func failed(j job) bool {
 	return false
 }
 
-// failLine is the line go test ends a failed package with.
-var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu/v2(\S*)\s`)
+// failLine is the line go test ends a failed package with. The contrib modules
+// people install have no v2 in their path.
+var failLine = regexp.MustCompile(`(?m)\bFAIL\s+github\.com/stackshy/cloudemu(?:/v2)?(/\S*)?\s`)
 
 func failedPackages(log string) []string {
 	var out []string
@@ -367,13 +370,8 @@ func (p *plan) leftOut(r red) []string {
 	kind, rest, _ := strings.Cut(r.name, " (")
 	name := strings.TrimSuffix(rest, ")")
 
-	if kind == testJob || kind == raceJob {
-		switch {
-		case p.Why != "":
-			return nil
-		case p.Code:
-			return p.packagesLeftOut(kind, r)
-		}
+	if kind == testJob && p.Code {
+		return p.packagesLeftOut(r)
 	}
 
 	if !p.leavesOutLeg(kind, name) {
@@ -389,10 +387,12 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	out := !p.Code
 
 	switch kind {
-	case releaseJob:
-		out = len(p.Small) > 0
+	case raceJob, releaseJob:
+		out = true
 	case compatJob:
 		out = !p.Compat
+	case compileJob:
+		out = !p.Compile
 	case contribJob:
 		out = !slices.Contains(p.Contrib, name)
 	case terraformJob:
@@ -406,22 +406,12 @@ func (p *plan) leavesOutLeg(kind, name string) bool {
 	return out
 }
 
-// packagesLeftOut are the red packages a code change did not test. Race runs
-// its fixed lists on every one, but for those of a cloud the change does not
-// reach.
-func (p *plan) packagesLeftOut(kind string, r red) []string {
+// packagesLeftOut are the red packages a code change did not test.
+func (p *plan) packagesLeftOut(r red) []string {
 	var out []string
 
 	for i, what := range r.parts() {
-		dir := r.packages[i]
-		ran := slices.Contains(p.Tests, dir)
-
-		if kind == raceJob {
-			c := cloudOf(dir)
-			ran = slices.Contains(p.Raced, dir) || len(p.Small) == 0 && (ran || c == "" || slices.Contains(p.Clouds, c))
-		}
-
-		if !ran {
+		if !slices.Contains(p.Tests, r.packages[i]) {
 			out = append(out, what)
 		}
 	}

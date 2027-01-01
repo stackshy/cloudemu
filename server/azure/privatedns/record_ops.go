@@ -23,6 +23,19 @@ func (h *Handler) createOrUpdateRecord(w http.ResponseWriter, r *http.Request, r
 
 	rs := buildRecord(&body)
 
+	if r.Header.Get(headerIfNoneMatch) == "*" {
+		stored, err := h.pdns.CreateRecordSetIfAbsent(
+			r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
+		if err != nil {
+			writeRecordErr(w, err)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusCreated, toRecordJSON(rp, stored))
+
+		return
+	}
+
 	stored, created, err := h.pdns.CreateOrUpdateRecordSet(
 		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, rs)
 	if err != nil {
@@ -47,6 +60,29 @@ func (h *Handler) getRecord(w http.ResponseWriter, r *http.Request, rp *azurearm
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, toRecordJSON(rp, stored))
+}
+
+// updateRecord handles PATCH .../privateDnsZones/{zone}/{type}/{name}
+// (RecordSets.Update), updating only the fields named in the request.
+func (h *Handler) updateRecord(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var body recordJSON
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	upd := pddriver.RecordSetUpdate{
+		TTL:        extractTTL(body.Properties),
+		RecordData: stripKeys(body.Properties, ttlKey, fqdnKey, isAutoRegisteredKey, provisioningKey),
+	}
+
+	updated, err := h.pdns.UpdateRecordSet(
+		r.Context(), rp.ResourceGroup, rp.ResourceName, rp.SubResource, rp.SubResourceName, upd)
+	if err != nil {
+		writeRecordErr(w, err)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toRecordJSON(rp, updated))
 }
 
 // deleteRecord removes the record set.

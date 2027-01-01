@@ -70,7 +70,6 @@ server/gcp/cloudrun	debt	G1	G1-def-server-rules	2
 server/gcp/cloudsql	debt	G1	G1-def-server-rules	2
 server/gcp/compute	debt	G1	G1-def-server-rules	9
 server/gcp/eventarc	debt	G1	G1-def-server-rules	3
-server/gcp/fcm	debt	G1	G1-def-server-rules
 server/gcp/firestore	debt	G1	G1-def-server-rules	7
 server/gcp/gcs	debt	G1	G1-def-server-rules	12
 server/gcp/gke	debt	G1	G1-def-server-rules	5
@@ -83,7 +82,7 @@ server/gcp/monitoring	debt	G1	G1-def-server-rules	3
 server/gcp/oauth	debt	G1	G1-def-server-rules	10
 server/gcp/pubsub	debt	G1	G1-def-server-rules	2
 server/gcp/resourcemanager	debt	G1	G1-def-server-rules	2
-server/gcp/secretmanager	debt	G1	G1-def-server-rules	3
+server/gcp/secretmanager	debt	G1	G1-def-server-rules
 server/gcp/servicenetworking	debt	G1	G1-def-server-rules
 server/gcp/spanner	debt	G1	G1-def-server-rules
 server/gcp/vpc	debt	G1	G1-def-server-rules	9
