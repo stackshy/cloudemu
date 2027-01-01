@@ -263,3 +263,30 @@ func TestSeekDuringPrune(t *testing.T) {
 	assert.Equal(t, 0, m.TopicLog(testProject, "orders").Base)
 	assert.Len(t, m.TopicLog(testProject, "orders").Messages, rounds+1)
 }
+
+// TestSeekTarget seeks with the target union of subscriptions.seek.
+func TestSeekTarget(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newTestMock()
+
+	addTopic(t, m, "orders")
+	addSub(t, m, "worker", driver.PubSubSubscriptionSettings{Topic: "orders"})
+
+	_, err := m.CreateSnapshot(ctx, "keep", "worker", nil)
+	require.NoError(t, err)
+
+	now, snap, empty, bad := clk.Now().Format(time.RFC3339Nano), "keep", "", "yesterday"
+
+	assert.NoError(t, m.Seek(ctx, "worker", driver.PubSubSeekTarget{Snapshot: &snap}))
+	assert.NoError(t, m.Seek(ctx, "worker", driver.PubSubSeekTarget{Time: &now}))
+
+	for name, target := range map[string]driver.PubSubSeekTarget{
+		"neither":  {},
+		"empty":    {Snapshot: &empty},
+		"both":     {Snapshot: &snap, Time: &empty},
+		"bad time": {Time: &bad},
+	} {
+		err := m.Seek(ctx, "worker", target)
+		assert.True(t, cerrors.IsInvalidArgument(err), "%s: %v", name, err)
+	}
+}

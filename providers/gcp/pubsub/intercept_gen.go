@@ -623,6 +623,19 @@ func (a *API) RollbackSchema(ctx context.Context, name string, revisionID string
 		})
 }
 
+func (a *API) Seek(ctx context.Context, subscription string, target driver.PubSubSeekTarget) error {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.Seek(ctx, subscription, target)
+	}
+
+	return intercept.CallE(ctx, a.chain, config.Op{Service: "messagequeue", Native: a.native, Operation: "Seek", CanFail: true},
+		func() map[string]any { return map[string]any{"subscription": subscription, "target": target} },
+		func(ctx context.Context) error { return a.Mock.Seek(ctx, subscription, target) })
+}
+
 func (a *API) SeekToSnapshot(ctx context.Context, subscription string, snapshot string) error {
 	ctx, done := lifecycle.Boundary(ctx)
 	defer done()

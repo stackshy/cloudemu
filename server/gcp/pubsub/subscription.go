@@ -2,12 +2,9 @@ package pubsub
 
 import (
 	"net/http"
-	"slices"
-	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
-	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // ---------- Subscriptions ----------
@@ -74,15 +71,7 @@ func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	mask := maskFromRequest(r, req.UpdateMask)
-	if req.Subscription.Name != "" &&
-		req.Subscription.Name != subscriptionName(scope.ProjectOr(r.Context(), h.defaultProject), name) &&
-		slices.ContainsFunc(mask, func(p string) bool { return strings.TrimSpace(p) == "name" }) {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, `field "name" is immutable and cannot be updated`)
-		return
-	}
-
-	sub, err := h.ps.UpdateSubscription(r.Context(), name, req.Subscription.settings(), mask)
+	sub, err := h.ps.UpdateSubscription(r.Context(), name, req.Subscription.settings(), maskFromRequest(r, req.UpdateMask))
 	writeSubscription(w, sub, err)
 }
 
@@ -204,6 +193,7 @@ func toSubscription(sub *mqdriver.PubSubSubscription) subscription {
 // settings are the writable fields of a request body.
 func (s *subscription) settings() *mqdriver.PubSubSubscriptionSettings {
 	return &mqdriver.PubSubSubscriptionSettings{
+		Name:                      s.Name,
 		Topic:                     s.Topic,
 		Labels:                    s.Labels,
 		AckDeadlineSeconds:        s.AckDeadlineSeconds,

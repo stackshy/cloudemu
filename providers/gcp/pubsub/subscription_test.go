@@ -188,3 +188,22 @@ func TestSubscriptionIAMPolicyEtag(t *testing.T) {
 	_, err = m.SetSubscriptionIAMPolicy(ctx, "worker", policy)
 	assert.Error(t, err, "the etag is stale")
 }
+
+// TestSubscriptionNameIsFixed updates a subscription through a mask that names
+// its name.
+func TestSubscriptionNameIsFixed(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	addTopic(t, m, "orders")
+	addSub(t, m, "worker", driver.PubSubSubscriptionSettings{Topic: "orders"})
+
+	for _, same := range []string{"", "projects/test-project/subscriptions/worker"} {
+		_, err := m.UpdateSubscription(ctx, "worker", &driver.PubSubSubscriptionSettings{Name: same}, []string{"name"})
+		require.NoError(t, err, "name %q", same)
+	}
+
+	_, err := m.UpdateSubscription(ctx, "worker",
+		&driver.PubSubSubscriptionSettings{Name: "projects/test-project/subscriptions/other"}, []string{"name"})
+	assert.True(t, cerrors.IsInvalidArgument(err), "rename: %v", err)
+}

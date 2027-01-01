@@ -144,6 +144,7 @@ func (m *Mock) newSettings(
 
 	c := settings.Clone()
 	next = &c
+	next.Name = ""
 	next.Topic = topicName(topicProject, topic)
 
 	if next.AckDeadlineSeconds == 0 {
@@ -247,9 +248,13 @@ func (m *Mock) UpdateSubscription(
 	var out *driver.PubSubSubscription
 
 	err = m.subs.with(m.subscriptionKey(ctx, name), func(s *subscriptionState) error {
+		if slices.Contains(fields, maskFieldName) && settings.Name != "" && settings.Name != subscriptionName(s.Project, s.Name) {
+			return invalidArg("field %q is immutable and cannot be updated", maskFieldName)
+		}
+
 		next := s.Settings
-		if err := applySubscriptionFields(&next, &s.Settings, settings, fields); err != nil {
-			return err
+		if ferr := applySubscriptionFields(&next, &s.Settings, settings, fields); ferr != nil {
+			return ferr
 		}
 
 		if deliveryConfigCount(&next) > 1 {

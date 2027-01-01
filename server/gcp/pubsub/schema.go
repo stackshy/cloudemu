@@ -124,6 +124,7 @@ func (h *Handler) validateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := mqdriver.PubSubSchemaMessage{Name: req.Name, Message: req.Message, Encoding: req.Encoding}
+
 	if req.Schema != nil {
 		def := req.Schema.definition()
 		msg.Schema = &def

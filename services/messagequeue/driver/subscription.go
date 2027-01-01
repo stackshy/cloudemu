@@ -49,6 +49,9 @@ type AzureSubscriptions interface {
 // The four delivery configs are kept as the caller sent them; at most one may
 // be set, and none means the subscription is pulled.
 type PubSubSubscriptionSettings struct {
+	// Name is the full name an update request carries. It cannot change, and
+	// it is not kept: PubSubSubscription.Name names the subscription.
+	Name string `json:"-"`
 	// Topic is the topic's full name, or a short name in the subscription's
 	// project. It reads "_deleted-topic_" once the topic is deleted.
 	Topic                     string                  `json:"topic,omitempty"`

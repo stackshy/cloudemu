@@ -1,4 +1,5 @@
-package pubsub
+// Package protoschema reads the protocol buffer definition of a Pub/Sub schema.
+package protoschema
 
 import (
 	"errors"
@@ -23,11 +24,11 @@ const (
 
 var errProtoSchema = errors.New("invalid protocol buffer schema")
 
-// parseProto returns the message a protocol buffer schema defines.
+// Parse returns the message a protocol buffer schema defines.
 // Pub/Sub accepts a single top-level type with no imports. Read the declarations
 // needed for decoding and let protodesc resolve references and check the fields.
 // https://cloud.google.com/pubsub/docs/schemas
-func parseProto(def string) (protoreflect.MessageDescriptor, error) {
+func Parse(def string) (protoreflect.MessageDescriptor, error) {
 	if len(def) > maxProtoDefinition {
 		return nil, errProtoSchema
 	}
@@ -255,12 +256,14 @@ func (p *protoParser) enumOption(e *descriptorpb.EnumDescriptorProto) {
 }
 
 func (p *protoParser) oneof(m *descriptorpb.DescriptorProto) {
-	if len(m.OneofDecl) > math.MaxInt32 {
+	n := len(m.OneofDecl)
+	if n > math.MaxInt32 {
 		p.failed = true
 		return
 	}
 
-	index := int32(len(m.OneofDecl))
+	index := int32(n)
+
 	m.OneofDecl = append(m.OneofDecl, &descriptorpb.OneofDescriptorProto{Name: proto.String(p.next())})
 	p.expect("{")
 
@@ -380,7 +383,7 @@ func protoField(name, typ string, number *int32) *descriptorpb.FieldDescriptorPr
 func addMapEntry(m *descriptorpb.DescriptorProto, name, key, value string) string {
 	const valueNumber = 2
 
-	entry := camelCase("_"+name) + "Entry"
+	entry := entryName(name)
 	m.NestedType = append(m.NestedType, &descriptorpb.DescriptorProto{
 		Name:    proto.String(entry),
 		Options: &descriptorpb.MessageOptions{MapEntry: proto.Bool(true)},
@@ -391,4 +394,17 @@ func addMapEntry(m *descriptorpb.DescriptorProto, name, key, value string) strin
 	})
 
 	return entry
+}
+
+// entryName is the name protoc gives the entry message of a map field: the
+// field name in upper camel case, followed by Entry.
+func entryName(field string) string {
+	parts := strings.Split(field, "_")
+	for i := range parts {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
+		}
+	}
+
+	return strings.Join(parts, "") + "Entry"
 }

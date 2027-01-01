@@ -36,6 +36,7 @@ func (h *Handler) patchSnapshot(w http.ResponseWriter, r *http.Request, name str
 	}
 
 	in := &mqdriver.PubSubSnapshot{Labels: req.Snapshot.Labels}
+
 	if req.Snapshot.ExpireTime != "" {
 		t, err := time.Parse(time.RFC3339Nano, req.Snapshot.ExpireTime)
 		if err != nil {

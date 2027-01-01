@@ -52,12 +52,12 @@ func copyInt(p *int) *int {
 	return &v
 }
 
-func (snap *snapshotState) sameTopic(sub *subscriptionState) bool {
-	if snap.LogKey != sub.LogKey || (snap.End == nil) != (sub.End == nil) {
+func (s *snapshotState) sameTopic(sub *subscriptionState) bool {
+	if s.LogKey != sub.LogKey || (s.End == nil) != (sub.End == nil) {
 		return false
 	}
 
-	return snap.End == nil || *snap.End == *sub.End
+	return s.End == nil || *s.End == *sub.End
 }
 
 func snapshotName(project, name string) string {
@@ -121,7 +121,8 @@ func (m *Mock) withSnapshot(ctx context.Context, name string, fn func(*snapshotS
 // CreateSnapshot keeps what a subscription has acknowledged so far.
 func (m *Mock) CreateSnapshot(ctx context.Context, name, subscription string, labels map[string]string) (*driver.PubSubSnapshot, error) {
 	if shortName(subscription) == "" {
-		return nil, invalidArg("invalid subscription %q: it is required, in the form projects/{project}/subscriptions/{subscription}", subscription)
+		return nil, invalidArg("invalid subscription %q: it is required, in the form projects/{project}/subscriptions/{subscription}",
+			subscription)
 	}
 
 	if err := checkID("snapshot", name); err != nil {
@@ -194,8 +195,8 @@ func (m *Mock) UpdateSnapshot(
 		for _, f := range fields {
 			switch f {
 			case maskFieldLabels:
-				if err := checkLabels(snap.Labels); err != nil {
-					return err
+				if lerr := checkLabels(snap.Labels); lerr != nil {
+					return lerr
 				}
 
 				labels = maps.Clone(snap.Labels)
@@ -313,6 +314,25 @@ func (m *Mock) SetSnapshotIAMPolicy(
 	})
 
 	return out, err
+}
+
+// Seek moves a subscription to the snapshot or the time the target names.
+func (m *Mock) Seek(ctx context.Context, subscription string, target driver.PubSubSeekTarget) error {
+	switch {
+	case target.Snapshot != nil && target.Time != nil:
+		return invalidArg("only one of time and snapshot may be set")
+	case target.Snapshot != nil && *target.Snapshot != "":
+		return m.SeekToSnapshot(ctx, subscription, *target.Snapshot)
+	case target.Time != nil && *target.Time != "":
+		t, err := time.Parse(time.RFC3339Nano, *target.Time)
+		if err != nil {
+			return invalidArg("invalid time: %v", err)
+		}
+
+		return m.SeekToTime(ctx, subscription, t)
+	default:
+		return invalidArg("seek requires time or snapshot")
+	}
 }
 
 // SeekToSnapshot returns a subscription to the backlog a snapshot kept. Both
