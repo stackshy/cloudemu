@@ -32,7 +32,8 @@ type sortKey struct {
 	missingFirst bool
 	mode         string
 	unmappedType string
-	// wide compares numbers as floats: the hits hold both kinds of number.
+	// wide compares numbers as doubles: the hits hold numbers of types that
+	// cannot be compared exactly.
 	wide bool
 }
 
@@ -350,26 +351,66 @@ func (k *sortKey) compareValues(a, b sortValue) int {
 }
 
 // settle prepares the sort keys for hits of indexes that map a field in
-// different ways. Whole and decimal numbers compare as floats. Text and numbers
-// have no order: OpenSearch fails to merge them.
+// different ways. Whole and decimal numbers compare as doubles, and so does a
+// float with a double. Text and numbers have no order: OpenSearch fails to merge
+// them.
 func (r *SearchRequest) settle(hits []scored) error {
 	for i := range r.sort {
-		holds := func(is func(v sortValue) bool) bool {
-			return slices.ContainsFunc(hits, func(h scored) bool { return !h.keys[i].missing && is(h.keys[i]) })
+		orders := map[string]bool{}
+
+		for j := range hits {
+			if v := hits[j].keys[i]; !v.missing {
+				orders[v.order(hits[j].x.Schema.fields[r.sort[i].field])] = true
+			}
 		}
 
-		text := holds(func(v sortValue) bool { return v.isText })
-		whole := holds(func(v sortValue) bool { return !v.isText && v.num.isInt })
-		decimal := holds(func(v sortValue) bool { return !v.isText && !v.num.isInt })
-
-		if text && (whole || decimal) {
+		if orders[kindText] && len(orders) > 1 {
 			return driver.Unsupported("a sort on [%s], which is text in one index and a number in another", r.sort[i].field)
 		}
 
-		r.sort[i].wide = whole && decimal
+		r.sort[i].wide = len(orders) > 1
 	}
 
+	r.widenCursors(hits)
+
 	return nil
+}
+
+// order names the values that v, a value of f, compares with exactly.
+func (v sortValue) order(f *field) string {
+	switch {
+	case v.isText:
+		return kindText
+	case v.num.isInt:
+		return kindLong
+	case f != nil && f.kind == kindFloat:
+		return kindFloat
+	default:
+		return kindDouble
+	}
+}
+
+// widenCursors reads the numbers of search_after as doubles where the hits
+// compare as doubles. Cut to the type of one index, a number would not be at the
+// place where the last page ended.
+func (r *SearchRequest) widenCursors(hits []scored) {
+	for i, raw := range r.after {
+		if !r.sort[i].wide {
+			continue
+		}
+
+		n, ok := infinite(scalarString(raw))
+		if !ok {
+			if n.f, ok = parseDecimal(scalarString(raw)); !ok {
+				continue // a date or null, which has one value in every index
+			}
+		}
+
+		for j := range hits {
+			hits[j].cursor = slices.Clone(hits[j].cursor)
+			hits[j].cursor[i].num = n
+		}
+	}
 }
 
 // compare orders two hits; without a sort by score, then in index order.
@@ -406,15 +447,16 @@ func (v View) cursor(sorts []boundSort, after []any) ([]sortValue, error) {
 	return out, nil
 }
 
-// reached reports whether the search_after values are at or after the hit.
-func (h *scored) reached(sorts []boundSort, cursor []sortValue) bool {
-	for i := range cursor {
-		if c := sorts[i].key.compareValues(h.keys[i], cursor[i]); c != 0 {
+// reached reports whether the search_after values are at or after the hit. It
+// orders them as compare does, so that no page skips or repeats a hit.
+func (r *SearchRequest) reached(h *scored) bool {
+	for i := range h.cursor {
+		if c := r.sort[i].compareValues(h.keys[i], h.cursor[i]); c != 0 {
 			return c < 0
 		}
 	}
 
-	return len(cursor) > 0
+	return len(h.cursor) > 0
 }
 
 // cursorValue parses a search_after value as the type the field sorts by.

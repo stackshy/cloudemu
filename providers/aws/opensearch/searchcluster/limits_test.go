@@ -192,6 +192,36 @@ func TestMissingNumberAcrossMappings(t *testing.T) {
 	}
 }
 
+// Pages over indexes that map a number in different ways hold every hit once, in
+// the order of a search without pages.
+func TestPagesAcrossNumberTypes(t *testing.T) {
+	for _, tt := range []struct {
+		first, second string
+		docs          [][2]string // the index and the document
+		want          string
+	}{
+		{"long", "double", [][2]string{{"a", `{"n":9007199254740993,"id":1}`}, {"a", `{"n":9007199254740992,"id":2}`}, {"b", `{"id":3}`}}, "1 2 3"},
+		{"long", "double", [][2]string{{"a", `{"n":1,"id":2}`}, {"b", `{"n":1.5,"id":1}`}, {"a", `{"n":2,"id":3}`}}, "2 1 3"},
+		{"long", "float", [][2]string{{"a", `{"n":16777217,"id":1}`}, {"b", `{"n":16777216,"id":2}`}, {"a", `{"n":16777218,"id":3}`}}, "2 1 3"},
+		{"float", "double", [][2]string{{"a", `{"n":0.1,"id":1}`}, {"b", `{"n":0.1,"id":2}`}, {"b", `{"n":0.2,"id":3}`}}, "2 1 3"},
+		{"long", "double", [][2]string{{"a", `{"id":2}`}, {"b", `{"id":1}`}, {"b", `{"n":1.5,"id":3}`}}, "3 2 1"},
+	} {
+		c, _ := newTestCluster(t)
+		mustIndex(t, c, "a", `{"mappings":{"properties":{"n":{"type":"`+tt.first+`"},"id":{"type":"long"}}}}`)
+		mustIndex(t, c, "b", `{"mappings":{"properties":{"n":{"type":"`+tt.second+`"},"id":{"type":"long"}}}}`)
+
+		for _, d := range tt.docs {
+			_, id, _ := strings.Cut(strings.TrimSuffix(d[1], "}"), `"id":`)
+			put(t, c, d[0], id, d[1])
+		}
+
+		ids, sorts := pages(t, c, "a,b", `["n","id"]`, len(tt.docs))
+		if got := strings.Join(ids, " "); got != tt.want {
+			t.Errorf("%s and %s %v = %s %v, want %s", tt.first, tt.second, tt.docs, got, sorts, tt.want)
+		}
+	}
+}
+
 func TestUnmappedTypes(t *testing.T) {
 	c, _ := newTestCluster(t)
 	put(t, c, "i", "1", `{}`)

@@ -257,8 +257,8 @@ type scored struct {
 	doc   *Document
 	score float64
 	keys  []sortValue
-	// seen is set for a hit that search_after skips.
-	seen bool
+	// cursor holds the search_after values as the index of the hit reads them.
+	cursor []sortValue
 }
 
 // collect runs the query over every document of the indexes.
@@ -333,12 +333,10 @@ func (v View) match(x *Index, hits []scored, m matcher, req *SearchRequest) ([]s
 			return nil, driver.Unsupported("a score that does not fit a 32-bit float")
 		}
 
-		h := scored{x: x, doc: d, score: score}
+		h := scored{x: x, doc: d, score: score, cursor: cursor}
 		for i := range sorts {
 			h.keys = append(h.keys, sorts[i].value(&h))
 		}
-
-		h.seen = h.reached(sorts, cursor)
 
 		hits = append(hits, h)
 	}
@@ -364,7 +362,7 @@ func (v View) page(hits []scored, shards driver.SearchShards, req *SearchRequest
 		out.Hits.MaxScore = &n
 	}
 
-	hits = slices.DeleteFunc(hits, func(h scored) bool { return h.seen })
+	hits = slices.DeleteFunc(hits, func(h scored) bool { return req.reached(&h) })
 
 	start := min(req.from, len(hits))
 	hits = hits[start:min(start+req.size, len(hits))]

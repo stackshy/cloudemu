@@ -39,3 +39,20 @@ func TestSearchNumberLimits(t *testing.T) {
 		d.want(http.MethodPost, "/i/_search", tt.body, tt.status, tt.want)
 	}
 }
+
+// The cursor of a whole number does not skip one that is equal to it as a double.
+func TestSearchAfterAcrossNumberTypes(t *testing.T) {
+	d := newDataPlane(t)
+	d.want(http.MethodPut, "/a", `{"mappings":{"properties":{"n":{"type":"long"},"id":{"type":"long"}}}}`, http.StatusOK)
+	d.want(http.MethodPut, "/b", `{"mappings":{"properties":{"n":{"type":"double"},"id":{"type":"long"}}}}`, http.StatusOK)
+	d.want(http.MethodPut, "/a/_doc/big", `{"n":9007199254740993,"id":1}`, http.StatusCreated)
+	d.want(http.MethodPut, "/a/_doc/small", `{"n":9007199254740992,"id":2}`, http.StatusCreated)
+	d.want(http.MethodPut, "/b/_doc/missing", `{"id":3}`, http.StatusCreated)
+
+	d.want(http.MethodPost, "/a,b/_search", `{"size":1,"sort":["n","id"]}`, http.StatusOK,
+		`"_id":"big"`, `"sort":[9007199254740993,1]`)
+	d.want(http.MethodPost, "/a,b/_search", `{"size":1,"sort":["n","id"],"search_after":[9007199254740993,1]}`, http.StatusOK,
+		`"_id":"small"`, `"sort":[9007199254740992,2]`)
+	d.want(http.MethodPost, "/a,b/_search", `{"size":1,"sort":["n","id"],"search_after":[9007199254740992,2]}`, http.StatusOK,
+		`"_id":"missing"`, `"sort":["Infinity",3]`)
+}
