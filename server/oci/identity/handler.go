@@ -37,20 +37,18 @@
 //	ANY  /20181025/quotas…                                     the Quotas API
 //
 // The Identity API shares the 20160918 version prefix with OCI Core, so
-// Matches claims only the six identity collections and leaves the rest of
+// The route claims only the six identity collections and leaves the rest of
 // that prefix to the compute and networking handlers. Nothing else claims
 // 20181025, which OCI reserves for Limits and Quotas.
 package identity
 
 import (
-	"context"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -87,82 +85,6 @@ const (
 	kindCompartment  = "compartment"
 )
 
-// Compartments is the compartment tree, OCI's resource container. No other
-// cloud in this repo has an equivalent, so the portable IAM interface does not
-// model it. *providers/oci/identity.Mock satisfies it; a driver that does not
-// is served 501 on the compartment paths.
-type Compartments interface {
-	CreateCompartment(ctx context.Context, spec identityprovider.CompartmentSpec) (
-		*identityprovider.CompartmentInfo, error)
-	GetCompartment(ctx context.Context, id string) (*identityprovider.CompartmentInfo, error)
-	// ListCompartments returns the direct children of parentID, or every
-	// descendant when inSubtree is set.
-	ListCompartments(ctx context.Context, parentID string, inSubtree bool) ([]identityprovider.CompartmentInfo, error)
-	UpdateCompartment(ctx context.Context, id string, upd identityprovider.Update) (
-		*identityprovider.CompartmentInfo, error)
-	DeleteCompartment(ctx context.Context, id string) error
-}
-
-// OCIIdentity is the OCI-shaped user and group surface. The portable interface
-// keys users and groups by name and lists them unscoped; OCI addresses them by
-// OCID, scopes them to a compartment, and makes group membership a resource in
-// its own right.
-type OCIIdentity interface {
-	CreateOCIUser(ctx context.Context, spec identityprovider.PrincipalSpec) (*identityprovider.PrincipalInfo, error)
-	GetOCIUser(ctx context.Context, id string) (*identityprovider.PrincipalInfo, error)
-	ListOCIUsers(ctx context.Context, compartmentID string) ([]identityprovider.PrincipalInfo, error)
-	UpdateOCIUser(ctx context.Context, id string, upd identityprovider.Update) (*identityprovider.PrincipalInfo, error)
-	DeleteOCIUser(ctx context.Context, id string) error
-
-	CreateOCIGroup(ctx context.Context, spec identityprovider.PrincipalSpec) (*identityprovider.PrincipalInfo, error)
-	GetOCIGroup(ctx context.Context, id string) (*identityprovider.PrincipalInfo, error)
-	ListOCIGroups(ctx context.Context, compartmentID string) ([]identityprovider.PrincipalInfo, error)
-	UpdateOCIGroup(ctx context.Context, id string, upd identityprovider.Update) (*identityprovider.PrincipalInfo, error)
-	DeleteOCIGroup(ctx context.Context, id string) error
-
-	CreateOCIGroupMembership(ctx context.Context, userID, groupID string) (*identityprovider.MembershipInfo, error)
-	GetOCIGroupMembership(ctx context.Context, id string) (*identityprovider.MembershipInfo, error)
-	// ListOCIGroupMemberships filters by compartment, and further by userID or
-	// groupID when either is non-empty.
-	ListOCIGroupMemberships(ctx context.Context, compartmentID, userID, groupID string) (
-		[]identityprovider.MembershipInfo, error)
-	DeleteOCIGroupMembership(ctx context.Context, id string) error
-}
-
-// DynamicGroups is OCI's dynamic group surface: groups whose members are the
-// instances, functions and other resources a matching rule selects, rather
-// than users added one by one. The portable interface reaches the same records
-// as roles, keyed by name; OCI addresses them by OCID within a compartment.
-// The matching rule is stored as given and never evaluated.
-type DynamicGroups interface {
-	CreateOCIDynamicGroup(ctx context.Context, spec identityprovider.DynamicGroupSpec) (
-		*identityprovider.DynamicGroupInfo, error)
-	GetOCIDynamicGroup(ctx context.Context, id string) (*identityprovider.DynamicGroupInfo, error)
-	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]identityprovider.DynamicGroupInfo, error)
-	UpdateOCIDynamicGroup(ctx context.Context, id string, upd identityprovider.DynamicGroupUpdate) (
-		*identityprovider.DynamicGroupInfo, error)
-	DeleteOCIDynamicGroup(ctx context.Context, id string) error
-}
-
-// StatementPolicies is OCI's policy surface: English-like statement strings
-// evaluated against a compartment subtree, not the JSON documents the portable
-// policy operations assume, so neither the document model nor policy
-// attachment applies.
-type StatementPolicies interface {
-	CreateStatementPolicy(ctx context.Context, spec *identityprovider.PolicySpec) (
-		*identityprovider.StatementPolicyInfo, error)
-	GetStatementPolicy(ctx context.Context, id string) (*identityprovider.StatementPolicyInfo, error)
-	ListStatementPolicies(ctx context.Context, compartmentID string) ([]identityprovider.StatementPolicyInfo, error)
-	UpdateStatementPolicy(ctx context.Context, id string, upd identityprovider.PolicyUpdate) (
-		*identityprovider.StatementPolicyInfo, error)
-	DeleteStatementPolicy(ctx context.Context, id string) error
-	// Evaluate reports whether any statement grants the request. OCI policies
-	// are allow-only, so there is nothing for a deny to override. A statement
-	// the implementation cannot resolve returns Unimplemented rather than a
-	// grant, so a restriction is never silently dropped.
-	Evaluate(ctx context.Context, req *identityprovider.AccessRequest) (bool, error)
-}
-
 // Handler serves OCI Identity requests against the IAM driver.
 //
 // The portable IAM interface keys resources by name, lists them unscoped and
@@ -170,50 +92,52 @@ type StatementPolicies interface {
 // the OCI capabilities the driver may implement; a driver that implements none
 // answers 501 rather than a wrong shape.
 type Handler struct {
-	identity      OCIIdentity
-	dynamicGroups DynamicGroups
-	compartments  Compartments
-	policies      StatementPolicies
+	identity      iamdriver.OCIIdentity
+	dynamicGroups iamdriver.OCIDynamicGroups
+	compartments  iamdriver.OCICompartments
+	policies      iamdriver.OCIStatementPolicies
 	apiKeys       iamdriver.OCIAPIKeys
-	work          *workrequest.Store
 }
 
 // New returns an Identity handler backed by drv, discovering the OCI-shaped
 // capabilities by type assertion.
-func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
-	h := &Handler{work: work}
-	h.identity, _ = drv.(OCIIdentity)
-	h.dynamicGroups, _ = drv.(DynamicGroups)
-	h.compartments, _ = drv.(Compartments)
-	h.policies, _ = drv.(StatementPolicies)
+func New(drv iamdriver.IAM) *Handler {
+	h := &Handler{}
+	h.identity, _ = drv.(iamdriver.OCIIdentity)
+	h.dynamicGroups, _ = drv.(iamdriver.OCIDynamicGroups)
+	h.compartments, _ = drv.(iamdriver.OCICompartments)
+	h.policies, _ = drv.(iamdriver.OCIStatementPolicies)
 	h.apiKeys, _ = drv.(iamdriver.OCIAPIKeys)
 
 	return h
 }
 
-// Matches claims the six identity collections under /20160918/ and a user's
-// API keys, plus the two surfaces it serves only to disclose.
-func (*Handler) Matches(r *http.Request) bool {
-	if isQuotasPath(r.URL.Path) {
-		return true
+// Routes declares the six identity collections, each item and its actions, the
+// API keys of a user, and the Quotas API.
+func (*Handler) Routes() []server.Route {
+	collections := []string{segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments}
+
+	const perCollection = 2
+
+	routes := make([]server.Route, 0, perCollection*(len(collections)+1))
+	routes = append(routes,
+		server.Route{Service: "limits", Match: server.Match{Template: quotasPath + "/**"}},
+		server.Route{Service: routeService, Match: server.Match{Template: pathPrefix + segUsers + "/{id}/" + segAPIKeys + "/{fingerprint?}"}},
+	)
+
+	for _, c := range collections {
+		base := pathPrefix + c
+		routes = append(routes,
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id?}"}},
+			server.Route{Service: routeService, Match: server.Match{Template: base + "/{id}/" + segActions + "/{action}"}},
+		)
 	}
 
-	if _, _, ok := apiKeyRoute(r.URL.Path); ok {
-		return true
-	}
-
-	collection, _, _, ok := parseRoute(r.URL.Path)
-	if !ok {
-		return false
-	}
-
-	switch collection {
-	case segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments:
-		return true
-	default:
-		return false
-	}
+	return server.WithCodec(ocirest.OCI, routes)
 }
+
+// routeService is the OCI service the identity routes belong to.
+const routeService = "identity"
 
 // ServeHTTP routes by collection, then by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -231,7 +155,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	collection, id, action, ok := parseRoute(r.URL.Path)
 	if !ok {
-		ocirest.WriteError(w, r, http.StatusBadRequest, "InvalidParameter", "malformed identity path")
+		ocirest.WriteDriverError(w, r, cerrors.New(cerrors.InvalidArgument, "malformed identity path"))
 		return
 	}
 
@@ -254,7 +178,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segCompartments:
 		h.routeCompartment(w, r, id)
 	default:
-		ocirest.WriteError(w, r, http.StatusNotFound, "NotFound", "unknown identity resource: "+collection)
+		ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.NotFound, ocirest.ReasonNotFound, "unknown identity resource: "+collection))
 	}
 }
 
@@ -293,7 +217,7 @@ func routeAction(w http.ResponseWriter, r *http.Request, collection, action stri
 		return
 	}
 
-	ocirest.WriteError(w, r, http.StatusNotFound, "NotFound", "unknown identity action: "+action)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.NotFound, ocirest.ReasonNotFound, "unknown identity action: "+action))
 }
 
 // notEmulated reports an OCI operation this emulator deliberately does not
@@ -301,9 +225,6 @@ func routeAction(w http.ResponseWriter, r *http.Request, collection, action stri
 func notEmulated(operation, instead string) error {
 	return cerrors.Newf(cerrors.Unimplemented, "%s is not emulated: %s", operation, instead)
 }
-
-// codeInvalidParameter is OCI's error code for a bad request body or query.
-const codeInvalidParameter = "InvalidParameter"
 
 // collectionOps is what one identity collection serves. A nil update means the
 // collection has no PUT.
@@ -336,27 +257,15 @@ func (o *collectionOps) route(w http.ResponseWriter, r *http.Request, id string)
 	}
 }
 
-// requireBodyCompartment rejects a create body that names no compartment, the
-// way real OCI does.
-func requireBodyCompartment(w http.ResponseWriter, r *http.Request, id string) bool {
-	if id == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "compartmentId is required")
-		return false
-	}
-
-	return true
-}
-
 // methodNotAllowed answers a verb the collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request, kind string) {
-	ocirest.WriteError(w, r, http.StatusMethodNotAllowed, "MethodNotAllowed",
-		"unsupported method "+r.Method+" on "+kind)
+	ocirest.WriteDriverError(w, r, cerrors.NewReason(cerrors.Unimplemented, ocirest.ReasonMethodNotAllowed,
+		"unsupported method "+r.Method+" on "+kind))
 }
 
 // capabilityMissing answers a driver that does not model the OCI resource.
 func capabilityMissing(w http.ResponseWriter, r *http.Request, kind string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, "NotImplemented",
-		"the configured IAM driver does not model the OCI "+kind)
+	ocirest.WriteDriverError(w, r, cerrors.New(cerrors.Unimplemented, "the configured IAM driver does not model the OCI "+kind))
 }
 
 // paginate applies OCI's page/limit window and returns the token for the next

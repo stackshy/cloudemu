@@ -2,8 +2,11 @@ package alloydb
 
 import (
 	"context"
+	"reflect"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -30,7 +33,7 @@ func TestSnapshotRoundTripAlloyDB(t *testing.T) {
 		t.Fatalf("CreateAlloyDBInstance: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -40,13 +43,13 @@ func TestSnapshotRoundTripAlloyDB(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	clusters, err := dst.DescribeClusters(ctx, []string{"c1"})
@@ -64,7 +67,7 @@ func TestSnapshotEmptyAlloyDB(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -73,4 +76,47 @@ func TestSnapshotEmptyAlloyDB(t *testing.T) {
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
+}
+
+// TestCreateSettingsSurviveRestore restores the backup policy, instance flags,
+// user roles and backup texts into a fresh mock.
+func TestCreateSettingsSurviveRestore(t *testing.T) {
+	src, ctx := newPolicyCluster(t), context.Background()
+
+	_, err := src.CreateAlloyDBInstance(ctx, rdsdriver.AlloyDBInstanceConfig{
+		ClusterID: "c1", ID: "i1", DatabaseFlags: map[string]string{"max_connections": "500"},
+	})
+	requireNoError(t, err)
+
+	_, err = src.CreateUser(ctx, rdsdriver.UserConfig{Instance: "c1", Name: "u1", DatabaseRoles: []string{"app", "reader"}})
+	requireNoError(t, err)
+
+	_, err = src.CreateClusterSnapshot(ctx, rdsdriver.ClusterSnapshotConfig{ID: "b1", ClusterID: "c1", Description: "why", DisplayName: "B"})
+	requireNoError(t, err)
+
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	requireNoError(t, err)
+
+	m := newTestMock()
+	requireNoError(t, m.Restore(ctx, seg))
+
+	if got, want := policyOf(t, m), policyOf(t, src); !reflect.DeepEqual(got, want) {
+		t.Errorf("policy = %+v, want %+v", got, want)
+	}
+
+	info, err := m.AlloyDBInstanceInfo(ctx, "c1", "i1")
+	requireNoError(t, err)
+	assertEqual(t, "500", info.DatabaseFlags["max_connections"])
+
+	user, err := m.GetUser(ctx, "c1", "u1")
+	requireNoError(t, err)
+
+	if !reflect.DeepEqual(user.DatabaseRoles, []string{"app", "reader"}) {
+		t.Errorf("roles = %v", user.DatabaseRoles)
+	}
+
+	backups, err := m.DescribeClusterSnapshots(ctx, []string{"b1"}, "")
+	requireNoError(t, err)
+	assertEqual(t, "why", backups[0].Description)
+	assertEqual(t, "B", backups[0].DisplayName)
 }

@@ -32,6 +32,7 @@ const (
 // returns the reconciled service serving traffic at a stable URL. A config
 // without a name gets a generated one.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
@@ -60,6 +61,10 @@ func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 }
 
 func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (*driver.Service, error) {
+	if err := checkWriteLocation(ref.location); err != nil {
+		return nil, err
+	}
+
 	if m.services.Has(ref.key()) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", ref.id)
 	}
@@ -95,7 +100,7 @@ func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (
 	}
 
 	if cfg.ValidateOnly {
-		return cloneService(svc), nil
+		return svc.Clone(), nil
 	}
 
 	m.revisions.Set(revisionKey(rev), rev)
@@ -103,7 +108,7 @@ func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (
 
 	m.services.Set(ref.key(), svc)
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // GetService returns a service by id or fully qualified name.
@@ -116,7 +121,7 @@ func (m *Mock) GetService(ctx context.Context, name string) (*driver.Service, er
 		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", lastSegment(name))
 	}
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // ListServices returns every stored service, sorted by project, location and id.
@@ -128,7 +133,7 @@ func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 	out := make([]driver.Service, 0, len(svcs))
 
 	for _, s := range svcs {
-		out = append(out, *cloneService(s))
+		out = append(out, *s.Clone())
 	}
 
 	return out, nil
@@ -156,6 +161,7 @@ func (m *Mock) ListServicesIn(ctx context.Context, project, location string) ([]
 // UpdateService applies an in-place update, materializes a new revision, bumps
 // the generation, and returns the reconciled service.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	name := lastSegment(cfg.Name)
@@ -199,7 +205,7 @@ func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*dr
 // updateServiceLocked applies cfg to a copy of stored, so a rejected or
 // validate-only update persists nothing.
 func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceConfig) (*driver.Service, error) {
-	svc := cloneService(stored)
+	svc := stored.Clone()
 
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
 	before := snapshotTemplate(svc)
@@ -244,7 +250,7 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 
 	m.services.Set(serviceKey(svc), svc)
 
-	return cloneService(svc), nil
+	return svc.Clone(), nil
 }
 
 // keepFunctionAnnotation carries the system-managed annotation that ties a
@@ -368,6 +374,8 @@ func (m *Mock) DeleteService(ctx context.Context, name string) error {
 
 // DeleteServiceWithOptions is DeleteService with an etag precondition and
 // validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteServiceWithOptions(
 	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Service, error) {
@@ -388,7 +396,7 @@ func (m *Mock) DeleteServiceWithOptions(
 		return nil, err
 	}
 
-	removed := cloneService(svc)
+	removed := svc.Clone()
 
 	if opts.ValidateOnly {
 		m.mu.Unlock()
@@ -430,7 +438,7 @@ func (m *Mock) ListRevisions(ctx context.Context, serviceName string) ([]driver.
 	defer m.mu.Unlock()
 
 	return listChildren(ctx, m, "service", m.services, parseRef(serviceName, "", ""),
-		m.revisions, revisionServiceKey, cloneRevision)
+		m.revisions, revisionServiceKey, (*driver.Revision).Clone)
 }
 
 // GetRevision returns a revision by id or fully qualified name.
@@ -443,7 +451,7 @@ func (m *Mock) GetRevision(ctx context.Context, name string) (*driver.Revision, 
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", lastSegment(name))
 	}
 
-	return cloneRevision(rev), nil
+	return rev.Clone(), nil
 }
 
 // DeleteRevision removes a single revision of a service. Real Cloud Run
@@ -460,6 +468,8 @@ func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
 
 // DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
 // validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteRevisionWithOptions(
 	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Revision, error) {
@@ -491,7 +501,7 @@ func (m *Mock) DeleteRevisionWithOptions(
 		}
 	}
 
-	removed := cloneRevision(rev)
+	removed := rev.Clone()
 
 	if !opts.ValidateOnly {
 		removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
@@ -546,7 +556,7 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.SessionAffinity = cfg.SessionAffinity
 	svc.VPCAccess = cloneVPCAccess(cfg.VPCAccess)
 	svc.Scaling = cloneScaling(cfg.Scaling)
-	svc.Traffic = cloneTraffic(cfg.Traffic)
+	svc.Traffic = slices.Clone(cfg.Traffic)
 	svc.Labels = cloneMap(cfg.Labels)
 	svc.Annotations = cloneMap(cfg.Annotations)
 	svc.TemplateLabels = cloneMap(cfg.TemplateLabels)
@@ -750,52 +760,6 @@ func taggedURI(serviceURL, tag string) string {
 	return serviceURL
 }
 
-func cloneService(s *driver.Service) *driver.Service {
-	cp := *s
-	cp.Containers = cloneContainers(s.Containers)
-	cp.Labels = cloneMap(s.Labels)
-	cp.Annotations = cloneMap(s.Annotations)
-	cp.TemplateLabels = cloneMap(s.TemplateLabels)
-	cp.TemplateAnnotations = cloneMap(s.TemplateAnnotations)
-	cp.Conditions = append([]driver.Condition(nil), s.Conditions...)
-	cp.Traffic = cloneTraffic(s.Traffic)
-	cp.TrafficStatuses = cloneTraffic(s.TrafficStatuses)
-	cp.VPCAccess = cloneVPCAccess(s.VPCAccess)
-	cp.Scaling = cloneScaling(s.Scaling)
-	cp.CustomAudiences = append([]string(nil), s.CustomAudiences...)
-	cp.ManualInstances = clonePtr(s.ManualInstances)
-	cp.Settings = cloneServiceSettings(s.Settings)
-	cp.Template = cloneRevisionSettings(s.Template)
-
-	if s.TerminalCondition != nil {
-		tc := *s.TerminalCondition
-		cp.TerminalCondition = &tc
-	}
-
-	return &cp
-}
-
-func cloneRevision(r *driver.Revision) *driver.Revision {
-	cp := *r
-	cp.Containers = cloneContainers(r.Containers)
-	cp.Conditions = append([]driver.Condition(nil), r.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(r.VPCAccess)
-	cp.Scaling = cloneScaling(r.Scaling)
-	cp.Template = cloneRevisionSettings(r.Template)
-	cp.Labels = cloneMap(r.Labels)
-	cp.Annotations = cloneMap(r.Annotations)
-
-	return &cp
-}
-
-func cloneTraffic(in []driver.TrafficTarget) []driver.TrafficTarget {
-	if in == nil {
-		return nil
-	}
-
-	return append([]driver.TrafficTarget(nil), in...)
-}
-
 func cloneScaling(in *driver.ServiceScaling) *driver.ServiceScaling {
 	out := clonePtr(in)
 	if out != nil {
@@ -824,7 +788,7 @@ type maskMerger func(svc *driver.Service, cfg *driver.ServiceConfig)
 // preserving everything the caller did not send. A path that names no field of
 // Service is rejected before anything changes.
 func applyUpdate(svc *driver.Service, cfg *driver.ServiceConfig) error {
-	if len(cfg.UpdateMask) == 0 {
+	if len(cfg.UpdateMask) == 0 || slices.Contains(cfg.UpdateMask, "*") {
 		applyServiceConfig(svc, cfg)
 
 		return nil
@@ -915,7 +879,7 @@ func serviceMessages() map[string]string {
 			"creator lastModifier client clientVersion ingress launchStage binaryAuthorization template traffic " +
 			"scaling invokerIamDisabled defaultUriDisabled urls iapEnabled multiRegionSettings customAudiences " +
 			"observedGeneration terminalCondition conditions latestReadyRevision latestCreatedRevision " +
-			"trafficStatuses uri satisfiesPzs threatDetectionEnabled sshEnabled buildConfig reconciling etag",
+			"trafficStatuses uri satisfiesPzs threatDetectionEnabled sshEnabled buildConfig reconciling etag functionalType",
 		fieldBinaryAuthorization: "useDefault policy breakglassJustification",
 		fieldBuildConfig: "name sourceLocation functionTarget imageUri baseImage enableAutomaticUpdates workerPool " +
 			"environmentVariables serviceAccount",
@@ -925,7 +889,8 @@ func serviceMessages() map[string]string {
 		"template": "revision labels annotations scaling vpcAccess timeout serviceAccount containers volumes " +
 			"executionEnvironment encryptionKey maxInstanceRequestConcurrency serviceMesh " +
 			"encryptionKeyRevocationAction encryptionKeyShutdownDuration sessionAffinity healthCheckDisabled " +
-			"nodeSelector gpuZonalRedundancyDisabled client clientVersion",
+			"nodeSelector gpuZonalRedundancyDisabled client clientVersion sandboxes workloadIdentityConfig " +
+			"ambientNetworking",
 		fieldTemplateNodeSelector: "accelerator",
 		fieldTemplateScaling:      "minInstanceCount maxInstanceCount cpuUtilization concurrencyUtilization",
 		fieldTemplateServiceMesh:  "mesh",
@@ -943,7 +908,7 @@ func maskMergers() map[string]maskMerger {
 		},
 		"labels":             func(s *driver.Service, c *driver.ServiceConfig) { s.Labels = cloneMap(c.Labels) },
 		"annotations":        func(s *driver.Service, c *driver.ServiceConfig) { s.Annotations = cloneMap(c.Annotations) },
-		"traffic":            func(s *driver.Service, c *driver.ServiceConfig) { s.Traffic = cloneTraffic(c.Traffic) },
+		"traffic":            func(s *driver.Service, c *driver.ServiceConfig) { s.Traffic = slices.Clone(c.Traffic) },
 		"invokerIamDisabled": func(s *driver.Service, c *driver.ServiceConfig) { s.InvokerIAMDisabled = c.InvokerIAMDisabled },
 		"customAudiences": func(s *driver.Service, c *driver.ServiceConfig) {
 			s.CustomAudiences = append([]string(nil), c.CustomAudiences...)

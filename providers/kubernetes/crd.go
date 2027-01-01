@@ -75,6 +75,7 @@ func crdResourceDefs(obj *unstructured.Unstructured) []*resourceDef {
 		listKind = kind + "List"
 	}
 
+	categories, _, _ := unstructured.NestedStringSlice(obj.Object, "spec", "names", "categories")
 	scope, _, _ := unstructured.NestedString(obj.Object, "spec", "scope")
 	namespaced := scope != "Cluster"
 
@@ -103,7 +104,7 @@ func crdResourceDefs(obj *unstructured.Unstructured) []*resourceDef {
 		out = append(out, &resourceDef{
 			group: group, version: name, kind: kind, listKind: listKind,
 			plural: plural, namespaced: namespaced, hasStatus: hasStatus, hasScale: hasScale,
-			custom: true, selectableFields: crdSelectableFields(vm),
+			custom: true, categories: categories, selectableFields: crdSelectableFields(vm),
 		})
 	}
 

@@ -1,6 +1,11 @@
 package cloudfunctions
 
-import "time"
+import (
+	"context"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+)
 
 // Runtime generations and release stages, as ListRuntimes reports them.
 const (
@@ -15,17 +20,6 @@ const (
 	legacyDeprecation  = "2024-01-30"
 	legacyDecommission = "2025-01-30"
 )
-
-// Runtime is one language runtime available to one generation of functions.
-// The dates are zero when Google has not published them.
-type Runtime struct {
-	Name             string
-	DisplayName      string
-	Environment      string
-	Stage            string
-	DeprecationDate  time.Time
-	DecommissionDate time.Time
-}
 
 type runtimeEntry struct {
 	name, display string
@@ -93,15 +87,15 @@ func runtimeTable() []runtimeEntry {
 	}
 }
 
-// Runtimes lists the runtimes of every generation, with each release stage
+// ListRuntimes lists the runtimes of every generation, with each release stage
 // judged against the mock's clock.
-func (m *Mock) Runtimes() []Runtime {
+func (m *Mock) ListRuntimes(_ context.Context) ([]driver.GCPRuntime, error) {
 	now := m.opts.Clock.Now()
 
-	var out []Runtime
+	var out []driver.GCPRuntime
 
 	for _, e := range runtimeTable() {
-		rt := Runtime{
+		rt := driver.GCPRuntime{
 			Name:             e.name,
 			DisplayName:      e.display,
 			DeprecationDate:  parseDate(e.deprecation),
@@ -118,7 +112,7 @@ func (m *Mock) Runtimes() []Runtime {
 		out = append(out, rt)
 	}
 
-	return out
+	return out, nil
 }
 
 func parseDate(s string) time.Time {

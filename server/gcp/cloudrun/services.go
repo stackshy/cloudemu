@@ -208,7 +208,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -230,7 +230,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 // validateOnly reports whether the request carries validateOnly=true.
@@ -279,9 +279,9 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	h.forgetService(svc, opts.ValidateOnly)
+	h.forgetService(r.Context(), svc, opts.ValidateOnly)
 
-	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+	writeDoneOp(w, r, toServiceResource(svc, p), serviceTypeURL)
 }
 
 const wildcardID = "-"
@@ -315,7 +315,7 @@ func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPa
 		return
 	}
 
-	h.writeDoneOp(w, p, asResponse(toRevisionResource(rev, p), revisionTypeURL))
+	writeDoneOp(w, r, toRevisionResource(rev, p), revisionTypeURL)
 }
 
 // serviceConfigFromWire maps a wire Service body onto a driver.ServiceConfig.
@@ -379,7 +379,7 @@ func wireServiceScaling(s *driver.Service) *serviceScaling {
 // slice, returning nil for an absent or empty mask (a maskless full replace).
 func maskPaths(raw string) []string {
 	raw = strings.TrimSpace(raw)
-	if raw == "" || raw == "*" {
+	if raw == "" {
 		return nil
 	}
 

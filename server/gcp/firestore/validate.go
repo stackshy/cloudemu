@@ -7,30 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
 )
 
 const (
-	maxResourceIDBytes = 1500
-	autoIDLength       = 20
-	autoIDAlphabet     = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+	autoIDLength   = 20
+	autoIDAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
 
 	keyNullValue   = "nullValue"
+	nullValueName  = "NULL_VALUE" // the NullValue enum's only name
 	keyDoubleValue = "doubleValue"
 )
 
 var (
-	reservedID  = regexp.MustCompile(`^__.*__$`)
-	datastoreID = regexp.MustCompile(`^__id\d+__$`)
-)
-
-var (
-	errValueType   = errors.New("a Value must set exactly one known value type")
-	errNestedArray = errors.New("an array value cannot directly contain another array value")
-	errValueText   = errors.New("invalid scalar value")
+	errValueType = errors.New("a Value must set exactly one known value type")
+	errValueText = errors.New("invalid scalar value")
 )
 
 //nolint:gochecknoglobals // static set of the Value oneof members
@@ -94,7 +87,7 @@ func singleMember(b []byte) (string, json.RawMessage, error) {
 	return "", nil, errValueType
 }
 
-// checkContents rejects scalar text that does not parse and nested arrays.
+// checkContents rejects scalar text that does not parse.
 func (v *value) checkContents() error {
 	var err error
 
@@ -105,12 +98,6 @@ func (v *value) checkContents() error {
 		_, err = time.Parse(time.RFC3339Nano, *v.TimestampValue)
 	case v.BytesValue != nil:
 		_, err = decodeBytes(*v.BytesValue)
-	case v.ArrayValue != nil:
-		for i := range v.ArrayValue.Values {
-			if v.ArrayValue.Values[i].ArrayValue != nil {
-				return errNestedArray
-			}
-		}
 	}
 
 	if err != nil {
@@ -170,37 +157,6 @@ func (v value) MarshalJSON() ([]byte, error) {
 	}
 
 	return json.Marshal(map[string]string{keyDoubleValue: name})
-}
-
-// validateResourceID applies the document and collection id rules.
-func validateResourceID(id string) *apiError {
-	switch {
-	case id == "." || id == "..":
-		return invalidArgument(fmt.Sprintf("Resource id %q is invalid.", id))
-	case len(id) > maxResourceIDBytes:
-		return invalidArgument(fmt.Sprintf("Resource id is longer than %d bytes.", maxResourceIDBytes))
-	case reservedID.MatchString(id) && !datastoreID.MatchString(id):
-		return invalidArgument(fmt.Sprintf("Resource id %q is invalid because it is reserved.", id))
-	default:
-		return nil
-	}
-}
-
-// validateDocumentPath checks every id segment of a collection path and, when
-// present, the document id.
-func validateDocumentPath(collection, id string) *apiError {
-	segs := strings.Split(collection, "/")
-	if id != "" {
-		segs = append(segs, id)
-	}
-
-	for _, s := range segs {
-		if err := validateResourceID(s); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 // autoID returns a random 20 character document id, the form Firestore assigns.

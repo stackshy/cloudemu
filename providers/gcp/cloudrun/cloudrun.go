@@ -24,8 +24,8 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements driver.CloudRun.
@@ -69,17 +69,25 @@ type Mock struct {
 	functions FunctionInvoker
 	// projectNumber looks up a project's number; nil knows none.
 	projectNumber func(project string) string
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
 // when set, backs job executions with real containers.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		jobs:          memstore.New[*driver.Job](),
-		executions:    memstore.New[*driver.Execution](),
-		services:      memstore.New[*driver.Service](),
-		revisions:     memstore.New[*driver.Revision](),
-		engineHandles: memstore.New[[]string](),
+		writes:        writes,
+		jobs:          memstore.New[*driver.Job](counted),
+		executions:    memstore.New[*driver.Execution](counted),
+		services:      memstore.New[*driver.Service](counted),
+		revisions:     memstore.New[*driver.Revision](counted),
+		engineHandles: memstore.New[[]string](counted),
 		handlers:      make(map[string]driver.HandlerFunc),
 		opts:          opts,
 	}
@@ -88,6 +96,7 @@ func New(opts *config.Options) *Mock {
 // CreateJob stores a job spec without running it. A config without a name gets
 // a generated one.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
@@ -112,6 +121,10 @@ func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job
 }
 
 func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.Job, error) {
+	if err := checkWriteLocation(ref.location); err != nil {
+		return nil, err
+	}
+
 	cfg.Containers = configContainers(cfg.Containers)
 
 	if err := validateJobConfig(cfg); err != nil {
@@ -167,12 +180,13 @@ func (m *Mock) createJobLocked(ref resourceRef, cfg *driver.JobConfig) (*driver.
 		m.jobs.Set(jobKey(job), job)
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // UpdateJob applies an in-place update to an existing job, bumping its
 // generation, and returns the mutated job.
 //
+//cloudemu:operation lro
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
 func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
@@ -226,7 +240,7 @@ func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driv
 		taskCount = defaultTaskCount
 	}
 
-	job := cloneJob(stored)
+	job := stored.Clone()
 
 	now := m.opts.Clock.Now()
 	job.Generation++
@@ -252,7 +266,7 @@ func (m *Mock) updateJobLocked(stored *driver.Job, cfg *driver.JobConfig) (*driv
 		m.jobs.Set(jobKey(job), job)
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListExecutions returns every stored execution of the named job.
@@ -265,7 +279,7 @@ func (m *Mock) ListExecutions(ctx context.Context, jobName string) ([]driver.Exe
 }
 
 func (m *Mock) listExecutionsLocked(ctx context.Context, job resourceRef) ([]driver.Execution, error) {
-	return listChildren(ctx, m, "job", m.jobs, job, m.executions, executionJobKey, cloneExecution)
+	return listChildren(ctx, m, "job", m.jobs, job, m.executions, executionJobKey, (*driver.Execution).Clone)
 }
 
 // GetJob returns a job by id or fully qualified name.
@@ -278,10 +292,12 @@ func (m *Mock) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
 
-	return cloneJob(job), nil
+	return job.Clone(), nil
 }
 
 // ListPageSize returns the page size of a list call, the default for 0.
+//
+//cloudemu:nointercept reads a request parameter; no Cloud Run operation
 func (*Mock) ListPageSize(requested int) (int, error) {
 	if requested < 0 {
 		return 0, cerrors.Newf(cerrors.InvalidArgument, "page_size: must not be negative, got %d.", requested)
@@ -296,6 +312,8 @@ func (*Mock) ListPageSize(requested int) (int, error) {
 
 // OperationFilter reads the filter of an operations list call. The API supports
 // only done:true and done:false.
+//
+//cloudemu:nointercept reads a request parameter; no Cloud Run operation
 func (*Mock) OperationFilter(filter string) (*bool, error) {
 	var done bool
 
@@ -322,7 +340,7 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 	out := make([]driver.Job, 0, len(jobs))
 
 	for _, j := range jobs {
-		out = append(out, *cloneJob(j))
+		out = append(out, *j.Clone())
 	}
 
 	return out, nil
@@ -337,6 +355,8 @@ func (m *Mock) DeleteJob(ctx context.Context, name string) error {
 }
 
 // DeleteJobWithOptions is DeleteJob with an etag precondition and validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteJobWithOptions(
 	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Job, error) {
@@ -357,7 +377,7 @@ func (m *Mock) DeleteJobWithOptions(
 		return nil, err
 	}
 
-	removed := cloneJob(job)
+	removed := job.Clone()
 
 	if opts.ValidateOnly {
 		m.mu.Unlock()
@@ -406,7 +426,7 @@ func (m *Mock) GetExecution(ctx context.Context, name string) (*driver.Execution
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
 
-	return cloneExecution(exec), nil
+	return exec.Clone(), nil
 }
 
 // lastSegment returns the trailing path segment of a resource name, so callers
@@ -515,30 +535,6 @@ func cloneMap(in map[string]string) map[string]string {
 	return out
 }
 
-func cloneJob(j *driver.Job) *driver.Job {
-	cp := *j
-	cp.Containers = cloneContainers(j.Containers)
-	cp.Labels = cloneMap(j.Labels)
-	cp.Annotations = cloneMap(j.Annotations)
-	cp.Conditions = append([]driver.Condition(nil), j.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(j.VPCAccess)
-	cp.Settings = cloneJobSettings(j.Settings)
-	cp.ExecutionTemplate = cloneExecutionSettings(j.ExecutionTemplate)
-	cp.Task = cloneTaskSettings(j.Task)
-
-	if j.TerminalCondition != nil {
-		tc := *j.TerminalCondition
-		cp.TerminalCondition = &tc
-	}
-
-	if j.LatestCreatedExecution != nil {
-		ref := *j.LatestCreatedExecution
-		cp.LatestCreatedExecution = &ref
-	}
-
-	return &cp
-}
-
 // cloneVPCAccess deep-copies a VPC access config, or returns nil.
 func cloneVPCAccess(in *driver.VpcAccess) *driver.VpcAccess {
 	if in == nil {
@@ -562,21 +558,15 @@ func newEtag(t time.Time, generation int64) string {
 	return `"` + strconv.FormatInt(t.UnixNano(), 36) + "-" + strconv.FormatInt(generation, 10) + `"`
 }
 
-func cloneExecution(e *driver.Execution) *driver.Execution {
-	cp := *e
-	cp.Containers = cloneContainers(e.Containers)
-	cp.Conditions = append([]driver.Condition(nil), e.Conditions...)
-	cp.VPCAccess = cloneVPCAccess(e.VPCAccess)
-	cp.Settings = cloneExecutionSettings(e.Settings)
-	cp.Task = cloneTaskSettings(e.Task)
-	cp.Tasks = make([]driver.Task, len(e.Tasks))
-
-	for i := range e.Tasks {
-		cp.Tasks[i] = e.Tasks[i]
-		cp.Tasks[i].Containers = append([]driver.ContainerStatus(nil), e.Tasks[i].Containers...)
+// checkWriteLocation refuses to store a resource in the "-" location, which is
+// a wildcard of list calls only.
+func checkWriteLocation(location string) error {
+	if location == wildcardID {
+		return cerrors.New(cerrors.InvalidArgument,
+			`parent: Location must be a valid Google Cloud region, and cannot be the "-" wildcard.`)
 	}
 
-	return &cp
+	return nil
 }
 
 // resourceRef addresses a job, execution, service or revision. An empty project
@@ -607,7 +597,7 @@ func (r resourceRef) key() string { return r.project + "/" + r.location + "/" + 
 func (m *Mock) newRef(ctx context.Context, name, project, location string) resourceRef {
 	ref := parseRef(name, project, location)
 	if ref.project == "" {
-		ref.project = projectctx.ProjectOr(ctx, m.opts.ProjectID)
+		ref.project = scope.ProjectOr(ctx, m.opts.ProjectID)
 	}
 
 	ref.location = regionOrDefault(ref.location)
@@ -646,7 +636,7 @@ func (m *Mock) bareIDRank(at resourceRef) int {
 // prefers the default project, then the default region, then the first by name.
 func (m *Mock) resolve(ctx context.Context, keys []string, ref resourceRef) string {
 	if ref.project == "" {
-		ref.project, _ = projectctx.Lookup(ctx)
+		ref.project = scope.ProjectOr(ctx, "")
 	}
 
 	if ref.project != "" && ref.location != "" {
@@ -772,7 +762,7 @@ func listChildren[P, C any](
 	}
 
 	if want.project == "" {
-		want.project, _ = projectctx.Lookup(ctx)
+		want.project = scope.ProjectOr(ctx, "")
 	}
 
 	out := make([]C, 0)

@@ -7,10 +7,10 @@ import (
 	"testing"
 
 	_ "github.com/lib/pq"
-
 	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/internal/rtest"
-	"github.com/stackshy/cloudemu/v2/contrib/realengine/postgres"
+
+	"github.com/stackshy/cloudemu/contrib/realengine/internal/rtest"
+	"github.com/stackshy/cloudemu/contrib/realengine/postgres"
 )
 
 // TestPostgresRolePasswordUpsert proves the ensureRole password upsert: two

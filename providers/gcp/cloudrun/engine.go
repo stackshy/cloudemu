@@ -18,11 +18,15 @@ const engineStateExited = "exited"
 // RunJob creates one Execution of the named job and runs it to completion. When
 // a ContainerEngine is wired the execution runs real containers and reflects
 // their exit codes; otherwise it is a synthetic success.
+//
+//cloudemu:operation lro
 func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, error) {
 	return m.RunJobWithOptions(ctx, name, driver.RunOptions{})
 }
 
 // RunJobWithOptions is RunJob with per-run overrides and validateOnly.
+//
+//cloudemu:operation lro
 func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.RunOptions) (*driver.Execution, error) {
 	jobName := lastSegment(name)
 
@@ -67,10 +71,14 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	if opts.ValidateOnly {
 		m.mu.Unlock()
 
-		return cloneExecution(exec), nil
+		return exec.Clone(), nil
 	}
 
-	job.ExecutionCount++
+	_, _ = m.jobs.Mutate(key, func(p **driver.Job) error {
+		(*p).ExecutionCount++
+
+		return nil
+	})
 
 	m.mu.Unlock()
 
@@ -85,17 +93,19 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	nameTasks(exec)
 	m.executions.Set(executionKey(exec), exec)
 
-	if job, ok := m.jobs.Get(key); ok {
-		job.LatestCreatedExecution = &driver.ExecutionReference{
+	_, _ = m.jobs.Mutate(key, func(p **driver.Job) error {
+		(*p).LatestCreatedExecution = &driver.ExecutionReference{
 			Name:           exec.Name,
 			CreateTime:     exec.CreateTime,
 			CompletionTime: exec.CompletionTime,
 		}
-	}
+
+		return nil
+	})
 
 	m.mu.Unlock()
 
-	return cloneExecution(exec), nil
+	return exec.Clone(), nil
 }
 
 // newExecution returns an execution of job, created at now, with what it takes

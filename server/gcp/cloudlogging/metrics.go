@@ -96,9 +96,9 @@ func toBucketOptionsJSON(b *logdriver.MetricBucketOptions) *bucketOptionsJSON {
 	return out
 }
 
-func (b *logMetricJSON) toDriver(name string) *logdriver.LogBasedMetric {
+func (b *logMetricJSON) toDriver() *logdriver.LogBasedMetric {
 	m := &logdriver.LogBasedMetric{
-		Name: name, Description: b.Description, Filter: b.Filter, ValueExtractor: b.ValueExtractor,
+		Name: b.Name, Description: b.Description, Filter: b.Filter, ValueExtractor: b.ValueExtractor,
 		Disabled: b.Disabled, BucketName: b.BucketName, LabelExtractors: b.LabelExtractors,
 		BucketOptions: b.BucketOptions.toDriver(),
 	}
@@ -147,7 +147,10 @@ func serveMetrics(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 		}
 	}
 	update := save(func(body *logMetricJSON) (*logdriver.LogBasedMetric, error) {
-		return gcp.UpdateLogMetric(r.Context(), rt.parent, body.toDriver(rt.id))
+		metric := body.toDriver()
+		metric.UpdateID = rt.id
+
+		return gcp.UpdateLogMetric(r.Context(), rt.parent, metric)
 	})
 
 	crud{
@@ -156,7 +159,7 @@ func serveMetrics(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLoggi
 			respondList(w, r, "metrics", metrics, err, convert)
 		},
 		create: save(func(body *logMetricJSON) (*logdriver.LogBasedMetric, error) {
-			return gcp.CreateLogMetric(r.Context(), rt.parent, body.toDriver(body.Name))
+			return gcp.CreateLogMetric(r.Context(), rt.parent, body.toDriver())
 		}),
 		get: func() {
 			m, err := gcp.GetLogMetric(r.Context(), rt.parent, rt.id)

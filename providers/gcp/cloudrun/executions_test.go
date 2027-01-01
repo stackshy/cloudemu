@@ -2,11 +2,13 @@ package cloudrun
 
 import (
 	"context"
-	"errors"
 	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -232,8 +234,8 @@ func TestExecutionEtagPreconditions(t *testing.T) {
 	clock.Advance(time.Second)
 
 	_, err = m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: "stale"})
-	if !errors.Is(err, driver.ErrAborted) {
-		t.Fatalf("cancel with a stale etag = %v, want ErrAborted", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("cancel with a stale etag = %v, want Aborted", err)
 	}
 
 	got, err := m.CancelExecutionWithOptions(ctx, exec.Name, driver.CancelOptions{Etag: exec.Etag, ValidateOnly: true})
@@ -247,8 +249,8 @@ func TestExecutionEtagPreconditions(t *testing.T) {
 	}
 
 	_, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{Etag: exec.Etag})
-	if !errors.Is(err, driver.ErrAborted) {
-		t.Fatalf("delete with the etag from before the cancel = %v, want ErrAborted", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("delete with the etag from before the cancel = %v, want Aborted", err)
 	}
 
 	if _, err = m.DeleteExecutionWithOptions(ctx, exec.Name, driver.DeleteOptions{ValidateOnly: true}); err != nil {
@@ -276,7 +278,7 @@ func TestRestoreFillsExecutionEtag(t *testing.T) {
 	stored.Etag, stored.UpdateTime, stored.ObservedGeneration, stored.Parallelism = "", time.Time{}, 0, 0
 	m.mu.Unlock()
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -335,5 +337,27 @@ func TestExecutionStatusFields(t *testing.T) {
 	got, err := m.CancelExecution(ctx, exec.Name)
 	if err != nil || !got.UpdateTime.Equal(clock.Now()) {
 		t.Fatalf("canceled execution = %+v err=%v, want it updated at %v", got, err, clock.Now())
+	}
+}
+
+func TestGetExecutionTaskOfAnotherExecution(t *testing.T) {
+	m := newMockWithJob(t)
+
+	first, err := m.RunJob(t.Context(), "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := m.RunJob(t.Context(), "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.GetExecutionTask(t.Context(), first.Name, first.Name+"-0"); err != nil {
+		t.Errorf("own task: %v", err)
+	}
+
+	if _, err := m.GetExecutionTask(t.Context(), first.Name, second.Name+"-0"); !cerrors.IsNotFound(err) {
+		t.Errorf("task of another execution = %v, want NotFound", err)
 	}
 }

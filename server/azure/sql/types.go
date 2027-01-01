@@ -6,10 +6,6 @@ import (
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// dbStatusOnline is the Azure SQL Database.status value echoed on read. Logical
-// databases are always-on, so read responses report Online.
-const dbStatusOnline = "Online"
-
 // armServer is the JSON shape Azure ARM expects for Microsoft.Sql/servers.
 type armServer struct {
 	ID         string            `json:"id,omitempty"`
@@ -100,16 +96,8 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 // toARMDatabase converts a portable Database (Databases capability) to ARM JSON.
 // SKU.name plus properties.currentSku / zoneRedundant are echoed so SKU/tier
 // and HA are observable to both the armsql SDK and Resource Graph discovery.
-//
-// status is the transient ARM status (Creating / Scaling) reported while a
-// create/update settle window is active; empty means the database has settled,
-// so read responses report the terminal Online.
-func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath, status string) armDatabase {
+func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabase {
 	zoneRedundant := db.ZoneRedundant
-
-	if status == "" {
-		status = dbStatusOnline
-	}
 
 	// Echo elasticPoolId only when the database is actually in a pool, matching
 	// the historical omitempty-on-empty-string behavior: a standalone database's
@@ -129,7 +117,7 @@ func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath, status str
 		Tags:     db.Tags,
 		SKU:      sku,
 		Properties: &armDatabaseProps{
-			Status:                           status,
+			Status:                           db.Status,
 			Collation:                        db.Collation,
 			DatabaseID:                       databaseGUID(db),
 			CurrentServiceObjectiveName:      db.SKUName,

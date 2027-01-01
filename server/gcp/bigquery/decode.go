@@ -1,10 +1,13 @@
 package bigquery
 
 import (
+	"cmp"
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/bigquery/driver"
 )
@@ -20,7 +23,7 @@ func readBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return nil, false
 	}
 
@@ -35,7 +38,7 @@ func decodeJSON(w http.ResponseWriter, body []byte, v any) bool {
 	}
 
 	if err := json.Unmarshal(body, v); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return false
 	}
 
@@ -60,6 +63,12 @@ func presentKeys(body []byte) map[string]bool {
 	}
 
 	return out
+}
+
+// expectedEtag returns the etag an edit is based on: the If-Match header, which
+// clients send with or without quotes, or else the etag in the body.
+func expectedEtag(r *http.Request, bodyEtag string) string {
+	return cmp.Or(strings.Trim(r.Header.Get("If-Match"), `"`), bodyEtag)
 }
 
 // datasetPatchFromBody builds a DatasetPatch from a PATCH/PUT body, using the

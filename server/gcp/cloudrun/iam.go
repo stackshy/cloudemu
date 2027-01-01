@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"context"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -36,16 +37,16 @@ func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, p *crPath, na
 
 // forgetService drops the IAM policy of a deleted service, so a new service of
 // the same name does not inherit it. A dry run deletes neither.
-func (h *Handler) forgetService(s *driver.Service, dryRun bool) {
+func (h *Handler) forgetService(ctx context.Context, s *driver.Service, dryRun bool) {
 	if !dryRun {
-		h.iam.Delete(serviceIAMKey(s))
+		gcpiam.DeletePolicies(ctx, h.iam, serviceIAMKey(s))
 	}
 }
 
 // forgetJob is forgetService for a job.
-func (h *Handler) forgetJob(j *driver.Job, dryRun bool) {
+func (h *Handler) forgetJob(ctx context.Context, j *driver.Job, dryRun bool) {
 	if !dryRun {
-		h.iam.Delete(jobIAMKey(j))
+		gcpiam.DeletePolicies(ctx, h.iam, jobIAMKey(j))
 	}
 }
 

@@ -30,6 +30,9 @@ type AzurePublicIPPrefix struct {
 	// they live here on the Azure-only record.
 	SKUName string
 	SKUTier string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // AzurePublicIPPrefixes is the Azure-only public-IP-prefix surface. Keyed by
@@ -44,6 +47,9 @@ type AzurePublicIPPrefixes interface {
 	PutAzurePublicIPPrefix(ctx context.Context, prefix AzurePublicIPPrefix) AzurePublicIPPrefix
 	// GetAzurePublicIPPrefix returns the prefix identified by (resourceGroup, name).
 	GetAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) (AzurePublicIPPrefix, bool)
+	// FindAzurePublicIPPrefix is GetAzurePublicIPPrefix with NotFound and
+	// AzureReasonNotFound for a missing prefix.
+	FindAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) (AzurePublicIPPrefix, error)
 	// DeleteAzurePublicIPPrefix removes the prefix, reporting whether it existed.
 	DeleteAzurePublicIPPrefix(ctx context.Context, resourceGroup, name string) bool
 	// ListAzurePublicIPPrefixes returns the prefixes in a resource group, or all

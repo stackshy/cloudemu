@@ -18,13 +18,16 @@
 //	PATCH  …/clusters/{c}/instances/{i}                                     : UpdateInstance
 //	DELETE …/clusters/{c}/instances/{i}                                     : DeleteInstance
 //	POST   …/clusters/{c}/instances/{i}:failover|:restart                   : instance actions
-//	POST   …/clusters/{c}/users?userId={u}, GET/DELETE …/users[/{u}]        : users
+//	POST   …/clusters/{c}/users?userId={u}, GET/PATCH/DELETE …/users[/{u}]  : users
 //	POST   /v1/projects/{p}/locations/{l}/backups?backupId={b}              : CreateBackup
 //	GET/DELETE /v1/projects/{p}/locations/{l}/backups[/{b}]                 : Get/List/Delete backup
-//	GET    /v1/projects/{p}/locations/{l}/operations/{op}                   : poll (always done)
+//	PATCH  /v1/projects/{p}/locations/{l}/backups/{b}                       : UpdateBackup
 //
-// The /v1/projects/ prefix is shared; Matches narrows to
-// .../locations/{l}/{clusters|backups|operations} so Vertex AI, Cloud SQL,
+// The returned operations are polled at server/gcp/lro, which serves the
+// operations of every location-scoped service.
+//
+// The /v1/projects/ prefix is shared; the route narrows to
+// .../locations/{l}/{clusters|backups} so Vertex AI, Cloud SQL,
 // Pub/Sub, etc. fall through.
 package alloydb
 
@@ -32,10 +35,11 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -43,9 +47,8 @@ const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 1 << 20
 
-	collectionClusters   = "clusters"
-	collectionBackups    = "backups"
-	collectionOperations = "operations"
+	collectionClusters = "clusters"
+	collectionBackups  = "backups"
 
 	subInstances = "instances"
 	subUsers     = "users"
@@ -64,43 +67,18 @@ const (
 type Handler struct {
 	db rdsdriver.RelationalDB
 
-	// ops records created operations with the shared poller so a client that
-	// polls the returned operation name gets the typed response (and unknown
-	// names 404). Nil in a standalone package server, where this handler serves
-	// its own /operations/ poll.
-	ops *lro.Registry
-
-	// local holds operations when no shared registry is wired (standalone).
-	local *lro.Registry
-
 	// gke (optional) is GKE's name view when both are mounted; see shared.go.
 	gke GKENamer
-
-	// clock stamps operation ids and metadata.
-	clock config.Clock
 }
 
 // New returns an AlloyDB handler backed by db.
 func New(db rdsdriver.RelationalDB) *Handler {
-	return &Handler{db: db, clock: config.RealClock{}, local: lro.NewRegistry()}
+	return &Handler{db: db}
 }
 
-// SetOperationRegistry wires the shared LRO poller so created operations are
-// resolvable (with their response) through the full server's operations host.
-func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
-
-// Matches claims /v1/projects/{p}/locations/{l}/{clusters|backups|operations}
-// paths. Everything else under /v1/projects/ falls through to other GCP
-// handlers.
-//
-// An /operations/{op} path is claimed only when this handler has no shared LRO
-// registry (a standalone package server, which must answer its own polls). In
-// an assembled server h.ops is the same *lro.Registry the shared poller
-// consults, and that poller is registered ahead of this handler, so it always
-// wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
-// operation name, known or not. This handler never needs to (and, per this
-// guard, no longer does) answer for operations it didn't create.
-func (h *Handler) Matches(r *http.Request) bool {
+// claims accepts /v1/projects/{p}/locations/{l}/{clusters|backups} paths.
+// Everything else under /v1/projects/ falls through to other GCP handlers.
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -117,20 +95,32 @@ func (h *Handler) Matches(r *http.Request) bool {
 	}
 
 	switch coll := collectionOf(parts[idxCollection]); coll {
-	case collectionOperations:
-		return h.ops == nil
 	case collectionClusters, collectionBackups:
 		return h.matchesShared(r, coll)
+	case collectionFlags:
+		// A longer path is claimed to be refused, not left to another handler.
+		return true
 	default:
 		return false
 	}
+}
+
+// Routes declares the backups and, shared, the clusters with their verbs.
+func (h *Handler) Routes() []server.Route {
+	collections := sharedpath.LocationRoutes(sharedpath.AlloyDB, h.claims, collectionBackups, collectionFlags)
+
+	return server.WithCodec(gcprest.OnePlatform, append(collections,
+		sharedpath.Shared(collectionClusters).Choose(sharedpath.AlloyDB, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.AlloyDB, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.AlloyDB, h.claims),
+	))
 }
 
 // alloyPath is the parsed AlloyDB request path.
 type alloyPath struct {
 	project    string
 	location   string
-	collection string // clusters | backups | operations
+	collection string // clusters | backups
 	collAction string // createsecondary | restore (custom method on the collection)
 
 	clusterID     string
@@ -140,8 +130,9 @@ type alloyPath struct {
 	subID     string
 	subAction string // failover | restart (custom method on an instance)
 
-	backupID    string
-	operationID string
+	backupID string
+
+	extra bool // a segment or verb the collection does not have
 }
 
 // collectionOf strips any ":method" suffix from a collection segment.
@@ -177,10 +168,8 @@ func parsePath(urlPath string) (alloyPath, bool) {
 	rest := parts[4:]
 
 	switch p.collection {
-	case collectionOperations:
-		if len(rest) > 0 {
-			p.operationID = rest[0]
-		}
+	case collectionFlags:
+		p.extra = len(rest) > 0 || p.collAction != ""
 	case collectionBackups:
 		if len(rest) > 0 {
 			p.backupID = rest[0]
@@ -217,13 +206,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r = r.WithContext(scope.WithRegion(scope.WithProject(r.Context(), p.project), p.location))
+
 	switch p.collection {
-	case collectionOperations:
-		h.serveOperation(w, r, &p)
 	case collectionBackups:
 		h.serveBackups(w, r, &p)
 	case collectionClusters:
 		h.serveClusters(w, r, &p)
+	case collectionFlags:
+		h.serveFlags(w, r, &p)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported AlloyDB collection")
 	}

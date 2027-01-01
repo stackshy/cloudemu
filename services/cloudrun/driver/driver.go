@@ -13,17 +13,12 @@ package driver
 
 import (
 	"context"
-	"errors"
 	"time"
 )
 
-// ErrAborted marks a concurrency conflict: the caller's etag no longer matches
-// the stored resource. It maps to google.rpc.Code ABORTED (HTTP 409).
-var ErrAborted = errors.New("aborted")
-
 // DeleteOptions carries the delete request's concurrency and dry-run controls.
 type DeleteOptions struct {
-	Etag         string // when set it must match the stored etag
+	Etag         string // when set it must match the stored etag, else the error is cerrors.Aborted
 	ValidateOnly bool
 }
 
@@ -41,6 +36,8 @@ type CancelOptions struct {
 // it lands in the project and location of the config (by default the
 // configured project and us-central1), and on lookup it matches in any scope,
 // preferring that default one.
+//
+//cloudemu:primary
 type CloudRun interface {
 	// CreateJob stores a job spec. It does not run anything; RunJob does.
 	// A config without a name gets a generated one.
@@ -92,6 +89,11 @@ type CloudRun interface {
 
 	// ListTasks returns the tasks of the named execution.
 	ListTasks(ctx context.Context, executionName string) ([]Task, error)
+
+	// GetExecutionTask returns a task of the execution.
+	GetExecutionTask(ctx context.Context, execution, name string) (*Task, error)
+	// FindServiceByHost returns the service whose URL has that host.
+	FindServiceByHost(ctx context.Context, host string) (*Service, error)
 
 	// GetTask returns a task by name (bare task id {execution}-{index} or a
 	// fully qualified …/tasks/{id} resource name).
@@ -151,7 +153,7 @@ type CloudRun interface {
 	DeleteRevision(ctx context.Context, name string) error
 
 	// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
-	// validateOnly, returning the revision as it was.
+	// validateOnly. It returns the revision it deleted.
 	DeleteRevisionWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Revision, error)
 
 	// Invoke executes the named service (bare id or fully qualified name)
@@ -168,7 +170,20 @@ type CloudRun interface {
 	// and location, a fully qualified name only that one. Registering nil clears a previously
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
+
+	// OwnsJob and OwnsService report whether the project and location hold the
+	// named job or service. The server routes the v1 jobs and services paths,
+	// shared with Cloud Scheduler and Dataproc Metastore, by them.
+	OwnsJob(project, location, id string) bool
+	OwnsService(project, location, id string) bool
+	// ServiceNameInScope and JobNameInScope are the full names of the service
+	// and job those report.
+	ServiceNameInScope(project, location, id string) (string, bool)
+	JobNameInScope(project, location, id string) (string, bool)
 }
+
+// OperationService is the Service of a Cloud Run operation record.
+const OperationService = "run"
 
 // AnnotationFunctionID marks a service that backs a 2nd gen Cloud Function and
 // names that function. An invoke of such a service runs the function.
@@ -409,6 +424,7 @@ type Task struct {
 	UID        string
 	Execution  string // parent execution id
 	Job        string // parent job id
+	Location   string // region of the execution
 	Index      int
 	Retried    int
 	State      string // "Succeeded", "Failed" or "Canceled"
@@ -490,6 +506,9 @@ type ServiceConfig struct {
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool
+	// FunctionDeploy marks a deploy by Cloud Functions, whose own operation
+	// covers it: the call leaves no Cloud Run operation.
+	FunctionDeploy bool
 }
 
 // ServiceManifest holds the fields of a v1 service manifest that must agree with

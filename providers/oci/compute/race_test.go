@@ -7,7 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ocicompute "github.com/stackshy/cloudemu/v2/providers/oci/compute"
 	driver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -77,7 +76,7 @@ func TestConcurrentOperationsDoNotDeadlock(t *testing.T) {
 func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 	f := newFixture(t)
 
-	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", ocicompute.LaunchSpec{
+	cfg, err := f.compute.CreateInstanceConfiguration(f.ctx, "pool-tpl", driver.OCILaunchSpec{
 		Shape: shape, ImageID: f.image, SubnetID: f.subnet,
 	}, nil)
 	require.NoError(t, err)
@@ -93,7 +92,7 @@ func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 		go func() {
 			defer wg.Done()
 
-			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, ocicompute.Update{}, size)
+			_, err := f.compute.UpdateInstancePool(f.ctx, pool.ID, driver.OCIUpdate{}, size)
 			assert.NoError(t, err)
 		}()
 
@@ -108,4 +107,57 @@ func TestConcurrentPoolScalingDoesNotDeadlock(t *testing.T) {
 	wg.Wait()
 
 	require.NoError(t, f.compute.TerminateInstancePool(f.ctx, pool.ID))
+}
+
+// TestReturnedValuesAreCopies changes what the reads returned: the stored
+// resource must read back as it was.
+func TestReturnedValuesAreCopies(t *testing.T) {
+	f := newFixture(t)
+	tags := map[string]string{"env": "prod"}
+
+	bv, err := f.compute.CreateBootVolume(f.ctx, driver.OCIBootVolume{
+		DisplayName: "boot", Tags: tags, SourceDetails: driver.OCISourceDetails{SourceType: "image", ID: f.image},
+	})
+	require.NoError(t, err)
+
+	bv.Tags["env"] = "changed"
+
+	read, err := f.compute.GetBootVolume(f.ctx, bv.ID)
+	require.NoError(t, err)
+	assert.Equal(t, tags, read.Tags)
+
+	read.Tags["env"] = "changed"
+
+	list, err := f.compute.ListBootVolumes(f.ctx, f.compartment)
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	assert.Equal(t, tags, list[0].Tags)
+
+	list[0].Tags["env"] = "changed"
+
+	group, err := f.compute.CreateVolumeGroup(f.ctx, driver.OCIVolumeGroup{VolumeIDs: []string{bv.ID}, Tags: tags})
+	require.NoError(t, err)
+
+	group.VolumeIDs[0], group.Tags["env"] = "changed", "changed"
+
+	group, err = f.compute.GetVolumeGroup(f.ctx, group.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{bv.ID}, group.VolumeIDs)
+	assert.Equal(t, tags, group.Tags)
+
+	inst := f.launch(t)
+
+	details, ok := f.compute.InstanceDetails(inst.ID)
+	require.True(t, ok)
+
+	details.Metadata = map[string]string{"ssh_authorized_keys": "key"}
+	details.ExtendedMetadata = map[string]any{"list": []any{"a"}}
+	require.NoError(t, f.compute.SetInstanceDetails(inst.ID, details))
+
+	details.Metadata["ssh_authorized_keys"] = "changed"
+	details.ExtendedMetadata["list"].([]any)[0] = "changed" //nolint:errcheck // the test set it
+
+	details, _ = f.compute.InstanceDetails(inst.ID)
+	assert.Equal(t, map[string]string{"ssh_authorized_keys": "key"}, details.Metadata)
+	assert.Equal(t, map[string]any{"list": []any{"a"}}, details.ExtendedMetadata)
 }

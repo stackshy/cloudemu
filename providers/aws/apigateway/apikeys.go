@@ -70,9 +70,7 @@ func (m *Mock) checkStageKeys(in []driver.StageKey) ([]string, error) {
 			return nil, err
 		}
 
-		ad.mu.RLock()
 		_, ok := ad.stages[sk.StageName]
-		ad.mu.RUnlock()
 
 		if !ok {
 			return nil, cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", sk.StageName)

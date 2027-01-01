@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -9,10 +10,9 @@ import (
 	"strconv"
 	"strings"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // This file routes the Cloud Run Admin API v1 (Knative style), which gcloud
@@ -119,6 +119,15 @@ func (k *knRequest) path(location string) *crPath {
 	return &crPath{project: k.project, location: location}
 }
 
+// labeled is k addressing the location a manifest is labeled with, when the host
+// names no region. A create reads that label, so a replace does too.
+func (k *knRequest) labeled(labels map[string]string) *knRequest {
+	cp := *k
+	cp.region = cmp.Or(k.region, labels[labelLocation])
+
+	return &cp
+}
+
 // visible reports whether a resource of project in location is served by this
 // endpoint.
 func (k *knRequest) visible(project, location string) bool {
@@ -129,7 +138,7 @@ func (k *knRequest) visible(project, location string) bool {
 // on a regional endpoint, else its bare id within the project.
 func (k *knRequest) lookup(r *http.Request, kind, id string) (ctx context.Context, name string) {
 	if k.region == "" {
-		return projectctx.WithProject(r.Context(), k.project), id
+		return scope.WithProject(r.Context(), k.project), id
 	}
 
 	return r.Context(), "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + id
@@ -294,63 +303,50 @@ func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 		return false
 	}
 
-	return h.holds(r, &p)
+	return h.holds(&p)
 }
+
+// resourceNameParts is projects/{p}/locations/{l}/{collection}/{id}.
+const resourceNameParts = 6
 
 // holds reports whether p names a Run resource. A service that Dataproc
 // Metastore also holds stays with Metastore, the path's earlier owner.
-func (h *Handler) holds(r *http.Request, p *crPath) bool {
+func (h *Handler) holds(p *crPath) bool {
 	if p.kind == jobsSeg {
-		_, err := h.v1JobTarget(r, p.jobName(p.name))
-
-		return err == nil
+		return h.cr.OwnsJob(p.project, p.location, p.name)
 	}
 
-	if _, err := h.v1ServiceTarget(r, p.serviceName(p.name)); err != nil {
-		return false
-	}
-
-	return h.iamRival == nil || !h.iamRival(r.Context(), p.project, p.location, p.name)
+	return h.cr.OwnsService(p.project, p.location, p.name) &&
+		(h.iamRival == nil || !h.iamRival(p.project, p.location, p.name))
 }
 
-// v1ServiceTarget finds the service that a v1 IAM call may address by that full
-// name. A v1 create with no regional host or location label (Terraform behind an
-// endpoint override) names no region, so such a service answers for any location
-// of its project, always with the same policy.
+// v1ServiceTarget finds the service a v1 IAM call addresses. The provider says
+// which locations a service answers for.
 func (h *Handler) v1ServiceTarget(r *http.Request, name string) (string, error) {
-	key, err := h.serviceTarget(r, name)
-	if !cerrors.IsNotFound(err) {
-		return key, err
+	if key, ok := h.cr.ServiceNameInScope(nameScope(name)); ok {
+		return key, nil
 	}
 
-	s, bareErr := h.cr.GetService(inProjectOf(r.Context(), name), lastSegment(name))
-	if bareErr == nil && s.LocationDefaulted {
-		return serviceIAMKey(s), nil
-	}
-
-	return "", err
+	return h.serviceTarget(r, name)
 }
 
 // v1JobTarget is v1ServiceTarget for a job.
 func (h *Handler) v1JobTarget(r *http.Request, name string) (string, error) {
-	key, err := h.jobTarget(r, name)
-	if !cerrors.IsNotFound(err) {
-		return key, err
+	if key, ok := h.cr.JobNameInScope(nameScope(name)); ok {
+		return key, nil
 	}
 
-	j, bareErr := h.cr.GetJob(inProjectOf(r.Context(), name), lastSegment(name))
-	if bareErr == nil && j.LocationDefaulted {
-		return jobIAMKey(j), nil
-	}
-
-	return "", err
+	return h.jobTarget(r, name)
 }
 
-// inProjectOf scopes a bare id lookup to the project of a full resource name.
-func inProjectOf(ctx context.Context, name string) context.Context {
-	project, _, _ := strings.Cut(strings.TrimPrefix(name, "projects/"), "/")
+// nameScope splits projects/{p}/locations/{l}/{services|jobs}/{id}.
+func nameScope(name string) (project, location, id string) {
+	parts := strings.Split(name, "/")
+	if len(parts) != resourceNameParts {
+		return "", "", ""
+	}
 
-	return projectctx.WithProject(ctx, project)
+	return parts[1], parts[3], parts[5]
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].

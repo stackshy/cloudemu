@@ -1,14 +1,19 @@
 package admin_test
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/persist"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 )
 
@@ -62,7 +67,7 @@ func TestBackendConcurrentSwap(t *testing.T) {
 func TestControlReset(t *testing.T) {
 	resets := 0
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() { resets++; b.Swap(handler("rebuilt")) }, nil, nil, nil, nil)
+	c := admin.NewControl(b, func() ([]string, error) { resets++; b.Swap(handler("rebuilt")); return nil, nil }, nil, nil, nil, nil)
 
 	// Non-control paths pass through to the backend.
 	if got := do(t, c, http.MethodGet, "/some/aws/request"); got != "backend" {
@@ -85,7 +90,7 @@ func TestControlReset(t *testing.T) {
 
 func TestControlRoutes(t *testing.T) {
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() {}, nil, nil, nil, nil) // nil seed → seed endpoint disabled
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil) // nil seed → seed endpoint disabled
 
 	cases := []struct {
 		method, path string
@@ -109,12 +114,12 @@ func TestControlRoutes(t *testing.T) {
 // TestControlHealthCheck: health is 503 with the check's fields while it
 // reports a problem, and 200 again once it reports none.
 func TestControlHealthCheck(t *testing.T) {
-	var problem map[string]string
+	var problem map[string]any
 
-	c := admin.NewControl(admin.NewBackend(handler("backend")), func() {}, nil, nil, nil, nil)
-	c.SetHealthCheck(func() map[string]string { return problem })
+	c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
+	c.SetHealthCheck(func() (map[string]any, bool) { return problem, problem == nil })
 
-	problem = map[string]string{"stateFile": "/data/state.json", "error": "read-only file system"}
+	problem = map[string]any{"stateFile": "/data/state.json", "error": "read-only file system"}
 
 	rec := httptest.NewRecorder()
 	c.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"health", nil))
@@ -141,7 +146,7 @@ func TestControlHealthCheck(t *testing.T) {
 func TestControlSeed(t *testing.T) {
 	var gotFixture string
 	b := admin.NewBackend(handler("backend"))
-	c := admin.NewControl(b, func() {}, func(fixture []byte) (int, error) {
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, func(_ context.Context, fixture []byte) (int, error) {
 		gotFixture = string(fixture)
 		return 4, nil
 	}, nil, nil, nil)
@@ -159,7 +164,7 @@ func TestControlSeed(t *testing.T) {
 	}
 
 	// A seeder error surfaces as 400.
-	cErr := admin.NewControl(b, func() {}, func([]byte) (int, error) {
+	cErr := admin.NewControl(b, func() ([]string, error) { return nil, nil }, func(context.Context, []byte) (int, error) {
 		return 0, errFixture
 	}, nil, nil, nil)
 	rec = httptest.NewRecorder()
@@ -173,9 +178,14 @@ func TestControlSnapshot(t *testing.T) {
 	b := admin.NewBackend(handler("backend"))
 
 	var restored string
-	c := admin.NewControl(b, func() {}, nil,
-		func() ([]byte, error) { return []byte(`{"schemaVersion":1}`), nil },
-		func(body []byte) error { restored = string(body); return nil },
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil,
+		bundle(`{"schemaVersion":1}`),
+		func(r io.Reader) ([]string, error) {
+			body, err := io.ReadAll(r)
+			restored = string(body)
+
+			return []string{"a pool still runs"}, err
+		},
 		nil,
 	)
 
@@ -193,12 +203,76 @@ func TestControlSnapshot(t *testing.T) {
 		t.Fatalf("POST snapshot = %d, restored %q", rec.Code, restored)
 	}
 
+	if want := `{"status":"restored","warnings":["a pool still runs"]}`; strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("POST snapshot = %s, want %s", rec.Body, want)
+	}
+
 	// With nil snapshot/restore the endpoint is disabled (501).
-	off := admin.NewControl(b, func() {}, nil, nil, nil, nil)
+	off := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
 	rec = httptest.NewRecorder()
 	off.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"snapshot", nil))
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("disabled snapshot = %d, want 501", rec.Code)
+	}
+}
+
+// bundle is a SnapshotFunc of a fixed body.
+func bundle(body string) admin.SnapshotFunc {
+	return func(context.Context, string) (func(io.Writer) error, error) {
+		return func(w io.Writer) error {
+			_, err := io.WriteString(w, body)
+
+			return err
+		}, nil
+	}
+}
+
+// TestControlSnapshotStream: the name of the query reaches the snapshot, one
+// that cannot be taken is an error answer, and one that breaks off halfway
+// breaks the connection, so no client takes it for a whole one.
+func TestControlSnapshotStream(t *testing.T) {
+	var taken, broken error
+
+	name := ""
+	c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, nil }, nil,
+		func(_ context.Context, n string) (func(io.Writer) error, error) {
+			name = n
+
+			return func(w io.Writer) error {
+				_, _ = io.WriteString(w, strings.Repeat("x", 1<<20))
+
+				return broken
+			}, taken
+		},
+		func(io.Reader) ([]string, error) { return nil, nil }, nil)
+
+	srv := httptest.NewServer(c)
+	defer srv.Close()
+
+	get := func() (int, int, error) {
+		resp, err := srv.Client().Get(srv.URL + admin.Prefix + "snapshot?name=nightly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		b, err := io.ReadAll(resp.Body)
+
+		return resp.StatusCode, len(b), err
+	}
+
+	if code, n, err := get(); code != http.StatusOK || n != 1<<20 || err != nil || name != "nightly" {
+		t.Fatalf("snapshot = %d, %d bytes, %v, name %q; want 200, 1 MiB and the name", code, n, err, name)
+	}
+
+	broken = errors.New("disk full")
+	if _, _, err := get(); err == nil {
+		t.Fatal("a snapshot that broke off halfway reads as a whole one")
+	}
+
+	taken = errors.New("no state")
+	if code, _, _ := get(); code != http.StatusInternalServerError {
+		t.Fatalf("a snapshot that cannot be taken = %d, want 500", code)
 	}
 }
 
@@ -209,7 +283,7 @@ func TestControlExtraHandler(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("extra:" + r.URL.Path))
 	})
-	c := admin.NewControl(b, func() {}, nil, nil, nil, extra)
+	c := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, extra)
 
 	// An unknown control path is delegated to the extra handler.
 	rec := httptest.NewRecorder()
@@ -219,7 +293,7 @@ func TestControlExtraHandler(t *testing.T) {
 	}
 
 	// With no extra handler, an unknown control path is still a 404.
-	c2 := admin.NewControl(b, func() {}, nil, nil, nil, nil)
+	c2 := admin.NewControl(b, func() ([]string, error) { return nil, nil }, nil, nil, nil, nil)
 	rec = httptest.NewRecorder()
 	c2.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, admin.Prefix+"unknown", nil))
 	if rec.Code != http.StatusNotFound {
@@ -234,4 +308,36 @@ func do(t *testing.T, h http.Handler, method, path string) string {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(method, path, nil))
 	return rec.Body.String()
+}
+
+// TestControlInstallErrors: a snapshot that does not load answers 400 with
+// every failure, and one that meets busy writers 503 with Retry-After, on
+// restore and on reset.
+func TestControlInstallErrors(t *testing.T) {
+	busy := &snapshot.BusyError{Writers: []snapshot.Writer{{Label: "PutObject"}}}
+	bad := fmt.Errorf("wrapped: %w", &persist.RestoreError{Failures: []error{errors.New("aws/s3: bad"), errors.New("gcp/ghost: unknown")}})
+
+	for _, tc := range []struct {
+		endpoint string
+		err      error
+		status   int
+		retry    string
+		want     string
+	}{
+		{"snapshot", bad, http.StatusBadRequest, "", `"failures":["aws/s3: bad","gcp/ghost: unknown"]`},
+		{"snapshot", busy, http.StatusServiceUnavailable, "1", "PutObject"},
+		{"snapshot", errors.New("not a snapshot"), http.StatusBadRequest, "", "not a snapshot"},
+		{"reset", busy, http.StatusServiceUnavailable, "1", "PutObject"},
+		{"reset", errors.New("no build"), http.StatusInternalServerError, "", "no build"},
+	} {
+		c := admin.NewControl(admin.NewBackend(handler("backend")), func() ([]string, error) { return nil, tc.err }, nil,
+			bundle(""), func(io.Reader) ([]string, error) { return nil, tc.err }, nil)
+		rec := httptest.NewRecorder()
+		c.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, admin.Prefix+tc.endpoint, strings.NewReader("{}")))
+
+		if rec.Code != tc.status || rec.Header().Get("Retry-After") != tc.retry || !strings.Contains(rec.Body.String(), tc.want) {
+			t.Errorf("%s with %v = %d, Retry-After %q: %s; want %d, %q and %s",
+				tc.endpoint, tc.err, rec.Code, rec.Header().Get("Retry-After"), rec.Body, tc.status, tc.retry, tc.want)
+		}
+	}
 }

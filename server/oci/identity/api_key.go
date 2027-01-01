@@ -78,11 +78,6 @@ func (h *Handler) uploadAPIKey(w http.ResponseWriter, r *http.Request, userID st
 		return
 	}
 
-	if body.Key == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "key is required")
-		return
-	}
-
 	info, err := h.apiKeys.UploadAPIKey(r.Context(), userID, body.Key)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)

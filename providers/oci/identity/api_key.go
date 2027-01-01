@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -40,6 +41,10 @@ func apiKeyStoreKey(userID, fingerprint string) string { return userID + "/" + f
 // UploadAPIKey adds the PEM public key keyPEM to user userID and returns it
 // with its fingerprint.
 func (m *Mock) UploadAPIKey(_ context.Context, userID, keyPEM string) (*driver.APIKeyInfo, error) {
+	if err := ocierr.Required("key", keyPEM); err != nil {
+		return nil, err
+	}
+
 	pub, err := parseAPIPublicKey(keyPEM)
 	if err != nil {
 		return nil, err
@@ -113,6 +118,8 @@ func (m *Mock) DeleteAPIKey(_ context.Context, userID, fp string) error {
 // SigningKey returns the RSA public key of the API key a request signature's
 // keyId names ("<tenancy OCID>/<user OCID>/<fingerprint>"), or false when the
 // tenancy is not this one or no user holds that key.
+//
+//cloudemu:nointercept the auth gate's lookup before the intercepted call; no OCI operation
 func (m *Mock) SigningKey(_ context.Context, keyID string) (*rsa.PublicKey, bool) {
 	parts := strings.Split(keyID, "/")
 	if len(parts) != 3 || parts[0] != m.opts.TenancyOCID {

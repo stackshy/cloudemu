@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // TypedAny renders v as a google.protobuf.Any in proto3 JSON: v's own JSON
@@ -57,7 +59,7 @@ func DecodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
-		WriteError(w, http.StatusBadRequest, "invalid", "malformed JSON body: "+err.Error())
+		WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "malformed JSON body: "+err.Error()))
 		return false
 	}
 

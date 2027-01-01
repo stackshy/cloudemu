@@ -1,6 +1,7 @@
 package secretmanager
 
 import (
+	"context"
 	"regexp"
 	"slices"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/gcperr"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -30,7 +32,12 @@ const (
 )
 
 // latestAlias is the reserved alias of the most recently created version.
-const latestAlias = "latest"
+// newAlias is reserved too. Neither may be assigned, in any letter case:
+// https://cloud.google.com/secret-manager/docs/assign-alias-to-secret-version
+const (
+	latestAlias = "latest"
+	newAlias    = "new"
+)
 
 const (
 	labelKeyExpr   = `^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`
@@ -109,10 +116,15 @@ func resolveExpiry(now time.Time, ttl, expireTime string) (string, error) {
 	return expireTime, nil
 }
 
-// validateMetadata checks every metadata field that does not depend on time.
-func validateMetadata(info *driver.SecretInfo) error {
+// validateMetadata checks the fields common to create and patch. A restored
+// secret may have legacy aliases, so check them only when supplied.
+func validateMetadata(info *driver.SecretInfo, setAliases bool) error {
 	checks := []func(*driver.SecretInfo) error{
-		checkLabels, checkAnnotations, checkTopics, checkAliases, checkReplication, checkDestroyTTL,
+		checkLabels, checkAnnotations, checkTopics, checkReplication, checkDestroyTTL,
+	}
+
+	if setAliases {
+		checks = append(checks, checkAliases)
 	}
 
 	for _, check := range checks {
@@ -180,11 +192,16 @@ func checkAliases(info *driver.SecretInfo) error {
 	}
 
 	for alias, version := range info.VersionAliases {
-		if !matches(aliasExpr, alias) || alias == latestAlias || alias == "NEW" {
+		if !matches(aliasExpr, alias) {
 			return invalid("invalid version alias %q", alias)
 		}
 
-		if n, err := strconv.ParseInt(version, 10, 64); err != nil || n < 1 {
+		if strings.EqualFold(alias, latestAlias) || strings.EqualFold(alias, newAlias) {
+			return invalid("invalid version alias %q: %q and %q are reserved", alias, latestAlias, newAlias)
+		}
+
+		// Versions are looked up by the plain decimal form, so "01" and "+1" name none.
+		if n, err := strconv.ParseInt(version, 10, 64); err != nil || n < 1 || strconv.FormatInt(n, 10) != version {
 			return invalid("version alias %q must point to a version number, got %q", alias, version)
 		}
 	}
@@ -209,13 +226,23 @@ func checkDestroyTTL(info *driver.SecretInfo) error {
 	return nil
 }
 
+// checkReplicationKind checks that a policy is one of automatic and user managed,
+// the latter with a replica. No policy at all is automatic.
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets#Replication
+func checkReplicationKind(r *driver.GCPReplication) error {
+	switch {
+	case r == nil || r.Automatic || len(r.UserManaged) > 0:
+		return nil
+	case r.UserManaged == nil:
+		return gcperr.Invalid("replication must specify automatic or userManaged")
+	default:
+		return gcperr.Invalid("userManaged replication requires at least one replica")
+	}
+}
+
 // checkReplication validates the replica list and CMEK keys. An automatic
 // policy takes a global key, a replica takes a key in its own location.
 func checkReplication(info *driver.SecretInfo) error {
-	if info.KMSKeyID != "" && !matches(kmsKeyExpr, info.KMSKeyID) {
-		return invalid("invalid kmsKeyName %q", info.KMSKeyID)
-	}
-
 	rep := info.Replication
 	if rep == nil {
 		return nil
@@ -240,6 +267,23 @@ func checkReplication(info *driver.SecretInfo) error {
 	}
 
 	return nil
+}
+
+// checkSecretKey validates the CMEK key set on the secret itself. Only regional
+// secrets take one, and it must be in the secret's location:
+// https://cloud.google.com/secret-manager/docs/reference/rest/v1/projects.secrets
+func checkSecretKey(scope, key string) error {
+	if key == "" {
+		return nil
+	}
+
+	_, location := splitScope(scope)
+	if location == "" {
+		return invalid("customerManagedEncryption applies only to regional secrets: " +
+			"set the key of a global secret in its replication policy")
+	}
+
+	return checkKeyLocation(key, location)
 }
 
 func checkKeyLocation(key, location string) error {
@@ -302,6 +346,36 @@ func checkNextRotation(now time.Time, next string) error {
 	t, err := time.Parse(time.RFC3339Nano, next)
 	if err != nil || t.Before(now.Add(minRotationLead)) || t.After(now.Add(maxRotationPeriod)) {
 		return invalid("nextRotationTime must be an RFC 3339 time at least 300s and at most 100 years from now")
+	}
+
+	return nil
+}
+
+// patchableFields are the secret fields secrets.patch may change, as a JSON or a
+// proto name. Only the listed message subfields are patchable. Map entries
+// and list elements cannot be addressed by an update mask.
+func patchableFields() []string {
+	return []string{
+		"labels", "annotations", "topics", "rotation", "ttl", "expireTime", "expire_time", "versionAliases",
+		"version_aliases", "versionDestroyTtl", "version_destroy_ttl", "customerManagedEncryption", "customer_managed_encryption",
+		"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name",
+		"rotation.rotationPeriod", "rotation.rotation_period", "rotation.nextRotationTime", "rotation.next_rotation_time",
+	}
+}
+
+// CheckSecretMask implements driver.GCPSecrets.
+func (*Mock) CheckSecretMask(_ context.Context, mask string) error {
+	const reason = "invalidArgument"
+
+	if strings.TrimSpace(mask) == "" {
+		return errors.NewReason(errors.InvalidArgument, reason, "update mask is required")
+	}
+
+	for _, f := range strings.Split(mask, ",") {
+		f = strings.TrimSpace(f)
+		if !slices.Contains(patchableFields(), f) {
+			return errors.NewReason(errors.InvalidArgument, reason, "invalid update mask: field \""+f+"\" cannot be updated")
+		}
 	}
 
 	return nil

@@ -200,8 +200,6 @@ func (m *Mock) applyDatabaseDDL(ctx context.Context, catalog string, effect *ddl
 		return catalogReason(catalog, err)
 	}
 
-	m.importLegacyDatabases(ctx)
-
 	if effect.action == actionCreateDatabase {
 		return m.createDatabase(ctx, catalogID, effect)
 	}

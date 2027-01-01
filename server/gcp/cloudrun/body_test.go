@@ -5,6 +5,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	provider "github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+
 	run "google.golang.org/api/run/v2"
 )
 
@@ -78,5 +82,29 @@ func checkMessage(t *testing.T, name string, typ reflect.Type, seen map[string]b
 		}
 
 		checkMessage(t, nested, ft, seen)
+	}
+}
+
+// TestBodyFieldsAreMaskPaths keeps the update mask in step with the request
+// body: a field the body accepts is a field a mask may name.
+func TestBodyFieldsAreMaskPaths(t *testing.T) {
+	m := provider.New(config.NewOptions())
+	cfg := driver.ServiceConfig{Name: "web", Containers: []driver.Container{{Image: "i"}}}
+
+	if _, err := m.CreateService(t.Context(), cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	messages := bodyMessages()
+
+	for prefix, msg := range map[string]string{"": msgService, "template.": "RevisionTemplate"} {
+		for _, field := range strings.Fields(messages[msg]) {
+			name, _, _ := strings.Cut(field, ":")
+			cfg.UpdateMask, cfg.ValidateOnly = []string{prefix + name}, true
+
+			if _, err := m.UpdateService(t.Context(), cfg); err != nil {
+				t.Errorf("updateMask=%s%s: %v", prefix, name, err)
+			}
+		}
 	}
 }

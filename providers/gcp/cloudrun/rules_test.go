@@ -231,12 +231,12 @@ func TestRevisionNameAndEtagAndAllowMissing(t *testing.T) {
 	changed.Etag = `"stale"`
 	_, err = m.UpdateService(ctx, changed)
 
-	if !errors.Is(err, driver.ErrAborted) {
+	if cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale etag err = %v", err)
 	}
 
 	_, err = m.DeleteServiceWithOptions(ctx, "web", driver.DeleteOptions{Etag: "stale"})
-	if !errors.Is(err, driver.ErrAborted) {
+	if cerrors.GetCode(err) != cerrors.Aborted {
 		t.Fatalf("stale delete etag err = %v", err)
 	}
 
@@ -542,4 +542,146 @@ func TestEnumsLeaveTheCallersConfigAlone(t *testing.T) {
 	job.LaunchStage = "SOON"
 	_, err = m.CreateJob(ctx, job)
 	wantCode(t, err, cerrors.InvalidArgument, `(type.googleapis.com/google.api.LaunchStage), "SOON"`)
+}
+
+// A full name finds a resource in its own region only. A bare id finds it in any.
+func TestFullNameOfAnotherRegion(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	svc, err := m.CreateService(ctx, svcCfg())
+	requireNoError(t, err)
+
+	job := jobCfg()
+	job.Location = "us-central1"
+	_, err = m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	revisions, err := m.ListRevisions(ctx, svc.Name)
+	requireNoError(t, err)
+
+	revision := revisions[0].Name
+
+	const own, foreign = "projects/mock-project/locations/us-central1/", "projects/mock-project/locations/us-east1/"
+
+	cfg := svcCfg()
+	cfg.Name = foreign + "services/web"
+	job.Name = foreign + "jobs/batch"
+
+	refused := map[string]func() error{
+		"get service":    func() error { _, err := m.GetService(ctx, cfg.Name); return err },
+		"update service": func() error { _, err := m.UpdateService(ctx, cfg); return err },
+		"delete service": func() error { _, err := m.DeleteServiceWithOptions(ctx, cfg.Name, driver.DeleteOptions{}); return err },
+		"get revision":   func() error { _, err := m.GetRevision(ctx, foreign+"services/web/revisions/"+revision); return err },
+		"get job":        func() error { _, err := m.GetJob(ctx, job.Name); return err },
+		"update job":     func() error { _, err := m.UpdateJob(ctx, job); return err },
+		"run job":        func() error { _, err := m.RunJobWithOptions(ctx, job.Name, driver.RunOptions{}); return err },
+		"delete job":     func() error { _, err := m.DeleteJobWithOptions(ctx, job.Name, driver.DeleteOptions{}); return err },
+	}
+	for name, call := range refused {
+		if err := call(); !cerrors.IsNotFound(err) {
+			t.Errorf("%s of another region = %v, want NotFound", name, err)
+		}
+	}
+
+	for _, name := range []string{"web", own + "services/web"} {
+		_, err := m.GetService(ctx, name)
+		requireNoError(t, err)
+	}
+
+	_, err = m.GetJob(ctx, own+"jobs/batch")
+	requireNoError(t, err)
+}
+
+// A resource made without a region is in the default one, or in the one its full
+// name says.
+func TestRegionOfResourceMadeWithoutOne(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	const central, europe = "projects/mock-project/locations/us-central1/", "projects/mock-project/locations/europe-west1/"
+
+	for id, name := range map[string]string{"bare": "bare", "full": europe + "jobs/full"} {
+		job := jobCfg()
+		job.Name, job.Location = name, ""
+		_, err := m.CreateJob(ctx, job)
+		requireNoError(t, err)
+
+		svc := svcCfg()
+		svc.Name, svc.Location = strings.Replace(name, "/jobs/", "/services/", 1), ""
+		_, err = m.CreateService(ctx, svc)
+		requireNoError(t, err)
+
+		own, foreign := central, europe
+		if id == "full" {
+			own, foreign = europe, central
+		}
+
+		_, err = m.GetJob(ctx, own+"jobs/"+id)
+		requireNoError(t, err)
+		_, err = m.GetService(ctx, own+"services/"+id)
+		requireNoError(t, err)
+
+		if _, err = m.GetJob(ctx, foreign+"jobs/"+id); !cerrors.IsNotFound(err) {
+			t.Errorf("job %s of another region: %v", id, err)
+		}
+
+		if _, err = m.DeleteServiceWithOptions(ctx, foreign+"services/"+id, driver.DeleteOptions{}); !cerrors.IsNotFound(err) {
+			t.Errorf("service %s of another region: %v", id, err)
+		}
+	}
+}
+
+// TestWriteRefusesWildcardLocation keeps "-" out of the store: it is a wildcard
+// of list calls only.
+func TestWriteRefusesWildcardLocation(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	job := jobCfg()
+	job.Name, job.Location, job.AllowMissing = "projects/p/locations/-/jobs/ghost", "", true
+	_, err := m.UpdateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, `"-" wildcard`)
+
+	svc := svcCfg()
+	svc.Location = "-"
+	_, err = m.CreateService(ctx, svc)
+	wantCode(t, err, cerrors.InvalidArgument, `"-" wildcard`)
+}
+
+// TestUpdateMaskStar replaces every field, as the server's "*" does.
+func TestUpdateMaskStar(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	cfg := svcCfg()
+	cfg.Description = "before"
+	_, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	cfg.Description, cfg.UpdateMask = "after", []string{"*"}
+	got, err := m.UpdateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if got.Description != "after" {
+		t.Errorf("description = %q, want after", got.Description)
+	}
+}
+
+// TestFindServiceByTagHost resolves the host of a traffic tag in the provider.
+func TestFindServiceByTagHost(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := t.Context()
+
+	cfg := svcCfg()
+	cfg.Traffic = []driver.TrafficTarget{{Type: "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST", Percent: 100, Tag: "blue"}}
+	svc, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	got, err := m.FindServiceByHost(ctx, "blue---"+uriHost(svc.URI))
+	requireNoError(t, err)
+
+	if got.Name != svc.Name {
+		t.Errorf("service = %q, want %q", got.Name, svc.Name)
+	}
 }

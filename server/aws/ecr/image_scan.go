@@ -1,10 +1,10 @@
 package ecr
 
 import (
-	"context"
 	"net/http"
 	"sort"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -82,7 +82,7 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 		keyImageID:        req.ImageID.response(),
 	}
 
-	finder, ok := h.registry.(scanFindingsProvider)
+	finder, ok := h.registry.(crdriver.ImageScanFindingsReader)
 	if !ok {
 		res, err := h.registry.GetImageScanResults(r.Context(), req.RepositoryName, req.ImageID.reference())
 		if err != nil {
@@ -120,18 +120,12 @@ func (h *Handler) describeImageScanFindings(w http.ResponseWriter, r *http.Reque
 	}
 
 	if err := h.pageFindings(findings, res, req.MaxResults, req.NextToken, resp); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidParameterException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 		return
 	}
 
 	resp["imageScanFindings"] = findings
 	wire.WriteJSON(w, resp)
-}
-
-// scanFindingsProvider is the AWS-specific DescribeImageScanFindings surface
-// that returns the individual findings, not just the severity counts.
-type scanFindingsProvider interface {
-	ImageScanFindings(ctx context.Context, repository, reference string) (*crdriver.ImageScanFindings, error)
 }
 
 func scanStatusJSON(res *crdriver.ImageScanFindings) map[string]any {
@@ -145,13 +139,32 @@ func scanStatusJSON(res *crdriver.ImageScanFindings) map[string]any {
 	return out
 }
 
+// reportPage pages the findings of one image in the order of its report. The
+// report of an image never changes, so the position is the place in it.
+func reportPage[T any](findings []T, token string, maxResults int) (pagination.Page[T], error) {
+	places := make([]int, len(findings))
+	for i := range places {
+		places[i] = i
+	}
+
+	page, err := pagination.KeyedPage(places,
+		func(i int) []string { return []string{pagination.IntPosition(int64(i))} }, pagination.Ascending, token, maxResults)
+	out := pagination.Page[T]{NextPageToken: page.NextPageToken, HasMore: page.HasMore}
+
+	for _, i := range page.Items {
+		out.Items = append(out.Items, findings[i])
+	}
+
+	return out, err
+}
+
 // pageFindings adds one page of basic findings or enhanced findings to
 // findings, and the nextToken to resp.
 func (*Handler) pageFindings(
 	findings map[string]any, res *crdriver.ImageScanFindings, maxResults int, token string, resp map[string]any,
 ) error {
 	if res.Enhanced {
-		page, err := pagination.Paginate(res.EnhancedFindings, token, maxResults)
+		page, err := reportPage(res.EnhancedFindings, token, maxResults)
 		if err != nil {
 			return err
 		}
@@ -170,7 +183,7 @@ func (*Handler) pageFindings(
 		return nil
 	}
 
-	page, err := pagination.Paginate(res.Findings, token, maxResults)
+	page, err := reportPage(res.Findings, token, maxResults)
 	if err != nil {
 		return err
 	}

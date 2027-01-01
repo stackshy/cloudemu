@@ -5,6 +5,7 @@ package kubernetes_test
 
 import (
 	"bytes"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
+	k8sserver "github.com/stackshy/cloudemu/v2/server/kubernetes"
 )
 
 const evictNode = "cloudemu-node-1"
@@ -35,7 +37,7 @@ func newEvictFixture(t *testing.T, progression bool) *evictFixture {
 	api.SetLifecycleProgression(progression)
 
 	uid, state := api.RegisterCluster()
-	ts := httptest.NewServer(api)
+	ts := httptest.NewServer(k8sserver.New(api))
 	t.Cleanup(ts.Close)
 	api.SetBaseURL(ts.URL)
 
@@ -111,7 +113,7 @@ func (f *evictFixture) podStatus(t *testing.T, name string) int {
 
 func (f *evictFixture) advance(d time.Duration) {
 	f.clock.Advance(d)
-	f.api.TickAll()
+	f.api.TickAll(context.Background())
 }
 
 func noExec(key, value string) map[string]any {
@@ -429,7 +431,7 @@ func TestTaintEviction_ConcurrentWritesAndTicks(t *testing.T) {
 		defer wg.Done()
 
 		for i := 0; i < 50; i++ {
-			f.api.TickAll()
+			f.api.TickAll(context.Background())
 			f.state.TickTaintEviction()
 		}
 	}()

@@ -85,15 +85,21 @@ type Mock struct {
 	lambda     LambdaInvoker
 	monitoring mondriver.Monitoring
 	events     awsevents.Emitter
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new AppFlow mock with the given configuration options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		flows:      memstore.New[driver.Flow](),
-		profiles:   memstore.New[driver.ConnectorProfile](),
-		connectors: memstore.New[connectorRecord](),
-		executions: memstore.New[[]executionRecord](),
+		writes:     writes,
+		flows:      memstore.New[driver.Flow](counted),
+		profiles:   memstore.New[driver.ConnectorProfile](counted),
+		connectors: memstore.New[connectorRecord](counted),
+		executions: memstore.New[[]executionRecord](counted),
 		opts:       opts,
 	}
 }

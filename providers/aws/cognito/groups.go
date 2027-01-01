@@ -64,10 +64,8 @@ func (m *Mock) CreateGroup(_ context.Context, in driver.CreateGroupInput) (*driv
 
 	key := groupKey(in.UserPoolID, in.GroupName)
 	if m.groups.Has(key) {
-		return nil, &driver.APIError{
-			Exception: driver.ExGroupExists,
-			Err:       errors.New(errors.AlreadyExists, "A group with the name "+in.GroupName+" already exists."),
-		}
+		return nil, errors.NewReason(errors.AlreadyExists, driver.ExGroupExists,
+			"A group with the name "+in.GroupName+" already exists.")
 	}
 
 	now := m.now()

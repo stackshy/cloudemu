@@ -31,14 +31,11 @@ func listOp[T any, R any](
 			summaries = append(summaries, toSummary(&items[i]))
 		}
 
-		page, err := pagination.PaginateSorted(summaries,
-			func(a, b summaryJSON) bool { return a.Name < b.Name },
+		page, err := pagination.KeyedPage(summaries,
+			func(v summaryJSON) []string { return []string{v.Name, v.ID} }, pagination.Ascending,
 			req.NextMarker, req.Limit)
 		if err != nil {
-			return nil, &wafdriver.APIError{
-				Exception: wafdriver.ExInvalidParameter,
-				Err:       cerrors.Newf(cerrors.InvalidArgument, "invalid NextMarker: %v", err),
-			}
+			return nil, cerrors.NewReasonf(cerrors.InvalidArgument, wafdriver.ExInvalidParameter, "invalid NextMarker: %v", err)
 		}
 
 		if page.Items == nil {

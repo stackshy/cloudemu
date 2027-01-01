@@ -7,6 +7,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // Keys of the node_config blocks the emulator reads. Every other block in a
@@ -25,19 +26,12 @@ var taintEffects = map[string]corev1.TaintEffect{ //nolint:gochecknoglobals // r
 	"NO_EXECUTE":         corev1.TaintEffectNoExecute,
 }
 
-// NodeTaint mirrors container/v1.NodeTaint.
-type NodeTaint struct {
-	Key    string `json:"key,omitempty"`
-	Value  string `json:"value,omitempty"`
-	Effect string `json:"effect,omitempty"`
-}
-
-func parseTaints(raw json.RawMessage) ([]NodeTaint, error) {
+func parseTaints(raw json.RawMessage) ([]gkedriver.NodeTaint, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
 
-	var out []NodeTaint
+	var out []gkedriver.NodeTaint
 	if err := json.Unmarshal(raw, &out); err != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'node_config.taints': must be a list of taints.")
 	}

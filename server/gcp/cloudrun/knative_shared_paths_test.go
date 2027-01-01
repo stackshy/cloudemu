@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -42,8 +43,10 @@ func call(t *testing.T, method, url, host, body string) (int, string) {
 // TestV1SharedPathsAreNotHijacked checks that a Run job or service whose name
 // matches a Scheduler job or Metastore service changes nothing on their paths.
 func TestV1SharedPathsAreNotHijacked(t *testing.T) {
-	cloud := cloudemu.NewGCP()
-	drivers := gcpserver.Drivers{CloudRun: cloud.CloudRun, Scheduler: cloud.Scheduler, Metastore: cloud.Metastore}
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, "other"))
+	drivers := gcpserver.Drivers{
+		CloudRun: cloud.CloudRun, Scheduler: cloud.Scheduler, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
+	}
 	full := httptest.NewServer(gcpserver.New(drivers))
 	t.Cleanup(full.Close)
 
@@ -101,8 +104,22 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 			elsewhere+"/jobs/runonly:"+verb)
 	}
 
+	// Both servers share one Scheduler job. Only an ENABLED job can be paused,
+	// so each call starts from an enabled one.
+	enableJob := func() {
+		t.Helper()
+
+		if _, err := cloud.Scheduler.ResumeJob(ctx, "projects/demo-project/locations/us-central1/jobs/nightly"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	for _, path := range requests {
+		enableJob()
+
 		wantCode, wantBody := call(t, http.MethodPost, base.URL+path, "", `{}`)
+
+		enableJob()
 
 		code, body := call(t, http.MethodPost, full.URL+path, "", `{}`)
 		if code != wantCode || (code >= http.StatusBadRequest && body != wantBody) {
@@ -134,8 +151,10 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 // TestV1CreateRegion checks the region a v1 create records, and that unhinted
 // IAM reaches a service whose create named none.
 func TestV1CreateRegion(t *testing.T) {
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Metastore: cloud.Metastore}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project, "other"))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+		CloudRun: cloud.CloudRun, Metastore: cloud.Metastore, ResourceIAM: cloud.ResourceIAM,
+	}))
 	t.Cleanup(ts.Close)
 
 	const (
@@ -204,7 +223,7 @@ func TestV1CreateRegion(t *testing.T) {
 // project: a regional host addresses its own, and a host without a region sees
 // only its project.
 func TestV1RegionalServices(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
 	t.Cleanup(ts.Close)
 

@@ -5,6 +5,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -57,7 +59,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	src := newTestMock()
 	vpcID, subnetID, sgID, eniID := seedNetworking(t, src)
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
 	dst := newTestMock()
@@ -65,11 +67,11 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	// Re-snapshotting the restored mock must reproduce the exact bytes: any store
 	// the snapshot missed (or restored under a different key) would diverge here.
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	requireNoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n first=%s\nsecond=%s", data.State, data2.State)
 	}
 
 	// Spot-check that the seeded resources resolve under their original ids.
@@ -107,6 +109,33 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+// TestEndpointWithoutTypeIsGateway: a restored endpoint without a type reads as a
+// Gateway one.
+func TestEndpointWithoutTypeIsGateway(t *testing.T) {
+	src := newTestMock()
+
+	ep, err := src.CreateVPCEndpoint(t.Context(), driver.VPCEndpointConfig{
+		VPCID: createTestVPC(src).ID, ServiceName: "com.amazonaws.us-east-1.s3",
+	})
+	requireNoError(t, err)
+
+	seg, err := snapshottest.Take(t.Context(), src, snapshot.Options{})
+	requireNoError(t, err)
+
+	old := bytes.Replace(seg.State, []byte(`"EndpointType":"Gateway"`), []byte(`"EndpointType":""`), 1)
+	if bytes.Equal(old, seg.State) {
+		t.Fatal("the snapshot holds no endpoint type to clear")
+	}
+
+	seg.State = old
+	dst := newTestMock()
+	requireNoError(t, dst.Restore(t.Context(), seg))
+
+	got, err := dst.DescribeVPCEndpoints(t.Context(), []string{ep.ID})
+	requireNoError(t, err)
+	assertEqual(t, "Gateway", got[0].EndpointType)
+}
+
 // TestSnapshotEmpty confirms a fresh mock snapshots and restores without error
 // (all stores empty), the degenerate round-trip persist relies on.
 func TestSnapshotEmpty(t *testing.T) {
@@ -114,16 +143,16 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	requireNoError(t, err)
 
 	dst := newTestMock()
 	requireNoError(t, dst.Restore(ctx, data))
 
-	data2, err := dst.Snapshot(ctx, false)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{})
 	requireNoError(t, err)
 
-	if !bytes.Equal(data, data2) {
-		t.Fatalf("empty snapshot not stable: %s vs %s", data, data2)
+	if !bytes.Equal(data.State, data2.State) {
+		t.Fatalf("empty snapshot not stable: %s vs %s", data.State, data2.State)
 	}
 }

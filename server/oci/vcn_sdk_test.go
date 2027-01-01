@@ -1,7 +1,10 @@
 package oci_test
 
 import (
+	"bytes"
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/oracle/oci-go-sdk/v65/common"
@@ -10,6 +13,11 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	ociprovider "github.com/stackshy/cloudemu/v2/providers/oci"
+	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // sdkNet is the SDK's networking client on a full OCI server, with a
@@ -178,6 +186,41 @@ func TestVCNSDKSubnetRoundTrip(t *testing.T) {
 	assertSDKNotFound(t, err)
 }
 
+// TestVCNSDKOneInternetGateway: a VCN takes only one internet gateway, and a
+// refused create leaves no gateway behind.
+func TestVCNSDKOneInternetGateway(t *testing.T) {
+	n := newSDKNet(t)
+	ctx := context.Background()
+	single, other := n.vcn(t, "10.0.0.0/16"), n.vcn(t, "10.1.0.0/16")
+
+	create := func(vcn core.Vcn) error {
+		_, err := n.CreateInternetGateway(ctx, core.CreateInternetGatewayRequest{
+			CreateInternetGatewayDetails: core.CreateInternetGatewayDetails{
+				CompartmentId: n.compartment, VcnId: vcn.Id, IsEnabled: common.Bool(true),
+			},
+			RequestMetadata: sdkMeta,
+		})
+
+		return err
+	}
+
+	require.NoError(t, create(single))
+
+	err := create(single)
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "got %v", err)
+	assert.Equal(t, 409, svcErr.GetHTTPStatusCode())
+	assert.Equal(t, "IncorrectState", svcErr.GetCode())
+
+	require.NoError(t, create(other))
+
+	listed, err := n.ListInternetGateways(ctx, core.ListInternetGatewaysRequest{
+		CompartmentId: n.compartment, RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	assert.Len(t, listed.Items, 2)
+}
+
 func TestVCNSDKRoutingRoundTrip(t *testing.T) {
 	n := newSDKNet(t)
 	ctx := context.Background()
@@ -260,6 +303,55 @@ func TestVCNSDKRoutingRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = n.DeleteVcn(ctx, core.DeleteVcnRequest{VcnId: vcn.Id, RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+}
+
+// TestVCNSDKRoutedInternetGateway: the SDK gets 409 IncorrectState for a delete
+// of a gateway that a route rule targets, and the gateway is as before.
+func TestVCNSDKRoutedInternetGateway(t *testing.T) {
+	n := newSDKNet(t)
+	ctx := context.Background()
+	vcn := n.vcn(t, "10.0.0.0/16")
+
+	igw, err := n.CreateInternetGateway(ctx, core.CreateInternetGatewayRequest{
+		CreateInternetGatewayDetails: core.CreateInternetGatewayDetails{
+			CompartmentId: n.compartment, VcnId: vcn.Id, IsEnabled: common.Bool(true),
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+
+	table, err := n.CreateRouteTable(ctx, core.CreateRouteTableRequest{
+		CreateRouteTableDetails: core.CreateRouteTableDetails{
+			CompartmentId: n.compartment, VcnId: vcn.Id,
+			RouteRules: []core.RouteRule{{
+				Destination: common.String("0.0.0.0/0"), DestinationType: core.RouteRuleDestinationTypeCidrBlock, NetworkEntityId: igw.Id,
+			}},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+
+	remove := core.DeleteInternetGatewayRequest{IgId: igw.Id, RequestMetadata: sdkMeta}
+
+	_, err = n.DeleteInternetGateway(ctx, remove)
+	svcErr, ok := common.IsServiceError(err)
+	require.True(t, ok, "%v", err)
+	assert.Equal(t, http.StatusConflict, svcErr.GetHTTPStatusCode())
+	assert.Equal(t, "IncorrectState", svcErr.GetCode())
+
+	got, err := n.GetInternetGateway(ctx, core.GetInternetGatewayRequest{IgId: igw.Id, RequestMetadata: sdkMeta})
+	require.NoError(t, err)
+	assert.Equal(t, igw.InternetGateway, got.InternetGateway)
+
+	_, err = n.UpdateRouteTable(ctx, core.UpdateRouteTableRequest{
+		RtId:                    table.Id,
+		UpdateRouteTableDetails: core.UpdateRouteTableDetails{RouteRules: []core.RouteRule{}},
+		RequestMetadata:         sdkMeta,
+	})
+	require.NoError(t, err)
+
+	_, err = n.DeleteInternetGateway(ctx, remove)
 	require.NoError(t, err)
 }
 
@@ -445,6 +537,75 @@ func TestVCNSDKNetworkSecurityGroupRoundTrip(t *testing.T) {
 		NetworkSecurityGroupId: nsg.Id, RequestMetadata: sdkMeta,
 	})
 	require.NoError(t, err)
+}
+
+// A rule an older version stored without a source is updated and removed by its
+// id like any other.
+func TestVCNSDKRestoredRuleWithoutASource(t *testing.T) {
+	ctx := t.Context()
+	src := ociprovider.New()
+
+	vcn, err := src.VCN.CreateVPC(ctx, netdriver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+
+	nsg, err := src.VCN.CreateSecurityGroup(ctx, netdriver.SecurityGroupConfig{Name: "app", VPCID: vcn.ID})
+	require.NoError(t, err)
+
+	for _, port := range []int{22, 80} {
+		require.NoError(t, src.VCN.AddIngressRule(ctx, nsg.ID, netdriver.SecurityRule{Protocol: "tcp", FromPort: port, ToPort: port}))
+	}
+
+	older, err := snapshottest.Take(ctx, src.VCN.Mock, snapshot.Options{})
+	require.NoError(t, err)
+
+	older.State = bytes.ReplaceAll(older.State, []byte(`"CIDR":"0.0.0.0/0"`), []byte(`"CIDR":""`))
+
+	p := ociprovider.New()
+	require.NoError(t, p.VCN.Restore(ctx, older))
+
+	srv := httptest.NewServer(ociserver.New(ociserver.DriversFrom(p)))
+	t.Cleanup(srv.Close)
+
+	network, err := core.NewVirtualNetworkClientWithConfigurationProvider(sdkConfig(t))
+	require.NoError(t, err)
+
+	network.Host = srv.URL
+
+	list := func() []core.SecurityRule {
+		listed, err := network.ListNetworkSecurityGroupSecurityRules(ctx, core.ListNetworkSecurityGroupSecurityRulesRequest{
+			NetworkSecurityGroupId: &nsg.ID, RequestMetadata: sdkMeta,
+		})
+		require.NoError(t, err)
+
+		return listed.Items
+	}
+
+	rules := list()
+	require.Len(t, rules, 2)
+
+	updated, err := network.UpdateNetworkSecurityGroupSecurityRules(ctx, core.UpdateNetworkSecurityGroupSecurityRulesRequest{
+		NetworkSecurityGroupId: &nsg.ID,
+		UpdateNetworkSecurityGroupSecurityRulesDetails: core.UpdateNetworkSecurityGroupSecurityRulesDetails{
+			SecurityRules: []core.UpdateSecurityRuleDetails{{
+				Id: rules[0].Id, Direction: core.UpdateSecurityRuleDetailsDirectionIngress,
+				Protocol: common.String("6"), Source: common.String("10.0.0.0/8"),
+			}},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	require.Len(t, updated.SecurityRules, 1)
+	assert.Equal(t, "10.0.0.0/8", *updated.SecurityRules[0].Source)
+
+	_, err = network.RemoveNetworkSecurityGroupSecurityRules(ctx, core.RemoveNetworkSecurityGroupSecurityRulesRequest{
+		NetworkSecurityGroupId: &nsg.ID,
+		RemoveNetworkSecurityGroupSecurityRulesDetails: core.RemoveNetworkSecurityGroupSecurityRulesDetails{
+			SecurityRuleIds: []string{*rules[1].Id, *updated.SecurityRules[0].Id},
+		},
+		RequestMetadata: sdkMeta,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, list())
 }
 
 func TestVCNSDKDHCPOptionsRoundTrip(t *testing.T) {

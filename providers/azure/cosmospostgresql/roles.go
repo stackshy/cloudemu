@@ -8,7 +8,7 @@ import (
 )
 
 // CreateRole provisions a Postgres role on a cluster.
-func (m *Mock) CreateRole(_ context.Context, cfg cpgdriver.CreateRoleConfig) (*cpgdriver.Role, error) {
+func (m *Mock) CreateRole(ctx context.Context, cfg cpgdriver.CreateRoleConfig) (*cpgdriver.Role, error) {
 	if err := validName("role", cfg.Name); err != nil {
 		return nil, err
 	}
@@ -20,7 +20,7 @@ func (m *Mock) CreateRole(_ context.Context, cfg cpgdriver.CreateRoleConfig) (*c
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := m.requireClusterLocked(cfg.ResourceGroup, cfg.ClusterName); err != nil {
+	if err := m.requireClusterLocked(ctx, cfg.ResourceGroup, cfg.ClusterName); err != nil {
 		return nil, err
 	}
 
@@ -43,11 +43,11 @@ func (m *Mock) CreateRole(_ context.Context, cfg cpgdriver.CreateRoleConfig) (*c
 }
 
 // GetRole returns a role by name.
-func (m *Mock) GetRole(_ context.Context, rg, cluster, name string) (*cpgdriver.Role, error) {
+func (m *Mock) GetRole(ctx context.Context, rg, cluster, name string) (*cpgdriver.Role, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -62,11 +62,11 @@ func (m *Mock) GetRole(_ context.Context, rg, cluster, name string) (*cpgdriver.
 }
 
 // ListRoles returns the roles of a cluster.
-func (m *Mock) ListRoles(_ context.Context, rg, cluster string) ([]cpgdriver.Role, error) {
+func (m *Mock) ListRoles(ctx context.Context, rg, cluster string) ([]cpgdriver.Role, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
+	if err := m.requireClusterLocked(ctx, rg, cluster); err != nil {
 		return nil, err
 	}
 
@@ -78,20 +78,9 @@ func roleKey(role *cpgdriver.Role) string {
 }
 
 // DeleteRole removes a role.
-func (m *Mock) DeleteRole(_ context.Context, rg, cluster, name string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) DeleteRole(ctx context.Context, rg, cluster, name string) (err error) {
+	sub := m.clusterSub(ctx, rg, cluster)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.DBforPostgreSQL/serverGroupsv2/roles", cluster, name)
 
-	if err := m.requireClusterLocked(rg, cluster); err != nil {
-		return err
-	}
-
-	key := childKey(rg, cluster, name)
-	if !m.roles.Has(key) {
-		return cerrors.Newf(cerrors.NotFound, "role %q not found", name)
-	}
-
-	m.roles.Delete(key)
-
-	return nil
+	return deleteChild(ctx, m, m.roles, "role", rg, cluster, name)
 }

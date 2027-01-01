@@ -30,6 +30,8 @@ const (
 // Scheduler is the control-plane surface for Cloud Scheduler jobs. Names are
 // fully-qualified resource names (projects/{p}/locations/{l}/jobs/{j}); ListJobs
 // takes the parent (projects/{p}/locations/{l}).
+//
+//cloudemu:primary
 type Scheduler interface {
 	// CreateJob stores a job. cfg.Name is the full resource name; the job is
 	// created ENABLED with retry/attemptDeadline defaults filled in.
@@ -43,17 +45,21 @@ type Scheduler interface {
 	ListJobs(ctx context.Context, parent string) ([]Job, error)
 
 	// PatchJob applies a field-mask update to an existing job and returns it.
-	// Only the fields named in mask are replaced; an empty mask replaces every
-	// field present in cfg.
+	// Only the fields named in mask are replaced, and a nested path
+	// (httpTarget.uri) leaves its sibling fields untouched. An empty mask or "*"
+	// replaces every field. A path that names no Job field is InvalidArgument.
 	PatchJob(ctx context.Context, cfg JobConfig, mask []string) (*Job, error)
 
 	// DeleteJob removes a job by its full resource name.
 	DeleteJob(ctx context.Context, name string) error
 
-	// PauseJob transitions a job to PAUSED and returns it.
+	// PauseJob transitions an ENABLED job to PAUSED and returns it.
+	// A job in any other state is a FailedPrecondition.
 	PauseJob(ctx context.Context, name string) (*Job, error)
 
-	// ResumeJob transitions a job to ENABLED and returns it.
+	// ResumeJob transitions a PAUSED job to ENABLED and returns it.
+	// An ENABLED job is returned unchanged; any other state is a
+	// FailedPrecondition.
 	ResumeJob(ctx context.Context, name string) (*Job, error)
 
 	// RunJob force-runs a job now. Dispatch is out of scope, so this records the

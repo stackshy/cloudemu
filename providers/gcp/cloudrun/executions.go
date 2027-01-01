@@ -135,6 +135,7 @@ func nameTasks(exec *driver.Execution) {
 
 		t.Execution = exec.Name
 		t.Job = exec.JobName
+		t.Location = exec.Location
 	}
 }
 
@@ -147,19 +148,24 @@ func executionEtag(exec *driver.Execution) string {
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
+//
+//cloudemu:operation lro
 func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	return m.CancelExecutionWithOptions(ctx, name, driver.CancelOptions{})
 }
 
 // CancelExecutionWithOptions is CancelExecution with an etag precondition and
 // validateOnly.
+//
+//cloudemu:operation lro
+//cloudemu:name CancelExecution
 func (m *Mock) CancelExecutionWithOptions(
 	ctx context.Context, name string, opts driver.CancelOptions,
 ) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, _, ok := find(ctx, m, m.executions, name)
+	exec, key, ok := find(ctx, m, m.executions, name)
 	if !ok || !parentMatchesName(name, parentKindJobs, exec.JobName) {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
@@ -169,9 +175,22 @@ func (m *Mock) CancelExecutionWithOptions(
 	}
 
 	if opts.ValidateOnly {
-		return cloneExecution(exec), nil
+		return exec.Clone(), nil
 	}
 
+	var out *driver.Execution
+
+	_, _ = m.executions.Mutate(key, func(p **driver.Execution) error {
+		m.cancelTasks(*p)
+		out = (*p).Clone()
+
+		return nil
+	})
+
+	return out, nil
+}
+
+func (m *Mock) cancelTasks(exec *driver.Execution) {
 	canceled := 0
 
 	for i := range exec.Tasks {
@@ -181,27 +200,32 @@ func (m *Mock) CancelExecutionWithOptions(
 		}
 	}
 
-	if canceled > 0 {
-		exec.CancelledCount += canceled
-		exec.RunningCount = 0
-		exec.Conditions = []driver.Condition{{
-			Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
-		}}
-		exec.CompletionTime = m.opts.Clock.Now()
-		exec.UpdateTime = exec.CompletionTime
-		exec.Etag = executionEtag(exec)
+	if canceled == 0 {
+		return
 	}
 
-	return cloneExecution(exec), nil
+	exec.CancelledCount += canceled
+	exec.RunningCount = 0
+	exec.Conditions = []driver.Condition{{
+		Type: condCompleted, State: stateFailed, Reason: reasonCancel, Message: msgCanceled,
+	}}
+	exec.CompletionTime = m.opts.Clock.Now()
+	exec.UpdateTime = exec.CompletionTime
+	exec.Etag = executionEtag(exec)
 }
 
 // DeleteExecution removes an execution and returns the removed value.
+//
+//cloudemu:operation lro
 func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	return m.DeleteExecutionWithOptions(ctx, name, driver.DeleteOptions{})
 }
 
 // DeleteExecutionWithOptions is DeleteExecution with an etag precondition and
 // validateOnly.
+//
+//cloudemu:operation lro
+//cloudemu:name DeleteExecution
 func (m *Mock) DeleteExecutionWithOptions(
 	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Execution, error) {
@@ -219,7 +243,7 @@ func (m *Mock) DeleteExecutionWithOptions(
 		return nil, err
 	}
 
-	removed := cloneExecution(exec)
+	removed := exec.Clone()
 
 	if !opts.ValidateOnly {
 		removed.DeleteTime, removed.ExpireTime = m.deletionTimes()
@@ -249,7 +273,7 @@ func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Ta
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
-	return cloneExecution(exec).Tasks, nil
+	return exec.Clone().Tasks, nil
 }
 
 // listTasksWildcardLocked lists the tasks of every execution matching ref, under
@@ -298,5 +322,20 @@ func (m *Mock) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "task %q not found", id)
 	}
 
-	return &cloneExecution(exec).Tasks[idx], nil
+	return &exec.Clone().Tasks[idx], nil
+}
+
+// GetExecutionTask implements driver.CloudRun.
+func (m *Mock) GetExecutionTask(ctx context.Context, execution, name string) (*driver.Task, error) {
+	exec, err := m.GetExecution(ctx, execution)
+	if err != nil {
+		return nil, err
+	}
+
+	t, err := m.GetTask(ctx, name)
+	if err != nil || t.Execution != exec.Name {
+		return nil, cerrors.New(cerrors.NotFound, "task \""+lastSegment(name)+"\" not found")
+	}
+
+	return t, nil
 }

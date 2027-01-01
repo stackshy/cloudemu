@@ -340,7 +340,7 @@ func (p *parser) parseComparison() (node, error) {
 	}
 
 	if p.aip {
-		field, value = foldField(field), strings.ToLower(value)
+		field, value = foldPath(field), strings.ToLower(value)
 
 		if re, err = compilePattern(op, value); err != nil {
 			return nil, err

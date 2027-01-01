@@ -6,6 +6,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // NAT gateway state constants.
@@ -33,6 +34,9 @@ type natGatewayData struct {
 	SKU                string
 	IdleTimeoutMinutes int
 	Zones              []string
+
+	// Subscription is the subscription of the resource group.
+	Subscription string
 }
 
 // Azure NAT gateway defaults a real natGateways GET reports when the request
@@ -68,7 +72,10 @@ func applyNATGatewayDefaults(cfg driver.NATGatewayConfig) driver.NATGatewayConfi
 // natGateways.properties.publicIpAddresses). Binding an already-associated
 // allocation is rejected, matching a public IP that can only serve one
 // resource at a time.
-func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
+//
+//cloudemu:operation arm
+//nolint:gocritic // hugeParam: the driver interface passes cfg by value.
+func (m *Mock) CreateNATGateway(ctx context.Context, cfg driver.NATGatewayConfig) (*driver.NATGateway, error) {
 	var vpcID string
 
 	if cfg.SubnetID != "" {
@@ -81,9 +88,16 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	}
 
 	id := idgen.GenerateID("natgw-")
+
+	allocationID, err := m.natGatewayAllocation(ctx, id, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	cfg = applyNATGatewayDefaults(cfg)
 
 	nat := &natGatewayData{
+		Subscription:       m.newSub(ctx),
 		ID:                 id,
 		SubnetID:           cfg.SubnetID,
 		VPCID:              vpcID,
@@ -96,13 +110,13 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 		Zones:              append([]string(nil), cfg.Zones...),
 	}
 
-	if cfg.AllocationID != "" {
-		publicIP, err := m.bindNATGatewayAllocation(cfg.AllocationID)
+	if allocationID != "" {
+		publicIP, err := m.bindNATGatewayAllocation(allocationID)
 		if err != nil {
 			return nil, err
 		}
 
-		nat.AllocationID = cfg.AllocationID
+		nat.AllocationID = allocationID
 		nat.PublicIP = publicIP
 	}
 
@@ -111,6 +125,43 @@ func (m *Mock) CreateNATGateway(_ context.Context, cfg driver.NATGatewayConfig) 
 	info := toNATGatewayInfo(nat)
 
 	return &info, nil
+}
+
+// natGatewayAllocation returns the allocation a NAT gateway binds: the first of
+// the public IPs the caller names by ARM id, or the allocation it holds.
+func (m *Mock) natGatewayAllocation(ctx context.Context, gatewayID string, cfg *driver.NATGatewayConfig) (string, error) {
+	if len(cfg.PublicIPIDs) == 0 {
+		return cfg.AllocationID, nil
+	}
+
+	id := cfg.PublicIPIDs[0]
+
+	ref, ok := driver.ParseAzureResourceID(id)
+	if !ok || ref.Type != typePublicIPs {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "malformed publicIpAddresses[0].id %q", id)
+	}
+
+	sub := m.newSub(ctx)
+	if nat, held := m.natGateways.Get(gatewayID); held {
+		sub = nat.Subscription
+	}
+
+	// A NAT gateway only takes public IPs of its own subscription.
+	if !m.reaches(ref.Subscription, sub) {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "public IP %q is not in subscription %q of the NAT gateway", id, sub)
+	}
+
+	pip, err := m.FindAzurePublicIP(scope.WithSubscription(ctx, sub), ref.ResourceGroup, ref.Name)
+	if err != nil {
+		return "", err
+	}
+
+	if owner := m.publicIPOwner(id, pip.AllocationID, "", gatewayID); owner != "" {
+		return "", cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressInUse,
+			"public IP %q is already associated with %s", id, owner)
+	}
+
+	return pip.AllocationID, nil
 }
 
 // bindNATGatewayAllocation atomically marks the given Elastic IP allocation as
@@ -124,7 +175,7 @@ func (m *Mock) bindNATGatewayAllocation(allocationID string) (string, error) {
 
 	found := m.eips.Update(allocationID, func(e *eipData) *eipData {
 		if e.AssociationID != "" {
-			conflict = cerrors.Newf(cerrors.FailedPrecondition,
+			conflict = cerrors.NewReasonf(cerrors.FailedPrecondition, driver.AzureCodePublicIPAddressInUse,
 				"public IP %q is already associated", allocationID)
 
 			return e
@@ -150,7 +201,19 @@ func (m *Mock) bindNATGatewayAllocation(allocationID string) (string, error) {
 
 // DeleteNATGateway deletes the NAT gateway with the given ID, freeing any
 // bound Elastic IP allocation so it can be released or reused.
-func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
+//
+//cloudemu:operation arm
+func (m *Mock) DeleteNATGateway(ctx context.Context, id string) error {
+	if err := m.checkNATGatewayUnused(ctx, id); err != nil {
+		return err
+	}
+
+	return m.deleteNATGateway(ctx, id)
+}
+
+func (m *Mock) deleteNATGateway(ctx context.Context, id string) (err error) {
+	defer m.Extensions().DeletedID(ctx, &err, m.natGatewayID(ctx, id))
+
 	var allocationID string
 
 	// Read the bound allocation and delete the gateway in one locked span so the
@@ -187,14 +250,19 @@ func (m *Mock) DeleteNATGateway(_ context.Context, id string) error {
 // it fully atomic would require nesting the eips store lock inside a
 // natGateways Update callback, which the package deliberately avoids.
 //
+//cloudemu:operation arm
 //nolint:gocritic // hugeParam: cfg mirrors CreateNATGateway's driver signature.
-func (m *Mock) UpdateAzureNATGateway(_ context.Context, id string, cfg driver.NATGatewayConfig) error {
+func (m *Mock) UpdateAzureNATGateway(ctx context.Context, id string, cfg driver.NATGatewayConfig) error {
 	cfg = applyNATGatewayDefaults(cfg)
-	allocationID := cfg.AllocationID
 
 	nat, ok := m.natGateways.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "NAT gateway %q not found", id)
+	}
+
+	allocationID, err := m.natGatewayAllocation(ctx, id, &cfg)
+	if err != nil {
+		return err
 	}
 
 	newPublicIP := nat.PublicIP
@@ -235,8 +303,8 @@ func (m *Mock) UpdateAzureNATGateway(_ context.Context, id string, cfg driver.NA
 }
 
 // DescribeNATGateways returns NAT gateways matching the given IDs, or all if empty.
-func (m *Mock) DescribeNATGateways(_ context.Context, ids []string) ([]driver.NATGateway, error) {
-	return describeResources(m.natGateways, ids, toNATGatewayInfo), nil
+func (m *Mock) DescribeNATGateways(ctx context.Context, ids []string) ([]driver.NATGateway, error) {
+	return describeScoped(ctx, m.natGateways, ids, func(v *natGatewayData) string { return v.Subscription }, toNATGatewayInfo), nil
 }
 
 func toNATGatewayInfo(n *natGatewayData) driver.NATGateway {

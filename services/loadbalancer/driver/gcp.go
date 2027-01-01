@@ -12,7 +12,7 @@ type GCPResource struct {
 	Scope             string         // "global" or a region name
 	Name              string         // user-assigned resource name (key)
 	ID                string         // numeric string, GCP wire ID
-	CreationTimestamp string         // RFC3339
+	CreationTimestamp string         // RFC3339, set by the provider on insert
 	Body              map[string]any // decoded insert body
 }
 

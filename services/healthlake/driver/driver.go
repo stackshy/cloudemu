@@ -123,6 +123,8 @@ type Page struct {
 
 // HealthLake is the AWS HealthLake control-plane surface: FHIR data stores and
 // their resource tags.
+//
+//cloudemu:primary
 type HealthLake interface {
 	CreateFHIRDatastore(ctx context.Context, in *CreateFHIRDatastoreInput) (*Datastore, error)
 	DescribeFHIRDatastore(ctx context.Context, datastoreID string) (*Datastore, error)

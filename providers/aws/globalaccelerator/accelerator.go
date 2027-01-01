@@ -12,12 +12,12 @@ import (
 
 // CreateAccelerator provisions a new accelerator synchronously with stable
 // computed fields (arn, two deterministic static IPv4 addresses, dnsName,
-// dualStackDnsName, status, createdTime) minted once and stored. Status settles
-// to DEPLOYED immediately. A default (flow-logs-disabled) attributes record is
-// created alongside it. A repeated IdempotencyToken within the dedup window
-// returns the live accelerator already provisioned for it (as it reads now,
-// after any update) instead of a second one; once that accelerator is deleted
-// the token creates afresh.
+// dualStackDnsName if DUAL_STACK, status, createdTime) minted once and stored.
+// Status settles to DEPLOYED immediately. A default (flow-logs-disabled)
+// attributes record is created alongside it. A repeated IdempotencyToken within
+// the dedup window returns the live accelerator already provisioned for it (as it
+// reads now, after any update) instead of a second one; once that accelerator is
+// deleted the token creates afresh.
 func (m *Mock) CreateAccelerator(ctx context.Context, in *driver.CreateAcceleratorInput) (*driver.Accelerator, error) {
 	now := m.now()
 
@@ -56,7 +56,7 @@ func (m *Mock) createAccelerator(in *driver.CreateAcceleratorInput, now time.Tim
 		Enabled:          enabled,
 		IPSets:           buildIPSets(id, ipType),
 		DNSName:          dnsLabel(id) + ".awsglobalaccelerator.com",
-		DualStackDNSName: dnsLabel(id) + ".dualstack.awsglobalaccelerator.com",
+		DualStackDNSName: dualStackDNSName(id, ipType),
 		Status:           statusDeployed,
 		CreatedTime:      now,
 		LastModifiedTime: now,
@@ -69,6 +69,16 @@ func (m *Mock) createAccelerator(in *driver.CreateAcceleratorInput, now time.Tim
 	out := copyAccelerator(&a)
 
 	return &out, nil
+}
+
+// dualStackDNSName returns the extra DNS name of a DUAL_STACK accelerator. An IPV4
+// accelerator has none.
+func dualStackDNSName(id, ipType string) string {
+	if ipType != ipAddressTypeDualStack {
+		return ""
+	}
+
+	return dnsLabel(id) + ".dualstack.awsglobalaccelerator.com"
 }
 
 // buildIPSets mints the static IP sets for an accelerator. An IPV4 accelerator
@@ -106,8 +116,9 @@ func (m *Mock) DescribeAccelerator(_ context.Context, arn string) (*driver.Accel
 }
 
 // UpdateAccelerator replaces the members present in the request and advances
-// lastModifiedTime. The arn, ipSets, dnsName and createdTime stay stable; a
-// change to DUAL_STACK adds the IPv6 set.
+// lastModifiedTime. The arn, IPv4 set, dnsName and createdTime stay stable; a
+// change to DUAL_STACK adds the IPv6 set and dualStackDnsName, and a change to
+// IPV4 removes them.
 func (m *Mock) UpdateAccelerator(_ context.Context, in *driver.UpdateAcceleratorInput) (*driver.Accelerator, error) {
 	a, ok := m.accelerators.Get(in.AcceleratorArn)
 	if !ok {
@@ -123,8 +134,11 @@ func (m *Mock) UpdateAccelerator(_ context.Context, in *driver.UpdateAccelerator
 			return nil, invalidArgument("IpAddressType must be IPV4 or DUAL_STACK, got %q", *in.IPAddressType)
 		}
 
+		id := idFromAcceleratorArn(a.AcceleratorArn)
+
 		a.IPAddressType = *in.IPAddressType
-		a.IPSets = adjustIPSets(a.IPSets, idFromAcceleratorArn(a.AcceleratorArn), *in.IPAddressType)
+		a.IPSets = adjustIPSets(a.IPSets, id, *in.IPAddressType)
+		a.DualStackDNSName = dualStackDNSName(id, *in.IPAddressType)
 	}
 
 	if in.Enabled != nil {

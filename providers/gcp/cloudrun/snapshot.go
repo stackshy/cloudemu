@@ -4,14 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
-	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
-var _ snapshot.Snapshottable = (*Mock)(nil)
+var _ snapshot.Versioned = (*Mock)(nil)
 
 // crSnapshot is the full serialized state of the Cloud Run mock. Every store
 // holds a fully-exported driver value type (Job, Execution, Service, Revision),
@@ -31,10 +28,13 @@ type crSnapshot struct {
 	EngineHandles json.RawMessage `json:"engineHandles,omitempty"`
 }
 
+// Generation counts the writes of the whole state.
+func (m *Mock) Generation() uint64 { return m.writes.Load() }
+
 // Snapshot captures every job, execution, service, and revision as JSON.
-// includeAssets is unused: Cloud Run holds container references, not object
+// IncludeBodies is unused: Cloud Run holds container references, not object
 // bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -60,14 +60,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		*d.dst = b
 	}
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 // Restore rebuilds every job, execution, service, and revision under its original
 // project, location and id, so parent references (execution->job, revision->service) survive unchanged.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap crSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("cloudrun: parse snapshot: %w", err)
 	}
 
@@ -95,8 +95,6 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
-	m.rekeyLegacy()
-
 	// A snapshot written before tasks stored their uid, or executions their etag
 	// and update status, carries none.
 	for _, exec := range m.executions.All() {
@@ -121,57 +119,21 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-// rekeyLegacy moves resources of a snapshot written when the stores were keyed
-// by bare id to their project and location. Ids were unique then, so an
-// execution or revision finds its parent by id alone.
-func (m *Mock) rekeyLegacy() {
-	jobs, services := map[string]resourceRef{}, map[string]resourceRef{}
-
-	rekey(m.jobs, func(id string, j *driver.Job) string {
-		jobs[id] = m.scopeLegacy(&j.Project, &j.Location, resourceRef{})
-
-		return jobKey(j)
-	})
-	rekey(m.services, func(id string, s *driver.Service) string {
-		services[id] = m.scopeLegacy(&s.Project, &s.Location, resourceRef{})
-
-		return serviceKey(s)
-	})
-	rekey(m.executions, func(_ string, e *driver.Execution) string {
-		m.scopeLegacy(&e.Project, &e.Location, jobs[e.JobName])
-
-		return executionKey(e)
-	})
-	rekey(m.revisions, func(_ string, r *driver.Revision) string {
-		m.scopeLegacy(&r.Project, &r.Location, services[r.Service])
-
-		return revisionKey(r)
-	})
-	rekey(m.engineHandles, func(id string, _ []string) string {
-		at := jobs[id]
-		at.id = id
-
-		return at.key()
-	})
-}
-
-// scopeLegacy fills an empty project and location from parent, else with the
-// defaults, and returns the resulting scope.
-func (m *Mock) scopeLegacy(project, location *string, parent resourceRef) resourceRef {
-	*project = orDefault(*project, orDefault(parent.project, m.opts.ProjectID))
-	*location = orDefault(*location, regionOrDefault(parent.location))
-
-	return resourceRef{project: *project, location: *location}
-}
-
-// rekey moves every value stored under a bare id to newKey.
-func rekey[V any](store *memstore.Store[V], newKey func(id string, v V) string) {
-	for key, v := range store.All() {
-		if strings.Contains(key, "/") {
-			continue
-		}
-
-		store.Delete(key)
-		store.Set(newKey(key, v), v)
+// ReconcileEngines drops the container handles a restore brought back: the
+// engine is empty, and a stale handle could name a new container. Nothing runs
+// again. An execution is stored once it ran to completion, and a second run
+// would repeat what the job did.
+func (m *Mock) ReconcileEngines(context.Context) error {
+	if m.opts.ContainerEngine == nil {
+		return nil
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, job := range m.engineHandles.Keys() {
+		m.engineHandles.Delete(job)
+	}
+
+	return nil
 }

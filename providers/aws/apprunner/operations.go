@@ -10,21 +10,21 @@ import (
 // operation. Pausing a service that is not RUNNING, or is still applying another
 // operation, is rejected with InvalidStateException; an unknown ARN yields
 // ResourceNotFoundException.
-func (m *Mock) PauseService(_ context.Context, serviceArn string) (*driver.ServiceResult, error) {
-	return m.transition(serviceArn, driver.StatusRunning, driver.StatusPaused, driver.OpPauseService, "paused")
+func (m *Mock) PauseService(ctx context.Context, serviceArn string) (*driver.ServiceResult, error) {
+	return m.transition(ctx, serviceArn, driver.StatusRunning, driver.StatusPaused, driver.OpPauseService, "paused")
 }
 
 // ResumeService moves a PAUSED service back to RUNNING and records a
 // RESUME_SERVICE operation. Resuming a service that is not PAUSED is rejected
 // with InvalidStateException.
-func (m *Mock) ResumeService(_ context.Context, serviceArn string) (*driver.ServiceResult, error) {
-	return m.transition(serviceArn, driver.StatusPaused, driver.StatusRunning, driver.OpResumeService, "resumed")
+func (m *Mock) ResumeService(ctx context.Context, serviceArn string) (*driver.ServiceResult, error) {
+	return m.transition(ctx, serviceArn, driver.StatusPaused, driver.StatusRunning, driver.OpResumeService, "resumed")
 }
 
 // transition applies a guarded status change to a service: it requires the
 // current status to equal from, sets it to to, records opType, and returns the
 // updated service. A mismatch is an InvalidStateException.
-func (m *Mock) transition(serviceArn, from, to, opType, verb string) (*driver.ServiceResult, error) {
+func (m *Mock) transition(ctx context.Context, serviceArn, from, to, opType, verb string) (*driver.ServiceResult, error) {
 	m.refMu.Lock()
 	defer m.refMu.Unlock()
 
@@ -47,7 +47,7 @@ func (m *Mock) transition(serviceArn, from, to, opType, verb string) (*driver.Se
 	appendOperation(&svc, opType, now)
 	m.services.Set(serviceArn, svc)
 	m.beginOperation(serviceArn)
-	m.publishServiceMetrics(&svc)
+	m.publishServiceMetrics(ctx, &svc)
 
 	return m.serviceResult(&svc), nil
 }

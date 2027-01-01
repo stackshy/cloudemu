@@ -36,7 +36,7 @@ func newBatchEnv(t *testing.T) *batchEnv {
 	t.Helper()
 
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	svc, err := container.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
@@ -170,7 +170,7 @@ func TestSDKGKEIDAndEtag(t *testing.T) {
 	}
 
 	if _, err := e.svc.Projects.Locations.Clusters.SetResourceLabels(clusterName(batchProject, "us-central1", "c1"),
-		&container.SetLabelsRequest{ResourceLabels: map[string]string{"a": "b"}}).Context(e.ctx).Do(); err != nil {
+		&container.SetLabelsRequest{ResourceLabels: map[string]string{"a": "b"}, LabelFingerprint: c.LabelFingerprint}).Context(e.ctx).Do(); err != nil {
 		t.Fatalf("setResourceLabels: %v", err)
 	}
 
@@ -353,7 +353,7 @@ func TestSDKGKENodePoolAdvancedFields(t *testing.T) {
 // per zone, each sized to the node count, and that zones leaving drop their MIG.
 func TestSDKGKEMultiZoneInstanceGroups(t *testing.T) {
 	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE}))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{GKE: cloud.GKE, Compute: cloud.GCE, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	ctx := context.Background()
@@ -635,7 +635,7 @@ func checkLegacyVerbs(t *testing.T, e *batchEnv, zone string) {
 		},
 		"resourceLabels": func() error {
 			_, err := cl.ResourceLabels(batchProject, zone, "z1", &container.SetLabelsRequest{
-				ResourceLabels: map[string]string{"k": "v"}}).Context(e.ctx).Do()
+				ResourceLabels: map[string]string{"k": "v"}, LabelFingerprint: e.get(t, zone, "z1").LabelFingerprint}).Context(e.ctx).Do()
 			return err
 		},
 		"setNetworkPolicy": func() error {

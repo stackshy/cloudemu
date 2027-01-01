@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 )
 
 // managedProvisioningState is the state a managed certificate is minted with at
@@ -18,29 +17,6 @@ const managedProvisioningState = "PROVISIONING"
 // acmeChallengePrefix is the DNS label a Certificate Manager DNS authorization's
 // validation record is published under, per the real API's dnsResourceRecord.
 const acmeChallengePrefix = "_acme-challenge."
-
-// errCertificateBothTypes and errCertificateNoType surface the certificate
-// managed/self_managed oneof violations as a 400, matching the real API.
-var (
-	errCertificateBothTypes = errors.New("certificate must set exactly one of managed or self_managed, not both")
-	errCertificateNoType    = errors.New("certificate must set one of managed or self_managed")
-)
-
-// validateCertificate enforces the certificate managed/self_managed oneof:
-// exactly one must be present, matching the real API (a 400 otherwise).
-func validateCertificate(fields map[string]json.RawMessage) error {
-	_, hasManaged := nonNull(fields, "managed")
-	_, hasSelf := nonNull(fields, "selfManaged")
-
-	switch {
-	case hasManaged && hasSelf:
-		return errCertificateBothTypes
-	case !hasManaged && !hasSelf:
-		return errCertificateNoType
-	default:
-		return nil
-	}
-}
 
 // seedCertificate injects the output-only managed.state so a GET reports a
 // stable provisioning state (self-managed certificates carry no state). A

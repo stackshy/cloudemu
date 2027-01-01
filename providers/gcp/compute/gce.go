@@ -2,21 +2,25 @@
 package compute
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idempotency"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/seedctx"
 	"github.com/stackshy/cloudemu/v2/internal/statemachine"
-	"github.com/stackshy/cloudemu/v2/services/compute"
 	"github.com/stackshy/cloudemu/v2/services/compute/computeengine"
 	"github.com/stackshy/cloudemu/v2/services/compute/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time check that Mock implements driver.Compute and, when a real
@@ -24,6 +28,9 @@ import (
 var (
 	_ driver.Compute       = (*Mock)(nil)
 	_ driver.ConsoleReader = (*Mock)(nil)
+
+	_ driver.GCPResources        = (*Mock)(nil)
+	_ driver.GCPInstanceSettings = (*Mock)(nil)
 )
 
 const (
@@ -42,13 +49,13 @@ const (
 // gcpTransitions is the shared VM state machine plus GCE's suspend/resume
 // edges.
 func gcpTransitions() []statemachine.Transition {
-	return append(compute.VMTransitions(),
-		statemachine.Transition{From: compute.StateRunning, To: stateSuspending},
+	return append(driver.VMTransitions(),
+		statemachine.Transition{From: driver.StateRunning, To: stateSuspending},
 		statemachine.Transition{From: stateSuspending, To: stateSuspended},
 		statemachine.Transition{From: stateSuspended, To: stateResuming},
-		statemachine.Transition{From: stateResuming, To: compute.StateRunning},
-		statemachine.Transition{From: stateSuspended, To: compute.StateStopping},
-		statemachine.Transition{From: stateSuspended, To: compute.StateShuttingDown},
+		statemachine.Transition{From: stateResuming, To: driver.StateRunning},
+		statemachine.Transition{From: stateSuspended, To: driver.StateStopping},
+		statemachine.Transition{From: stateSuspended, To: driver.StateShuttingDown},
 	)
 }
 
@@ -70,22 +77,22 @@ var (
 	zeroMetricValues    = []float64{0.0, 0.0, 0.0, 0.0, 0.0}          //nolint:gochecknoglobals // package-level test fixtures
 
 	startTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StatePending,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StatePending,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "start",
-		idempotentStates:  []string{compute.StateRunning, compute.StatePending},
+		idempotentStates:  []string{driver.StateRunning, driver.StatePending},
 	}
 	stopTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateStopping,
-		finalState:        compute.StateStopped,
+		intermediateState: driver.StateStopping,
+		finalState:        driver.StateStopped,
 		metricValues:      zeroMetricValues,
 		errVerb:           "stop",
-		idempotentStates:  []string{compute.StateStopped, compute.StateStopping},
+		idempotentStates:  []string{driver.StateStopped, driver.StateStopping},
 	}
 	rebootTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateRestarting,
-		finalState:        compute.StateRunning,
+		intermediateState: driver.StateRestarting,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
 	}
@@ -97,43 +104,59 @@ var (
 	}
 	resumeTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
 		intermediateState: stateResuming,
-		finalState:        compute.StateRunning,
+		finalState:        driver.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "resume",
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
-		intermediateState: compute.StateShuttingDown,
-		finalState:        compute.StateTerminated,
+		intermediateState: driver.StateShuttingDown,
+		finalState:        driver.StateTerminated,
 		metricValues:      zeroMetricValues,
 		errVerb:           "terminate",
 	}
 )
 
 type instanceData struct {
-	ID             string
-	ImageID        string
-	InstanceType   string
-	State          string
-	PrivateIP      string
-	PublicIP       string
-	SubnetID       string
-	VPCID          string
-	SecurityGroups []string
-	Tags           map[string]string
-	LaunchTime     string
+	ID           string
+	ImageID      string
+	InstanceType string
+	State        string
+	PrivateIP    string
+	PublicIP     string
+	SubnetID     string
+	VPCID        string
+	NetworkID    string
+	SubnetworkID string
+	NetworkTags  []string
+	// ServiceAccounts are emails, ServiceAccountScopes the OAuth scopes they get.
+	ServiceAccounts      []string
+	ServiceAccountScopes []string
+	SecurityGroups       []string
+	Tags                 map[string]string
+	LaunchTime           string
 	// engineBacked is true when a real config.ComputeEngine backs this
 	// instance, so delete deprovisions it and console output is read from the
 	// engine rather than synthesized.
 	engineBacked bool
+	// bootScript is what the engine ran at launch, to run it again after a
+	// restore. Set only with an engine.
+	bootScript string
+	// LeasedIP is the subnet IP the instance holds under LeaseHolder, freed when
+	// the instance goes.
+	LeasedIP    string
+	LeaseHolder string
 }
 
 type asgData struct {
 	config   driver.AutoScalingGroup
-	policies *memstore.Store[driver.ScalingPolicy]
+	policies *memstore.Store[driver.ScalingPolicy] //clonegen:share
 }
 
 // Mock is an in-memory mock implementation of Google Compute Engine.
 type Mock struct {
+	// projectID finds the project a project number names.
+	projectID func(number string) (string, bool)
+
 	instances     *memstore.Store[*instanceData]
 	asgs          *memstore.Store[*asgData]
 	spotRequests  *memstore.Store[*driver.SpotInstanceRequest]
@@ -142,11 +165,20 @@ type Mock struct {
 	snapshots     *memstore.Store[*driver.SnapshotInfo]
 	images        *memstore.Store[*driver.ImageInfo]
 	keyPairs      *memstore.Store[*driver.KeyPairInfo]
-	migs          *memstore.Store[InstanceGroupManager]
-	instTemplates *memstore.Store[InstanceTemplate]
+	migs          *memstore.Store[driver.GCPInstanceGroupManager]
+	instTemplates *memstore.Store[driver.GCPInstanceTemplate]
+	// templateUse serializes template deletes against the MIG writes that
+	// reference templates, so a template in use is never deleted and a MIG
+	// never names a deleted template. It is taken before the store locks.
+	templateUse sync.Mutex
+	// deviceNames serializes the attaches that take a default device name, so two
+	// disks never get the same one. It is taken before the store locks.
+	deviceNames   sync.Mutex
+	nameMu        sync.Mutex
+	instanceNames idempotency.Keys
 	// projectSettings holds the per-project common instance metadata and
 	// default network tier, keyed by project id.
-	projectSettings *memstore.Store[*ProjectSettings]
+	projectSettings *memstore.Store[*driver.GCPProjectSettings]
 	sm              *statemachine.Machine
 	opts            *config.Options
 	ipCounter       atomic.Int64
@@ -154,6 +186,7 @@ type Mock struct {
 	snapCounter     atomic.Int64
 	imgCounter      atomic.Int64
 	monitoring      mondriver.Monitoring
+	network         netdriver.GCPNetworkLookup
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -281,9 +314,9 @@ func New(opts *config.Options) *Mock {
 		snapshots:       memstore.New[*driver.SnapshotInfo](),
 		images:          memstore.New[*driver.ImageInfo](),
 		keyPairs:        memstore.New[*driver.KeyPairInfo](),
-		migs:            memstore.New[InstanceGroupManager](),
-		instTemplates:   memstore.New[InstanceTemplate](),
-		projectSettings: memstore.New[*ProjectSettings](),
+		migs:            memstore.New[driver.GCPInstanceGroupManager](),
+		instTemplates:   memstore.New[driver.GCPInstanceTemplate](),
+		projectSettings: memstore.New[*driver.GCPProjectSettings](),
 		sm:              statemachine.New(gcpTransitions()),
 		opts:            opts,
 	}
@@ -301,6 +334,8 @@ func toInstance(d *instanceData) driver.Instance {
 	out := driver.Instance{
 		ID: d.ID, ImageID: d.ImageID, InstanceType: d.InstanceType, State: d.State,
 		PrivateIP: d.PrivateIP, PublicIP: d.PublicIP, SubnetID: d.SubnetID, VPCID: d.VPCID,
+		NetworkID: d.NetworkID, SubnetworkID: d.SubnetworkID, NetworkTags: d.NetworkTags,
+		ServiceAccounts: d.ServiceAccounts, ServiceAccountScopes: d.ServiceAccountScopes,
 		SecurityGroups: d.SecurityGroups, Tags: d.Tags, LaunchTime: d.LaunchTime,
 	}.Clone()
 
@@ -315,7 +350,9 @@ func toInstance(d *instanceData) driver.Instance {
 	return out
 }
 
+//
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, count int) ([]driver.Instance, error) {
 	if count <= 0 {
 		return nil, cerrors.New(cerrors.InvalidArgument, "count must be greater than 0")
@@ -326,6 +363,47 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	const maxRunInstances = 1000
 	if count > maxRunInstances {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "count %d exceeds the maximum of %d per call", count, maxRunInstances)
+	}
+
+	batchBase := ""
+
+	if seedctx.InstanceNames(ctx) {
+		cfg.Tags = withLabels(cfg.Tags)
+		batchBase = m.seedInstanceTags(cfg.Tags)
+	}
+
+	if batchBase != "" || cfg.Tags[driver.GCPNameTag] != "" {
+		release, err := m.reserveLaunchNames(ctx, cfg.Tags, count, batchBase)
+		if err != nil {
+			return nil, err
+		}
+
+		defer release()
+	}
+
+	return m.runInstances(ctx, &cfg, count, batchBase)
+}
+
+func (m *Mock) seedInstanceTags(tags map[string]string) string {
+	if !driver.KnownGCPZone(tags[driver.GCPZoneTag]) {
+		tags[driver.GCPZoneTag] = m.defaultLaunchZone()
+	}
+
+	if driver.ValidateGCPResourceName(tags[driver.GCPNameTag]) == nil {
+		return ""
+	}
+
+	if name := tags[portableNameTag]; driver.ValidateGCPResourceName(name) == nil {
+		return name
+	}
+
+	return idgen.GenerateID("gce-")
+}
+
+func (m *Mock) runInstances(ctx context.Context, cfg *driver.InstanceConfig, count int, batchBase string) ([]driver.Instance, error) {
+	at, err := m.resolveNetwork(ctx, cfg.Tags, cfg.NetworkID, cmp.Or(cfg.SubnetworkID, cfg.SubnetID), cfg.PrivateIP)
+	if err != nil {
+		return nil, err
 	}
 
 	results := make([]driver.Instance, 0, count)
@@ -341,32 +419,45 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 	for i := 0; i < count; i++ {
 		id := idgen.GCPID(project, "instances", idgen.GenerateID("gce-"))
 
-		tags := make(map[string]string, len(cfg.Tags))
-
-		for k, v := range cfg.Tags {
-			tags[k] = v
-		}
-
-		tags[ProjectTag] = project
+		tags := launchTags(cfg.Tags, project, batchBase, i)
 
 		sg := make([]string, len(cfg.SecurityGroups))
 		copy(sg, cfg.SecurityGroups)
 
-		// Honor an explicit private IP (the wire layer resolves the client's
-		// networkIP or an address from the referenced subnet's CIDR) for the
-		// first instance; the rest of a multi-count batch fall back to the
-		// synthetic allocator so they never collide on the same address.
-		privateIP := m.nextIP()
-		if cfg.PrivateIP != "" && i == 0 {
-			privateIP = cfg.PrivateIP
+		// An instance in a subnetwork leases an IP of its range: the explicit
+		// one for the first instance, the first free for the rest. Without a
+		// subnetwork it takes a synthetic address.
+		want := ""
+		if i == 0 {
+			want = at.IP
+		}
+
+		holder := leaseHolder(id, tags)
+
+		leased, err := m.leaseIP(ctx, at.SubnetworkID, want, holder)
+		if err != nil {
+			m.rollbackInstances(ctx, created)
+
+			return nil, err
+		}
+
+		privateIP := leased
+		if privateIP == "" {
+			privateIP = want
+		}
+
+		if privateIP == "" {
+			privateIP = m.nextIP()
 		}
 
 		inst := &instanceData{
 			ID: id, ImageID: cfg.ImageID, InstanceType: cfg.InstanceType,
-			State: compute.StatePending, PrivateIP: privateIP, SubnetID: cfg.SubnetID,
+			State: driver.StatePending, PrivateIP: privateIP,
 			SecurityGroups: sg, Tags: tags,
 			LaunchTime: m.opts.Clock.Now().UTC().Format("2006-01-02T15:04:05Z"),
+			LeasedIP:   leased, LeaseHolder: holder,
 		}
+		inst.setNetwork(cfg, at)
 
 		// Back the instance with a real compute engine when one is configured.
 		// The engine runs the startup-script (carried in cfg.UserData) as the
@@ -374,7 +465,8 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 		// synthetic private IP.
 		if engine := m.opts.ComputeEngine; engine != nil {
 			di := driver.Instance{ID: inst.ID, ImageID: inst.ImageID, PrivateIP: inst.PrivateIP}
-			if err := computeengine.Provision(ctx, engine, &di, &cfg); err != nil {
+			if err := computeengine.Provision(ctx, engine, &di, cfg); err != nil {
+				m.release(ctx, inst.lease())
 				m.rollbackInstances(ctx, created)
 
 				return nil, err
@@ -382,15 +474,16 @@ func (m *Mock) RunInstances(ctx context.Context, cfg driver.InstanceConfig, coun
 
 			inst.PrivateIP = di.PrivateIP
 			inst.engineBacked = true
+			inst.bootScript = cfg.UserData
 		}
 
 		// Settle to Running on the record BEFORE publishing it to the store, so a
 		// concurrent reader (e.g. disks.list ranging DescribeInstances) never
 		// observes an in-place field write on the stored pointer. The state machine
 		// is keyed by id, independent of the record pointer.
-		m.sm.SetState(id, compute.StatePending)
-		_ = m.sm.Transition(id, compute.StateRunning)
-		inst.State = compute.StateRunning
+		m.sm.SetState(id, driver.StatePending)
+		_ = m.sm.Transition(id, driver.StateRunning)
+		inst.State = driver.StateRunning
 
 		m.instances.Set(id, inst)
 		results = append(results, toInstance(inst))
@@ -416,6 +509,7 @@ func (m *Mock) rollbackInstances(ctx context.Context, created []*instanceData) {
 
 		m.instances.Delete(inst.ID)
 		m.sm.Remove(inst.ID)
+		m.release(ctx, inst.lease())
 	}
 }
 
@@ -431,23 +525,12 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 		)
 
 		found, err := m.instances.Mutate(id, func(p **instanceData) error {
-			inst := *p
+			var err error
 
-			// Real GCE documents start/stop as idempotent on the target
-			// state: success without a state change when already there.
-			if isIdempotent(inst.State, t.idempotentStates) {
-				return nil
-			}
+			labels = (*p).Tags
+			moved, err = m.moveState(*p, t)
 
-			if err := m.sm.Transition(id, t.intermediateState); err != nil {
-				return cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, id, err)
-			}
-
-			_ = m.sm.Transition(id, t.finalState)
-			inst.State = t.finalState
-			labels, moved = inst.Tags, true
-
-			return nil
+			return err
 		})
 		if !found {
 			return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
@@ -465,6 +548,25 @@ func (m *Mock) transitionInstances(ctx context.Context, instanceIDs []string, t 
 	return nil
 }
 
+// moveState takes the instance through t and reports whether its state changed.
+// The caller holds the store lock.
+func (m *Mock) moveState(inst *instanceData, t *lifecycleTransition) (bool, error) {
+	// Real GCE documents start/stop as idempotent on the target state: success
+	// without a state change when already there.
+	if isIdempotent(inst.State, t.idempotentStates) {
+		return false, nil
+	}
+
+	if err := m.sm.Transition(inst.ID, t.intermediateState); err != nil {
+		return false, cerrors.Newf(cerrors.FailedPrecondition, "cannot %s instance %q: %v", t.errVerb, inst.ID, err)
+	}
+
+	_ = m.sm.Transition(inst.ID, t.finalState)
+	inst.State = t.finalState
+
+	return true, nil
+}
+
 func isIdempotent(state string, idempotentStates []string) bool {
 	for _, s := range idempotentStates {
 		if state == s {
@@ -475,14 +577,20 @@ func isIdempotent(state string, idempotentStates []string) bool {
 	return false
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) StartInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &startTransition)
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &stopTransition)
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &rebootTransition)
 }
@@ -490,6 +598,8 @@ func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error 
 // SuspendInstancesGCP suspends RUNNING instances (RUNNING -> SUSPENDING ->
 // SUSPENDED). Any other state is a FailedPrecondition. GCP-specific; reached via
 // a type assertion from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) SuspendInstancesGCP(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &suspendTransition)
 }
@@ -497,15 +607,21 @@ func (m *Mock) SuspendInstancesGCP(ctx context.Context, instanceIDs []string) er
 // ResumeInstancesGCP resumes SUSPENDED instances back to RUNNING. Any other
 // state is a FailedPrecondition. GCP-specific; reached via a type assertion
 // from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) ResumeInstancesGCP(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &resumeTransition)
 }
 
 // SetDiskAutoDeleteGCP flips the autoDelete flag of the disk attached to
-// instanceID, which instances.delete then honors. GCP-specific; reached via a
-// type assertion from the GCE handler.
-func (m *Mock) SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool) error {
+// instanceID, which instances.delete then honors, and the one in the disk list
+// of the instance.
+//
+//cloudemu:operation compute
+func (m *Mock) SetDiskAutoDeleteGCP(ctx context.Context, volumeID, instanceID string, autoDelete bool) error {
 	var opErr error
+
+	device, listed := m.listedDevice(ctx, instanceID, volumeID)
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		if old.State != stateInUse || old.AttachedTo != instanceID {
@@ -518,16 +634,27 @@ func (m *Mock) SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool
 
 		return &clone
 	})
-	if !found {
+	if !found && !listed {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	return opErr
+	if opErr != nil || !listed {
+		return opErr
+	}
+
+	return m.setListedAutoDelete(instanceID, device, autoDelete)
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {
 	if err := m.transitionInstances(ctx, instanceIDs, &terminateTransition); err != nil {
 		return err
+	}
+
+	// A terminated instance frees its subnet IP.
+	for _, id := range instanceIDs {
+		m.dropLease(ctx, id)
 	}
 
 	// Tear down the real backing for any engine-backed instances. Every id is now
@@ -588,7 +715,21 @@ func (m *Mock) GetConsoleOutput(ctx context.Context, instanceID string) ([]byte,
 // RemoveInstance hard-deletes an instance, mirroring GCP's instances.delete
 // (which removes the resource, unlike EC2 terminate which leaves a TERMINATED
 // tombstone). GCP-specific; reached via a type assertion from the GCE handler.
+//
+//cloudemu:operation compute
 func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
+	inst, ok := m.instances.Get(instanceID)
+	if ok && inst.Tags[driver.GCPDeletionProtectionTag] == tagTrue {
+		return cerrors.Newf(cerrors.InvalidArgument, "The instance '%s' has deletionProtection field set to true,"+
+			" please set it to false before performing this operation.", inst.Tags[driver.GCPNameTag])
+	}
+
+	return m.removeInstance(ctx, instanceID)
+}
+
+// removeInstance deletes an instance, a protected one too: deleting a project
+// takes everything in it.
+func (m *Mock) removeInstance(ctx context.Context, instanceID string) error {
 	if !m.instances.Has(instanceID) {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
 	}
@@ -604,7 +745,17 @@ func (m *Mock) RemoveInstance(ctx context.Context, instanceID string) error {
 	// survives (matching real instances.delete).
 	m.settleInstanceDisks(instanceID)
 
-	m.instances.Delete(instanceID)
+	// Free the IP while the record still holds the name, then free the lease a
+	// NIC move may have put on the record in between.
+	m.dropLease(ctx, instanceID)
+
+	var last ipLease
+
+	m.instances.UpdateOrDelete(instanceID, func(inst *instanceData) (*instanceData, bool) {
+		last = inst.lease()
+		return inst, false
+	})
+	m.release(ctx, last)
 	m.sm.Remove(instanceID)
 
 	return nil
@@ -648,7 +799,9 @@ func (m *Mock) settleInstanceDisks(instanceID string) {
 // The read-modify-write runs inside memstore.Store.Update (write-locked) and is
 // copy-on-write, so a concurrent DescribeInstances (which ranges the tag map)
 // never races with an in-place mutation.
-func (m *Mock) MutateInstanceGCP(instanceID string, set map[string]string, remove []string, machineType string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) MutateInstanceGCP(_ context.Context, instanceID string, set map[string]string, remove []string, machineType string) error {
 	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
 		inst.Tags = mergeTags(inst.Tags, set, remove)
 
@@ -743,10 +896,12 @@ func containsValue(values []string, target string) bool {
 // ModifyInstance modifies attributes of a stopped instance. The edit goes to
 // a clone under the store lock, so a concurrent describe or snapshot never
 // sees the label map change under it.
+//
+//cloudemu:operation compute
 func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver.ModifyInstanceInput) error {
 	found, err := m.instances.Mutate(instanceID, func(p **instanceData) error {
 		inst := *p
-		if inst.State != compute.StateStopped {
+		if inst.State != driver.StateStopped {
 			return cerrors.Newf(cerrors.FailedPrecondition, "instance %q must be stopped to modify", instanceID)
 		}
 
@@ -767,21 +922,9 @@ func (m *Mock) ModifyInstance(_ context.Context, instanceID string, input driver
 	return err
 }
 
-// SetInstanceVPC sets the VPC ID on an existing instance. This is a test
-// helper since RunInstances does not automatically resolve VPC from subnet.
-func (m *Mock) SetInstanceVPC(instanceID, vpcID string) error {
-	if !m.instances.Update(instanceID, func(inst *instanceData) *instanceData {
-		inst.VPCID = vpcID
-
-		return inst
-	}) {
-		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instanceID)
-	}
-
-	return nil
-}
-
+//
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
+//cloudemu:operation compute
 func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
 	project := m.project(ctx)
 	id := fmt.Sprintf("projects/%s/zones/%s/disks/disk-%d",
@@ -811,45 +954,76 @@ func (m *Mock) CreateVolume(ctx context.Context, cfg driver.VolumeConfig) (*driv
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteVolume(_ context.Context, id string) error {
-	vol, ok := m.volumes.Get(id)
-	if !ok {
+	var used *driver.VolumeInfo
+
+	found := m.volumes.UpdateOrDelete(id, func(vol *driver.VolumeInfo) (*driver.VolumeInfo, bool) {
+		if vol.State == stateInUse {
+			used = vol
+		}
+
+		return vol, used != nil
+	})
+	if !found {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
-	if vol.State == stateInUse {
-		return cerrors.Newf(cerrors.FailedPrecondition, "disk %q is attached", id)
+	if used != nil {
+		return m.diskInUse(used)
 	}
 
-	m.volumes.Delete(id)
-
 	return nil
+}
+
+// diskInUse is the refusal to delete an attached disk. It names the instance
+// when that still exists.
+func (m *Mock) diskInUse(vol *driver.VolumeInfo) error {
+	inst, ok := m.instances.Get(vol.AttachedTo)
+	if !ok {
+		return cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q is attached", vol.ID)
+	}
+
+	return netdriver.GCPInUse{
+		Kind:     "disk",
+		Resource: "projects/" + m.ownerOf(vol.Tags) + "/zones/" + vol.AvailabilityZone + "/disks/" + vol.Tags[driver.GCPDiskNameTag],
+		User: "projects/" + m.ownerOf(inst.Tags) + "/zones/" + inst.Tags[driver.GCPZoneTag] +
+			"/instances/" + inst.Tags[driver.GCPNameTag],
+	}.Refusal("")
 }
 
 func (m *Mock) DescribeVolumes(ctx context.Context, ids []string) ([]driver.VolumeInfo, error) {
 	return describeScoped(ctx, m, m.volumes, ids, func(v *driver.VolumeInfo) map[string]string { return v.Tags }), nil
 }
 
-// ResizeVolumeGCP grows the disk to sizeGb (a no-op when already that large).
-// GCP forbids shrinking, so the wire handler rejects smaller sizes before this
-// is reached. GCP-specific; reached via a type assertion from the GCE handler.
-func (m *Mock) ResizeVolumeGCP(volumeID string, sizeGb int) error {
+// ResizeVolumeGCP grows the disk to sizeGb. A disk never shrinks.
+//
+//cloudemu:operation compute
+func (m *Mock) ResizeVolumeGCP(_ context.Context, volumeID string, sizeGb int) error {
+	var opErr error
+
 	if !m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
-		clone := *old
-		if sizeGb > clone.Size {
-			clone.Size = sizeGb
+		if sizeGb < old.Size {
+			opErr = cerrors.New(cerrors.InvalidArgument, "disk size cannot be reduced")
+			return old
 		}
+
+		clone := *old
+		clone.Size = sizeGb
 
 		return &clone
 	}) {
 		return cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	return nil
+	return opErr
 }
 
-func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device string) error {
-	return m.AttachDiskGCP(instanceID, volumeID, device, false)
+//
+//cloudemu:operation compute
+func (m *Mock) AttachVolume(ctx context.Context, volumeID, instanceID, device string) error {
+	return m.AttachDiskGCP(ctx, instanceID, volumeID, device, false)
 }
 
 // AttachDiskGCP attaches an existing disk to an instance, flipping the driver
@@ -860,12 +1034,23 @@ func (m *Mock) AttachVolume(_ context.Context, volumeID, instanceID, device stri
 // never diverge. GCP-specific; reached via a type assertion from the GCE handler.
 // The read-modify-write runs inside memstore.Store.Update (write-locked) and is
 // copy-on-write, so a concurrent DescribeVolumes never races the mutation.
-func (m *Mock) AttachDiskGCP(instanceID, volumeID, device string, autoDelete bool) error {
+//
+// An empty device gets the default name.
+//
+//cloudemu:operation compute
+func (m *Mock) AttachDiskGCP(_ context.Context, instanceID, volumeID, device string, autoDelete bool) error {
 	var opErr error
+
+	if device == "" {
+		m.deviceNames.Lock()
+		defer m.deviceNames.Unlock()
+
+		device = m.defaultDevice(instanceID)
+	}
 
 	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
 		if old.State == stateInUse {
-			opErr = cerrors.Newf(cerrors.FailedPrecondition, "disk %q already attached", volumeID)
+			opErr = cerrors.NewReasonf(cerrors.FailedPrecondition, netdriver.GCPReasonResourceInUse, "disk %q already attached", volumeID)
 			return old
 		}
 
@@ -889,8 +1074,37 @@ func (m *Mock) AttachDiskGCP(instanceID, volumeID, device string, autoDelete boo
 	return opErr
 }
 
+// defaultDevice returns the name of the next disk of an instance. The disks an
+// instance was created with are attached in the order of its list.
+func (m *Mock) defaultDevice(instanceID string) string {
+	inst, ok := m.instances.Get(instanceID)
+	if !ok {
+		return ""
+	}
+
+	used := map[string]bool{}
+
+	for _, v := range m.volumes.All() {
+		if v.State == stateInUse && v.AttachedTo == instanceID {
+			used[v.Device] = true
+		}
+	}
+
+	listed, next := driver.GCPDisksOf(inst.Tags), len(used)
+	device := driver.GCPDeviceName(next < len(listed) && listed[next].Boot, inst.Tags[driver.GCPNameTag], next)
+
+	for used[device] {
+		next++
+		device = driver.GCPDeviceName(false, "", next)
+	}
+
+	return device
+}
+
 // DetachVolume detaches a persistent disk. instanceID/device are accepted for
 // driver-interface parity with AWS; GCP detaches by disk id alone.
+//
+//cloudemu:operation compute
 func (m *Mock) DetachVolume(_ context.Context, volumeID, _, _ string) error {
 	var opErr error
 
@@ -915,6 +1129,8 @@ func (m *Mock) DetachVolume(_ context.Context, volumeID, _, _ string) error {
 	return opErr
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*driver.SnapshotInfo, error) {
 	vol, ok := m.volumes.Get(cfg.VolumeID)
 	if !ok {
@@ -937,6 +1153,8 @@ func (m *Mock) CreateSnapshot(ctx context.Context, cfg driver.SnapshotConfig) (*
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
@@ -953,21 +1171,27 @@ func (m *Mock) DescribeSnapshots(ctx context.Context, ids []string) ([]driver.Sn
 // remove keys deleted on the disk's tag map (internal cloudemu tags are left
 // untouched; the wire layer only passes user labels). GCP-specific; reached via
 // a type assertion from the GCE wire handler for disks.setLabels.
-func (m *Mock) SetVolumeLabelsGCP(volumeID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetVolumeLabelsGCP(_ context.Context, volumeID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.volumes, volumeID, func(v *driver.VolumeInfo) *map[string]string { return &v.Tags },
 		set, remove, "disk")
 }
 
 // SetImageLabelsGCP replaces an image's user labels. GCP-specific; reached via a
 // type assertion from the GCE wire handler for images.setLabels.
-func (m *Mock) SetImageLabelsGCP(imageID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetImageLabelsGCP(_ context.Context, imageID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.images, imageID, func(v *driver.ImageInfo) *map[string]string { return &v.Tags },
 		set, remove, "image")
 }
 
 // SetSnapshotLabelsGCP replaces a snapshot's user labels. GCP-specific; reached
 // via a type assertion from the GCE wire handler for snapshots.setLabels.
-func (m *Mock) SetSnapshotLabelsGCP(snapshotID string, set map[string]string, remove []string) error {
+//
+//cloudemu:operation compute
+func (m *Mock) SetSnapshotLabelsGCP(_ context.Context, snapshotID string, set map[string]string, remove []string) error {
 	return setStoreLabels(m.snapshots, snapshotID, func(v *driver.SnapshotInfo) *map[string]string { return &v.Tags },
 		set, remove, "snapshot")
 }
@@ -1029,7 +1253,9 @@ func mergeTags(src, set map[string]string, remove []string) map[string]string {
 	return out
 }
 
+//
 //nolint:gocritic // hugeParam: cfg mirrors the driver-interface signature.
+//cloudemu:operation compute
 func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver.ImageInfo, error) {
 	// GCP images are created from a disk, snapshot, or import, not from a
 	// source instance. An empty InstanceID is one of those source-based paths,
@@ -1056,6 +1282,8 @@ func (m *Mock) CreateImage(ctx context.Context, cfg driver.ImageConfig) (*driver
 	return &result, nil
 }
 
+//
+//cloudemu:operation compute
 func (m *Mock) DeregisterImage(_ context.Context, id string) error {
 	if !m.images.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "image %q not found", id)

@@ -34,8 +34,8 @@ type invokeFixture struct {
 func newInvokeFixture(t *testing.T) invokeFixture {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP(config.WithContainerEngine(nil))
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo-project"), config.WithContainerEngine(nil))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Operations: cloud.Operations}))
 	t.Cleanup(ts.Close)
 
 	sdk, err := run.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())

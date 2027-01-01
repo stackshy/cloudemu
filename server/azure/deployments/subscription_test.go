@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/storage/armstorage"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 const subRG = "rg-from-sub"
@@ -107,13 +109,13 @@ func TestSubscriptionScopeDeployCreatesGroupAndNestedDeployment(t *testing.T) {
 		t.Errorf("group id output = %v", v)
 	}
 
-	rgs, _ := armresources.NewResourceGroupsClient(testSub, fakeCred{}, e.opts)
+	rgs, _ := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	g, err := rgs.Get(e.ctx, subRG, nil)
 	if err != nil || *g.Tags["made"] != "by-sub" {
 		t.Fatalf("resource group not created: %v", err)
 	}
 
-	sa, _ := armstorage.NewAccountsClient(testSub, fakeCred{}, e.opts)
+	sa, _ := armstorage.NewAccountsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = sa.GetProperties(e.ctx, subRG, "subscopesa1", nil); err != nil {
 		t.Errorf("nested deployment did not create the account: %v", err)
 	}
@@ -184,14 +186,14 @@ func TestSubscriptionScopeLifecycle(t *testing.T) {
 		t.Errorf("deployment still exists after delete")
 	}
 
-	rgs, _ := armresources.NewResourceGroupsClient(testSub, fakeCred{}, e.opts)
+	rgs, _ := armresources.NewResourceGroupsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	if _, err = rgs.Get(e.ctx, subRG, nil); err != nil {
 		t.Errorf("deleting a deployment removed its resource group: %v", err)
 	}
 }
 
 func armOps(e *env) []*armresources.DeploymentOperation {
-	c, _ := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	c, _ := armresources.NewDeploymentOperationsClient(testSub, sdkconfig.AzureCredential(), e.opts)
 	pg := c.NewListAtSubscriptionScopePager("life", nil)
 
 	var all []*armresources.DeploymentOperation

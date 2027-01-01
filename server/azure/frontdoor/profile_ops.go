@@ -43,27 +43,27 @@ func (h *Handler) getProfile(w http.ResponseWriter, r *http.Request, rp *azurear
 }
 
 // updateProfileTags handles PATCH .../profiles/{name} (Profiles.Update). Real
-// armcdn Update REPLACES the tag collection wholesale (an omitted existing key is
-// dropped); every other property is left untouched. A request with tags entirely
-// omitted (nil map) is a no-op.
+// armcdn Update REPLACES the tag collection wholesale when tags are supplied
+// (an omitted existing key is dropped) and updates originResponseTimeoutSeconds
+// when named in properties; every other field is left untouched.
 func (h *Handler) updateProfileTags(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body profileJSON
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	stored, err := h.fd.GetProfile(r.Context(), rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
+	upd := fddriver.AzureFrontDoorProfileUpdate{
+		Tags: body.Tags,
 	}
 
-	replaced := *stored
-	if body.Tags != nil {
-		replaced.Tags = body.Tags
+	if raw, ok := body.Properties[originResponseTimeoutKey]; ok && raw != nil {
+		if n, isNum := raw.(float64); isNum {
+			v := int(n)
+			upd.OriginResponseTimeoutSeconds = &v
+		}
 	}
 
-	updated, _, err := h.fd.CreateOrUpdateProfile(r.Context(), rp.ResourceGroup, rp.ResourceName, replaced)
+	updated, err := h.fd.UpdateProfile(r.Context(), rp.ResourceGroup, rp.ResourceName, upd)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

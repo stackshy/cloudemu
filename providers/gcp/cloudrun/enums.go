@@ -88,7 +88,7 @@ func checkServiceEnums(cfg *driver.ServiceConfig) error {
 		return err
 	}
 
-	cfg.Traffic = cloneTraffic(cfg.Traffic)
+	cfg.Traffic = slices.Clone(cfg.Traffic)
 
 	for i := range cfg.Traffic {
 		if err := trafficTypeEnum().check("service.traffic["+strconv.Itoa(i)+"].type", &cfg.Traffic[i].Type); err != nil {

@@ -9,7 +9,7 @@ terraform {
 
 variable "private_key_path" {
   type        = string
-  description = "API signing key the test generates; serve does not check the signature"
+  description = "API signing key the test generates and seeds for the user"
 }
 
 variable "fingerprint" {

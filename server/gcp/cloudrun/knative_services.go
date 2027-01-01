@@ -86,6 +86,8 @@ func (h *Handler) knReplaceService(w http.ResponseWriter, r *http.Request, k *kn
 		return
 	}
 
+	k = k.labeled(body.Metadata.Labels)
+
 	existing, err := h.knService(r, k)
 	if err != nil {
 		writeErr(w, err)
@@ -118,7 +120,7 @@ func (h *Handler) knDeleteService(w http.ResponseWriter, r *http.Request, k *knR
 		return
 	}
 
-	h.forgetService(svc, opts.ValidateOnly)
+	h.forgetService(r.Context(), svc, opts.ValidateOnly)
 
 	writeJSON(w, http.StatusOK, knStatus())
 }

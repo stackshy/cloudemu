@@ -4,13 +4,10 @@ package driver
 import (
 	"context"
 	"fmt"
-	"maps"
-	"sort"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
 
@@ -150,9 +147,9 @@ type UpdateItemInput struct {
 	UpdateExpression string
 	ExprNames        map[string]string
 	ExprValues       map[string]any
-	// AttributeUpdates marks Actions as DynamoDB's legacy AttributeUpdates
-	// parameter, which also allows ADD and DELETE.
-	AttributeUpdates bool
+	// AttributeUpdates is DynamoDB's legacy way to state an update by attribute
+	// name. A request has either this or an UpdateExpression.
+	AttributeUpdates map[string]AttributeUpdate
 }
 
 // ApplyUpdate applies input's update to a caller-owned copy of item, mutating
@@ -243,9 +240,9 @@ type QueryInput struct {
 	// ALL_PROJECTED_ATTRIBUTES, so the driver still trims to the projected set.
 	ProjectionRequested bool
 
-	// Deprecated: never implemented; use SortDescending. Retained so
-	// existing constructors keep compiling.
-	ScanForward bool
+	// Select is the DynamoDB Select mode, any mode when empty. The caller
+	// shapes the items by it.
+	Select string
 }
 
 // ScanInput configures a scan operation.
@@ -276,6 +273,9 @@ type ScanInput struct {
 	// the driver expose the full base item so non-projected attributes can be
 	// fetched, matching real DynamoDB.
 	ProjectionRequested bool
+
+	// Select is the DynamoDB Select mode; see QueryInput.Select.
+	Select string
 
 	// Segment/TotalSegments select one shard of a parallel scan. When
 	// TotalSegments is non-nil the scan returns only the items whose stable
@@ -347,6 +347,9 @@ type AccountAttributes struct {
 	// DisableKeyBasedMetadataWriteAccess mirrors the ARM property of the same
 	// name: when true, account keys cannot change databases or containers.
 	DisableKeyBasedMetadataWriteAccess bool
+	// DisableLocalAuth mirrors the ARM property of the same name: when true,
+	// the data plane takes Entra tokens only and refuses the account keys.
+	DisableLocalAuth bool
 	// PublicNetworkAccess mirrors the ARM property of the same name (Enabled /
 	// Disabled). Empty means the account uses Azure's Enabled default.
 	PublicNetworkAccess string
@@ -378,6 +381,8 @@ type TableAttributes interface {
 }
 
 // Database is the interface that database provider implementations must satisfy.
+//
+//cloudemu:primary
 type Database interface {
 	CreateTable(ctx context.Context, config TableConfig) error
 	DeleteTable(ctx context.Context, name string) error
@@ -497,62 +502,6 @@ func toFloat(v any) (float64, bool) {
 	return 0, false
 }
 
-// SortByFields stably orders items by the given attribute fields in order
-// (typically partition key, then sort key), comparing values type-aware via
-// CompareValues. A stable, deterministic ordering is what keeps offset-based
-// page tokens from internal/pagination valid across calls.
-func SortByFields(items []map[string]any, fields ...string) {
-	sort.SliceStable(items, func(i, j int) bool {
-		for _, f := range fields {
-			if f == "" {
-				continue
-			}
-			if c := CompareValues(items[i][f], items[j][f]); c != 0 {
-				return c < 0
-			}
-		}
-		return false
-	})
-}
-
-// PageByKey slices one page out of a stably-ordered result set using
-// key-based continuation: the page starts after the item whose identity
-// matches startKey. A startKey that matches no item is an error: silently
-// restarting from the beginning would re-serve consumed items.
-func PageByKey(
-	items []map[string]any,
-	startKey map[string]any,
-	limit int,
-	identity func(map[string]any) string,
-) (page []map[string]any, more bool, err error) {
-	if limit <= 0 {
-		limit = 100
-	}
-
-	start := 0
-	if len(startKey) > 0 {
-		want := identity(startKey)
-		found := false
-		for i, it := range items {
-			if identity(it) == want {
-				start = i + 1
-				found = true
-				break
-			}
-		}
-		if !found {
-			return nil, false, fmt.Errorf("start key matches no item")
-		}
-	}
-
-	end := start + limit
-	if end > len(items) {
-		end = len(items)
-	}
-
-	return items[start:end], end < len(items), nil
-}
-
 // KeyAttributes extracts the named fields from an item: the shape handed
 // back as LastEvaluatedKey. Empty field names are skipped.
 func KeyAttributes(item map[string]any, fields ...string) map[string]any {
@@ -564,69 +513,6 @@ func KeyAttributes(item map[string]any, fields ...string) map[string]any {
 		if v, ok := item[f]; ok {
 			out[f] = v
 		}
-	}
-	return out
-}
-
-// PageOrdered is the one paging path for query/scan results: it stably
-// orders matched items by the table keys, optionally reverses for
-// descending queries, then slices one page: key-based continuation when
-// startKey is set, offset tokens otherwise. LastEvaluatedKey is populated
-// whenever more items remain, on both paths.
-// orderPK/orderSK are the fields to order by (the index keys for GSI
-// queries); keyFields is the LastEvaluatedKey shape (base table keys, plus
-// the index keys for GSI queries, matching real DynamoDB).
-func PageOrdered(
-	matched []map[string]any,
-	orderPK, orderSK string,
-	keyFields []string,
-	limit int,
-	pageToken string,
-	startKey map[string]any,
-	descending bool,
-	identity func(map[string]any) string,
-) (*QueryResult, error) {
-	SortByFields(matched, orderPK, orderSK)
-
-	if descending {
-		for i, j := 0, len(matched)-1; i < j; i, j = i+1, j-1 {
-			matched[i], matched[j] = matched[j], matched[i]
-		}
-	}
-
-	if len(startKey) > 0 {
-		items, more, err := PageByKey(matched, startKey, limit, identity)
-		if err != nil {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid ExclusiveStartKey")
-		}
-
-		res := &QueryResult{Items: cloneItems(items), Count: len(items)}
-		if more && len(items) > 0 {
-			res.LastEvaluatedKey = KeyAttributes(items[len(items)-1], keyFields...)
-		}
-		return res, nil
-	}
-
-	page, err := pagination.Paginate(matched, pageToken, limit)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	res := &QueryResult{Items: cloneItems(page.Items), Count: len(page.Items), NextPageToken: page.NextPageToken}
-	if page.HasMore && len(page.Items) > 0 {
-		res.LastEvaluatedKey = KeyAttributes(page.Items[len(page.Items)-1], keyFields...)
-	}
-	return res, nil
-}
-
-// cloneItems shallow-copies each result item so callers mutating top-level
-// keys of what they receive cannot corrupt the store. Nested map/slice
-// values are still shared; deep-copying arbitrary attribute trees is a
-// deliberate non-goal (documented limitation).
-func cloneItems(items []map[string]any) []map[string]any {
-	out := make([]map[string]any, len(items))
-	for i, it := range items {
-		out[i] = maps.Clone(it)
 	}
 	return out
 }

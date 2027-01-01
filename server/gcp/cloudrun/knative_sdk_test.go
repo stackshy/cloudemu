@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -303,14 +304,14 @@ func TestSDKKnativeTaskRunningState(t *testing.T) {
 // the documented apiVersion and kind, the namespace of the request's project (by
 // ID or number) and, on replace, the name of the service it replaces.
 func TestSDKKnativeManifestIdentity(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(project))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun}))
 	t.Cleanup(ts.Close)
 
 	services := v1Client(t, ts.URL).Namespaces.Services
 	ctx := context.Background()
 	ns := "namespaces/" + project
-	number := cloud.ResourceManager.Get(project).Number
+	number := cloud.ResourceManager.NumberForID(project)
 
 	bad := []struct {
 		name, want string

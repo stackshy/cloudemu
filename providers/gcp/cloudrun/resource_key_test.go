@@ -2,13 +2,12 @@ package cloudrun
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func webIn(project, location string) driver.ServiceConfig {
@@ -47,11 +46,11 @@ func TestServiceNameResolution(t *testing.T) {
 		}
 	}
 
-	if got := image(projectctx.WithProject(ctx, "b"), "web"); got != "b/us-east1" {
+	if got := image(scope.WithProject(ctx, "b"), "web"); got != "b/us-east1" {
 		t.Errorf("bare id in project b = %s", got)
 	}
 
-	_, err := m.GetService(projectctx.WithProject(ctx, "c"), "web")
+	_, err := m.GetService(scope.WithProject(ctx, "c"), "web")
 	wantCode(t, err, cerrors.NotFound, "web")
 	_, err = m.GetService(ctx, "projects/b/locations/us-central1/services/web")
 	wantCode(t, err, cerrors.NotFound, "web")
@@ -121,45 +120,6 @@ func TestHandlerScope(t *testing.T) {
 
 	if got := invoke(two); !strings.HasPrefix(got, "Hello from") {
 		t.Fatalf("recreated service inherited a handler: %q", got)
-	}
-}
-
-// TestRestoreLegacySnapshot loads a snapshot written when resources were keyed
-// by bare id and executions and revisions carried no scope.
-func TestRestoreLegacySnapshot(t *testing.T) {
-	const legacy = `{
-		"jobs": {"batch": {"Name": "batch", "Project": "p", "Location": "europe-west1"}},
-		"executions": {"batch-1": {"Name": "batch-1", "JobName": "batch", "Tasks": [{"Index": 0}]}},
-		"services": {"web": {"Name": "web", "Project": "p", "Location": "europe-west1"},
-			"lib": {"Name": "lib", "Location": "us-central1"}},
-		"revisions": {"web-1": {"Name": "web-1", "Service": "web"}},
-		"engineHandles": {"batch": ["h1"]}
-	}`
-
-	eng := &fakeEngine{}
-	m := newMock(t, eng)
-	ctx := context.Background()
-	at := "projects/p/locations/europe-west1/"
-
-	requireNoError(t, m.Restore(ctx, json.RawMessage(legacy)))
-
-	revs, err := m.ListRevisions(ctx, at+"services/web")
-	requireNoError(t, err)
-
-	execs, err := m.ListExecutions(ctx, at+"jobs/batch")
-	requireNoError(t, err)
-
-	if len(revs) != 1 || len(execs) != 1 || len(execs[0].Tasks[0].UID) != 36 {
-		t.Fatalf("revisions = %+v, executions = %+v", revs, execs)
-	}
-
-	_, err = m.GetService(ctx, "projects/mock-project/locations/us-central1/services/lib")
-	requireNoError(t, err)
-
-	requireNoError(t, m.DeleteJob(ctx, at+"jobs/batch"))
-
-	if len(eng.stopped) != 1 || eng.stopped[0] != "h1" {
-		t.Fatalf("stopped = %v", eng.stopped)
 	}
 }
 

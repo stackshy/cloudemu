@@ -54,18 +54,29 @@ type ModelConfig struct {
 	RoleARN    string
 	Containers []ContainerDefinition
 	Pipeline   bool
-	Tags       []Tag
+	// NetworkIsolation keeps the containers off the network.
+	NetworkIsolation bool
+	VPC              *VPCConfig
+	Tags             []Tag
+}
+
+// VPCConfig is the VPC the containers of a model run in.
+type VPCConfig struct {
+	SecurityGroupIDs []string
+	Subnets          []string
 }
 
 // Model describes a created model (a static metadata record, no status).
 type Model struct {
-	ModelName    string
-	ModelARN     string
-	RoleARN      string
-	Containers   []ContainerDefinition
-	Pipeline     bool
-	CreationTime string
-	Tags         []Tag
+	ModelName        string
+	ModelARN         string
+	RoleARN          string
+	Containers       []ContainerDefinition
+	Pipeline         bool
+	NetworkIsolation bool
+	VPC              *VPCConfig
+	CreationTime     string
+	Tags             []Tag
 }
 
 // ProductionVariant is one instance-backed serving variant.
@@ -91,7 +102,22 @@ type EndpointConfigSpec struct {
 	ProductionVariants []ProductionVariant
 	Serverless         *ServerlessConfig
 	AsyncOutputS3URI   string
+	KMSKeyID           string
+	DataCapture        *DataCaptureConfig
 	Tags               []Tag
+}
+
+// DataCaptureConfig says how much of the traffic of an endpoint is stored, and
+// where.
+type DataCaptureConfig struct {
+	EnableCapture             bool
+	InitialSamplingPercentage int
+	DestinationS3URI          string
+	KMSKeyID                  string
+	// CaptureModes holds Input, Output or both.
+	CaptureModes     []string
+	CSVContentTypes  []string
+	JSONContentTypes []string
 }
 
 // EndpointConfig is a static endpoint configuration record.
@@ -101,6 +127,8 @@ type EndpointConfig struct {
 	ProductionVariants []ProductionVariant
 	Serverless         *ServerlessConfig
 	AsyncOutputS3URI   string
+	KMSKeyID           string
+	DataCapture        *DataCaptureConfig
 	CreationTime       string
 	Tags               []Tag
 }
@@ -171,7 +199,7 @@ type Endpoint struct {
 	// Pending is set only while the endpoint is Creating or Updating.
 	Pending *PendingDeployment
 	// LastDeploymentConfig echoes the most recent DeploymentConfig verbatim.
-	LastDeploymentConfig json.RawMessage
+	LastDeploymentConfig json.RawMessage `json:",omitempty"`
 }
 
 // UpdateEndpointSpec describes an UpdateEndpoint request.

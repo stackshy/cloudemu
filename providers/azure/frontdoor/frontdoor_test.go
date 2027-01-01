@@ -176,3 +176,68 @@ func TestListChildrenScopedToProfile(t *testing.T) {
 		t.Errorf("endpoints for p-1 = %+v, want exactly one scoped to p-1", eps)
 	}
 }
+
+func TestUpdateProfile(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	// Missing profile returns NotFound.
+	timeout60 := 60
+
+	if _, err := m.UpdateProfile(ctx, rg, "missing", driver.AzureFrontDoorProfileUpdate{
+		OriginResponseTimeoutSeconds: &timeout60,
+	}); !cerrors.IsNotFound(err) {
+		t.Fatalf("update missing profile err = %v, want NotFound", err)
+	}
+
+	_, _, err := m.CreateOrUpdateProfile(ctx, rg, profile, driver.AzureFrontDoorProfile{
+		Location:   "global",
+		SKUName:    "Standard_AzureFrontDoor",
+		Tags:       map[string]string{"env": "prod"},
+		OtherProps: map[string]any{"customProp": "keep"},
+	})
+	requireNoError(t, err, "create profile")
+
+	// Update timeout only: preserves tags and other properties.
+	updated, err := m.UpdateProfile(ctx, rg, profile, driver.AzureFrontDoorProfileUpdate{
+		OriginResponseTimeoutSeconds: &timeout60,
+	})
+	requireNoError(t, err, "update timeout")
+
+	if updated.OtherProps["originResponseTimeoutSeconds"] != 60 {
+		t.Errorf("timeout = %v, want 60", updated.OtherProps["originResponseTimeoutSeconds"])
+	}
+
+	if updated.OtherProps["customProp"] != "keep" {
+		t.Errorf("customProp = %v, want keep", updated.OtherProps["customProp"])
+	}
+
+	if updated.Tags["env"] != "prod" {
+		t.Errorf("tags = %v, want {env:prod}", updated.Tags)
+	}
+
+	// Update tags only: replaces tags wholesale, preserves timeout.
+	newTags := map[string]string{"env": "dev"}
+	updated, err = m.UpdateProfile(ctx, rg, profile, driver.AzureFrontDoorProfileUpdate{
+		Tags: newTags,
+	})
+	requireNoError(t, err, "update tags")
+
+	// Mutating caller's tags map must not affect stored profile.
+	newTags["env"] = "mutated"
+
+	if updated.Tags["env"] != "dev" || len(updated.Tags) != 1 {
+		t.Errorf("tags = %v, want {env:dev}", updated.Tags)
+	}
+
+	if updated.OtherProps["originResponseTimeoutSeconds"] != 60 {
+		t.Errorf("timeout after tags-only update = %v, want 60", updated.OtherProps["originResponseTimeoutSeconds"])
+	}
+
+	got, err := m.GetProfile(ctx, rg, profile)
+	requireNoError(t, err, "get profile")
+
+	if got.Tags["env"] != "dev" {
+		t.Errorf("stored tag mutated to %q; clone not isolated", got.Tags["env"])
+	}
+}

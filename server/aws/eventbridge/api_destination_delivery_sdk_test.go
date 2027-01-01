@@ -5,17 +5,18 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awseb "github.com/aws/aws-sdk-go-v2/service/eventbridge"
 	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -124,12 +125,19 @@ func TestSDKAPIDestinationTargetDelivers(t *testing.T) {
 // it does on a reset or shutdown, so no call stays open at the endpoint; no
 // call reaches it afterwards, and PutEvents after the close still answers.
 func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
-	var calls, open atomic.Int32
+	// inFlight is how many deliveries the provider runs at once, before is the
+	// detail type of the events put before the close, after of those put later.
+	const inFlight, before, after = 64, "before-close", "after-close"
+
+	var calls, open, late atomic.Int32
 
 	done := make(chan struct{})
 	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Read the body first: the server sees the caller hang up only then.
-		_, _ = io.Copy(io.Discard, r.Body)
+		body, _ := io.ReadAll(r.Body)
+		if strings.Contains(string(body), after) {
+			late.Add(1)
+		}
 
 		calls.Add(1)
 		open.Add(1)
@@ -154,7 +162,7 @@ func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
 	t.Cleanup(ts.Close)
 
 	eb := awseb.NewFromConfig(aws.Config{
-		Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""), BaseEndpoint: aws.String(ts.URL),
+		Region: "us-east-1", Credentials: sdkconfig.AWS("", "", "test", "test", "").Credentials, BaseEndpoint: aws.String(ts.URL),
 	})
 	ctx := context.Background()
 
@@ -186,10 +194,10 @@ func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
 		t.Fatalf("PutTargets: %v", err)
 	}
 
-	put := func() {
+	put := func(detailType string) {
 		entries := make([]ebtypes.PutEventsRequestEntry, 10)
 		for i := range entries {
-			entries[i] = ebtypes.PutEventsRequestEntry{Source: aws.String("app"), DetailType: aws.String("t"), Detail: aws.String(`{}`)}
+			entries[i] = ebtypes.PutEventsRequestEntry{Source: aws.String("app"), DetailType: aws.String(detailType), Detail: aws.String(`{}`)}
 		}
 
 		if _, err := eb.PutEvents(ctx, &awseb.PutEventsInput{Entries: entries}); err != nil {
@@ -198,7 +206,7 @@ func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
 	}
 
 	for range 10 {
-		put()
+		put(before)
 	}
 
 	for deadline := time.Now().Add(5 * time.Second); calls.Load() == 0; time.Sleep(5 * time.Millisecond) {
@@ -226,12 +234,16 @@ func TestSDKAPIDestinationStopsWhenProviderCloses(t *testing.T) {
 		}
 	}
 
-	got := calls.Load()
-
-	put()
+	put(after)
 	time.Sleep(200 * time.Millisecond)
 
-	if n := calls.Load(); n != got {
-		t.Fatalf("%d API destination calls after Close", n-got)
+	// A canceled call that was already sent may be read by the endpoint only
+	// now, so the count may still grow, but not past the calls in flight.
+	if n := late.Load(); n > 0 {
+		t.Fatalf("%d API destination calls for events put after Close", n)
+	}
+
+	if n := calls.Load(); n > inFlight {
+		t.Fatalf("%d API destination calls, want at most the %d in flight: Close did not drop the queue", n, inFlight)
 	}
 }

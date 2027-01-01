@@ -69,3 +69,73 @@ func TestCreateEnvironmentEmptyBody(t *testing.T) {
 		}
 	}
 }
+
+// The worker limits are checked by the server, so the SDK sees the refusal as
+// the modeled ValidationException, a refused create stores nothing, and a
+// refused update leaves the environment as it was.
+func TestSDKWorkerLimitsValidation(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+
+	above := createInput("above")
+	above.MinWorkers = aws.Int32(9)
+	above.MaxWorkers = aws.Int32(2)
+
+	_, err := c.CreateEnvironment(ctx, above)
+
+	var ve *mwtypes.ValidationException
+	if !errors.As(err, &ve) {
+		t.Fatalf("create 9/2: got %v, want ValidationException", err)
+	}
+
+	list, err := c.ListEnvironments(ctx, &awsmwaa.ListEnvironmentsInput{})
+	if err != nil {
+		t.Fatalf("ListEnvironments: %v", err)
+	}
+
+	if len(list.Environments) != 0 {
+		t.Fatalf("refused create stored %v", list.Environments)
+	}
+
+	if _, err := c.CreateEnvironment(ctx, createInput("partial")); err != nil {
+		t.Fatalf("create 1/10: %v", err)
+	}
+
+	tooHigh := int32(11)
+	if _, err := c.UpdateEnvironment(ctx, &awsmwaa.UpdateEnvironmentInput{
+		Name: aws.String("partial"), MinWorkers: &tooHigh,
+	}); !errors.As(err, &ve) {
+		t.Fatalf("update MinWorkers 11: got %v, want ValidationException", err)
+	}
+
+	got, err := c.GetEnvironment(ctx, &awsmwaa.GetEnvironmentInput{Name: aws.String("partial")})
+	if err != nil {
+		t.Fatalf("GetEnvironment: %v", err)
+	}
+
+	if aws.ToInt32(got.Environment.MinWorkers) != 1 || aws.ToInt32(got.Environment.MaxWorkers) != 10 {
+		t.Fatalf("refused update changed the workers: %d/%d, want 1/10",
+			aws.ToInt32(got.Environment.MinWorkers), aws.ToInt32(got.Environment.MaxWorkers))
+	}
+
+	two := int32(2)
+	if _, err := c.UpdateEnvironment(ctx, &awsmwaa.UpdateEnvironmentInput{
+		Name: aws.String("partial"), MinWorkers: &two,
+	}); err != nil {
+		t.Fatalf("update MinWorkers 2: %v", err)
+	}
+}
+
+// The refusal is a 400 ValidationException on the wire, not only in the
+// provider.
+func TestCreateEnvironmentWorkerLimitsAre400(t *testing.T) {
+	srv := awsserver.New(awsserver.Drivers{MWAA: cloudemu.NewAWS().MWAA})
+	body := `{"ExecutionRoleArn":"arn:aws:iam::123456789012:role/r","SourceBucketArn":"arn:aws:s3:::b","DagS3Path":"dags","NetworkConfiguration":{"SubnetIds":["subnet-1","subnet-2"]},"MinWorkers":9,"MaxWorkers":2}`
+
+	w := httptest.NewRecorder()
+	srv.ServeHTTP(w, httptest.NewRequest(http.MethodPut, "/environments/env", strings.NewReader(body)))
+
+	if w.Code != http.StatusBadRequest || w.Header().Get("X-Amzn-Errortype") != "ValidationException" {
+		t.Fatalf("got %d %s, want 400 ValidationException", w.Code, w.Header().Get("X-Amzn-Errortype"))
+	}
+}

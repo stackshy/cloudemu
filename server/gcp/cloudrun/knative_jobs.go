@@ -226,6 +226,8 @@ func (h *Handler) knWriteJob(w http.ResponseWriter, r *http.Request, k *knReques
 	write := h.cr.CreateJob
 
 	if replace {
+		k = k.labeled(body.Metadata.Labels)
+
 		existing, err := h.knJob(r, k)
 		if err != nil {
 			writeErr(w, err)
@@ -263,7 +265,7 @@ func (h *Handler) knDeleteJob(w http.ResponseWriter, r *http.Request, k *knReque
 		return
 	}
 
-	h.forgetJob(job, opts.ValidateOnly)
+	h.forgetJob(r.Context(), job, opts.ValidateOnly)
 
 	writeJSON(w, http.StatusOK, knStatus())
 }

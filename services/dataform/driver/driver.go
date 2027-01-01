@@ -67,10 +67,31 @@ type RepositoryConfig struct {
 
 // Dataform is the control-plane interface a provider implements. Every method is
 // synchronous.
+//
+//cloudemu:primary
 type Dataform interface {
 	CreateRepository(ctx context.Context, cfg *RepositoryConfig) (*Repository, error)
 	GetRepository(ctx context.Context, project, location, id string) (*Repository, error)
 	ListRepositories(ctx context.Context, project, location string) ([]Repository, error)
 	PatchRepository(ctx context.Context, cfg *RepositoryConfig, mask []string) (*Repository, error)
 	DeleteRepository(ctx context.Context, project, location, id string) error
+
+	// OwnsRepository reports whether the named repository exists and
+	// HasRepositories whether the project and location hold one. The server
+	// routes the repositories path, shared with Artifact Registry and Secure
+	// Source Manager, by them.
+	OwnsRepository(project, location, id string) bool
+	HasRepositories(project, location string) bool
+
+	// GetConfig returns the settings of a location, empty until they are set.
+	GetConfig(ctx context.Context, project, location string) (*Config, error)
+	// UpdateConfig writes the fields of cfg that mask names, all when empty.
+	UpdateConfig(ctx context.Context, cfg *Config, mask []string) (*Config, error)
+}
+
+// Config is the Dataform settings of a project's location.
+type Config struct {
+	Project           string
+	Location          string
+	DefaultKMSKeyName string
 }

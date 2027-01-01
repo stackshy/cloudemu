@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/databricks/armdatabricks"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // newPLRoundtripClient builds a PrivateLinkResourcesClient wired to the emulator.
@@ -13,7 +15,7 @@ func newPLRoundtripClient(t *testing.T) *armdatabricks.PrivateLinkResourcesClien
 
 	opts, sub := newARMOptions(t)
 
-	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -25,7 +27,7 @@ func TestSDKPrivateLinkResourceList(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -79,7 +81,7 @@ func TestSDKPrivateLinkResourceGet(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -112,7 +114,7 @@ func TestSDKPrivateLinkResourceGetUnknown(t *testing.T) {
 	opts, sub := newARMOptions(t)
 	seedWorkspace(t, opts, testRG, testWS)
 
-	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, fakeCred{}, opts)
+	client, err := armdatabricks.NewPrivateLinkResourcesClient(sub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

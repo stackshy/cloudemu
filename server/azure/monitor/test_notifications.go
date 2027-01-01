@@ -5,8 +5,9 @@ import (
 	"strings"
 	"time"
 
-	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	insightsdriver "github.com/stackshy/cloudemu/v2/services/insights/driver"
 )
 
 const (
@@ -22,18 +23,18 @@ func (h *Handler) serveActionGroupChild(w http.ResponseWriter, r *http.Request, 
 	switch {
 	case strings.EqualFold(rp.SubResource, subCreateNotifications) && rp.SubResourceName == "":
 		if r.Method != http.MethodPost {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return true
 		}
 
 		h.createNotifications(w, r, rp)
 	case strings.EqualFold(rp.SubResource, subNotificationStatus) && rp.SubResourceName != "":
 		if r.Method != http.MethodGet {
-			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 			return true
 		}
 
-		h.notificationStatus(w, rp)
+		h.notificationStatus(w, r, rp)
 	default:
 		return false
 	}
@@ -44,20 +45,16 @@ func (h *Handler) serveActionGroupChild(w http.ResponseWriter, r *http.Request, 
 // createNotifications answers 202 Accepted with a Location to poll, the way
 // Action Groups - Create Notifications At Action Group Resource Level does.
 func (h *Handler) createNotifications(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	st, _ := lookupType(insightsprov.ProviderInsights, typeActionGroup)
-	if _, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, typeActionGroup, rp.ResourceName); !ok {
-		writeNotFound(w, rp, st)
-		return
-	}
+	st, _ := lookupType(insightsdriver.ProviderInsights, typeActionGroup)
 
 	var body map[string]any
-	if !azurearm.DecodeJSON(w, r, &body) {
+	if !azurearm.DecodeJSONFor(w, r, &body, func() bool { return h.exists(w, r, rp, st) }) {
 		return
 	}
 
-	n, err := h.store.CreateTestNotification(actionGroupID(rp), body)
+	n, err := h.tests.CreateTestNotification(r.Context(), refOf(rp, st), body)
 	if err != nil {
-		writeErr(w, err)
+		writeResourceErr(w, rp, st, err)
 		return
 	}
 
@@ -66,7 +63,7 @@ func (h *Handler) createNotifications(w http.ResponseWriter, r *http.Request, rp
 		base = "https://" + r.Host
 	}
 
-	agID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, insightsprov.ProviderInsights, typeActionGroup, rp.ResourceName)
+	agID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, insightsdriver.ProviderInsights, typeActionGroup, rp.ResourceName)
 	loc := base + agID + "/" + subNotificationStatus + "/" + n.ID
 
 	if v := r.URL.Query().Get("api-version"); v != "" {
@@ -78,10 +75,12 @@ func (h *Handler) createNotifications(w http.ResponseWriter, r *http.Request, rp
 	w.WriteHeader(http.StatusAccepted)
 }
 
-func (h *Handler) notificationStatus(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	n, ok := h.store.TestNotificationByID(rp.SubResourceName)
-	if !ok || !strings.EqualFold(n.ActionGroupID, actionGroupID(rp)) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The notification '"+rp.SubResourceName+"' was not found.")
+func (h *Handler) notificationStatus(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	st, _ := lookupType(insightsdriver.ProviderInsights, typeActionGroup)
+
+	n, err := h.tests.GetTestNotification(r.Context(), refOf(rp, st), rp.SubResourceName)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 

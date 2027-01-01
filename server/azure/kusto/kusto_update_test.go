@@ -10,6 +10,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/kusto/armkusto"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKKustoClusterUpdate drives the cluster PATCH (ClustersClient.Update):
@@ -19,7 +21,7 @@ func TestSDKKustoClusterUpdate(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -79,7 +81,7 @@ func TestSDKKustoClusterUpdateMissing(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -97,14 +99,14 @@ func TestSDKKustoDatabaseUpdate(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
 
 	createCluster(t, ctx, clusters)
 
-	databases, err := armkusto.NewDatabasesClient(subID, fakeCred{}, clientOpts(ts))
+	databases, err := armkusto.NewDatabasesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewDatabasesClient: %v", err)
 	}
@@ -148,14 +150,14 @@ func TestSDKKustoDatabaseUpdateMissing(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
 
 	createCluster(t, ctx, clusters)
 
-	databases, err := armkusto.NewDatabasesClient(subID, fakeCred{}, clientOpts(ts))
+	databases, err := armkusto.NewDatabasesClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewDatabasesClient: %v", err)
 	}
@@ -176,7 +178,7 @@ func TestSDKKustoClusterNameTakenInSameLocation(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}
@@ -232,7 +234,7 @@ func TestSDKKustoClusterLocationCannotChange(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
-	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	clusters, err := armkusto.NewClustersClient(subID, sdkconfig.AzureCredential(), clientOpts(ts))
 	if err != nil {
 		t.Fatalf("NewClustersClient: %v", err)
 	}

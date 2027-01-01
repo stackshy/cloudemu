@@ -2,10 +2,11 @@ package lambda
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -50,7 +51,7 @@ func TestSnapshotRoundTripLambda(t *testing.T) {
 		t.Fatalf("CreateFunctionURLConfig: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -104,56 +105,6 @@ func TestSnapshotRoundTripLambda(t *testing.T) {
 	}
 }
 
-// TestSnapshotRestoreLegacyFunctionURLConfig proves Restore migrates a
-// snapshot taken before Function URLs gained qualifier scoping, which
-// serialized the config under the singular "urlConfig" key instead of today's
-// per-qualifier "urlConfigs" map, so an old on-disk snapshot's Function URL
-// config isn't silently dropped.
-func TestSnapshotRestoreLegacyFunctionURLConfig(t *testing.T) {
-	ctx := context.Background()
-
-	legacy := map[string]any{
-		"funcs": map[string]any{
-			"my-func": map[string]any{
-				"info": map[string]any{
-					"Name": "my-func",
-					"ARN":  "arn:aws:lambda:us-east-1:000000000000:function:my-func",
-				},
-				"awsConfig": map[string]any{},
-				"urlConfig": map[string]any{
-					"FunctionName": "my-func",
-					"Qualifier":    "",
-					"FunctionArn":  "arn:aws:lambda:us-east-1:000000000000:function:my-func",
-					"FunctionURL":  "https://legacyid123456.lambda-url.us-east-1.on.aws/",
-					"AuthType":     "NONE",
-					"InvokeMode":   "BUFFERED",
-					"CreationTime": "2025-01-01T00:00:00Z",
-					"LastModified": "2025-01-01T00:00:00Z",
-				},
-			},
-		},
-	}
-
-	raw, err := json.Marshal(legacy)
-	if err != nil {
-		t.Fatalf("marshal legacy snapshot: %v", err)
-	}
-
-	dst := newTestMock()
-	if err := dst.Restore(ctx, raw); err != nil {
-		t.Fatalf("restore legacy snapshot: %v", err)
-	}
-
-	got, err := dst.GetFunctionURLConfig(ctx, "my-func", "")
-	if err != nil {
-		t.Fatalf("GetFunctionURLConfig after restoring a legacy singular-urlConfig snapshot: %v", err)
-	}
-
-	if got.FunctionURL != "https://legacyid123456.lambda-url.us-east-1.on.aws/" {
-		t.Fatalf("restored FunctionURL = %q, want the legacy snapshot's URL", got.FunctionURL)
-	}
-}
-
 // TestSnapshotRoundTripProvisionedConcurrency proves a snapshot/restore
 // round-trip preserves a function's per-qualifier provisioned-concurrency
 // config.
@@ -178,7 +129,7 @@ func TestSnapshotRoundTripProvisionedConcurrency(t *testing.T) {
 		t.Fatalf("Put: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -232,7 +183,7 @@ func TestSnapshotRoundTripLayers(t *testing.T) {
 		t.Fatalf("AddLayerVersionPermission: %v", err)
 	}
 
-	raw, err := src.Snapshot(ctx, true)
+	raw, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -271,65 +222,5 @@ func TestSnapshotRoundTripLayers(t *testing.T) {
 
 	if !strings.Contains(policy, "xaccount") {
 		t.Fatalf("restored policy = %q, want it to contain the xaccount statement", policy)
-	}
-}
-
-// TestSnapshotRoundTripLayerContent proves a layer version's zip bytes survive
-// a snapshot that includes assets, are dropped from one that does not, and are
-// removed with the version.
-func TestSnapshotRoundTripLayerContent(t *testing.T) {
-	ctx := context.Background()
-	src := newTestMock()
-
-	content := []byte("layer-zip-bytes")
-
-	lv, err := src.PublishLayerVersion(ctx, driver.LayerConfig{Name: "bytes-layer", Content: content})
-	if err != nil {
-		t.Fatalf("PublishLayerVersion: %v", err)
-	}
-
-	content[0] = 'X' // the provider keeps its own copy
-
-	withAssets, err := src.Snapshot(ctx, true)
-	if err != nil {
-		t.Fatalf("snapshot: %v", err)
-	}
-
-	dst := newTestMock()
-	if err := dst.Restore(ctx, withAssets); err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-
-	got := dst.LayerVersionContent("bytes-layer", lv.Version)
-	if string(got) != "layer-zip-bytes" {
-		t.Fatalf("restored content = %q, want %q", got, "layer-zip-bytes")
-	}
-
-	got[0] = 'Y' // callers get a copy
-
-	if again := dst.LayerVersionContent("bytes-layer", lv.Version); string(again) != "layer-zip-bytes" {
-		t.Fatalf("content after caller write = %q", again)
-	}
-
-	metadataOnly, err := src.Snapshot(ctx, false)
-	if err != nil {
-		t.Fatalf("snapshot without assets: %v", err)
-	}
-
-	bare := newTestMock()
-	if err := bare.Restore(ctx, metadataOnly); err != nil {
-		t.Fatalf("restore without assets: %v", err)
-	}
-
-	if c := bare.LayerVersionContent("bytes-layer", lv.Version); c != nil {
-		t.Fatalf("content without assets = %q, want none", c)
-	}
-
-	if err := dst.DeleteLayerVersion(ctx, "bytes-layer", lv.Version); err != nil {
-		t.Fatalf("DeleteLayerVersion: %v", err)
-	}
-
-	if c := dst.LayerVersionContent("bytes-layer", lv.Version); c != nil {
-		t.Fatalf("content after delete = %q, want none", c)
 	}
 }

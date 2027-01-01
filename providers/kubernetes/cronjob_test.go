@@ -123,6 +123,38 @@ func TestTickCronJobs_FiresOnceAtBoundary(t *testing.T) {
 	}
 }
 
+// TestTickCronJobs_FollowsUTC ticks on a machine in another time zone. The run is
+// counted from the creation time first, then from a lastScheduleTime that was
+// written with an offset.
+func TestTickCronJobs_FollowsUTC(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("UTC+05:30", 5*60*60+30*60)
+
+	t.Cleanup(func() { time.Local = local })
+
+	for name, last := range map[string]string{
+		"from the creation time":    "",
+		"from the lastScheduleTime": "2026-01-01T05:31:00+05:30",
+	} {
+		t.Run(name, func(t *testing.T) {
+			state, clock := newCronFixture(t)
+			cj := putCronJob(t, state, "daily", "0 9 * * *", "", 0)
+
+			if last != "" {
+				_ = unstructured.SetNestedField(cj.Object, last, "status", "lastScheduleTime")
+			}
+
+			clock.Advance(10 * time.Hour)
+			state.TickCronJobs()
+
+			got, _, _ := unstructured.NestedString(cj.Object, "status", "lastScheduleTime")
+			if want := "2026-01-01T09:00:00Z"; got != want {
+				t.Fatalf("ran for %s, want %s", got, want)
+			}
+		})
+	}
+}
+
 func TestTickCronJobs_NotDue(t *testing.T) {
 	state, _ := newCronFixture(t)
 	putCronJob(t, state, "nightly", "0 0 * * *", "", 0)
@@ -320,7 +352,10 @@ func countJobsByCondition(state *ClusterState, condType string) int {
 // --- cron parser unit tests -------------------------------------------------
 
 func TestParseSchedule_Errors(t *testing.T) {
-	for _, spec := range []string{"", "* * * *", "* * * * * *", "bad * * * *", "*/0 * * * *", "60 * * * *", "9-5 * * * *"} {
+	for _, spec := range []string{
+		"", "* * * *", "* * * * * *", "bad * * * *", "*/0 * * * *", "60 * * * *", "9-5 * * * *",
+		"@reboot", "@daily * * * *", "* * * MON *", "* * * * JAN", "* * * * MONDAY", "* * * * FRI-MON", "MON * * * *",
+	} {
 		if _, err := parseSchedule(spec); err == nil {
 			t.Errorf("parseSchedule(%q): want error, got nil", spec)
 		}
@@ -345,7 +380,7 @@ func TestParseCronField_Forms(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			set, err := parseCronField(tc.field, tc.lo, tc.hi)
+			set, err := parseCronField(tc.field, tc.lo, tc.hi, nil)
 			if err != nil {
 				t.Fatalf("parseCronField(%q): %v", tc.field, err)
 			}
@@ -360,6 +395,56 @@ func TestParseCronField_Forms(t *testing.T) {
 				if set[v] {
 					t.Errorf("%q: expected %d to be absent", tc.field, v)
 				}
+			}
+		})
+	}
+}
+
+// TestNextAfter_NamesAndMacros starts at 2026-01-01 00:00:30, a Thursday.
+func TestNextAfter_NamesAndMacros(t *testing.T) {
+	tests := map[string]string{
+		"@yearly":           "2027-01-01T00:00:00Z",
+		"@annually":         "2027-01-01T00:00:00Z",
+		"@monthly":          "2026-02-01T00:00:00Z",
+		"@weekly":           "2026-01-04T00:00:00Z",
+		"@daily":            "2026-01-02T00:00:00Z",
+		"@midnight":         "2026-01-02T00:00:00Z",
+		"@hourly":           "2026-01-01T01:00:00Z",
+		"0 9 * * MON-FRI":   "2026-01-01T09:00:00Z",
+		"0 9 * * sat,Sun":   "2026-01-03T09:00:00Z",
+		"0 9 * * MON-FRI/2": "2026-01-02T09:00:00Z",
+		"* * * * SUN-SAT":   "2026-01-01T00:01:00Z",
+		"0 0 1 FEB *":       "2026-02-01T00:00:00Z",
+		"0 0 1 mar-Dec *":   "2026-03-01T00:00:00Z",
+		"0 0 ? * MON":       "2026-01-05T00:00:00Z",
+		"0 0 15 * ?":        "2026-01-15T00:00:00Z",
+		"?/30 ? ? ? ?":      "2026-01-01T00:30:00Z",
+		// A wildcard with a step of one, or in a list, leaves the day to the other field.
+		"0 0 ?/1 * MON": "2026-01-05T00:00:00Z",
+		"0 0 */1 * MON": "2026-01-05T00:00:00Z",
+		"0 0 5,* * MON": "2026-01-05T00:00:00Z",
+		"0 0 15 * ?/1":  "2026-01-15T00:00:00Z",
+		"0 0 15 * */1":  "2026-01-15T00:00:00Z",
+		"0 0 15 * 1,?":  "2026-01-15T00:00:00Z",
+		// A larger step restricts the field, so either field picks the day.
+		"0 0 ?/2 * MON": "2026-01-03T00:00:00Z",
+		"0 0 15 * */2":  "2026-01-03T00:00:00Z",
+	}
+
+	for spec, want := range tests {
+		t.Run(spec, func(t *testing.T) {
+			sched, err := parseSchedule(spec)
+			if err != nil {
+				t.Fatalf("parse: %v", err)
+			}
+
+			got, err := sched.nextAfter(cronBase())
+			if err != nil {
+				t.Fatalf("nextAfter: %v", err)
+			}
+
+			if got.Format(time.RFC3339) != want {
+				t.Fatalf("nextAfter = %s, want %s", got.Format(time.RFC3339), want)
 			}
 		})
 	}

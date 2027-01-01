@@ -22,16 +22,15 @@ func TestPurgeKeepsRecreatedSecret(t *testing.T) {
 	_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
 	require.NoError(t, err)
 
-	// A late purge by a reader that saw the old secret leaves the new one.
-	_, ok := m.purge(m.key(ctx, "s"))
+	// A late settle by a reader that saw the old secret leaves the new one.
+	_, ok := m.settle(m.key(ctx, "s"))
 	assert.True(t, ok)
 
 	_, err = m.GetSecret(ctx, "s")
 	require.NoError(t, err)
 
 	err = m.DeleteSecretWithEtag(ctx, "s", "stale")
-	var pre *driver.GCPSecretPreconditionError
-	require.ErrorAs(t, err, &pre)
+	assert.Equal(t, driver.GCPReasonEtagMismatch, cerrors.ReasonOf(err))
 	require.NoError(t, m.DeleteSecret(ctx, "s"))
 	assert.True(t, cerrors.IsNotFound(m.DeleteSecret(ctx, "s")))
 }

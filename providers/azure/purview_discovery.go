@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
+	"github.com/stackshy/cloudemu/v2/services/purview/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -22,7 +23,7 @@ func (d purviewDiscovery) DiscoverResources(
 		return nil, err
 	}
 
-	return projectDiscovery(items, func(s *purview.Account) resourcediscovery.DiscoveredResource {
+	return projectDiscovery(items, func(s *driver.Account) resourcediscovery.DiscoveredResource {
 		return resourcediscovery.DiscoveredResource{
 			Service: resourcediscovery.ServicePurview,
 			Type:    resourcediscovery.TypePurviewAccount,
@@ -38,7 +39,7 @@ func (d purviewDiscovery) DiscoverResources(
 // purviewProps projects a Purview account's provisioning state into its
 // inventory row's properties bag. Returns nil when unset so an empty properties
 // block is omitted.
-func purviewProps(s *purview.Account) map[string]any {
+func purviewProps(s *driver.Account) map[string]any {
 	if s.ProvisioningState == "" {
 		return nil
 	}

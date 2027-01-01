@@ -4,6 +4,7 @@ import (
 	"net/url"
 	"strconv"
 
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
@@ -29,7 +30,7 @@ func pageWindow(total int, form url.Values) (start, end int, nextMarker string, 
 		}
 	}
 
-	end = start + maxItems
+	end = pagination.End(start, maxItems, total)
 	if end >= total {
 		return start, total, "", false
 	}

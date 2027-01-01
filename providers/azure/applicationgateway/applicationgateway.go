@@ -10,8 +10,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time check that Mock implements the Azure Application Gateway store.
@@ -19,15 +21,23 @@ var _ driver.AzureApplicationGateways = (*Mock)(nil)
 
 // Mock is an in-memory Azure Application Gateway store.
 type Mock struct {
+	containers.Reporter
+
 	gws  *memstore.Store[driver.AzureAppGateway]
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Application Gateway mock with the given options.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		gws:  memstore.New[driver.AzureAppGateway](),
-		opts: opts,
+		writes: writes,
+		gws:    memstore.New[driver.AzureAppGateway](counted),
+		opts:   opts,
 	}
 }
 
@@ -35,8 +45,13 @@ func New(opts *config.Options) *Mock {
 // so the key is lower-cased to resolve differently-cased GET/DELETE requests to
 // the same gateway and keep a re-PUT an in-place update rather than a duplicate.
 // Only the map key is normalized; the stored body preserves the original casing.
-func gwKey(rg, name string) string {
-	return strings.ToLower(rg) + "/" + strings.ToLower(name)
+func gwKey(sub, rg, name string) string {
+	return scope.ARMKey(sub, strings.ToLower(rg)+"/"+strings.ToLower(name))
+}
+
+// sub is the subscription of the call about (rg, name), see scope.SubscriptionHolding.
+func (m *Mock) sub(ctx context.Context, rg, name string) string {
+	return scope.SubscriptionHolding(ctx, m.gws, m.opts.AccountID, strings.ToLower(rg)+"/"+strings.ToLower(name))
 }
 
 // CreateOrUpdateAzureApplicationGateway stores gw as a full replace and reports
@@ -44,17 +59,19 @@ func gwKey(rg, name string) string {
 //
 //nolint:gocritic // hugeParam: value carries maps/slices copied defensively below.
 func (m *Mock) CreateOrUpdateAzureApplicationGateway(
-	_ context.Context, rg, name string, gw driver.AzureAppGateway,
+	ctx context.Context, rg, name string, gw driver.AzureAppGateway,
 ) (*driver.AzureAppGateway, bool, error) {
+	sub := m.sub(ctx, rg, name)
 	if name == "" {
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "application gateway name is required")
 	}
 
-	prev, existed := m.gws.Get(gwKey(rg, name))
+	prev, existed := m.gws.Get(gwKey(sub, rg, name))
 
 	stored := cloneGateway(gw)
 	stored.Name = name
 	stored.ResourceGroup = rg
+	stored.Subscription = sub
 
 	// operationalState is read-only: a PUT keeps the current state, and a new
 	// gateway starts Running.
@@ -63,7 +80,7 @@ func (m *Mock) CreateOrUpdateAzureApplicationGateway(
 		stored.OperationalState = prev.OperationalState
 	}
 
-	m.gws.Set(gwKey(rg, name), stored)
+	m.gws.Set(gwKey(sub, rg, name), stored)
 
 	out := cloneGateway(stored)
 
@@ -71,8 +88,9 @@ func (m *Mock) CreateOrUpdateAzureApplicationGateway(
 }
 
 // GetAzureApplicationGateway returns the stored gateway.
-func (m *Mock) GetAzureApplicationGateway(_ context.Context, rg, name string) (*driver.AzureAppGateway, error) {
-	gw, ok := m.gws.Get(gwKey(rg, name))
+func (m *Mock) GetAzureApplicationGateway(ctx context.Context, rg, name string) (*driver.AzureAppGateway, error) {
+	sub := m.sub(ctx, rg, name)
+	gw, ok := m.gws.Get(gwKey(sub, rg, name))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "application gateway %q not found", name)
 	}
@@ -82,17 +100,37 @@ func (m *Mock) GetAzureApplicationGateway(_ context.Context, rg, name string) (*
 	return &out, nil
 }
 
+// GetAzureApplicationGatewayChild returns one child of a nested collection.
+func (m *Mock) GetAzureApplicationGatewayChild(
+	ctx context.Context, rg, name, collection, child string,
+) (*driver.AzureAppGatewayChild, error) {
+	gw, err := m.GetAzureApplicationGateway(ctx, rg, name)
+	if err != nil {
+		return nil, err
+	}
+
+	children := gw.Collections[collection]
+	for i := range children {
+		if strings.EqualFold(children[i].Name, child) {
+			return &children[i], nil
+		}
+	}
+
+	return nil, cerrors.NewReasonf(cerrors.NotFound, driver.ReasonChildNotFound, "%s %s not found", collection, child)
+}
+
 // SetAzureApplicationGatewayOperationalState records a stop or start action.
 func (m *Mock) SetAzureApplicationGatewayOperationalState(
-	_ context.Context, rg, name, state string,
+	ctx context.Context, rg, name, state string,
 ) (*driver.AzureAppGateway, error) {
+	sub := m.sub(ctx, rg, name)
 	if state != driver.AppGatewayRunning && state != driver.AppGatewayStopped {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "operational state %q is not Running or Stopped", state)
 	}
 
 	var out driver.AzureAppGateway
 
-	found := m.gws.Update(gwKey(rg, name), func(gw driver.AzureAppGateway) driver.AzureAppGateway {
+	found := m.gws.Update(gwKey(sub, rg, name), func(gw driver.AzureAppGateway) driver.AzureAppGateway {
 		cp := cloneGateway(gw)
 		cp.OperationalState = state
 		out = cloneGateway(cp)
@@ -107,8 +145,11 @@ func (m *Mock) SetAzureApplicationGatewayOperationalState(
 }
 
 // DeleteAzureApplicationGateway removes the stored gateway.
-func (m *Mock) DeleteAzureApplicationGateway(_ context.Context, rg, name string) error {
-	if !m.gws.Delete(gwKey(rg, name)) {
+func (m *Mock) DeleteAzureApplicationGateway(ctx context.Context, rg, name string) (err error) {
+	sub := m.sub(ctx, rg, name)
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Network/applicationGateways", name)
+
+	if !m.gws.Delete(gwKey(sub, rg, name)) {
 		return cerrors.Newf(cerrors.NotFound, "application gateway %q not found", name)
 	}
 
@@ -117,13 +158,13 @@ func (m *Mock) DeleteAzureApplicationGateway(_ context.Context, rg, name string)
 
 // ListAzureApplicationGateways returns the gateways in rg, or all when rg is
 // empty (subscription-wide list).
-func (m *Mock) ListAzureApplicationGateways(_ context.Context, rg string) ([]driver.AzureAppGateway, error) {
+func (m *Mock) ListAzureApplicationGateways(ctx context.Context, rg string) ([]driver.AzureAppGateway, error) {
 	all := m.gws.SortedValues()
 
 	out := make([]driver.AzureAppGateway, 0, len(all))
 
 	for i := range all {
-		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) {
+		if rg != "" && !strings.EqualFold(all[i].ResourceGroup, rg) || !scope.Lists(ctx, all[i].Subscription) {
 			continue
 		}
 

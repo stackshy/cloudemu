@@ -1,0 +1,1563 @@
+[codes]
+## writeErr(ACL) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ACLNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ACLNotFoundFault"
+}
+
+## writeErr(ACL) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ACLAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ACLAlreadyExistsFault"
+}
+
+## writeErr(ACL) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ACL) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ACL) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(ACL) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(ACL) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(ACL) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(ACL) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(ACL) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(ACL) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(ACL) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(Cluster) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterNotFoundFault"
+}
+
+## writeErr(Cluster) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ClusterAlreadyExistsFault"
+}
+
+## writeErr(Cluster) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Cluster) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Cluster) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(Cluster) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(Cluster) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(Cluster) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(Cluster) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(Cluster) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(Cluster) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(Cluster) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(MultiRegionCluster) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MultiRegionClusterNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MultiRegionClusterNotFoundFault"
+}
+
+## writeErr(MultiRegionCluster) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MultiRegionClusterAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MultiRegionClusterAlreadyExistsFault"
+}
+
+## writeErr(MultiRegionCluster) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(MultiRegionCluster) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(MultiRegionCluster) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(MultiRegionCluster) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(MultiRegionCluster) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(MultiRegionCluster) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(MultiRegionCluster) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(MultiRegionCluster) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(MultiRegionCluster) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(MultiRegionCluster) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(MultiRegionParameterGroup) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MultiRegionParameterGroupNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MultiRegionParameterGroupNotFoundFault"
+}
+
+## writeErr(MultiRegionParameterGroup) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: MultiRegionParameterGroupAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "MultiRegionParameterGroupAlreadyExistsFault"
+}
+
+## writeErr(MultiRegionParameterGroup) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(MultiRegionParameterGroup) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(MultiRegionParameterGroup) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(MultiRegionParameterGroup) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(MultiRegionParameterGroup) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(MultiRegionParameterGroup) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(MultiRegionParameterGroup) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(MultiRegionParameterGroup) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(MultiRegionParameterGroup) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(MultiRegionParameterGroup) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(ParameterGroup) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterGroupNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterGroupNotFoundFault"
+}
+
+## writeErr(ParameterGroup) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterGroupAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ParameterGroupAlreadyExistsFault"
+}
+
+## writeErr(ParameterGroup) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ParameterGroup) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ParameterGroup) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(ParameterGroup) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(ParameterGroup) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(ParameterGroup) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(ParameterGroup) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(ParameterGroup) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(ParameterGroup) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(ParameterGroup) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(ReservedNode) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReservedNodeNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReservedNodeNotFoundFault"
+}
+
+## writeErr(ReservedNode) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReservedNodeAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReservedNodeAlreadyExistsFault"
+}
+
+## writeErr(ReservedNode) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ReservedNode) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ReservedNode) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(ReservedNode) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(ReservedNode) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(ReservedNode) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(ReservedNode) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(ReservedNode) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(ReservedNode) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(ReservedNode) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(ReservedNodesOffering) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReservedNodesOfferingNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReservedNodesOfferingNotFoundFault"
+}
+
+## writeErr(ReservedNodesOffering) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ReservedNodesOfferingAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ReservedNodesOfferingAlreadyExistsFault"
+}
+
+## writeErr(ReservedNodesOffering) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ReservedNodesOffering) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ReservedNodesOffering) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(ReservedNodesOffering) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(ReservedNodesOffering) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(ReservedNodesOffering) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(ReservedNodesOffering) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(ReservedNodesOffering) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(ReservedNodesOffering) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(ReservedNodesOffering) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(ServiceUpdate) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUpdateNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUpdateNotFoundFault"
+}
+
+## writeErr(ServiceUpdate) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUpdateAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUpdateAlreadyExistsFault"
+}
+
+## writeErr(ServiceUpdate) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ServiceUpdate) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(ServiceUpdate) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(ServiceUpdate) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(ServiceUpdate) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(ServiceUpdate) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(ServiceUpdate) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(ServiceUpdate) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(ServiceUpdate) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(ServiceUpdate) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(Snapshot) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SnapshotNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SnapshotNotFoundFault"
+}
+
+## writeErr(Snapshot) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SnapshotAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SnapshotAlreadyExistsFault"
+}
+
+## writeErr(Snapshot) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Snapshot) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Snapshot) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(Snapshot) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(Snapshot) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(Snapshot) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(Snapshot) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(Snapshot) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(Snapshot) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(Snapshot) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(SubnetGroup) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SubnetGroupNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SubnetGroupNotFoundFault"
+}
+
+## writeErr(SubnetGroup) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SubnetGroupAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SubnetGroupAlreadyExistsFault"
+}
+
+## writeErr(SubnetGroup) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(SubnetGroup) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(SubnetGroup) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(SubnetGroup) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(SubnetGroup) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(SubnetGroup) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(SubnetGroup) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(SubnetGroup) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(SubnetGroup) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(SubnetGroup) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(Tag) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TagNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TagNotFoundFault"
+}
+
+## writeErr(Tag) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: TagAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "TagAlreadyExistsFault"
+}
+
+## writeErr(Tag) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Tag) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(Tag) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(Tag) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(Tag) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(Tag) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(Tag) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(Tag) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(Tag) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(Tag) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+## writeErr(User) NotFound
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UserNotFoundFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UserNotFoundFault"
+}
+
+## writeErr(User) AlreadyExists
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UserAlreadyExistsFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UserAlreadyExistsFault"
+}
+
+## writeErr(User) InvalidArgument
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(User) FailedPrecondition
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## writeErr(User) PermissionDenied
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: AccessDeniedException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "AccessDeniedException"
+}
+
+## writeErr(User) Throttled
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ThrottlingException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ThrottlingException"
+}
+
+## writeErr(User) Internal
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
+## writeErr(User) Unimplemented
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnknownOperationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnknownOperationException"
+}
+
+## writeErr(User) ResourceExhausted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: LimitExceededException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "LimitExceededException"
+}
+
+## writeErr(User) Unavailable
+status: 503
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ServiceUnavailable
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ServiceUnavailable"
+}
+
+## writeErr(User) Unauthenticated
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UnrecognizedClientException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "UnrecognizedClientException"
+}
+
+## writeErr(User) Aborted
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ConcurrentModificationException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "ConcurrentModificationException"
+}
+
+[reasons]
+## writeErr APIError{Err=FailedPrecondition Fault=InvalidACLStateFault}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidACLStateFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidACLStateFault"
+}
+
+## writeErr APIError{Err=FailedPrecondition Fault=InvalidMultiRegionClusterStateFault}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidMultiRegionClusterStateFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidMultiRegionClusterStateFault"
+}
+
+## writeErr APIError{Err=FailedPrecondition Fault=InvalidParameterGroupStateFault}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterGroupStateFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterGroupStateFault"
+}
+
+## writeErr APIError{Err=FailedPrecondition Fault=SubnetGroupInUseFault}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SubnetGroupInUseFault
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "SubnetGroupInUseFault"
+}
+
+## writeErr NotFoundError{Kind=ACL}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ACLNotFoundFault
+
+{
+  "Message": "ACL \"\" not found",
+  "__type": "ACLNotFoundFault"
+}
+
+## writeErr NotFoundError{Kind=Cluster}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ClusterNotFoundFault
+
+{
+  "Message": "Cluster \"\" not found",
+  "__type": "ClusterNotFoundFault"
+}
+
+## writeErr NotFoundError{Kind=ParameterGroup}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ParameterGroupNotFoundFault
+
+{
+  "Message": "ParameterGroup \"\" not found",
+  "__type": "ParameterGroupNotFoundFault"
+}
+
+## writeErr NotFoundError{Kind=Shard}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: ShardNotFoundFault
+
+{
+  "Message": "Shard \"\" not found",
+  "__type": "ShardNotFoundFault"
+}
+
+## writeErr NotFoundError{Kind=SubnetGroup Name=""}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: SubnetGroupNotFoundFault
+
+{
+  "Message": "SubnetGroup \"\" not found",
+  "__type": "SubnetGroupNotFoundFault"
+}
+
+## writeErr NotFoundError{Kind=User}
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: UserNotFoundFault
+
+{
+  "Message": "User \"\" not found",
+  "__type": "UserNotFoundFault"
+}
+
+[pairs]
+## awsjson.WriteError 400 InvalidParameterValueException
+status: 400
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InvalidParameterValueException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InvalidParameterValueException"
+}
+
+## awsjson.WriteError 500 InternalServerErrorException
+status: 500
+Content-Type: application/x-amz-json-1.0
+X-Amzn-Errortype: InternalServerErrorException
+
+{
+  "Message": "golden \"msg\" & <tag>",
+  "__type": "InternalServerErrorException"
+}
+
