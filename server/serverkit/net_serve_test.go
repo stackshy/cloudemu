@@ -73,3 +73,55 @@ func TestServeTraceValidation(t *testing.T) {
 		t.Fatalf("unknown instance trace = %d, want 404", rec.Code)
 	}
 }
+
+// A port, protocol or destination IP that does not exist is refused with
+// 400 instead of answered as if it were real.
+func TestServeNetRefusesNonexistentValues(t *testing.T) {
+	aws := emptyNetBackends()
+
+	for _, port := range []string{"99999", "-5", "65536"} {
+		if _, err := netPort(port); err == nil {
+			t.Fatalf("netPort(%s) = nil error, want error", port)
+		}
+
+		rec := httptest.NewRecorder()
+		serveCanConnect(rec, httptest.NewRequest(http.MethodGet,
+			"/_cloudemu/net/can-connect?from=i-a&to=i-b&port="+port, nil), aws)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("port %s = %d, want 400", port, rec.Code)
+		}
+	}
+
+	for _, port := range []string{"0", "22", "65535"} {
+		if _, err := netPort(port); err != nil {
+			t.Fatalf("netPort(%s) = %v, want no error", port, err)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	serveCanConnect(rec, httptest.NewRequest(http.MethodGet,
+		"/_cloudemu/net/can-connect?from=i-a&to=i-b&protocol=sctpx&port=22", nil), aws)
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "sctpx") {
+		t.Fatalf("bad protocol = %d %q, want 400 naming it", rec.Code, rec.Body.String())
+	}
+
+	// Documented protocols, any letter case, answer as before (unknown
+	// instance here, so 404 rather than 400).
+	for _, proto := range []string{"tcp", "UDP", "Icmp", "-1"} {
+		rec = httptest.NewRecorder()
+		serveCanConnect(rec, httptest.NewRequest(http.MethodGet,
+			"/_cloudemu/net/can-connect?from=i-a&to=i-b&protocol="+proto+"&port=22", nil), aws)
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("protocol %s = %d, want 404 (valid, unknown instance)", proto, rec.Code)
+		}
+	}
+
+	for _, dest := range []string{"notanip", "999.1.1.1"} {
+		rec = httptest.NewRecorder()
+		serveTrace(rec, httptest.NewRequest(http.MethodGet,
+			"/_cloudemu/net/trace?from=i-a&to="+dest, nil), aws)
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), dest) {
+			t.Fatalf("trace to %s = %d %q, want 400 naming it", dest, rec.Code, rec.Body.String())
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strconv"
 	"strings"
@@ -44,6 +45,13 @@ func serveCanConnect(w http.ResponseWriter, r *http.Request, backends []*Backend
 		proto = "tcp"
 	}
 
+	if !validProtocol(proto) {
+		writeNetErr(w, http.StatusBadRequest,
+			fmt.Sprintf("invalid protocol %q: use tcp, udp, icmp or -1", proto))
+
+		return
+	}
+
 	eng, ids, ok := claimEngine(w, r, backends, from, to)
 	if !ok {
 		return
@@ -70,6 +78,12 @@ func serveTrace(w http.ResponseWriter, r *http.Request, backends []*Backend) {
 	from, dest := q.Get("from"), q.Get("to")
 	if from == "" || dest == "" {
 		writeNetErr(w, http.StatusBadRequest, "from instance ID and to IP are required")
+
+		return
+	}
+
+	if net.ParseIP(dest) == nil {
+		writeNetErr(w, http.StatusBadRequest, fmt.Sprintf("invalid destination IP %q", dest))
 
 		return
 	}
@@ -193,7 +207,8 @@ func claimAll(ctx context.Context, eng *topology.Engine, refs []string, found []
 	return ids, nil
 }
 
-// netPort parses an optional port query value (empty → 0 = any).
+// netPort parses an optional port query value (empty → 0 = any). A port
+// outside 0 to 65535 does not exist, so it is refused rather than answered.
 func netPort(s string) (int, error) {
 	if s == "" {
 		return 0, nil
@@ -204,7 +219,22 @@ func netPort(s string) (int, error) {
 		return 0, fmt.Errorf("invalid port %q: %w", s, err)
 	}
 
+	if n < 0 || n > 65535 {
+		return 0, fmt.Errorf("invalid port %d: use 0 to 65535", n)
+	}
+
 	return n, nil
+}
+
+// validProtocol reports whether p is one of the documented protocols, in
+// any letter case.
+func validProtocol(p string) bool {
+	switch strings.ToLower(p) {
+	case "tcp", "udp", "icmp", "-1":
+		return true
+	default:
+		return false
+	}
 }
 
 func writeNetJSON(w http.ResponseWriter, v any) {
