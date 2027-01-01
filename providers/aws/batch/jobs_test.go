@@ -10,6 +10,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/batch"
 	"github.com/stackshy/cloudemu/v2/services/batch/driver"
 )
@@ -709,7 +711,7 @@ func TestJobsAndPoliciesSurviveSnapshot(t *testing.T) {
 	j := submit(t, src, driver.SubmitJobInput{Tags: map[string]string{"t": "1"}})
 	fc.Advance(time.Second)
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}

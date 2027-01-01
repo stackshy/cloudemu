@@ -4,9 +4,11 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -67,6 +69,10 @@ type eniData struct {
 func (m *Mock) CreateNetworkInterface(
 	_ context.Context, subnetID, description string, groups []string, tags map[string]string,
 ) (*driver.NetworkInterface, error) {
+	if subnetID == "" {
+		return nil, errors.New(errors.InvalidArgument, "SubnetId is required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -168,13 +174,23 @@ func (m *Mock) ReleaseInstanceNetworkInterfaces(_ context.Context, instanceID st
 			continue
 		}
 
-		eni.AttachmentID = ""
-		eni.InstanceID = ""
-		eni.DeviceIndex = 0
-		eni.Status = ENIStatusAvailable
+		m.detachENI(id)
 	}
 
 	return nil
+}
+
+// detachENI clears the attachment of the network interface stored at id.
+func (m *Mock) detachENI(id string) {
+	_, _ = m.enis.Mutate(id, func(p **eniData) error {
+		e := *p
+		e.AttachmentID = ""
+		e.InstanceID = ""
+		e.DeviceIndex = 0
+		e.Status = ENIStatusAvailable
+
+		return nil
+	})
 }
 
 // SetPrimaryNetworkInterfaceSourceDestCheck mirrors a
@@ -187,9 +203,13 @@ func (m *Mock) SetPrimaryNetworkInterfaceSourceDestCheck(_ context.Context, inst
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eni := range m.enis.All() {
+	for id, eni := range m.enis.All() {
 		if eni.InstanceID == instanceID && eni.DeviceIndex == primaryDeviceIndex {
-			eni.SourceDestCheck = value
+			_, _ = m.enis.Mutate(id, func(p **eniData) error {
+				(*p).SourceDestCheck = value
+
+				return nil
+			})
 
 			return nil
 		}
@@ -221,9 +241,15 @@ func (m *Mock) DescribeNetworkInterfaces(_ context.Context, ids []string) ([]dri
 // AttachNetworkInterface attaches an available ENI to an instance and returns
 // the new attachment id (ec2:AttachNetworkInterface). An interface already in
 // use cannot be re-attached; real EC2 answers InvalidNetworkInterface.InUse.
+// An instance the wired compute mock does not know is refused first
+// (InvalidInstanceID.NotFound). Without SetInstanceResolver any id is taken.
 func (m *Mock) AttachNetworkInterface(
-	_ context.Context, networkInterfaceID, instanceID string, deviceIndex int,
+	ctx context.Context, networkInterfaceID, instanceID string, deviceIndex int,
 ) (string, error) {
+	if err := m.checkInstanceExists(ctx, instanceID); err != nil {
+		return "", err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -239,10 +265,16 @@ func (m *Mock) AttachNetworkInterface(
 	}
 
 	attachmentID := idgen.GenerateID("eni-attach-")
-	eni.AttachmentID = attachmentID
-	eni.InstanceID = instanceID
-	eni.DeviceIndex = deviceIndex
-	eni.Status = ENIStatusInUse
+
+	_, _ = m.enis.Mutate(networkInterfaceID, func(p **eniData) error {
+		e := *p
+		e.AttachmentID = attachmentID
+		e.InstanceID = instanceID
+		e.DeviceIndex = deviceIndex
+		e.Status = ENIStatusInUse
+
+		return nil
+	})
 
 	return attachmentID, nil
 }
@@ -255,15 +287,12 @@ func (m *Mock) DetachNetworkInterface(_ context.Context, attachmentID string, _ 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	for _, eni := range m.enis.All() {
+	for id, eni := range m.enis.All() {
 		if eni.AttachmentID != attachmentID {
 			continue
 		}
 
-		eni.AttachmentID = ""
-		eni.InstanceID = ""
-		eni.DeviceIndex = 0
-		eni.Status = ENIStatusAvailable
+		m.detachENI(id)
 
 		return nil
 	}
@@ -306,21 +335,24 @@ func (m *Mock) ModifyNetworkInterfaceAttribute(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	eni, ok := m.enis.Get(id)
-	if !ok {
+	found, _ := m.enis.Mutate(id, func(p **eniData) error {
+		eni := *p
+		if update.SourceDestCheck != nil {
+			eni.SourceDestCheck = *update.SourceDestCheck
+		}
+
+		if update.Description != nil {
+			eni.Description = *update.Description
+		}
+
+		if update.Groups != nil {
+			eni.SecurityGroups = append([]string(nil), update.Groups...)
+		}
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "network interface %q not found", id)
-	}
-
-	if update.SourceDestCheck != nil {
-		eni.SourceDestCheck = *update.SourceDestCheck
-	}
-
-	if update.Description != nil {
-		eni.Description = *update.Description
-	}
-
-	if update.Groups != nil {
-		eni.SecurityGroups = append([]string(nil), update.Groups...)
 	}
 
 	return nil
@@ -426,6 +458,33 @@ func toENIInfo(e *eniData) driver.NetworkInterface {
 		PrivateIP:       e.PrivateIP,
 		MacAddress:      e.MacAddress,
 		SourceDestCheck: e.SourceDestCheck,
+		SecurityGroups:  slices.Clone(e.SecurityGroups),
 		Tags:            copyTags(e.Tags),
 	}
+}
+
+// InstanceResolver is the slice of the EC2 mock that says whether an instance
+// exists. Unwired, instance ids are not checked.
+type InstanceResolver interface {
+	DescribeInstances(
+		ctx context.Context, instanceIDs []string, filters []computedriver.DescribeFilter,
+		opts ...computedriver.DescribeInstancesOptions,
+	) ([]computedriver.Instance, error)
+}
+
+// SetInstanceResolver wires the EC2 mock in.
+func (m *Mock) SetInstanceResolver(r InstanceResolver) { m.instanceResolver = r }
+
+// checkInstanceExists refuses an unknown instance. It is called before the
+// lock is taken, as it reads another service.
+func (m *Mock) checkInstanceExists(ctx context.Context, instanceID string) error {
+	if m.instanceResolver == nil {
+		return nil
+	}
+
+	if insts, err := m.instanceResolver.DescribeInstances(ctx, []string{instanceID}, nil); err != nil || len(insts) == 0 {
+		return errors.NewReason(errors.NotFound, "InvalidInstanceID.NotFound", "instance "+instanceID+" not found")
+	}
+
+	return nil
 }

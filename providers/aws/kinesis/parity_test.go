@@ -10,6 +10,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/aws/kinesis"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
@@ -17,8 +19,8 @@ import (
 func wantException(t *testing.T, err error, exception string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != exception {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != exception {
 		t.Fatalf("err = %v, want %s", err, exception)
 	}
 }
@@ -187,13 +189,13 @@ func TestDeleteStreamReportsDeletingUnderAsyncSettle(t *testing.T) {
 	}
 
 	// A snapshot taken mid-deletion must not resurrect the stream.
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	if strings.Contains(string(raw), `"StreamName":"s"`) {
-		t.Fatalf("snapshot still carries the DELETING stream: %s", raw)
+	if strings.Contains(string(raw.State), `"StreamName":"s"`) {
+		t.Fatalf("snapshot still carries the DELETING stream: %s", raw.State)
 	}
 
 	clk.Advance(2 * time.Second)
@@ -523,13 +525,13 @@ func TestSnapshotOmitsArnIndexOfDeletingStream(t *testing.T) {
 		t.Fatalf("DeleteStream: %v", err)
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
-	if strings.Contains(string(raw), "stream/gone") {
-		t.Fatalf("snapshot still carries the DELETING stream's ARN index entry: %s", raw)
+	if strings.Contains(string(raw.State), "stream/gone") {
+		t.Fatalf("snapshot still carries the DELETING stream's ARN index entry: %s", raw.State)
 	}
 
 	restored := kinesis.New(config.NewOptions())
@@ -604,7 +606,7 @@ func TestConsumerTagsLifecycle(t *testing.T) {
 		t.Fatalf("consumer tags = %v, %v; want a=1", tags, err)
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -674,8 +676,8 @@ func TestTagLimitAndActiveGatingUnderAsyncSettle(t *testing.T) {
 
 	err := m.AddTagsToStream(ctx, "s", "", tags)
 
-	var apiErr *driver.APIError
-	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExLimitExceeded {
+	var apiErr *cerrors.Error
+	if !errors.As(err, &apiErr) || apiErr.Reason != driver.ExLimitExceeded {
 		t.Fatalf("51 tags = %v, want LimitExceededException", err)
 	}
 }

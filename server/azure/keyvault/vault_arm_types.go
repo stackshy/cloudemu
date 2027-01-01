@@ -14,9 +14,6 @@ const (
 	// mutations synchronously, so every response is already Succeeded, which
 	// terminates the SDK's poller on the first response.
 	provisioningStateSucceeded = "Succeeded"
-	defaultVaultLocation       = "eastus"
-	defaultSKUFamily           = "A"
-	defaultSKUName             = "standard"
 )
 
 // vaultSKUJSON mirrors the armkeyvault SKU: Family is always "A", Name is the
@@ -218,36 +215,21 @@ func toVaultJSON(rp *azurearm.ResourcePath, info *secretsdriver.KVVaultInfo) vau
 		rg = rp.ResourceGroup
 	}
 
-	location := info.Location
-	if location == "" {
-		location = defaultVaultLocation
-	}
-
 	return vaultJSON{
 		ID:         azurearm.BuildResourceID(sub, rg, vaultProviderName, vaultResourceType, info.Name),
 		Name:       info.Name,
 		Type:       vaultARMType,
-		Location:   location,
+		Location:   info.Location,
 		Tags:       info.Tags,
 		Properties: toVaultPropertiesJSON(&info.Properties),
 	}
 }
 
-// toVaultPropertiesJSON renders the stored properties, defaulting the SKU when
-// the record carries none (e.g. a minimal create body).
+// toVaultPropertiesJSON renders the stored properties.
 func toVaultPropertiesJSON(p *secretsdriver.KVVaultProperties) *vaultPropertiesJSON {
-	sku := &vaultSKUJSON{Family: p.SKU.Family, Name: p.SKU.Name}
-	if sku.Family == "" {
-		sku.Family = defaultSKUFamily
-	}
-
-	if sku.Name == "" {
-		sku.Name = defaultSKUName
-	}
-
 	out := &vaultPropertiesJSON{
 		TenantID:                     p.TenantID,
-		SKU:                          sku,
+		SKU:                          &vaultSKUJSON{Family: p.SKU.Family, Name: p.SKU.Name},
 		EnableRbacAuthorization:      p.EnableRbacAuthorization,
 		EnabledForDeployment:         p.EnabledForDeployment,
 		EnabledForDiskEncryption:     p.EnabledForDiskEncryption,

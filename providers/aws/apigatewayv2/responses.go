@@ -91,29 +91,20 @@ func copyIntegrationResps(in map[string]map[string]*driver.IntegrationResponse) 
 	return out
 }
 
-// lockedRoute resolves the API and route under the API's write lock. The caller
-// unlocks ad.mu.
-func (m *Mock) lockedRoute(apiID, routeID string) (*apiData, error) {
-	ad, err := m.getAPI(apiID)
-	if err != nil {
-		return nil, err
-	}
+// editRouteAPI is editAPI for a route response write: inside the edit the
+// route must exist and the API must be WebSocket.
+func (m *Mock) editRouteAPI(ad *apiData, routeID string, fn func(*apiData) error) error {
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.routes[routeID]; !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
+		}
 
-	ad.mu.Lock()
+		if err := webSocketOnly(ad, "Route responses"); err != nil {
+			return err
+		}
 
-	if _, ok := ad.routes[routeID]; !ok {
-		ad.mu.Unlock()
-
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid route identifier specified %s", routeID)
-	}
-
-	if err := webSocketOnly(ad, "Route responses"); err != nil {
-		ad.mu.Unlock()
-
-		return nil, err
-	}
-
-	return ad, nil
+		return fn(ad)
+	})
 }
 
 // CreateRouteResponse adds a response to a WebSocket route.
@@ -124,32 +115,38 @@ func (m *Mock) CreateRouteResponse(
 		return nil, err
 	}
 
-	ad, err := m.lockedRoute(apiID, routeID)
+	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
 	}
 
-	defer ad.mu.Unlock()
+	var result *driver.RouteResponse
 
-	set := ad.routeResps[routeID]
-	if set == nil {
-		set = map[string]*driver.RouteResponse{}
-		ad.routeResps[routeID] = set
-	}
+	err = m.editRouteAPI(ad, routeID, func(ad *apiData) error {
+		set := ad.routeResps[routeID]
+		if set == nil {
+			set = map[string]*driver.RouteResponse{}
+			ad.routeResps[routeID] = set
+		}
 
-	if routeRespKeyTaken(set, in.RouteResponseKey, "") {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Route response key already exists: %s", in.RouteResponseKey)
-	}
+		if routeRespKeyTaken(set, in.RouteResponseKey, "") {
+			return cerrors.Newf(cerrors.AlreadyExists, "Route response key already exists: %s", in.RouteResponseKey)
+		}
 
-	rr := &driver.RouteResponse{
-		RouteResponseID: genID(), RouteResponseKey: in.RouteResponseKey,
-		ModelSelectionExpression: in.ModelSelectionExpression,
-		ResponseModels:           copyStrMap(in.ResponseModels), ResponseParameters: copyParamsMap(in.ResponseParameters),
-	}
-	set[rr.RouteResponseID] = rr
-	out := copyRouteResp(rr)
+		rr := &driver.RouteResponse{
+			RouteResponseID: genID(), RouteResponseKey: in.RouteResponseKey,
+			ModelSelectionExpression: in.ModelSelectionExpression,
+			ResponseModels:           copyStrMap(in.ResponseModels), ResponseParameters: copyParamsMap(in.ResponseParameters),
+		}
+		set[rr.RouteResponseID] = rr
+		out := copyRouteResp(rr)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 func routeRespKeyTaken(set map[string]*driver.RouteResponse, key, except string) bool {
@@ -183,9 +180,6 @@ func (m *Mock) GetRouteResponse(_ context.Context, apiID, routeID, id string) (*
 		return nil, err
 	}
 
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	rr, err := findRouteResp(ad, routeID, id)
 	if err != nil {
 		return nil, err
@@ -207,11 +201,7 @@ func listChildren[V, T any](
 		return nil, "", err
 	}
 
-	ad.mu.RLock()
-
 	if err := check(ad); err != nil {
-		ad.mu.RUnlock()
-
 		return nil, "", err
 	}
 
@@ -221,8 +211,6 @@ func listChildren[V, T any](
 	for _, v := range src {
 		all = append(all, render(v))
 	}
-
-	ad.mu.RUnlock()
 
 	return pageOf(all, less, page)
 }
@@ -254,42 +242,48 @@ func routeRespLess(a, b driver.RouteResponse) bool { return a.RouteResponseID < 
 func (m *Mock) UpdateRouteResponse(
 	_ context.Context, apiID, routeID, id string, in *driver.UpdateRouteResponseInput,
 ) (*driver.RouteResponse, error) {
-	ad, err := m.lockedRoute(apiID, routeID)
+	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
 	}
 
-	defer ad.mu.Unlock()
+	var result *driver.RouteResponse
 
-	rr, err := findRouteResp(ad, routeID, id)
-	if err != nil {
-		return nil, err
-	}
+	editErr := m.editRouteAPI(ad, routeID, func(ad *apiData) error {
+		rr, err := findRouteResp(ad, routeID, id)
+		if err != nil {
+			return err
+		}
 
-	next := copyRouteResp(rr)
-	setString(&next.RouteResponseKey, in.RouteResponseKey)
-	setString(&next.ModelSelectionExpression, in.ModelSelectionExpression)
+		next := copyRouteResp(rr)
+		setString(&next.RouteResponseKey, in.RouteResponseKey)
+		setString(&next.ModelSelectionExpression, in.ModelSelectionExpression)
 
-	if in.ResponseModels != nil {
-		next.ResponseModels = copyStrMap(in.ResponseModels)
-	}
+		if in.ResponseModels != nil {
+			next.ResponseModels = copyStrMap(in.ResponseModels)
+		}
 
-	if in.ResponseParameters != nil {
-		next.ResponseParameters = copyParamsMap(in.ResponseParameters)
-	}
+		if in.ResponseParameters != nil {
+			next.ResponseParameters = copyParamsMap(in.ResponseParameters)
+		}
 
-	if err := validateResponseKey(next.RouteResponseKey); err != nil {
-		return nil, err
-	}
+		if err := validateResponseKey(next.RouteResponseKey); err != nil {
+			return err
+		}
 
-	if routeRespKeyTaken(ad.routeResps[routeID], next.RouteResponseKey, id) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Route response key already exists: %s", next.RouteResponseKey)
-	}
+		if routeRespKeyTaken(ad.routeResps[routeID], next.RouteResponseKey, id) {
+			return cerrors.Newf(cerrors.AlreadyExists, "Route response key already exists: %s", next.RouteResponseKey)
+		}
 
-	*rr = next
-	out := copyRouteResp(rr)
+		*rr = next
+		out := copyRouteResp(rr)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteRouteResponse removes a route response.
@@ -299,16 +293,15 @@ func (m *Mock) DeleteRouteResponse(_ context.Context, apiID, routeID, id string)
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, err := findRouteResp(ad, routeID, id); err != nil {
+			return err
+		}
 
-	if _, err := findRouteResp(ad, routeID, id); err != nil {
-		return err
-	}
+		delete(ad.routeResps[routeID], id)
 
-	delete(ad.routeResps[routeID], id)
-
-	return nil
+		return nil
+	})
 }
 
 // validateIntegrationResponseFields checks the content handling strategy and
@@ -337,29 +330,19 @@ func validateIntegrationResponseFields(r *driver.IntegrationResponse) error {
 	return nil
 }
 
-// lockedIntegration resolves the API and integration under the write lock; the
-// caller unlocks ad.mu.
-func (m *Mock) lockedIntegration(apiID, integrationID string) (*apiData, error) {
-	ad, err := m.getAPI(apiID)
-	if err != nil {
-		return nil, err
-	}
+// editIntegrationAPI is editRouteAPI for an integration response write.
+func (m *Mock) editIntegrationAPI(ad *apiData, integrationID string, fn func(*apiData) error) error {
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, ok := ad.integrations[integrationID]; !ok {
+			return cerrors.Newf(cerrors.NotFound, "Invalid integration identifier specified %s", integrationID)
+		}
 
-	ad.mu.Lock()
+		if err := webSocketOnly(ad, "Integration responses"); err != nil {
+			return err
+		}
 
-	if _, ok := ad.integrations[integrationID]; !ok {
-		ad.mu.Unlock()
-
-		return nil, cerrors.Newf(cerrors.NotFound, "Invalid integration identifier specified %s", integrationID)
-	}
-
-	if err := webSocketOnly(ad, "Integration responses"); err != nil {
-		ad.mu.Unlock()
-
-		return nil, err
-	}
-
-	return ad, nil
+		return fn(ad)
+	})
 }
 
 // CreateIntegrationResponse adds a response to a WebSocket integration.
@@ -376,27 +359,33 @@ func (m *Mock) CreateIntegrationResponse(
 		return nil, err
 	}
 
-	ad, err := m.lockedIntegration(apiID, integrationID)
+	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
 	}
 
-	defer ad.mu.Unlock()
+	var result *driver.IntegrationResponse
 
-	set := ad.integrationResps[integrationID]
-	if set == nil {
-		set = map[string]*driver.IntegrationResponse{}
-		ad.integrationResps[integrationID] = set
-	}
+	err = m.editIntegrationAPI(ad, integrationID, func(ad *apiData) error {
+		set := ad.integrationResps[integrationID]
+		if set == nil {
+			set = map[string]*driver.IntegrationResponse{}
+			ad.integrationResps[integrationID] = set
+		}
 
-	if integrationRespKeyTaken(set, ir.IntegrationResponseKey, "") {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Integration response key already exists: %s", ir.IntegrationResponseKey)
-	}
+		if integrationRespKeyTaken(set, ir.IntegrationResponseKey, "") {
+			return cerrors.Newf(cerrors.AlreadyExists, "Integration response key already exists: %s", ir.IntegrationResponseKey)
+		}
 
-	set[ir.IntegrationResponseID] = ir
-	out := copyIntegrationResp(ir)
+		set[ir.IntegrationResponseID] = ir
+		out := copyIntegrationResp(ir)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, err
 }
 
 func integrationRespKeyTaken(set map[string]*driver.IntegrationResponse, key, except string) bool {
@@ -428,9 +417,6 @@ func (m *Mock) GetIntegrationResponse(_ context.Context, apiID, integrationID, i
 	if err != nil {
 		return nil, err
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	ir, err := findIntegrationResp(ad, integrationID, id)
 	if err != nil {
@@ -468,43 +454,49 @@ func integrationRespsOf(integrationID string) func(*apiData) map[string]*driver.
 func (m *Mock) UpdateIntegrationResponse(
 	_ context.Context, apiID, integrationID, id string, in *driver.UpdateIntegrationResponseInput,
 ) (*driver.IntegrationResponse, error) {
-	ad, err := m.lockedIntegration(apiID, integrationID)
+	ad, err := m.getAPI(apiID)
 	if err != nil {
 		return nil, err
 	}
 
-	defer ad.mu.Unlock()
+	var result *driver.IntegrationResponse
 
-	ir, err := findIntegrationResp(ad, integrationID, id)
-	if err != nil {
-		return nil, err
-	}
+	editErr := m.editIntegrationAPI(ad, integrationID, func(ad *apiData) error {
+		ir, err := findIntegrationResp(ad, integrationID, id)
+		if err != nil {
+			return err
+		}
 
-	next := copyIntegrationResp(ir)
-	setString(&next.IntegrationResponseKey, in.IntegrationResponseKey)
-	setString(&next.ContentHandlingStrategy, in.ContentHandlingStrategy)
-	setString(&next.TemplateSelectionExpression, in.TemplateSelectionExpression)
+		next := copyIntegrationResp(ir)
+		setString(&next.IntegrationResponseKey, in.IntegrationResponseKey)
+		setString(&next.ContentHandlingStrategy, in.ContentHandlingStrategy)
+		setString(&next.TemplateSelectionExpression, in.TemplateSelectionExpression)
 
-	if in.ResponseParameters != nil {
-		next.ResponseParameters = copyStrMap(in.ResponseParameters)
-	}
+		if in.ResponseParameters != nil {
+			next.ResponseParameters = copyStrMap(in.ResponseParameters)
+		}
 
-	if in.ResponseTemplates != nil {
-		next.ResponseTemplates = copyStrMap(in.ResponseTemplates)
-	}
+		if in.ResponseTemplates != nil {
+			next.ResponseTemplates = copyStrMap(in.ResponseTemplates)
+		}
 
-	if err := validateIntegrationResponseFields(&next); err != nil {
-		return nil, err
-	}
+		if err := validateIntegrationResponseFields(&next); err != nil {
+			return err
+		}
 
-	if integrationRespKeyTaken(ad.integrationResps[integrationID], next.IntegrationResponseKey, id) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Integration response key already exists: %s", next.IntegrationResponseKey)
-	}
+		if integrationRespKeyTaken(ad.integrationResps[integrationID], next.IntegrationResponseKey, id) {
+			return cerrors.Newf(cerrors.AlreadyExists, "Integration response key already exists: %s", next.IntegrationResponseKey)
+		}
 
-	*ir = next
-	out := copyIntegrationResp(ir)
+		*ir = next
+		out := copyIntegrationResp(ir)
 
-	return &out, nil
+		result = &out
+
+		return nil
+	})
+
+	return result, editErr
 }
 
 // DeleteIntegrationResponse removes an integration response.
@@ -514,14 +506,13 @@ func (m *Mock) DeleteIntegrationResponse(_ context.Context, apiID, integrationID
 		return err
 	}
 
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
+	return m.editAPI(ad, func(ad *apiData) error {
+		if _, err := findIntegrationResp(ad, integrationID, id); err != nil {
+			return err
+		}
 
-	if _, err := findIntegrationResp(ad, integrationID, id); err != nil {
-		return err
-	}
+		delete(ad.integrationResps[integrationID], id)
 
-	delete(ad.integrationResps[integrationID], id)
-
-	return nil
+		return nil
+	})
 }

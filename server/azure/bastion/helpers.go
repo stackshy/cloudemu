@@ -1,5 +1,7 @@
 package bastion
 
+import "encoding/json"
+
 // Small generic-JSON extraction helpers shared by the bastion operations. All
 // are defensive: a missing or wrongly-typed field yields the zero value rather
 // than panicking, so a malformed request body never 500s.
@@ -13,14 +15,48 @@ func skuName(sku *skuJSON) string {
 	return sku.Name
 }
 
-// scaleUnitsFromProps reads properties.scaleUnits (a JSON number decodes to
-// float64), or 0 when absent so the store applies the default.
-func scaleUnitsFromProps(props map[string]any) int {
-	if v, ok := props[scaleUnitsKey].(float64); ok {
-		return int(v)
+// decodeScaleUnits decodes properties.scaleUnits as an optional JSON int32.
+// Absent or null yields (0, false, nil) so the provider applies the default;
+// an explicit integer yields (value, true, nil) so the provider enforces the
+// allowed range (including rejecting an explicit 0). Fractional or non-numeric
+// values fail JSON decoding.
+func decodeScaleUnits(raw map[string]json.RawMessage) (units int, set bool, err error) {
+	v, ok := raw[scaleUnitsKey]
+	if !ok {
+		return 0, false, nil
 	}
 
-	return 0
+	var p *int32
+	if uerr := json.Unmarshal(v, &p); uerr != nil {
+		return 0, false, uerr
+	}
+
+	if p == nil {
+		return 0, false, nil
+	}
+
+	return int(*p), true, nil
+}
+
+// decodeProps decodes each entry of raw into generic JSON values for the
+// modeled helpers and OtherProps echo.
+func decodeProps(raw map[string]json.RawMessage) (map[string]any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+
+	out := make(map[string]any, len(raw))
+
+	for k, v := range raw {
+		var val any
+		if err := json.Unmarshal(v, &val); err != nil {
+			return nil, err
+		}
+
+		out[k] = val
+	}
+
+	return out, nil
 }
 
 // boolField reads m[key] as a *bool: the pointer target when present, or nil so

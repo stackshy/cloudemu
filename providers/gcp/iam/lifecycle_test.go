@@ -10,8 +10,10 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const lifeEmail = "robot-sa@p.iam.gserviceaccount.com"
@@ -178,7 +180,7 @@ func TestSnapshotKeepsTombstonesAndDisabled(t *testing.T) {
 		t.Fatalf("delete role: %v", err)
 	}
 
-	raw, err := m.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -197,18 +199,25 @@ func TestSnapshotKeepsTombstonesAndDisabled(t *testing.T) {
 	}
 }
 
-func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
+// The unique id of a service account finds it after a restore, and undeletes
+// it once it is deleted.
+func TestUniqueIDAfterRestore(t *testing.T) {
 	ctx := context.Background()
-	m, _ := newLifecycleMock()
-	legacy := `{"users":{"` + lifeEmail + `":{"Name":"` + lifeEmail + `","ID":"sa-0000001","Path":"p"}}}`
+	src, _ := newLifecycleMock()
+	id := createLifeAccount(t, src).ID
 
-	if err := m.Restore(ctx, []byte(legacy)); err != nil {
+	seg, err := snapshottest.Take(ctx, src, snapshot.Options{})
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	m, _ := newLifecycleMock()
+	if err := m.Restore(ctx, seg); err != nil {
 		t.Fatalf("restore: %v", err)
 	}
 
-	id := uniqueID(lifeEmail, 0)
 	if email, ok := m.UserByUniqueID(id); !ok || email != lifeEmail {
-		t.Fatalf("lookup by uniqueId: %q, %v", email, ok)
+		t.Fatalf("lookup by unique id: %q, %v", email, ok)
 	}
 
 	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
@@ -216,7 +225,25 @@ func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
 	}
 
 	if u, err := m.UndeleteUser(ctx, id); err != nil || u.ID != id {
-		t.Fatalf("undelete by uniqueId: %+v, %v", u, err)
+		t.Fatalf("undelete by unique id: %+v, %v", u, err)
+	}
+}
+
+// The resource name of a service account names one of its own project.
+func TestGetUserByResourceName(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	createLifeAccount(t, m)
+
+	for _, project := range []string{"p", "-"} {
+		if _, err := m.GetUser(ctx, "projects/"+project+"/serviceAccounts/"+lifeEmail); err != nil {
+			t.Errorf("project %s: %v", project, err)
+		}
+	}
+
+	_, err := m.GetUser(ctx, "projects/other/serviceAccounts/"+lifeEmail)
+	if cerrors.ReasonOf(err) != driver.ReasonForeignAccount || !cerrors.IsNotFound(err) {
+		t.Errorf("foreign project: %v", err)
 	}
 }
 
@@ -225,17 +252,17 @@ func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
 func TestCustomRoleQuota(t *testing.T) {
 	m, clock := newLifecycleMock()
 
-	for _, scope := range []string{"p", "other", "organizations:1"} {
-		ctx := projectctx.WithProject(context.Background(), scope)
+	for _, project := range []string{"p", "other", "organizations:1"} {
+		ctx := scope.WithProject(context.Background(), project)
 
 		for i := range maxCustomRoles {
 			if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: fmt.Sprintf("r%d", i)}); err != nil {
-				t.Fatalf("%s role %d: %v", scope, i, err)
+				t.Fatalf("%s role %d: %v", project, i, err)
 			}
 		}
 
 		if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "extra"}); cerrors.GetCode(err) != cerrors.ResourceExhausted {
-			t.Fatalf("%s role 301: %v, want ResourceExhausted", scope, err)
+			t.Fatalf("%s role 301: %v, want ResourceExhausted", project, err)
 		}
 	}
 

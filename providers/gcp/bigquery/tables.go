@@ -1,8 +1,10 @@
 package bigquery
 
 import (
+	"cmp"
 	"context"
-	"sort"
+	"slices"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -28,25 +30,104 @@ func (m *Mock) InsertTable(_ context.Context, project, datasetID string, tbl *dr
 		return nil, notFoundDataset(project, datasetID)
 	}
 
+	if err := validateSchema(tbl.Schema); err != nil {
+		return nil, err
+	}
+
 	now := m.now()
-	stored := cloneTable(tbl)
+	stored := tbl.Clone()
 	stored.ProjectID = project
 	stored.DatasetID = datasetID
+	defaultModes(stored.Schema)
 	stored.Type = tableType(tbl)
 	stored.Etag = newEtag()
 	stored.CreationTime = now
 	stored.LastModifiedTime = now
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, exists := entry.tables[tbl.TableID]; exists {
+	if !entry.tables.SetIfAbsent(tbl.TableID, stored) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "table %s:%s.%s already exists", project, datasetID, tbl.TableID)
 	}
 
-	entry.tables[tbl.TableID] = stored
+	return stored.Clone(), nil
+}
 
-	return cloneTable(stored), nil
+// defaultModes sets the mode of every field that names none, nested ones
+// included.
+// https://cloud.google.com/bigquery/docs/reference/rest/v2/tables#TableFieldSchema
+func defaultModes(fields []driver.Field) {
+	for i := range fields {
+		fields[i].Mode = cmp.Or(fields[i].Mode, "NULLABLE")
+		defaultModes(fields[i].Fields)
+	}
+}
+
+func validateFieldChange(oldByName map[string]driver.Field, newField *driver.Field) error {
+	oldField, ok := oldByName[strings.ToLower(newField.Name)]
+	if !ok {
+		if canonicalFieldMode(newField.Mode) == fieldModeRequired {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a REQUIRED column %q is not allowed", newField.Name)
+		}
+
+		return nil
+	}
+
+	if canonicalFieldType(oldField.Type) != canonicalFieldType(newField.Type) {
+		return cerrors.Newf(cerrors.InvalidArgument, "changing the type of column %q is not allowed", newField.Name)
+	}
+
+	if err := validateModeAndNested(&oldField, newField); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+// checkAppendedFields rejects new columns inserted before existing
+// ones; BigQuery only allows appending columns at the end.
+func checkAppendedFields(oldByName map[string]driver.Field, newSchema []driver.Field) error {
+	seenNewField := false
+
+	for _, f := range newSchema {
+		_, ok := oldByName[strings.ToLower(f.Name)]
+		if ok && seenNewField {
+			return cerrors.Newf(cerrors.InvalidArgument, "adding a column in the middle of the schema is not allowed; append new columns at the end")
+		}
+
+		if !ok {
+			seenNewField = true
+		}
+	}
+
+	return nil
+}
+
+func checkRemovedFields(oldSchema []driver.Field, newByName map[string]driver.Field) error {
+	for _, oldField := range oldSchema {
+		if _, ok := newByName[strings.ToLower(oldField.Name)]; !ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "removing column %q is not allowed", oldField.Name)
+		}
+	}
+
+	return nil
+}
+
+func validateModeAndNested(oldField, newField *driver.Field) error {
+	oldMode := canonicalFieldMode(oldField.Mode)
+	newMode := canonicalFieldMode(newField.Mode)
+
+	if oldMode != newMode && !(oldMode == fieldModeRequired && newMode == fieldModeNullable) {
+		return cerrors.Newf(
+			cerrors.InvalidArgument,
+			"changing the mode of column %q from %q to %q is not allowed",
+			newField.Name, oldMode, newMode,
+		)
+	}
+
+	if len(oldField.Fields) > 0 || len(newField.Fields) > 0 {
+		return validateSchemaChange(oldField.Fields, newField.Fields)
+	}
+
+	return nil
 }
 
 // GetTable returns the table, or NotFound.
@@ -56,15 +137,12 @@ func (m *Mock) GetTable(_ context.Context, project, datasetID, tableID string) (
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
-
-	tbl, ok := entry.tables[tableID]
+	tbl, ok := entry.tables.Get(tableID)
 	if !ok {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	return cloneTable(tbl), nil
+	return tbl.Clone(), nil
 }
 
 // ListTables returns every table in the dataset ordered by tableId.
@@ -74,15 +152,12 @@ func (m *Mock) ListTables(_ context.Context, project, datasetID string) ([]*driv
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.RLock()
-	defer entry.mu.RUnlock()
+	tables := entry.tables.SortedValues()
+	out := make([]*driver.Table, 0, len(tables))
 
-	out := make([]*driver.Table, 0, len(entry.tables))
-	for _, tbl := range entry.tables {
-		out = append(out, cloneTable(tbl))
+	for _, tbl := range tables {
+		out = append(out, tbl.Clone())
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].TableID < out[j].TableID })
 
 	return out, nil
 }
@@ -114,24 +189,33 @@ func (m *Mock) applyTable(
 		return nil, notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
+	var out *driver.Table
 
-	tbl, ok := entry.tables[tableID]
-	if !ok {
+	found, err := entry.tables.Mutate(tableID, func(p **driver.Table) error {
+		tbl := *p
+		if err := checkEtag(patch.Etag, tbl.Etag); err != nil {
+			return err
+		}
+
+		if patch.SchemaSet {
+			if err := validateSchemaChange(tbl.Schema, patch.Schema); err != nil {
+				return err
+			}
+		}
+
+		applyTableFields(tbl, patch, replace)
+		tbl.Type = tableType(tbl)
+		tbl.Etag = newEtag()
+		tbl.LastModifiedTime = m.now()
+		out = tbl.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, notFoundTable(project, datasetID, tableID)
 	}
 
-	if patch.Etag != "" && patch.Etag != tbl.Etag {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "etag mismatch for table %s:%s.%s", project, datasetID, tableID)
-	}
-
-	applyTableFields(tbl, patch, replace)
-	tbl.Type = tableType(tbl)
-	tbl.Etag = newEtag()
-	tbl.LastModifiedTime = m.now()
-
-	return cloneTable(tbl), nil
+	return out, err
 }
 
 // applyTableFields mutates tbl per patch. In replace mode an omitted field is
@@ -150,7 +234,8 @@ func applyTableFields(tbl *driver.Table, patch *driver.TablePatch, replace bool)
 	}
 
 	if patch.SchemaSet {
-		tbl.Schema = cloneFields(patch.Schema)
+		tbl.Schema = (&driver.Table{Schema: patch.Schema}).Clone().Schema
+		defaultModes(tbl.Schema)
 	} else if replace {
 		tbl.Schema = nil
 	}
@@ -171,7 +256,7 @@ func applyTableSubResources(tbl *driver.Table, patch *driver.TablePatch, replace
 	}
 
 	if patch.ClusteringSet {
-		tbl.Clustering = cloneStrings(patch.Clustering)
+		tbl.Clustering = slices.Clone(patch.Clustering)
 	} else if replace {
 		tbl.Clustering = nil
 	}
@@ -211,18 +296,118 @@ func (m *Mock) DeleteTable(_ context.Context, project, datasetID, tableID string
 		return notFoundDataset(project, datasetID)
 	}
 
-	entry.mu.Lock()
-	defer entry.mu.Unlock()
-
-	if _, ok := entry.tables[tableID]; !ok {
+	if !entry.tables.Delete(tableID) {
 		return notFoundTable(project, datasetID, tableID)
 	}
-
-	delete(entry.tables, tableID)
 
 	return nil
 }
 
 func notFoundTable(project, datasetID, tableID string) error {
 	return cerrors.Newf(cerrors.NotFound, "Not found: Table %s:%s.%s", project, datasetID, tableID)
+}
+
+const (
+	fieldTypeInt64    = "INT64"
+	fieldTypeInteger  = "INTEGER"
+	fieldTypeFloat64  = "FLOAT64"
+	fieldTypeFloat    = "FLOAT"
+	fieldTypeBool     = "BOOL"
+	fieldTypeBoolean  = "BOOLEAN"
+	fieldTypeRecord   = "RECORD"
+	fieldTypeStruct   = "STRUCT"
+	fieldModeNullable = "NULLABLE"
+	fieldModeRequired = "REQUIRED"
+)
+
+func isValidFieldType(fieldType string) bool {
+	switch strings.ToUpper(strings.TrimSpace(fieldType)) {
+	case "STRING", "NUMERIC", "BIGNUMERIC", "DATE", "DATETIME", "TIME",
+		"TIMESTAMP", "GEOGRAPHY", "JSON", "BYTES", "INTERVAL", "RANGE",
+		fieldTypeInt64, fieldTypeInteger,
+		fieldTypeFloat64, fieldTypeFloat,
+		fieldTypeBool, fieldTypeBoolean,
+		fieldTypeRecord, fieldTypeStruct:
+		return true
+	default:
+		return false
+	}
+}
+
+func canonicalFieldType(fieldType string) string {
+	upper := strings.ToUpper(strings.TrimSpace(fieldType))
+	switch upper {
+	case fieldTypeInteger:
+		return fieldTypeInt64
+	case fieldTypeFloat:
+		return fieldTypeFloat64
+	case fieldTypeBoolean:
+		return fieldTypeBool
+	case fieldTypeStruct:
+		return fieldTypeRecord
+	default:
+		return upper
+	}
+}
+
+func canonicalFieldMode(mode string) string {
+	upper := strings.ToUpper(strings.TrimSpace(mode))
+	if upper == "" {
+		return fieldModeNullable
+	}
+
+	return upper
+}
+
+func validateSchema(fields []driver.Field) error {
+	for _, field := range fields {
+		if field.Type != "" && !isValidFieldType(field.Type) {
+			return cerrors.Newf(cerrors.InvalidArgument, "unknown field type %q", field.Type)
+		}
+
+		if err := validateSchema(field.Fields); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func validateSchemaChange(oldSchema, newSchema []driver.Field) error {
+	if err := validateSchema(newSchema); err != nil {
+		return err
+	}
+
+	newByName := make(map[string]driver.Field, len(newSchema))
+	for _, field := range newSchema {
+		newByName[strings.ToLower(field.Name)] = field
+	}
+
+	// First schema on a schemaless table may include REQUIRED columns;
+	// validateSchema above still applies. Only adding REQUIRED to an
+	// existing schema is rejected below.
+	if len(oldSchema) == 0 {
+		return nil
+	}
+
+	if err := checkRemovedFields(oldSchema, newByName); err != nil {
+		return err
+	}
+
+	oldByName := make(map[string]driver.Field, len(oldSchema))
+	for _, field := range oldSchema {
+		oldByName[strings.ToLower(field.Name)] = field
+	}
+
+	if err := checkAppendedFields(oldByName, newSchema); err != nil {
+		return err
+	}
+
+	for _, newField := range newSchema {
+		if err := validateFieldChange(oldByName, &newField); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }

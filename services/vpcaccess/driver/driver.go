@@ -10,22 +10,22 @@
 //
 //	projects/{p}/locations/{region}/operations/{op}
 //
-// The connector uses EITHER ipCidrRange+network OR a subnet{name,projectId}, the
-// network/subnet oneof, and both are carried verbatim as Fields, so neither is
-// forced. IAM policy verbs and any real data-plane traffic routing are out of
-// scope (see BUILDOUT_BACKLOG.md).
+// The connector uses EITHER ipCidrRange+network OR a subnet{name,projectId}. A
+// create needs one of the two, and both are carried in Fields. IAM policy verbs
+// and any real data-plane traffic routing are out of scope (see
+// BUILDOUT_BACKLOG.md).
 //
 // No connector carries a uid or etag in the real API. The identity + computed
 // fields (name, createTime, updateTime) are derived at create and stay stable
 // across reads so a Terraform refresh does not drift. The output-only state
 // (seeded READY), connectedProjects, and the API-defaulted numeric fields
 // (minInstances, maxInstances, minThroughput, maxThroughput, and the machineType
-// default) are minted once at create and stored, so a client that omits them
+// default) are filled in by the provider at create and stored, so a client that omits them
 // reads the same values the real API fills: the classic connector drift point.
-// Every other caller-supplied body key (network, ipCidrRange, subnet, labels, …)
-// is carried as Fields verbatim, matching the datastream/certificatemanager
-// raw-passthrough model, so deep sub-blocks need not be enumerated and cannot
-// drift.
+// Only the documented Connector fields are accepted: any other body key, labels
+// included, is refused with InvalidArgument, and an output-only field is ignored.
+// The provider checks the accepted values and stores them in one normalized form:
+// integers as plain numbers, and no member that is null, empty or zero.
 package driver
 
 import (
@@ -37,10 +37,10 @@ import (
 // Resource is one Serverless VPC Access connector. Name components are stored
 // separately so the full resource name and location scoping can be rebuilt
 // without re-parsing. CreateTime/UpdateTime are derived deterministically and
-// stay stable across reads. Fields holds every caller-supplied, non-computed
-// body key verbatim, plus the computed body values seeded once at create
-// (state, connectedProjects, the defaulted min/max instances and throughput),
-// which then round-trip as stable passthrough values.
+// stay stable across reads. Fields holds the documented Connector fields the
+// caller set, in normalized form, plus the values the provider fills in at
+// create (state, connectedProjects, and the defaulted machineType, min/max
+// instances and throughput).
 type Resource struct {
 	Project    string
 	Location   string
@@ -50,10 +50,10 @@ type Resource struct {
 	Fields     map[string]json.RawMessage
 }
 
-// Config is the input to a create or patch. Fields carries the caller-supplied
-// body keys (the computed name/createTime/updateTime keys already stripped by
-// the wire layer; the state/connectedProjects/defaulted numerics already
-// seeded).
+// Config is the input to a create or patch. Fields carries the body as the
+// caller sent it, under the fields' JSON names and without the computed name.
+// The provider refuses an unknown key, normalizes the rest, and at create fills
+// in state, connectedProjects and the defaulted fields.
 type Config struct {
 	Project  string
 	Location string
@@ -73,6 +73,8 @@ type Operation struct {
 
 // VPCAccess is the control-plane interface a provider implements for the
 // connectors collection.
+//
+//cloudemu:primary
 type VPCAccess interface {
 	CreateConnector(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
 	GetConnector(ctx context.Context, project, location, id string) (*Resource, error)

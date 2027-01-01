@@ -1,0 +1,7 @@
+# component without a location
+PUT rg:Microsoft.Insights/components/c?api-version=2020-02-02
+{"kind":"web","properties":{"Application_Type":"web"}}
+
+# component with a display location
+PUT rg:Microsoft.Insights/components/d?api-version=2020-02-02
+{"location":"South Central US","kind":"web","properties":{"Application_Type":"web"}}

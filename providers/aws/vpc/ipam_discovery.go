@@ -66,7 +66,7 @@ func (m *Mock) CreateIpamResourceDiscovery(
 		rd.OperatingRegions = append([]string(nil), cfg.OperatingRegions...)
 	}
 
-	out := cloneResourceDiscovery(rd)
+	out := *rd.Clone()
 
 	return &out, nil
 }
@@ -86,21 +86,30 @@ func (m *Mock) ModifyIpamResourceDiscovery(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.ipamDiscoveries.Get(id)
-	if !ok {
+	var out driver.IpamResourceDiscovery
+
+	found, err := m.ipamDiscoveries.Mutate(id, func(p **driver.IpamResourceDiscovery) error {
+		rd := *p
+		if rd.IsDefault {
+			return errors.Newf(errors.FailedPrecondition, "cannot modify default resource discovery %q", id)
+		}
+
+		rd.Description = description
+		if len(operatingRegions) > 0 {
+			rd.OperatingRegions = append([]string(nil), operatingRegions...)
+		}
+
+		out = *rd.Clone()
+
+		return nil
+	})
+	if !found {
 		return nil, errors.Newf(errors.NotFound, "ipam resource discovery %q not found", id)
 	}
 
-	if rd.IsDefault {
-		return nil, errors.Newf(errors.FailedPrecondition, "cannot modify default resource discovery %q", id)
+	if err != nil {
+		return nil, err
 	}
-
-	rd.Description = description
-	if len(operatingRegions) > 0 {
-		rd.OperatingRegions = append([]string(nil), operatingRegions...)
-	}
-
-	out := cloneResourceDiscovery(rd)
 
 	return &out, nil
 }
@@ -125,11 +134,10 @@ func (m *Mock) DeleteIpamResourceDiscovery(_ context.Context, id string) (*drive
 		}
 	}
 
-	rd.State = ipamStateDeleteComplete
-
 	m.ipamDiscoveries.Delete(id)
 
-	out := cloneResourceDiscovery(rd)
+	out := *rd.Clone()
+	out.State = ipamStateDeleteComplete
 
 	return &out, nil
 }
@@ -151,10 +159,9 @@ func (m *Mock) AssociateIpamResourceDiscovery(
 	}
 
 	assoc := m.newRDAssociation(ipam, resourceDiscoveryID, false, tags)
+	m.adjustIpamRDAssociationCount(ipamID, 1)
 
-	ipam.ResourceDiscoveryAssociationCount++
-
-	out := cloneRDAssociation(assoc)
+	out := *assoc.Clone()
 
 	return &out, nil
 }
@@ -175,17 +182,23 @@ func (m *Mock) DisassociateIpamResourceDiscovery(
 		return nil, errors.Newf(errors.FailedPrecondition, "cannot disassociate default association %q", associationID)
 	}
 
-	assoc.State = "disassociate-complete"
-
 	m.ipamRDAssociations.Delete(associationID)
+	m.adjustIpamRDAssociationCount(assoc.IpamID, -1)
 
-	if ipam, ok := m.ipams.Get(assoc.IpamID); ok {
-		ipam.ResourceDiscoveryAssociationCount--
-	}
-
-	out := cloneRDAssociation(assoc)
+	out := *assoc.Clone()
+	out.State = "disassociate-complete"
 
 	return &out, nil
+}
+
+// adjustIpamRDAssociationCount moves the stored resource-discovery association
+// count of an IPAM by delta.
+func (m *Mock) adjustIpamRDAssociationCount(ipamID string, delta int) {
+	_, _ = m.ipams.Mutate(ipamID, func(p **driver.Ipam) error {
+		(*p).ResourceDiscoveryAssociationCount += delta
+
+		return nil
+	})
 }
 
 // DescribeIpamResourceDiscoveryAssociations returns associations matching ids.
@@ -276,17 +289,10 @@ func (m *Mock) GetIpamDiscoveredPublicAddresses(
 	return out, nil
 }
 
-func cloneResourceDiscovery(rd *driver.IpamResourceDiscovery) driver.IpamResourceDiscovery {
-	out := *rd
-	out.OperatingRegions = append([]string(nil), rd.OperatingRegions...)
-	out.Tags = copyTags(rd.Tags)
-
-	return out
+func cloneRDAssociation(x *driver.IpamResourceDiscoveryAssociation) driver.IpamResourceDiscoveryAssociation {
+	return *x.Clone()
 }
 
-func cloneRDAssociation(a *driver.IpamResourceDiscoveryAssociation) driver.IpamResourceDiscoveryAssociation {
-	out := *a
-	out.Tags = copyTags(a.Tags)
-
-	return out
+func cloneResourceDiscovery(x *driver.IpamResourceDiscovery) driver.IpamResourceDiscovery {
+	return *x.Clone()
 }

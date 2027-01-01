@@ -11,7 +11,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -40,7 +39,7 @@ func (m *Mock) CreateAWSLogGroup(
 		return nil, errors.Newf(errors.AlreadyExists, "log group %q already exists", cfg.Name)
 	}
 
-	arn := idgen.AWSARN("logs", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "log-group:"+cfg.Name)
+	arn := idgen.AWSARN("logs", m.opts.Region, m.opts.AccountID, "log-group:"+cfg.Name)
 
 	if opts.KmsKeyID != "" {
 		if err := m.validateKmsKey(ctx, opts.KmsKeyID, arn); err != nil {
@@ -105,8 +104,10 @@ func (g *logGroup) awsView() driver.AWSLogGroup {
 		class = driver.LogGroupClassStandard
 	}
 
-	out := driver.AWSLogGroup{LogGroupInfo: info, KmsKeyID: g.kmsKeyID, LogGroupClass: class}
-	if g.dataProtection.Load() != nil {
+	out := driver.AWSLogGroup{
+		LogGroupInfo: info, KmsKeyID: g.kmsKeyID, LogGroupClass: class, MetricFilterCount: g.metricFilters.Len(),
+	}
+	if g.dataProtection != nil {
 		out.DataProtectionStatus = driver.DataProtectionStatusActivated
 	}
 
@@ -116,6 +117,10 @@ func (g *logGroup) awsView() driver.AWSLogGroup {
 // ListAWSLogGroups returns every log group matching filter, ordered by name.
 // It backs both DescribeLogGroups (empty filter) and ListLogGroups.
 func (m *Mock) ListAWSLogGroups(_ context.Context, filter driver.ListLogGroupsFilter) ([]driver.AWSLogGroup, error) {
+	if err := checkPageSize("limit", filter.PageSize, maxListLogGroupsLimit); err != nil {
+		return nil, err
+	}
+
 	if filter.NamePattern != "" && !logGroupNamePatternRE.MatchString(filter.NamePattern) {
 		return nil, errors.New(errors.InvalidArgument,
 			"1 validation error detected: Value at 'logGroupNamePattern' failed to satisfy constraint: "+

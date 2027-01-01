@@ -128,10 +128,17 @@ func checkManifestDeletable(img *imageData) error {
 	return nil
 }
 
-// forgetTag drops tag's per-tag changeableAttributes once it no longer points
-// at any image, so a future tag pushed under the same name starts unlocked.
-func forgetTag(rd *repoData, tag string) {
-	delete(rd.tagAttrs, tag)
+// forgetTags drops the per-tag changeableAttributes of tags that no longer
+// point at any image, so a future tag pushed under the same name starts
+// unlocked. Callers hold m.mu.
+func (m *Mock) forgetTags(repository string, tags []string) {
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		for _, tag := range tags {
+			delete((*p).tagAttrs, tag)
+		}
+
+		return nil
+	})
 }
 
 // GetRepositoryAttributes returns the repository-level changeableAttributes.
@@ -155,14 +162,18 @@ func (m *Mock) UpdateRepositoryAttributes(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rd, ok := m.repos.Get(repository)
-	if !ok {
+	var merged changeableAttrs
+
+	if found, _ := m.repos.Mutate(repository, func(p **repoData) error {
+		(*p).attrs = (*p).attrs.merge(attrs)
+		merged = (*p).attrs
+
+		return nil
+	}); !found {
 		return driver.AzureChangeableAttributes{}, errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
 
-	rd.attrs = rd.attrs.merge(attrs)
-
-	return rd.attrs.toDriver(), nil
+	return merged.toDriver(), nil
 }
 
 // GetTagAttributes returns tag's changeableAttributes.
@@ -201,12 +212,17 @@ func (m *Mock) UpdateTagAttributes(
 		return driver.AzureChangeableAttributes{}, errors.Newf(errors.NotFound, "tag %q not found in repository %q", tag, repository)
 	}
 
-	if rd.tagAttrs == nil {
-		rd.tagAttrs = make(map[string]changeableAttrs)
-	}
-
 	merged := current.merge(attrs)
-	rd.tagAttrs[tag] = merged
+
+	_, _ = m.repos.Mutate(repository, func(p **repoData) error {
+		if (*p).tagAttrs == nil {
+			(*p).tagAttrs = make(map[string]changeableAttrs)
+		}
+
+		(*p).tagAttrs[tag] = merged
+
+		return nil
+	})
 
 	return merged.toDriver(), nil
 }
@@ -249,8 +265,13 @@ func (m *Mock) UpdateManifestAttributes(
 		return driver.AzureChangeableAttributes{}, errors.Newf(errors.NotFound, "image %q not found in repository %q", digest, repository)
 	}
 
-	img.attrs = img.attrs.merge(attrs)
-	rd.images.Set(img.detail.Digest, img)
+	merged := img.attrs.merge(attrs)
 
-	return img.attrs.toDriver(), nil
+	_, _ = rd.images.Mutate(img.detail.Digest, func(p **imageData) error {
+		(*p).attrs = merged
+
+		return nil
+	})
+
+	return merged.toDriver(), nil
 }

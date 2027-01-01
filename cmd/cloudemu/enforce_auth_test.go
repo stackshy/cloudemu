@@ -35,6 +35,8 @@ import (
 	awseks "github.com/aws/aws-sdk-go-v2/service/eks"
 	ekstypes "github.com/aws/aws-sdk-go-v2/service/eks/types"
 	"github.com/aws/aws-sdk-go-v2/service/iam"
+	"github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
@@ -58,7 +60,7 @@ import (
 // TestServeEnforceAuth holds the --enforce-auth rows: each cloud's
 // authentication answers through real clients, and the admin control plane.
 func TestServeEnforceAuth(t *testing.T) {
-	runServeRows(t, enforceAuthRows())
+	runServeRows(t, slices.Concat(enforceAuthRows(), azureDataAuthRows()))
 }
 
 // enforceAuthRows are the rows of TestServeEnforceAuth.
@@ -69,14 +71,47 @@ func enforceAuthRows() []serveRow {
 		{Name: "aws/auth/unsigned", Opts: auth, Run: awsUnsignedRejected},
 		{Name: "aws/auth/seeded-key", Opts: auth, Run: awsSeededKeyWorks},
 		{Name: "aws/auth/bad-signature", Opts: auth, Run: awsBadSignature},
+		{Name: "aws/auth/s3-shape", Opts: auth, Run: awsS3AuthShape},
+		{Name: "aws/auth/lambda-shape", Opts: auth, Run: awsLambdaAuthShape},
+		{Name: "aws/auth/eks-shape", Opts: auth, Run: awsEKSAuthShape},
 		{Name: "aws/auth/dynamodb-shape", Opts: auth, Run: awsDynamoDBAuthShape},
 		{Name: "aws/auth/query-forms", Opts: auth, Run: awsQueryFormsAuthorized},
+		{Name: "aws/auth/ecr-registry-basic", Opts: auth, Run: awsRegistryBasic},
+		{Name: "aws/auth/lambda-layer-download", Opts: auth, Run: awsLayerDownloadUnsigned},
+		{Name: "aws/auth/unknown-route-unauthenticated", Opts: auth, Run: awsUnknownRouteUnauthenticated},
+		{Name: "aws/auth/ocm-shape", Opts: auth, Run: ocmAuthShape},
+		{Name: "aws/auth/ocm-tokens", Opts: auth, Run: ocmTokens},
 		{Name: "azure/auth/bearer", Opts: auth, Run: azureBearer},
+		{Name: "azure/auth/poll-url", Opts: auth, Run: azurePollNeedsToken},
+		{Name: "azure/auth/unknown-route-unauthenticated", Opts: auth, Run: azureUnknownRouteUnauthenticated},
 		{Name: "gcp/auth/bearer", Opts: auth, Run: gcpBearer},
+		{Name: "gcp/auth/unknown-route-unauthenticated", Opts: auth, Run: gcpUnknownRouteUnauthenticated},
+		{
+			Name: "gcp/auth/grpc", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)), Run: grpcNeedsToken,
+		},
+		{
+			Name: "gcp/auth/grpc-token-after-reset", Opts: append(auth, servetest.WithProviders(servetest.GCP, servetest.GCPGRPC)),
+			Run: grpcTokenAfterReset,
+		},
 		{
 			Name: "openshift/auth/oauth",
 			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 			Run:  openshiftOAuthToken,
+		},
+		{
+			Name: "openshift/auth/oauth-wrong-password",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthWrongPassword,
+		},
+		{
+			Name: "openshift/auth/oauth-kubeadmin",
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+			Run:  oauthKubeadmin,
+		},
+		{
+			Name: "openshift/auth/oauth-htpasswd-user",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.K8s)),
+			Run:  oauthHTPasswdUser,
 		},
 		{Name: "admin/auth", Leg: servetest.LegOther, Opts: auth, Run: adminAuth},
 		{
@@ -123,6 +158,28 @@ func enforceAuthRows() []serveRow {
 			Name: "k8s/auth/every-cloud-port",
 			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.OCI, servetest.K8s)),
 			Run:  k8sSameOnEveryCloudPort,
+		},
+		{
+			Name: "k8s/auth/after-restore",
+			Opts: append(auth, servetest.WithProviders(servetest.AWS, servetest.Azure, servetest.GCP, servetest.K8s),
+				servetest.WithPersist("on-shutdown")),
+			Run: k8sTokensAfterRestore,
+		},
+		{
+			Name: "k8s/auth/aks-aad-token", Run: aksEntraToken,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-aad-token-wrong-audience", Run: aksEntraWrongAudience,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-aad-token-on-local-cluster", Run: aksEntraOnLocalCluster,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
+		},
+		{
+			Name: "k8s/auth/aks-local-accounts-off", Run: aksLocalAccountsOff,
+			Opts: append(auth, servetest.WithProviders(servetest.Azure, servetest.K8s)),
 		},
 	}
 }
@@ -193,8 +250,8 @@ const trustEC2 = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow",` +
 	`"Principal":{"Service":"ec2.amazonaws.com"},"Action":"sts:AssumeRole"}]}`
 
 // awsBadSignature is G03: the seeded key id with a wrong secret is refused
-// with 403 SignatureDoesNotMatch, read by the SDK of a query service (STS)
-// and a JSON service (DynamoDB). The S3 REST-XML shape of the same refusal is
+// as the SDK of each protocol reads it: 403 SignatureDoesNotMatch from a query
+// service (STS), 400 InvalidSignatureException from a JSON one (DynamoDB). The S3 REST-XML shape of the same refusal is
 // G04's.
 func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
@@ -211,7 +268,86 @@ func awsBadSignature(t *testing.T, inst *servetest.Instance) error {
 
 	_, err = dynamodb.NewFromConfig(cfg).ListTables(ctx, &dynamodb.ListTablesInput{})
 
-	return wantAPIError("ListTables with a wrong secret", err, http.StatusForbidden, "SignatureDoesNotMatch")
+	return wantAPIError("ListTables with a wrong secret", err, http.StatusBadRequest, "InvalidSignatureException")
+}
+
+// anonymousAWS is an aws-sdk-go-v2 config that signs nothing.
+func anonymousAWS(inst *servetest.Instance) aws.Config {
+	cfg := awsConfig(inst, "us-east-1", fakeAWSKey)
+	cfg.Credentials = aws.AnonymousCredentials{}
+
+	return cfg
+}
+
+// awsS3AuthShape is G04: S3 refuses an unsigned ListBuckets with its own
+// <Error> document, and the SDK reads the code.
+func awsS3AuthShape(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodGet, inst.URL[servetest.AWS]+"/?x-id=ListBuckets", "", nil)
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("unsigned ListBuckets", http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if err := bodyContains(resp, "<Error><Code>AccessDenied</Code>"); err != nil {
+		return err
+	}
+
+	anon := s3.NewFromConfig(anonymousAWS(inst), func(o *s3.Options) { o.UsePathStyle = true })
+
+	_, err = anon.ListBuckets(t.Context(), &s3.ListBucketsInput{})
+
+	return wantAPIError("anonymous ListBuckets", err, http.StatusForbidden, "AccessDenied")
+}
+
+// awsLambdaAuthShape is G05: Lambda refuses an unsigned ListFunctions in the
+// REST-JSON error shape.
+func awsLambdaAuthShape(t *testing.T, inst *servetest.Instance) error {
+	if err := restJSONAuthShape(t.Context(), inst, "/2015-03-31/functions/"); err != nil {
+		return err
+	}
+
+	_, err := lambda.NewFromConfig(anonymousAWS(inst)).ListFunctions(t.Context(), &lambda.ListFunctionsInput{})
+
+	return wantAPIError("anonymous ListFunctions", err, http.StatusForbidden, "MissingAuthenticationTokenException")
+}
+
+// awsEKSAuthShape is G06a: EKS refuses an unsigned ListClusters in the
+// REST-JSON error shape.
+func awsEKSAuthShape(t *testing.T, inst *servetest.Instance) error {
+	if err := restJSONAuthShape(t.Context(), inst, "/clusters"); err != nil {
+		return err
+	}
+
+	_, err := awseks.NewFromConfig(anonymousAWS(inst)).ListClusters(t.Context(), &awseks.ListClustersInput{})
+
+	return wantAPIError("anonymous ListClusters", err, http.StatusForbidden, "MissingAuthenticationTokenException")
+}
+
+// restJSONAuthShape sends an unsigned GET of path, which must get 403 with
+// X-Amzn-ErrorType MissingAuthenticationTokenException and a JSON body.
+func restJSONAuthShape(ctx context.Context, inst *servetest.Instance, path string) error {
+	resp, err := rawCall(ctx, inst, http.MethodGet, inst.URL[servetest.AWS]+path, "", nil)
+	if err != nil {
+		return err
+	}
+
+	op := "unsigned GET " + path
+	if err := resp.want(op, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if got := resp.Header.Get("X-Amzn-Errortype"); got != "MissingAuthenticationTokenException" {
+		return fmt.Errorf("%w: %s: X-Amzn-ErrorType %q, want MissingAuthenticationTokenException: %s", errUnexpected, op, got, resp.Body)
+	}
+
+	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") || resp.jsonField("message") == nil {
+		return fmt.Errorf("%w: %s: Content-Type %q, want a JSON body with a message: %s", errUnexpected, op, ct, resp.Body)
+	}
+
+	return nil
 }
 
 // awsDynamoDBAuthShape is G07: an unsigned DynamoDB call is refused in the
@@ -266,7 +402,7 @@ type queryAuthCase struct {
 }
 
 // queryAuthCases are the query APIs the AWS router sends to a handler by their
-// SigV4 scope (server/aws/query_router.go), one read action each, plus the
+// SigV4 scope (server.QueryRoutes), one read action each, plus the
 // SQS forms that name a queue: in the QueueUrl parameter and as the path.
 func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 	return []queryAuthCase{
@@ -301,8 +437,8 @@ func queryAuthCases(queueURL, queuePath, keyID string) []queryAuthCase {
 // for every query API serve routes by scope. A user whose policy grants none
 // of those actions gets 403 AccessDenied (EC2: UnauthorizedOperation) naming
 // <service>:<Action> and changes nothing; a user granted exactly those
-// actions gets 200. The same denied SendMessage in the JSON protocol gets 403
-// AccessDeniedException. Before the query router, an SQS query request
+// actions gets 200. The same denied SendMessage in the JSON protocol gets 400
+// AccessDeniedException. Before queries were routed by service, an SQS query request
 // reached EC2 and was authorized as ec2:<Action>.
 func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 	ctx := t.Context()
@@ -357,7 +493,7 @@ func awsQueryFormsAuthorized(t *testing.T, inst *servetest.Instance) error {
 }
 
 // sqsJSONDenied sends SendMessage as denied in the JSON protocol, as the SDK
-// does: 403 with X-Amzn-Errortype AccessDeniedException naming
+// does: 400 with X-Amzn-Errortype AccessDeniedException naming
 // sqs:SendMessage.
 func sqsJSONDenied(ctx context.Context, inst *servetest.Instance, queueURL string, denied awsKey) error {
 	const op = "JSON SendMessage without sqs:SendMessage"
@@ -365,7 +501,7 @@ func sqsJSONDenied(ctx context.Context, inst *servetest.Instance, queueURL strin
 	_, sendErr := sqs.NewFromConfig(awsConfig(inst, "us-east-1", denied)).SendMessage(ctx, &sqs.SendMessageInput{
 		QueueUrl: aws.String(queueURL), MessageBody: aws.String("json form"),
 	})
-	if err := wantAPIError(op, sendErr, http.StatusForbidden, "AccessDeniedException"); err != nil {
+	if err := wantAPIError(op, sendErr, http.StatusBadRequest, "AccessDeniedException"); err != nil {
 		return err
 	}
 
@@ -419,6 +555,56 @@ func queryFormAuthz(ctx context.Context, inst *servetest.Instance, c queryAuthCa
 	return resp.want(op+" with "+c.iamAction, http.StatusOK)
 }
 
+// awsLayerDownloadUnsigned checks that the link to a layer version's zip is its
+// own proof: it works without credentials, and an altered or missing signature
+// is refused.
+func awsLayerDownloadUnsigned(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := seedAWSKey(ctx, inst); err != nil {
+		return err
+	}
+
+	content, err := layerDownloadZip()
+	if err != nil {
+		return err
+	}
+
+	out, err := lambda.NewFromConfig(awsConfig(inst, "us-east-1", seededAWSKey)).PublishLayerVersion(ctx, &lambda.PublishLayerVersionInput{
+		LayerName: aws.String(layerDownloadName), Content: &lambdatypes.LayerVersionContentInput{ZipFile: content},
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := wantLayerDownload(ctx, inst, out.Content); err != nil {
+		return err
+	}
+
+	link, err := url.Parse(aws.ToString(out.Content.Location))
+	if err != nil {
+		return err
+	}
+
+	for name, sig := range map[string]string{"an altered": strings.Repeat("0", 64), "an empty": ""} {
+		q := link.Query()
+		q.Set("X-Amz-Signature", sig)
+
+		altered := *link
+		altered.RawQuery = q.Encode()
+
+		resp, err := rawCall(ctx, inst, http.MethodGet, altered.String(), "", nil)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("GET Content.Location with "+name+" signature", http.StatusForbidden); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // iamUserWithPolicy creates an IAM user whose one inline policy allows
 // actions on every resource, and returns its access key.
 func iamUserWithPolicy(ctx context.Context, c *iam.Client, name string, actions ...string) (awsKey, error) {
@@ -464,6 +650,67 @@ func wantQueueMessages(ctx context.Context, c *sqs.Client, queueURL, want string
 	return nil
 }
 
+// awsUnknownRouteUnauthenticated: an unsigned call of a service nothing serves
+// is refused before it is told that nothing serves it.
+func awsUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	resp, err := rawCall(t.Context(), inst, http.MethodPost, inst.URL[servetest.AWS]+"/", "{}", map[string]string{
+		"Content-Type": "application/x-amz-json-1.1",
+		"X-Amz-Target": "FrobService.DoFrob",
+	})
+	if err != nil {
+		return err
+	}
+
+	const op = "unsigned call of an unknown target"
+
+	if err := resp.want(op, http.StatusBadRequest, http.StatusForbidden); err != nil {
+		return err
+	}
+
+	if typ, _ := resp.jsonField("__type").(string); !strings.Contains(typ, "MissingAuthenticationToken") {
+		return fmt.Errorf("%w: %s: __type %q, want MissingAuthenticationToken: %s", errUnexpected, op, typ, resp.Body)
+	}
+
+	return nil
+}
+
+// azureUnknownRouteUnauthenticated: an unknown resource provider without a
+// token answers 401, and 501 with one.
+func azureUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	return unknownRouteNeedsToken(t, inst, armURL(inst, "/providers/Microsoft.Quantum/operations", "2025-12-15-preview"), armHeaders()["Authorization"])
+}
+
+// gcpUnknownRouteUnauthenticated: an unknown API without a token answers 401,
+// and 501 with one.
+func gcpUnknownRouteUnauthenticated(t *testing.T, inst *servetest.Instance) error {
+	return unknownRouteNeedsToken(t, inst, inst.URL[servetest.GCP]+"/v1/projects/"+defaultProject+"/frobs", "Bearer "+inst.AdminToken)
+}
+
+// unknownRouteNeedsToken wants 401 from u without credentials and 501 with
+// auth, the Authorization header of a caller the cloud knows.
+func unknownRouteNeedsToken(t *testing.T, inst *servetest.Instance, u, auth string) error {
+	for _, c := range []struct {
+		name, auth string
+		status     int
+	}{{"without a token", "", http.StatusUnauthorized}, {"with a token", auth, http.StatusNotImplemented}} {
+		hdr := map[string]string{}
+		if c.auth != "" {
+			hdr["Authorization"] = c.auth
+		}
+
+		resp, err := rawCall(t.Context(), inst, http.MethodGet, u, "", hdr)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("unknown route "+c.name, c.status); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 // azureBearer is G09: ARM without a token and with an expired token answers
 // 401 InvalidAuthenticationToken; a valid token reads.
 func azureBearer(t *testing.T, inst *servetest.Instance) error {
@@ -498,6 +745,50 @@ func azureBearer(t *testing.T, inst *servetest.Instance) error {
 	}
 
 	return resp.want("list resource groups with a valid token", http.StatusOK)
+}
+
+// azurePollNeedsToken is G54: the status URL of an operation answers 401
+// without a token, whether the operation exists or not.
+func azurePollNeedsToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+	if err := ensureAzureSubscription(ctx, inst, azureSub); err != nil {
+		return err
+	}
+
+	rg := "/subscriptions/" + azureSub + "/resourcegroups/rg-g54"
+
+	resp, err := rawCall(ctx, inst, http.MethodPut, armURL(inst, rg, "2021-04-01"), `{"location":"eastus"}`, armHeaders())
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("create resource group", http.StatusCreated); err != nil {
+		return err
+	}
+
+	resp, err = rawCall(ctx, inst, http.MethodDelete, armURL(inst, rg, "2021-04-01"), "", armHeaders())
+	if err != nil {
+		return err
+	}
+
+	if err := resp.want("delete resource group", http.StatusAccepted); err != nil {
+		return err
+	}
+
+	unknown := armURL(inst, "/subscriptions/"+azureSub+"/operationresults/never-issued", "2021-04-01")
+
+	for name, u := range map[string]string{"known": resp.Header.Get("Location"), "unknown": unknown} {
+		resp, err := rawCall(ctx, inst, http.MethodGet, u, "", nil)
+		if err != nil {
+			return err
+		}
+
+		if err := resp.want("poll of an "+name+" operation without a token", http.StatusUnauthorized); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // gcpBearer is G10: a call without a token answers 401; a key file of a
@@ -558,6 +849,85 @@ func gcpServiceAccountKey(ctx context.Context, inst *servetest.Instance, id stri
 	}
 
 	return base64.StdEncoding.DecodeString(key.PrivateKeyData)
+}
+
+// grpcNeedsToken: the Bigtable admin gRPC port takes the token of a service
+// account and refuses a call without one.
+func grpcNeedsToken(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-sa"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-sa")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "grpc-instance"); err != nil {
+		return fmt.Errorf("CreateInstance with a token: %w", err)
+	}
+
+	if err := createBigtableTable(ctx, inst, token, "grpc-instance", "with-token"); err != nil {
+		return fmt.Errorf("CreateTable with a token: %w", err)
+	}
+
+	err = createBigtableTable(ctx, inst, "", "grpc-instance", "without-token")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: CreateTable succeeded without a token", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateTable without a token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// grpcTokenAfterReset: the gRPC port runs the gates of the live GCP server, so
+// a token issued before a reset stops working.
+func grpcTokenAfterReset(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
+
+	if err := createGCPServiceAccount(ctx, inst, "grpc-old"); err != nil {
+		return err
+	}
+
+	token, err := kubectlGCPToken(ctx, inst, "grpc-old")
+	if err != nil {
+		return err
+	}
+
+	if err := createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "before-reset"); err != nil {
+		return fmt.Errorf("CreateInstance before the reset: %w", err)
+	}
+
+	if err := inst.Admin().Reset(ctx); err != nil {
+		return err
+	}
+
+	err = createBigtableInstance(ctx, inst.URL[servetest.GCPGRPC], token, "after-reset")
+
+	switch {
+	case err == nil:
+		return fmt.Errorf("%w: old token accepted after the reset", errUnexpected)
+	case status.Code(err) != codes.Unauthenticated:
+		return fmt.Errorf("%w: CreateInstance with the old token: %v, want Unauthenticated", errUnexpected, err)
+	}
+
+	return nil
+}
+
+// createBigtableTable creates a table over gRPC with token.
+func createBigtableTable(ctx context.Context, inst *servetest.Instance, token, instance, table string) error {
+	admin, err := bigtable.NewAdminClient(ctx, defaultProject, instance, sdkconfig.GCPGRPC(inst.URL[servetest.GCPGRPC], token)...)
+	if err != nil {
+		return err
+	}
+	defer admin.Close()
+
+	return admin.CreateTable(ctx, table)
 }
 
 // openshiftOAuthToken is G13: the OpenShift OAuth server of an ARO cluster
@@ -1427,9 +1797,21 @@ func aksCluster(ctx context.Context, inst *servetest.Instance, rg, name string) 
 		return nil, err
 	}
 
-	resp, err = rawCall(ctx, inst, http.MethodPost, armURL(inst, cluster+"/listClusterAdminCredential", aksAPIVersion), "", armHeaders())
+	return aksAdminCredential(ctx, inst, rg, name)
+}
+
+// aksAdminCredential returns the admin kubeconfig listClusterAdminCredential
+// gives for AKS cluster name, or servetest.ErrNotFound when there is none.
+func aksAdminCredential(ctx context.Context, inst *servetest.Instance, rg, name string) (*issuedCluster, error) {
+	cluster := "/subscriptions/" + azureSub + "/resourcegroups/" + rg + "/providers/Microsoft.ContainerService/managedClusters/" + name
+
+	resp, err := rawCall(ctx, inst, http.MethodPost, armURL(inst, cluster+"/listClusterAdminCredential", aksAPIVersion), "", armHeaders())
 	if err != nil {
 		return nil, err
+	}
+
+	if resp.Status == http.StatusNotFound {
+		return nil, fmt.Errorf("%w: %s", servetest.ErrNotFound, resp.Body)
 	}
 
 	if err := resp.want("listClusterAdminCredential", http.StatusOK); err != nil {

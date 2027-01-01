@@ -2,9 +2,11 @@ package aws
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
+	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
 
 // The SQS and SSM provisioners update in place. Only a new name replaces.
@@ -64,6 +66,54 @@ func TestCFNQueueAndParameterUpdateInPlace(t *testing.T) {
 		if r.Status != cfn.ResourceUpdateComplete || r.PhysicalID != physical[r.LogicalID] {
 			t.Fatalf("%s: %s %s, want UPDATE_COMPLETE on the same resource", r.LogicalID, r.Status, r.PhysicalID)
 		}
+	}
+}
+
+func TestCFNQueueRemovedMaximumMessageSizeRestoresDefault(t *testing.T) {
+	ctx := context.Background()
+	p := New()
+
+	template := func(properties string) string {
+		return `{"Resources":{"Q":{"Type":"AWS::SQS::Queue","Properties":{` + properties + `}}}}`
+	}
+
+	_, err := p.CloudFormation.CreateStack(ctx, &cfn.CreateStackInput{
+		StackName: "queue-size", TemplateBody: template(`"QueueName":"size-q","MaximumMessageSize":1024`),
+	})
+	if err != nil {
+		t.Fatalf("CreateStack: %v", err)
+	}
+
+	resources, err := p.CloudFormation.DescribeStackResources(ctx, "queue-size")
+	if err != nil {
+		t.Fatalf("DescribeStackResources: %v", err)
+	}
+	if len(resources) != 1 {
+		t.Fatalf("DescribeStackResources returned %d resources, want 1", len(resources))
+	}
+	queueURL := resources[0].PhysicalID
+
+	_, err = p.CloudFormation.UpdateStack(ctx, &cfn.UpdateStackInput{
+		StackName: "queue-size", TemplateBody: template(`"QueueName":"size-q"`),
+	})
+	if err != nil {
+		t.Fatalf("UpdateStack: %v", err)
+	}
+
+	attrs, err := p.SQS.GetQueueAttributes(ctx, queueURL)
+	if err != nil {
+		t.Fatalf("GetQueueAttributes: %v", err)
+	}
+	if attrs.MaximumMessageSize != 1048576 {
+		t.Fatalf("MaximumMessageSize = %d, want 1048576", attrs.MaximumMessageSize)
+	}
+
+	_, err = p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{
+		QueueURL: queueURL,
+		Body:     strings.Repeat("x", 300000),
+	})
+	if err != nil {
+		t.Fatalf("SendMessage: %v", err)
 	}
 }
 

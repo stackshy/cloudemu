@@ -8,6 +8,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	"github.com/stackshy/cloudemu/v2/services/mongocluster/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func newMock() *mongocluster.Mock {
@@ -18,20 +20,20 @@ func iptr64(v int64) *int64 { return &v }
 func iptr32(v int32) *int32 { return &v }
 func sptr(v string) *string { return &v }
 
-func standardInput() *mongocluster.ClusterInput {
-	return &mongocluster.ClusterInput{
+func standardInput() *driver.ClusterInput {
+	return &driver.ClusterInput{
 		Tags:                  map[string]string{"env": "dev"},
 		AdministratorUserName: sptr("mongoAdmin"),
 		AdministratorPassword: sptr("Sup3rSecret!"),
 		ServerVersion:         sptr("7.0"),
-		Compute:               &mongocluster.Compute{Tier: "M30"},
-		Storage:               &mongocluster.Storage{SizeGb: iptr64(128)},
-		Sharding:              &mongocluster.Sharding{ShardCount: iptr32(1)},
-		HighAvailability:      &mongocluster.HighAvailability{TargetMode: "SameZone"},
+		Compute:               &driver.Compute{Tier: "M30"},
+		Storage:               &driver.Storage{SizeGb: iptr64(128)},
+		Sharding:              &driver.Sharding{ShardCount: iptr32(1)},
+		HighAvailability:      &driver.HighAvailability{TargetMode: "SameZone"},
 	}
 }
 
-func createCluster(t *testing.T, m *mongocluster.Mock) mongocluster.Cluster {
+func createCluster(t *testing.T, m *mongocluster.Mock) driver.Cluster {
 	t.Helper()
 
 	c, isNew, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "mongo1", "West US 2", standardInput())
@@ -88,7 +90,7 @@ func TestCreateClusterComputedFields(t *testing.T) {
 func TestCreateClusterDefaults(t *testing.T) {
 	m := newMock()
 
-	c, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "bare", "eastus", &mongocluster.ClusterInput{})
+	c, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "bare", "eastus", &driver.ClusterInput{})
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -137,9 +139,9 @@ func TestConnectionStringStableAcrossPatch(t *testing.T) {
 
 	// A tags/storage-only PATCH must not disturb the minted connection string.
 	patched, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "mongo1", "West US 2",
-		&mongocluster.ClusterInput{
+		&driver.ClusterInput{
 			Tags:    map[string]string{"env": "prod"},
-			Storage: &mongocluster.Storage{SizeGb: iptr64(256)},
+			Storage: &driver.Storage{SizeGb: iptr64(256)},
 		})
 	if err != nil {
 		t.Fatalf("patch: %v", err)
@@ -170,7 +172,7 @@ func TestLocationImmutableOnUpdate(t *testing.T) {
 	// CreateOrUpdate preserves the stored location; the handler passes the existing
 	// location on PATCH, so the driver never changes it.
 	updated, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "mongo1", "West US 2",
-		&mongocluster.ClusterInput{ServerVersion: sptr("8.0")})
+		&driver.ClusterInput{ServerVersion: sptr("8.0")})
 	if err != nil {
 		t.Fatalf("update: %v", err)
 	}
@@ -249,7 +251,7 @@ func TestListByResourceGroupAndSubscription(t *testing.T) {
 	createCluster(t, m)
 
 	if _, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg2", "mongo2", "eastus",
-		&mongocluster.ClusterInput{}); err != nil {
+		&driver.ClusterInput{}); err != nil {
 		t.Fatalf("create mongo2: %v", err)
 	}
 
@@ -268,7 +270,7 @@ func TestPurgeResourceGroup(t *testing.T) {
 	m := newMock()
 	createCluster(t, m)
 
-	if err := m.PurgeResourceGroup(context.Background(), "sub", "rg"); err != nil {
+	if err := m.Purge(context.Background(), scope.Scope{Subscription: "sub", ResourceGroup: "rg"}); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 
@@ -290,5 +292,129 @@ func TestPasswordNotStoredOnCluster(t *testing.T) {
 	// Deterministic connection string must not embed the real secret.
 	if strings.Contains(c.ConnectionString, "Sup3rSecret") {
 		t.Errorf("connection string leaked the password: %q", c.ConnectionString)
+	}
+}
+
+func TestRestoreFromMissingSourceIsRefused(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{
+		SourceResourceID: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.DocumentDB/mongoClusters/missing",
+		PointInTimeUTC:   "2020-01-01T00:00:00Z",
+	}
+
+	_, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in)
+	if created {
+		t.Fatal("a restore from a missing source must not report a create")
+	}
+
+	if err == nil || cerrors.GetCode(err) != cerrors.NotFound {
+		t.Fatalf("error %v, want code %s", err, cerrors.NotFound)
+	}
+
+	if _, err := m.GetCluster(ctx, "sub", "rg", "rs1"); err == nil {
+		t.Fatal("no cluster should be created from a restore that was refused")
+	}
+}
+
+func TestRestoreFromExistingSourceIsAccepted(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	source, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "source1", "West US 2", standardInput())
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{SourceResourceID: source.ARMID(), PointInTimeUTC: "2020-01-01T00:00:00Z"}
+
+	restored, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in)
+	if err != nil || !created {
+		t.Fatalf("restore from an existing source: created %v, error %v", created, err)
+	}
+
+	if restored.Name != "rs1" {
+		t.Fatalf("restored cluster name %q, want rs1", restored.Name)
+	}
+}
+
+func TestRestoreWithoutSourceIDIsRejected(t *testing.T) {
+	m := newMock()
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+
+	_, _, err := m.CreateOrUpdateCluster(context.Background(), "sub", "rg", "rs1", "West US 2", in)
+	if err == nil || cerrors.GetCode(err) != cerrors.InvalidArgument {
+		t.Fatalf("error %v, want code %s", err, cerrors.InvalidArgument)
+	}
+}
+
+func TestRestoreSourceMustBeAMongoClusterID(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	if _, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "source1", "West US 2", standardInput()); err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{
+		SourceResourceID: "/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Other/mongoClusters/source1",
+	}
+
+	_, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in)
+	if err == nil || cerrors.GetCode(err) != cerrors.InvalidArgument {
+		t.Fatalf("a foreign namespace: error %v, want code %s", err, cerrors.InvalidArgument)
+	}
+}
+
+func TestRestoreSourceInGroupNamedSubscriptions(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	source, _, err := m.CreateOrUpdateCluster(ctx, "sub", "subscriptions", "source1", "West US 2", standardInput())
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{SourceResourceID: source.ARMID()}
+
+	if _, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in); err != nil || !created {
+		t.Fatalf("a resource group named subscriptions: created %v, error %v", created, err)
+	}
+}
+
+func TestRepeatedRestoreSucceedsAfterTheSourceIsDeleted(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	source, _, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "source1", "West US 2", standardInput())
+	if err != nil {
+		t.Fatalf("create the source cluster: %v", err)
+	}
+
+	in := standardInput()
+	in.CreateMode = sptr("PointInTimeRestore")
+	in.RestoreParameters = &driver.RestoreParameters{SourceResourceID: source.ARMID()}
+
+	if _, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in); err != nil || !created {
+		t.Fatalf("restore: created %v, error %v", created, err)
+	}
+
+	if _, err := m.DeleteCluster(ctx, "sub", "rg", "source1"); err != nil {
+		t.Fatalf("delete the source cluster: %v", err)
+	}
+
+	if _, created, err := m.CreateOrUpdateCluster(ctx, "sub", "rg", "rs1", "West US 2", in); err != nil || created {
+		t.Fatalf("repeat the same request: created %v, error %v", created, err)
 	}
 }

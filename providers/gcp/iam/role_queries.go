@@ -1,6 +1,8 @@
 package iam
 
 import (
+	"context"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -25,7 +27,7 @@ const (
 )
 
 // RoleViewFull reports whether view is FULL. An empty view is BASIC.
-func (*Mock) RoleViewFull(view string) (bool, error) {
+func (*Mock) RoleViewFull(_ context.Context, view string) (bool, error) {
 	switch view {
 	case "", viewBasic:
 		return false, nil
@@ -39,7 +41,7 @@ func (*Mock) RoleViewFull(view string) (bool, error) {
 
 // ListPageSize applies the default of list to a zero size and its limit to a
 // larger one. A negative size is refused.
-func (*Mock) ListPageSize(list driver.GCPList, requested int) (int, error) {
+func (*Mock) ListPageSize(_ context.Context, list driver.GCPList, requested int) (int, error) {
 	if requested < 0 {
 		return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for page_size: %d. It must not be negative.", requested)
 	}
@@ -68,7 +70,7 @@ func pageLimits(list driver.GCPList) (def, limit int) {
 
 // CheckPageToken refuses a token returned for another list or for other
 // arguments. https://google.aip.dev/158
-func (*Mock) CheckPageToken(token, issuedFor, current string) error {
+func (*Mock) CheckPageToken(_ context.Context, token, issuedFor, current string) error {
 	if issuedFor == current {
 		return nil
 	}

@@ -24,8 +24,8 @@ const (
 	StatusFixed = "fixed"
 )
 
-// ArchitectureDoc is the file that holds the issue, Deferrals and guard tables.
-const ArchitectureDoc = "docs/architecture.md"
+// RulesDoc is the file that holds the issue, Deferrals and guard tables.
+const RulesDoc = "internal/archguard/RULES.md"
 
 const (
 	issuesSection    = "Open architecture issues"
@@ -34,9 +34,9 @@ const (
 )
 
 var (
-	// ErrNoRepoRoot means no parent directory holds docs/architecture.md.
-	ErrNoRepoRoot = errors.New("servetest: no parent directory holds " + ArchitectureDoc)
-	// ErrBadTable means a table in docs/architecture.md breaks its format.
+	// ErrNoRepoRoot means no parent directory holds internal/archguard/RULES.md.
+	ErrNoRepoRoot = errors.New("servetest: no parent directory holds " + RulesDoc)
+	// ErrBadTable means a table in internal/archguard/RULES.md breaks its format.
 	ErrBadTable = errors.New("servetest: bad table")
 )
 
@@ -57,7 +57,7 @@ func deferralIDPattern() *regexp.Regexp {
 func githubPattern() *regexp.Regexp { return regexp.MustCompile(`^(-|#\d+)$`) }
 
 // RepoRoot returns the repository root: the closest parent of the working
-// directory that holds docs/architecture.md. Tests of contrib modules find
+// directory that holds internal/archguard/RULES.md. Tests of contrib modules find
 // the root module this way too.
 func RepoRoot() (string, error) {
 	dir, err := os.Getwd()
@@ -66,7 +66,7 @@ func RepoRoot() (string, error) {
 	}
 
 	for {
-		if _, err := os.Stat(filepath.Join(dir, ArchitectureDoc)); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, RulesDoc)); err == nil {
 			return dir, nil
 		}
 
@@ -79,12 +79,12 @@ func RepoRoot() (string, error) {
 	}
 }
 
-// ArchitectureTable returns the rows of the first table under the "## section"
-// heading of docs/architecture.md. The table header must equal columns.
-func ArchitectureTable(section string, columns ...string) ([][]string, error) {
+// RulesTable returns the rows of the first table under the "## section"
+// heading of internal/archguard/RULES.md. The table header must equal columns.
+func RulesTable(section string, columns ...string) ([][]string, error) {
 	var rows [][]string
 
-	err := withArchitectureDoc(func(r io.Reader) error {
+	err := withRulesDoc(func(r io.Reader) error {
 		var err error
 
 		rows, err = readTable(r, section, columns)
@@ -95,17 +95,17 @@ func ArchitectureTable(section string, columns ...string) ([][]string, error) {
 	return rows, err
 }
 
-// ParseArchitectureTable is ArchitectureTable on doc, the text of a revision
-// of docs/architecture.md, such as the base branch's.
-func ParseArchitectureTable(doc, section string, columns ...string) ([][]string, error) {
+// ParseRulesTable is RulesTable on doc, the text of a revision
+// of internal/archguard/RULES.md, such as the base branch's.
+func ParseRulesTable(doc, section string, columns ...string) ([][]string, error) {
 	return readTable(strings.NewReader(doc), section, columns)
 }
 
-// Issues parses the issue table of docs/architecture.md, keyed by id.
+// Issues parses the issue table of internal/archguard/RULES.md, keyed by id.
 func Issues() (map[string]Issue, error) {
 	var out map[string]Issue
 
-	err := withArchitectureDoc(func(r io.Reader) error {
+	err := withRulesDoc(func(r io.Reader) error {
 		var err error
 
 		out, err = parseIssues(r)
@@ -116,11 +116,11 @@ func Issues() (map[string]Issue, error) {
 	return out, err
 }
 
-// Deferrals parses the Deferrals table of docs/architecture.md.
+// Deferrals parses the Deferrals table of internal/archguard/RULES.md.
 func Deferrals() ([]Deferral, error) {
 	var out []Deferral
 
-	err := withArchitectureDoc(func(r io.Reader) error {
+	err := withRulesDoc(func(r io.Reader) error {
 		var err error
 
 		out, err = parseDeferrals(r)
@@ -131,13 +131,22 @@ func Deferrals() ([]Deferral, error) {
 	return out, err
 }
 
-func withArchitectureDoc(fn func(io.Reader) error) error {
+// ParseDeferrals is Deferrals on doc, the text of a revision of
+// internal/archguard/RULES.md.
+func ParseDeferrals(doc string) ([]Deferral, error) {
+	return parseDeferrals(strings.NewReader(doc))
+}
+
+// IsDeferralID reports whether id has the form of an id of the Deferrals table.
+func IsDeferralID(id string) bool { return deferralIDPattern().MatchString(id) }
+
+func withRulesDoc(fn func(io.Reader) error) error {
 	root, err := RepoRoot()
 	if err != nil {
 		return err
 	}
 
-	f, err := os.Open(filepath.Join(root, ArchitectureDoc))
+	f, err := os.Open(filepath.Join(root, RulesDoc))
 	if err != nil {
 		return err
 	}

@@ -1,4 +1,4 @@
-module github.com/stackshy/cloudemu/v2/contrib/dockerengine
+module github.com/stackshy/cloudemu/contrib/dockerengine
 
 go 1.25.0
 
@@ -18,14 +18,17 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecs v1.89.1
 	github.com/aws/aws-sdk-go-v2/service/rds v1.124.4
 	github.com/go-sql-driver/mysql v1.10.0
-	github.com/stackshy/cloudemu/v2 v2.0.0-00010101000000-000000000000
+	github.com/stackshy/cloudemu/v2 v2.17.0
 	google.golang.org/api v0.293.0
 )
 
 require (
 	cloud.google.com/go/auth v0.23.0 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
+	cloud.google.com/go/bigtable v1.42.0 // indirect
 	cloud.google.com/go/compute/metadata v0.9.0 // indirect
+	cloud.google.com/go/iam v1.11.0 // indirect
+	cloud.google.com/go/longrunning v1.2.0 // indirect
 	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Azure/azure-sdk-for-go/sdk/internal v1.12.0 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.16 // indirect
@@ -41,7 +44,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sso v1.33.7 // indirect
 	github.com/aws/aws-sdk-go-v2/service/ssooidc v1.38.7 // indirect
 	github.com/aws/aws-sdk-go-v2/service/sts v1.45.7 // indirect
-	github.com/aws/smithy-go v1.28.1 // indirect
+	github.com/aws/smithy-go v1.31.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.2-0.20180830191138-d8f796af33cc // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect

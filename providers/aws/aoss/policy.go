@@ -1,7 +1,9 @@
 package aoss
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/aoss/driver"
@@ -21,16 +23,17 @@ var validSecurityTypes = map[string]bool{
 func (m *Mock) createPolicy(
 	store *memstore.Store[driver.Policy], validTypes map[string]bool, in *driver.CreatePolicyInput,
 ) (*driver.Policy, error) {
+	doc, err := compactPolicy(in.Policy)
+	if err != nil {
+		return nil, err
+	}
+
 	if in.Name == "" {
 		return nil, validation("name is required")
 	}
 
 	if !validTypes[in.Type] {
 		return nil, validation("invalid policy type: %q", in.Type)
-	}
-
-	if len(in.Policy) == 0 {
-		return nil, validation("policy is required")
 	}
 
 	key := policyKey(in.Type, in.Name)
@@ -43,7 +46,7 @@ func (m *Mock) createPolicy(
 		Type:             in.Type,
 		Name:             in.Name,
 		Description:      in.Description,
-		Policy:           copyRaw(in.Policy),
+		Policy:           doc,
 		PolicyVersion:    newPolicyVersion(),
 		CreatedDate:      now,
 		LastModifiedDate: now,
@@ -97,6 +100,21 @@ func (*Mock) listPolicies(
 	return out, next, nil
 }
 
+// compactPolicy returns a policy document without insignificant spaces, the
+// form it is stored in. It refuses one that is empty or not JSON.
+func compactPolicy(doc json.RawMessage) (json.RawMessage, error) {
+	if len(doc) == 0 {
+		return nil, validation("policy is required")
+	}
+
+	var out bytes.Buffer
+	if err := json.Compact(&out, doc); err != nil {
+		return nil, validation("policy is not valid JSON")
+	}
+
+	return out.Bytes(), nil
+}
+
 // updatePolicy is the shared update path. A nil Description or Policy leaves the
 // stored value unchanged. The supplied policyVersion must match the stored one
 // (ConflictException otherwise); on success it is re-minted so IaC can detect the
@@ -105,9 +123,17 @@ func (m *Mock) updatePolicy(
 	store *memstore.Store[driver.Policy], in *driver.UpdatePolicyInput,
 ) (*driver.Policy, error) {
 	var (
+		doc      json.RawMessage
 		updated  driver.Policy
 		mismatch bool
 	)
+
+	if in.Policy != nil {
+		var err error
+		if doc, err = compactPolicy(in.Policy); err != nil {
+			return nil, err
+		}
+	}
 
 	ok := store.Update(policyKey(in.Type, in.Name), func(p driver.Policy) driver.Policy {
 		if in.PolicyVersion != p.PolicyVersion {
@@ -120,8 +146,8 @@ func (m *Mock) updatePolicy(
 			p.Description = *in.Description
 		}
 
-		if len(in.Policy) > 0 {
-			p.Policy = copyRaw(in.Policy)
+		if doc != nil {
+			p.Policy = doc
 		}
 
 		p.PolicyVersion = newPolicyVersion()

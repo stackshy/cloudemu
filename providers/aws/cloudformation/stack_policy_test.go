@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 )
 
@@ -229,7 +231,7 @@ func TestStackPolicySurvivesSnapshot(t *testing.T) {
 	ctx := context.Background()
 	createWithPolicy(t, m, denyReplaceOld)
 
-	data, err := m.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	requireNoError(t, err)
 
 	restored := newParamMock(p)

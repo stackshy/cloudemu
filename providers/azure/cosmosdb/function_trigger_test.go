@@ -39,6 +39,23 @@ func (f *fakeCosmosSink) snapshot() []cosmosSinkCall {
 	return append([]cosmosSinkCall(nil), f.calls...)
 }
 
+// assertTriggerDocument checks that the trigger got one document, want, with
+// the system properties the write gave it.
+func assertTriggerDocument(t *testing.T, want map[string]any, body string) {
+	t.Helper()
+
+	var docs []map[string]any
+	require.NoError(t, json.Unmarshal([]byte(body), &docs))
+	require.Len(t, docs, 1)
+
+	for _, prop := range []string{etagAttr, timestampAttr} {
+		assert.NotEmpty(t, docs[0][prop], prop)
+		delete(docs[0], prop)
+	}
+
+	assert.Equal(t, want, docs[0])
+}
+
 func TestPutItemDispatchesCosmosFunctionTrigger(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
@@ -53,7 +70,7 @@ func TestPutItemDispatchesCosmosFunctionTrigger(t *testing.T) {
 	require.Len(t, calls, 1)
 	assert.Equal(t, "orders-db", calls[0].database)
 	assert.Equal(t, "orders", calls[0].container)
-	assert.JSONEq(t, `[{"id":"1","status":"new"}]`, calls[0].body)
+	assertTriggerDocument(t, map[string]any{"id": "1", "status": "new"}, calls[0].body)
 }
 
 func TestUpdateItemDispatchesCosmosFunctionTrigger(t *testing.T) {
@@ -78,7 +95,7 @@ func TestUpdateItemDispatchesCosmosFunctionTrigger(t *testing.T) {
 	require.Len(t, calls, 2, "PutItem then UpdateItem should each dispatch once")
 	assert.Equal(t, "orders-db", calls[1].database)
 	assert.Equal(t, "orders", calls[1].container)
-	assert.JSONEq(t, `[{"id":"1","status":"shipped"}]`, calls[1].body)
+	assertTriggerDocument(t, map[string]any{"id": "1", "status": "shipped"}, calls[1].body)
 }
 
 func TestBatchPutItemsDispatchesCosmosFunctionTrigger(t *testing.T) {

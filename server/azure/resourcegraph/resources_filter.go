@@ -254,8 +254,6 @@ const (
 	expandCreated     = "createdtime"
 	expandChanged     = "changedtime"
 	expandProvisioned = "provisioningstate"
-
-	stateSucceeded = "Succeeded"
 )
 
 // parseExpand reads the comma-separated $expand list into a lower-cased set.
@@ -295,11 +293,6 @@ func expandRow(row map[string]any, res *resourcediscovery.Resource, expand map[s
 	}
 
 	if expand[expandProvisioned] {
-		state := stateSucceeded
-		if v := valueString(res.Properties["provisioningState"]); v != "" {
-			state = v
-		}
-
-		row["provisioningState"] = state
+		row["provisioningState"] = res.ProvisioningState()
 	}
 }

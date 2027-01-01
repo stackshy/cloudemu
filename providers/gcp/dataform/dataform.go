@@ -11,6 +11,8 @@ package dataform
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,14 +47,22 @@ type Mock struct {
 	mu sync.RWMutex
 
 	repositories *memstore.Store[dfdriver.Repository]
+	configs      *memstore.Store[dfdriver.Config] // set ones, by config name
 
 	opts *config.Options
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new Dataform mock.
 func New(opts *config.Options) *Mock {
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
 	return &Mock{
-		repositories: memstore.New[dfdriver.Repository](),
+		writes:       writes,
+		repositories: memstore.New[dfdriver.Repository](counted),
+		configs:      memstore.New[dfdriver.Config](counted),
 		opts:         opts,
 	}
 }
@@ -84,10 +94,16 @@ func (m *Mock) CreateRepository(_ context.Context, cfg *dfdriver.RepositoryConfi
 	}
 
 	repo := repositoryFromConfig(cfg)
+	if repo.KmsKeyName == "" {
+		if defaults, ok := m.configs.Get(configName(cfg.Project, cfg.Location)); ok {
+			repo.KmsKeyName = defaults.DefaultKMSKeyName
+		}
+	}
+
 	repo.CreateTime = m.opts.Clock.Now().UTC().Format(createTimeFormat)
 	m.repositories.Set(key, repo)
 
-	out := cloneRepository(&repo)
+	out := repo.Clone()
 
 	return &out, nil
 }
@@ -104,7 +120,7 @@ func (m *Mock) GetRepository(_ context.Context, project, location, id string) (*
 		return nil, notFound(key)
 	}
 
-	out := cloneRepository(&repo)
+	out := repo.Clone()
 
 	return &out, nil
 }
@@ -120,7 +136,7 @@ func (m *Mock) ListRepositories(_ context.Context, project, location string) ([]
 
 	for i := range all {
 		if strings.HasPrefix(repoName(all[i].Project, all[i].Location, all[i].ID), prefix) {
-			out = append(out, cloneRepository(&all[i]))
+			out = append(out, all[i].Clone())
 		}
 	}
 
@@ -144,7 +160,7 @@ func (m *Mock) PatchRepository(_ context.Context, cfg *dfdriver.RepositoryConfig
 	applyRepositoryMask(&repo, cfg, mask)
 	m.repositories.Set(key, repo)
 
-	out := cloneRepository(&repo)
+	out := repo.Clone()
 
 	return &out, nil
 }
@@ -171,12 +187,12 @@ func repositoryFromConfig(cfg *dfdriver.RepositoryConfig) dfdriver.Repository {
 	return dfdriver.Repository{
 		Project: cfg.Project, Location: cfg.Location, ID: cfg.ID,
 		DisplayName:                            cfg.DisplayName,
-		Labels:                                 cloneStrMap(cfg.Labels),
+		Labels:                                 maps.Clone(cfg.Labels),
 		ServiceAccount:                         cfg.ServiceAccount,
 		KmsKeyName:                             cfg.KmsKeyName,
 		NpmrcEnvironmentVariablesSecretVersion: cfg.NpmrcEnvironmentVariablesSecretVersion,
-		GitRemoteSettings:                      cloneRaw(cfg.GitRemoteSettings),
-		WorkspaceCompilationOverrides:          cloneRaw(cfg.WorkspaceCompilationOverrides),
+		GitRemoteSettings:                      slices.Clone(cfg.GitRemoteSettings),
+		WorkspaceCompilationOverrides:          slices.Clone(cfg.WorkspaceCompilationOverrides),
 	}
 }
 
@@ -192,12 +208,12 @@ func applyRepositoryMask(repo *dfdriver.Repository, cfg *dfdriver.RepositoryConf
 	}
 
 	set(maskDisplayName, func() { repo.DisplayName = cfg.DisplayName })
-	set(maskLabels, func() { repo.Labels = cloneStrMap(cfg.Labels) })
+	set(maskLabels, func() { repo.Labels = maps.Clone(cfg.Labels) })
 	set(maskServiceAccount, func() { repo.ServiceAccount = cfg.ServiceAccount })
 	set(maskKmsKeyName, func() { repo.KmsKeyName = cfg.KmsKeyName })
 	set(maskNpmrc, func() { repo.NpmrcEnvironmentVariablesSecretVersion = cfg.NpmrcEnvironmentVariablesSecretVersion })
-	set(maskGitRemote, func() { repo.GitRemoteSettings = cloneRaw(cfg.GitRemoteSettings) })
-	set(maskWorkspaceOv, func() { repo.WorkspaceCompilationOverrides = cloneRaw(cfg.WorkspaceCompilationOverrides) })
+	set(maskGitRemote, func() { repo.GitRemoteSettings = slices.Clone(cfg.GitRemoteSettings) })
+	set(maskWorkspaceOv, func() { repo.WorkspaceCompilationOverrides = slices.Clone(cfg.WorkspaceCompilationOverrides) })
 }
 
 // masked reports whether field is targeted by the updateMask: an empty mask is a

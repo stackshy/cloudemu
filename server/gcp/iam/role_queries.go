@@ -26,13 +26,13 @@ func queryBool(w http.ResponseWriter, q url.Values, name string) (value, ok bool
 
 // wantsFullView reports whether view, a RoleView, is FULL. It writes the
 // provider's error and returns ok false for a value RoleView does not have.
-func (h *Handler) wantsFullView(w http.ResponseWriter, view string) (full, ok bool) {
+func (h *Handler) wantsFullView(w http.ResponseWriter, r *http.Request, view string) (full, ok bool) {
 	s, ok := h.store(w)
 	if !ok {
 		return false, false
 	}
 
-	full, err := s.RoleViewFull(view)
+	full, err := s.RoleViewFull(r.Context(), view)
 	if err != nil {
 		writeCErr(w, err)
 		return false, false

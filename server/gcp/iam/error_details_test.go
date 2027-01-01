@@ -22,6 +22,19 @@ func requireErrorInfo(t *testing.T, out map[string]any, reason string, metadata 
 	}
 }
 
+// requireResourceInfo checks the detail of an existing service account.
+// https://github.com/hashicorp/terraform-provider-google/issues/19112
+func requireResourceInfo(t *testing.T, out map[string]any, resource string) {
+	t.Helper()
+
+	body, _ := out["error"].(map[string]any)
+	want := []any{map[string]any{"@type": "type.googleapis.com/google.rpc.ResourceInfo", "resourceName": resource}}
+
+	if !reflect.DeepEqual(body["details"], want) {
+		t.Fatalf("details = %v, want %v", body["details"], want)
+	}
+}
+
 // TestPermissionDeniedCarriesErrorInfo guards the google.rpc.ErrorInfo of the
 // 403 answers. https://google.aip.dev/193
 func TestPermissionDeniedCarriesErrorInfo(t *testing.T) {
@@ -40,24 +53,26 @@ func TestPermissionDeniedCarriesErrorInfo(t *testing.T) {
 	}
 }
 
-// TestAlreadyExistsCarriesErrorInfo guards the google.rpc.ErrorInfo of the 409
-// answers. https://google.aip.dev/193
+// TestAlreadyExistsCarriesErrorInfo guards the detail of the 409 answers: a
+// ResourceInfo for a service account, an ErrorInfo for a custom role.
 func TestAlreadyExistsCarriesErrorInfo(t *testing.T) {
 	svc := newSDKService(t)
 	sa := newSA(t, svc, "twice-sa")
 	role := createMaskRole(t, svc, "projects/"+testProject)
 
-	for _, tc := range []struct{ path, body, resource string }{
-		{"/v1/projects/" + testProject + "/serviceAccounts", `{"accountId":"twice-sa"}`, sa.Name},
-		{"/v1/projects/" + testProject + "/roles", `{"roleId":"maskRole","role":{"title":"r"}}`, role},
-	} {
-		code, out := iamCall(t, svc, http.MethodPost, tc.path, tc.body, "")
-		if body, _ := out["error"].(map[string]any); code != http.StatusConflict || body["status"] != "ALREADY_EXISTS" {
-			t.Fatalf("POST %s: HTTP %d %v, want 409 ALREADY_EXISTS", tc.path, code, out)
+	conflict := func(path, body string) map[string]any {
+		code, out := iamCall(t, svc, http.MethodPost, path, body, "")
+		if e, _ := out["error"].(map[string]any); code != http.StatusConflict || e["status"] != "ALREADY_EXISTS" {
+			t.Fatalf("POST %s: HTTP %d %v, want 409 ALREADY_EXISTS", path, code, out)
 		}
 
-		requireErrorInfo(t, out, "ALREADY_EXISTS", map[string]any{"resource": tc.resource})
+		return out
 	}
+
+	base := "/v1/projects/" + testProject
+	requireResourceInfo(t, conflict(base+"/serviceAccounts", `{"accountId":"twice-sa"}`), sa.Name)
+	requireErrorInfo(t, conflict(base+"/roles", `{"roleId":"maskRole","role":{"title":"r"}}`), "ALREADY_EXISTS",
+		map[string]any{"resource": role})
 }
 
 // TestUndeleteOfRecreatedAccountCarriesErrorInfo covers the 409 of an undelete
@@ -79,5 +94,5 @@ func TestUndeleteOfRecreatedAccountCarriesErrorInfo(t *testing.T) {
 		t.Fatalf("undelete: HTTP %d %v, want 409", code, out)
 	}
 
-	requireErrorInfo(t, out, "ALREADY_EXISTS", map[string]any{"resource": name})
+	requireResourceInfo(t, out, name)
 }

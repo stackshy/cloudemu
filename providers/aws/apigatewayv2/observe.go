@@ -65,7 +65,7 @@ func copyAccessLog(a *driver.AccessLogSettings) *driver.AccessLogSettings {
 
 // validateAccessLog checks a stage's access log settings: a log group ARN, a
 // format with a request id, and (when CloudWatch Logs is wired) an existing group.
-func (m *Mock) validateAccessLog(a *driver.AccessLogSettings) error {
+func (m *Mock) validateAccessLog(ctx context.Context, a *driver.AccessLogSettings) error {
 	if a == nil || *a == (driver.AccessLogSettings{}) {
 		return nil
 	}
@@ -80,7 +80,7 @@ func (m *Mock) validateAccessLog(a *driver.AccessLogSettings) error {
 	}
 
 	if m.logs != nil {
-		if _, err := m.logs.GetLogGroup(context.Background(), group); err != nil {
+		if _, err := m.logs.GetLogGroup(ctx, group); err != nil {
 			return badRequest(msgLogPermission)
 		}
 	}

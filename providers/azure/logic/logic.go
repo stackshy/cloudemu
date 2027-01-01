@@ -24,25 +24,22 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"slices"
 	"sort"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
-	// providerNamespace is the ARM provider namespace.
-	providerNamespace = "Microsoft.Logic"
-	// resourceType is the ARM resource type segment.
-	resourceType = "workflows"
 	// stateSucceeded is the terminal provisioning state a synchronous ARM PUT
 	// reaches immediately.
 	stateSucceeded = "Succeeded"
@@ -52,152 +49,53 @@ const (
 	accessEndpointSuffix = ".logic.azure.com:443/workflows/"
 	// accessEndpointScaleUnit is the scale-unit prefix of the access endpoint host.
 	accessEndpointScaleUnit = "https://prod-00."
-	// defaultRegion is the fallback access-endpoint region segment when a
-	// workflow has no location (never in practice: location is required).
-	defaultRegion = "eastus"
-	// versionWidth is the zero-padded digit count of a workflow version string;
-	// real versions are 20-digit numeric tokens.
-	versionWidth = 20
 	// maxNameLen is the longest workflow name Azure accepts.
 	maxNameLen = 43
 	// jsonNull is the JSON null literal, treated as an absent opaque value.
 	jsonNull = "null"
 )
 
-// Workflow states a caller may set. Real Azure additionally reports Completed,
-// Deleted and NotSpecified, which are service-owned and rejected on write.
-const (
-	StateEnabled   = "Enabled"
-	StateDisabled  = "Disabled"
-	StateSuspended = "Suspended"
-)
-
-// UserAssignedValue is the pair of ids Azure mints for a user-assigned identity
-// once it is attached to a resource.
-type UserAssignedValue struct {
-	PrincipalID string `json:"principalId"`
-	ClientID    string `json:"clientId"`
-}
-
-// Identity is a managed identity attached to a workflow. Type is one of
-// SystemAssigned, UserAssigned or "SystemAssigned, UserAssigned". PrincipalID
-// and TenantID are populated only for a system-assigned identity.
-type Identity struct {
-	Type         string                       `json:"type"`
-	PrincipalID  string                       `json:"principalId,omitempty"`
-	TenantID     string                       `json:"tenantId,omitempty"`
-	UserAssigned map[string]UserAssignedValue `json:"userAssignedIdentities,omitempty"`
-}
-
-// Workflow is a stored Microsoft.Logic/workflows resource. Subscription,
-// ResourceGroup and Name preserve the caller's casing. Definition, Parameters,
-// AccessControl and IntegrationAccount are opaque JSON echoed verbatim.
-type Workflow struct {
-	Subscription       string            `json:"subscription"`
-	ResourceGroup      string            `json:"resourceGroup"`
-	Name               string            `json:"name"`
-	Location           string            `json:"location"`
-	Tags               map[string]string `json:"tags,omitempty"`
-	Identity           *Identity         `json:"identity,omitempty"`
-	State              string            `json:"state"`
-	Definition         json.RawMessage   `json:"definition,omitempty"`
-	Parameters         json.RawMessage   `json:"parameters,omitempty"`
-	AccessControl      json.RawMessage   `json:"accessControl,omitempty"`
-	IntegrationAccount json.RawMessage   `json:"integrationAccount,omitempty"`
-	// IntegrationServiceEnvironment and Sku are opaque resource references
-	// ({"id":...} / {"name":...,"plan":{...}}) echoed verbatim.
-	IntegrationServiceEnvironment json.RawMessage `json:"integrationServiceEnvironment,omitempty"`
-	Sku                           json.RawMessage `json:"sku,omitempty"`
-	AccessEndpoint                string          `json:"accessEndpoint"`
-	ProvisioningState             string          `json:"provisioningState"`
-	Revision                      uint64          `json:"revision"`
-	CreatedTime                   time.Time       `json:"createdTime"`
-	ChangedTime                   time.Time       `json:"changedTime"`
-}
-
-// ARMID returns the fully-qualified ARM resource id, with the canonical
-// provider/type casing real Azure emits.
-func (wf *Workflow) ARMID() string {
-	return idgen.AzureID(wf.Subscription, wf.ResourceGroup, providerNamespace, resourceType, wf.Name)
-}
-
-// Version returns the workflow's version token: a zero-padded, monotonically
-// increasing number that moves on every PUT or PATCH.
-func (wf *Workflow) Version() string {
-	return fmt.Sprintf("%0*d", versionWidth, wf.Revision)
-}
-
-// Input carries the mutable fields of a create/update request. An empty State
-// defaults to Enabled on create and keeps the stored state on update.
-type Input struct {
-	Location           string
-	Tags               map[string]string
-	Identity           *Identity
-	State              string
-	Definition         json.RawMessage
-	Parameters         json.RawMessage
-	AccessControl      json.RawMessage
-	IntegrationAccount json.RawMessage
-
-	IntegrationServiceEnvironment json.RawMessage
-	Sku                           json.RawMessage
-}
-
-// Patch carries a PATCH (merge) request. A nil field keeps the stored value; a
-// non-nil Tags map (empty included) replaces the tags, and a non-nil Identity
-// replaces the identity (Type "None" detaches it). Location is immutable and so
-// not patchable.
-type Patch struct {
-	Tags               map[string]string
-	Identity           *Identity
-	State              string
-	Definition         json.RawMessage
-	Parameters         json.RawMessage
-	AccessControl      json.RawMessage
-	IntegrationAccount json.RawMessage
-
-	IntegrationServiceEnvironment json.RawMessage
-	Sku                           json.RawMessage
-}
-
 // Mock is the in-memory backend for Logic Apps workflows.
 type Mock struct {
+	containers.Reporter
+
 	mu    sync.RWMutex
-	store *memstore.Store[*Workflow]
+	store *memstore.Store[*driver.Workflow]
 	clock config.Clock
 
 	// tenantID is the single AAD tenant this estate belongs to; every
 	// system-assigned identity reports it. Deterministic, so it survives a
 	// restart without being persisted.
 	tenantID string
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates an empty Logic Apps mock.
 func New(opts *config.Options) *Mock {
-	var clock config.Clock = config.RealClock{}
-	if opts != nil && opts.Clock != nil {
-		clock = opts.Clock
-	}
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
 
 	return &Mock{
-		store:    memstore.New[*Workflow](),
-		clock:    clock,
+		writes:   writes,
+		store:    memstore.New[*driver.Workflow](counted),
+		clock:    opts.Clock,
 		tenantID: idgen.SyntheticGUID("cloudemu/azure/tenant"),
 	}
 }
 
 // key is the case-insensitive store key for a workflow.
 func key(sub, rg, name string) string {
-	return strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	return strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 }
 
 // CreateOrUpdate creates a new workflow or replaces an existing one. The
 // computed fields (accessEndpoint, provisioningState, createdTime) are minted at
 // create and preserved on update; location is immutable and kept on update. It
 // returns the stored workflow and whether it was newly created.
-func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input) (Workflow, bool, error) {
+func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *driver.Input) (driver.Workflow, bool, error) {
 	if err := validate(sub, rg, name, in); err != nil {
-		return Workflow{}, false, err
+		return driver.Workflow{}, false, err
 	}
 
 	m.mu.Lock()
@@ -208,12 +106,12 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 
 	existing, existed := m.store.Get(k)
 
-	wf := Workflow{
+	wf := driver.Workflow{
 		Subscription:      sub,
 		ResourceGroup:     rg,
 		Name:              name,
 		Location:          in.Location,
-		State:             StateEnabled,
+		State:             driver.StateEnabled,
 		AccessEndpoint:    accessEndpoint(sub, rg, name, in.Location),
 		ProvisioningState: stateSucceeded,
 		CreatedTime:       now,
@@ -250,9 +148,9 @@ func (m *Mock) CreateOrUpdate(_ context.Context, sub, rg, name string, in *Input
 // version and changedTime.
 //
 //nolint:gocritic // patch mirrors a request-scoped value passed once per call.
-func (m *Mock) Update(_ context.Context, sub, rg, name string, patch Patch) (Workflow, error) {
+func (m *Mock) Update(_ context.Context, sub, rg, name string, patch driver.Patch) (driver.Workflow, error) {
 	if err := validatePatch(&patch); err != nil {
-		return Workflow{}, err
+		return driver.Workflow{}, err
 	}
 
 	m.mu.Lock()
@@ -262,7 +160,7 @@ func (m *Mock) Update(_ context.Context, sub, rg, name string, patch Patch) (Wor
 
 	existing, ok := m.store.Get(k)
 	if !ok {
-		return Workflow{}, notFound(rg, name)
+		return driver.Workflow{}, notFound(rg, name)
 	}
 
 	wf := clone(existing)
@@ -304,13 +202,13 @@ func mergeRaw(dst *json.RawMessage, src json.RawMessage) {
 }
 
 // Get returns the workflow, or a NotFound error.
-func (m *Mock) Get(_ context.Context, sub, rg, name string) (Workflow, error) {
+func (m *Mock) Get(_ context.Context, sub, rg, name string) (driver.Workflow, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	wf, ok := m.store.Get(key(sub, rg, name))
 	if !ok {
-		return Workflow{}, notFound(rg, name)
+		return driver.Workflow{}, notFound(rg, name)
 	}
 
 	return clone(wf), nil
@@ -318,19 +216,19 @@ func (m *Mock) Get(_ context.Context, sub, rg, name string) (Workflow, error) {
 
 // Enable sets a workflow's state to Enabled (POST .../enable). A missing
 // workflow is a NotFound error.
-func (m *Mock) Enable(_ context.Context, sub, rg, name string) (Workflow, error) {
-	return m.setState(sub, rg, name, StateEnabled)
+func (m *Mock) Enable(_ context.Context, sub, rg, name string) (driver.Workflow, error) {
+	return m.setState(sub, rg, name, driver.StateEnabled)
 }
 
 // Disable sets a workflow's state to Disabled (POST .../disable). A missing
 // workflow is a NotFound error.
-func (m *Mock) Disable(_ context.Context, sub, rg, name string) (Workflow, error) {
-	return m.setState(sub, rg, name, StateDisabled)
+func (m *Mock) Disable(_ context.Context, sub, rg, name string) (driver.Workflow, error) {
+	return m.setState(sub, rg, name, driver.StateDisabled)
 }
 
 // setState switches a workflow's state and moves its changedTime. The version
 // is unchanged: the definition was not edited.
-func (m *Mock) setState(sub, rg, name, state string) (Workflow, error) {
+func (m *Mock) setState(sub, rg, name, state string) (driver.Workflow, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -338,7 +236,7 @@ func (m *Mock) setState(sub, rg, name, state string) (Workflow, error) {
 
 	wf, ok := m.store.Get(k)
 	if !ok {
-		return Workflow{}, notFound(rg, name)
+		return driver.Workflow{}, notFound(rg, name)
 	}
 
 	updated := clone(wf)
@@ -351,7 +249,9 @@ func (m *Mock) setState(sub, rg, name, state string) (Workflow, error) {
 }
 
 // Delete removes the workflow, reporting whether it existed.
-func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
+func (m *Mock) Delete(ctx context.Context, sub, rg, name string) (_ bool, err error) {
+	defer m.Extensions().Deleted(ctx, &err, sub, rg, "Microsoft.Logic/workflows", name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -360,33 +260,33 @@ func (m *Mock) Delete(_ context.Context, sub, rg, name string) (bool, error) {
 
 // ListByResourceGroup returns every workflow in the given resource group,
 // sorted by lowercased ARM id.
-func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]Workflow, error) {
-	return m.filter(func(wf *Workflow) bool {
+func (m *Mock) ListByResourceGroup(_ context.Context, sub, rg string) ([]driver.Workflow, error) {
+	return m.filter(func(wf *driver.Workflow) bool {
 		return strings.EqualFold(wf.Subscription, sub) && strings.EqualFold(wf.ResourceGroup, rg)
 	}), nil
 }
 
 // ListBySubscription returns every workflow in the subscription, sorted by
 // lowercased ARM id.
-func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]Workflow, error) {
-	return m.filter(func(wf *Workflow) bool {
+func (m *Mock) ListBySubscription(_ context.Context, sub string) ([]driver.Workflow, error) {
+	return m.filter(func(wf *driver.Workflow) bool {
 		return strings.EqualFold(wf.Subscription, sub)
 	}), nil
 }
 
 // DiscoverWorkflows returns every stored workflow, for the inventory walk.
-func (m *Mock) DiscoverWorkflows(_ context.Context) ([]Workflow, error) {
-	return m.filter(func(*Workflow) bool { return true }), nil
+func (m *Mock) DiscoverWorkflows(_ context.Context) ([]driver.Workflow, error) {
+	return m.filter(func(*driver.Workflow) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every workflow under sub/rg, so a resource-group
+// Purge deletes every workflow under sub/rg, so a resource-group
 // delete cascades into its workflows.
-func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
+func (m *Mock) Purge(_ context.Context, in scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, wf := range m.store.All() {
-		if strings.EqualFold(wf.Subscription, sub) && strings.EqualFold(wf.ResourceGroup, rg) {
+		if strings.EqualFold(wf.Subscription, in.Subscription) && strings.EqualFold(wf.ResourceGroup, in.ResourceGroup) {
 			m.store.Delete(k)
 		}
 	}
@@ -395,11 +295,11 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 }
 
 // filter returns the workflows matching pred, sorted by lowercased ARM id.
-func (m *Mock) filter(pred func(*Workflow) bool) []Workflow {
+func (m *Mock) filter(pred func(*driver.Workflow) bool) []driver.Workflow {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	var out []Workflow
+	var out []driver.Workflow
 
 	for _, wf := range m.store.All() {
 		if pred(wf) {
@@ -420,32 +320,32 @@ func (m *Mock) filter(pred func(*Workflow) bool) []Workflow {
 // token is derived from the resource identity, so it is stable across gets and
 // a restart; the region segment is the location with spaces removed.
 func accessEndpoint(sub, rg, name, location string) string {
-	id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+	id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 	token := strings.ReplaceAll(idgen.SyntheticGUID("access/"+id), "-", "")
 
-	return accessEndpointScaleUnit + regionSegment(location) + accessEndpointSuffix + token
+	return accessEndpointScaleUnit + driver.RegionSegment(location) + accessEndpointSuffix + token
 }
 
 // resolveIdentity normalizes an incoming managed identity, synthesizing the
 // deterministic ids Azure mints on assignment. A nil or "None" identity resolves
 // to nil.
-func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
+func (m *Mock) resolveIdentity(in *driver.Identity, sub, rg, name string) *driver.Identity {
 	if in == nil || in.Type == "" || strings.EqualFold(in.Type, "None") {
 		return nil
 	}
 
-	out := &Identity{Type: in.Type}
+	out := &driver.Identity{Type: in.Type}
 
 	if strings.Contains(strings.ToLower(in.Type), "systemassigned") {
-		id := strings.ToLower(idgen.AzureID(sub, rg, providerNamespace, resourceType, name))
+		id := strings.ToLower(idgen.AzureID(sub, rg, driver.ProviderNamespace, driver.ResourceType, name))
 		out.PrincipalID = idgen.SyntheticGUID("principal/" + id)
 		out.TenantID = m.tenantID
 	}
 
 	if len(in.UserAssigned) > 0 {
-		out.UserAssigned = make(map[string]UserAssignedValue, len(in.UserAssigned))
+		out.UserAssigned = make(map[string]driver.UserAssignedValue, len(in.UserAssigned))
 		for id := range in.UserAssigned {
-			out.UserAssigned[id] = UserAssignedValue{
+			out.UserAssigned[id] = driver.UserAssignedValue{
 				PrincipalID: idgen.SyntheticGUID("ua-principal/" + strings.ToLower(id)),
 				ClientID:    idgen.SyntheticGUID("ua-client/" + strings.ToLower(id)),
 			}
@@ -457,7 +357,7 @@ func (m *Mock) resolveIdentity(in *Identity, sub, rg, name string) *Identity {
 
 // validate rejects a create/update with missing required fields or a state the
 // caller may not set.
-func validate(sub, rg, name string, in *Input) error {
+func validate(sub, rg, name string, in *driver.Input) error {
 	switch {
 	case sub == "":
 		return cerrors.New(cerrors.InvalidArgument, "subscription is required")
@@ -480,7 +380,7 @@ func validate(sub, rg, name string, in *Input) error {
 
 // validatePatch rejects a PATCH carrying a state the caller may not set or a
 // definition that is not a JSON object.
-func validatePatch(p *Patch) error {
+func validatePatch(p *driver.Patch) error {
 	if p.State != "" && !isWritableState(p.State) {
 		return cerrors.Newf(cerrors.InvalidArgument, "invalid workflow state %q", p.State)
 	}
@@ -499,17 +399,11 @@ func validateDefinition(raw json.RawMessage) error {
 	}
 
 	if trimmed[0] != '{' || !json.Valid(trimmed) {
-		return ErrInvalidDefinition
+		return driver.ErrInvalidDefinition
 	}
 
 	return nil
 }
-
-// ErrInvalidDefinition is returned (unwrapped, an InvalidArgument) when a
-// workflow definition is not a JSON object, so a wire layer can answer it with
-// Azure's InvalidRequestContent code rather than a generic invalid parameter.
-var ErrInvalidDefinition = cerrors.New(cerrors.InvalidArgument,
-	"The request content is not valid: the workflow definition must be a JSON object.")
 
 // validName applies the Azure naming rule for Microsoft.Logic/workflows:
 // 1-43 characters of alphanumerics, hyphens, underscores, periods and
@@ -539,7 +433,7 @@ func isWritableState(state string) bool {
 // canonicalState returns the canonical casing of a writable state, or "" when
 // state is not one a caller may set.
 func canonicalState(state string) string {
-	for _, s := range []string{StateEnabled, StateDisabled, StateSuspended} {
+	for _, s := range []string{driver.StateEnabled, driver.StateDisabled, driver.StateSuspended} {
 		if strings.EqualFold(s, state) {
 			return s
 		}
@@ -565,7 +459,7 @@ func cloneRaw(raw json.RawMessage) json.RawMessage {
 }
 
 // clone deep-copies a stored workflow so callers never alias the backing store.
-func clone(wf *Workflow) Workflow {
+func clone(wf *driver.Workflow) driver.Workflow {
 	out := *wf
 	out.Tags = maps.Clone(wf.Tags)
 	out.Definition = cloneRaw(wf.Definition)

@@ -67,6 +67,10 @@ func (m *Mock) takeDeletedForCreate(cfg *driver.KVVaultConfig) (*vaultSnapshot, 
 		return nil, errors.Newf(errors.NotFound, "A deleted vault %q was not found to recover.", cfg.Name)
 	}
 
+	if err := keepPurgeProtection(&dv.Info.Properties, &cfg.Properties); err != nil {
+		return nil, err
+	}
+
 	m.deletedVaults.Delete(cfg.Name)
 
 	return dv.Contents, nil
@@ -85,6 +89,8 @@ func (m *Mock) discardDeleted(name string) {
 
 // IsVaultSoftDeleted reports whether name is a soft-deleted vault, whose
 // data plane no longer exists.
+//
+//cloudemu:nointercept a state lookup for the disk encryption set handler; no Azure operation
 func (m *Mock) IsVaultSoftDeleted(name string) bool {
 	m.expireDeletedVaults()
 
@@ -142,6 +148,8 @@ func (m *Mock) ListDeletedVaults(_ context.Context, subscription string) ([]driv
 
 // PurgeDeletedVault permanently removes a soft-deleted vault. A vault with purge
 // protection cannot be purged before its scheduled purge date.
+//
+//cloudemu:operation arm
 func (m *Mock) PurgeDeletedVault(_ context.Context, subscription, location, name string) error {
 	dv, err := m.findDeleted(subscription, location, name)
 	if err != nil {

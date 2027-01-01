@@ -45,14 +45,13 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/config"
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
-	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -76,20 +75,14 @@ const (
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
-	clock       config.Clock
-	systemKeyMu sync.Mutex // serializes first use of the Google-managed key
-	iam         iamdriver.IAM
-	tokens      *oauth.Store
-	policies    gcpiam.Store
-
-	// replaceMu serializes the read-modify-write updates of an account or role,
-	// so concurrent PATCHes do not lose a change or a revision bump.
-	replaceMu sync.Mutex
+	iam      iamdriver.IAM
+	tokens   iamdriver.AccessTokens
+	policies gcpiam.Store
 }
 
 // New returns an IAM handler backed by drv.
 func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{iam: drv, clock: config.RealClock{}, policies: resourceiam.New()}
+	h := &Handler{iam: drv}
 
 	for _, opt := range opts {
 		opt(h)
@@ -112,8 +105,36 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches recognizes IAM resources and public keys addressed by account email.
-func (*Handler) Matches(r *http.Request) bool {
+// checkParent asks the provider whether parent can hold a resource. It writes
+// the error and returns false when it cannot. A driver without the GCP part has
+// no rule to ask.
+func (h *Handler) checkParent(w http.ResponseWriter, r *http.Request, parent string) bool {
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		return true
+	}
+
+	if err := s.CheckParent(r.Context(), parent); err != nil {
+		writeCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
+// credentialRules returns the rules of GCP on keys and tokens, writing a 501
+// when the driver does not have them.
+func (h *Handler) credentialRules(w http.ResponseWriter) (iamdriver.GCPCredentialRules, bool) {
+	s, ok := h.iam.(iamdriver.GCPCredentialRules)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
+}
+
+// claims recognizes IAM resources and public keys addressed by account email.
+func (*Handler) claims(r *http.Request) bool {
 	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
@@ -136,6 +157,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return parts[1] == serviceAccountsSeg || parts[1] == rolesSeg
+}
+
+// Routes declares the roles, the service accounts and the public keys of an
+// account.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("iam", h.claims,
+		globalRolesPath+"/**",
+		queryGrantablePath,
+		queryTestablePath,
+		orgPathPrefix+"{organization}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+serviceAccountsSeg+"/**",
+		"/service_accounts/v1/**",
+		"/robot/v1/**",
+	))
 }
 
 // route is the parsed shape of an IAM URL after the /v1/projects/{p}/ prefix.
@@ -256,8 +292,12 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	rt, badProject, ok := parseRoute(r.URL.Path)
-	if badProject != "" && !h.checkParent(w, "projects/"+badProject) {
-		return
+	// Such a segment collides with the organization scope, so a driver that
+	// cannot check it is refused too.
+	if badProject != "" {
+		if _, has := h.store(w); !has || !h.checkParent(w, r, "projects/"+badProject) {
+			return
+		}
 	}
 
 	if !ok {
@@ -265,7 +305,7 @@ func (h *Handler) serveAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.project))
 
 	switch rt.kind {
 	case serviceAccountsSeg:
@@ -345,6 +385,12 @@ func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request
 	// One-off ":method" calls (disable, enable) are POSTs on a specific key.
 	if rt.verb != "" && rt.subName != "" {
 		h.routeKeyVerb(w, r, rt)
+		return
+	}
+
+	// A ":method" on the collection, such as keys:upload, is not a create.
+	if rt.verb != "" && rt.subName == "" {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not implement keys:"+rt.verb)
 		return
 	}
 
@@ -428,7 +474,7 @@ func (h *Handler) routeRoleVerb(w http.ResponseWriter, r *http.Request, rt *rout
 // orgScopePrefix marks the role scope of an organization. Domain-scoped
 // project IDs contain a colon ("example.com:my-project"), so parseRoute
 // rejects /v1/projects/ segments with this prefix to keep the scopes disjoint.
-const orgScopePrefix = "organizations:"
+const orgScopePrefix = iamdriver.GCPOrgScopePrefix
 
 // orgScope is the role scope of organization org.
 func orgScope(org string) string { return orgScopePrefix + org }
@@ -454,7 +500,7 @@ func roleScopeOf(roleName string) string {
 		return ""
 	}
 
-	return projectctx.FromPath(roleName)
+	return scope.FromPath(roleName)
 }
 
 // stripVerb drops a trailing ":method" from a path segment.

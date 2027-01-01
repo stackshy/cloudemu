@@ -2,8 +2,10 @@ package ai_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai"
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -147,6 +150,44 @@ func TestListMessagesOrdered(t *testing.T) {
 	}
 }
 
+// TestDataPlaneAccountHost keeps the threads of two account hosts apart. A host
+// the thread was not made on answers 404.
+func TestDataPlaneAccountHost(t *testing.T) {
+	url := newDPServer(t)
+
+	send := func(host, method, path string) (int, map[string]any) {
+		req, err := http.NewRequestWithContext(context.Background(), method, url+path, strings.NewReader("{}"))
+		require.NoError(t, err)
+
+		req.Host = host
+
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+
+		defer resp.Body.Close()
+
+		out := map[string]any{}
+		require.NoError(t, json.NewDecoder(resp.Body).Decode(&out))
+
+		return resp.StatusCode, out
+	}
+
+	status, thread := send("acct-a.openai.azure.com", http.MethodPost, "/openai/threads")
+	require.Equal(t, http.StatusOK, status)
+
+	path := "/openai/threads/" + thread["id"].(string)
+
+	for host, want := range map[string]int{
+		"acct-a.openai.azure.com":            http.StatusOK,
+		"acct-a.cognitiveservices.azure.com": http.StatusOK,
+		"ghost.openai.azure.com":             http.StatusNotFound,
+		"":                                   http.StatusNotFound,
+	} {
+		status, _ := send(host, http.MethodGet, path)
+		assert.Equal(t, want, status, "thread read through host %q", host)
+	}
+}
+
 // --- real azopenai SDK roundtrip ---
 
 func newAOAIClient(t *testing.T) *azopenai.Client {
@@ -157,7 +198,7 @@ func newAOAIClient(t *testing.T) *azopenai.Client {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
-	c, err := azopenai.NewClient(ts.URL, fakeCred{}, &azopenai.ClientOptions{
+	c, err := azopenai.NewClient(ts.URL, sdkconfig.AzureCredential(), &azopenai.ClientOptions{
 		ClientOptions: azcore.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 	})
 	require.NoError(t, err)

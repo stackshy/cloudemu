@@ -481,6 +481,8 @@ type Account struct {
 
 // APIGateway is the interface an API Gateway provider implements: the REST API
 // v1 control plane plus the InvokeRoute data-plane entry point.
+//
+//cloudemu:primary
 type APIGateway interface {
 	CreateRestAPI(ctx context.Context, in *CreateRestAPIInput) (*RestAPI, error)
 	GetRestAPIs(ctx context.Context) ([]RestAPI, error)

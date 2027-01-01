@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 )
@@ -88,7 +89,7 @@ func newResourceGroupsClient(t *testing.T, ts *httptest.Server) *armresources.Re
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	c, err := armresources.NewResourceGroupsClient("123456789012", fakeCred{}, opts)
+	c, err := armresources.NewResourceGroupsClient("123456789012", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return c
@@ -135,7 +136,7 @@ func newGenericResourcesClient(t *testing.T, ts *httptest.Server) *armresources.
 		Retry:     policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	c, err := armresources.NewClient("123456789012", fakeCred{}, opts)
+	c, err := armresources.NewClient("123456789012", sdkconfig.AzureCredential(), opts)
 	require.NoError(t, err)
 
 	return c

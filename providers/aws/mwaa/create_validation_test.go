@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
 
@@ -104,12 +105,119 @@ func checkCreate(t *testing.T, in *driver.CreateEnvironmentInput, ok bool) {
 		return
 	}
 
-	var apiErr *driver.APIError
-	if !asAPIError(err, &apiErr) || apiErr.Exception != driver.ExValidation {
+	var apiErr *cerrors.Error
+	if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExValidation {
 		t.Fatalf("got %v, want ValidationException", err)
 	}
 
 	if len(names) != 0 {
 		t.Fatalf("refused create stored %v", names)
+	}
+}
+
+// The workers of an environment scale between MinWorkers and MaxWorkers, so a
+// minimum above the maximum is refused at create, as AWS does.
+func TestCreateEnvironmentWorkerLimits(t *testing.T) {
+	const absent = ""
+
+	cases := []struct {
+		name, min, max string
+		ok             bool
+	}{
+		{"minimum above maximum", "9", "2", false},
+		{"minimum far above maximum", "9", "8", false},
+		{"minimum below maximum", "2", "9", true},
+		{"minimum equal to maximum", "3", "3", true},
+		{"neither sent", absent, absent, true},
+		{"minimum only", "9", absent, true},
+		{"maximum only", absent, "2", true},
+		{"minimum null", "null", "2", true},
+		{"maximum null", "9", "null", true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := baseConfig()
+			for field, value := range map[string]string{"MinWorkers": tc.min, "MaxWorkers": tc.max} {
+				if value == absent {
+					delete(cfg, field)
+					continue
+				}
+
+				cfg[field] = json.RawMessage(value)
+			}
+
+			checkCreate(t, &driver.CreateEnvironmentInput{Name: "env", Config: cfg}, tc.ok)
+		})
+	}
+}
+
+// An update is checked against the pair the environment would hold afterwards:
+// a PATCH may send only one of the two counts, and a refused update must leave
+// the stored environment untouched.
+func TestUpdateEnvironmentWorkerLimits(t *testing.T) {
+	ctx := context.Background()
+	m := newMock()
+	create(t, m, "u") // MinWorkers 1, MaxWorkers 10
+
+	cases := []struct {
+		name string
+		cfg  map[string]json.RawMessage
+		ok   bool
+	}{
+		{"minimum above the stored maximum", map[string]json.RawMessage{"MinWorkers": json.RawMessage(`11`)}, false},
+		{"maximum below the stored minimum", map[string]json.RawMessage{"MaxWorkers": json.RawMessage(`0`)}, false},
+		{"minimum above the sent maximum", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`9`), "MaxWorkers": json.RawMessage(`2`),
+		}, false},
+		{"minimum and maximum in order", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`2`), "MaxWorkers": json.RawMessage(`8`),
+		}, true},
+		{"only the maximum", map[string]json.RawMessage{"MaxWorkers": json.RawMessage(`20`)}, true},
+		{"only the minimum", map[string]json.RawMessage{"MinWorkers": json.RawMessage(`2`)}, true},
+		// A member the PATCH sends as null or as a nil raw message is known to
+		// be unknown: there is no stored maximum to be above after the merge.
+		{"maximum sent as a nil message", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`21`), "MaxWorkers": nil,
+		}, true},
+		{"maximum sent as null", map[string]json.RawMessage{
+			"MinWorkers": json.RawMessage(`21`), "MaxWorkers": json.RawMessage(`null`),
+		}, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			before, err := m.GetEnvironment(ctx, "u")
+			requireNoError(t, err)
+
+			_, err = m.UpdateEnvironment(ctx, &driver.UpdateEnvironmentInput{Name: "u", Config: tc.cfg})
+
+			after, getErr := m.GetEnvironment(ctx, "u")
+			requireNoError(t, getErr)
+
+			if tc.ok {
+				requireNoError(t, err)
+				// The update is what the environment holds now.
+				for field, value := range tc.cfg {
+					if string(after.Config[field]) != string(value) {
+						t.Fatalf("%s = %s, want %s", field, after.Config[field], value)
+					}
+				}
+
+				return
+			}
+
+			var apiErr *cerrors.Error
+			if !asAPIError(err, &apiErr) || apiErr.Reason != driver.ExValidation {
+				t.Fatalf("got %v, want ValidationException", err)
+			}
+
+			if string(after.Config["MinWorkers"]) != string(before.Config["MinWorkers"]) ||
+				string(after.Config["MaxWorkers"]) != string(before.Config["MaxWorkers"]) {
+				t.Fatalf("refused update changed the workers: got %s/%s, want %s/%s",
+					after.Config["MinWorkers"], after.Config["MaxWorkers"],
+					before.Config["MinWorkers"], before.Config["MaxWorkers"])
+			}
+		})
 	}
 }

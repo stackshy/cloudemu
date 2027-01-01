@@ -17,6 +17,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -55,7 +56,7 @@ type fnTriggerEnv struct {
 func newFnTriggerEnv(t *testing.T) *fnTriggerEnv {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(fnTriggerProject))
 	ts := httptest.NewServer(gcpserver.NewFromProvider(cloud))
 	t.Cleanup(ts.Close)
 
@@ -420,7 +421,7 @@ func doUploadWithDepth(t *testing.T, ts *httptest.Server, bucket, name, contentT
 // TestGCSStorageTriggerRecursionBounded confirms a gen2 function that writes
 // back to its own trigger bucket terminates at recursionguard.MaxDepth
 // instead of recursing unbounded. Invoking a gen2 function is in-process
-// (InvokeForObjectEvent -> Handler.Invoke), but the write-back a real deployed
+// (InvokeForObjectEvent -> Invoke), but the write-back a real deployed
 // function's storage SDK call performs is a fresh network hop back into this
 // same server, so the handler below plays the role production delivery code
 // plays elsewhere (e.g. Event Grid webhook delivery): it forwards the

@@ -19,14 +19,14 @@ import (
 	"google.golang.org/api/option"
 )
 
-// TestChaosWrappedIAMKeepsGCPOperations pins that chaos.WrapIAM does not hide
-// the GCP-only operations, and that they take injected faults.
+// TestChaosWrappedIAMKeepsGCPOperations pins that the GCP-only operations work
+// on a provider with the chaos engine in its chain and take injected faults.
 func TestChaosWrappedIAMKeepsGCPOperations(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	cloud := cloudemu.NewGCP()
-	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: chaos.WrapIAM(cloud.IAM, engine)}))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject), config.WithInterceptors(engine))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM}))
 	t.Cleanup(ts.Close)
 
 	svc, err := iamv1.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
@@ -106,7 +106,7 @@ func TestChaosWrappedIAMKeepsRequestRules(t *testing.T) {
 	engine := chaos.New(config.RealClock{})
 	t.Cleanup(engine.Stop)
 
-	h := gcpserver.New(gcpserver.Drivers{IAM: chaos.WrapIAM(cloudemu.NewGCP().IAM, engine)})
+	h := gcpserver.New(gcpserver.Drivers{IAM: cloudemu.NewGCP(config.WithGCPProjects("demo"), config.WithInterceptors(engine)).IAM})
 
 	const role = `{"roleId":"wrapped","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
 

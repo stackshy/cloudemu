@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -86,12 +87,11 @@ func NewARM(h *Handler) *ARMHandler {
 	return &ARMHandler{h: h, spec: sqlAPISpec()}
 }
 
-// Matches claims only the sqlDatabases sub-tree of a database account
+// claims accepts only the sqlDatabases sub-tree of a database account
 // (.../databaseAccounts/{acct}/sqlDatabases/...). It never claims the
 // account-level path (create/get/delete/listKeys), which the cosmosaccount
-// handler serves, nor the /dbs data plane. Registered before cosmosaccount so it
-// wins the first-match over the shared databaseAccounts path.
-func (*ARMHandler) Matches(r *http.Request) bool {
+// handler serves, nor the /dbs data plane.
+func (*ARMHandler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -101,6 +101,11 @@ func (*ARMHandler) Matches(r *http.Request) bool {
 		strings.EqualFold(rp.ResourceType, armAccountType) &&
 		rp.ResourceName != "" &&
 		strings.EqualFold(rp.SubResource, sqlDatabasesSeg)
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (a *ARMHandler) Routes() []server.Route {
+	return server.ARMRoutes(armProvider, a.claims, armAccountType+"/"+sqlDatabasesSeg)
 }
 
 // sqlKind enumerates the addressable resource shapes under a database sub-tree.
@@ -168,7 +173,7 @@ func armTail(urlPath, account string) []string {
 }
 
 // parseDBSubtree classifies the segments under an API's databases tree. seg[0]
-// is always the databases segment (guaranteed by Matches). dbSeg/childSeg name
+// is always the databases segment (guaranteed by the route). dbSeg/childSeg name
 // the API's databases and child collection segments ("sqlDatabases"/"containers"
 // or "mongodbDatabases"/"collections").
 func parseDBSubtree(seg []string, dbSeg, childSeg string) (sqlTarget, bool) {
@@ -273,8 +278,8 @@ func (a *ARMHandler) renderContainerAny(ctx context.Context, rp *azurearm.Resour
 func (a *ARMHandler) createOrUpdateContainer(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
-	if !a.h.databaseExists(rp.ResourceName, db) {
-		azurearm.WriteError(w, http.StatusNotFound, "ParentResourceNotFound", "sql database "+db+" not found")
+	if err := a.h.checkDatabase(dbNS(rp.ResourceName, db)); err != nil {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonParentResourceNotFound, "sql database "+db+" not found"))
 		return
 	}
 
@@ -284,15 +289,14 @@ func (a *ARMHandler) createOrUpdateContainer(
 	}
 
 	res := body.resourceOrNil()
-	if res == nil || res.ID == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter", "properties.resource.id is required")
-		return
+
+	id := ""
+	if res != nil {
+		id = res.ID
 	}
 
-	// The stored name is the one in the URL path, so check it as well as the
-	// body id: a client can send a valid body id with an invalid path name.
-	if !validResourceID(res.ID) || !validResourceID(container) {
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+	if err := a.h.db.Meta().CheckResourceNames(id, container); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -312,7 +316,19 @@ func (a *ARMHandler) createOrUpdateContainer(
 		return
 	}
 
-	a.h.attrs.set(table, res.DefaultTTL, res.UniqueKeyPolicy, res.IndexingPolicy)
+	attrs := containerAttrs{
+		defaultTTL:               res.DefaultTTL,
+		uniqueKeys:               uniqueKeysFromPolicy(res.UniqueKeyPolicy),
+		indexingPolicy:           res.IndexingPolicy,
+		conflictResolutionPolicy: res.ConflictResolutionPolicy,
+		computedProperties:       res.ComputedProperties,
+		vectorEmbeddingPolicy:    res.VectorEmbeddingPolicy,
+		fullTextPolicy:           res.FullTextPolicy,
+		geospatialConfig:         res.GeospatialConfig,
+		analyticalStorageTTL:     res.AnalyticalStorageTTL,
+	}
+
+	a.h.setContainerAttrs(table, &attrs)
 
 	if st, ok := offerFromOptions(body.Properties.Options); ok {
 		a.h.setOffer(table, st)
@@ -346,7 +362,7 @@ func (a *ARMHandler) renderContainer(
 		pk = &partitionKeyDef{Paths: []string{"/" + cfg.PartitionKey}, Kind: "Hash"}
 	}
 
-	attrs := a.h.attrs.get(table)
+	attrs := a.h.containerAttrs(table)
 	id := armChildResourceID(rp, db, container, a.spec)
 
 	return armSQLContainerGetResults{
@@ -355,14 +371,20 @@ func (a *ARMHandler) renderContainer(
 		Type: typeSQLContainer,
 		Properties: &armSQLContainerGetProps{
 			Resource: &armSQLContainerGetResource{
-				ID:              container,
-				PartitionKey:    pk,
-				DefaultTTL:      attrs.defaultTTL,
-				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
-				IndexingPolicy:  attrs.indexingPolicy,
-				RID:             resourceRID(table),
-				TS:              a.h.clock.Now().Unix(),
-				ETag:            azurearm.ETag(id),
+				ID:                       container,
+				PartitionKey:             pk,
+				DefaultTTL:               attrs.defaultTTL,
+				UniqueKeyPolicy:          uniqueKeyPolicyFromDef(attrs.uniqueKeys),
+				IndexingPolicy:           attrs.indexingPolicy,
+				ConflictResolutionPolicy: attrs.conflictResolutionPolicy,
+				ComputedProperties:       attrs.computedProperties,
+				VectorEmbeddingPolicy:    attrs.vectorEmbeddingPolicy,
+				FullTextPolicy:           attrs.fullTextPolicy,
+				GeospatialConfig:         attrs.geospatialConfig,
+				AnalyticalStorageTTL:     attrs.analyticalStorageTTL,
+				RID:                      resourceRID(table),
+				TS:                       tsOf(a.h.db.Meta().ContainerUpdatedAt(table)),
+				ETag:                     azurearm.ETag(id),
 			},
 		},
 	}, nil
@@ -422,9 +444,15 @@ func offerFromThroughput(manual *int32, auto *armAutoscaleSettings) (offerState,
 	return offerState{}, false
 }
 
-// renderThroughput builds the ThroughputSettings response for an offer.
-func renderThroughput(st offerState, id, resType string) armThroughputGetResults {
-	res := &armThroughputGetResource{MinimumThroughput: "400"}
+// renderThroughput builds the ThroughputSettings response for the offer of the
+// resource named by key.
+func renderThroughput(st offerState, key, id, resType string) armThroughputGetResults {
+	res := &armThroughputGetResource{
+		MinimumThroughput: "400",
+		RID:               resourceRID(key),
+		TS:                tsOf(st.updatedAt),
+		ETag:              azurearm.ETag(id),
+	}
 
 	if st.autoscale {
 		res.AutoscaleSettings = &armAutoscaleSettingsResource{MaxThroughput: int32Ptr(st.autoscaleMax)}

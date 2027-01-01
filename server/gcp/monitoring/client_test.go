@@ -3,6 +3,7 @@ package monitoring_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpmonitoring "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -62,7 +64,7 @@ func testCondition() *monitoring.Condition {
 // RunInstances must be readable via timeSeries.list (was 501: the only wire
 // read path for every metric).
 func TestTimeSeriesListAutoMetrics(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 
 	if _, err := cloudP.GCE.RunInstances(context.Background(),
 		computedriver.InstanceConfig{ImageID: "debian-12", InstanceType: "e2-medium"}, 1); err != nil {
@@ -113,7 +115,7 @@ func TestTimeSeriesListAutoMetrics(t *testing.T) {
 // TestTimeSeriesCreate guards the BLOCKER: custom-metric ingestion via
 // timeSeries.create (was 501), and that the ingested point reads back.
 func TestTimeSeriesCreate(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -159,7 +161,7 @@ func TestTimeSeriesCreate(t *testing.T) {
 // TestMetricDescriptors guards the HIGH finding: metricDescriptors list/get/
 // create (was 501).
 func TestMetricDescriptors(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -211,7 +213,7 @@ func TestMetricDescriptors(t *testing.T) {
 // TestNotificationChannels guards the HIGH finding: notificationChannels
 // create/list/get (was 501) so alert policies can reference real channels.
 func TestNotificationChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -264,7 +266,7 @@ func TestNotificationChannels(t *testing.T) {
 // two policies with the same displayName must not collapse (opaque numeric id),
 // and creationRecord / condition names must be populated.
 func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -314,7 +316,7 @@ func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
 // TestAlertPolicyPatch guards the patch finding: alertPolicies.patch edits a
 // policy (was POST/GET/DELETE only), applying only the masked field.
 func TestAlertPolicyPatch(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -353,7 +355,7 @@ func TestAlertPolicyPatch(t *testing.T) {
 // preserving the alarm's current state/history; an unrelated patch (displayName)
 // must leave the channels untouched.
 func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -434,7 +436,7 @@ func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
 }
 
 // alarmActions returns the backing alarm's AlarmActions for the given policy id.
-func alarmActions(t *testing.T, mon *gcpmonitoring.Mock, id string) []string {
+func alarmActions(t *testing.T, mon *gcpmonitoring.API, id string) []string {
 	t.Helper()
 
 	alarms, err := mon.DescribeAlarms(context.Background(), []string{id})
@@ -463,7 +465,7 @@ func equalStrings(a, b []string) bool {
 func newMonServer(t *testing.T) (*monitoring.Service, *httptest.Server) {
 	t.Helper()
 
-	cloudP := cloudemu.NewGCP()
+	cloudP := cloudemu.NewGCP(config.WithGCPProjects("p1"))
 	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -672,4 +674,56 @@ func sortedAscending(s []string) bool {
 	}
 
 	return true
+}
+
+// TestMetricDescriptorRecreateKeepsLabels checks that creating an existing
+// descriptor again updates it but never removes a label.
+func TestMetricDescriptorRecreateKeepsLabels(t *testing.T) {
+	svc := newScopedClient(t)
+
+	create := func(desc string, labels ...*monitoring.LabelDescriptor) (*monitoring.MetricDescriptor, error) {
+		return svc.Projects.MetricDescriptors.Create(parent, &monitoring.MetricDescriptor{
+			Type: custom, MetricKind: "GAUGE", ValueType: "DOUBLE", Description: desc, Labels: labels,
+		}).Do()
+	}
+	keys := func(md *monitoring.MetricDescriptor) string {
+		out := ""
+		for _, l := range md.Labels {
+			out += l.Key + ":" + l.ValueType + ":" + l.Description + " "
+		}
+
+		return out
+	}
+
+	if _, err := create("v1", &monitoring.LabelDescriptor{Key: "env"}, &monitoring.LabelDescriptor{Key: "zone"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := create("v2"); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := svc.Projects.MetricDescriptors.Get(parent + "/metricDescriptors/" + custom).Do()
+	if err != nil || got.Description != "v2" || keys(got) != "env:STRING: zone:STRING: " {
+		t.Fatalf("after re-create without labels: %+v, %v", got, err)
+	}
+
+	got, err = create("v3", &monitoring.LabelDescriptor{Key: "zone", Description: "new"}, &monitoring.LabelDescriptor{Key: "code", ValueType: "INT64"})
+	if err != nil || keys(got) != "env:STRING: zone:STRING:new code:INT64: " {
+		t.Fatalf("after re-create with labels: %s, %v", keys(got), err)
+	}
+
+	// The label limit counts the labels kept from before.
+	many := make([]*monitoring.LabelDescriptor, 28)
+	for i := range many {
+		many[i] = &monitoring.LabelDescriptor{Key: fmt.Sprintf("k%d", i)}
+	}
+
+	_, err = create("v4", many...)
+	wantCode(t, err, http.StatusBadRequest, "at most 30 labels")
+
+	got, err = svc.Projects.MetricDescriptors.Get(parent + "/metricDescriptors/" + custom).Do()
+	if err != nil || got.Description != "v3" || keys(got) != "env:STRING: zone:STRING:new code:INT64: " {
+		t.Fatalf("after rejected re-create: %+v, %v", got, err)
+	}
 }

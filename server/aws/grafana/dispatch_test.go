@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/aws/grafana"
 )
 
@@ -47,8 +48,8 @@ func TestMatches(t *testing.T) {
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
-		if got := h.Matches(r); got != tc.want {
-			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		if got := servetest.Claims(h, r); got != tc.want {
+			t.Errorf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
 	}
 }
@@ -64,7 +65,7 @@ func TestVersionsPathIsScopedBySignature(t *testing.T) {
 		r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/"+service+
 			"/aws4_request, SignedHeaders=host;x-amz-date, Signature=00")
 
-		if got := h.Matches(r); got != want {
+		if got := servetest.Claims(h, r); got != want {
 			t.Errorf("Matches(GET /versions signed for %s) = %v, want %v", service, got, want)
 		}
 	}

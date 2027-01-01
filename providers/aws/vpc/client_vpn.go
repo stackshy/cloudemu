@@ -36,7 +36,7 @@ func (m *Mock) CreateClientVPNEndpoint(_ context.Context, cfg driver.ClientVPNEn
 	}
 	m.clientVPNEndpoints.Set(ep.ID, ep)
 
-	out := cloneClientVPNEndpoint(ep)
+	out := *ep.Clone()
 
 	return &out, nil
 }
@@ -66,8 +66,7 @@ func (m *Mock) AssociateClientVPNTargetNetwork(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	ep, ok := m.clientVPNEndpoints.Get(endpointID)
-	if !ok {
+	if !m.clientVPNEndpoints.Has(endpointID) {
 		return nil, errors.Newf(errors.NotFound, "client vpn endpoint %q not found", endpointID)
 	}
 
@@ -85,8 +84,12 @@ func (m *Mock) AssociateClientVPNTargetNetwork(
 	}
 	m.clientVPNAssocs.Set(assoc.AssociationID, assoc)
 
-	ep.State = "available"
-	ep.VPCID = subnet.VPCID
+	_, _ = m.clientVPNEndpoints.Mutate(endpointID, func(p **driver.ClientVPNEndpoint) error {
+		(*p).State = stateAvailable
+		(*p).VPCID = subnet.VPCID
+
+		return nil
+	})
 
 	out := *assoc
 
@@ -103,14 +106,6 @@ func (m *Mock) DisassociateClientVPNTargetNetwork(_ context.Context, endpointID,
 	m.clientVPNAssocs.Delete(associationID)
 
 	return nil
-}
-
-func cloneClientVPNEndpoint(e *driver.ClientVPNEndpoint) driver.ClientVPNEndpoint {
-	out := *e
-	out.AuthenticationTypes = append([]string(nil), e.AuthenticationTypes...)
-	out.Tags = copyTags(e.Tags)
-
-	return out
 }
 
 // DescribeClientVPNTargetNetworks returns the target-network associations.
@@ -228,3 +223,5 @@ func (m *Mock) DescribeClientVPNRoutes(_ context.Context, endpointID string) ([]
 
 	return out, nil
 }
+
+func cloneClientVPNEndpoint(x *driver.ClientVPNEndpoint) driver.ClientVPNEndpoint { return *x.Clone() }

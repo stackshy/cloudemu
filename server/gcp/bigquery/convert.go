@@ -156,8 +156,7 @@ func accessEntryFromWire(e *wireAccess) driver.AccessEntry {
 	return out
 }
 
-// fieldsToWire renders a schema field tree, echoing mode NULLABLE on any field
-// that stored no mode so the default round-trips.
+// fieldsToWire renders a schema field tree.
 func fieldsToWire(fields []driver.Field) []wireField {
 	if fields == nil {
 		return nil
@@ -166,15 +165,10 @@ func fieldsToWire(fields []driver.Field) []wireField {
 	out := make([]wireField, len(fields))
 
 	for i := range fields {
-		mode := fields[i].Mode
-		if mode == "" {
-			mode = modeNullable
-		}
-
 		out[i] = wireField{
 			Name:        fields[i].Name,
 			Type:        fields[i].Type,
-			Mode:        mode,
+			Mode:        fields[i].Mode,
 			Description: fields[i].Description,
 			Fields:      fieldsToWire(fields[i].Fields),
 		}
@@ -183,8 +177,7 @@ func fieldsToWire(fields []driver.Field) []wireField {
 	return out
 }
 
-// fieldsFromWire converts a wire schema field tree to driver form, preserving
-// an explicit REQUIRED/REPEATED mode and defaulting an omitted mode to NULLABLE.
+// fieldsFromWire converts a wire schema field tree to driver form.
 func fieldsFromWire(fields []wireField) []driver.Field {
 	if fields == nil {
 		return nil
@@ -193,15 +186,10 @@ func fieldsFromWire(fields []wireField) []driver.Field {
 	out := make([]driver.Field, len(fields))
 
 	for i := range fields {
-		mode := fields[i].Mode
-		if mode == "" {
-			mode = modeNullable
-		}
-
 		out[i] = driver.Field{
 			Name:        fields[i].Name,
 			Type:        fields[i].Type,
-			Mode:        mode,
+			Mode:        fields[i].Mode,
 			Description: fields[i].Description,
 			Fields:      fieldsFromWire(fields[i].Fields),
 		}

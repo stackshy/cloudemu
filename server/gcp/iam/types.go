@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 const contentTypeJSON = "application/json"
@@ -123,14 +123,34 @@ type gcpErrorBody struct {
 	Details []any  `json:"details,omitempty"`
 }
 
-// The google.rpc.ErrorInfo of an IAM error. https://google.aip.dev/193
+// The google.rpc details of an IAM error. https://google.aip.dev/193
 const (
+	resourceInfoType = "type.googleapis.com/google.rpc.ResourceInfo"
+
 	errorInfoType   = "type.googleapis.com/google.rpc.ErrorInfo"
 	errorInfoDomain = "iam.googleapis.com"
 
 	reasonPermissionDenied = "IAM_PERMISSION_DENIED"
 	reasonAlreadyExists    = "ALREADY_EXISTS"
 )
+
+// resourceInfo names the resource of an error. Google answers an existing
+// service account with it.
+// https://github.com/hashicorp/terraform-provider-google/issues/19112
+type resourceInfo struct {
+	Type         string `json:"@type"`
+	ResourceName string `json:"resourceName"`
+}
+
+// serviceAccountExists is the detail of the 409 for a service account.
+func serviceAccountExists(name string) resourceInfo {
+	return resourceInfo{Type: resourceInfoType, ResourceName: name}
+}
+
+// roleExists is the detail of the 409 for a custom role.
+func roleExists(name string) errorInfo {
+	return newErrorInfo(reasonAlreadyExists, map[string]string{"resource": name})
+}
 
 type errorInfo struct {
 	Type     string            `json:"@type"`
@@ -143,11 +163,9 @@ func newErrorInfo(reason string, metadata map[string]string) errorInfo {
 	return errorInfo{Type: errorInfoType, Reason: reason, Domain: errorInfoDomain, Metadata: metadata}
 }
 
-// permissionDenied returns the message and the detail of the 403 for a missing
-// permission.
-func permissionDenied(permission string) (msg string, info errorInfo) {
-	return "Permission '" + permission + "' denied on resource (or it may not exist).",
-		newErrorInfo(reasonPermissionDenied, map[string]string{"permission": permission})
+// permissionDeniedInfo is the detail of the 403 for a missing permission.
+func permissionDeniedInfo(permission string) errorInfo {
+	return newErrorInfo(reasonPermissionDenied, map[string]string{"permission": permission})
 }
 
 // writeJSON writes v as a 200 OK JSON response. The IAM handler always
@@ -160,7 +178,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 
 // writeError writes the error envelope. details are google.rpc detail messages.
 func writeError(w http.ResponseWriter, status int, statusStr, msg string, details ...any) {
-	gcprest.NoteError(w, statusStr, msg)
+	wire.NoteError(w, statusStr, msg)
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(gcpError{

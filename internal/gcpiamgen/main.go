@@ -1,5 +1,5 @@
 // Command gcpiamgen rebuilds the IAM catalog of predefined roles and
-// permissions (providers/gcp/iam/catalog/roles.txt and permissions.txt) from
+// permissions (services/iam/driver/gcproles/roles.txt and permissions.txt) from
 // saved copies of Google's public IAM reference pages.
 //
 // It reads local files only, so `go generate ./...` does not run it. To
@@ -51,7 +51,7 @@ const (
 	rolesDir       = "roles-permissions"
 	pageExt        = ".html"
 
-	catalogDir = "providers/gcp/iam/catalog"
+	catalogDir = "services/iam/driver/gcproles"
 	// outputMode is the permission for a newly written file. git tracks only the
 	// executable bit, so the checked-in mode is unaffected.
 	outputMode = 0o600

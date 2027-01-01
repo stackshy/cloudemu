@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/servetest/rowset"
 )
 
 // fakeServer is the state of a fake instance: one value per row name.
@@ -89,7 +91,7 @@ func fakeCase(srv *fakeServer, name string) Case {
 func fakeRunner(t *testing.T, srv *fakeServer, cases []Case, modes []Mode, pattern string) *runner {
 	t.Helper()
 
-	r, err := newRunner(t.Name(), cases, modes, pattern)
+	r, err := newRunner(t.Name(), cases, modes, selection{run: pattern})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +279,7 @@ func TestRoundTripDuplicateNames(t *testing.T) {
 		{"no-want", []Case{noWant}, `row "aws/s3/w": Want lists no value Create wrote`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := newRunner(t.Name(), tc.cases, nil, "")
+			_, err := newRunner(t.Name(), tc.cases, nil, selection{})
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want %q", err, tc.want)
 			}
@@ -309,7 +311,7 @@ func TestRoundTripRunSelection(t *testing.T) {
 		{"TestServeStateRoundTrip/aws/s3", nil}, // aws against the mode level selects nothing
 		{"TestOther", nil},
 	} {
-		sel, err := newSelector(tc.pattern)
+		sel, err := rowset.Compile(tc.pattern)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -317,7 +319,7 @@ func TestRoundTripRunSelection(t *testing.T) {
 		var got []string
 
 		for _, n := range names {
-			if sel.selects(path("crash", n)) {
+			if sel.Selects(path("crash", n)) {
 				got = append(got, n)
 			}
 		}
@@ -325,6 +327,21 @@ func TestRoundTripRunSelection(t *testing.T) {
 		if !slices.Equal(got, tc.want) {
 			t.Errorf("pattern %q selects %v, want %v", tc.pattern, got, tc.want)
 		}
+	}
+
+	left, err := rowset.Compile("^TestServeStateRoundTrip$/.*/^aws$/^(s3|eks)$|^TestOther$")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, want := range map[string]bool{"aws/s3/bucket": true, "aws/eks/cluster+configmap": true, "aws/iam/role": false, "gcp/gcs/bucket+object": false} {
+		if got := left.LeavesOut(path("crash", name)); got != want {
+			t.Errorf("-skip leaves %s out: %v, want %v", name, got, want)
+		}
+	}
+
+	if left.LeavesOut([]string{"TestServeStateRoundTrip", "crash", "aws"}) {
+		t.Error("-skip of rows leaves out the test above them")
 	}
 
 	// The runner creates only the selected rows.
@@ -387,6 +404,18 @@ func TestRoundTripPlanGroupsByLegAndFlags(t *testing.T) {
 		t.Fatalf("a DefaultTLS row must get its own instance: %d groups", len(groups))
 	}
 
+	auth := fakeCase(srv, "aws/sts/session")
+	auth.EnforceAuth = true
+
+	groups, _ = fakeRunner(t, srv, []Case{a, auth}, []Mode{ModeAdminRestore}, "").plan(ModeAdminRestore)
+	if len(groups) != 2 || groups[0].enforceAuth || !groups[1].enforceAuth {
+		t.Fatalf("an EnforceAuth row must get its own instance: %d groups", len(groups))
+	}
+
+	if shared, _ := sharedRows([]Case{a, auth}); len(shared) != 1 || shared[0].Name != a.Name {
+		t.Fatalf("shared rows = %d, want only %s", len(shared), a.Name)
+	}
+
 	t.Setenv(envLeg, string(LegOther))
 
 	groups, otherLeg = r.plan(ModeCrash)
@@ -406,14 +435,16 @@ func TestRoundTripFlagValue(t *testing.T) {
 }
 
 func TestRoundTripSnapshotSegments(t *testing.T) {
-	before := `{"schemaVersion":3,"meta":{"name":"a"},"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
-		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":4},` +
-		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
-		`"gcp":{"services":{"gcs":{}}}}}`
-	after := `{"schemaVersion":3,"meta":{"name":"b"},"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
-		`"aws":{"services":{"iam":{"roles":[]}},"idCounter":9},` +
-		`"aws@us-east-1":{"services":{"s3":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
-		`"gcp":{"services":{"gcs":{"buckets":["b"]}}}}}`
+	before := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"a"},"idCounter":4,` +
+		`"kubernetes":{"c1":{"b":[2,1]}},"providers":{` +
+		`"aws":{"iam":{"state":{"roles":[]}}},` +
+		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"x"},{"n":"y"}]}}},` +
+		`"gcp":{"gcs":{"state":{}}}},"end":{"sha256":"a"}}`
+	after := `{"format":"cloudemu-snapshot","formatVersion":7,"meta":{"name":"b"},"idCounter":9,` +
+		`"kubernetes":{"c1":{"b":[1,2]}},"providers":{` +
+		`"aws":{"iam":{"state":{"roles":[]}}},` +
+		`"aws@us-east-1":{"s3":{"state":{"buckets":[{"n":"y"},{"n":"x"}]}}},` +
+		`"gcp":{"gcs":{"state":{"buckets":["b"]},"bodies":["c"]}}},"end":{"sha256":"b"}}`
 
 	was, err := snapshotSegments([]byte(before))
 	if err != nil {

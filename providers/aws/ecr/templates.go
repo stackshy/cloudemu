@@ -177,7 +177,7 @@ func (m *Mock) DeleteRepositoryCreationTemplate(
 // for a repository that does not exist yet. When no template applies it fails
 // with RepositoryNotFoundException, which is what a push to a missing repository
 // returns when create-on-push is not set up.
-func (m *Mock) CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*driver.Repository, error) {
+func (m *Mock) CreateRepositoryFromTemplate(_ context.Context, name, appliedFor string) (*driver.Repository, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -199,7 +199,7 @@ func (m *Mock) CreateRepositoryFromTemplate(ctx context.Context, name, appliedFo
 			tpl.Prefix)
 	}
 
-	repo, rd, err := m.createRepositoryLocked(ctx, driver.RepositoryConfig{
+	repo, rd, err := m.createRepositoryLocked(driver.RepositoryConfig{
 		Name:               name,
 		Tags:               tpl.ResourceTags,
 		ImageTagMutability: tpl.ImageTagMutability,

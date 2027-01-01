@@ -38,7 +38,19 @@ func isNetCollection(resourceType string) bool {
 
 // netCollectionKinds names the compute kind of a collection's resources.
 func netCollectionKinds(collection string) (kind string, ok bool) {
-	kinds := [][2]string{
+	for _, k := range netCollections() {
+		if k[0] == collection {
+			return k[1], true
+		}
+	}
+
+	return "", false
+}
+
+// netCollections lists the collections with the compute kind of their
+// resources.
+func netCollections() [][2]string {
+	return [][2]string{
 		{netdriver.GCPColFirewallPolicies, "firewallPolicy"},
 		{netdriver.GCPColVPNGateways, fieldVPNGateway},
 		{netdriver.GCPColVPNTunnels, "vpnTunnel"},
@@ -49,31 +61,11 @@ func netCollectionKinds(collection string) (kind string, ok bool) {
 		{netdriver.GCPColDelegated, "publicDelegatedPrefix"},
 		{netdriver.GCPColAdvertised, "publicAdvertisedPrefix"},
 	}
-
-	for _, k := range kinds {
-		if k[0] == collection {
-			return k[1], true
-		}
-	}
-
-	return "", false
 }
 
-// writeNetError maps a provider error. A failed precondition on a delete is a
-// resource still in use; on anything else it is a stale fingerprint.
-func writeNetError(w http.ResponseWriter, err error, deleting bool) {
-	switch {
-	case cerrors.IsFailedPrecondition(err) && deleting:
-		gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
-	case cerrors.IsFailedPrecondition(err):
-		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		gcprest.WriteError(w, http.StatusBadRequest, "quotaExceeded", cerrors.Message(err))
-	case cerrors.GetCode(err) == cerrors.Unimplemented:
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", cerrors.Message(err))
-	default:
-		gcprest.WriteCErr(w, err)
-	}
+// writeNetError maps a provider error.
+func writeNetError(w http.ResponseWriter, err error) {
+	gcprest.WriteCErrFrom(w, errorTable(), err)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -86,7 +78,7 @@ func netKey(rp gcprest.ResourcePath) netdriver.GCPNetKey {
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeNetResources(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	if h.netRes == nil || !isNetCollection(rp.ResourceType) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown resource type"))
 		return
 	}
 
@@ -106,7 +98,7 @@ func (h *Handler) routeNetResources(w http.ResponseWriter, r *http.Request, rp g
 }
 
 func methodNotAllowed(w http.ResponseWriter) {
-	gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	gcprest.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, gcprest.ReasonMethodNotAllowed, "method not allowed"))
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -121,13 +113,12 @@ func (h *Handler) routeNetCollection(w http.ResponseWriter, r *http.Request, rp 
 		key := netKey(rp)
 		key.Name = rawName(body)
 
-		rec, err := h.netRes.CreateGCPNetResource(r.Context(), key, body)
-		if err != nil {
-			writeNetError(w, err, false)
+		if _, err := h.netRes.CreateGCPNetResource(r.Context(), key, body); err != nil {
+			writeNetError(w, err)
 			return
 		}
 
-		h.writeNetOp(w, r, rec.GCPNetKey, rec.ID, "insert")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	case http.MethodGet:
 		h.listNet(w, r, netKey(rp), "")
 	default:
@@ -140,7 +131,7 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, key n
 	case r.Method == http.MethodGet:
 		rec, err := h.netRes.GetGCPNetResource(r.Context(), key)
 		if err != nil {
-			writeNetError(w, err, false)
+			writeNetError(w, err)
 			return
 		}
 
@@ -151,20 +142,19 @@ func (h *Handler) routeNetResource(w http.ResponseWriter, r *http.Request, key n
 			return
 		}
 
-		rec, err := h.netRes.PatchGCPNetResource(r.Context(), key, body)
-		if err != nil {
-			writeNetError(w, err, false)
+		if _, err := h.netRes.PatchGCPNetResource(r.Context(), key, body); err != nil {
+			writeNetError(w, err)
 			return
 		}
 
-		h.writeNetOp(w, r, key, rec.ID, "patch")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	case r.Method == http.MethodDelete:
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
-			writeNetError(w, err, true)
+			writeNetError(w, err)
 			return
 		}
 
-		h.writeNetOp(w, r, key, "", "delete")
+		gcprest.WriteComputeOperation(w, r, hostOf(r))
 	default:
 		methodNotAllowed(w)
 	}
@@ -179,17 +169,6 @@ func patchableCollection(collection string) bool {
 	}
 
 	return true
-}
-
-// writeNetOp records and answers the done operation of a change to key.
-func (h *Handler) writeNetOp(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, id, opType string) {
-	scope, scopeName := gcprest.ScopeGlobal, ""
-	if key.Scope != gcprest.ScopeGlobal {
-		scope, scopeName = gcprest.ScopeRegions, key.Scope
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK,
-		h.ops.RecordDoneTarget(hostOf(r), key.Project, scope, scopeName, key.Collection, key.Name, id, opType))
 }
 
 // netBody is a resource as served: references and the self link are absolute.
@@ -273,7 +252,7 @@ type netListResponse struct {
 func (h *Handler) listNet(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, parent string) {
 	recs, err := h.netRes.ListGCPNetResources(r.Context(), key.Collection, key.Project, key.Scope)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -317,7 +296,7 @@ func (h *Handler) aggregatedListNet(w http.ResponseWriter, r *http.Request, rp g
 
 	recs, err := h.netRes.ListGCPNetResources(r.Context(), rp.ResourceType, rp.Project, "")
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -381,7 +360,7 @@ func (h *Handler) routeOtherAction(w http.ResponseWriter, r *http.Request, key n
 	case announce && isPrefixCollection(key.Collection) && r.Method == http.MethodPost:
 		h.announcePrefix(w, r, key, action)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown action "+action)
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unknown action "+action))
 	}
 }
 
@@ -396,23 +375,23 @@ func (h *Handler) setNetLabels(w http.ResponseWriter, r *http.Request, key netdr
 	}
 
 	if err := h.netRes.SetGCPNetResourceLabels(r.Context(), key, req.Labels, req.LabelFingerprint); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
-	h.writeNetOp(w, r, key, "", setIPLabelsAction)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }
 
 func (h *Handler) vpnGatewayStatus(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey) {
 	body, err := h.netRes.GCPVPNGatewayStatus(r.Context(), key)
 	if err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
 	var obj map[string]any
 	if err := json.Unmarshal(body, &obj); err != nil {
-		writeNetError(w, err, false)
+		writeNetError(w, err)
 		return
 	}
 
@@ -423,7 +402,7 @@ func (h *Handler) vpnGatewayStatus(w http.ResponseWriter, r *http.Request, key n
 // announcePrefix answers announce and withdraw. Only an advertised prefix
 // records a status; a delegated one just has to exist.
 func (h *Handler) announcePrefix(w http.ResponseWriter, r *http.Request, key netdriver.GCPNetKey, action string) {
-	var err error
+	patch := json.RawMessage(`{}`)
 
 	if key.Collection == netdriver.GCPColAdvertised {
 		status := statusAnnounced
@@ -431,15 +410,13 @@ func (h *Handler) announcePrefix(w http.ResponseWriter, r *http.Request, key net
 			status = statusNotAnnounced
 		}
 
-		_, err = h.netRes.PatchGCPNetResource(r.Context(), key, json.RawMessage(`{"status":"`+status+`"}`))
-	} else {
-		_, err = h.netRes.GetGCPNetResource(r.Context(), key)
+		patch = json.RawMessage(`{"status":"` + status + `"}`)
 	}
 
-	if err != nil {
-		writeNetError(w, err, false)
+	if _, err := h.netRes.PatchGCPNetResource(r.Context(), key, patch); err != nil {
+		writeNetError(w, err)
 		return
 	}
 
-	h.writeNetOp(w, r, key, "", action)
+	gcprest.WriteComputeOperation(w, r, hostOf(r))
 }

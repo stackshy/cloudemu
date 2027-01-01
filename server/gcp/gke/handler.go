@@ -46,7 +46,7 @@
 // for the Wave-2 deferral note.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions
-// (functions/) and Cloud SQL (/v1/projects/{p}/instances). Matches narrows on
+// (functions/) and Cloud SQL (/v1/projects/{p}/instances). The route narrows on
 // the 4th segment so this handler claims ONLY clusters/operations URLs.
 package gke
 
@@ -54,8 +54,10 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 const (
@@ -89,9 +91,9 @@ const (
 	actionResCollection = "collection"
 )
 
-// Handler serves GKE container-API REST requests against a gke.Mock backend.
+// Handler serves GKE container-API REST requests against a GKE backend.
 type Handler struct {
-	gke *gke.Mock
+	gke gkedriver.GKE
 	// migs (optional) keeps each node pool's backing compute MIG in sync so the
 	// pool's instanceGroupUrls resolve to a targetSize == node count. Nil when no
 	// compute driver is wired.
@@ -101,11 +103,11 @@ type Handler struct {
 }
 
 // New returns a GKE handler backed by m.
-func New(m *gke.Mock) *Handler {
+func New(m gkedriver.GKE) *Handler {
 	return &Handler{gke: m}
 }
 
-// Matches accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
+// claims accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
 // serverConfig}/... paths. Anything else (functions, instances, databases)
 // belongs to a different handler and falls through.
 //
@@ -114,7 +116,7 @@ func New(m *gke.Mock) *Handler {
 // (artifactregistry, eventarc, memorystore, …). This lets the handler register
 // ahead of the LRO poller and return GKE's richer operation shape for its own
 // ops without shadowing everyone else's.
-func (h *Handler) Matches(r *http.Request) bool {
+func (h *Handler) claims(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) && !strings.HasPrefix(r.URL.Path, betaPathPrefix) {
 		return false
 	}
@@ -135,7 +137,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 		// (artifactregistry, eventarc, memorystore, …) falls through to the
 		// shared LRO handler instead of being falsely 404'd or canceled here.
 		if p.name != "" {
-			return h.gke.HasOperation(p.name)
+			return h.gke.HasOperation(r.Context(), p.name)
 		}
 
 		// Unnamed collection GET (operations.list) stays with GKE on /v1. Every
@@ -149,6 +151,33 @@ func (h *Handler) Matches(r *http.Request) bool {
 	default:
 		return false
 	}
+}
+
+// isZonalPath reports whether r has the zonal form of a path GKE serves. No other
+// service shares that form.
+func isZonalPath(r *http.Request) bool {
+	p, ok := parsePath(r.URL.Path)
+
+	return ok && p.legacy
+}
+
+// Routes declares the server config and the zonal paths and, shared, the
+// clusters and operations.
+func (h *Handler) Routes() []server.Route {
+	routes := sharedpath.Routes(sharedpath.Container, h.claims,
+		pathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
+		betaPathPrefix+"{project}/locations/{location}/"+resourceServerConfig,
+	)
+	zonal := sharedpath.Routes(sharedpath.Container, isZonalPath,
+		pathPrefix+"{project}/"+zonesSeg+"/**",
+		betaPathPrefix+"{project}/"+zonesSeg+"/**",
+	)
+
+	return server.WithCodec(gcprest.OnePlatform, append(append(routes, zonal...),
+		sharedpath.Shared(resourceClusters).Choose(sharedpath.Container, h.claims),
+		sharedpath.CollectionVerbs().Choose(sharedpath.Container, h.claims),
+		sharedpath.LocationOperations().Choose(sharedpath.Container, h.claims),
+	))
 }
 
 // gkePath holds the parsed components of a GKE URL.

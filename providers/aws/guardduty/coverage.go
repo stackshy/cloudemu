@@ -106,9 +106,6 @@ func (m *Mock) detectorCreatedAt(detectorID string) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	return dd.detector.CreatedAt, nil
 }
 

@@ -7,6 +7,7 @@ import (
 
 	sp "google.golang.org/api/spanner/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -111,7 +112,7 @@ func (h *Handler) listDatabaseRoles(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	page, next, ok := paginate(w, r, roles)
+	page, next, ok := paginate(w, r, roles, func(role string) string { return role })
 	if !ok {
 		return
 	}
@@ -132,11 +133,6 @@ func (h *Handler) restoreDatabase(w http.ResponseWriter, r *http.Request, instan
 
 	var body sp.RestoreDatabaseRequest
 	if !gcprest.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	if body.DatabaseId == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "databaseId is required")
 		return
 	}
 
@@ -165,17 +161,9 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, instanc
 		return
 	}
 
-	dbID := databaseIDFromStatement(body.CreateStatement)
-	if dbID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"createStatement must be of the form CREATE DATABASE `name`")
-
-		return
-	}
-
 	cfg := spdriver.CreateDatabaseConfig{
 		Parent:          instance,
-		Name:            databaseName(instance, dbID),
+		Name:            databaseName(instance, databaseIDFromStatement(body.CreateStatement)),
 		DatabaseDialect: body.DatabaseDialect,
 		ExtraStatements: body.ExtraStatements,
 	}
@@ -194,7 +182,7 @@ func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, instance
 		return
 	}
 
-	page, next, ok := paginate(w, r, mapWire(dbs, toWireDatabase))
+	page, next, ok := paginate(w, r, mapWire(dbs, toWireDatabase), func(d *sp.Database) string { return d.Name })
 	if !ok {
 		return
 	}
@@ -241,7 +229,7 @@ func (h *Handler) dropDatabase(w http.ResponseWriter, r *http.Request, name stri
 		return
 	}
 
-	h.iam.Delete(name)
+	gcpiam.DeletePolicies(r.Context(), h.iam, name)
 
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }

@@ -13,6 +13,9 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	iamv1 "google.golang.org/api/iam/v1"
@@ -187,7 +190,7 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 		return svc
 	}
 
-	first := cloudemu.NewGCP()
+	first := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b"))
 	svc := serve(first.IAM)
 	sa := newSA(t, svc, "alg-sa")
 
@@ -230,12 +233,12 @@ func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	raw, err := first.IAM.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, first.IAM, snapshot.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	second := cloudemu.NewGCP()
+	second := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b"))
 	if err = second.IAM.Restore(ctx, raw); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +307,7 @@ func TestCustomRoleRulesAndDeletedState(t *testing.T) {
 // tombstones live in the persisted providers, not in the handler.
 func TestIAMStateSurvivesRestore(t *testing.T) {
 	ctx := context.Background()
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject, "p-a", "p-b"))
 
 	serve := func() *iamv1.Service {
 		ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, ResourceIAM: cloud.ResourceIAM}))

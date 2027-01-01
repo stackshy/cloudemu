@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	iamv1 "google.golang.org/api/iam/v1"
 )
@@ -121,7 +123,7 @@ func TestCustomRoleQuotaError(t *testing.T) {
 // TestCreateRejectsInvalidParent pins GCP-057: roles and service accounts are
 // only created under a complete project or organization ID.
 func TestCreateRejectsInvalidParent(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 	role := `{"roleId":"Reader","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
 	account := `{"accountId":"worker-1"}`
 
@@ -202,7 +204,7 @@ func TestCreateRejectsInvalidParent(t *testing.T) {
 // TestUnknownChildPathLeavesParentAlone pins GCP-059: a request on a path below
 // a role, account or key is a 404 and does not act on that resource.
 func TestUnknownChildPathLeavesParentAlone(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 
 	must := func(method, path, body string) string {
 		t.Helper()
@@ -255,7 +257,7 @@ func TestUnknownChildPathLeavesParentAlone(t *testing.T) {
 // TestCustomRoleAlphaOmitsStage pins GCP-053: Google omits the stage field from
 // returned custom role definitions when the role's launch stage is ALPHA.
 func TestCustomRoleAlphaOmitsStage(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 	rolePath := "/v1/projects/demo/roles/AlphaRole"
 
 	assertNoStage := func(label, body string) string {
@@ -337,7 +339,7 @@ func TestCustomRoleAlphaOmitsStage(t *testing.T) {
 // create and patch, while organization-level roles and project permissions
 // stay accepted.
 func TestProjectRoleRejectsOrgOnlyPermissions(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 
 	for _, perm := range []string{
 		"resourcemanager.organizations.get",
@@ -377,7 +379,7 @@ func TestProjectRoleRejectsOrgOnlyPermissions(t *testing.T) {
 // TestDeleteRejectsNonEmptyBody pins GCP-060: IAM DELETE methods forbid a
 // request body and must reject one without removing the resource.
 func TestDeleteRejectsNonEmptyBody(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 	roleBody := `{"roleId":"KeepRole","role":{"title":"r","includedPermissions":["storage.objects.get"],"stage":"GA"}}`
 
 	if code, out := call(h, http.MethodPost, "/v1/projects/demo/roles", roleBody); code != http.StatusOK {
@@ -445,7 +447,7 @@ func TestDeleteRejectsNonEmptyBody(t *testing.T) {
 // fields, so equivalent standard and URL-safe base64 encodings match on delete,
 // undelete and patch while differing bytes or invalid base64 are rejected.
 func TestRoleEtagAcceptsEquivalentBase64(t *testing.T) {
-	h := iam.New(cloudemu.NewGCP().IAM)
+	h := iam.New(newDemoCloud().IAM)
 
 	var roleID, tag, safe string
 	for i := range 100 {
@@ -525,4 +527,9 @@ func call(h http.Handler, method, path, body string) (code int, out string) {
 	h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
 
 	return rec.Code, rec.Body.String()
+}
+
+// newDemoCloud has the projects these tests create in.
+func newDemoCloud() *gcpprovider.Provider {
+	return cloudemu.NewGCP(config.WithGCPProjects("demo", strings.Repeat("a", 30), "415104041262", "example.com:my-project"))
 }

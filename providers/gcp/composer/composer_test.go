@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/providers/operations"
 	cdriver "github.com/stackshy/cloudemu/v2/services/composer/driver"
 )
 
@@ -16,7 +17,7 @@ func newMock(t *testing.T) *Mock {
 
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 
-	return New(config.NewOptions(config.WithClock(fc), config.WithProjectID("proj")))
+	return New(config.NewOptions(config.WithClock(fc), config.WithProjectID("proj")), operations.New(config.RealClock{}, operations.Limits{}))
 }
 
 func createCfg() *cdriver.CreateEnvironmentConfig {
@@ -261,18 +262,5 @@ func TestDeleteThenGet(t *testing.T) {
 
 	if _, err := m.DeleteEnvironment(ctx, "proj", "us-central1", "analytics"); !cerrors.IsNotFound(err) {
 		t.Fatalf("want NotFound on second delete, got %v", err)
-	}
-}
-
-func TestGetOperationUnknownIsDone(t *testing.T) {
-	m := newMock(t)
-
-	op, err := m.GetOperation(context.Background(), "projects/proj/locations/us-central1/operations/ghost")
-	if err != nil {
-		t.Fatalf("GetOperation: %v", err)
-	}
-
-	if !op.Done {
-		t.Fatalf("unknown operation should report done")
 	}
 }

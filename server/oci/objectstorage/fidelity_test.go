@@ -95,10 +95,14 @@ func TestPARListObjects(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, []string{"logs/a.txt"}, objectNames(t, rec.Body.Bytes()))
 
-	next := rec.Header().Get("opc-next-page")
-	require.NotEmpty(t, next)
+	var page struct {
+		NextStartWith string `json:"nextStartWith"`
+	}
 
-	rec = f.do(t, http.MethodGet, uri+"?limit=1&start="+next, nil)
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &page))
+	assert.Equal(t, "logs/b.txt", page.NextStartWith)
+
+	rec = f.do(t, http.MethodGet, uri+"?limit=1&start="+page.NextStartWith, nil)
 	require.Equal(t, http.StatusOK, rec.Code)
 	assert.Equal(t, []string{"logs/b.txt"}, objectNames(t, rec.Body.Bytes()))
 

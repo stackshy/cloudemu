@@ -46,7 +46,7 @@ type QueryOptions struct {
 	// grammar (eq/ne/gt/ge/lt/le joined by and/or/not with parentheses over
 	// string, numeric, boolean, datetime and guid literals) is supported.
 	Filter string
-	// Top caps the number of entities returned in this page (0 = no cap).
+	// Top requests the page size (values outside 1–1000 use 1000).
 	Top int
 	// Select is a raw comma-separated $select property-name list restricting
 	// which properties each returned entity carries. Empty means no
@@ -55,9 +55,14 @@ type QueryOptions struct {
 	// service: PartitionKey, RowKey and Timestamp only when selected.
 	Select string
 	// NextPartitionKey/NextRowKey are the continuation position from a prior
-	// page; results resume strictly after this (PartitionKey, RowKey).
+	// page; results resume at or after this (PartitionKey, RowKey).
 	NextPartitionKey string
 	NextRowKey       string
+	// Within, when set, limits the query to the keys it contains. An entity
+	// outside it neither counts toward Top nor starts the next page.
+	Within interface {
+		Contains(partitionKey, rowKey string) bool
+	}
 }
 
 // QueryResult is a single page of a QueryEntities call. NextPartitionKey and
@@ -111,10 +116,16 @@ type BatchResult struct {
 var ErrTableNotFound = cerrors.New(cerrors.NotFound, "the table specified does not exist")
 
 // TableStorage is the interface a Table Storage backend implements.
+//
+//cloudemu:primary
 type TableStorage interface {
 	CreateTable(ctx context.Context, name string) error
 	DeleteTable(ctx context.Context, name string) error
 	ListTables(ctx context.Context) ([]string, error)
+	// CheckTable returns ErrTableNotFound unless the table exists.
+	CheckTable(ctx context.Context, name string) error
+	// CheckTableACL refuses Get and Set Table ACL on a missing table.
+	CheckTableACL(ctx context.Context, name string) error
 
 	InsertEntity(ctx context.Context, table, partitionKey, rowKey string, entity Entity) (etag string, err error)
 	GetEntity(ctx context.Context, table, partitionKey, rowKey string) (Entity, error)
@@ -125,27 +136,23 @@ type TableStorage interface {
 	QueryEntities(ctx context.Context, table string, opts QueryOptions) (QueryResult, error)
 
 	// ApplyBatch atomically applies an entity group transaction: either every
-	// op succeeds or none is applied. On failure it returns a BatchError naming
-	// the failed op's index.
+	// op succeeds or none is applied. On failure the error has a BatchFailure detail
+	// naming the failed op's index.
 	ApplyBatch(ctx context.Context, table string, ops []BatchOp) ([]BatchResult, error)
 }
 
-// BatchError reports which op in an entity group transaction failed. The Table
-// service echoes the zero-based index at the front of the error message and
-// rolls the whole change set back.
-type BatchError struct {
+// Reasons ApplyBatch refuses a change set with as a whole, before any op runs.
+const (
+	ReasonBatchPartitions = "CommandsInBatchActOnDifferentPartitions"
+	ReasonBatchDuplicate  = "InvalidDuplicateRow"
+)
+
+// BatchFailure is the detail of the error ApplyBatch returns: the zero-based
+// index of the op that failed. The error itself is the op's own. The Table
+// service echoes the index at the front of the error message and rolls the
+// whole change set back.
+type BatchFailure struct {
 	Index int
-	Err   error
-}
-
-// Error implements error.
-func (e *BatchError) Error() string {
-	return e.Err.Error()
-}
-
-// Unwrap exposes the underlying cause so cerrors classification still works.
-func (e *BatchError) Unwrap() error {
-	return e.Err
 }
 
 // ProjectEntity applies an OData $select list to e: only the named

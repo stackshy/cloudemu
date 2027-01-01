@@ -79,17 +79,16 @@ func (m *Mock) restAPIOrStageTagTarget(path, arn string) (tagTarget, error) {
 	}
 
 	return tagTarget{apply: func(fn func(map[string]string) map[string]string) error {
-		ad.mu.Lock()
-		defer ad.mu.Unlock()
+		return m.editAPI(ad, func(ad *apiData) error {
+			st, found := ad.stages[stage]
+			if !found {
+				return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stage)
+			}
 
-		st, found := ad.stages[stage]
-		if !found {
-			return cerrors.Newf(cerrors.NotFound, "Invalid stage identifier specified %s", stage)
-		}
+			st.Tags = fn(st.Tags)
 
-		st.Tags = fn(st.Tags)
-
-		return nil
+			return nil
+		})
 	}}, nil
 }
 
@@ -159,12 +158,11 @@ func (m *Mock) restAPITagTarget(id string) (tagTarget, error) {
 	}
 
 	return tagTarget{apply: func(fn func(map[string]string) map[string]string) error {
-		ad.mu.Lock()
-		defer ad.mu.Unlock()
+		return m.editAPI(ad, func(ad *apiData) error {
+			ad.api.Tags = fn(ad.api.Tags)
 
-		ad.api.Tags = fn(ad.api.Tags)
-
-		return nil
+			return nil
+		})
 	}}, nil
 }
 

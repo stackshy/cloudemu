@@ -52,11 +52,11 @@ func TestCreateRequiresNameAndDefinition(t *testing.T) {
 }
 
 // exceptionOf returns the SFN exception name tagged on err, or "" if err is not
-// a driver.APIError.
+// an error with an exception name.
 func exceptionOf(err error) string {
-	var apiErr *driver.APIError
+	var apiErr *errors.Error
 	if stderrors.As(err, &apiErr) {
-		return apiErr.Exception
+		return apiErr.Reason
 	}
 
 	return ""
@@ -449,8 +449,8 @@ func requireNotRedrivable(t *testing.T, m *sfn.Mock, arn string) {
 
 	_, err := m.RedriveExecution(context.Background(), arn)
 
-	var apiErr *driver.APIError
-	if !stderrors.As(err, &apiErr) || apiErr.Exception != driver.ExExecutionNotRedrivable {
+	var apiErr *errors.Error
+	if !stderrors.As(err, &apiErr) || apiErr.Reason != driver.ExExecutionNotRedrivable {
 		t.Fatalf("RedriveExecution = %v, want ExecutionNotRedrivable", err)
 	}
 }

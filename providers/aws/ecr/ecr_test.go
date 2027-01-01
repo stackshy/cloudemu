@@ -733,9 +733,7 @@ func TestPutImageIdenticalRepush(t *testing.T) {
 			require.Error(t, err)
 			assert.True(t, cerrors.IsAlreadyExists(err))
 
-			var ex interface{ ECRException() string }
-			require.ErrorAs(t, err, &ex)
-			assert.Equal(t, "ImageAlreadyExistsException", ex.ECRException())
+			assert.Equal(t, "ImageAlreadyExistsException", cerrors.ReasonOf(err))
 		})
 	}
 }

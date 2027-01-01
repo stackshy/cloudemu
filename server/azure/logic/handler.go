@@ -6,13 +6,12 @@
 // enable and disable complete in-line, so there is no long-running-operation
 // plumbing to wire. Of the trigger sub-resources only
 // POST .../triggers/{trigger}/listCallbackUrl is served; the other trigger,
-// run and version URLs are not claimed by Matches (see
+// run and version URLs are not claimed by the route (see
 // docs/coverage/nongoals/logic.md).
 package logic
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -22,8 +21,10 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/providers/azure/logic"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/logic/driver"
 )
 
 const (
@@ -40,36 +41,21 @@ const (
 	codeInvalidQueryParam  = "InvalidQueryParameterValue"
 )
 
-// Store is the minimal Logic Apps backend the handler needs. *logic.Mock
-// satisfies it.
-type Store interface {
-	CreateOrUpdate(ctx context.Context, sub, rg, name string, in *logic.Input) (logic.Workflow, bool, error)
-	Update(ctx context.Context, sub, rg, name string, patch logic.Patch) (logic.Workflow, error)
-	Get(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Enable(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Disable(ctx context.Context, sub, rg, name string) (logic.Workflow, error)
-	Delete(ctx context.Context, sub, rg, name string) (bool, error)
-	ListByResourceGroup(ctx context.Context, sub, rg string) ([]logic.Workflow, error)
-	ListBySubscription(ctx context.Context, sub string) ([]logic.Workflow, error)
-	ListCallbackURL(ctx context.Context, sub, rg, name, trigger string) (logic.CallbackURL, error)
-	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-}
-
 // Handler serves Microsoft.Logic/workflows ARM requests.
 type Handler struct {
-	store Store
+	store driver.Workflows
 }
 
 // New returns a Logic Apps workflows handler backed by store.
-func New(store Store) *Handler {
+func New(store driver.Workflows) *Handler {
 	return &Handler{store: store}
 }
 
-// Matches reports whether r targets a workflows ARM URL: the collection, a
+// claims reports whether r targets a workflows ARM URL: the collection, a
 // single workflow, its enable / disable action, or a trigger's listCallbackUrl
 // action. The provider and type are matched case-insensitively because SDK URL
 // templates and hand-written tooling differ in casing.
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -91,6 +77,11 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 // isListCallbackURL reports whether rp is .../triggers/{trigger}/listCallbackUrl.
 func isListCallbackURL(rp *azurearm.ResourcePath) bool {
 	return strings.EqualFold(rp.SubResource, subTriggers) && rp.SubResourceName != "" &&
@@ -100,7 +91,7 @@ func isListCallbackURL(rp *azurearm.ResourcePath) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -131,19 +122,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
-}
-
-// PurgeResourceGroup deletes every workflow under sub/rg so a resource-group
-// delete cascades into its workflows (resourcegroups.ResourceGroupPurger).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	return h.store.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -152,7 +137,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	in := logic.Input{
+	in := driver.Input{
 		Location: req.Location,
 		Tags:     req.Tags,
 		Identity: toDriverIdentity(req.Identity),
@@ -232,7 +217,7 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // properties.state and answer 200 with an empty body.
 func (h *Handler) action(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -253,7 +238,7 @@ func (h *Handler) action(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 // armlogic WorkflowTriggerCallbackURL shape.
 func (h *Handler) listCallbackURL(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -273,7 +258,7 @@ func (h *Handler) listCallbackURL(w http.ResponseWriter, r *http.Request, rp *az
 // returned in one page. $filter is not honored (a documented non-goal).
 func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -283,7 +268,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 	}
 
 	var (
-		items []logic.Workflow
+		items []driver.Workflow
 		err   error
 	)
 
@@ -302,12 +287,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 		top = max(len(items), 1)
 	}
 
-	// The store returns a stable order (lowercased ARM id), which the offset
-	// token requires.
-	page, err := pagination.Paginate(items, r.URL.Query().Get(skipTokenParam), top)
+	page, err := pagination.KeyedPage(items,
+		func(wf driver.Workflow) []string { return []string{strings.ToLower(wf.ARMID())} },
+		pagination.Ascending, r.URL.Query().Get(skipTokenParam), top)
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidQueryParam,
-			"The value of query parameter '"+skipTokenParam+"' is invalid.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidQueryParameterValue,
+			"The value of query parameter '"+skipTokenParam+"' is invalid."))
 		return
 	}
 
@@ -333,8 +318,8 @@ func parseTop(w http.ResponseWriter, r *http.Request) (int, bool) {
 
 	n, err := strconv.Atoi(raw)
 	if err != nil || n <= 0 {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidQueryParam,
-			"The value '"+raw+"' of query parameter '"+topParam+"' is invalid.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidQueryParameterValue,
+			"The value '"+raw+"' of query parameter '"+topParam+"' is invalid."))
 		return 0, false
 	}
 
@@ -365,8 +350,8 @@ func nextPageLink(r *http.Request, token string) string {
 // not a JSON object is Azure's InvalidRequestContent; everything else takes the
 // shared cerrors mapping.
 func writeErr(w http.ResponseWriter, err error) {
-	if errors.Is(err, logic.ErrInvalidDefinition) {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, cerrors.Message(err))
+	if errors.Is(err, driver.ErrInvalidDefinition) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidRequestContent))
 		return
 	}
 
@@ -379,7 +364,7 @@ func writeErr(w http.ResponseWriter, err error) {
 func decodeOptionalJSON(w http.ResponseWriter, r *http.Request) (*workflowRequest, bool) {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, azurearm.MaxBodyBytes))
 	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return nil, false
 	}
 
@@ -389,7 +374,7 @@ func decodeOptionalJSON(w http.ResponseWriter, r *http.Request) (*workflowReques
 
 	var req workflowRequest
 	if err := json.Unmarshal(body, &req); err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidRequestBody, err.Error())
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return nil, false
 	}
 

@@ -1,30 +1,10 @@
 package kubernetes
 
 import (
-	"net/http"
-
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
-)
 
-// Flavor selects which API surface a cluster serves. A Kubernetes-flavored
-// cluster serves only the upstream groups (what EKS/AKS/GKE emulate); an
-// OpenShift-flavored cluster additionally serves the *.openshift.io groups and
-// boots with the cluster-identity singletons (ClusterVersion, Infrastructure)
-// that `oc` and the OpenShift SDKs read first.
-//
-// OpenShift is a strict superset of Kubernetes, so an OpenShift cluster is a
-// Kubernetes cluster plus the extra groups — the flavor only ever ADDS surface.
-type Flavor int
-
-const (
-	// FlavorKubernetes is a vanilla upstream cluster (the default; what
-	// RegisterCluster and the EKS/AKS/GKE control planes create).
-	FlavorKubernetes Flavor = iota
-	// FlavorOpenShift additionally serves the *.openshift.io groups and seeds
-	// the OpenShift cluster-identity singletons. Created via
-	// RegisterClusterWithFlavor and the ROSA/ARO control planes.
-	FlavorOpenShift
+	k8sdriver "github.com/stackshy/cloudemu/v2/services/kubernetescluster/driver"
 )
 
 // OpenShift API group names. Grouped here so the group registrations in
@@ -127,87 +107,59 @@ var openshiftConfigSingletonKinds = []struct{ kind, plural string }{
 	{"FeatureGate", "featuregates"},
 	{"Infrastructure", "infrastructures"},
 	{"Network", "networks"},
-	{"OAuth", "oauths"},
+	{kindOAuth, resourceOAuths},
 	{"OperatorHub", "operatorhubs"},
 	{"Proxy", "proxies"},
 	{"Scheduler", "schedulers"},
 }
 
-// serveOpenShiftIntercept handles the OpenShift-only pseudo-endpoints that have
-// no registry store or Route shape — `oc whoami` (GET users/~) and the POST-only
-// RPCs (project requests, build instantiate, processed templates, authorization
-// reviews). It returns true when it served the request. No-op (false) for
-// Kubernetes-flavored clusters.
-func (s *ClusterState) serveOpenShiftIntercept(w http.ResponseWriter, r *http.Request) bool {
-	if s.flavor != FlavorOpenShift {
-		return false
+// openShiftDo serves one of OpenShift's virtual resources.
+type openShiftDo func(req *Request) (*Result, error)
+
+// openShiftCall identifies a request on one of OpenShift's virtual resources.
+type openShiftCall struct{ verb, group, resource, name, subresource string }
+
+// openShiftVirtual returns the handler of a request on a resource OpenShift
+// serves without storing it: `oc whoami` (a get of users/~) and the RPCs that
+// are a create (project requests, build instantiate, processed templates,
+// reviews). It is nil for a stored resource, and on a Kubernetes-flavored
+// cluster.
+func (s *ClusterState) openShiftVirtual(req *Request) openShiftDo {
+	if s.flavor != k8sdriver.FlavorOpenShift || req.Version != apiVersionV1 {
+		return nil
 	}
 
-	switch r.Method {
-	case http.MethodGet:
-		if isWhoamiPath(r.URL.Path) {
-			s.serveWhoami(w, r)
-
-			return true
-		}
+	switch (openShiftCall{req.Verb, req.Group, req.Resource, req.Name, req.Subresource}) {
+	case openShiftCall{verb: VerbGet, group: apiGroupOSUser, resource: resourceUsers, name: whoamiName}:
+		return s.whoami
+	case openShiftCall{verb: VerbList, group: apiGroupOSProject, resource: resourceProjectRequests}:
 		// `oc new-project` GETs the projectrequests collection before POSTing
 		// (its "can I request projects?" probe). projectrequests is a virtual
-		// verb, not a stored kind, so answer the GET with an empty list — without
-		// it the GET falls through to the registry and 404s, aborting the command.
-		if r.URL.Path == projectRequestPath {
-			serveProjectRequestList(w)
-
-			return true
-		}
-	case http.MethodPost:
-		return s.serveOpenShiftPost(w, r)
+		// verb, not a stored kind, so without an answer here the GET would 404,
+		// aborting the command.
+		return mayRequestProject
+	case openShiftCall{verb: VerbCreate, group: apiGroupOSProject, resource: resourceProjectRequests}:
+		return s.requestProject
+	case openShiftCall{verb: VerbCreate, group: apiGroupOSTemplate, resource: resourceProcessedTemplates}:
+		return processTemplate
+	case openShiftCall{verb: VerbCreate, group: apiGroupAuthentication, resource: "selfsubjectreviews"}:
+		return selfSubjectReview
+	case openShiftCall{
+		verb: VerbCreate, group: apiGroupOSBuild, resource: resourceBuildConfigs, name: req.Name, subresource: subresourceInstantiate,
+	}:
+		return s.instantiateBuild
 	}
 
-	return false
-}
-
-// serveOpenShiftPost dispatches the POST-only OpenShift RPCs. Returns true when
-// it served the request.
-func (s *ClusterState) serveOpenShiftPost(w http.ResponseWriter, r *http.Request) bool {
-	switch r.URL.Path {
-	case projectRequestPath:
-		s.serveProjectRequest(w, r)
-	case selfSubjectReviewPath:
-		s.serveSelfSubjectReview(w, r)
-	default:
-		return s.serveOpenShiftPostByShape(w, r)
+	if isOpenShiftReview(req) {
+		return openShiftReview
 	}
 
-	return true
-}
-
-// serveOpenShiftPostByShape handles the POST RPCs whose target is encoded in the
-// path shape (build instantiate, processed templates, authorization reviews).
-func (s *ClusterState) serveOpenShiftPostByShape(w http.ResponseWriter, r *http.Request) bool {
-	if ns, bc, ok := buildInstantiateTarget(r.URL.Path); ok {
-		s.serveBuildInstantiate(w, ns, bc)
-
-		return true
-	}
-
-	if _, ok := processedTemplateTarget(r.URL.Path); ok {
-		s.serveProcessedTemplate(w, r)
-
-		return true
-	}
-
-	if plural := openShiftReviewKind(r.URL.Path); plural != "" {
-		s.serveOpenShiftReview(w, r, plural)
-
-		return true
-	}
-
-	return false
+	return nil
 }
 
 // seedOpenShiftSingletonsLocked populates an OpenShift-flavored cluster's
-// registry with the identity singletons a fresh cluster always has: the
-// ClusterVersion ("version") and Infrastructure ("cluster") objects. Both are
+// registry with the singletons a fresh cluster always has: the ClusterVersion
+// ("version"), Infrastructure ("cluster") and OAuth ("cluster") objects. All are
 // cluster-scoped config.openshift.io/v1 kinds. Callers hold no lock yet — this
 // runs during newClusterState before the state is published, so it writes the
 // stores directly (the pattern state.go uses to seed the synthetic Node).
@@ -221,6 +173,35 @@ func (s *ClusterState) seedOpenShiftSingletonsLocked() {
 		infra := newInfrastructureObject()
 		st.items[objKey("", infra.GetName())] = infra
 	}
+
+	if st := s.reg.getStore(apiGroupOSConfig, "v1", resourceOAuths); st != nil {
+		oauth := newOAuthObject()
+		st.items[objKey("", oauth.GetName())] = oauth
+	}
+
+	// The htpasswd files of the OAuth object are Secrets in this namespace.
+	s.namespaces[openShiftConfigNS] = s.newNamespaceObject(openShiftConfigNS)
+}
+
+// newClusterScoped returns a new cluster-scoped object of a v1 API group.
+func newClusterScoped(group, kind, name string) *unstructured.Unstructured {
+	obj := &unstructured.Unstructured{Object: map[string]any{}}
+	obj.SetAPIVersion(group + "/" + apiVersionV1)
+	obj.SetKind(kind)
+	obj.SetName(name)
+	obj.SetUID(types.UID(newUID()))
+
+	return obj
+}
+
+// newOAuthObject builds the singleton OAuth ("cluster") of a cluster without
+// identity providers.
+func newOAuthObject() *unstructured.Unstructured {
+	oauth := newClusterScoped(apiGroupOSConfig, kindOAuth, oauthClusterName)
+	oauth.SetResourceVersion("1")
+	oauth.SetGeneration(1)
+
+	return oauth
 }
 
 // newClusterVersionObject builds the singleton ClusterVersion ("version") a

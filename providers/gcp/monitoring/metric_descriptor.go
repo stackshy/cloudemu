@@ -58,10 +58,6 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 		return nil, invalidField(field+".value_type", "a value type must be specified.")
 	}
 
-	if len(list(doc, fieldLabels)) > maxLabels {
-		return nil, invalidField(field+".labels", "at most %d labels are allowed.", maxLabels)
-	}
-
 	name := descriptorName(projectOf(parent), mtype)
 
 	cur, exists := m.resources.Get(name)
@@ -69,10 +65,8 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 		return nil, invalidField(field, "the metric kind and value type of %s cannot be changed.", mtype)
 	}
 
-	for _, l := range list(doc, fieldLabels) {
-		if label, ok := l.(map[string]any); ok {
-			setDefault(label, fieldValueType, typeString)
-		}
+	if err := setLabels(doc, cur); err != nil {
+		return nil, err
 	}
 
 	doc[fieldName] = name
@@ -80,6 +74,44 @@ func (m *Mock) createDescriptorLocked(parent string, doc map[string]any) (map[st
 	m.resources.Set(name, &resource{Kind: driver.GCPMetricDescriptors, Parent: parent, Seq: seq, Doc: doc})
 
 	return cloneDoc(doc), nil
+}
+
+// setLabels fills in the labels of a new version of a descriptor. Creating an
+// existing descriptor, cur, again updates its labels or adds to them, but never
+// removes one.
+func setLabels(doc map[string]any, cur *resource) error {
+	var labels []any
+	if cur != nil {
+		labels = list(cloneDoc(cur.Doc), fieldLabels)
+	}
+
+	for _, l := range list(doc, fieldLabels) {
+		label, ok := l.(map[string]any)
+		if ok {
+			setDefault(label, fieldValueType, typeString)
+		}
+
+		i := slices.IndexFunc(labels, func(have any) bool {
+			known, _ := have.(map[string]any)
+
+			return str(known, "key") == str(label, "key")
+		})
+		if i < 0 {
+			labels = append(labels, l)
+		} else {
+			labels[i] = l
+		}
+	}
+
+	if len(labels) > maxLabels {
+		return invalidField("metric_descriptor.labels", "at most %d labels are allowed.", maxLabels)
+	}
+
+	if len(labels) > 0 {
+		doc[fieldLabels] = labels
+	}
+
+	return nil
 }
 
 func (m *Mock) getDescriptorLocked(name string) (map[string]any, error) {
@@ -102,7 +134,7 @@ func descriptorType(name string) string {
 	return mtype
 }
 
-func (m *Mock) listDescriptorsLocked(parent string, clauses []clause) ([]map[string]any, error) {
+func (m *Mock) listDescriptorsLocked(parent string, filter *filterExpr) ([]map[string]any, error) {
 	project := projectOf(parent)
 	byType := m.builtinDescriptors(project)
 
@@ -113,17 +145,13 @@ func (m *Mock) listDescriptorsLocked(parent string, clauses []clause) ([]map[str
 	var out []map[string]any
 
 	for _, t := range slices.Sorted(maps.Keys(byType)) {
-		keep := true
-
-		for _, c := range clauses {
+		for _, c := range filter.clauses() {
 			if c.key != keyMetricType {
 				return nil, unsupportedFilterField(c.key)
 			}
-
-			keep = keep && c.matches(t)
 		}
 
-		if keep {
+		if filter.matches(func(c *clause) bool { return c.matches(t) }) {
 			out = append(out, byType[t])
 		}
 	}
@@ -137,33 +165,26 @@ func (m *Mock) builtinDescriptors(project string) map[string]map[string]any {
 	out := map[string]map[string]any{}
 	labels := map[string]map[string]bool{}
 
-	m.mu.RLock()
-	defer m.mu.RUnlock()
+	for _, stored := range m.metrics.Match("", "", nil) {
+		s := m.seriesOf(&stored)
+		if s.project != project {
+			continue
+		}
 
-	for key, data := range m.metrics {
-		mtype := key.Namespace + "/" + key.MetricName
-
-		for i := range data {
-			s := m.seriesOf(mtype, &data[i])
-			if s.project != project {
-				continue
+		if out[s.metricType] == nil {
+			out[s.metricType] = map[string]any{
+				fieldName: descriptorName(project, s.metricType), fieldType: s.metricType,
+				fieldMetricKind: s.metricKind, fieldValueType: s.valueType,
 			}
+			labels[s.metricType] = map[string]bool{}
 
-			if out[mtype] == nil {
-				out[mtype] = map[string]any{
-					fieldName: descriptorName(project, mtype), fieldType: mtype,
-					fieldMetricKind: s.metricKind, fieldValueType: s.valueType,
-				}
-				labels[mtype] = map[string]bool{}
-
-				if data[i].Unit != "" {
-					out[mtype]["unit"] = data[i].Unit
-				}
+			if stored.Unit != "" {
+				out[s.metricType]["unit"] = stored.Unit
 			}
+		}
 
-			for k := range s.metricLabels {
-				labels[mtype][k] = true
-			}
+		for k := range s.metricLabels {
+			labels[s.metricType][k] = true
 		}
 	}
 
@@ -204,27 +225,10 @@ func (m *Mock) deleteDescriptorLocked(name string) error {
 // dropSeries removes a deleted metric's data from one project.
 func (m *Mock) dropSeries(project, mtype string) {
 	ns, metric := splitMetricType(mtype)
-	key := metricKey{Namespace: ns, MetricName: metric}
 
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	delete(m.latest, key)
-
-	data := m.metrics[key]
-	kept := data[:0:0]
-
-	for i := range data {
-		if m.seriesOf(mtype, &data[i]).project != project {
-			kept = append(kept, data[i])
+	for _, s := range m.metrics.Match(ns, metric, nil) {
+		if id := m.seriesOf(&s); id.project == project {
+			m.metrics.Delete(s.Key)
 		}
 	}
-
-	if len(kept) == 0 {
-		delete(m.metrics, key)
-
-		return
-	}
-
-	m.metrics[key] = kept
 }

@@ -7,8 +7,8 @@ import (
 	"strconv"
 	"strings"
 
-	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
 )
 
 const (
@@ -45,7 +45,7 @@ func (h *Handler) serveGlobal(w http.ResponseWriter, r *http.Request) {
 }
 
 // predefinedRoleJSON renders a catalog role; includedPermissions only under view FULL.
-func predefinedRoleJSON(cr *rolecatalog.Role, full bool) role {
+func predefinedRoleJSON(cr *gcproles.Role, full bool) role {
 	out := role{Name: cr.Name, Title: cr.Title, Description: cr.Description, Stage: roleStage(cr.Stage), Etag: predefinedRoleEtag}
 	if full {
 		out.IncludedPermissions = cr.Permissions
@@ -59,9 +59,9 @@ func predefinedRoleJSON(cr *rolecatalog.Role, full bool) role {
 func (*Handler) getPredefinedRole(w http.ResponseWriter, name string) {
 	name, _ = url.PathUnescape(name)
 
-	cr, ok := rolecatalog.Lookup(name)
-	if !ok {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "The role named "+name+" was not found.")
+	cr, err := gcproles.Find(name)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
@@ -86,7 +86,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	full, ok := h.wantsFullView(w, q.Get("view"))
+	full, ok := h.wantsFullView(w, r, q.Get("view"))
 	if !ok {
 		return
 	}
@@ -104,7 +104,7 @@ func (h *Handler) listGlobalRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	all := rolecatalog.Roles()
+	all := gcproles.Roles()
 	items := make([]role, 0, len(all))
 
 	for i := range all {
@@ -122,10 +122,8 @@ type queryRolesRequest struct {
 	PageToken        string   `json:"pageToken"`
 }
 
-// queryGrantableRoles answers roles:queryGrantableRoles: the predefined roles,
-// and the custom roles of the project or organization the resource lives in,
-// that have a permission for the resource or for the resources below it.
-// https://cloud.google.com/iam/docs/viewing-grantable-roles
+// queryGrantableRoles answers roles:queryGrantableRoles. The provider decides
+// which roles can be granted on the resource.
 func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "queryGrantableRoles requires POST")
@@ -137,39 +135,58 @@ func (h *Handler) queryGrantableRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resource, ok := requireResourceName(w, in.FullResourceName)
+	provider, ok := h.store(w)
 	if !ok {
 		return
 	}
 
-	full, ok := h.wantsFullView(w, string(in.View))
+	grantable, err := provider.QueryGrantableRoles(r.Context(), in.FullResourceName)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	full, ok := h.wantsFullView(w, r, string(in.View))
 	if !ok {
 		return
 	}
 
 	key := listKey(queryGrantablePath, in.FullResourceName, strconv.FormatBool(full))
 
-	window, ok := h.newPageRequest(w, iamdriver.GCPQueryGrantableRoles, key, in.PageSize, in.PageToken)
+	window, ok := h.newPageRequest(w, r, iamdriver.GCPQueryGrantableRoles, key, in.PageSize, in.PageToken)
 	if !ok {
 		return
 	}
 
-	scope := scopeOfResource(resource, rolecatalog.HasResource)
-	all := rolecatalog.Roles()
-	items := make([]role, 0, len(all))
+	items := grantableRoles(grantable, full)
+	page, next := paginate(items, window)
+	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
+}
 
-	for i := range all {
-		if scope.includesAny(all[i].Permissions) {
-			items = append(items, predefinedRoleJSON(&all[i], full))
+// grantableRoles renders the roles of grantable, sorted by name.
+func grantableRoles(grantable *iamdriver.GCPGrantableRoles, full bool) []role {
+	items := make([]role, 0, len(grantable.Predefined)+len(grantable.Custom))
+
+	for _, name := range grantable.Predefined {
+		if cr, found := gcproles.Lookup(name); found {
+			items = append(items, predefinedRoleJSON(&cr, full))
 		}
 	}
 
-	items = append(items, h.grantableCustomRoles(r, resource, &scope, full)...)
+	for i := range grantable.Custom {
+		props, _ := decodeRoleProps(grantable.Custom[i].AssumeRolePolicyDoc)
+		item := toRoleJSON(grantable.Scope, grantable.Custom[i].Name, &props)
+
+		if !full {
+			item.IncludedPermissions = nil
+		}
+
+		items = append(items, item)
+	}
 
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
 
-	page, next := paginate(items, window)
-	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
+	return items
 }
 
 type permission struct {
@@ -191,7 +208,7 @@ type queryPermissionsResponse struct {
 }
 
 // queryTestablePermissions answers permissions:queryTestablePermissions with
-// the permissions of the catalog.
+// the permissions that can be tested on the resource.
 func (h *Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "queryTestablePermissions requires POST")
@@ -203,18 +220,24 @@ func (h *Handler) queryTestablePermissions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if _, ok := requireResourceName(w, in.FullResourceName); !ok {
+	provider, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	cat, err := provider.QueryTestablePermissions(r.Context(), in.FullResourceName)
+	if err != nil {
+		writeCErr(w, err)
 		return
 	}
 
 	key := listKey(queryTestablePath, in.FullResourceName)
 
-	window, ok := h.newPageRequest(w, iamdriver.GCPQueryTestablePermissions, key, in.PageSize, in.PageToken)
+	window, ok := h.newPageRequest(w, r, iamdriver.GCPQueryTestablePermissions, key, in.PageSize, in.PageToken)
 	if !ok {
 		return
 	}
 
-	cat := rolecatalog.Permissions()
 	items := make([]permission, 0, len(cat))
 
 	for _, p := range cat {

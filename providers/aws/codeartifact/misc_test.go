@@ -35,8 +35,8 @@ func TestServiceQuotas(t *testing.T) {
 	_, err := m.CreateDomain(ctx, &driver.CreateDomainInput{Name: "dom-over"})
 	e := requireAPIError(t, err, driver.ExServiceQuota)
 
-	if e.ResourceType != driver.ResourceTypeDomain {
-		t.Fatalf("resource type = %q", e.ResourceType)
+	if d := resourceDetail(e); d.ResourceType != driver.ResourceTypeDomain {
+		t.Fatalf("resource type = %q", d.ResourceType)
 	}
 
 	// Deleting one frees a slot.

@@ -65,7 +65,7 @@ func TestInvalidRoleViewIsRejected(t *testing.T) {
 // the list it came from, though the page size may change.
 func TestPageTokenIsBoundToItsRequest(t *testing.T) {
 	svc := newSDKService(t)
-	other := "projects/other-project"
+	other := "projects/p-a"
 
 	for _, parent := range []string{"projects/" + testProject, other} {
 		for i := range 3 {

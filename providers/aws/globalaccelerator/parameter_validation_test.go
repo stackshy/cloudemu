@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/globalaccelerator"
 	driver "github.com/stackshy/cloudemu/v2/services/globalaccelerator/driver"
 )
@@ -226,10 +227,10 @@ func TestUpdateIgnoresStoredInvalidValues(t *testing.T) {
 	ctx := context.Background()
 	m := newMock()
 
-	requireNoError(t, m.Restore(ctx, []byte(`{
+	requireNoError(t, m.Restore(ctx, snapshot.Segment{State: []byte(`{
 		"listeners": {"l1": {"ListenerArn": "l1", "Protocol": "FOO", "PortRanges": [{"FromPort": 443, "ToPort": 80}]}},
 		"endpointGroups": {"g1": {"EndpointGroupArn": "g1", "HealthCheckIntervalSeconds": 15, "ThresholdCount": 99}}
-	}`)), "Restore")
+	}`)}), "Restore")
 
 	affinity := "SOURCE_IP"
 	_, err := m.UpdateListener(ctx, &driver.UpdateListenerInput{ListenerArn: "l1", ClientAffinity: &affinity})

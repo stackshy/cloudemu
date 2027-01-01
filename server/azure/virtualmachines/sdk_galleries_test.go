@@ -9,6 +9,8 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 type galleryClients struct {
@@ -23,11 +25,11 @@ func newGalleryClients(t *testing.T, ts *httptest.Server) galleryClients {
 	t.Helper()
 
 	opts := sdkClientOptions(ts)
-	g, _ := armcompute.NewGalleriesClient(ppgSub, fakeCred{}, opts)
-	i, _ := armcompute.NewGalleryImagesClient(ppgSub, fakeCred{}, opts)
-	v, _ := armcompute.NewGalleryImageVersionsClient(ppgSub, fakeCred{}, opts)
-	s, _ := armcompute.NewSnapshotsClient(ppgSub, fakeCred{}, opts)
-	d, _ := armcompute.NewDisksClient(ppgSub, fakeCred{}, opts)
+	g, _ := armcompute.NewGalleriesClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	i, _ := armcompute.NewGalleryImagesClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	v, _ := armcompute.NewGalleryImageVersionsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	s, _ := armcompute.NewSnapshotsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	d, _ := armcompute.NewDisksClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	return galleryClients{galleries: g, images: i, versions: v, snapshots: s, disks: d}
 }
@@ -299,9 +301,9 @@ func TestHostsReservationsGalleriesInventoryAndCascade(t *testing.T) {
 	c := newGalleryClients(t, ts)
 	opts := sdkClientOptions(ts)
 
-	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, fakeCred{}, opts)
-	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, fakeCred{}, opts)
-	crgs, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, fakeCred{}, opts)
+	groups, _ := armcompute.NewDedicatedHostGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	hosts, _ := armcompute.NewDedicatedHostsClient(ppgSub, sdkconfig.AzureCredential(), opts)
+	crgs, _ := armcompute.NewCapacityReservationGroupsClient(ppgSub, sdkconfig.AzureCredential(), opts)
 
 	if _, err := groups.CreateOrUpdate(ctx, "rg-1", "hg-1", armcompute.DedicatedHostGroup{
 		Location: to.Ptr("eastus"), Properties: &armcompute.DedicatedHostGroupProperties{PlatformFaultDomainCount: to.Ptr[int32](1)},

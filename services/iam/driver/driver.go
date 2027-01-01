@@ -288,6 +288,25 @@ type PermissionEvaluator interface {
 	EvaluateServiceWide(ctx context.Context, principal, service string, condCtx map[string]string) Decision
 }
 
+// SessionPolicyRequest is one permission question about the session policies of
+// a session (see SessionOwner). With Service set it asks about every action of
+// that service on every resource, and only Context of the EvalRequest is read.
+type SessionPolicyRequest struct {
+	EvalRequest
+
+	Policy     string
+	PolicyARNs string
+	Service    string
+}
+
+// SessionPolicyEvaluator is an optional capability: an IAM implementation that
+// evaluates session policies on their own. A session may do only what both the
+// policies of its user or role and its session policies allow. A session
+// without session policies is allowed. AWS-only.
+type SessionPolicyEvaluator interface {
+	EvaluateSessionPolicy(ctx context.Context, req *SessionPolicyRequest) Decision
+}
+
 // ConditionValueSeparator joins the values of a multivalued condition key
 // (aws:TagKeys, sts:TransitiveTagKeys) in a condition context. Tag keys
 // cannot contain it.
@@ -336,6 +355,8 @@ type RoleBoundaryEvaluator interface {
 }
 
 // IAM is the interface that IAM provider implementations must satisfy.
+//
+//cloudemu:primary
 type IAM interface {
 	CreateUser(ctx context.Context, config UserConfig) (*UserInfo, error)
 	DeleteUser(ctx context.Context, name string) error
@@ -387,4 +408,21 @@ type IAM interface {
 	ListInstanceProfiles(ctx context.Context) ([]InstanceProfileInfo, error)
 	AddRoleToInstanceProfile(ctx context.Context, profileName, roleName string) error
 	RemoveRoleFromInstanceProfile(ctx context.Context, profileName, roleName string) error
+}
+
+// GCP service account keys are stored as PKCS#8 PEM blocks. These headers
+// record what a key was made with.
+const (
+	GCPKeyTypeHeader      = "Key-Type"
+	GCPKeyAlgorithmHeader = "Key-Algorithm"
+)
+
+// GCPKeyMaker makes the RSA keys of GCP service accounts.
+type GCPKeyMaker interface {
+	// NewServiceAccountKeyMaterial makes a key: its id, its PKCS#8 PEM for the
+	// client, and the PEM to store, which records algorithm and keyType.
+	NewServiceAccountKeyMaterial(algorithm, keyType string) (keyID, privPEM, stored string, err error)
+	// CreatedServiceAccountKey picks the key just stored out of the account's
+	// keys, and fails when it is not among them.
+	CreatedServiceAccountKey(keys []AccessKeyInfo, keyID string) (*AccessKeyInfo, error)
 }

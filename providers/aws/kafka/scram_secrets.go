@@ -21,30 +21,35 @@ func (m *Mock) BatchAssociateScramSecret(
 		return nil, err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var out []json.RawMessage
 
-	if err := m.requireActive(cd); err != nil {
-		return nil, err
-	}
-
-	var unprocessed []json.RawMessage
-
-	for _, arn := range secretARNs {
-		if bad := validateSecretARN(arn); bad != "" {
-			unprocessed = append(unprocessed, unprocessedSecret(arn, "InvalidSecretArn", bad))
-
-			continue
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
 		}
 
-		if containsString(cd.scramSecrets, arn) {
-			continue
+		var unprocessed []json.RawMessage
+
+		for _, arn := range secretARNs {
+			if bad := validateSecretARN(arn); bad != "" {
+				unprocessed = append(unprocessed, unprocessedSecret(arn, "InvalidSecretArn", bad))
+
+				continue
+			}
+
+			if containsString(cd.scramSecrets, arn) {
+				continue
+			}
+
+			cd.scramSecrets = append(cd.scramSecrets, arn)
 		}
 
-		cd.scramSecrets = append(cd.scramSecrets, arn)
-	}
+		out = unprocessed
 
-	return unprocessed, nil
+		return nil
+	})
+
+	return out, editErr
 }
 
 // BatchDisassociateScramSecret removes a set of SCRAM secret ARNs from a
@@ -58,27 +63,32 @@ func (m *Mock) BatchDisassociateScramSecret(
 		return nil, err
 	}
 
-	cd.mu.Lock()
-	defer cd.mu.Unlock()
+	var out []json.RawMessage
 
-	if err := m.requireActive(cd); err != nil {
-		return nil, err
-	}
-
-	var unprocessed []json.RawMessage
-
-	for _, arn := range secretARNs {
-		if !containsString(cd.scramSecrets, arn) {
-			unprocessed = append(unprocessed,
-				unprocessedSecret(arn, "SecretNotAssociated", "secret is not associated with the cluster"))
-
-			continue
+	editErr := m.editCluster(cd, func(cd *clusterData) error {
+		if err := m.requireActive(cd); err != nil {
+			return err
 		}
 
-		cd.scramSecrets = removeString(cd.scramSecrets, arn)
-	}
+		var unprocessed []json.RawMessage
 
-	return unprocessed, nil
+		for _, arn := range secretARNs {
+			if !containsString(cd.scramSecrets, arn) {
+				unprocessed = append(unprocessed,
+					unprocessedSecret(arn, "SecretNotAssociated", "secret is not associated with the cluster"))
+
+				continue
+			}
+
+			cd.scramSecrets = removeString(cd.scramSecrets, arn)
+		}
+
+		out = unprocessed
+
+		return nil
+	})
+
+	return out, editErr
 }
 
 // ListScramSecrets lists a cluster's associated SCRAM secret ARNs, sorted for
@@ -91,9 +101,7 @@ func (m *Mock) ListScramSecrets(
 		return nil, "", err
 	}
 
-	cd.mu.RLock()
 	all := copyStrings(cd.scramSecrets)
-	cd.mu.RUnlock()
 
 	sort.Strings(all)
 

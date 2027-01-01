@@ -3,7 +3,6 @@ package driver
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -14,25 +13,27 @@ import (
 // of a delete marker with 405 Method Not Allowed and x-amz-delete-marker: true
 // (not 404), so the wire layer matches this with errors.Is to emit that exact
 // response instead of NoSuchKey.
-var ErrDeleteMarker = cerrors.New(cerrors.NotFound, "the specified version is a delete marker")
+var ErrDeleteMarker = cerrors.NewReason(cerrors.NotFound, S3ReasonDeleteMarker, "the specified version is a delete marker")
 
-// DeleteMarkerError carries the delete marker's LastModified timestamp alongside
-// the ErrDeleteMarker sentinel. S3 returns that timestamp in the Last-Modified
-// header of the 405 response for a version-addressed GET/HEAD of a delete marker,
-// so providers return this (it unwraps to ErrDeleteMarker, so errors.Is still
-// matches) to let the wire layer emit the header.
+// Reasons of the S3 errors that S3 answers differently from their code.
+const (
+	S3ReasonDeleteMarker       = "DeleteMarker"
+	S3ReasonInvalidObjectState = "InvalidObjectState"
+	S3ReasonInvalidTag         = "InvalidTag"
+	S3ReasonTooManyTags        = "TooManyTags"
+)
+
+// DeleteMarkerDetail is the detail of an ErrDeleteMarker. S3 returns
+// LastModified in the Last-Modified header of the 405 response for a
+// version-addressed GET/HEAD of a delete marker.
 //
 // A plain GET/HEAD (no version id) of a key whose current version is a delete
 // marker also returns this error; S3 answers that with 404 and the marker's id
 // in x-amz-version-id, which VersionID carries.
-type DeleteMarkerError struct {
+type DeleteMarkerDetail struct {
 	LastModified string
 	VersionID    string
 }
-
-func (*DeleteMarkerError) Error() string { return ErrDeleteMarker.Error() }
-
-func (*DeleteMarkerError) Unwrap() error { return ErrDeleteMarker }
 
 // S3 archive and restore errors. They read as FailedPrecondition for library
 // callers; the S3 wire layer matches them with errors.Is to send the S3 code.
@@ -40,7 +41,8 @@ var (
 	// ErrInvalidObjectState: the object is archived (GLACIER, DEEP_ARCHIVE) and
 	// has no restored copy, so it cannot be read or copied; or a restore was
 	// requested for an object that is not archived. S3 answers 403.
-	ErrInvalidObjectState = cerrors.New(cerrors.FailedPrecondition, "The operation is not valid for the object's storage class")
+	ErrInvalidObjectState = cerrors.NewReason(cerrors.FailedPrecondition, S3ReasonInvalidObjectState,
+		"The operation is not valid for the object's storage class")
 	// ErrRestoreAlreadyInProgress: a restore of the object is still running. S3
 	// answers 409.
 	ErrRestoreAlreadyInProgress = cerrors.New(cerrors.FailedPrecondition, "Object restore is already in progress")
@@ -53,15 +55,11 @@ var (
 	ErrRestoreDaysRequired = cerrors.New(cerrors.InvalidArgument, "Days is required for a restore of this storage class")
 )
 
-// InvalidObjectStateError is ErrInvalidObjectState for an object of
-// StorageClass. S3 names the storage class in the error response.
-type InvalidObjectStateError struct {
+// ObjectStateDetail is the detail of an ErrInvalidObjectState: S3 names the
+// object's storage class in the error response.
+type ObjectStateDetail struct {
 	StorageClass string
 }
-
-func (*InvalidObjectStateError) Error() string { return ErrInvalidObjectState.Error() }
-
-func (*InvalidObjectStateError) Unwrap() error { return ErrInvalidObjectState }
 
 // S3 restore retrieval tiers.
 const (
@@ -97,24 +95,11 @@ type ObjectRestorer interface {
 	RestoreObject(ctx context.Context, bucket, key, versionID string, req RestoreRequest) (accepted bool, err error)
 }
 
-// TagError is a rejected S3 tag set. Code is the S3 error code the wire layer
-// returns (InvalidTag, or BadRequest for too many object tags) and Message the
-// S3 message. It unwraps to an InvalidArgument error, so cerrors.IsInvalidArgument
-// holds for library callers.
-type TagError struct {
-	Code    string
-	Message string
-}
-
-func (e *TagError) Error() string { return e.Message }
-
-func (e *TagError) Unwrap() error { return cerrors.New(cerrors.InvalidArgument, e.Message) }
-
 // ObjectTagValidator is an OPTIONAL capability (discovered by type assertion)
 // for a driver that enforces S3 object tag rules (tag count, key and value
 // length, reserved prefixes). The wire handler calls it before an object write
 // that carries tags, so a rejected tag set never leaves a stored object behind.
-// A rejection is a *TagError.
+// A rejection is an InvalidArgument with S3ReasonInvalidTag or S3ReasonTooManyTags.
 type ObjectTagValidator interface {
 	ValidateObjectTags(tags map[string]string) error
 }
@@ -130,9 +115,38 @@ type CreateBucketOptions struct {
 // BucketCreator is an OPTIONAL capability (discovered by type assertion) for a
 // driver that creates a bucket with its CreateBucketConfiguration in one step:
 // the tags are validated before the bucket exists, so an invalid tag set never
-// leaves a half-created bucket. A tag rejection is a *TagError.
+// leaves a half-created bucket. A tag is rejected as
+// ObjectTagValidator does.
 type BucketCreator interface {
 	CreateBucketWithOptions(ctx context.Context, name string, opts CreateBucketOptions) error
+}
+
+// AccountBuckets is an OPTIONAL capability, discovered by type assertion, of a
+// driver that serves one region of an account with buckets in several.
+type AccountBuckets interface {
+	// ListAccountBuckets lists the buckets of every region.
+	ListAccountBuckets(ctx context.Context) ([]BucketInfo, error)
+	// BucketInOtherRegion returns the region that serves the bucket and the
+	// error that sends a caller there, or "" when it is this region or there is
+	// no such bucket.
+	BucketInOtherRegion(ctx context.Context, name string) (string, error)
+}
+
+// PostForm is the form of an S3 browser upload.
+type PostForm struct {
+	// Policy is the policy document in base64, as sent.
+	Policy string
+	// Fields are the fields by lower case name, the bucket included and
+	// the policy left out.
+	Fields map[string]string
+	// Size is the size of the file.
+	Size int64
+}
+
+// PostPolicyChecker is an OPTIONAL capability, discovered by type assertion:
+// it refuses a form its policy does not allow.
+type PostPolicyChecker interface {
+	CheckPostPolicy(ctx context.Context, form PostForm) error
 }
 
 // BucketInfo describes a storage bucket.
@@ -300,20 +314,35 @@ type BlobProperties struct {
 	AccessTier string
 }
 
-// BlobOpError reports an Azure Blob operation failure that carries an exact
-// HTTP status and x-ms-error-code the wire layer must echo verbatim. Several
-// blob operations (Lease Blob, Delete Blob with snapshots present, Get Blob on
-// an archived blob) don't fit the canonical cerrors taxonomy: the same
-// underlying condition maps to different statuses depending on the operation
-// (e.g. a lease mismatch is 412 for a blob write but 409 for a lease-management
-// call), so those providers return this directly instead of a cerrors code.
-type BlobOpError struct {
-	Status  int // HTTP status code, e.g. 409, 412
-	Code    string
-	Message string
-}
-
-func (e *BlobOpError) Error() string { return fmt.Sprintf("%s: %s", e.Code, e.Message) }
+// Reasons of the Azure Blob Storage errors. One condition has its own reason per
+// operation: a lease mismatch differs between a blob write and a lease call.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/blob-service-error-codes
+const (
+	BlobReasonAppendPositionConditionNotMet         = "AppendPositionConditionNotMet"
+	BlobReasonBlobArchived                          = "BlobArchived"
+	BlobReasonBlobImmutableDueToLegalHold           = "BlobImmutableDueToLegalHold"
+	BlobReasonBlobImmutableDueToPolicy              = "BlobImmutableDueToPolicy"
+	BlobReasonContainerBeingDeleted                 = "ContainerBeingDeleted"
+	BlobReasonInvalidBlobOrBlock                    = "InvalidBlobOrBlock"
+	BlobReasonInvalidBlobType                       = "InvalidBlobType"
+	BlobReasonInvalidBlockList                      = "InvalidBlockList"
+	BlobReasonInvalidHeaderValue                    = "InvalidHeaderValue"
+	BlobReasonInvalidOperation                      = "InvalidOperation"
+	BlobReasonInvalidPageRange                      = "InvalidPageRange"
+	BlobReasonLeaseAlreadyPresent                   = "LeaseAlreadyPresent"
+	BlobReasonLeaseIDMismatchWithBlobOperation      = "LeaseIdMismatchWithBlobOperation"
+	BlobReasonLeaseIDMismatchWithContainerOperation = "LeaseIdMismatchWithContainerOperation"
+	BlobReasonLeaseIDMismatchWithLeaseOperation     = "LeaseIdMismatchWithLeaseOperation"
+	BlobReasonLeaseIDMissing                        = "LeaseIdMissing"
+	BlobReasonLeaseIsBreakingAndCannotBeAcquired    = "LeaseIsBreakingAndCannotBeAcquired"
+	BlobReasonLeaseIsBreakingAndCannotBeChanged     = "LeaseIsBreakingAndCannotBeChanged"
+	BlobReasonLeaseIsBrokenAndCannotBeRenewed       = "LeaseIsBrokenAndCannotBeRenewed"
+	BlobReasonLeaseNotPresentWithBlobOperation      = "LeaseNotPresentWithBlobOperation"
+	BlobReasonLeaseNotPresentWithContainerOperation = "LeaseNotPresentWithContainerOperation"
+	BlobReasonLeaseNotPresentWithLeaseOperation     = "LeaseNotPresentWithLeaseOperation"
+	BlobReasonMaxBlobSizeConditionNotMet            = "MaxBlobSizeConditionNotMet"
+	BlobReasonSnapshotsPresent                      = "SnapshotsPresent"
+)
 
 // BlockInfo describes one block in a block blob's committed or uncommitted
 // block list (Put Block List / Get Block List).
@@ -370,7 +399,7 @@ type AzureLeases interface {
 	ReleaseContainerLease(ctx context.Context, container, leaseID string) (*BlobLeaseResult, error)
 	BreakContainerLease(ctx context.Context, container string, breakPeriod *int32) (leaseTimeSeconds int32, err error)
 	// CheckContainerLease validates a container operation's x-ms-lease-id
-	// against the container's lease, returning a 412 *BlobOpError when it does
+	// against the container's lease, returning a FailedPrecondition when it does
 	// not match. requireID is true for Delete Container, which must name the
 	// lease while the container is leased.
 	CheckContainerLease(ctx context.Context, container, headerLeaseID string, requireID bool) error
@@ -392,7 +421,7 @@ type AppendBlockConditions struct {
 // AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered
 // by type assertion: Append Block with its size and position preconditions,
 // checked atomically with the append. A failed condition is a 412
-// *BlobOpError (MaxBlobSizeConditionNotMet / AppendPositionConditionNotMet).
+// BlobReasonMaxBlobSizeConditionNotMet or BlobReasonAppendPositionConditionNotMet.
 type AzureAppendConditions interface {
 	AppendBlockWithConditions(
 		ctx context.Context, container, blob string, data []byte, cond AppendBlockConditions,
@@ -432,6 +461,18 @@ type SignedIdentifier struct {
 	Start      string
 	Expiry     string
 	Permission string
+}
+
+// AzureBlobConditions are the conditional headers of a request. A time is nil
+// without its header, and zero when the header holds no date.
+type AzureBlobConditions struct {
+	IfNoneMatch, IfMatch               string
+	IfUnmodifiedSince, IfModifiedSince *time.Time
+}
+
+// Empty reports whether the request had no condition.
+func (c *AzureBlobConditions) Empty() bool {
+	return c.IfNoneMatch == "" && c.IfMatch == "" && c.IfUnmodifiedSince == nil && c.IfModifiedSince == nil
 }
 
 // AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
@@ -518,7 +559,7 @@ type AzureBlobExtensions interface {
 	// until a new lease may be acquired.
 	BreakLease(ctx context.Context, container, blob string, breakPeriod *int32) (leaseTimeSeconds int32, err error)
 	// CheckBlobLease validates a write/delete request's x-ms-lease-id header
-	// against any active lease on the blob, returning a *BlobOpError when the
+	// against any active lease on the blob, returning a lease reason when the
 	// request must be rejected. A blob with no active lease and no header
 	// always passes (nil), as does a blob that doesn't exist yet.
 	CheckBlobLease(ctx context.Context, container, blob, headerLeaseID string) error
@@ -530,6 +571,10 @@ type AzureBlobExtensions interface {
 	// whether the caller must still delete the base blob itself via
 	// Bucket.DeleteObject (false only for mode "only").
 	DeleteBlobSnapshots(ctx context.Context, container, blob, mode string) (deleteBaseBlob bool, err error)
+	// DeleteBlobSnapshot removes one snapshot and nothing else (Delete Blob,
+	// ?snapshot=…). mode is x-ms-delete-snapshots, which only a request for the
+	// base blob may carry: with one, it fails with BlobReasonInvalidOperation.
+	DeleteBlobSnapshot(ctx context.Context, container, blob, snapshot, mode string) error
 
 	// SetContainerAccessPolicy sets a container's public access level and
 	// stored access policies (Set Container ACL,
@@ -538,6 +583,20 @@ type AzureBlobExtensions interface {
 	// ContainerAccessPolicy returns a container's public access level and
 	// stored access policies (Get Container ACL).
 	ContainerAccessPolicy(ctx context.Context, container string) (publicAccess string, policies []SignedIdentifier, err error)
+
+	// CheckContainerName refuses a name no container can have.
+	CheckContainerName(container string) error
+	// CheckAccessLevel refuses an unknown public access level. Empty is private.
+	CheckAccessLevel(level string) error
+	// CheckContainer returns NotFound for a container that does not exist.
+	CheckContainer(container string) error
+	// CheckWriteConditions judges the conditional headers of a write against
+	// the blob as it is, nil when there is none. isCreate marks a write that
+	// makes a blob, which answers If-None-Match: * in its own way.
+	CheckWriteConditions(cond *AzureBlobConditions, blob *ObjectInfo, isCreate bool) error
+	// CheckReadConditions judges the conditional headers of a read. notModified
+	// says that the client already has the blob.
+	CheckReadConditions(cond *AzureBlobConditions, blob *ObjectInfo) (notModified bool, err error)
 }
 
 // AzureVersionedBlob is an OPTIONAL Azure-specific capability, discovered by
@@ -926,6 +985,15 @@ type VersionedBucket interface {
 	ListObjectVersions(ctx context.Context, bucket string, opts ListOptions) (*VersionListResult, error)
 }
 
+// ObjectVersionTagger is an OPTIONAL S3-specific capability: every object
+// version has its own tags. An empty versionID is the current object, and a
+// version that is a delete marker is ErrDeleteMarker.
+type ObjectVersionTagger interface {
+	PutObjectVersionTagging(ctx context.Context, bucket, key, versionID string, tags map[string]string) error
+	GetObjectVersionTagging(ctx context.Context, bucket, key, versionID string) (map[string]string, error)
+	DeleteObjectVersionTagging(ctx context.Context, bucket, key, versionID string) error
+}
+
 // Object-lock retention modes (S3 Object Lock). GOVERNANCE can be bypassed by a
 // principal holding s3:BypassGovernanceRetention; COMPLIANCE can be bypassed by
 // no one, not even the root account, until the retention period elapses.
@@ -1040,6 +1108,10 @@ type ObjectLockBucket interface {
 	) (deletedVersionID string, deleteMarker bool, err error)
 }
 
+// ErrNoBucketConfig means the bucket exists but has no document for the
+// sub-resource. Each S3 sub-resource answers it in its own way.
+var ErrNoBucketConfig = cerrors.New(cerrors.NotFound, "the bucket has no such configuration")
+
 // RawBucketConfig is an OPTIONAL capability (discovered by type assertion, like
 // VersionedBucket) a storage provider implements to persist and echo back opaque
 // bucket-configuration sub-resource documents (policy (JSON), cors, encryption,
@@ -1050,7 +1122,8 @@ type RawBucketConfig interface {
 	// PutBucketConfig stores document body under the sub-resource name (e.g.
 	// "policy", "cors") for bucket, replacing any previous document.
 	PutBucketConfig(ctx context.Context, bucket, name string, body []byte) error
-	// GetBucketConfig returns the stored document, or NotFound when none was set.
+	// GetBucketConfig returns the stored document, or ErrNoBucketConfig.
+	// A missing bucket is another NotFound error.
 	GetBucketConfig(ctx context.Context, bucket, name string) ([]byte, error)
 	// DeleteBucketConfig removes the stored document (idempotent).
 	DeleteBucketConfig(ctx context.Context, bucket, name string) error
@@ -1072,12 +1145,17 @@ type CopyObjectRequest struct {
 	Src       CopySource
 	// SrcVersionID selects a specific source version ("" = current version).
 	SrcVersionID string
+	// SrcSnapshot selects a snapshot of the source blob (Azure only).
+	SrcSnapshot string
 	// ReplaceMetadata is true for x-amz-metadata-directive: REPLACE. The
 	// destination takes Metadata and ContentType from the request instead of
 	// inheriting the source object's.
 	ReplaceMetadata bool
 	Metadata        map[string]string
 	ContentType     string
+	// ChangesAttributes is true when the request names a website redirect
+	// location or encryption, which makes a copy onto itself legal (AWS only).
+	ChangesAttributes bool
 	// Tags is the destination object's tag set, applied only when ReplaceTags is
 	// true (x-amz-tagging with x-amz-tagging-directive: REPLACE). With ReplaceTags
 	// false (the default COPY tagging directive) the destination inherits the
@@ -1125,11 +1203,33 @@ type RegionalBucket interface {
 	CreateBucketInRegion(ctx context.Context, name, region string) error
 }
 
+// The methods a presigned URL grants.
+const (
+	PresignedMethodGet = "GET"
+	PresignedMethodPut = "PUT"
+)
+
+// The answers of SetBlobTier, as Set Blob Tier documents them.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
+const (
+	// BlobTierChanged is a tier change that took effect.
+	BlobTierChanged = 200
+	// BlobTierRehydrating is a move out of the archive tier, which goes on in
+	// the background.
+	BlobTierRehydrating = 202
+)
+
+// The access a request needs from an OCI pre-authenticated request.
+const (
+	PARAccessRead  = "read"
+	PARAccessWrite = "write"
+)
+
 // PresignedURLRequest describes a presigned URL to generate.
 type PresignedURLRequest struct {
 	Bucket    string
 	Key       string
-	Method    string // "GET" or "PUT"
+	Method    string // PresignedMethodGet or PresignedMethodPut
 	ExpiresIn time.Duration
 }
 
@@ -1208,6 +1308,8 @@ type EncryptionConfig struct {
 }
 
 // Bucket is the interface that storage provider implementations must satisfy.
+//
+//cloudemu:primary
 type Bucket interface {
 	CreateBucket(ctx context.Context, name string) error
 	DeleteBucket(ctx context.Context, name string) error
@@ -1333,42 +1435,43 @@ type GCSPrecondition struct {
 	IfMetagenerationNotMatch *int64
 }
 
-// GCSPreconditionError signals a failed GCS write precondition. Real GCS answers
-// with 412 Precondition Failed and reason "conditionNotMet", which does NOT map
-// to the canonical FailedPrecondition→409 the storage wire layer uses elsewhere,
-// so providers return this typed error and the GCS handler matches it with
-// errors.As to emit the exact 412 response.
-type GCSPreconditionError struct {
-	Message string
+// GCSCustomerKey is an encryption key as a client sends it: the key and its
+// SHA-256, both in base64.
+type GCSCustomerKey struct {
+	Algorithm string
+	Key       string
+	SHA256    string
 }
 
-func (e *GCSPreconditionError) Error() string {
-	if e.Message == "" {
-		return "conditionNotMet"
-	}
-
-	return e.Message
-}
-
-// GCSImmutableError signals a delete or overwrite blocked by a bucket retention
-// policy that has not yet elapsed or by an active object hold (temporaryHold /
-// eventBasedHold). Real GCS answers 403 Forbidden with a reason such as
-// "retentionPolicyNotMet"; providers return this typed error and the GCS handler
-// matches it with errors.As to emit the exact 403.
-type GCSImmutableError struct {
-	// Reason is the GCS error reason (e.g. "retentionPolicyNotMet").
-	Reason string
-	// Message is the human-readable explanation returned to the caller.
-	Message string
-}
-
-func (e *GCSImmutableError) Error() string {
-	if e.Message == "" {
-		return "object is immutable (retention policy or hold)"
-	}
-
-	return e.Message
-}
+// Reasons of the Cloud Storage errors that need their own status or reason on
+// the wire.
+// https://cloud.google.com/storage/docs/json_api/v1/status-codes
+const (
+	// GCSReasonNoSuchBucket is a NotFound for a missing bucket on an object
+	// read, which the XML API tells apart from a missing object.
+	GCSReasonNoSuchBucket = "NoSuchBucket"
+	// GCSReasonConditionNotMet is a failed generation, metageneration or etag
+	// precondition, or a public grant under public access prevention.
+	GCSReasonConditionNotMet = "conditionNotMet"
+	// GCSReasonNotEmpty is a delete of a bucket that still holds objects.
+	GCSReasonNotEmpty = "notEmpty"
+	// GCSReasonForbidden is a change an object retention configuration refuses.
+	GCSReasonForbidden = "forbidden"
+	// GCSReasonRetentionPolicyNotMet and GCSReasonObjectUnderActiveHold block a
+	// delete or overwrite of a retained or held object.
+	GCSReasonRetentionPolicyNotMet  = "retentionPolicyNotMet"
+	GCSReasonObjectUnderActiveHold  = "objectUnderActiveHold"
+	GCSReasonSoftDeletePolicyNotSet = "softDeletePolicyNotSet"
+	GCSReasonObjectNotSoftDeleted   = "objectNotSoftDeleted"
+	// Reasons of a customer-supplied encryption key that does not fit the object.
+	GCSReasonEncryptedWithCustomerKey    = "resourceIsEncryptedWithCustomerEncryptionKey"
+	GCSReasonNotEncryptedWithCustomerKey = "resourceNotEncryptedWithCustomerEncryptionKey"
+	GCSReasonCustomerKeyIncorrect        = "customerEncryptionKeyIsIncorrect"
+	// Reasons of a malformed customer-supplied encryption key.
+	GCSReasonKeyAlgorithmInvalid = "customerEncryptionAlgorithmIsInvalid"
+	GCSReasonKeyFormatInvalid    = "customerEncryptionKeyFormatIsInvalid"
+	GCSReasonKeySHA256Invalid    = "customerEncryptionKeySha256IsInvalid"
+)
 
 // GCSObjectUpdate carries the mutable properties an Objects: patch/update sets.
 // A nil pointer field leaves that property unchanged; a nil Metadata map leaves
@@ -1465,6 +1568,8 @@ type GCSBucketMeta struct {
 	// `versioning { enabled = false }` block.
 	Versioning    bool
 	VersioningSet bool
+	// ProjectNumber is the number of the project that owns the bucket.
+	ProjectNumber string
 }
 
 // GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
@@ -1475,7 +1580,7 @@ type GCSBucketMeta struct {
 // S3/Azure don't implement it and keep their own semantics.
 type GCSExtensions interface {
 	// PutObjectGCS writes an object honoring pre (a failed condition returns a
-	// *GCSPreconditionError) and returns the stored object's info with the newly
+	// GCSReasonConditionNotMet) and returns the stored object's info with the newly
 	// minted generation. A non-nil attrs persists the insert-time system
 	// properties.
 	PutObjectGCS(
@@ -1495,7 +1600,7 @@ type GCSExtensions interface {
 	DeleteObjectGCS(ctx context.Context, bucket, key string, generation *int64, pre GCSPrecondition) error
 	// UpdateObjectGCS mutates an existing object's system properties and/or
 	// custom metadata without touching its data, bumping metageneration; a failed
-	// pre returns a *GCSPreconditionError.
+	// pre returns a GCSReasonConditionNotMet.
 	UpdateObjectGCS(ctx context.Context, bucket, key string, upd GCSObjectUpdate, pre GCSPrecondition) (*ObjectInfo, error)
 	// ComposeObjectGCS concatenates the source objects' bytes (in order) into
 	// dstKey, minting a new generation for the destination and honoring the
@@ -1511,8 +1616,17 @@ type GCSExtensions interface {
 	// SetBucketAttrsGCS records the bucket's location and default storage class
 	// (empty values leave the current value unchanged).
 	SetBucketAttrsGCS(ctx context.Context, bucket, location, storageClass string) error
-	// BucketAttrsGCS returns the bucket's GCS-specific attributes.
+	// BucketAttrsGCS returns the bucket's GCS-specific attributes, with the
+	// defaults of those that were never set.
 	BucketAttrsGCS(ctx context.Context, bucket string) (GCSBucketMeta, error)
+	// GetBucketGCS returns one bucket, or NotFound.
+	GetBucketGCS(ctx context.Context, bucket string) (*BucketInfo, error)
+	// CheckBucketConditionGCS fails with GCSReasonConditionNotMet when the
+	// metageneration of a bucket is not the one pre asks for.
+	CheckBucketConditionGCS(ctx context.Context, bucket string, pre GCSPrecondition) error
+	// CustomerKeyHashGCS checks a customer-supplied encryption key and returns
+	// its hash, "" when no part of one was given. The key is not stored.
+	CustomerKeyHashGCS(key GCSCustomerKey) (string, error)
 	// TouchBucket bumps the bucket's metageneration and updated timestamp,
 	// called after any bucket configuration change.
 	TouchBucket(ctx context.Context, bucket string) error
@@ -1522,7 +1636,7 @@ type GCSExtensions interface {
 	// CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write
 	// (Buckets: setIamPolicy). When expectedEtag is non-empty it must match
 	// the bucket's current stored policy etag, or the write is rejected with
-	// *GCSPreconditionError (real GCS's 412 conditionNotMet); an empty
+	// GCSReasonConditionNotMet (412 on the wire); an empty
 	// expectedEtag is an unconditional write. The etag check and the write
 	// happen under a single lock, so concurrent setIamPolicy calls that all
 	// read the same etag can't all "win": the lost update a separate
@@ -1548,6 +1662,10 @@ type GCSExtensions interface {
 	// (Notifications: delete).
 	DeleteNotificationConfig(ctx context.Context, bucket, id string) error
 }
+
+// GCSPayloadFormatJSON is the payload format that sends the object resource as the
+// message data. The other one, NONE, sends attributes only.
+const GCSPayloadFormatJSON = "JSON_API_V1"
 
 // GCSNotificationConfig is one bucket Pub/Sub notification configuration: which
 // Pub/Sub topic receives events, which object-change event types fire, and the
@@ -1576,21 +1694,6 @@ type GCSObjectRetention struct {
 	Mode            string
 	RetainUntilTime string
 }
-
-// GCSAPIError is a Cloud Storage failure that needs a specific HTTP status and
-// error reason the canonical error codes cannot express. Unwrap yields the
-// canonical error so portable callers still classify it.
-type GCSAPIError struct {
-	Status  int
-	Reason  string
-	Message string
-	Cause   error
-}
-
-func (e *GCSAPIError) Error() string { return e.Message }
-
-// Unwrap returns the canonical error for the failure.
-func (e *GCSAPIError) Unwrap() error { return e.Cause }
 
 // GCSRewriteRequest describes an Objects: rewrite (or legacy copy).
 type GCSRewriteRequest struct {

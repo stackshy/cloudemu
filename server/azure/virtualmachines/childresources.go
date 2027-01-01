@@ -1,11 +1,10 @@
 package virtualmachines
 
 import (
-	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -16,7 +15,6 @@ const (
 	expandParam              = "$expand"
 	expandInstanceView       = "instanceView"
 	codeLocationRequired     = "LocationRequired"
-	msgLocationRequired      = "The location property is required for this definition."
 	codeCannotDeleteResource = "CannotDeleteResource"
 )
 
@@ -37,38 +35,28 @@ func writePutErr(w http.ResponseWriter, err error) {
 		return
 	}
 
-	azurearm.WriteCErr(w, err)
-}
-
-// writeDeleteResult answers a delete: 200 when it removed the resource, 204
-// when there was nothing to remove (ARM deletes are idempotent), and 409 with
-// conflictCode when the resource still has children.
-func writeDeleteResult(w http.ResponseWriter, err error, conflictCode string) {
-	switch {
-	case err == nil:
-		w.WriteHeader(http.StatusOK)
-	case cerrors.IsNotFound(err):
-		w.WriteHeader(http.StatusNoContent)
-	case cerrors.IsFailedPrecondition(err):
-		azurearm.WriteError(w, http.StatusConflict, conflictCode, cerrors.Message(err))
-	default:
-		azurearm.WriteCErr(w, err)
+	if cerrors.ReasonOf(err) == netdriver.AzureReasonNICNotFound {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonNetworkInterfaceNotFound))
+		return
 	}
+
+	azurearm.WriteCErr(w, err)
 }
 
 // writeAsyncPut answers a long-running PUT or PATCH the way ARM does: the
 // resource body with an Azure-AsyncOperation header the client polls to
 // completion.
-func writeAsyncPut(w http.ResponseWriter, r *http.Request, subscription string, status int, body any) {
-	w.Header().Set("Azure-AsyncOperation", asyncOperationURL(r, subscription, idgen.UUID()))
+func writeAsyncPut(w http.ResponseWriter, r *http.Request, status int, body any) {
+	azurearm.AcceptAsync(w, r)
+	w.Header().Del("Retry-After") // sent only with a 202
 	azurearm.WriteJSON(w, status, body)
 }
 
 // writeAsyncDelete answers a long-running delete: 202 with an operation to
 // poll when it removed the resource, otherwise as writeDeleteResult.
-func writeAsyncDelete(w http.ResponseWriter, r *http.Request, subscription string, err error, conflictCode string) {
+func writeAsyncDelete(w http.ResponseWriter, r *http.Request, err error, conflictCode string) {
 	if err == nil {
-		writeAcceptedAsync(w, r, subscription, idgen.UUID())
+		writeAcceptedAsync(w, r)
 		return
 	}
 
@@ -98,18 +86,24 @@ func childID(subscription, resourceGroup, parentType, parentName string, segs ..
 }
 
 // writeVMPutErr answers a failed VM create or update. A network interface
-// already attached to another VM is ARM's 400 NicInUse; anything else maps by
-// its canonical code.
+// already attached to another VM is ARM's 400 NicInUse and a missing one 400
+// NetworkInterfaceNotFound; anything else maps by its canonical code.
 func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
-	var inUse *netdriver.AzureNICInUseError
-	if errors.As(err, &inUse) {
+	if inUse, ok := cerrors.DetailOf[netdriver.AzureNICHolder](err); ok {
 		nicID := azurearm.BuildResourceID(subscription, inUse.ResourceGroup, "Microsoft.Network", "networkInterfaces", inUse.Name)
-		azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.FailedPrecondition, azurearm.ReasonNicInUse, "Network Interface "+nicID+
 			" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
-			" dissociated from the resource. To learn more, see aka.ms/deletenic.")
+			" dissociated from the resource. To learn more, see aka.ms/deletenic."))
 
 		return
 	}
 
 	azurearm.WriteCErr(w, err)
+}
+
+// writeAcceptedAsync answers 202 with the poll URLs of the operation the
+// driver call started.
+func writeAcceptedAsync(w http.ResponseWriter, r *http.Request) {
+	azurearm.AcceptAsync(w, r)
+	w.WriteHeader(http.StatusAccepted)
 }
