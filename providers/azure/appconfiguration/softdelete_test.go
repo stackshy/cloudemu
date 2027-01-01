@@ -96,8 +96,14 @@ func TestSoftDeleteLimits(t *testing.T) {
 			input = protected
 		}
 
-		if _, _, err := m.CreateOrUpdate(ctx, "sub", "rg", name, input); err != nil {
+		created, _, err := m.CreateOrUpdate(ctx, "sub", "rg", name, input)
+		if err != nil {
 			t.Fatalf("create %s: %v", name, err)
+		}
+
+		// Terraform purges a deleted store unless it reads 0 days here.
+		if days := *created.SoftDeleteRetentionInDays; (days == 0) != (in == "free") {
+			t.Fatalf("%s is kept %d days after a delete", name, days)
 		}
 
 		if _, err := m.Delete(ctx, "sub", "rg", name); err != nil {

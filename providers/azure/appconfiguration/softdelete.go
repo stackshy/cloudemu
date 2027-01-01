@@ -36,6 +36,17 @@ func softDeletes(s *driver.ConfigurationStore) bool {
 	return s.Sku != nil && (strings.EqualFold(s.Sku.Name, "standard") || strings.EqualFold(s.Sku.Name, "premium"))
 }
 
+// retention is the number of days a store is kept after a delete: none for a
+// tier that has no soft delete. Terraform purges a deleted store when it is
+// more than 0.
+func retention(s *driver.ConfigurationStore) *int {
+	if !softDeletes(s) {
+		return new(int)
+	}
+
+	return orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+}
+
 // deleted returns the soft-deleted store of a name, dropping it when its
 // retention has ended. The caller holds mu for writing.
 func (m *Mock) deleted(name string) (*driver.ConfigurationStore, bool) {
@@ -64,7 +75,7 @@ func (m *Mock) remove(k string) bool {
 	if softDeletes(s) {
 		kept := *s
 		now := m.clock.Now().UTC()
-		days := *orDefault(s.SoftDeleteRetentionInDays, defaultSoftDeleteRetentionInDays)
+		days := *retention(s)
 		kept.DeletionDate = now.Format(time.RFC3339)
 		kept.ScheduledPurgeDate = now.AddDate(0, 0, days).Format(time.RFC3339)
 		m.store.Set(deletedKey(s.Name), &kept)
