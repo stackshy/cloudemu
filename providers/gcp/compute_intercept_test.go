@@ -18,6 +18,8 @@ func TestComputeEngineOperationsRunTheInterceptorChain(t *testing.T) {
 	spy := &drivertest.Spy{}
 	api := gcp.New(config.WithInterceptors(spy)).GCE
 
+	const zone = "us-central1-a"
+
 	calls := []struct {
 		op   string
 		call func() error
@@ -27,10 +29,10 @@ func TestComputeEngineOperationsRunTheInterceptorChain(t *testing.T) {
 		{"ListInstanceTemplatesGCP", func() error { _, err := api.ListInstanceTemplatesGCP(ctx, "", ""); return err }},
 		{"AllInstanceTemplatesGCP", func() error { _, err := api.AllInstanceTemplatesGCP(ctx, ""); return err }},
 		{"CreateInstanceGroupManagerGCP", func() error {
-			return api.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "mig", Zone: "z", InstanceTemplate: "it"})
+			return api.CreateInstanceGroupManagerGCP(ctx, driver.GCPInstanceGroupManager{Name: "mig", Zone: zone, InstanceTemplate: "it"})
 		}},
-		{"GetInstanceGroupManagerGCP", func() error { _, err := api.GetInstanceGroupManagerGCP(ctx, "", "z", "mig"); return err }},
-		{"ListInstanceGroupManagersGCP", func() error { _, err := api.ListInstanceGroupManagersGCP(ctx, "", "z"); return err }},
+		{"GetInstanceGroupManagerGCP", func() error { _, err := api.GetInstanceGroupManagerGCP(ctx, "", zone, "mig"); return err }},
+		{"ListInstanceGroupManagersGCP", func() error { _, err := api.ListInstanceGroupManagersGCP(ctx, "", zone); return err }},
 		{"AllInstanceGroupManagersGCP", func() error { _, err := api.AllInstanceGroupManagersGCP(ctx, ""); return err }},
 		{"SetDefaultNetworkTierGCP", func() error { return api.SetDefaultNetworkTierGCP(ctx, "p", "STANDARD") }},
 		{"GetProjectSettingsGCP", func() error { _, err := api.GetProjectSettingsGCP(ctx, "p"); return err }},

@@ -133,28 +133,58 @@ func (m *Mock) CreateInstanceGroupManagerGCP(ctx context.Context, igm driver.GCP
 	igm.Spec = append(json.RawMessage(nil), igm.Spec...)
 	igm.Project = m.orDefault(igm.Project)
 
-	m.templateUse.Lock()
-	defer m.templateUse.Unlock()
-
-	if err := m.checkTemplatesExist(&igm); err != nil {
+	if err := m.claimInstanceGroup(&igm); err != nil {
 		return err
 	}
 
-	key := migKey(igm.Project, igm.Scope(), igm.Name)
-	taken := cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
+	return m.storeInstanceGroupManager(&igm)
+}
 
-	if m.migs.Has(key) {
-		return taken
+func errManagerTaken(igm *driver.GCPInstanceGroupManager) error {
+	return cerrors.Newf(cerrors.AlreadyExists, "instance group manager %q already exists in %q", igm.Name, igm.Scope())
+}
+
+// claimInstanceGroup checks the templates of a new MIG and takes the name of its
+// instance group. It holds no lock, because it calls the load balancer service.
+func (m *Mock) claimInstanceGroup(igm *driver.GCPInstanceGroupManager) error {
+	if err := m.checkTemplatesExist(igm); err != nil {
+		return err
 	}
 
-	if m.instanceGroups != nil {
-		if err := m.instanceGroups.ClaimGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name); err != nil {
-			return err
-		}
+	if m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
+		return errManagerTaken(igm)
 	}
 
-	if !m.migs.SetIfAbsent(key, igm) {
-		return taken
+	if m.instanceGroups == nil {
+		return nil
+	}
+
+	return m.instanceGroups.ClaimGCPManagedInstanceGroup(igm.Project, igm.Scope(), igm.Name)
+}
+
+// storeInstanceGroupManager stores a MIG whose name is claimed. When a template
+// was deleted since the claim, it gives the name back.
+func (m *Mock) storeInstanceGroupManager(igm *driver.GCPInstanceGroupManager) error {
+	err := m.storeIfTemplatesExist(igm)
+	if err != nil && !m.migs.Has(migKey(igm.Project, igm.Scope(), igm.Name)) {
+		m.setInstanceGroup(igm.Project, igm.Scope(), igm.Name, false)
+	}
+
+	return err
+}
+
+// storeIfTemplatesExist checks the templates and stores the MIG in one step
+// under the template lock, so a template being deleted is never referenced.
+func (m *Mock) storeIfTemplatesExist(igm *driver.GCPInstanceGroupManager) error {
+	m.templateUse.Lock()
+	defer m.templateUse.Unlock()
+
+	if err := m.checkTemplatesExist(igm); err != nil {
+		return err
+	}
+
+	if !m.migs.SetIfAbsent(migKey(igm.Project, igm.Scope(), igm.Name), *igm) {
+		return errManagerTaken(igm)
 	}
 
 	return nil
