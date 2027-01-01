@@ -150,6 +150,12 @@ func isEmpty(v any) bool {
 // valuesEqual compares two values deeply; integers and floats of equal value
 // are equal.
 func valuesEqual(a, b any) bool {
+	if ia, ok := a.(int64); ok {
+		if ib, ok2 := b.(int64); ok2 {
+			return ia == ib
+		}
+	}
+
 	if fa, ok := asFloat(a); ok {
 		if fb, ok2 := asFloat(b); ok2 {
 			return fa == fb

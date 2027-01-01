@@ -1048,3 +1048,67 @@ func TestDeployerUsesAuthenticatedPrincipal(t *testing.T) {
 		t.Errorf("deployer().objectId = %#v, want oid-123", got)
 	}
 }
+
+func TestTemplateFunctionRegressionsSDK(t *testing.T) {
+	e := newEnv(t)
+
+	res, err := e.deploy(t, "fn-regressions", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [],
+	  "outputs": {
+	    "zonesWestUS2": {"type": "array", "value": "[pickZones('Microsoft.Compute','virtualMachines','westus2')]"},
+	    "zonesCdn": {"type": "array", "value": "[pickZones('Microsoft.Cdn','profiles','westus2')]"},
+	    "zonesWestUS": {"type": "array", "value": "[pickZones('Microsoft.Compute','virtualMachines','westus')]"},
+	    "uriScripts": {"type": "string", "value": "[uri('https://example.com/templates/','/scripts:v1.sh')]"},
+	    "uriDigits": {"type": "string", "value": "[uri('https://example.com/templates/','/2027:release.sh')]"},
+	    "flat": {"type": "array", "value": "[flatten(createArray(createArray(1,2),createArray(3,4)))]"},
+	    "intersectBig": {"type": "array", "value": "[intersection(createArray(9007199254740992),createArray(9007199254740993))]"}
+	  }
+	}`, nil))
+	if err != nil {
+		t.Fatalf("deploy fn-regressions: %v", err)
+	}
+
+	outs, ok := res.Properties.Outputs.(map[string]any)
+	if !ok {
+		t.Fatalf("outputs = %T %v", res.Properties.Outputs, res.Properties.Outputs)
+	}
+
+	for name, want := range map[string]any{
+		"zonesWestUS2": []any{"1"},
+		"zonesCdn":     []any{},
+		"zonesWestUS":  []any{},
+		"uriScripts":   "https://example.com/templates/scripts:v1.sh",
+		"uriDigits":    "https://example.com/templates/2027:release.sh",
+		"flat":         []any{float64(1), float64(2), float64(3), float64(4)},
+		"intersectBig": []any{},
+	} {
+		entry, hasKey := outs[name].(map[string]any)
+		if !hasKey {
+			t.Fatalf("output %q missing or wrong type: %#v", name, outs[name])
+		}
+
+		if got := entry["value"]; !reflect.DeepEqual(got, want) {
+			t.Errorf("output %s = %#v, want %#v", name, got, want)
+		}
+	}
+
+	for name, expr := range map[string]string{
+		"flatten-mixed": "[flatten(createArray(createArray(1,2),3))]",
+		"cidrhost-31":   "[cidrHost('10.0.0.0/31',0)]",
+		"cidrhost-32":   "[cidrHost('10.0.0.0/32',0)]",
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, derr := e.deploy(t, name, incremental(`{
+			  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+			  "contentVersion": "1.0.0.0",
+			  "resources": [],
+			  "outputs": {"bad": {"type": "array", "value": "`+expr+`"}}
+			}`, nil))
+			if derr == nil {
+				t.Errorf("%s should fail deployment", expr)
+			}
+		})
+	}
+}

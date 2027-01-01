@@ -453,6 +453,29 @@ func TestNewScopeAndResourceFunctions(t *testing.T) {
 			t.Errorf("eval %s should fail", bad)
 		}
 	}
+
+	catalogCtx := testContext(t)
+	catalogCtx.env.Providers = func(namespace string) (Provider, bool) {
+		if strings.EqualFold(namespace, "Microsoft.Compute") {
+			return Provider{
+				Namespace: "Microsoft.Compute",
+				Types:     []ProviderType{{Name: "virtualMachines", Locations: []string{"eastus", "westus", "westeurope"}}},
+			}, true
+		}
+
+		return Provider{
+			Namespace: "Microsoft.Custom",
+			Types:     []ProviderType{{Name: "globalOnly", Locations: []string{"global"}}},
+		}, strings.EqualFold(namespace, "Microsoft.Custom")
+	}
+
+	if got, err := catalogCtx.evalValue("[pickZones('Microsoft.Compute','virtualMachines','westus2')]"); err != nil || !reflect.DeepEqual(got, []any{"1"}) {
+		t.Errorf("pickZones westus2 with abbreviated catalog = (%#v, %v), want ([1], nil)", got, err)
+	}
+
+	if got, err := catalogCtx.evalValue("[pickZones('Microsoft.Custom','globalOnly','westus2')]"); err != nil || !reflect.DeepEqual(got, []any{}) {
+		t.Errorf("pickZones globalOnly = (%#v, %v), want ([], nil)", got, err)
+	}
 }
 
 func TestListKeysAndListActions(t *testing.T) {
@@ -635,8 +658,11 @@ func TestURIStringAndMathFunctions(t *testing.T) {
 func TestCollectionExtensionFunctions(t *testing.T) {
 	runCases(t, []fnCase{
 		{"[intersection(createArray(1,2,3,2),createArray(2,3,4))]", []any{int64(2), int64(3)}},
+		{"[intersection(createArray(9007199254740992),createArray(9007199254740993))]", []any{}},
+		{"[intersection(createArray(9007199254740993),createArray(9007199254740993))]", []any{int64(9007199254740993)}},
 		{"[intersection(createObject('a',1,'b',2),createObject('a',1,'b',3,'c',4))]", map[string]any{"a": int64(1)}},
 		{"[intersection(createObject('a',1),createObject('A',1))]", map[string]any{}},
+		{"[intersection(createObject('k',9007199254740992),createObject('k',9007199254740993))]", map[string]any{}},
 		{"[flatten(createArray(createArray(1,2),createArray(3,4)))]", []any{int64(1), int64(2), int64(3), int64(4)}},
 		{"[items(createObject('b',2,'a',1))]", []any{
 			map[string]any{"key": "a", "value": int64(1)},

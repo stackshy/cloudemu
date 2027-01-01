@@ -628,12 +628,14 @@ func parsePickZonesArgs(a []any) (count, offset int64, err error) {
 	return count, offset, nil
 }
 
+const locationGlobal = "global"
+
 func supportedZones(c *Context, namespace, resType, location string) []string {
 	loc := normalizeAzureLocation(location)
 	ns := strings.ToLower(strings.TrimSpace(namespace))
 	rt := strings.ToLower(strings.TrimSpace(resType))
 
-	if loc == "" || loc == "global" || ns == "" || rt == "" {
+	if loc == "" || loc == locationGlobal || ns == "" || rt == "" {
 		return nil
 	}
 
@@ -641,7 +643,7 @@ func supportedZones(c *Context, namespace, resType, location string) []string {
 		return nil
 	}
 
-	if c != nil && c.env.Providers != nil && !providerSupportsLocation(c.env.Providers, namespace, resType, loc) {
+	if c != nil && c.env.Providers != nil && providerIsGlobalOnly(c.env.Providers, namespace, resType) {
 		return nil
 	}
 
@@ -675,24 +677,24 @@ func isNonZonalResourceType(ns, rt string) bool {
 	}
 }
 
-func providerSupportsLocation(lookup ProviderLookup, namespace, resType, loc string) bool {
+func providerIsGlobalOnly(lookup ProviderLookup, namespace, resType string) bool {
 	provider, ok := lookup(namespace)
 	if !ok {
 		return false
 	}
 
 	for _, t := range provider.Types {
-		if !strings.EqualFold(t.Name, resType) {
+		if !strings.EqualFold(t.Name, resType) || len(t.Locations) == 0 {
 			continue
 		}
 
 		for _, l := range t.Locations {
-			if normalizeAzureLocation(l) == loc {
-				return true
+			if normalizeAzureLocation(l) != locationGlobal {
+				return false
 			}
 		}
 
-		return false
+		return true
 	}
 
 	return false
