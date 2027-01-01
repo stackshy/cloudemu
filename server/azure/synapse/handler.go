@@ -62,21 +62,43 @@ func New(synapse driver.Synapse) *Handler {
 	return &Handler{synapse: synapse}
 }
 
-// claims reports whether r targets a Microsoft.Synapse/workspaces or operations URL.
+// claims reports whether r targets a Microsoft.Synapse/workspaces URL.
 func (*Handler) claims(r *http.Request) bool {
-	if isOperationsPath(r.URL.Path) {
-		return true
-	}
-
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 
 	return ok && strings.EqualFold(rp.Provider, providerName) &&
 		strings.EqualFold(rp.ResourceType, typeWorkspaces)
 }
 
+func (*Handler) ownsOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path)
+}
+
+func (*Handler) ownsNonGetOperations(r *http.Request) bool {
+	return isOperationsPath(r.URL.Path) && r.Method != http.MethodGet
+}
+
 // Routes declares the ARM resource types the handler serves.
 func (h *Handler) Routes() []server.Route {
-	return server.ARMRoutes(providerName, h.claims, typeWorkspaces, typeOperations)
+	routes := server.ARMRoutes(providerName, h.claims, typeWorkspaces)
+	routes = append(routes,
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{ARM: &server.ARMType{Namespace: providerName, Type: typeOperations}},
+			Owns:       h.ownsNonGetOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDated,
+		},
+		server.Route{
+			Service:    providerName,
+			Match:      server.Match{Template: "/{providers}/{namespace}/{operations}", Methods: []string{http.MethodGet}},
+			Owns:       h.ownsOperations,
+			Codec:      azurearm.ARM,
+			APIVersion: server.APIVersionDatedOptional,
+		},
+	)
+
+	return routes
 }
 
 func isOperationsPath(urlPath string) bool {

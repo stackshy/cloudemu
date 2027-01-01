@@ -27,6 +27,12 @@ func (a versionAdmitter) Admit(r *http.Request, c *server.Call) error {
 	switch versionRule(r.URL.Path, c.Route) {
 	case server.APIVersionDated:
 		return a.checkDated(version, r.URL.Path, c.Internal)
+	case server.APIVersionDatedOptional:
+		if version == "" {
+			return nil
+		}
+
+		return a.checkDated(version, r.URL.Path, c.Internal)
 	case server.APIVersionPresent:
 		// A caller without a token gets the bearer challenge of the vault first.
 		if version == "" && r.Header.Get("Authorization") != "" {
@@ -55,11 +61,6 @@ func versionRule(urlPath string, route *server.Route) server.APIVersionRule {
 // carries the version of the request around it, which is one of another type.
 func (a versionAdmitter) checkDated(version, urlPath string, internal bool) error {
 	if version == "" {
-		// Microsoft.Synapse/operations (and armsynapse.OperationsClient.List) omits api-version.
-		if ns, typ := typeOfPath(urlPath); strings.EqualFold(ns, "Microsoft.Synapse") && strings.EqualFold(typ, "operations") {
-			return nil
-		}
-
 		return cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonMissingAPIVersion,
 			"The api-version query parameter (?api-version=) is required for all requests.")
 	}

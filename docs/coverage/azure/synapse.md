@@ -24,7 +24,7 @@ This page lists what CloudEmu can do for Synapse on Azure. In Go, it is the inte
 - `ListBigDataPools`: ListBigDataPools returns the Spark pools of a workspace, ordered by name.
 - `ListFirewallRules`: ListFirewallRules returns the rules of a workspace, ordered by name.
 - `ListIntegrationRuntimes`: ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name.
-- `ListOperations`
+- `ListOperations`: ListOperations returns the Microsoft.Synapse provider operations catalog.
 - `ListSQLPools`: ListSQLPools returns the SQL pools of a workspace, ordered by name.
 - `ListWorkspaces`: ListWorkspaces returns a resource group's workspaces, or a subscription's when resourceGroup is empty.
 - `PauseSQLPool`: PauseSQLPool pauses a SQL pool.
@@ -76,7 +76,7 @@ IntegrationRuntimes manages the integration runtimes of a workspace.
 
 Operations exposes the Microsoft.Synapse provider operations catalog.
 
-- `ListOperations`
+- `ListOperations`: ListOperations returns the Microsoft.Synapse provider operations catalog.
 
 ### SQLControls
 

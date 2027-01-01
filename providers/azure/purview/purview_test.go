@@ -389,6 +389,7 @@ func TestListOperations(t *testing.T) {
 		t.Fatal("expected non-empty operations catalog")
 	}
 
+	seen := make(map[string]bool, len(ops))
 	for i, op := range ops {
 		if !strings.HasPrefix(op.Name, "Microsoft.Purview/") {
 			t.Errorf("op[%d].Name = %q, want Microsoft.Purview/ prefix", i, op.Name)
@@ -397,6 +398,16 @@ func TestListOperations(t *testing.T) {
 		if op.Provider != "Microsoft.Purview" || op.Resource == "" || op.Operation == "" || op.Description == "" {
 			t.Errorf("op[%d] incomplete display metadata: %+v", i, op)
 		}
+
+		seen[op.Name] = true
+	}
+
+	if !seen["Microsoft.Purview/checknameavailability/read"] {
+		t.Error("operations catalog missing Microsoft.Purview/checknameavailability/read")
+	}
+
+	if seen["Microsoft.Purview/checkNameAvailability/action"] {
+		t.Error("operations catalog should not include invalid Microsoft.Purview/checkNameAvailability/action")
 	}
 
 	origName := ops[0].Name

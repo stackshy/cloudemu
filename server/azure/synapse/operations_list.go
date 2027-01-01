@@ -6,21 +6,14 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
-type synapseOperationDisplayWire struct {
-	Provider    string `json:"provider"`
-	Resource    string `json:"resource"`
-	Operation   string `json:"operation"`
-	Description string `json:"description"`
-}
-
 // synapseOperationWire matches armsynapse.AvailableRpOperation. Note that
 // Microsoft.Synapse/operations returns a bare JSON array and encodes
 // isDataAction as a string ("true"/"false").
 type synapseOperationWire struct {
-	Name         string                      `json:"name"`
-	Origin       string                      `json:"origin,omitempty"`
-	IsDataAction string                      `json:"isDataAction,omitempty"`
-	Display      synapseOperationDisplayWire `json:"display"`
+	Name         string                    `json:"name"`
+	Origin       string                    `json:"origin,omitempty"`
+	IsDataAction string                    `json:"isDataAction,omitempty"`
+	Display      azurearm.OperationDisplay `json:"display"`
 }
 
 // serveOperations handles GET /providers/Microsoft.Synapse/operations.
@@ -42,7 +35,7 @@ func (h *Handler) serveOperations(w http.ResponseWriter, r *http.Request) {
 			Name:         ops[i].Name,
 			Origin:       ops[i].Origin,
 			IsDataAction: ops[i].IsDataAction,
-			Display: synapseOperationDisplayWire{
+			Display: azurearm.OperationDisplay{
 				Provider:    ops[i].Provider,
 				Resource:    ops[i].Resource,
 				Operation:   ops[i].Operation,

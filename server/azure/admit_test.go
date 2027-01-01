@@ -28,6 +28,7 @@ func TestVersionAdmitter(t *testing.T) {
 
 	resources := &server.Route{Service: "Microsoft.Resources", APIVersion: server.APIVersionDated}
 	network := &server.Route{Service: "Microsoft.Network", APIVersion: server.APIVersionDated}
+	datedOptional := &server.Route{Service: "Microsoft.Synapse", APIVersion: server.APIVersionDatedOptional}
 	vault := &server.Route{Service: "Microsoft.KeyVault", APIVersion: server.APIVersionPresent}
 	blob := &server.Route{Service: "Microsoft.Storage"}
 
@@ -58,9 +59,13 @@ func TestVersionAdmitter(t *testing.T) {
 		{"/Providers/Microsoft.Frob/operations", nil, "MissingApiVersionParameter"},
 		{"//tenants/t/frobs", nil, "MissingApiVersionParameter"},
 		{"/providers/Microsoft.Frob/operations?api-version=2023-01-01", nil, "InvalidResourceNamespace"},
-		{"/providers/Microsoft.Synapse/operations", nil, ""},
-		{"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", nil, ""},
-		{"/providers/Microsoft.Synapse/operations?api-version=latest", nil, "InvalidApiVersionParameter"},
+		{"/providers/Microsoft.Synapse/operations", datedOptional, ""},
+		{"/providers/Microsoft.Synapse/operations?api-version=", datedOptional, ""},
+		{"/providers/Microsoft.Synapse/operations?api-version=2021-06-01", datedOptional, ""},
+		{"/providers/Microsoft.Synapse/operations?api-version=latest", datedOptional, "InvalidApiVersionParameter"},
+		{"/providers/Microsoft.Synapse/operations", nil, "MissingApiVersionParameter"},
+		{sub + "/providers/Microsoft.Synapse/operations", nil, "MissingApiVersionParameter"},
+		{"/providers/Microsoft.Synapse/operations/abc", nil, "MissingApiVersionParameter"},
 		{sub + "/resourcegroups/rg/providers/Microsoft.Network/frobs/f?api-version=2022-01-01", nil, "InvalidResourceType"},
 		{sub + "/resourcegroups/rg/providers/Microsoft.Quantum/workspaces/w?api-version=2025-12-15-preview", nil, ""}, // 501 later
 		{"/frobs", nil, ""},

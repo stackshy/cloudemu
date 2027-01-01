@@ -7334,10 +7334,11 @@
       },
       {
         "name": "AzureOperations",
-        "doc": "AzureOperations is an optional Azure-only capability for the",
+        "doc": "AzureOperations exposes the Microsoft.Compute provider operations catalog.",
         "operations": [
           {
-            "name": "ListOperations"
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Compute provider operations catalog."
           }
         ]
       },
@@ -32175,7 +32176,8 @@
         "doc": "ListIntegrationRuntimes returns the integration runtimes of a workspace, ordered by name."
       },
       {
-        "name": "ListOperations"
+        "name": "ListOperations",
+        "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
       },
       {
         "name": "ListSQLPools",
@@ -32310,7 +32312,8 @@
         "doc": "Operations exposes the Microsoft.Synapse provider operations catalog.",
         "operations": [
           {
-            "name": "ListOperations"
+            "name": "ListOperations",
+            "doc": "ListOperations returns the Microsoft.Synapse provider operations catalog."
           }
         ]
       },

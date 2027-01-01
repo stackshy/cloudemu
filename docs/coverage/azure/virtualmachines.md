@@ -147,9 +147,9 @@ AzureNamedVMs finds a virtual machine by its ARM name. Case does not matter,
 
 ### AzureOperations
 
-AzureOperations is an optional Azure-only capability for the
+AzureOperations exposes the Microsoft.Compute provider operations catalog.
 
-- `ListOperations`
+- `ListOperations`: ListOperations returns the Microsoft.Compute provider operations catalog.
 
 ### AzurePlatformImages
 

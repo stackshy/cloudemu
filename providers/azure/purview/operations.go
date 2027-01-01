@@ -28,7 +28,7 @@ var purviewOperations = []driver.Operation{
 		"Write", "Create or update a private endpoint connection"),
 	pvOp("accounts/privateEndpointConnections/delete", "privateEndpointConnections", "Delete", "Delete a private endpoint connection"),
 	pvOp("accounts/privateLinkResources/read", "privateLinkResources", "Read", "Get or list private link resources"),
-	pvOp("checkNameAvailability/action", "checkNameAvailability", "Check name availability", "Check Purview account name availability"),
+	pvOp("checknameavailability/read", "checknameavailability", "Check name availability", "Check Purview account name availability"),
 }
 
 func pvOp(name, resource, verb, description string) driver.Operation {

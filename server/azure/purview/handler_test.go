@@ -376,10 +376,18 @@ func TestListOperations(t *testing.T) {
 		seen[op.Name] = true
 	}
 
-	for _, want := range []string{"Microsoft.Purview/operations/read", "Microsoft.Purview/accounts/read"} {
+	for _, want := range []string{
+		"Microsoft.Purview/operations/read",
+		"Microsoft.Purview/accounts/read",
+		"Microsoft.Purview/checknameavailability/read",
+	} {
 		if !seen[want] {
 			t.Errorf("operations catalog missing %q", want)
 		}
+	}
+
+	if seen["Microsoft.Purview/checkNameAvailability/action"] {
+		t.Error("operations catalog should not include invalid Microsoft.Purview/checkNameAvailability/action")
 	}
 
 	reqPost, err := http.NewRequestWithContext(context.Background(), http.MethodPost,

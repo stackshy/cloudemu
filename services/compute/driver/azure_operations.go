@@ -13,9 +13,9 @@ type AzureOperation struct {
 	Description string
 }
 
-// AzureOperations is an optional Azure-only capability for the
-// Microsoft.Compute provider operations catalog (GET /providers/Microsoft.Compute/operations).
+// AzureOperations exposes the Microsoft.Compute provider operations catalog.
 // Only the Azure virtualmachines mock implements it.
 type AzureOperations interface {
+	// ListOperations returns the Microsoft.Compute provider operations catalog.
 	ListOperations(ctx context.Context) ([]AzureOperation, error)
 }

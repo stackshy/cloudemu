@@ -2,6 +2,7 @@ package synapse_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -636,5 +637,55 @@ func TestSDKListOperations(t *testing.T) {
 
 	if respPost.StatusCode != http.StatusMethodNotAllowed {
 		t.Errorf("POST operations status = %d, want 405", respPost.StatusCode)
+	}
+
+	reqMixed, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		ts.URL+"/Providers/microsoft.synapse/OPERATIONS", nil)
+	if err != nil {
+		t.Fatalf("new mixed-case GET request: %v", err)
+	}
+
+	respMixed, err := ts.Client().Do(reqMixed)
+	if err != nil {
+		t.Fatalf("mixed-case GET operations: %v", err)
+	}
+	defer respMixed.Body.Close()
+
+	if respMixed.StatusCode != http.StatusOK {
+		t.Errorf("mixed-case GET operations status = %d, want 200", respMixed.StatusCode)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		method string
+		path   string
+		code   string
+	}{
+		{"invalid api-version", http.MethodGet, "/providers/Microsoft.Synapse/operations?api-version=latest", "InvalidApiVersionParameter"},
+		{"POST missing api-version", http.MethodPost, "/providers/Microsoft.Synapse/operations", "MissingApiVersionParameter"},
+		{"subscription-scoped missing api-version", http.MethodGet,
+			"/subscriptions/" + subID + "/providers/Microsoft.Synapse/operations", "MissingApiVersionParameter"},
+		{"subpath missing api-version", http.MethodGet, "/providers/Microsoft.Synapse/operations/abc", "MissingApiVersionParameter"},
+	} {
+		req, err := http.NewRequestWithContext(ctx, tc.method, ts.URL+tc.path, nil)
+		if err != nil {
+			t.Fatalf("%s: new request: %v", tc.name, err)
+		}
+
+		resp, err := ts.Client().Do(req)
+		if err != nil {
+			t.Fatalf("%s: do request: %v", tc.name, err)
+		}
+
+		rawBody, readErr := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+
+		if readErr != nil {
+			t.Fatalf("%s: read body: %v", tc.name, readErr)
+		}
+
+		if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(rawBody), tc.code) {
+			t.Errorf("%s: status=%d body=%s, want 400 %s", tc.name, resp.StatusCode, rawBody, tc.code)
+		}
 	}
 }

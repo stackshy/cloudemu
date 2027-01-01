@@ -17,5 +17,6 @@ type Operation struct {
 
 // Operations exposes the Microsoft.Synapse provider operations catalog.
 type Operations interface {
+	// ListOperations returns the Microsoft.Synapse provider operations catalog.
 	ListOperations(ctx context.Context) ([]Operation, error)
 }
