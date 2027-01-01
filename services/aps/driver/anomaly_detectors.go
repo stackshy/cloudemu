@@ -39,6 +39,10 @@ type AnomalyDetector struct {
 	CreatedAt                   time.Time
 	ModifiedAt                  time.Time
 	Tags                        map[string]string
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
 }
 
 // AnomalyDetectorSettings are the settings shared by create and put. A nil

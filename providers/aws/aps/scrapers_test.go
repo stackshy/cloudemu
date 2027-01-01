@@ -24,7 +24,7 @@ func scraperInput(workspaceArn string) *driver.CreateScraperInput {
 		Source: driver.ScraperSource{EKS: &driver.EKSSource{
 			ClusterArn: eksCluster, SubnetIDs: []string{"subnet-1"}, SecurityGroupIDs: []string{"sg-1"},
 		}},
-		Destination: driver.ScraperDestination{WorkspaceArn: workspaceArn},
+		Destination: driver.ScraperDestination{AMP: &driver.AMPDestination{WorkspaceArn: workspaceArn}},
 		Tags:        map[string]string{"team": "obs"},
 	}
 }
@@ -70,7 +70,7 @@ func TestScraperLifecycle(t *testing.T) {
 
 	// Cross-account roles switch the role; a new destination without them switches back.
 	_, err = m.UpdateScraper(ctx, &driver.UpdateScraperInput{
-		ScraperID: s.ScraperID, Alias: "renamed", Destination: &driver.ScraperDestination{WorkspaceArn: otherAWSWks},
+		ScraperID: s.ScraperID, Alias: "renamed", Destination: &driver.ScraperDestination{AMP: &driver.AMPDestination{WorkspaceArn: otherAWSWks}},
 		RoleConfiguration: &driver.ScraperRoleConfiguration{TargetRoleArn: "arn:aws:iam::999999999999:role/t"},
 	})
 	requireNoError(t, err)
@@ -78,13 +78,13 @@ func TestScraperLifecycle(t *testing.T) {
 	got, err = m.DescribeScraper(ctx, s.ScraperID)
 	requireNoError(t, err)
 
-	if got.Alias != "renamed" || got.Destination.WorkspaceArn != otherAWSWks || got.RoleConfiguration == nil ||
+	if got.Alias != "renamed" || got.Destination.AMP.WorkspaceArn != otherAWSWks || got.RoleConfiguration == nil ||
 		!strings.Contains(got.RoleArn, "PrometheusScraperInternal_") {
 		t.Fatalf("after cross-account update = %+v", got)
 	}
 
 	_, err = m.UpdateScraper(ctx, &driver.UpdateScraperInput{
-		ScraperID: s.ScraperID, Destination: &driver.ScraperDestination{WorkspaceArn: ws.Arn},
+		ScraperID: s.ScraperID, Destination: &driver.ScraperDestination{AMP: &driver.AMPDestination{WorkspaceArn: ws.Arn}},
 	})
 	requireNoError(t, err)
 
@@ -120,7 +120,7 @@ func TestListScrapersFilters(t *testing.T) {
 
 	second := scraperInput("")
 	second.Alias = "dev"
-	second.Destination = driver.ScraperDestination{DatasetArn: datasetARN}
+	second.Destination = driver.ScraperDestination{CloudWatch: &driver.CloudWatchDestination{DatasetArn: datasetARN}}
 	b, err := m.CreateScraper(ctx, second)
 	requireNoError(t, err)
 
@@ -172,14 +172,16 @@ func TestScraperValidation(t *testing.T) {
 		"six groups":         func(in *driver.CreateScraperInput) { in.Source.EKS.SecurityGroupIDs = make([]string, 6) },
 		"vpc without groups": func(in *driver.CreateScraperInput) { in.Source = vpcSource(); in.Source.VPC.SecurityGroupIDs = nil },
 		"no destination":     func(in *driver.CreateScraperInput) { in.Destination = driver.ScraperDestination{} },
-		"two destinations":   func(in *driver.CreateScraperInput) { in.Destination.DatasetArn = datasetARN },
-		"bad workspace arn":  func(in *driver.CreateScraperInput) { in.Destination.WorkspaceArn = "ws-1" },
+		"two destinations": func(in *driver.CreateScraperInput) {
+			in.Destination.CloudWatch = &driver.CloudWatchDestination{DatasetArn: datasetARN}
+		},
+		"bad workspace arn": func(in *driver.CreateScraperInput) { in.Destination.AMP.WorkspaceArn = "ws-1" },
 		"bad role": func(in *driver.CreateScraperInput) {
 			in.RoleConfiguration = &driver.ScraperRoleConfiguration{SourceRoleArn: "role"}
 		},
 		"no configuration": func(in *driver.CreateScraperInput) { in.ConfigurationBlob = "" },
 		"exporter without its job": func(in *driver.CreateScraperInput) {
-			in.Exporters = []driver.ScraperExporter{{OpenSearchDomainArn: searchARN}}
+			in.Exporters = []driver.ScraperExporter{{OpenSearch: &driver.OpenSearchExporter{DomainArn: searchARN}}}
 		},
 		"two exporters": func(in *driver.CreateScraperInput) { in.Exporters = make([]driver.ScraperExporter, 2) },
 		"empty exporter": func(in *driver.CreateScraperInput) {
@@ -224,6 +226,10 @@ func TestScrapeConfigurationValidation(t *testing.T) {
 		{"relabel and paths", job("metrics_path: /m\nrelabel_configs: [{action: keep, regex: x}]"), true, true},
 		{"ip target", job("static_configs: [{targets: ['10.0.0.1:9100']}]"), true, true},
 		{"api server target", job("static_configs: [{targets: ['kubernetes.default.svc:443']}]"), true, true},
+		{"api server without a port", job("static_configs: [{targets: ['kubernetes.default.svc']}]"), true, true},
+		{"api server with a word for a port", job("static_configs: [{targets: ['kubernetes.default.svc:invalid']}]"), false, true},
+		{"api server with a port out of range", job("static_configs: [{targets: ['kubernetes.default.svc:65536']}]"), false, true},
+		{"api server with no port number", job("static_configs: [{targets: ['kubernetes.default.svc:']}]"), false, true},
 		{"host target", job("static_configs: [{targets: ['db.example.com:9100']}]"), false, true},
 		{"dns discovery", job("dns_sd_configs: [{names: [a]}]"), false, true},
 		{"ec2 discovery", job("ec2_sd_configs: [{region: us-east-1}]"), false, false},

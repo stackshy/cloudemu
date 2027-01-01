@@ -172,39 +172,21 @@ func destinationToDriver(d *destinationJSON) *driver.ScraperDestination {
 		return nil
 	}
 
-	out := &driver.ScraperDestination{}
-	if d.AMP != nil {
-		out.WorkspaceArn = d.AMP.WorkspaceArn
+	return &driver.ScraperDestination{
+		AMP: (*driver.AMPDestination)(d.AMP), CloudWatch: (*driver.CloudWatchDestination)(d.CloudWatch),
 	}
-
-	if d.CloudWatch != nil {
-		out.DatasetArn = d.CloudWatch.DatasetArn
-	}
-
-	return out
 }
 
 func destinationToWire(d driver.ScraperDestination) destinationJSON {
-	if d.DatasetArn != "" {
-		return destinationJSON{CloudWatch: &cloudWatchDestinationJSON{DatasetArn: d.DatasetArn}}
-	}
-
-	return destinationJSON{AMP: &ampDestinationJSON{WorkspaceArn: d.WorkspaceArn}}
+	return destinationJSON{AMP: (*ampDestinationJSON)(d.AMP), CloudWatch: (*cloudWatchDestinationJSON)(d.CloudWatch)}
 }
 
 func exporterToDriver(e *exporterJSON) driver.ScraperExporter {
-	out := driver.ScraperExporter{Kafka: (*driver.KafkaExporter)(e.Kafka)}
-	if e.OpenSearch != nil {
-		out.OpenSearchDomainArn = e.OpenSearch.DomainArn
+	return driver.ScraperExporter{
+		OpenSearch: (*driver.OpenSearchExporter)(e.OpenSearch), Kafka: (*driver.KafkaExporter)(e.Kafka),
 	}
-
-	return out
 }
 
 func exporterToWire(e *driver.ScraperExporter) exporterJSON {
-	if e.Kafka != nil {
-		return exporterJSON{Kafka: (*kafkaExporterJSON)(e.Kafka)}
-	}
-
-	return exporterJSON{OpenSearch: &openSearchExporterJSON{DomainArn: e.OpenSearchDomainArn}}
+	return exporterJSON{OpenSearch: (*openSearchExporterJSON)(e.OpenSearch), Kafka: (*kafkaExporterJSON)(e.Kafka)}
 }

@@ -12,7 +12,7 @@ func loggingNotFound(workspaceID string) error {
 
 func (m *Mock) viewLogging(l *driver.LoggingConfiguration) *driver.LoggingConfiguration {
 	out := clone(l)
-	out.Status = m.observe(l.Status, l.CreatedAt, l.ModifiedAt)
+	out.Status = m.observe(l.Status, l.Updated, l.ModifiedAt)
 
 	return out
 }
@@ -71,7 +71,7 @@ func (m *Mock) UpdateLoggingConfiguration(
 		}
 
 		w.Logging.LogGroupArn = logGroupArn
-		w.Logging.ModifiedAt = m.now()
+		w.Logging.ModifiedAt, w.Logging.Updated = m.now(), true
 		result = m.viewLogging(w.Logging)
 
 		return nil

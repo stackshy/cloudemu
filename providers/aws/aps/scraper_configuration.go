@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -311,9 +312,17 @@ func (j *scrapeJob) checkTargets() error {
 	return nil
 }
 
+// isPortSuffix reports whether s is a colon and a port number.
+func isPortSuffix(s string) bool {
+	number, ok := strings.CutPrefix(s, ":")
+	port, err := strconv.ParseUint(number, 10, 16)
+
+	return ok && err == nil && port > 0
+}
+
 func isScrapeTarget(target string) bool {
-	if target == kubernetesAPIHost || strings.HasPrefix(target, kubernetesAPIHost+":") {
-		return true
+	if port, ok := strings.CutPrefix(target, kubernetesAPIHost); ok {
+		return port == "" || isPortSuffix(port)
 	}
 
 	if _, err := netip.ParseAddrPort(target); err == nil {

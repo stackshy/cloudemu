@@ -44,7 +44,7 @@ var aggregatedQueryPattern = regexp.MustCompile(
 
 func (m *Mock) viewDetector(d *driver.AnomalyDetector) *driver.AnomalyDetector {
 	out := copyDetector(d)
-	out.Status = m.observe(d.Status, d.CreatedAt, d.ModifiedAt)
+	out.Status = m.observe(d.Status, d.Updated, d.ModifiedAt)
 
 	return &out
 }
@@ -126,6 +126,7 @@ func (m *Mock) PutAnomalyDetector(ctx context.Context, in *driver.PutAnomalyDete
 		}
 
 		applyDetectorSettings(&d, &in.AnomalyDetectorSettings, m.now())
+		d.Updated = true
 		w.AnomalyDetectors[in.DetectorID] = d
 		result = m.viewDetector(&d)
 
@@ -195,6 +196,12 @@ func (m *Mock) ListAnomalyDetectors(
 ) (detectors []driver.AnomalyDetector, nextToken string, err error) {
 	if pageErr := checkPage(page); pageErr != nil {
 		return nil, "", pageErr
+	}
+
+	if alias != "" {
+		if aliasErr := checkAlias(alias, maxDetectorAliasLen); aliasErr != nil {
+			return nil, "", aliasErr
+		}
 	}
 
 	w, err := m.getWorkspace(workspaceID)

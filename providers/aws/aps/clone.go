@@ -127,6 +127,7 @@ func copyScraper(s *driver.Scraper) driver.Scraper {
 	out := *s
 	out.Tags = maps.Clone(s.Tags)
 	out.Source = copySource(s.Source)
+	out.Destination = copyDestination(s.Destination)
 	out.Exporters = copyExporters(s.Exporters)
 	out.RoleConfiguration = clone(s.RoleConfiguration)
 	out.Logging = clone(s.Logging)
@@ -154,9 +155,14 @@ func copySource(s driver.ScraperSource) driver.ScraperSource {
 	return out
 }
 
+func copyDestination(d driver.ScraperDestination) driver.ScraperDestination {
+	return driver.ScraperDestination{AMP: clone(d.AMP), CloudWatch: clone(d.CloudWatch)}
+}
+
 func copyExporters(in []driver.ScraperExporter) []driver.ScraperExporter {
 	out := slices.Clone(in)
 	for i := range out {
+		out[i].OpenSearch = clone(in[i].OpenSearch)
 		out[i].Kafka = clone(in[i].Kafka)
 	}
 

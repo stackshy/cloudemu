@@ -37,14 +37,15 @@ const fieldWorkspace = "workspace"
 func decodePage(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
 	page := driver.Page{NextToken: q.Get(queryNextToken)}
 
-	v := q.Get(queryMaxResults)
-	if v == "" {
+	if !q.Has(queryMaxResults) {
 		return page, true
 	}
 
+	v := q.Get(queryMaxResults)
+
 	n, err := strconv.ParseInt(v, 10, 32)
 	if err != nil {
-		msg := "maxResults is not a valid integer: " + v
+		msg := "maxResults is not a valid integer: " + strconv.Quote(v)
 		writeValidation(w, &errorBody{
 			Message: msg, Reason: reasonFieldValidation, FieldList: []validationField{{Name: queryMaxResults, Message: msg}},
 		})

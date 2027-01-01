@@ -114,12 +114,12 @@ func (m *Mock) prometheusEndpoint(id string) string {
 }
 
 // observe overlays the async-settle window on a resource's stored final status:
-// CREATING after a create and UPDATING after a later change, until the window
-// elapses. It is derived from the stored timestamps, so there is no separate
+// CREATING after a create and UPDATING after an update, until the window
+// elapses. It is derived from the stored state, so there is no separate
 // window state to clean up or persist. With async settling off it returns final.
-func (m *Mock) observe(final string, created, modified time.Time) string {
+func (m *Mock) observe(final string, updated bool, modified time.Time) string {
 	interim := driver.StatusCreating
-	if modified.After(created) {
+	if updated {
 		interim = driver.StatusUpdating
 	}
 

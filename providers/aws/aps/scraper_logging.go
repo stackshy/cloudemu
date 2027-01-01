@@ -13,9 +13,20 @@ func scraperLoggingNotFound(scraperID string) error {
 func (m *Mock) viewScraperLogging(l *driver.ScraperLoggingConfiguration) *driver.ScraperLoggingConfiguration {
 	out := clone(l)
 	out.Components = copyComponents(l.Components)
-	out.Status = m.observe(l.Status, l.CreatedAt, l.ModifiedAt)
+	out.Status = m.observe(l.Status, l.ModifiedAt.After(l.CreatedAt), l.ModifiedAt)
 
 	return out
+}
+
+// checkLoggingSettled refuses a change of a logging configuration that is still
+// CREATING or UPDATING.
+func (m *Mock) checkLoggingSettled(scraperID string, l *driver.ScraperLoggingConfiguration) error {
+	if status := m.viewScraperLogging(l).Status; status != driver.StatusActive {
+		return conflict(kindScraper, scraperID,
+			"the logging configuration of scraper %s is in the %s state, it must be ACTIVE", scraperID, status)
+	}
+
+	return nil
 }
 
 // checkComponents validates the components to log, defaulting to all of them.
@@ -78,6 +89,10 @@ func (m *Mock) UpdateScraperLoggingConfiguration(
 		}
 
 		if s.Logging != nil {
+			if settledErr := m.checkLoggingSettled(in.ScraperID, s.Logging); settledErr != nil {
+				return settledErr
+			}
+
 			cfg.CreatedAt = s.Logging.CreatedAt
 		}
 
@@ -116,6 +131,10 @@ func (m *Mock) DeleteScraperLoggingConfiguration(ctx context.Context, scraperID 
 	return m.changeScraper(scraperID, func(s *driver.Scraper) error {
 		if s.Logging == nil {
 			return scraperLoggingNotFound(scraperID)
+		}
+
+		if err := m.checkLoggingSettled(scraperID, s.Logging); err != nil {
+			return err
 		}
 
 		s.Logging = nil

@@ -70,7 +70,7 @@ func (m *Mock) createWorkspace(in *driver.CreateWorkspaceInput, alias string, no
 // status observed now.
 func (m *Mock) viewWorkspace(w *driver.Workspace) *driver.Workspace {
 	out := copyWorkspace(w)
-	out.Status = m.observe(w.Status, w.CreatedAt, w.CreatedAt)
+	out.Status = m.observe(w.Status, false, w.CreatedAt)
 
 	return &out
 }

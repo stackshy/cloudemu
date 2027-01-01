@@ -79,6 +79,14 @@ type RuleGroupsNamespace struct {
 	// RuleCount is the number of rules in Data. It counts toward the
 	// rules-per-workspace quota.
 	RuleCount int
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
+
+	// InstanceID is new on every create, so a client token recorded for one
+	// namespace never replays to a later one that took its place.
+	InstanceID string
 }
 
 // AlertManagerDefinition is the single alert-manager definition of a workspace.
@@ -88,6 +96,10 @@ type AlertManagerDefinition struct {
 	Status     string
 	CreatedAt  time.Time
 	ModifiedAt time.Time
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
 }
 
 // LoggingConfiguration is the single logging configuration of a workspace.
@@ -96,6 +108,10 @@ type LoggingConfiguration struct {
 	Status      string
 	CreatedAt   time.Time
 	ModifiedAt  time.Time
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
 }
 
 // CreateWorkspaceInput is the input to CreateWorkspace. AliasSet reports that the

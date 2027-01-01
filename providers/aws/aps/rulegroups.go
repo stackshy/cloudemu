@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
@@ -18,7 +19,7 @@ const maxRulesPerWorkspace = 2000
 func (m *Mock) viewNamespace(ns *driver.RuleGroupsNamespace) *driver.RuleGroupsNamespace {
 	out := *ns
 	out.Tags = maps.Clone(ns.Tags)
-	out.Status = m.observe(ns.Status, ns.CreatedAt, ns.ModifiedAt)
+	out.Status = m.observe(ns.Status, ns.Updated, ns.ModifiedAt)
 
 	return &out
 }
@@ -64,11 +65,16 @@ func (m *Mock) CreateRuleGroupsNamespace(
 	now := m.now()
 
 	return idempotency.Do(ctx, m.rgTokens, idempotency.Scoped(in.ClientToken, in.WorkspaceID, in.Name), now,
-		func(ctx context.Context, _ string) (*driver.RuleGroupsNamespace, error) {
-			return m.DescribeRuleGroupsNamespace(ctx, in.WorkspaceID, in.Name)
+		func(ctx context.Context, instance string) (*driver.RuleGroupsNamespace, error) {
+			ns, err := m.DescribeRuleGroupsNamespace(ctx, in.WorkspaceID, in.Name)
+			if err == nil && ns.InstanceID != instance {
+				return nil, namespaceNotFound(in.WorkspaceID, in.Name)
+			}
+
+			return ns, err
 		},
 		func() (*driver.RuleGroupsNamespace, error) { return m.setNamespace(in, now, false) },
-		func(ns *driver.RuleGroupsNamespace) string { return ns.Arn })
+		func(ns *driver.RuleGroupsNamespace) string { return ns.InstanceID })
 }
 
 // PutRuleGroupsNamespace creates or replaces a rule-groups namespace. On replace
@@ -117,13 +123,15 @@ func (m *Mock) setNamespace(
 
 		if !exists {
 			ns = driver.RuleGroupsNamespace{
-				Name:      in.Name,
-				Arn:       m.ruleGroupsNamespaceARN(in.WorkspaceID, in.Name),
-				CreatedAt: now,
-				Tags:      maps.Clone(in.Tags),
+				Name:       in.Name,
+				Arn:        m.ruleGroupsNamespaceARN(in.WorkspaceID, in.Name),
+				CreatedAt:  now,
+				Tags:       maps.Clone(in.Tags),
+				InstanceID: idgen.UUID(),
 			}
 		}
 
+		ns.Updated = exists
 		ns.Data = in.Data
 		ns.RuleCount = rules
 		ns.Status = driver.StatusActive
@@ -165,7 +173,7 @@ func (m *Mock) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID, name 
 		return err
 	}
 
-	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if _, exists := w.RuleGroups[name]; !exists {
 			return namespaceNotFound(workspaceID, name)
 		}
@@ -174,15 +182,6 @@ func (m *Mock) DeleteRuleGroupsNamespace(ctx context.Context, workspaceID, name 
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	// The token's id is the name-derived ARN, so drop it: a same-name namespace
-	// created later by another request must not replay to this token.
-	m.rgTokens.Forget(m.ruleGroupsNamespaceARN(workspaceID, name))
-
-	return nil
 }
 
 // ListRuleGroupsNamespaces returns a deterministic page of a workspace's

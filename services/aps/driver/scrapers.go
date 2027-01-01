@@ -37,11 +37,26 @@ type ScraperSource struct {
 	VPC *VPCSource
 }
 
+// AMPDestination is an APS workspace that receives metrics.
+type AMPDestination struct {
+	WorkspaceArn string
+}
+
+// CloudWatchDestination is a CloudWatch dataset that receives metrics.
+type CloudWatchDestination struct {
+	DatasetArn string
+}
+
 // ScraperDestination is where a scraper sends metrics: an APS workspace or a
 // CloudWatch dataset. Exactly one member is set.
 type ScraperDestination struct {
-	WorkspaceArn string
-	DatasetArn   string
+	AMP        *AMPDestination
+	CloudWatch *CloudWatchDestination
+}
+
+// OpenSearchExporter collects metrics from an OpenSearch Service domain.
+type OpenSearchExporter struct {
+	DomainArn string
 }
 
 // KafkaExporter collects metrics from an Amazon MSK cluster. The filters are
@@ -55,8 +70,8 @@ type KafkaExporter struct {
 // ScraperExporter is a managed exporter run by a scraper. Exactly one member is
 // set.
 type ScraperExporter struct {
-	OpenSearchDomainArn string
-	Kafka               *KafkaExporter
+	OpenSearch *OpenSearchExporter
+	Kafka      *KafkaExporter
 }
 
 // ScraperRoleConfiguration is the pair of roles used for cross-account scraping.

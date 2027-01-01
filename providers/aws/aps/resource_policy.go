@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
@@ -16,13 +17,65 @@ const opResourcePolicy = "resource-policy"
 
 const fieldPolicyDocument = "policyDocument"
 
+var errPolicyElement = errors.New("invalid policy element")
+
 // policyStatement is the part of a policy statement that is validated.
 type policyStatement struct {
-	Effect       string `json:"Effect"`
-	Principal    any    `json:"Principal"`
-	NotPrincipal any    `json:"NotPrincipal"`
-	Action       any    `json:"Action"`
-	NotAction    any    `json:"NotAction"`
+	Effect       string      `json:"Effect"`
+	Principal    *principals `json:"Principal"`
+	NotPrincipal *principals `json:"NotPrincipal"`
+	Action       stringList  `json:"Action"`
+	NotAction    stringList  `json:"NotAction"`
+}
+
+// stringList is a policy element that is a string or a list of them.
+type stringList []string
+
+// UnmarshalJSON reads both forms. Neither the list nor a string may be empty.
+func (l *stringList) UnmarshalJSON(raw []byte) error {
+	if bytes.HasPrefix(raw, []byte(`"`)) {
+		raw = slices.Concat([]byte("["), raw, []byte("]"))
+	}
+
+	var items []string
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return err
+	}
+
+	if len(items) == 0 || slices.Contains(items, "") {
+		return errPolicyElement
+	}
+
+	*l = items
+
+	return nil
+}
+
+// principals is a Principal element: "*", or the principals by type.
+type principals struct{}
+
+// UnmarshalJSON checks the element; nothing in it is used.
+func (*principals) UnmarshalJSON(raw []byte) error {
+	if string(raw) == `"*"` {
+		return nil
+	}
+
+	var byType map[string]stringList
+	if err := json.Unmarshal(raw, &byType); err != nil {
+		return err
+	}
+
+	if len(byType) == 0 {
+		return errPolicyElement
+	}
+
+	for kind := range byType {
+		if !slices.Contains([]string{"AWS", "Service", "Federated", "CanonicalUser"}, kind) {
+			return errPolicyElement
+		}
+	}
+
+	return nil
 }
 
 func (s *policyStatement) complete() bool {
@@ -36,7 +89,7 @@ func policyNotFound(workspaceID string) error {
 
 func (m *Mock) viewPolicy(p *driver.ResourcePolicy) *driver.ResourcePolicy {
 	out := clone(p)
-	out.Status = m.observe(p.Status, p.CreatedAt, p.ModifiedAt)
+	out.Status = m.observe(p.Status, p.Updated, p.ModifiedAt)
 
 	return out
 }
@@ -63,7 +116,11 @@ func checkPolicyDocument(document string) error {
 	}
 
 	var statements []policyStatement
-	if err := json.Unmarshal(raw, &statements); err != nil || len(statements) == 0 {
+	if err := json.Unmarshal(raw, &statements); len(raw) > 0 && err != nil {
+		return validation(fieldPolicyDocument, "policyDocument has an invalid statement: %v", err)
+	}
+
+	if len(statements) == 0 {
 		return validation(fieldPolicyDocument, "policyDocument must have at least one statement")
 	}
 
@@ -95,7 +152,8 @@ func checkRevision(workspaceID string, current *driver.ResourcePolicy, revision 
 // PutResourcePolicy attaches a resource policy to a workspace or replaces it,
 // under a new revision id. A RevisionID that is not the current one yields a
 // ConflictException. A retry carrying the same ClientToken returns the revision
-// it created, for as long as that is still the current one.
+// it created, for as long as that is still the current one; once another put has
+// replaced it, the retry yields a ConflictException.
 func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePolicyInput) (*driver.ResourcePolicy, error) {
 	if err := checkClientToken(ctx, in.ClientToken); err != nil {
 		return nil, err
@@ -111,7 +169,9 @@ func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePoli
 		func(ctx context.Context, revision string) (*driver.ResourcePolicy, error) {
 			p, err := m.DescribeResourcePolicy(ctx, in.WorkspaceID)
 			if err == nil && p.RevisionID != revision {
-				return nil, policyNotFound(in.WorkspaceID)
+				// Writing again would undo the newer policy.
+				return nil, conflict(kindWorkspace, in.WorkspaceID,
+					"the resource policy of workspace %s has changed since the request with this client token", in.WorkspaceID)
 			}
 
 			return p, err
@@ -134,7 +194,7 @@ func (m *Mock) putPolicy(in *driver.PutResourcePolicyInput) (*driver.ResourcePol
 		}
 
 		if w.Policy != nil {
-			policy.CreatedAt = w.Policy.CreatedAt
+			policy.CreatedAt, policy.Updated = w.Policy.CreatedAt, true
 		}
 
 		w.Policy = policy

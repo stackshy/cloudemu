@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/internal/idempotency"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
@@ -16,7 +17,7 @@ func queryLoggingNotFound(workspaceID string) error {
 
 func (m *Mock) viewQueryLogging(q *driver.QueryLoggingConfiguration) *driver.QueryLoggingConfiguration {
 	out := copyQueryLogging(q)
-	out.Status = m.observe(q.Status, q.CreatedAt, q.ModifiedAt)
+	out.Status = m.observe(q.Status, q.Updated, q.ModifiedAt)
 
 	return out
 }
@@ -55,9 +56,17 @@ func (m *Mock) CreateQueryLoggingConfiguration(
 
 	token := idempotency.Scoped(in.ClientToken, opQueryLogging, in.WorkspaceID)
 
-	return idempotency.Do(ctx, m.rgTokens, token, m.now(), m.DescribeQueryLoggingConfiguration,
+	return idempotency.Do(ctx, m.rgTokens, token, m.now(),
+		func(ctx context.Context, instance string) (*driver.QueryLoggingConfiguration, error) {
+			q, err := m.DescribeQueryLoggingConfiguration(ctx, in.WorkspaceID)
+			if err == nil && q.InstanceID != instance {
+				return nil, queryLoggingNotFound(in.WorkspaceID)
+			}
+
+			return q, err
+		},
 		func() (*driver.QueryLoggingConfiguration, error) { return m.createQueryLogging(in) },
-		func(*driver.QueryLoggingConfiguration) string { return in.WorkspaceID })
+		func(q *driver.QueryLoggingConfiguration) string { return q.InstanceID })
 }
 
 func (m *Mock) createQueryLogging(in *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error) {
@@ -72,6 +81,7 @@ func (m *Mock) createQueryLogging(in *driver.QueryLoggingConfigurationInput) (*d
 		now := m.now()
 		w.QueryLogging = &driver.QueryLoggingConfiguration{
 			Destinations: copyDestinations(in.Destinations), Status: driver.StatusActive, CreatedAt: now, ModifiedAt: now,
+			InstanceID: idgen.UUID(),
 		}
 		result = m.viewQueryLogging(w.QueryLogging)
 
@@ -102,7 +112,7 @@ func (m *Mock) UpdateQueryLoggingConfiguration(
 		}
 
 		w.QueryLogging.Destinations = copyDestinations(in.Destinations)
-		w.QueryLogging.ModifiedAt = m.now()
+		w.QueryLogging.ModifiedAt, w.QueryLogging.Updated = m.now(), true
 		result = m.viewQueryLogging(w.QueryLogging)
 
 		return nil
@@ -135,7 +145,7 @@ func (m *Mock) DeleteQueryLoggingConfiguration(ctx context.Context, workspaceID 
 		return err
 	}
 
-	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.QueryLogging == nil {
 			return queryLoggingNotFound(workspaceID)
 		}
@@ -144,13 +154,4 @@ func (m *Mock) DeleteQueryLoggingConfiguration(ctx context.Context, workspaceID 
 
 		return nil
 	})
-	if err != nil {
-		return err
-	}
-
-	// The token's id is the workspace, so drop it: a configuration created later
-	// by another request must not replay to this token.
-	m.rgTokens.Forget(workspaceID)
-
-	return nil
 }

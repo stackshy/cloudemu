@@ -49,7 +49,7 @@ var (
 
 func (m *Mock) viewScraper(s *driver.Scraper) *driver.Scraper {
 	out := copyScraper(s)
-	out.Status = m.observe(s.Status, s.CreatedAt, s.LastModifiedAt)
+	out.Status = m.observe(s.Status, s.LastModifiedAt.After(s.CreatedAt), s.LastModifiedAt)
 
 	if s.Logging != nil {
 		out.Logging = m.viewScraperLogging(s.Logging)
@@ -142,7 +142,7 @@ func (m *Mock) createScraper(in *driver.CreateScraperInput, now time.Time) (*dri
 		Status:            driver.StatusActive,
 		ConfigurationBlob: in.ConfigurationBlob,
 		Source:            in.Source,
-		Destination:       in.Destination,
+		Destination:       copyDestination(in.Destination),
 		Exporters:         in.Exporters,
 		RoleConfiguration: in.RoleConfiguration,
 		CreatedAt:         now,
@@ -229,7 +229,7 @@ func (m *Mock) updateScraperTarget(s *driver.Scraper, in *driver.UpdateScraperIn
 	}
 
 	if in.Destination != nil {
-		s.Destination = *in.Destination
+		s.Destination = copyDestination(*in.Destination)
 	}
 
 	s.RoleConfiguration = clone(in.RoleConfiguration)
@@ -306,10 +306,19 @@ func matchesFilters(s *driver.Scraper, filters map[string][]string) bool {
 		sourceArn = s.Source.EKS.ClusterArn
 	}
 
+	var destinationArn string
+
+	switch d := s.Destination; {
+	case d.AMP != nil:
+		destinationArn = d.AMP.WorkspaceArn
+	case d.CloudWatch != nil:
+		destinationArn = d.CloudWatch.DatasetArn
+	}
+
 	values := map[string]string{
 		driver.ScraperFilterStatus:         s.Status,
 		driver.ScraperFilterSourceArn:      sourceArn,
-		driver.ScraperFilterDestinationArn: s.Destination.WorkspaceArn + s.Destination.DatasetArn,
+		driver.ScraperFilterDestinationArn: destinationArn,
 		driver.ScraperFilterAlias:          s.Alias,
 	}
 
@@ -392,21 +401,21 @@ func checkNetworking(subnets, groups []string) error {
 // checkDestination validates a destination. A workspace in this account must
 // exist; one in another account cannot be looked up.
 func (m *Mock) checkDestination(d driver.ScraperDestination) error {
-	if (d.WorkspaceArn == "") == (d.DatasetArn == "") {
+	if (d.AMP == nil) == (d.CloudWatch == nil) {
 		return validation(fieldDestination, "destination must have exactly one of ampConfiguration and cloudWatchConfiguration")
 	}
 
-	if d.DatasetArn != "" {
-		if !datasetArnPattern.MatchString(d.DatasetArn) {
-			return validation("datasetArn", "datasetArn %q is not a CloudWatch dataset ARN", d.DatasetArn)
+	if d.CloudWatch != nil {
+		if !datasetArnPattern.MatchString(d.CloudWatch.DatasetArn) {
+			return validation("datasetArn", "datasetArn %q is not a CloudWatch dataset ARN", d.CloudWatch.DatasetArn)
 		}
 
 		return nil
 	}
 
-	arn := workspaceArnPattern.FindStringSubmatch(d.WorkspaceArn)
+	arn := workspaceArnPattern.FindStringSubmatch(d.AMP.WorkspaceArn)
 	if arn == nil {
-		return validation("workspaceArn", "workspaceArn %q is not a workspace ARN", d.WorkspaceArn)
+		return validation("workspaceArn", "workspaceArn %q is not a workspace ARN", d.AMP.WorkspaceArn)
 	}
 
 	if account, id := arn[1], arn[2]; account == m.opts.AccountID && !m.workspaces.Has(id) {
@@ -439,10 +448,10 @@ func checkExporters(exporters []driver.ScraperExporter) error {
 		e := &exporters[i]
 
 		switch {
-		case (e.OpenSearchDomainArn == "") == (e.Kafka == nil):
+		case (e.OpenSearch == nil) == (e.Kafka == nil):
 			return validation(fieldExporters, "an exporter must have exactly one of openSearchConfiguration and kafkaConfiguration")
-		case e.Kafka == nil && !domainArnPattern.MatchString(e.OpenSearchDomainArn):
-			return validation("domainArn", "domainArn %q is not an OpenSearch Service domain ARN", e.OpenSearchDomainArn)
+		case e.OpenSearch != nil && !domainArnPattern.MatchString(e.OpenSearch.DomainArn):
+			return validation("domainArn", "domainArn %q is not an OpenSearch Service domain ARN", e.OpenSearch.DomainArn)
 		case e.Kafka != nil:
 			if err := checkKafkaExporter(e.Kafka); err != nil {
 				return err

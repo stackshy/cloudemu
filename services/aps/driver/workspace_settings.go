@@ -21,6 +21,14 @@ type QueryLoggingConfiguration struct {
 	Status       string
 	CreatedAt    time.Time
 	ModifiedAt   time.Time
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
+
+	// InstanceID is new on every create, so a client token recorded for one
+	// configuration never replays to a later one that took its place.
+	InstanceID string
 }
 
 // QueryLoggingConfigurationInput is the input to Create- and
@@ -68,6 +76,10 @@ type ResourcePolicy struct {
 	RevisionID string
 	CreatedAt  time.Time
 	ModifiedAt time.Time
+
+	// Updated reports that the last write changed the resource and did not create
+	// it. Two writes can have the same time, so the times do not tell.
+	Updated bool
 }
 
 // PutResourcePolicyInput is the input to PutResourcePolicy. An empty RevisionID

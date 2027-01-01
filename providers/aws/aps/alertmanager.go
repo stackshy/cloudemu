@@ -18,7 +18,7 @@ func alertManagerNotFound(workspaceID string) error {
 
 func (m *Mock) viewAlertManager(d *driver.AlertManagerDefinition) *driver.AlertManagerDefinition {
 	out := clone(d)
-	out.Status = m.observe(d.Status, d.CreatedAt, d.ModifiedAt)
+	out.Status = m.observe(d.Status, d.Updated, d.ModifiedAt)
 
 	return out
 }
@@ -69,7 +69,7 @@ func (m *Mock) setAlertManager(workspaceID, data string, replace bool) (*driver.
 				return conflict(kindWorkspace, workspaceID, "alert manager definition already exists in workspace %s", workspaceID)
 			}
 
-			def.CreatedAt = w.AlertManager.CreatedAt
+			def.CreatedAt, def.Updated = w.AlertManager.CreatedAt, true
 		}
 
 		w.AlertManager = def

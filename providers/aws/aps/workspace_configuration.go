@@ -42,7 +42,7 @@ func configurationOf(w *driver.Workspace) *driver.WorkspaceConfiguration {
 func (m *Mock) viewConfiguration(w *driver.Workspace, cfg *driver.WorkspaceConfiguration) *driver.WorkspaceConfiguration {
 	out := copyConfiguration(cfg)
 	if cfg.ModifiedAt.After(w.CreatedAt) {
-		out.Status = m.observe(cfg.Status, w.CreatedAt, cfg.ModifiedAt)
+		out.Status = m.observe(cfg.Status, true, cfg.ModifiedAt)
 	}
 
 	return out
