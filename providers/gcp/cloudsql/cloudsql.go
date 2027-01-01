@@ -813,6 +813,7 @@ func (m *Mock) releaseDatabase(ctx context.Context, key string, backing *rdsdriv
 
 	dbengine.Release(ctx, m.opts.DatabaseEngine, backing, func(id string, err error) {
 		dropped = false
+
 		m.opts.EngineTeardownFailed(id, err)
 	})
 
