@@ -204,7 +204,9 @@ func (m *Mock) UpdateGen2Function(
 
 	// The engine goes first: a Cloud Run revision cannot be taken back, the
 	// portable function can. NotFound when it was deleted through the Go library.
-	revert, err := m.redeploy(ctx, name, gen2Config(name, next, code))
+	cfg := gen2Config(name, next, code)
+
+	revert, err := m.redeploy(ctx, name, &cfg)
 	if err != nil {
 		return nil, err
 	}
