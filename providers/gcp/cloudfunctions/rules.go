@@ -7,6 +7,7 @@ import (
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -524,7 +525,32 @@ func checkGen1Deploy(meta *driver.Gen1Metadata) error {
 		}
 	}
 
+	if err := checkGen1Timeout(meta.Timeout); err != nil {
+		return err
+	}
+
 	return checkGen1Limits(gen1Limits{minInstances: meta.MinInstances, maxInstances: meta.MaxInstances})
+}
+
+// gen1TimeoutPattern is a protobuf JSON Duration that is not negative.
+var gen1TimeoutPattern = regexp.MustCompile(`^[0-9]+(\.[0-9]{1,9})?s$`)
+
+// checkGen1Timeout rejects a timeout of the metadata that is no Duration in the
+// published range. An empty one is unset.
+func checkGen1Timeout(timeout string) error {
+	if timeout == "" {
+		return nil
+	}
+
+	if gen1TimeoutPattern.MatchString(timeout) {
+		seconds, err := strconv.ParseFloat(strings.TrimSuffix(timeout, "s"), 64)
+		if err == nil && seconds <= maxGen1TimeoutSeconds {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"function.timeout: invalid value %q, must be a duration of at most %ds.", timeout, maxGen1TimeoutSeconds)
 }
 
 // gen1Sources lists the members of the v1 source oneof meta sets.

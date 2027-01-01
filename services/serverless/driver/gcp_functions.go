@@ -34,6 +34,9 @@ type GCPFunctions interface {
 	// PutGen1Metadata is the last step of a 1st gen create. It fills in what the
 	// caller left unset.
 	PutGen1Metadata(ctx context.Context, name string, meta Gen1Metadata) error
+	// HoldGen1Function holds the function for one patch until release is called,
+	// so the check, the deploy and the metadata of two patches never mix.
+	HoldGen1Function(ctx context.Context, name string) (release func())
 	// BumpGen1Metadata is the last step of a 1st gen update: it merges meta
 	// under mask and starts the next version with a build of its own.
 	BumpGen1Metadata(ctx context.Context, name string, meta Gen1Metadata, mask []string) error

@@ -14,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	rundrv "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
@@ -657,4 +658,211 @@ func TestDefaultServiceAccount(t *testing.T) {
 		requireNoError(t, err)
 		assertEqual(t, "projects/"+project+"/serviceAccounts/"+number+"-compute@developer.gserviceaccount.com", got)
 	}
+}
+
+// TestGen1ConcurrentPatchesKeepEveryField: a patch of one field does not undo a
+// concurrent patch of another.
+func TestGen1ConcurrentPatchesKeepEveryField(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	for range 200 {
+		requireNoError(t, m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{}))
+
+		var wg sync.WaitGroup
+
+		for field, patch := range map[string]driver.Gen1Metadata{
+			"description": {Description: "d"}, "maxInstances": {MaxInstances: 7}, "vpcConnector": {VPCConnector: "v"},
+		} {
+			wg.Add(1)
+
+			go func() {
+				defer wg.Done()
+
+				if err := m.BumpGen1Metadata(context.Background(), testName, patch, []string{field}); err != nil {
+					t.Errorf("bump: %v", err)
+				}
+			}()
+		}
+
+		wg.Wait()
+
+		got, err := m.Gen1Metadata(ctx, testName)
+		requireNoError(t, err)
+
+		if got.Description != "d" || got.MaxInstances != 7 || got.VPCConnector != "v" {
+			t.Fatalf("a patch was lost: %+v", got)
+		}
+	}
+}
+
+// TestGen1HoldFunction lets one patch of a function run at a time.
+func TestGen1HoldFunction(t *testing.T) {
+	m := New(config.NewOptions())
+	release := m.HoldGen1Function(t.Context(), testName)
+	held := make(chan struct{})
+
+	go func() {
+		defer m.HoldGen1Function(context.Background(), testName)()
+
+		close(held)
+	}()
+
+	select {
+	case <-held:
+		t.Fatal("a second patch holds the function")
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	release()
+	<-held
+}
+
+// TestGen1MetadataTimeout applies the timeout rules to the metadata, and clears
+// a fraction when a mask names a timeout the patch does not carry.
+func TestGen1MetadataTimeout(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	requireNoError(t, m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{Timeout: "59.5s"}))
+
+	for _, bad := range []string{"540.5s", "-1s", "soon", "1e2s"} {
+		assertCode(t, cerrors.InvalidArgument, m.PutGen1Metadata(ctx, testName, driver.Gen1Metadata{Timeout: bad}))
+		assertCode(t, cerrors.InvalidArgument,
+			m.BumpGen1Metadata(ctx, testName, driver.Gen1Metadata{Timeout: bad}, []string{"timeout"}))
+	}
+
+	got, err := m.Gen1Metadata(ctx, testName)
+	requireNoError(t, err)
+	assertEqual(t, "59.500s", got.Timeout)
+	assertEqual(t, int64(1), got.Version)
+
+	requireNoError(t, m.BumpGen1Metadata(ctx, testName, driver.Gen1Metadata{}, []string{"timeout"}))
+
+	got, err = m.Gen1Metadata(ctx, testName)
+	requireNoError(t, err)
+	assertEqual(t, "", got.Timeout)
+}
+
+// TestGen2PatchKeepsGenerationAndClearsSecrets: a patch keeps every digit of the
+// generation, and empty secret lists clear without a mask.
+func TestGen2PatchKeepsGenerationAndClearsSecrets(t *testing.T) {
+	const generation = int64(9007199254740993)
+
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	in := gen2Input()
+	in.BuildConfig.Source.StorageSource.Generation = generation
+	in.ServiceConfig.SecretEnvironmentVariables = []driver.Gen2SecretEnv{{Key: "K", Secret: "s"}}
+	in.ServiceConfig.SecretVolumes = []driver.Gen2SecretVolume{{MountPath: "/s", Secret: "s"}}
+	_, err := m.CreateGen2Function(ctx, testName, in)
+	requireNoError(t, err)
+
+	got, err := m.UpdateGen2Function(ctx, testName, driver.Gen2Function{ServiceConfig: &driver.Gen2ServiceConfig{
+		SecretEnvironmentVariables: []driver.Gen2SecretEnv{}, SecretVolumes: []driver.Gen2SecretVolume{},
+	}}, nil)
+	requireNoError(t, err)
+	assertEqual(t, generation, got.BuildConfig.Source.StorageSource.Generation)
+	assertEqual(t, 0, len(got.ServiceConfig.SecretEnvironmentVariables))
+	assertEqual(t, 0, len(got.ServiceConfig.SecretVolumes))
+}
+
+// TestGen2EngineFollowsPatch: new settings deploy the kept package again, and a
+// source without code takes the function out of the engine.
+func TestGen2EngineFollowsPatch(t *testing.T) {
+	ctx := t.Context()
+	engine := newFakeEngine()
+	opts := config.NewOptions(config.WithFunctionEngine(engine))
+	objects := gcs.New(opts)
+	m := New(opts)
+	m.SetObjects(objects)
+
+	requireNoError(t, objects.CreateBucket(ctx, "sources"))
+	requireNoError(t, objects.PutObject(ctx, "sources", "fn.zip", []byte("zip"), "application/zip", nil))
+
+	_, err := m.CreateGen2Function(ctx, testName, gen2Input())
+	requireNoError(t, err)
+	requireNoError(t, objects.DeleteObject(ctx, "sources", "fn.zip"))
+	delete(engine.deployed, testName)
+
+	_, err = m.UpdateGen2Function(ctx, testName,
+		driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{EntryPoint: "Other"}}, []string{"buildConfig.entryPoint"})
+	requireNoError(t, err)
+	assertEqual(t, "zip", string(engine.deployed[testName]))
+
+	_, err = m.UpdateGen2Function(ctx, testName, driver.Gen2Function{BuildConfig: &driver.Gen2BuildConfig{
+		Source: &driver.Gen2Source{RepoSource: &driver.Gen2RepoSource{RepoName: "r", BranchName: "m"}},
+	}}, []string{"buildConfig.source"})
+	requireNoError(t, err)
+
+	if !slices.Contains(engine.removed, testName) {
+		t.Errorf("the old deployment stayed: removed %v", engine.removed)
+	}
+
+	out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: testName, Payload: []byte(`{"echo":1}`)})
+	requireNoError(t, err)
+	assertEqual(t, `{"echo":1}`, string(out.Payload))
+}
+
+func TestGen2GitURIRefused(t *testing.T) {
+	m := New(config.NewOptions())
+
+	in := gen2Input()
+	in.BuildConfig.Source = &driver.Gen2Source{GitURI: "https://github.com/o/r"}
+	_, err := m.CreateGen2Function(t.Context(), testName, in)
+	assertCode(t, cerrors.InvalidArgument, err)
+}
+
+// TestGen2UploadBucket: a second upload replaces the bytes held for the token,
+// and a bucket of another project takes no upload.
+func TestGen2UploadBucket(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+
+	token, _, err := m.GenerateGen2UploadURL(ctx, "p1")
+	requireNoError(t, err)
+	requireNoError(t, m.PutUpload(ctx, token, []byte("old")))
+
+	objects := gcs.New(config.NewOptions())
+	m.SetObjects(objects)
+	requireNoError(t, m.PutUpload(ctx, token, []byte("new")))
+
+	if code, takeErr := m.TakeUpload(ctx, token); takeErr == nil {
+		t.Errorf("the slot still holds %q", code)
+	}
+
+	token, source, err := m.GenerateGen2UploadURL(ctx, "victim")
+	requireNoError(t, err)
+	requireNoError(t, objects.CreateBucket(scope.WithProject(ctx, "other"), source.Bucket))
+	assertCode(t, cerrors.PermissionDenied, m.PutUpload(ctx, token, []byte("zip")))
+
+	if _, err = objects.GetObject(ctx, source.Bucket, source.Object); !cerrors.IsNotFound(err) {
+		t.Errorf("object in the other project's bucket: %v, want NotFound", err)
+	}
+}
+
+// TestPubsubDeliveryStaysInTheProject: a trigger on a topic of one project gets
+// no message of the same topic id in another.
+func TestPubsubDeliveryStaysInTheProject(t *testing.T) {
+	ctx := t.Context()
+	m := New(config.NewOptions())
+	calls := map[string]int{}
+
+	for _, project := range []string{"p1", "p2"} {
+		name := "projects/" + project + "/locations/us-central1/functions/f"
+		_, err := m.CreateFunction(ctx, driver.FunctionConfig{Name: name, Runtime: "go126"})
+		requireNoError(t, err)
+		requireNoError(t, m.PutGen1Metadata(ctx, name, driver.Gen1Metadata{EventTrigger: &driver.Gen1EventTrigger{
+			EventType: "google.pubsub.topic.publish", Resource: "projects/" + project + "/topics/t",
+		}}))
+		m.RegisterHandler(name, func(context.Context, []byte) ([]byte, error) {
+			calls[project]++
+			return nil, nil
+		})
+	}
+
+	m.InvokeForTopic(ctx, "p1", "t", []byte(`{}`))
+	assertEqual(t, 1, calls["p1"])
+	assertEqual(t, 0, calls["p2"])
 }

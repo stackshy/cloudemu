@@ -384,3 +384,36 @@ func TestSDKGen1GenerateDownloadURL(t *testing.T) {
 		wantAPIError(t, err, http.StatusNotFound)
 	}
 }
+
+// TestDownloadURLKeepsItsVersion: a URL made for a version does not serve the
+// source of a later one.
+func TestDownloadURLKeepsItsVersion(t *testing.T) {
+	ts, _, cloud := newArchiveServer(t)
+
+	if err := cloud.GCS.CreateBucket(context.Background(), "src"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	putSource(t, cloud, "first")
+
+	if code := createFromArchive(t, ts, "gen1", "h", "gs://src/fn.zip"); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	out, err := v1Client(t, ts.URL).Projects.Locations.Functions.GenerateDownloadUrl(
+		functionName("gen1"), &cloudfunctions.GenerateDownloadUrlRequest{VersionId: 1}).Do()
+	if err != nil {
+		t.Fatalf("GenerateDownloadUrl: %v", err)
+	}
+
+	putSource(t, cloud, "second")
+
+	if code, body := send(t, http.MethodPatch, ts.URL+functionsPath+"/gen1?updateMask=sourceArchiveUrl",
+		`{"sourceArchiveUrl":"gs://src/fn.zip"}`); code != http.StatusOK {
+		t.Fatalf("patch = %d %s", code, body)
+	}
+
+	if code, body := send(t, http.MethodGet, out.DownloadUrl, ""); code != http.StatusNotFound {
+		t.Errorf("old URL = %d %q, want 404", code, body)
+	}
+}

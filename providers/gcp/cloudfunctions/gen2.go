@@ -211,18 +211,23 @@ func (m *Mock) UpdateGen2Function(
 		return nil, err
 	}
 
-	if err = m.deployRun(ctx, id, next); err != nil {
+	// A new source without code, such as a repository, leaves no archive and
+	// nothing in the engine.
+	if replaced && len(code) == 0 {
+		err = m.dropSource(ctx, name)
+	}
+
+	if err == nil {
+		err = m.deployRun(ctx, id, next)
+	}
+
+	if err != nil {
 		revert()
 
 		return nil, err
 	}
 
 	deployed = true
-
-	// A new source without code, such as a repository, leaves no archive.
-	if replaced && len(code) == 0 {
-		m.dropSource(name)
-	}
 
 	m.gen2.Set(name, *next)
 	out := next.Clone()
@@ -334,12 +339,14 @@ func checkGen2Source(fn *driver.Gen2Function) error {
 		set = append(set, fieldRepoSource)
 	}
 
+	// The v2 API takes gitUri for 1st gen functions only.
 	if source.GitURI != "" {
-		set = append(set, fieldGitURI)
+		return cerrors.New(cerrors.InvalidArgument,
+			"function.build_config.source.git_uri: this source is valid only for 1st gen functions.")
 	}
 
 	return checkSource("function.build_config.source", "source",
-		[]string{fieldStorageSource, fieldRepoSource, fieldGitURI}, set)
+		[]string{fieldStorageSource, fieldRepoSource}, set)
 }
 
 // patchedSource reads the code of a patch that writes the source, and reports

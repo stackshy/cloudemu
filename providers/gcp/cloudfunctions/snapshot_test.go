@@ -143,7 +143,7 @@ func TestSnapshotFunctionSource(t *testing.T) {
 		t.Errorf("source of a missing function: %v, want NotFound", err)
 	}
 
-	src.dropSource("fn1")
+	src.dropSource(t.Context(), "fn1")
 
 	if _, err := src.FunctionSource(ctx, "fn1"); !cerrors.IsNotFound(err) {
 		t.Errorf("source after a drop: %v, want NotFound", err)

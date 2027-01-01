@@ -4,9 +4,10 @@ import (
 	"context"
 	"net/http"
 	"strconv"
-
-	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
+
+// paramVersionID is the query parameter of a download URL made for a version.
+const paramVersionID = "versionId"
 
 // generateDownloadURLV2 serves the v2 functions:generateDownloadUrl. The URL
 // points back at this server's downloadSource action, as the upload URL does at
@@ -22,7 +23,7 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	writeDownloadURL(w, r, p.fullName())
+	writeDownloadURL(w, r, p.fullName(), 0)
 }
 
 // generateDownloadURL serves the v1 functions:generateDownloadUrl, which knows
@@ -48,12 +49,7 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 	}
 
 	if err == nil && req.VersionID != 0 {
-		var meta *sdrv.Gen1Metadata
-
-		if meta, err = h.gcp.Gen1Metadata(r.Context(), name); err == nil {
-			err = h.gcp.CheckFunctionRevision(name,
-				strconv.FormatInt(int64(req.VersionID), 10), strconv.FormatInt(meta.Version, 10))
-		}
+		err = h.checkRevision(r.Context(), name, strconv.FormatInt(int64(req.VersionID), 10))
 	}
 
 	if err != nil {
@@ -61,11 +57,26 @@ func (h *Handler) generateDownloadURL(w http.ResponseWriter, r *http.Request, p 
 		return
 	}
 
-	writeDownloadURL(w, r, p.fullName())
+	writeDownloadURL(w, r, p.fullName(), int64(req.VersionID))
 }
 
-func writeDownloadURL(w http.ResponseWriter, r *http.Request, name string) {
+// checkRevision checks that version is the one the function is at.
+func (h *Handler) checkRevision(ctx context.Context, name, version string) error {
+	meta, err := h.gcp.Gen1Metadata(ctx, name)
+	if err != nil {
+		return err
+	}
+
+	return h.gcp.CheckFunctionRevision(name, version, strconv.FormatInt(meta.Version, 10))
+}
+
+// writeDownloadURL answers with the URL of the source of name. A URL made for a
+// version serves that version only.
+func writeDownloadURL(w http.ResponseWriter, r *http.Request, name string, version int64) {
 	downloadURL := requestScheme(r) + "://" + r.Host + "/v1/" + name + ":" + actionDownloadSource
+	if version != 0 {
+		downloadURL += "?" + paramVersionID + "=" + strconv.FormatInt(version, 10)
+	}
 
 	writeJSON(w, http.StatusOK, downloadURLResponse{DownloadURL: downloadURL})
 }
@@ -76,6 +87,17 @@ func (h *Handler) downloadSource(w http.ResponseWriter, r *http.Request, p v2Pat
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
+	}
+
+	// No patch runs between the version check and the read.
+	release := h.gcp.HoldGen1Function(r.Context(), p.fullName())
+	defer release()
+
+	if version := r.URL.Query().Get(paramVersionID); version != "" {
+		if err := h.checkRevision(r.Context(), p.fullName(), version); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	archive, err := h.sourceArchive(r.Context(), p)

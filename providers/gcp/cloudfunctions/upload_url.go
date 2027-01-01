@@ -171,8 +171,11 @@ func (m *Mock) PutUpload(ctx context.Context, token string, code []byte) error {
 			return err
 		}
 
-		// The bucket holds the bytes, so the slot stays empty.
+		// The bucket holds the bytes, so the slot stays empty, also of an earlier
+		// upload.
 		if stored {
+			m.uploads.replace(token, memstore.Body{})
+
 			return nil
 		}
 	}
@@ -197,11 +200,40 @@ func (m *Mock) storeUpload(ctx context.Context, project, token string, code []by
 	switch {
 	case cerrors.IsInvalidArgument(err):
 		return false, nil
-	case err != nil && !cerrors.IsAlreadyExists(err):
+	case cerrors.IsAlreadyExists(err):
+		if err := m.checkUploadBucket(ctx, project, target.Bucket); err != nil {
+			return false, err
+		}
+	case err != nil:
 		return false, err
 	}
 
 	return true, m.objects.PutObject(ctx, target.Bucket, target.Object, code, "application/zip", nil)
+}
+
+// bucketOwner is an ObjectStore that knows the project of a bucket.
+type bucketOwner interface {
+	BucketProject(ctx context.Context, name string) (string, error)
+}
+
+// checkUploadBucket refuses the upload bucket of a project when another project
+// holds its name.
+func (m *Mock) checkUploadBucket(ctx context.Context, project, bucket string) error {
+	store, ok := m.objects.(bucketOwner)
+	if !ok {
+		return nil
+	}
+
+	owner, err := store.BucketProject(ctx, bucket)
+	if err != nil {
+		return err
+	}
+
+	if owner != "" && owner != project {
+		return cerrors.Newf(cerrors.PermissionDenied, "bucket %s belongs to another project", bucket)
+	}
+
+	return nil
 }
 
 // TakeUpload implements driver.SourceUploads.

@@ -247,12 +247,7 @@ func restoreUploads(seg snapshot.Segment, saved []uploadSnapshot) ([]sourceUploa
 // restoreFuncs reinstates each promoted funcData. The handler stays nil until the
 // host re-registers it. The caller holds m.mu.
 func (m *Mock) restoreFuncs(seg snapshot.Segment, funcs map[string]*funcSnapshot) error {
-	for key, fs := range funcs {
-		name := key
-		if name != key {
-			fs.Info.ARN = name
-		}
-
+	for name, fs := range funcs {
 		fd := funcData{
 			info: fs.Info, engineBacked: fs.EngineBacked,
 			nextVersion: fs.NextVersion, concurrency: fs.Concurrency, framework: fs.Framework,

@@ -29,7 +29,7 @@ func TestDeployNeedsOneSource(t *testing.T) {
 		v1None   = "function: a source is required to deploy a function, " +
 			"set one of sourceArchiveUrl, sourceRepository, sourceUploadUrl."
 		v2None = "function.build_config.source: a source is required to deploy a function, " +
-			"set one of storageSource, repoSource, gitUri."
+			"set one of storageSource, repoSource."
 	)
 
 	v2Body := func(build string) string {

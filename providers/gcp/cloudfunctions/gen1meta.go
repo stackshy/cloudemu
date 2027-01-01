@@ -42,21 +42,33 @@ func (m *Mock) BumpGen1Metadata(ctx context.Context, name string, meta driver.Ge
 
 	patch := meta.Clone()
 
-	merged, err := m.mergedGen1(ctx, name, &patch, newUpdateMask(mask))
-	if err != nil {
+	// A refused patch writes nothing, not even the metadata of a first version.
+	if _, err = m.mergedGen1(ctx, name, &patch, newUpdateMask(mask)); err != nil {
 		return err
 	}
 
 	m.gen1.SetIfAbsent(name, firstGen1(driver.Gen1Metadata{}, name, id.project))
-	m.gen1.Update(name, func(cur driver.Gen1Metadata) driver.Gen1Metadata {
+
+	// The merge reads and writes in one step, so a concurrent patch is not lost.
+	_, err = m.gen1.Mutate(name, func(cur *driver.Gen1Metadata) error {
+		merged, mergeErr := mergeAndCheckGen1(cur, &patch, newUpdateMask(mask))
+		if mergeErr != nil {
+			return mergeErr
+		}
+
 		merged.Name, merged.Version, merged.BuildID = name, cur.Version+1, newBuildID()
-		return merged
+		*cur = merged
+
+		return nil
 	})
+	if err != nil {
+		return err
+	}
 
 	// The archive of the previous source is not the one of a repository source.
 	applied := maskedSource(&patch, newUpdateMask(mask))
 	if applied.SourceRepository != nil && applied.SourceRepository.URL != "" {
-		m.dropSource(name)
+		return m.dropSource(ctx, name)
 	}
 
 	return nil
@@ -69,6 +81,15 @@ func (m *Mock) mergedGen1(
 ) (driver.Gen1Metadata, error) {
 	stored, err := m.Gen1Metadata(ctx, name)
 	if err != nil {
+		return driver.Gen1Metadata{}, err
+	}
+
+	return mergeAndCheckGen1(stored, patch, mask)
+}
+
+// mergeAndCheckGen1 applies patch to a copy of stored and checks the result.
+func mergeAndCheckGen1(stored, patch *driver.Gen1Metadata, mask updateMask) (driver.Gen1Metadata, error) {
+	if err := checkGen1Timeout(patch.Timeout); err != nil {
 		return driver.Gen1Metadata{}, err
 	}
 
@@ -87,6 +108,14 @@ func (m *Mock) mergedGen1(
 	}
 
 	return merged, nil
+}
+
+// HoldGen1Function implements driver.GCPFunctions. A patch is checked, deployed
+// and recorded in three calls; holding the function makes them one step.
+//
+//cloudemu:nointercept serialises the patches of one function; no Cloud Functions operation
+func (m *Mock) HoldGen1Function(ctx context.Context, name string) (release func()) {
+	return m.gen1Patches.HoldKeys(ctx, name)
 }
 
 // PrepareGen1Update implements driver.GCPFunctions.

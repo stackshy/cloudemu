@@ -71,18 +71,20 @@ type funcData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
-	funcs      *memstore.Store[funcData]
-	gen1       *memstore.Store[driver.Gen1Metadata] // by full resource name, like gen2
-	gen2       *memstore.Store[driver.Gen2Function]
-	deploys    idempotency.Keys // short names of the 2nd gen functions being deployed
-	run        RunServices      // optional: Cloud Run, where 2nd gen functions run
-	layers     *memstore.Store[*layerData]
-	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
-	opts       *config.Options
-	handlersMu sync.RWMutex
-	handlers   map[string]driver.HandlerFunc
-	monitoring mondriver.Monitoring
-	logs       logdriver.Logging // optional: Cloud Logging sink for invocation logs
+	funcs   *memstore.Store[funcData]
+	gen1    *memstore.Store[driver.Gen1Metadata] // by full resource name, like gen2
+	gen2    *memstore.Store[driver.Gen2Function]
+	deploys idempotency.Keys // short names of the 2nd gen functions being deployed
+	// gen1Patches holds the 1st gen functions being patched.
+	gen1Patches idempotency.Keys
+	run         RunServices // optional: Cloud Run, where 2nd gen functions run
+	layers      *memstore.Store[*layerData]
+	mappings    *memstore.Store[*driver.EventSourceMappingInfo]
+	opts        *config.Options
+	handlersMu  sync.RWMutex
+	handlers    map[string]driver.HandlerFunc
+	monitoring  mondriver.Monitoring
+	logs        logdriver.Logging // optional: Cloud Logging sink for invocation logs
 	// mu guards PublishVersion's read-modify-write on funcData, and claiming a
 	// function name.
 	mu      sync.Mutex
@@ -323,12 +325,14 @@ func (m *Mock) redeploy(ctx context.Context, name string, cfg *driver.FunctionCo
 		return nil, err
 	}
 
-	return func() { m.revertDeploy(context.WithoutCancel(ctx), key, &old, len(cfg.Code) > 0) }, nil
+	return func() { m.revertDeploy(context.WithoutCancel(ctx), key, &old) }, nil
 }
 
-// revertDeploy restores the settings and package of old, and deploys that
-// package again when the engine got another one.
-func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData, redeployed bool) {
+// revertDeploy restores the settings and package of old, and puts the engine
+// back to them.
+func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData) {
+	now, _ := m.funcs.Get(key)
+
 	m.funcs.Update(key, func(cur funcData) funcData {
 		cur.info, cur.engineBacked = old.info, old.engineBacked
 		cur.code, cur.framework = old.code, old.framework
@@ -336,13 +340,16 @@ func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData, rede
 		return cur
 	})
 
-	if !redeployed {
+	// Best effort: the caller reports the failure that led here.
+	if !old.engineBacked {
+		if now.engineBacked {
+			_ = funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+		}
+
 		return
 	}
 
-	// Best effort: the caller reports the failure that led here.
-	if !old.engineBacked {
-		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+	if old.code.Len() == 0 {
 		return
 	}
 
@@ -352,18 +359,33 @@ func (m *Mock) revertDeploy(ctx context.Context, key string, old *funcData, rede
 	})
 }
 
-// dropSource forgets the deployment package of a function, for a deploy from a
-// source that has none.
-func (m *Mock) dropSource(name string) {
-	key, _, err := m.lookup(name)
+// dropSource forgets the deployment package of a function and takes it out of
+// the engine, for a deploy from a source that has none.
+func (m *Mock) dropSource(ctx context.Context, name string) error {
+	key, fd, err := m.lookup(name)
 	if err != nil {
-		return
+		return nil // deleted meanwhile
+	}
+
+	if fd.engineBacked {
+		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
+			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
+		}
 	}
 
 	m.funcs.Update(key, func(cur funcData) funcData {
-		cur.code, cur.framework = memstore.Body{}, ""
+		cur.code, cur.framework, cur.engineBacked = memstore.Body{}, "", false
 		return cur
 	})
+
+	return nil
+}
+
+// changesExecution reports whether the engine runs a function differently with
+// the settings of next.
+func changesExecution(cur, next *driver.FunctionInfo) bool {
+	return cur.Runtime != next.Runtime || cur.Handler != next.Handler || cur.Timeout != next.Timeout ||
+		!maps.Equal(cur.Environment, next.Environment)
 }
 
 func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
@@ -422,11 +444,17 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 	// snapshot read above; the write-back below is what must be atomic.
 	backed := fd.engineBacked
 	deployed := false
+	code, framework := cfg.Code, cfg.Framework
 
-	if len(cfg.Code) > 0 {
+	// New settings of a deployed function need the kept package deployed again.
+	if len(code) == 0 && fd.engineBacked && fd.code.Len() > 0 && changesExecution(&fd.info, &info) {
+		code, framework = fd.code.Bytes(), fd.framework
+	}
+
+	if len(code) > 0 {
 		backed, err = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
-			Name: key, Runtime: info.Runtime, Handler: info.Handler, Framework: cfg.Framework,
-			Code: cfg.Code, Environment: info.Environment, Timeout: info.Timeout,
+			Name: key, Runtime: info.Runtime, Handler: info.Handler, Framework: framework,
+			Code: code, Environment: info.Environment, Timeout: info.Timeout,
 		})
 		if err != nil {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", info.Name, err)
@@ -448,7 +476,7 @@ func (m *Mock) updateFunction(ctx context.Context, name string, cfg driver.Funct
 
 		if deployed {
 			cur.engineBacked = backed
-			cur.code, cur.framework = memstore.NewBody(cfg.Code), cfg.Framework
+			cur.code, cur.framework = memstore.NewBody(code), framework
 		}
 
 		result = cur.Clone().info

@@ -1,6 +1,7 @@
 package cloudfunctions
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"slices"
@@ -102,8 +103,12 @@ func jsonFields(fn *driver.Gen2Function) (map[string]any, error) {
 		return nil, cerrors.Newf(cerrors.Internal, "encode function: %v", err)
 	}
 
+	// Numbers stay as written: a float64 cannot hold every int64 generation.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
 	var fields map[string]any
-	if err := json.Unmarshal(raw, &fields); err != nil {
+	if err := dec.Decode(&fields); err != nil {
 		return nil, cerrors.Newf(cerrors.Internal, "decode function: %v", err)
 	}
 
@@ -241,7 +246,7 @@ func finishGen2Patch(out, cur, patch *driver.Gen2Function, mask updateMask) {
 	}
 }
 
-// keepEmptyMaps applies the empty maps of an unmasked patch, which clear what
+// keepEmptyMaps applies the empty maps and secret lists of an unmasked patch, which clear what
 // the function had.
 func keepEmptyMaps(out, patch *driver.Gen2Function) {
 	if patch.Labels != nil && len(patch.Labels) == 0 {
@@ -255,6 +260,18 @@ func keepEmptyMaps(out, patch *driver.Gen2Function) {
 
 	if sc := patch.ServiceConfig; sc != nil && sc.EnvironmentVariables != nil && len(sc.EnvironmentVariables) == 0 {
 		out.ServiceConfig.EnvironmentVariables = sc.EnvironmentVariables
+	}
+
+	keepEmptySecrets(out.ServiceConfig, orEmpty(patch.ServiceConfig))
+}
+
+func keepEmptySecrets(out, patch *driver.Gen2ServiceConfig) {
+	if patch.SecretEnvironmentVariables != nil && len(patch.SecretEnvironmentVariables) == 0 {
+		out.SecretEnvironmentVariables = patch.SecretEnvironmentVariables
+	}
+
+	if patch.SecretVolumes != nil && len(patch.SecretVolumes) == 0 {
+		out.SecretVolumes = patch.SecretVolumes
 	}
 }
 
@@ -283,7 +300,8 @@ func mergeGen1(dst, src *driver.Gen1Metadata, mask updateMask) {
 	apply(nil, "serviceAccountEmail", &dst.ServiceAccountEmail, src.ServiceAccountEmail)
 	apply(nil, "ingressSettings", &dst.IngressSettings, src.IngressSettings)
 	apply(nil, "dockerRegistry", &dst.DockerRegistry, src.DockerRegistry)
-	apply(nil, "timeout", &dst.Timeout, src.Timeout)
+	// A mask that names the timeout and sends none clears it.
+	apply(mask, "timeout", &dst.Timeout, src.Timeout)
 	apply(mask, "description", &dst.Description, src.Description)
 	apply(mask, "vpcConnector", &dst.VPCConnector, src.VPCConnector)
 	apply(mask, "vpcConnectorEgressSettings", &dst.VPCConnectorEgressSettings, src.VPCConnectorEgressSettings)
