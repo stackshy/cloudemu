@@ -619,11 +619,13 @@ type PrivateDNS interface {
 		rs pddriver.RecordSet) (stored *pddriver.RecordSet, created bool, err error)
 	DeleteRecordSet(ctx context.Context, rg, zone, recordType, name string) error
 	// ListPrivateZones and ListVirtualNetworkLinks enumerate the zone links
-	// a virtual network delete cascades to; DeleteVirtualNetworkLink
-	// removes one link.
+	// a virtual network delete cascades to; DeleteVirtualNetworkLinkMatching
+	// removes one link only while its current virtual network still matches.
 	ListPrivateZones(ctx context.Context, rg string) ([]pddriver.PrivateZone, error)
 	ListVirtualNetworkLinks(ctx context.Context, rg, zone string) ([]pddriver.VirtualNetworkLink, error)
-	DeleteVirtualNetworkLink(ctx context.Context, rg, zone, name string) error
+	DeleteVirtualNetworkLinkMatching(
+		ctx context.Context, rg, zone, name string, match func(virtualNetworkID string) bool,
+	) bool
 }
 
 // VMPower is where effective routes read the power state of the virtual

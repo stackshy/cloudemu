@@ -499,3 +499,120 @@ func TestDeleteVPCRemovesPrivateDNSLinks(t *testing.T) {
 
 	require.NoError(t, dns.DeletePrivateZone(ctx, linkRG, linkZone))
 }
+
+// TestDeleteVPCRemovesPrivateDNSLinkFromOtherSubscription proves the sweep
+// matches a link the way link creation accepts one: by resource group, type
+// and name, ignoring the subscription. A link stored under another
+// subscription (created through the server) still goes away with its vnet
+// when the delete runs under a different default account.
+func TestDeleteVPCRemovesPrivateDNSLinkFromOtherSubscription(t *testing.T) {
+	ctx := context.Background()
+	m, dns := newDNSMock(t, linkZone)
+
+	vn, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{
+		armVNetNameTag: "vn-one", armVNetRGTag: linkRG,
+	}})
+	require.NoError(t, err)
+
+	otherSubID := "/subscriptions/sub-other/resourceGroups/" + linkRG +
+		"/providers/Microsoft.Network/virtualNetworks/vn-one"
+
+	reg := false
+
+	_, _, err = dns.CreateOrUpdateVirtualNetworkLink(ctx, linkRG, linkZone, "l1",
+		pddriver.VirtualNetworkLink{VirtualNetworkID: otherSubID, RegistrationEnabled: &reg})
+	require.NoError(t, err)
+
+	require.NoError(t, m.DeleteVPC(ctx, vn.ID))
+
+	_, err = dns.GetVirtualNetworkLink(ctx, linkRG, linkZone, "l1")
+	assert.True(t, cerrors.IsNotFound(err), "link from another subscription still stored: %v", err)
+
+	require.NoError(t, dns.DeletePrivateZone(ctx, linkRG, linkZone))
+}
+
+// recreatingDNS rewrites link l1 to target the first time a sweep lists the
+// zone's links, returning the stale listing: the sweep must not delete the
+// replacement, which now points at a live network.
+type recreatingDNS struct {
+	*privatedns.Mock
+
+	target string
+	done   bool
+}
+
+func (d *recreatingDNS) ListVirtualNetworkLinks(
+	ctx context.Context, rg, zone string,
+) ([]pddriver.VirtualNetworkLink, error) {
+	links, err := d.Mock.ListVirtualNetworkLinks(ctx, rg, zone)
+	if err != nil || d.done {
+		return links, err
+	}
+
+	for _, l := range links {
+		if l.Name != "l1" {
+			continue
+		}
+
+		d.done = true
+
+		// Another caller deletes l1 (to the vnet being deleted) and
+		// recreates it pointing at a live vnet, after the sweep listed it.
+		_ = d.Mock.DeleteVirtualNetworkLink(ctx, rg, zone, "l1")
+
+		reg := false
+
+		_, _, _ = d.Mock.CreateOrUpdateVirtualNetworkLink(ctx, rg, zone, "l1",
+			pddriver.VirtualNetworkLink{VirtualNetworkID: d.target, RegistrationEnabled: &reg})
+
+		break
+	}
+
+	return links, err
+}
+
+// TestDeleteVPCKeepsRecreatedPrivateDNSLink proves the sweep deletes a link
+// only while its current network is still the deleted vnet: a link rewritten
+// to a live vnet after the sweep listed it survives the vnet delete.
+func TestDeleteVPCKeepsRecreatedPrivateDNSLink(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	dns := privatedns.New(config.NewOptions())
+
+	_, _, err := dns.CreateOrUpdatePrivateZone(ctx, linkRG, linkZone, pddriver.PrivateZone{Location: "global"})
+	require.NoError(t, err)
+
+	makeVNet := func(name string) (driverID, armID string) {
+		t.Helper()
+
+		vn, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", Tags: map[string]string{
+			armVNetNameTag: name, armVNetRGTag: linkRG,
+		}})
+		require.NoError(t, err)
+
+		armID = m.vnetID(ctx, vn.ID)
+		require.NotEmpty(t, armID)
+
+		return vn.ID, armID
+	}
+
+	vn1, arm1 := makeVNet("vn-one")
+	_, arm3 := makeVNet("vn-three")
+
+	wrapped := &recreatingDNS{Mock: dns, target: arm3}
+	m.SetPrivateDNS(wrapped)
+
+	reg := false
+
+	_, _, err = dns.CreateOrUpdateVirtualNetworkLink(ctx, linkRG, linkZone, "l1",
+		pddriver.VirtualNetworkLink{VirtualNetworkID: arm1, RegistrationEnabled: &reg})
+	require.NoError(t, err)
+
+	require.NoError(t, m.DeleteVPC(ctx, vn1))
+
+	got, err := dns.GetVirtualNetworkLink(ctx, linkRG, linkZone, "l1")
+	require.NoError(t, err, "recreated link was deleted by the sweep")
+
+	assert.Equal(t, arm3, got.VirtualNetworkID)
+}
