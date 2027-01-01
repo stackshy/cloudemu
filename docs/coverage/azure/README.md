@@ -80,7 +80,7 @@ These are the Azure services CloudEmu has. Follow a link to see the operations. 
 - [Snapshots](./snapshots.md): 5 operations
 - [Sshpublickeys](./sshpublickeys.md): 7 operations
 - [Storageaccount](./storageaccount.md): 10 operations
-- [StreamAnalytics](./streamanalytics.md): 14 operations
+- [StreamAnalytics](./streamanalytics.md): 15 operations
 - [Subscriptions](./subscriptions.md): 4 operations
 - [Synapse](./synapse.md): 32 operations
 - [TableStorage](./tablestorage.md): 11 operations

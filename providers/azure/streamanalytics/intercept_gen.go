@@ -260,3 +260,20 @@ func (a *API) TestChild(ctx context.Context, sub string, rg string, job string, 
 		},
 		func(ctx context.Context) (string, error) { return a.Mock.TestChild(ctx, sub, rg, job, kind, name) })
 }
+
+func (a *API) UpdateChild(ctx context.Context, sub string, rg string, job string, kind string, name string, properties json.RawMessage) (driver.Child, error) {
+	ctx, done := lifecycle.Boundary(ctx)
+	defer done()
+
+	if a.chain == nil {
+		return a.Mock.UpdateChild(ctx, sub, rg, job, kind, name, properties)
+	}
+
+	return intercept.Call1(ctx, a.chain, config.Op{Service: "streamanalytics", Native: a.native, Operation: "UpdateChild", CanFail: true},
+		func() map[string]any {
+			return map[string]any{"sub": sub, "rg": rg, "job": job, "kind": kind, "name": name, "properties": properties}
+		},
+		func(ctx context.Context) (driver.Child, error) {
+			return a.Mock.UpdateChild(ctx, sub, rg, job, kind, name, properties)
+		})
+}

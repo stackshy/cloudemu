@@ -184,7 +184,7 @@ agents can read [`coverage.json`](./coverage.json).
 - `sshpublickeys`: Azure [Sshpublickeys](./azure/sshpublickeys.md) (7 operations)
 - `storage`: AWS [S3](./aws/s3.md), Azure [BlobStorage](./azure/blobstorage.md), GCP [GCS](./gcp/gcs.md), OCI [ObjectStorage](./oci/objectstorage.md) (35 operations)
 - `storageaccount`: Azure [Storageaccount](./azure/storageaccount.md) (10 operations)
-- `streamanalytics`: Azure [StreamAnalytics](./azure/streamanalytics.md) (14 operations)
+- `streamanalytics`: Azure [StreamAnalytics](./azure/streamanalytics.md) (15 operations)
 - `sts`: AWS [STS](./aws/sts.md) (8 operations)
 - `subscriptions`: Azure [Subscriptions](./azure/subscriptions.md) (4 operations)
 - `synapse`: Azure [Synapse](./azure/synapse.md) (32 operations)

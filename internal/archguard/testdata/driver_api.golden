@@ -6367,6 +6367,7 @@ services/streamanalytics/driver.StreamAnalytics.ScaleJob(context.Context, string
 services/streamanalytics/driver.StreamAnalytics.StartJob(context.Context, string, string, string, string, string) (StreamingJob, error)
 services/streamanalytics/driver.StreamAnalytics.StopJob(context.Context, string, string, string) (StreamingJob, error)
 services/streamanalytics/driver.StreamAnalytics.TestChild(context.Context, string, string, string, string, string) (string, error)
+services/streamanalytics/driver.StreamAnalytics.UpdateChild(context.Context, string, string, string, string, string, json.RawMessage) (Child, error)
 services/subscriptions/driver.Directory.State(context.Context, scope.Scope) (scope.State, bool)
 services/subscriptions/driver.Subscriptions.CreateSubscription(context.Context, string) (*Subscription, error)
 services/subscriptions/driver.Subscriptions.GetSubscription(context.Context, string) (*Subscription, error)

@@ -32424,6 +32424,10 @@
       {
         "name": "TestChild",
         "doc": "TestChild reports the datasource test status for a child."
+      },
+      {
+        "name": "UpdateChild",
+        "doc": "UpdateChild changes the properties the caller names and keeps the others, at every depth."
       }
     ],
     "providers": {
