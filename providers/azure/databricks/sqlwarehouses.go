@@ -190,11 +190,14 @@ func (m *Mock) EditSQLWarehouse(_ context.Context, workspaceID, id string, edit 
 		return err
 	}
 
-	_, err = m.warehouses.Mutate(ws.key(id), func(w *sqlWarehouse) error {
+	found, err := m.warehouses.Mutate(ws.key(id), func(w *sqlWarehouse) error {
 		w.edit(&edit)
 
 		return nil
 	})
+	if !found {
+		return errNoSuchWarehouse(id)
+	}
 
 	return err
 }
