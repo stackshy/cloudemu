@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 func TestSnapshotRoundTripSQL(t *testing.T) {
@@ -79,6 +80,7 @@ func TestSnapshotRestoreMaterializesMissingMasterDatabase(t *testing.T) {
 	if _, err := src.CreateCluster(ctx, rdsdriver.ClusterConfig{
 		ID:       "srv1",
 		Location: "westus2",
+		Scope:    scope.Scope{Subscription: "sub-1", ResourceGroup: "rg-1"},
 	}); err != nil {
 		t.Fatalf("create cluster: %v", err)
 	}
@@ -108,6 +110,9 @@ func TestSnapshotRestoreMaterializesMissingMasterDatabase(t *testing.T) {
 	assertEqual(t, masterDatabaseMaxSizeBytes, master.MaxSizeBytes)
 	assertEqual(t, masterDatabaseBackupRedundancy, master.BackupStorageRedundancy)
 	assertEqual(t, defaultReadScale, master.ReadScale)
+	assertEqual(t,
+		"/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Sql/servers/srv1/databases/master",
+		master.ARN)
 
 	list, err := dst.ListDatabases(ctx, "srv1")
 	requireNoError(t, err)

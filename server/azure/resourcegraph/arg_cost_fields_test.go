@@ -27,6 +27,7 @@ import (
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
@@ -463,6 +464,7 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 		ID:             "sql-cost",
 		MasterUsername: "admin",
 		EngineVersion:  "12.0",
+		Scope:          scope.Scope{Subscription: "sub-sql", ResourceGroup: "rg-sql"},
 	})
 	require.NoError(t, err)
 
@@ -490,6 +492,7 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	row, ok := byName["appdb"]
 	require.True(t, ok, "appdb missing from Resource Graph rows")
 	assert.Equal(t, "appdb", row["name"])
+	assert.Equal(t, "rg-sql", row["resourceGroup"])
 
 	sku := rowSKU(t, row)
 	assert.Equal(t, "GP_Gen5_4", sku["name"])
@@ -506,6 +509,7 @@ func TestARGCostFields_SQLDatabase(t *testing.T) {
 	master, ok := byName["master"]
 	require.True(t, ok, "master missing from Resource Graph rows")
 	assert.Equal(t, "v12.0,system", master["kind"])
+	assert.Equal(t, "rg-sql", master["resourceGroup"])
 
 	masterSKU := rowSKU(t, master)
 	assert.Equal(t, "System0", masterSKU["name"])

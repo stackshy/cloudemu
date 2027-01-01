@@ -160,7 +160,7 @@ func (m *Mock) emitDatabaseMetrics(ctx context.Context, server, database string,
 	}
 
 	now := m.opts.Clock.Now()
-	resourceID := serverDatabaseResourceID(m.opts.Region, server, database)
+	resourceID := serverDatabaseResourceID(m.opts.Region, m.serverScope(server), server, database)
 	dims := map[string]string{"resourceId": resourceID}
 
 	data := []mondriver.MetricDatum{
@@ -180,10 +180,14 @@ func (m *Mock) emitDatabaseMetrics(ctx context.Context, server, database string,
 }
 
 // serverDatabaseResourceID constructs the canonical Azure resource ID for a
-// (server, database) pair.
-func serverDatabaseResourceID(region, server, database string) string {
+// (server, database) pair. Portable callers leave the server unscoped, so a
+// missing subscription or resource group falls back to the configured region.
+func serverDatabaseResourceID(region string, at scope.Scope, server, database string) string {
+	subscription := orDefault(at.Subscription, region)
+	resourceGroup := orDefault(at.ResourceGroup, region)
+
 	return fmt.Sprintf("/subscriptions/%s/resourceGroups/%s/providers/%s/servers/%s/databases/%s",
-		region, region, armProvider, server, database)
+		subscription, resourceGroup, armProvider, server, database)
 }
 
 // instanceKey is the storage key used for an instance in the relationaldb
@@ -284,7 +288,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	inst := rdsdriver.Instance{
 		ID:               cfg.ID,
-		ARN:              serverDatabaseResourceID(m.opts.Region, cfg.ClusterID, cfg.ID),
+		ARN:              serverDatabaseResourceID(m.opts.Region, server.Scope, cfg.ClusterID, cfg.ID),
 		Engine:           "SQLServer",
 		EngineVersion:    cfg.EngineVersion,
 		InstanceClass:    sku,
@@ -611,7 +615,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 
 	m.clusters.Set(cfg.ID, cluster)
 	m.databases.Set(dbKey(cfg.ID, masterDatabaseName),
-		masterDatabase(cfg.ID, cluster.Location, m.opts.Region))
+		masterDatabase(cfg.ID, cluster.Location, cluster.Scope, m.opts.Region))
 
 	out := cloneCluster(cluster)
 
@@ -895,7 +899,8 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		server = srv
 	}
 
-	if _, exists := m.clusters.Get(server); !exists {
+	cluster, exists := m.clusters.Get(server)
+	if !exists {
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", server)
 	}
 
@@ -914,7 +919,7 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 
 	inst := rdsdriver.Instance{
 		ID:               dbName,
-		ARN:              serverDatabaseResourceID(m.opts.Region, server, dbName),
+		ARN:              serverDatabaseResourceID(m.opts.Region, cluster.Scope, server, dbName),
 		Engine:           snap.Engine,
 		EngineVersion:    snap.EngineVersion,
 		InstanceClass:    sku,
@@ -930,11 +935,8 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 
 	m.instances.Set(key, inst)
 
-	cluster, ok := m.clusters.Get(server)
-	if ok {
-		cluster.Members = append(cluster.Members, dbName)
-		m.clusters.Set(server, cluster)
-	}
+	cluster.Members = append(cluster.Members, dbName)
+	m.clusters.Set(server, cluster)
 
 	// A restore provisions a fresh database, so it settles creating → available
 	// like a create under AsyncSettle; a no-op when settle is off.

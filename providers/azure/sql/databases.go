@@ -7,6 +7,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Azure SQL Database ARM status values (properties.status). A database is
@@ -43,11 +44,11 @@ const (
 // masterDatabase is the system database every Azure SQL logical server owns.
 // It lives in the logical database store so reads, listings, server-delete
 // cascades and snapshots follow the same paths as user databases.
-func masterDatabase(server, location, region string) rdsdriver.Database {
+func masterDatabase(server, location string, at scope.Scope, region string) rdsdriver.Database {
 	return rdsdriver.Database{
 		Server:                  server,
 		Name:                    masterDatabaseName,
-		ARN:                     serverDatabaseResourceID(region, server, masterDatabaseName),
+		ARN:                     serverDatabaseResourceID(region, at, server, masterDatabaseName),
 		Kind:                    masterDatabaseKind,
 		Location:                location,
 		SKUName:                 masterDatabaseSKUName,
@@ -102,9 +103,23 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		return nil, cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", cfg.Server)
 	}
 
+	// Reject a PITR sourced from the system database before the duplicate-target
+	// path turns a PUT against master into an update.
+	if err := m.validateSystemDatabasePITR(cfg); err != nil {
+		return nil, err
+	}
+
 	key := dbKey(cfg.Server, cfg.Name)
 	if _, ok := m.databases.Get(key); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists on server %q", cfg.Name, cfg.Server)
+	}
+
+	if isMasterDatabaseName(cfg.Name) {
+		return nil, cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonCannotUseReservedDatabaseName,
+			"cannot create reserved database name "+cfg.Name,
+		)
 	}
 
 	// A Copy / PointInTimeRestore create seeds the new database from an existing
@@ -127,7 +142,7 @@ func (m *Mock) CreateDatabase(ctx context.Context, cfg rdsdriver.DatabaseConfig)
 		Name:                    cfg.Name,
 		Charset:                 cfg.Charset,
 		Collation:               cfg.Collation,
-		ARN:                     serverDatabaseResourceID(m.opts.Region, cfg.Server, cfg.Name),
+		ARN:                     serverDatabaseResourceID(m.opts.Region, server.Scope, cfg.Server, cfg.Name),
 		Location:                orDefault(cfg.Location, server.Location),
 		Tags:                    copyTags(cfg.Tags),
 		SKUName:                 cfg.SKUName,
@@ -208,6 +223,37 @@ func deriveDatabaseSKU(cfg *rdsdriver.DatabaseConfig) {
 	}
 }
 
+// validateSystemDatabasePITR rejects PointInTimeRestore requests whose source
+// is the built-in master database. The caller holds m.mu.
+func (m *Mock) validateSystemDatabasePITR(cfg rdsdriver.DatabaseConfig) error {
+	if cfg.CreateMode != createModePITR {
+		return nil
+	}
+
+	srcServer, srcName, ok := rdsdriver.SourceDatabaseRef(cfg.SourceDatabaseID)
+	if !ok {
+		srcServer, srcName = cfg.Server, cfg.SourceDatabaseID
+	}
+
+	if isMasterDatabaseName(srcName) {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
+			"point-in-time restore is not supported for system database "+srcName,
+		)
+	}
+
+	if src, found := m.databases.Get(dbKey(srcServer, srcName)); found && src.Kind == masterDatabaseKind {
+		return cerrors.NewReason(
+			cerrors.InvalidArgument,
+			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
+			"point-in-time restore is not supported for system database "+srcName,
+		)
+	}
+
+	return nil
+}
+
 // applyCopySource resolves the copy/restore source database named by
 // cfg.SourceDatabaseID and seeds cfg with the source's properties that the
 // request left unset (collation, charset, SKU). The result is an independent,
@@ -227,15 +273,6 @@ func (m *Mock) applyCopySource(cfg *rdsdriver.DatabaseConfig) error {
 	src, ok := m.databases.Get(dbKey(srcServer, srcName))
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "source database %q not found on server %q", srcName, srcServer)
-	}
-
-	if cfg.CreateMode == createModePITR &&
-		(isMasterDatabaseName(srcName) || src.Kind == masterDatabaseKind) {
-		return cerrors.NewReason(
-			cerrors.InvalidArgument,
-			rdsdriver.AzureReasonRestoreNotSupportedForSystemDB,
-			"point-in-time restore is not supported for system database "+srcName,
-		)
 	}
 
 	if cfg.Collation == "" {

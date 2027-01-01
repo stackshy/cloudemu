@@ -125,7 +125,7 @@ func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	for _, cluster := range m.clusters.All() { //nolint:gocritic // rangeValCopy: memstore exposes cluster values by value
 		m.databases.SetIfAbsent(
 			dbKey(cluster.ID, masterDatabaseName),
-			masterDatabase(cluster.ID, cluster.Location, m.opts.Region),
+			masterDatabase(cluster.ID, cluster.Location, cluster.Scope, m.opts.Region),
 		)
 	}
 

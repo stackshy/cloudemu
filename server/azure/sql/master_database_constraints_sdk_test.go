@@ -58,6 +58,91 @@ func TestSDKAzureSQLPointInTimeRestoreFromMasterRejected(t *testing.T) {
 	}
 }
 
+func TestSDKAzureSQLPointInTimeRestoreMasterTargetRejected(t *testing.T) {
+	cf := newFactory(t)
+	mustCreateSQLServer(t, cf)
+
+	ctx := context.Background()
+	dbs := cf.NewDatabasesClient()
+
+	master, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	if err != nil {
+		t.Fatalf("Get master: %v", err)
+	}
+	if master.ID == nil {
+		t.Fatal("master database missing ARM ID")
+	}
+
+	poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "master", armsql.Database{
+		Location: to.Ptr("eastus"),
+		SKU:      &armsql.SKU{Name: to.Ptr("S0")},
+		Properties: &armsql.DatabaseProperties{
+			CreateMode:       to.Ptr(armsql.CreateModePointInTimeRestore),
+			SourceDatabaseID: master.ID,
+		},
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+	if err == nil {
+		t.Fatal("PointInTimeRestore targeting master: expected error")
+	}
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) {
+		t.Fatalf("PointInTimeRestore targeting master: expected azcore.ResponseError, got %T: %v", err, err)
+	}
+	if re.StatusCode != http.StatusBadRequest {
+		t.Errorf("PointInTimeRestore targeting master: status %d, want 400", re.StatusCode)
+	}
+	if re.ErrorCode != "RestoreNotSupportedForSystemDb" {
+		t.Errorf("PointInTimeRestore targeting master: code %q, want RestoreNotSupportedForSystemDb", re.ErrorCode)
+	}
+
+	unchanged, err := dbs.Get(ctx, "rg-1", "srv1", "master", nil)
+	if err != nil {
+		t.Fatalf("Get master after rejected restore: %v", err)
+	}
+	assertMasterDefaults(t, unchanged.Database)
+}
+
+func TestSDKAzureSQLCreateReservedMasterCasingRejected(t *testing.T) {
+	cf := newFactory(t)
+	mustCreateSQLServer(t, cf)
+
+	ctx := context.Background()
+	dbs := cf.NewDatabasesClient()
+
+	poller, err := dbs.BeginCreateOrUpdate(ctx, "rg-1", "srv1", "Master", armsql.Database{
+		Location: to.Ptr("eastus"),
+	}, nil)
+	if err == nil {
+		_, err = poller.PollUntilDone(ctx, nil)
+	}
+	if err == nil {
+		t.Fatal("Create Master database: expected error")
+	}
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) {
+		t.Fatalf("Create Master database: expected azcore.ResponseError, got %T: %v", err, err)
+	}
+	if re.StatusCode != http.StatusBadRequest {
+		t.Errorf("Create Master database: status %d, want 400", re.StatusCode)
+	}
+	if re.ErrorCode != "CannotUseReservedDatabaseName" {
+		t.Errorf("Create Master database: code %q, want CannotUseReservedDatabaseName", re.ErrorCode)
+	}
+
+	page, err := dbs.NewListByServerPager("rg-1", "srv1", nil).NextPage(ctx)
+	if err != nil {
+		t.Fatalf("ListByServer: %v", err)
+	}
+	if len(page.Value) != 1 || page.Value[0].Name == nil || *page.Value[0].Name != "master" {
+		t.Fatalf("databases after rejected Master create = %+v, want only master", page.Value)
+	}
+}
+
 func TestSDKAzureSQLDeleteMasterRejectedButServerDeleteCascades(t *testing.T) {
 	cf := newFactory(t)
 	mustCreateSQLServer(t, cf)
