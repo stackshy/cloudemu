@@ -1649,4 +1649,15 @@ func TestResourceQuota_PVCBetaAnnotationTransitions(t *testing.T) {
 	_, err = pvcs.Update(ctx, createdMasked, metav1.UpdateOptions{})
 	require.True(t, apierrors.IsForbidden(err))
 	assert.Contains(t, err.Error(), "fast.storageclass.storage.k8s.io/requests.storage")
+
+	// Removing beta annotation when both spec.storageClassName and annotation are "fast" returns 422 Invalid.
+	bothFast := newPVC("both-fast", "fast", "1Gi")
+	bothFast.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "fast"}
+	createdBoth, err := pvcs.Create(ctx, bothFast, metav1.CreateOptions{})
+	require.NoError(t, err)
+
+	delete(createdBoth.Annotations, corev1.BetaStorageClassAnnotation)
+	_, err = pvcs.Update(ctx, createdBoth, metav1.UpdateOptions{})
+	require.True(t, apierrors.IsInvalid(err))
+	assert.Contains(t, err.Error(), "storage class is immutable")
 }

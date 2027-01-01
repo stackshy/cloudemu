@@ -100,6 +100,23 @@ func (s *ClusterState) checkQuotaLocked(namespace, kind, resourcePlural string, 
 	return quotaEnforce(resourcePlural, objectNameOf(obj), matches)
 }
 
+func pvcBetaAnnotationImmutable(cur, next *unstructured.Unstructured, curSpecSet, nextSpecSet bool, nextSpec string) bool {
+	curBeta := cur.GetAnnotations()[corev1.BetaStorageClassAnnotation]
+	nextBeta, nextBetaPresent := next.GetAnnotations()[corev1.BetaStorageClassAnnotation]
+
+	if curBeta == nextBeta {
+		return false
+	}
+
+	// Kubernetes permits migrating a PVC from the beta annotation to
+	// spec.storageClassName when spec.storageClassName was previously nil.
+	if !curSpecSet && nextSpecSet && !nextBetaPresent && curBeta == nextSpec {
+		return false
+	}
+
+	return true
+}
+
 func pvcStorageClassTransition(cur, next *unstructured.Unstructured) (nextSC string, assigning, immutable bool) {
 	curSpec, curSpecSet := pvcSpecStorageClass(cur)
 	nextSpec, nextSpecSet := pvcSpecStorageClass(next)
@@ -108,12 +125,12 @@ func pvcStorageClassTransition(cur, next *unstructured.Unstructured) (nextSC str
 		return "", false, true
 	}
 
-	curSC := pvcStorageClassName(cur)
-	nextSC = pvcStorageClassName(next)
-
-	if curSC != "" && curSC != nextSC {
+	if pvcBetaAnnotationImmutable(cur, next, curSpecSet, nextSpecSet, nextSpec) {
 		return "", false, true
 	}
+
+	curSC := pvcStorageClassName(cur)
+	nextSC = pvcStorageClassName(next)
 
 	return nextSC, curSC == "" && nextSC != "", false
 }
