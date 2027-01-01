@@ -48,7 +48,8 @@ const (
 // capability the blob wire handler reaches by type assertion.
 var _ driver.AzureBlobExtensions = (*Mock)(nil)
 
-// StageBlock buffers an uncommitted block for a blob under blockID.
+// StageBlock buffers an uncommitted block for a blob under blockID. All
+// uncommitted blocks of a blob have an ID of the same length.
 func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, data []byte) error {
 	if blockID == "" {
 		return cerrors.NewReason(cerrors.InvalidArgument, "InvalidQueryParameterValue", "missing blockid")
@@ -63,6 +64,7 @@ func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, da
 	copy(dataCopy, data)
 
 	now := m.opts.Clock.Now()
+	otherLength := false
 
 	// The block goes in while Update holds the staging record. A commit that
 	// deletes the record in between starts a new one, so no block is lost.
@@ -71,12 +73,28 @@ func (m *Mock) StageBlock(_ context.Context, container, blob, blockID string, da
 			stg.blocks = memstore.New[[]byte]()
 		}
 
+		// The staged IDs all have one length, so the first one tells it.
+		stg.blocks.Any(func(id string, _ []byte) bool {
+			otherLength = len(id) != len(blockID)
+
+			return true
+		})
+
+		if otherLength {
+			return stg
+		}
+
 		stg.blocks.Set(blockID, dataCopy)
 		stg.stagedAt = now
 
 		return stg
 	}) {
 		ctr.staging.SetIfAbsent(blob, &blockStaging{blocks: memstore.New[[]byte](), stagedAt: now})
+	}
+
+	if otherLength {
+		return cerrors.NewReason(cerrors.InvalidArgument, driver.BlobReasonInvalidBlobOrBlock,
+			"The specified blob or block content is invalid.")
 	}
 
 	return nil
@@ -410,6 +428,7 @@ func (m *Mock) CreateAppendBlob(
 	obj.ETag = computeBlobETag(obj)
 
 	m.editBlob(ctx, ctr, blob, func() {
+		ctr.staging.Delete(blob) // Put Blob drops the uncommitted blocks, see storePutBlob.
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(blob, obj)
 	})

@@ -75,7 +75,7 @@ func (m *Mock) CreatePageBlob(
 
 	obj.ETag = computeBlobETag(obj)
 
-	m.storeBlob(ctx, ctr, obj)
+	m.storePutBlob(ctx, ctr, obj)
 
 	info := objectInfo(obj)
 

@@ -323,6 +323,7 @@ const (
 	BlobReasonBlobImmutableDueToLegalHold           = "BlobImmutableDueToLegalHold"
 	BlobReasonBlobImmutableDueToPolicy              = "BlobImmutableDueToPolicy"
 	BlobReasonContainerBeingDeleted                 = "ContainerBeingDeleted"
+	BlobReasonInvalidBlobOrBlock                    = "InvalidBlobOrBlock"
 	BlobReasonInvalidBlobType                       = "InvalidBlobType"
 	BlobReasonInvalidBlockList                      = "InvalidBlockList"
 	BlobReasonInvalidHeaderValue                    = "InvalidHeaderValue"
