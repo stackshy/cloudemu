@@ -3,6 +3,7 @@ package blobstorage
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -111,12 +112,56 @@ func TestPutBlobDropsStagedBlocks(t *testing.T) {
 
 			_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("YQ=="), "text/plain", nil, nil)
 			require.Error(t, err)
-			require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+
+			ctr, ok := m.containers.Get("c1")
+			require.True(t, ok)
+
+			_, staged := ctr.staging.Get("k1")
+			assert.False(t, staged, "Put Blob leaves no uncommitted blocks")
 
 			// The blocks of another blob stay.
 			_, err = m.CommitBlockList(ctx, "c1", "k2", latestBlocks("YQ=="), "text/plain", nil, nil)
 			require.NoError(t, err)
 		})
+	}
+}
+
+// After a Put Blob, the next Put Block can have an ID of another length.
+func TestPutBlobAllowsAnotherBlockIDLength(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "c1"))
+
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YQ==", []byte("old")))
+	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("whole"), "text/plain", nil))
+	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "YWJjZGVm", []byte("new")))
+}
+
+// A block that is staged once the new blob can be read belongs to the next
+// commit, so the Put Blob that is still returning must not drop it.
+func TestPutBlobKeepsBlocksStagedAfterIt(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.CreateBucket(ctx, "c1"))
+
+	ctr, ok := m.containers.Get("c1")
+	require.True(t, ok)
+
+	for i := range 2000 {
+		blob := fmt.Sprintf("k%d", i)
+
+		var wg sync.WaitGroup
+		wg.Go(func() { assert.NoError(t, m.PutObject(ctx, "c1", blob, []byte("whole"), "text/plain", nil)) })
+
+		for !ctr.objects.Has(blob) {
+			runtime.Gosched()
+		}
+
+		require.NoError(t, m.StageBlock(ctx, "c1", blob, "YQ==", []byte("next")))
+		wg.Wait()
+
+		_, staged := ctr.staging.Get(blob)
+		require.True(t, staged, "blob %s: the block staged after the Put Blob is gone", blob)
 	}
 }
 

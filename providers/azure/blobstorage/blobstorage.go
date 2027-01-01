@@ -608,10 +608,7 @@ func (m *Mock) putBlockBlobInternal(
 		obj.AccessTier = props.AccessTier
 	}
 
-	m.storeBlob(ctx, ctr, obj)
-	// A Put Blob drops the uncommitted blocks of the blob, as a commit does.
-	// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
-	ctr.staging.Delete(key)
+	m.storePutBlob(ctx, ctr, obj)
 
 	m.emitMetric(ctx, bucket, map[string]float64{metricTransactions: 1, metricIngress: float64(size)})
 	m.emitBlobCreated(ctx, obj, bucket)
@@ -707,6 +704,19 @@ func (m *Mock) newBody(
 // storeBlob makes obj the live blob of its name and records it as a version.
 func (m *Mock) storeBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
 	m.editBlob(ctx, ctr, obj.Key, func() {
+		m.carryOverLease(ctr, obj.Key, obj)
+		m.recordVersion(ctr, obj)
+		ctr.objects.Set(obj.Key, obj)
+	})
+}
+
+// storePutBlob stores the blob of a Put Blob, which also drops the uncommitted
+// blocks of the name. They go before the blob shows, so a block that is staged
+// once the blob can be read stays.
+// https://learn.microsoft.com/en-us/rest/api/storageservices/put-block#remarks
+func (m *Mock) storePutBlob(ctx context.Context, ctr *containerMeta, obj *blobObject) {
+	m.editBlob(ctx, ctr, obj.Key, func() {
+		ctr.staging.Delete(obj.Key)
 		m.carryOverLease(ctr, obj.Key, obj)
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(obj.Key, obj)

@@ -428,10 +428,10 @@ func (m *Mock) CreateAppendBlob(
 	obj.ETag = computeBlobETag(obj)
 
 	m.editBlob(ctx, ctr, blob, func() {
+		ctr.staging.Delete(blob) // Put Blob drops the uncommitted blocks, see storePutBlob.
 		m.recordVersion(ctr, obj)
 		ctr.objects.Set(blob, obj)
 	})
-	ctr.staging.Delete(blob) // Put Blob drops the uncommitted blocks for every blob type.
 
 	info := objectInfo(obj)
 

@@ -75,8 +75,7 @@ func (m *Mock) CreatePageBlob(
 
 	obj.ETag = computeBlobETag(obj)
 
-	m.storeBlob(ctx, ctr, obj)
-	ctr.staging.Delete(blob) // Put Blob drops the uncommitted blocks for every blob type.
+	m.storePutBlob(ctx, ctr, obj)
 
 	info := objectInfo(obj)
 
