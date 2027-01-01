@@ -10,6 +10,8 @@ func TestClassify(t *testing.T) {
 	const (
 		dist = "/2020-05-31/distribution"
 		tag  = "/2020-05-31/tagging"
+		oac  = "/2020-05-31/origin-access-control"
+		cp   = "/2020-05-31/cache-policy"
 		arn  = "arn:aws:cloudfront::123456789012:distribution/E1"
 	)
 
@@ -36,6 +38,30 @@ func TestClassify(t *testing.T) {
 		{method: "GET", target: dist + "/E1/other", op: opUnknown, id: "E1", fail: failPath},
 		{method: "GET", target: dist + "/E1/config/x", op: opUnknown, id: "E1", fail: failPath},
 
+		{method: "POST", target: oac, op: opCreateOriginAccessControl},
+		{method: "GET", target: oac, op: opListOriginAccessControls},
+		{method: "PUT", target: oac, op: opUnknown, fail: failMethod},
+		{method: "GET", target: oac + "/O1", op: opGetOriginAccessControl, id: "O1"},
+		{method: "DELETE", target: oac + "/O1", op: opDeleteOriginAccessControl, id: "O1"},
+		{method: "GET", target: oac + "/O1/config", op: opGetOriginAccessControlConfig, id: "O1"},
+		{method: "PUT", target: oac + "/O1/config", op: opUpdateOriginAccessControl, id: "O1"},
+		{method: "POST", target: oac + "/O1/config", op: opUnknown, id: "O1", fail: failMethod},
+		{method: "GET", target: oac + "/O1/other", op: opUnknown, id: "O1", fail: failPath},
+
+		{method: "POST", target: cp, op: "CreateCachePolicy"},
+		{method: "GET", target: cp, op: "ListCachePolicies"},
+		{method: "DELETE", target: cp, op: opUnknown, fail: failMethod},
+		{method: "GET", target: cp + "/P1", op: "GetCachePolicy", id: "P1"},
+		{method: "PUT", target: cp + "/P1", op: "UpdateCachePolicy", id: "P1"},
+		{method: "DELETE", target: cp + "/P1", op: "DeleteCachePolicy", id: "P1"},
+		{method: "GET", target: cp + "/P1/config", op: "GetCachePolicyConfig", id: "P1"},
+		{method: "PUT", target: cp + "/P1/config", op: opUnknown, id: "P1", fail: failMethod},
+		{method: "GET", target: cp + "/P1/other", op: opUnknown, id: "P1", fail: failPath},
+		{method: "POST", target: "/2020-05-31/origin-request-policy", op: "CreateOriginRequestPolicy"},
+		{method: "GET", target: "/2020-05-31/origin-request-policy", op: "ListOriginRequestPolicies"},
+		{method: "PUT", target: "/2020-05-31/origin-request-policy/P1", op: "UpdateOriginRequestPolicy", id: "P1"},
+		{method: "GET", target: "/2020-05-31/response-headers-policy/P1/config", op: "GetResponseHeadersPolicyConfig", id: "P1"},
+		{method: "GET", target: "/2020-05-31/response-headers-policy", op: "ListResponseHeadersPolicies"},
 		{method: "GET", target: tag + "?Resource=" + arn, op: opListTagsForResource, id: "E1", res: arn},
 		{method: "POST", target: tag + "?Operation=Tag&Resource=" + arn, op: opTagResource, id: "E1", res: arn},
 		{method: "POST", target: tag + "?Operation=Untag&Resource=" + arn, op: opUntagResource, id: "E1", res: arn},

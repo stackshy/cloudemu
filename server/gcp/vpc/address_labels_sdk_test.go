@@ -155,6 +155,7 @@ func TestSDKGlobalAddressSetLabels(t *testing.T) {
 
 	if _, err := svc.GlobalAddresses.Insert(testProject, &computev1.Address{
 		Name: "g-addr", Purpose: "VPC_PEERING", AddressType: "INTERNAL", PrefixLength: 16,
+		Network: "projects/" + testProject + "/global/networks/default",
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Insert: %v", err)
 	}

@@ -1,26 +1,21 @@
 package kinesis
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
-	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream/eventstreamapi"
-
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
-const (
-	contentTypeEventStream = "application/vnd.amazon.eventstream"
-	contentTypeJSON        = "application/json"
-	eventTypeSubscribe     = "SubscribeToShardEvent"
-	// eventTypeInitial is the first frame Kinesis sends on a SubscribeToShard
-	// connection. The SDK blocks its SubscribeToShard call until it arrives, so it
-	// must precede any data event.
-	eventTypeInitial = "initial-response"
-)
+const eventTypeSubscribe = "SubscribeToShardEvent"
 
 // startingPositionJSON is the {Type,SequenceNumber,Timestamp} wire shape of a
 // SubscribeToShard StartingPosition. Timestamp is epoch seconds.
@@ -40,20 +35,21 @@ type subscribeToShardRequest struct {
 // frame. Data on each record is a base64 blob (encoding/json renders []byte as
 // base64), matching the SDK's blob decoding.
 type subscribeToShardEventJSON struct {
-	Records                    []recordJSON `json:"Records"`
-	ContinuationSequenceNumber string       `json:"ContinuationSequenceNumber"`
-	MillisBehindLatest         int64        `json:"MillisBehindLatest"`
+	Records                    []recordJSON     `json:"Records"`
+	ContinuationSequenceNumber *string          `json:"ContinuationSequenceNumber,omitempty"`
+	MillisBehindLatest         int64            `json:"MillisBehindLatest"`
+	ChildShards                []childShardJSON `json:"ChildShards,omitempty"`
 }
 
-// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It resolves the
-// subscription against the driver, then writes an HTTP/2-style
-// application/vnd.amazon.eventstream response carrying a single
-// SubscribeToShardEvent frame before returning.
+// subscribeToShard handles Kinesis_20131202.SubscribeToShard. It opens the
+// subscription on the driver and frames each of its events on an
+// application/vnd.amazon.eventstream response, until the subscription ends,
+// the client disconnects or the server begins shutting down.
 func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 	var req subscribeToShardRequest
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
+		writeErr(w, cerrors.New(cerrors.InvalidArgument, err.Error()))
 
 		return
 	}
@@ -76,51 +72,96 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeSubscribeEvent(w, res)
+	sub := res.Subscription
+	defer sub.Close()
+
+	pushSubscription(r.Context(), startEventStream(w), sub, res)
 }
 
-// writeSubscribeEvent frames res as a single SubscribeToShardEvent over the
-// eventstream protocol.
-func writeSubscribeEvent(w http.ResponseWriter, res *kinesisdriver.SubscribeToShardResult) {
-	w.Header().Set("Content-Type", contentTypeEventStream)
+// pushSubscription writes ev and every later event of sub. An error that ends
+// the subscription is pushed as an in-stream exception.
+func pushSubscription(
+	ctx context.Context, es *awseventstream.Writer, sub kinesisdriver.ShardSubscription, ev *kinesisdriver.SubscribeToShardResult,
+) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	stop := context.AfterFunc(wire.Shutdown(ctx), cancel)
+	defer stop()
+
+	// The stream only reads and stays open for minutes, so the request's write
+	// scope stays parked to the end.
+	_ = snapshot.Park(ctx)
+
+	for {
+		if writeSubscribeEvent(es, ev) != nil {
+			return
+		}
+
+		next, err := sub.Next(ctx)
+		if errors.Is(err, io.EOF) {
+			return
+		}
+
+		if err != nil {
+			writeException(es, err)
+
+			return
+		}
+
+		ev = next
+	}
+}
+
+// startEventStream writes the eventstream response headers and the
+// initial-response frame the SDK's SubscribeToShard call blocks on.
+func startEventStream(w http.ResponseWriter) *awseventstream.Writer {
 	// Deliberately do NOT force "Connection: close" here. Closing the connection
 	// as the handler returns races the client's in-flight read of the final
 	// frame, intermittently dropping it under CI load; normal keep-alive chunked
 	// termination delivers every frame first. Any later teardown of the pooled
 	// connection surfaces as a benign "use of closed network connection" that the
 	// stream tests tolerate, never as lost data.
-	w.WriteHeader(http.StatusOK)
-
-	enc := eventstream.NewEncoder()
-	flusher, _ := w.(http.Flusher)
+	es := awseventstream.Start(w)
 
 	// The SDK's SubscribeToShard call blocks until it reads the initial-response
 	// event, so emit it (empty SubscribeToShardOutput body) before any data.
-	writeEvent(w, enc, flusher, eventTypeInitial, []byte("{}"))
+	_ = es.Event(awseventstream.InitialResponse, []byte("{}"))
 
-	payload, err := json.Marshal(subscribeToShardEventJSON{
-		Records:                    recordsToWire(res.Records),
-		ContinuationSequenceNumber: res.ContinuationSequenceNumber,
-		MillisBehindLatest:         res.MillisBehindLatest,
-	})
+	return es
+}
+
+// writeSubscribeEvent frames res as one SubscribeToShardEvent. An empty
+// continuation (shard end) is omitted on the wire, i.e. null, with ChildShards.
+func writeSubscribeEvent(es *awseventstream.Writer, res *kinesisdriver.SubscribeToShardResult) error {
+	ev := subscribeToShardEventJSON{
+		Records:            recordsToWire(res.Records),
+		MillisBehindLatest: res.MillisBehindLatest,
+		ChildShards:        childShardsToWire(res.ChildShards),
+	}
+
+	if res.ContinuationSequenceNumber != "" {
+		ev.ContinuationSequenceNumber = &res.ContinuationSequenceNumber
+	}
+
+	payload, err := json.Marshal(ev)
 	if err != nil {
+		return err
+	}
+
+	return es.Event(eventTypeSubscribe, payload)
+}
+
+// writeException pushes err as an in-stream exception event (the
+// SubscribeToShardEventStream carries ResourceNotFoundException,
+// ResourceInUseException, ... members), which the SDK surfaces from Err().
+func writeException(es *awseventstream.Writer, err error) {
+	exType := streamErrorTable().Resolve(err).Type
+
+	payload, mErr := json.Marshal(map[string]string{"message": cerrors.Message(err)})
+	if mErr != nil {
 		return
 	}
 
-	writeEvent(w, enc, flusher, eventTypeSubscribe, payload)
-}
-
-// writeEvent frames one JSON event of the given type and flushes it.
-func writeEvent(w http.ResponseWriter, enc *eventstream.Encoder, flusher http.Flusher, eventType string, payload []byte) {
-	var hdr eventstream.Headers
-
-	hdr.Set(eventstreamapi.MessageTypeHeader, eventstream.StringValue(eventstreamapi.EventMessageType))
-	hdr.Set(eventstreamapi.EventTypeHeader, eventstream.StringValue(eventType))
-	hdr.Set(eventstreamapi.ContentTypeHeader, eventstream.StringValue(contentTypeJSON))
-
-	_ = enc.Encode(w, eventstream.Message{Headers: hdr, Payload: payload})
-
-	if flusher != nil {
-		flusher.Flush()
-	}
+	_ = es.Exception(exType, payload)
 }

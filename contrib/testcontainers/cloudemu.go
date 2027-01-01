@@ -144,14 +144,19 @@ func (c *Container) GCPEndpoint(ctx context.Context) (string, error) {
 	return c.PortEndpoint(ctx, gcpPort, "http")
 }
 
-// OCIEndpoint is the host URL for the OCI surface.
+// OCIEndpoint is the host URL for the OCI surface. OCI is off by default: start
+// the container with "--providers", "aws,azure,gcp,oci" as its command.
 func (c *Container) OCIEndpoint(ctx context.Context) (string, error) {
 	return c.PortEndpoint(ctx, ociPort, "http")
 }
 
-// KubernetesEndpoint is the host URL for the shared Kubernetes data-plane.
+// KubernetesEndpoint is the host URL for the shared Kubernetes data-plane
+// (HTTPS). A cluster is at this URL plus /k8s/<id>, the path of the endpoint
+// that EKS, AKS or GKE gives for it: the port in that endpoint is the one inside
+// the container. The CA to trust comes with the cluster, and the certificate is
+// valid for the name localhost.
 func (c *Container) KubernetesEndpoint(ctx context.Context) (string, error) {
-	return c.PortEndpoint(ctx, k8sPort, "http")
+	return c.PortEndpoint(ctx, k8sPort, "https")
 }
 
 // Reset wipes all emulator state. Call it between tests for a clean slate.

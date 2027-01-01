@@ -4,14 +4,23 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"math/big"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
 const (
-	defaultGetRecordsLimit = 10000
+	// defaultGetRecordsLimit is both the GetRecords default and its maximum
+	// Limit: real Kinesis documents Limit's valid range as 1..10000 and throws
+	// InvalidArgumentException for a value above 10,000.
+	defaultGetRecordsLimit = driver.MaxGetRecordsLimit
+	// maxPartitionKeyLen is the PartitionKey length cap (Unicode characters)
+	// on PutRecord and every PutRecords entry.
+	maxPartitionKeyLen = 256
 	// maxRecordBytes is Kinesis's per-record data cap (1 MiB) when the stream has
 	// no explicit MaxRecordSize configured.
 	maxRecordBytes = 1 << 20
@@ -52,6 +61,64 @@ func validateBatchSize(sd *streamData, entries []driver.PutRecordsRequestEntry) 
 
 	if total > maxBatchBytes {
 		return invalidArg("PutRecords batch of %d bytes exceeds the %d-byte limit", total, maxBatchBytes)
+	}
+
+	return nil
+}
+
+// partitionKeyTooLong reports whether a partition key exceeds the 256-character
+// model constraint. Length is counted in Unicode characters, not bytes.
+func partitionKeyTooLong(key string) bool {
+	return utf8.RuneCountInString(key) > maxPartitionKeyLen
+}
+
+// partitionKeyLengthError renders the model-constraint failure real Kinesis
+// returns for over-long partition keys, at the given member path(s).
+func partitionKeyLengthError(violations []string) error {
+	noun := "error"
+	if len(violations) > 1 {
+		noun = "errors"
+	}
+
+	return validationErr("%d validation %s detected: %s", len(violations), noun, strings.Join(violations, "; "))
+}
+
+func partitionKeyViolation(key, path string) string {
+	return fmt.Sprintf("Value '%s' at '%s' failed to satisfy constraint: "+
+		"Member must have length less than or equal to %d", key, path, maxPartitionKeyLen)
+}
+
+// validatePutRecordsRequest applies the request-level PutRecords checks that
+// need no stream state: the 1..500 record count and the per-entry PartitionKey
+// length. Any failure rejects the whole request before a record is written.
+func validatePutRecordsRequest(entries []driver.PutRecordsRequestEntry) error {
+	if len(entries) == 0 {
+		return invalidArg("Records must contain at least one entry")
+	}
+
+	if len(entries) > maxBatchRecords {
+		return invalidArg("a PutRecords request may contain at most %d records, got %d",
+			maxBatchRecords, len(entries))
+	}
+
+	return validateBatchPartitionKeys(entries)
+}
+
+// validateBatchPartitionKeys rejects the whole PutRecords request when any
+// entry's PartitionKey exceeds 256 characters, as request validation does in
+// real Kinesis (no records are written).
+func validateBatchPartitionKeys(entries []driver.PutRecordsRequestEntry) error {
+	var violations []string
+
+	for i := range entries {
+		if partitionKeyTooLong(entries[i].PartitionKey) {
+			violations = append(violations,
+				partitionKeyViolation(entries[i].PartitionKey, fmt.Sprintf("records.%d.member.partitionKey", i+1)))
+		}
+	}
+
+	if len(violations) > 0 {
+		return partitionKeyLengthError(violations)
 	}
 
 	return nil
@@ -118,36 +185,42 @@ func (m *Mock) PutRecord(ctx context.Context, in driver.PutRecordInput) (*driver
 		return nil, invalidArg("PartitionKey is required")
 	}
 
+	if partitionKeyTooLong(in.PartitionKey) {
+		return nil, partitionKeyLengthError([]string{partitionKeyViolation(in.PartitionKey, "partitionKey")})
+	}
+
 	sd, err := m.resolve(in.StreamName, in.StreamARN)
 	if err != nil {
 		return nil, err
 	}
 
-	sd.mu.Lock()
+	var res *driver.PutRecordResult
 
-	if limit := recordSizeLimit(sd); len(in.Data) > limit {
-		sd.mu.Unlock()
-		return nil, invalidArg("record data of %d bytes exceeds the %d-byte limit", len(in.Data), limit)
-	}
+	streamName := sd.desc.StreamName
 
-	shard, seq, err := m.appendRecord(sd, in.PartitionKey, in.ExplicitHashKey, in.Data)
+	err = m.edit(sd, func(cur *streamData) error {
+		if limit := recordSizeLimit(cur); len(in.Data) > limit {
+			return invalidArg("record data of %d bytes exceeds the %d-byte limit", len(in.Data), limit)
+		}
+
+		shard, seq, aerr := m.appendRecord(cur, in.PartitionKey, in.ExplicitHashKey, in.Data)
+		if aerr != nil {
+			return aerr
+		}
+
+		res = &driver.PutRecordResult{ShardID: shard, SequenceNumber: seq, EncryptionType: cur.desc.EncryptionType}
+
+		return nil
+	})
 	if err != nil {
-		sd.mu.Unlock()
 		return nil, err
 	}
 
-	res := &driver.PutRecordResult{
-		ShardID:        shard,
-		SequenceNumber: seq,
-		EncryptionType: sd.desc.EncryptionType,
-	}
 	esm := driver.LambdaEventRecord{
-		ShardID: shard, SequenceNumber: seq, PartitionKey: in.PartitionKey,
+		ShardID: res.ShardID, SequenceNumber: res.SequenceNumber, PartitionKey: in.PartitionKey,
 		Data: in.Data, ArrivalTime: m.now(),
 	}
-	streamName := sd.desc.StreamName
-	streamARN := m.streamARN(ctx, streamName)
-	sd.mu.Unlock()
+	streamARN := m.streamARN(streamName)
 
 	m.emitPutRecordMetrics(ctx, streamName, len(in.Data), start)
 	m.deliverToLambda(ctx, streamARN, []driver.LambdaEventRecord{esm})
@@ -162,13 +235,8 @@ func (m *Mock) PutRecords(
 ) ([]driver.PutRecordsResultEntry, int32, error) {
 	start := m.now()
 
-	if len(entries) == 0 {
-		return nil, 0, invalidArg("Records must contain at least one entry")
-	}
-
-	if len(entries) > maxBatchRecords {
-		return nil, 0, invalidArg("a PutRecords request may contain at most %d records, got %d",
-			maxBatchRecords, len(entries))
+	if err := validatePutRecordsRequest(entries); err != nil {
+		return nil, 0, err
 	}
 
 	sd, err := m.resolve(name, arn)
@@ -176,13 +244,51 @@ func (m *Mock) PutRecords(
 		return nil, 0, err
 	}
 
-	sd.mu.Lock()
-
 	if err := validateBatchSize(sd, entries); err != nil {
-		sd.mu.Unlock()
 		return nil, 0, err
 	}
 
+	var (
+		out []driver.PutRecordsResultEntry
+		esm []driver.LambdaEventRecord
+	)
+
+	streamName := sd.desc.StreamName
+
+	_ = m.edit(sd, func(cur *streamData) error {
+		out, esm = m.appendBatch(cur, entries)
+
+		return nil
+	})
+
+	var (
+		failed    int32
+		succBytes int
+	)
+
+	for i := range out {
+		if out[i].ErrorCode != "" {
+			failed++
+		} else {
+			succBytes += len(entries[i].Data)
+		}
+	}
+
+	streamARN := m.streamARN(streamName)
+
+	m.emitPutRecordsMetrics(ctx, streamName, putRecordsOutcome{
+		total: len(entries), failed: int(failed), bytes: succBytes,
+	}, start)
+	m.deliverToLambda(ctx, streamARN, esm)
+
+	return out, failed, nil
+}
+
+// appendBatch stores each PutRecords entry on sd and returns the per-entry
+// results with the records to hand to Lambda.
+func (m *Mock) appendBatch(
+	sd *streamData, entries []driver.PutRecordsRequestEntry,
+) ([]driver.PutRecordsResultEntry, []driver.LambdaEventRecord) {
 	out := make([]driver.PutRecordsResultEntry, 0, len(entries))
 	esm := make([]driver.LambdaEventRecord, 0, len(entries))
 
@@ -211,32 +317,10 @@ func (m *Mock) PutRecords(
 		})
 	}
 
-	var (
-		failed    int32
-		succBytes int
-	)
-
-	for i := range out {
-		if out[i].ErrorCode != "" {
-			failed++
-		} else {
-			succBytes += len(entries[i].Data)
-		}
-	}
-
-	streamName := sd.desc.StreamName
-	streamARN := m.streamARN(ctx, streamName)
-	sd.mu.Unlock()
-
-	m.emitPutRecordsMetrics(ctx, streamName, putRecordsOutcome{
-		total: len(entries), failed: int(failed), bytes: succBytes,
-	}, start)
-	m.deliverToLambda(ctx, streamARN, esm)
-
-	return out, failed, nil
+	return out, esm
 }
 
-// appendRecord routes and stores one record; caller holds sd.mu.
+// appendRecord routes and stores one record on sd, a copy being edited.
 func (m *Mock) appendRecord(
 	sd *streamData, partitionKey, explicitHashKey string, data []byte,
 ) (shardID, sequenceNumber string, err error) {
@@ -264,6 +348,8 @@ func (m *Mock) appendRecord(
 	}
 
 	seq := sd.nextSeq()
+	// A plain append writes past the length every published copy of the shard
+	// sees, so no reader of the shared array observes it.
 	shard.records = append(shard.records, driver.Record{
 		SequenceNumber:              seq,
 		ApproximateArrivalTimestamp: m.now(),
@@ -283,9 +369,6 @@ func (m *Mock) GetShardIterator(_ context.Context, in driver.GetShardIteratorInp
 	if err != nil {
 		return "", err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
@@ -335,10 +418,16 @@ func positionFor(shard *shardState, in *driver.GetShardIteratorInput) (int, erro
 		}
 
 		return indexByTimestamp(shard.records, in.Timestamp), nil
-	case driver.IteratorAtSequenceNumber:
-		return indexBySeq(shard.records, in.StartingSequenceNumber, false)
-	case driver.IteratorAfterSequenceNumber:
-		return indexBySeq(shard.records, in.StartingSequenceNumber, true)
+	case driver.IteratorAtSequenceNumber, driver.IteratorAfterSequenceNumber:
+		// The shard's own starting sequence number precedes every record; it is
+		// what a SubscribeToShard continuation carries before any data arrives.
+		if in.StartingSequenceNumber != "" &&
+			in.StartingSequenceNumber == shard.shard.SequenceNumberRange.StartingSequenceNumber {
+			return 0, nil
+		}
+
+		return indexBySeq(shard.records, in.StartingSequenceNumber,
+			in.ShardIteratorType == driver.IteratorAfterSequenceNumber)
 	default:
 		return 0, invalidArg("unsupported ShardIteratorType %q", in.ShardIteratorType)
 	}
@@ -370,8 +459,15 @@ func indexBySeq(records []driver.Record, seq string, after bool) (int, error) {
 
 // GetRecords returns records from the iterator position and advances it, then
 // publishes the stream-level GetRecords.* metrics for the successful read.
+// A zero limit means Limit was omitted (the 10,000 default); a negative limit
+// or one above 10,000 is rejected with InvalidArgumentException rather than
+// silently clamped, as real Kinesis does.
 func (m *Mock) GetRecords(ctx context.Context, shardIterator string, limit int32) (*driver.GetRecordsOutput, error) {
 	start := m.now()
+
+	if limit < 0 || limit > defaultGetRecordsLimit {
+		return nil, invalidArg("Limit %d is invalid: it must be between 1 and %d", limit, defaultGetRecordsLimit)
+	}
 
 	tok, err := decodeIterator(shardIterator)
 	if err != nil {
@@ -397,20 +493,17 @@ func (m *Mock) readRecords(tok iteratorToken, limit int32) (*driver.GetRecordsOu
 			createdAt.Format(time.RFC1123))
 	}
 
-	sd, ok := m.streams.Get(tok.StreamName)
+	sd, ok := m.lookup(tok.StreamName)
 	if !ok {
 		return nil, errNotFoundName(tok.StreamName)
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	shard := findShardByID(sd.shards, tok.ShardID)
 	if shard == nil {
 		return nil, expiredIterator("shard %q no longer exists", tok.ShardID)
 	}
 
-	if limit <= 0 || limit > defaultGetRecordsLimit {
+	if limit == 0 {
 		limit = defaultGetRecordsLimit
 	}
 
@@ -576,9 +669,6 @@ func (m *Mock) ListShards(_ context.Context, in driver.ListShardsInput) (*driver
 	if err != nil {
 		return nil, err
 	}
-
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
 
 	filtered, err := filterShards(sd.shards, filter, sd.desc.StreamCreationTimestamp)
 	if err != nil {

@@ -30,6 +30,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azqueue"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -45,7 +46,7 @@ const (
 func newFullAzureServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
-	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure()))
+	ts := httptest.NewServer(azureserver.NewFromProvider(cloudemu.NewAzure(config.WithAzureSubscriptions(sbSubID, "s1"))))
 	t.Cleanup(ts.Close)
 
 	return ts
@@ -147,8 +148,8 @@ func TestQueueStoragePlaneAliveOnFullServer(t *testing.T) {
 	ts := newFullAzureServer(t)
 	ctx := context.Background()
 
-	createStorageQueue(t, ts, "sq")
-	qc := newStorageQueueClient(t, ts, "sq")
+	createStorageQueue(t, ts, "sqq")
+	qc := newStorageQueueClient(t, ts, "sqq")
 
 	const payload = "hello-queue-storage"
 
@@ -330,15 +331,15 @@ func TestBlobTableRoutingUnaffected(t *testing.T) {
 		t.Fatalf("new blob client: %v", err)
 	}
 
-	if _, err := blobSvc.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := blobSvc.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := blobSvc.UploadBuffer(ctx, "c1", "k1", []byte("blob-body"), nil); err != nil {
+	if _, err := blobSvc.UploadBuffer(ctx, "ctr1", "k1", []byte("blob-body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	dl, err := blobSvc.DownloadStream(ctx, "c1", "k1", nil)
+	dl, err := blobSvc.DownloadStream(ctx, "ctr1", "k1", nil)
 	if err != nil {
 		t.Fatalf("DownloadStream: %v", err)
 	}

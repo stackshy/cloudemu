@@ -6,6 +6,10 @@ import (
 	"testing"
 )
 
+// layerQuery is the query of a link to a layer version's zip.
+const layerQuery = "?X-Amz-Credential=cloudemu/20260101/us-east-1/lambda/aws4_request&X-Amz-Date=20260101T000000Z" +
+	"&X-Amz-SignedHeaders=host&X-Amz-Signature=00"
+
 func TestClassify(t *testing.T) {
 	cases := []struct {
 		method, target, host string
@@ -69,6 +73,9 @@ func TestClassify(t *testing.T) {
 			op: opRemoveLayerVersionPermission, route: routeLayers, name: "l", item: "2",
 		},
 		{method: "GET", target: "/2018-10-31/layers/l/other", op: opUnknown, route: routeLayers},
+		{method: "GET", target: "/snapshots/1/l/2" + layerQuery, op: opDownloadLayerVersion, route: routeLayerLocation},
+		{method: "HEAD", target: "/snapshots/1/l/2" + layerQuery, op: opDownloadLayerVersion, route: routeLayerLocation},
+		{method: "PUT", target: "/snapshots/1/l/2" + layerQuery, op: opUnknown, route: routeLayerLocation},
 
 		{method: "POST", target: "/2021-10-31/functions/f/url?Qualifier=prod", op: opCreateFunctionURLConfig, route: routeFunctionURL, name: "f", qualifier: "prod"},
 		{method: "GET", target: "/2021-10-31/functions/f/urls", op: opListFunctionURLConfigs, route: routeFunctionURL, name: "f"},
@@ -88,7 +95,14 @@ func TestClassify(t *testing.T) {
 		},
 
 		{method: "GET", target: "/2020-06-30/functions/f/code-signing-config", op: opGetFunctionCodeSigningConfig, route: routeCodeSigning, name: "f"},
-		{method: "PUT", target: "/2020-06-30/functions/f/code-signing-config", op: opUnknown, route: routeCodeSigning, name: "f"},
+		{method: "PUT", target: "/2020-06-30/functions/f/code-signing-config", op: opPutFunctionCodeSigningConfig, route: routeCodeSigning, name: "f"},
+		{method: "POST", target: "/2020-06-30/functions/f/code-signing-config", op: opUnknown, route: routeCodeSigning, name: "f"},
+
+		{method: "POST", target: "/2020-04-22/code-signing-configs", op: opCreateCodeSigningConfig, route: routeCodeSigningConfigs},
+		{method: "GET", target: "/2020-04-22/code-signing-configs", op: opListCodeSigningConfigs, route: routeCodeSigningConfigs},
+		{method: "GET", target: "/2020-04-22/code-signing-configs/arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-0123456789abcdef0", op: opGetCodeSigningConfig, route: routeCodeSigningConfigs, item: "arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-0123456789abcdef0"},
+		{method: "GET", target: "/2020-04-22/code-signing-configs/arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-0123456789abcdef0/functions", op: opListFunctionsByCodeSigningConfig, route: routeCodeSigningConfigs, item: "arn:aws:lambda:us-east-1:123456789012:code-signing-config:csc-0123456789abcdef0"},
+		{method: "GET", target: "/2016-08-19/account-settings", op: opGetAccountSettings, route: routeAccountSettings},
 
 		{method: "PUT", target: "/2017-10-31/functions/f/concurrency", op: opPutFunctionConcurrency, route: routeConcurrency, name: "f"},
 		{method: "GET", target: "/2017-10-31/functions/f/concurrency", op: opGetFunctionConcurrency, route: routeConcurrency, name: "f"},

@@ -5,7 +5,6 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
-	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -27,7 +26,7 @@ func globalClusterARN(accountID, id string) string {
 // ---- custom cluster endpoints ----
 
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateDBClusterEndpoint(ctx context.Context, cfg rdsdriver.ClusterEndpointConfig) (*rdsdriver.ClusterEndpoint, error) {
+func (m *Mock) CreateDBClusterEndpoint(_ context.Context, cfg rdsdriver.ClusterEndpointConfig) (*rdsdriver.ClusterEndpoint, error) {
 	if cfg.EndpointID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterEndpointIdentifier is required")
 	}
@@ -43,7 +42,7 @@ func (m *Mock) CreateDBClusterEndpoint(ctx context.Context, cfg rdsdriver.Cluste
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster endpoint %q already exists", cfg.EndpointID)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
+	region := m.opts.Region
 	ep := rdsdriver.ClusterEndpoint{
 		EndpointID:         cfg.EndpointID,
 		ClusterID:          cfg.ClusterID,
@@ -204,7 +203,8 @@ func (m *Mock) DeleteDBClusterEndpoint(_ context.Context, endpointID string) (*r
 
 // ---- failover ----
 
-func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+func (m *Mock) FailoverDBCluster(ctx context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -236,6 +236,7 @@ func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID 
 	}
 
 	m.clusters.Set(clusterID, cluster)
+	m.recordEvent(ctx, evClusterFailover, clusterID, cluster.ARN, cluster.Members[0])
 
 	out := cluster
 

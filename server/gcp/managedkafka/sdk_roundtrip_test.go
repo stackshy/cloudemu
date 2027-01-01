@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,14 @@ var epoch = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 func newSDKClient(t *testing.T) (*mk.Service, *config.FakeClock) {
 	t.Helper()
 
+	return newSDKClientAt(t, "/")
+}
+
+// newSDKClientAt is newSDKClient with the client's base path under the server,
+// for example the API's path alias "/managedkafka.googleapis.com/".
+func newSDKClientAt(t *testing.T, base string) (*mk.Service, *config.FakeClock) {
+	t.Helper()
+
 	clock := config.NewFakeClock(epoch)
 	srv := gcpserver.NewFromProvider(cloudemu.NewGCP(config.WithClock(clock), config.WithProjectID(project)))
 
@@ -40,7 +49,7 @@ func newSDKClient(t *testing.T) (*mk.Service, *config.FakeClock) {
 	t.Cleanup(ts.Close)
 
 	svc, err := mk.NewService(context.Background(),
-		option.WithEndpoint(ts.URL+"/"),
+		option.WithEndpoint(ts.URL+base),
 		option.WithoutAuthentication(),
 		option.WithHTTPClient(ts.Client()),
 	)
@@ -375,6 +384,17 @@ func TestSDKTopicLifecycle(t *testing.T) {
 		t.Fatalf("topic after masked patch = %+v", grown)
 	}
 
+	// gcloud names one config entry in the mask; the other entries stay.
+	tuned, err := topics.Patch(topicName, &mk.Topic{Configs: map[string]string{"retention.ms": "120000"}}).
+		UpdateMask(`configs["retention.ms"]`).Do()
+	if err != nil {
+		t.Fatalf("patch one config: %v", err)
+	}
+
+	if tuned.Configs["retention.ms"] != "120000" || tuned.Configs["cleanup.policy"] != "compact" {
+		t.Fatalf("configs after one-entry patch = %+v", tuned.Configs)
+	}
+
 	_, err = topics.Patch(topicName, &mk.Topic{PartitionCount: 2}).UpdateMask("partitionCount").Do()
 	wantCode(t, err, http.StatusBadRequest, "shrink partitions")
 
@@ -418,4 +438,73 @@ func TestSDKTopicsFollowCluster(t *testing.T) {
 
 	_, err = topics.Get(clusterName + "/topics/t").Do()
 	wantCode(t, err, http.StatusNotFound, "topic after cluster delete")
+}
+
+// TestSDKOperationsList: Managed Kafka's operations list holds its own
+// operations (delete included), not another service's, and pages.
+func TestSDKOperationsList(t *testing.T) {
+	svc, _ := newSDKClientAt(t, "/managedkafka.googleapis.com/")
+	ops := svc.Projects.Locations.Operations
+
+	empty, err := ops.List(parent).Do()
+	if err != nil || len(empty.Operations) != 0 {
+		t.Fatalf("list before any operation = %+v, %v", empty, err)
+	}
+
+	createCluster(t, svc, "c1")
+
+	del, err := svc.Projects.Locations.Clusters.Delete(parent + "/clusters/c1").Do()
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	first, err := ops.List(parent).PageSize(1).Do()
+	if err != nil || len(first.Operations) != 1 || first.NextPageToken == "" {
+		t.Fatalf("page 1 = %+v, %v", first, err)
+	}
+
+	second, err := ops.List(parent).PageSize(1).PageToken(first.NextPageToken).Do()
+	if err != nil || len(second.Operations) != 1 || second.NextPageToken != "" {
+		t.Fatalf("page 2 = %+v, %v", second, err)
+	}
+
+	last := second.Operations[0]
+	if last.Name != del.Name || !last.Done || !strings.Contains(string(last.Metadata), `"verb":"delete"`) {
+		t.Fatalf("last operation = %+v (metadata %s), want %s", last, last.Metadata, del.Name)
+	}
+
+	other, err := ops.List("projects/" + project + "/locations/europe-west1").Do()
+	if err != nil || len(other.Operations) != 0 {
+		t.Fatalf("list in another location = %+v, %v", other, err)
+	}
+
+	// A deleted operation leaves the list, as it leaves Get.
+	if _, err = ops.Delete(del.Name).Do(); err != nil {
+		t.Fatalf("operation delete: %v", err)
+	}
+
+	left, err := ops.List(parent).Do()
+	if err != nil || len(left.Operations) != 1 {
+		t.Fatalf("list after operation delete = %+v, %v", left, err)
+	}
+}
+
+// TestSDKCreateMissingConfigIsInvalid: on Managed Kafka's own path a create
+// without the required config is 400, whatever else the body holds, and does
+// not claim that the unused id is taken.
+func TestSDKCreateMissingConfigIsInvalid(t *testing.T) {
+	svc, _ := newSDKClientAt(t, "/managedkafka.googleapis.com/")
+	clusters := svc.Projects.Locations.Clusters
+
+	_, err := clusters.Create(parent, &mk.Cluster{Labels: map[string]string{"a": "b"}}).ClusterId("fresh").Do()
+	wantCode(t, err, http.StatusBadRequest, "create with labels only")
+
+	if !strings.Contains(err.Error(), "capacity_config is required") {
+		t.Fatalf("error does not name the missing field: %v", err)
+	}
+
+	createCluster(t, svc, "fresh")
+
+	_, err = clusters.Create(parent, validCluster()).ClusterId("fresh").Do()
+	wantCode(t, err, http.StatusConflict, "duplicate create")
 }

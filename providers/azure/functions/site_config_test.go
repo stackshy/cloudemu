@@ -5,14 +5,20 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 func TestSiteConfigBlobsAndPolicies(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	created, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	created, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		SiteConfig: json.RawMessage(`{"http20Enabled":true}`),
 	})
@@ -57,7 +63,7 @@ func TestSiteConfigBlobsAndPolicies(t *testing.T) {
 	}
 
 	// A re-PUT of the site keeps the generated password and the config documents.
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("re-upsert: %v", err)
 	}
 
@@ -79,7 +85,7 @@ func TestIsSiteNameTaken(t *testing.T) {
 		t.Fatal("empty store reports name taken")
 	}
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app1", Subscription: "sub1", ResourceGroup: "rgA"}); err != nil {
 		t.Fatalf("upsert: %v", err)
 	}
 
@@ -94,7 +100,7 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 	m := newMetaMock()
 	ctx := context.Background()
 
-	if _, err := m.UpsertSiteMeta(ctx, SiteMeta{
+	if _, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{
 		Name: "app1", Subscription: "sub1", ResourceGroup: "rgA",
 		SiteConfig: json.RawMessage(`{"http20Enabled":true}`),
 	}); err != nil {
@@ -111,7 +117,7 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 
 	want, _ := m.GetSiteMeta(ctx, "sub1", "rgA", "app1")
 
-	snap, err := m.Snapshot(ctx, false)
+	snap, err := snapshottest.Take(ctx, m, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("snapshot: %v", err)
 	}
@@ -130,4 +136,50 @@ func TestSiteConfigSnapshotRoundTrip(t *testing.T) {
 		got.PublishingPolicies["scm"] || got.PublishingPassword != want.PublishingPassword {
 		t.Fatalf("restored = %+v, want %+v", got, want)
 	}
+}
+
+func TestSiteDefaults(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	meta, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app", Subscription: "s", ResourceGroup: "rg"})
+	require.NoError(t, err)
+	assert.Equal(t, "eastus", meta.Location)
+	assert.Equal(t, "functionapp", meta.Kind)
+	assert.Equal(t, "Running", meta.State)
+
+	require.NoError(t, m.CheckSiteOwner(ctx, "s", "RG", "app"))
+	assert.Equal(t, driver.ReasonConflict, cerrors.ReasonOf(m.CheckSiteOwner(ctx, "s", "other", "app")))
+}
+
+func TestSiteConfigDocument(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.UpsertSiteMeta(ctx, driver.SiteMeta{Name: "app", Subscription: "s", ResourceGroup: "rg"})
+	require.NoError(t, err)
+
+	doc, err := m.SiteConfigDocument(ctx, "s", "rg", "app", "authsettings")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled":false,"configVersion":"v1"}`, string(doc))
+
+	_, err = m.SiteConfigDocument(ctx, "s", "rg", "app", "backup")
+	assert.Equal(t, driver.ReasonNotFound, cerrors.ReasonOf(err))
+
+	_, err = m.SetSiteConfigBlob(ctx, "s", "rg", "app", "authsettingsv2", json.RawMessage(`{}`))
+	require.NoError(t, err)
+
+	doc, err = m.SiteConfigDocument(ctx, "s", "rg", "app", "authsettings")
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"enabled":false,"configVersion":"v2"}`, string(doc))
+
+	_, err = m.SetSiteConfigBlob(ctx, "s", "rg", "app", "connectionStrings", json.RawMessage(`{"db":{"type":"Widget"}}`))
+	assert.True(t, cerrors.IsInvalidArgument(err), "a connection string of an unknown type: %v", err)
+}
+
+func TestCheckSiteName(t *testing.T) {
+	m := newTestMock()
+
+	require.NoError(t, m.CheckSiteName("app"))
+	assert.Equal(t, driver.ReasonBadRequest, cerrors.ReasonOf(m.CheckSiteName("")))
 }

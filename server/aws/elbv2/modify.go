@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -14,8 +15,7 @@ import (
 // extension interface an operation needs. It maps to a generic ELBv2 error so
 // the SDK sees a real API error rather than a silent success.
 func writeUnsupported(w http.ResponseWriter, op string) {
-	awsquery.WriteXMLError(w, http.StatusBadRequest,
-		"UnsupportedProtocol", "operation not supported by this backend: "+op)
+	writeErr(w, cerrors.NewReason(cerrors.InvalidArgument, codeUnsupportedProtocol, "operation not supported by this backend: "+op))
 }
 
 // --- ModifyListener ---
@@ -31,6 +31,7 @@ func (h *Handler) modifyListener(w http.ResponseWriter, r *http.Request) {
 		DefaultActions: parseActions(form, "DefaultActions.member"),
 		SslPolicy:      form.Get("SslPolicy"),
 		Certificates:   parseCertificates(form, "Certificates.member"),
+		MutualAuth:     parseMutualAuth(form),
 	}
 
 	if err := h.lb.ModifyListener(r.Context(), input); err != nil {
@@ -232,6 +233,30 @@ func (h *Handler) setSubnets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// --- SetIpAddressType ---
+
+const opSetIPAddressType = "SetIpAddressType"
+
+func (h *Handler) setIPAddressType(w http.ResponseWriter, r *http.Request) {
+	setter, ok := h.lb.(lbdriver.IPAddressTypeSetter)
+	if !ok {
+		writeUnsupported(w, opSetIPAddressType)
+		return
+	}
+
+	got, err := setter.SetIPAddressType(r.Context(), r.Form.Get("LoadBalancerArn"), r.Form.Get("IpAddressType"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, setIPAddressTypeResponse{
+		Xmlns:    Namespace,
+		Result:   setIPAddressTypeResult{IPAddressType: got},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
 // --- response envelopes ---
 
 type modifyListenerResponse struct {
@@ -282,4 +307,15 @@ type setSubnetsResponse struct {
 	Xmlns    string           `xml:"xmlns,attr"`
 	Result   setSubnetsResult `xml:"SetSubnetsResult"`
 	Metadata responseMetadata `xml:"ResponseMetadata"`
+}
+
+type setIPAddressTypeResult struct {
+	IPAddressType string `xml:"IpAddressType"`
+}
+
+type setIPAddressTypeResponse struct {
+	XMLName  xml.Name               `xml:"SetIpAddressTypeResponse"`
+	Xmlns    string                 `xml:"xmlns,attr"`
+	Result   setIPAddressTypeResult `xml:"SetIpAddressTypeResult"`
+	Metadata responseMetadata       `xml:"ResponseMetadata"`
 }

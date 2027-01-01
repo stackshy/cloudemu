@@ -6,11 +6,13 @@ import (
 	"hash/crc32"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/secretfilter"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -24,86 +26,56 @@ func crc32c(data []byte) uint32 {
 }
 
 // maskHas reports whether a field-update mask names any of the given field
-// aliases. An empty mask is treated as "update everything present in the body".
+// aliases exactly.
 func maskHas(mask string, fields ...string) bool {
-	if strings.TrimSpace(mask) == "" {
-		return true
-	}
-
 	for _, f := range strings.Split(mask, ",") {
-		f = strings.TrimSpace(f)
-		for _, want := range fields {
-			if f == want {
-				return true
-			}
+		if slices.Contains(fields, strings.TrimSpace(f)) {
+			return true
 		}
 	}
 
 	return false
 }
 
-// filterSecrets applies a GCP list filter of the form "labels.<k>=<v>" (the
-// common case); an empty or unrecognized filter passes everything through.
-func filterSecrets(secrets []secretsdriver.SecretInfo, filter string) []secretsdriver.SecretInfo {
-	key, val, ok := parseLabelFilter(filter)
-	if !ok {
-		return secrets
+// buildPatch maps the update mask onto the driver patch. GCP masks name JSON
+// fields in camelCase; some clients emit snake_case, so both are accepted.
+func buildPatch(mask string, req *patchSecretRequest) *secretsdriver.GCPSecretPatch {
+	patch := &secretsdriver.GCPSecretPatch{
+		Labels:            req.Labels,
+		SetLabels:         maskHas(mask, "labels"),
+		Annotations:       req.Annotations,
+		SetAnnotations:    maskHas(mask, "annotations"),
+		Topics:            topicsFromJSON(req.Topics),
+		SetTopics:         maskHas(mask, "topics"),
+		VersionAliases:    req.VersionAliases,
+		SetVersionAliases: maskHas(mask, "versionAliases", "version_aliases"),
+		Rotation:          rotationFromJSON(req.Rotation),
+		SetRotation:       maskHas(mask, "rotation"),
+		SetRotationPeriod: maskHas(mask, "rotation.rotationPeriod", "rotation.rotation_period"),
+		SetNextRotationTime: maskHas(mask,
+			"rotation.nextRotationTime", "rotation.next_rotation_time"),
+		VersionDestroyTTL:    req.VersionDestroyTTL,
+		SetVersionDestroyTTL: maskHas(mask, "versionDestroyTtl", "version_destroy_ttl"),
+		SetKMSKeyName: maskHas(mask, "customerManagedEncryption", "customer_managed_encryption",
+			"customerManagedEncryption.kmsKeyName", "customer_managed_encryption.kms_key_name"),
+		Etag: req.Etag,
 	}
 
-	out := make([]secretsdriver.SecretInfo, 0, len(secrets))
-
-	for i := range secrets {
-		if secrets[i].Tags[key] == val {
-			out = append(out, secrets[i])
-		}
+	if req.CustomerManagedEncryption != nil {
+		patch.KMSKeyName = req.CustomerManagedEncryption.KmsKeyName
 	}
 
-	return out
-}
-
-// parseLabelFilter parses a "labels.<key>=<value>" filter expression.
-func parseLabelFilter(filter string) (key, val string, ok bool) {
-	filter = strings.TrimSpace(filter)
-	if !strings.HasPrefix(filter, "labels.") {
-		return "", "", false
+	if maskHas(mask, "expireTime", "expire_time") {
+		patch.ExpireTime = req.ExpireTime
+		patch.SetExpireTime = true
 	}
 
-	kv := strings.TrimPrefix(filter, "labels.")
-
-	k, v, found := strings.Cut(kv, "=")
-	if !found {
-		return "", "", false
+	if maskHas(mask, "ttl") {
+		patch.TTL = req.TTL
+		patch.SetExpireTime = true
 	}
 
-	return strings.TrimSpace(k), strings.Trim(strings.TrimSpace(v), `"`), true
-}
-
-// filterVersions applies a GCP version list filter. Only "state:<STATE>" (e.g.
-// "state:ENABLED") is recognized; other filters pass everything through.
-func filterVersions(versions []secretsdriver.SecretVersion, filter string) []secretsdriver.SecretVersion {
-	filter = strings.TrimSpace(filter)
-
-	state, ok := strings.CutPrefix(filter, "state:")
-	if !ok {
-		return versions
-	}
-
-	state = strings.ToUpper(strings.TrimSpace(state))
-
-	out := make([]secretsdriver.SecretVersion, 0, len(versions))
-
-	for _, v := range versions {
-		vs := v.State
-		if vs == "" {
-			vs = secretsdriver.VersionEnabled
-		}
-
-		if vs == state {
-			out = append(out, v)
-		}
-	}
-
-	return out
+	return patch
 }
 
 const (
@@ -143,34 +115,36 @@ func versionLess(a, b string) bool {
 	return a < b
 }
 
-func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt route) {
+// newerVersion orders the positions of a version list, newest first.
+func newerVersion(a, b []string) int {
+	switch {
+	case versionLess(b[0], a[0]):
+		return -1
+	case versionLess(a[0], b[0]):
+		return 1
+	default:
+		return 0
+	}
+}
+
+func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req createSecretRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	// Real GCP requires a replication policy on create and rejects an empty
-	// user-managed replica list with INVALID_ARGUMENT.
-	if req.Replication == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "replication is required")
-		return
-	}
-
-	// The replication field is a required oneof: a Replication object present but
-	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
-	// real Secret Manager (rather than silently defaulting to automatic).
-	if req.Replication.Automatic == nil && req.Replication.UserManaged == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"replication must specify automatic or userManaged")
-		return
-	}
-
-	if req.Replication.UserManaged != nil && len(req.Replication.UserManaged.Replicas) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "userManaged replication requires at least one replica")
-		return
+	// Regional secrets have no replication policy (the location is the
+	// replica); global secrets must carry one.
+	if isRegional(rt.project) {
+		req.Replication = nil
 	}
 
 	id := r.URL.Query().Get("secretId")
+
+	var kmsKey string
+	if req.CustomerManagedEncryption != nil {
+		kmsKey = req.CustomerManagedEncryption.KmsKeyName
+	}
 
 	info, err := h.secrets.CreateSecret(r.Context(), secretsdriver.SecretConfig{
 		Name:           id,
@@ -182,6 +156,10 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt route)
 		Rotation:       rotationFromJSON(req.Rotation),
 		Topics:         topicsFromJSON(req.Topics),
 		VersionAliases: req.VersionAliases,
+
+		VersionDestroyTTL:  req.VersionDestroyTTL,
+		KMSKeyID:           kmsKey,
+		RequireReplication: !isRegional(rt.project),
 	}, nil)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -225,7 +203,7 @@ func (h *Handler) secretReplication(r *http.Request, secret string) *secretsdriv
 	return info.Replication
 }
 
-func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	info, err := h.secrets.GetSecret(r.Context(), rt.secret)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -235,22 +213,33 @@ func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt route) {
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route) {
 	infos, err := h.secrets.ListSecrets(r.Context())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	infos = filterSecrets(infos, r.URL.Query().Get("filter"))
+	filter := r.URL.Query().Get("filter")
 
-	// Stable order by secret name so offset page tokens stay meaningful across
-	// calls (ListSecrets iterates a map, which is unordered).
-	page, err := pagination.PaginateSorted(infos,
-		func(a, b secretsdriver.SecretInfo) bool { return a.Name < b.Name },
-		pageToken(r), pageSize(r))
+	match, err := secretfilter.Compile(filter)
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
+		return
+	}
+
+	all := make([]secretsdriver.SecretInfo, 0, len(infos))
+
+	for i := range infos {
+		if match(filterItem(toSecretJSON(rt.project, &infos[i]))) {
+			all = append(all, infos[i])
+		}
+	}
+
+	// Newest first, as the list method documents; the name breaks ties.
+	page, err := pagination.KeyedPage(all, secretPosition, pagination.Ascending, pageToken(r), pageSize(r))
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -261,14 +250,19 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt route) 
 
 	gcprest.WriteJSON(w, http.StatusOK, listSecretsResponse{
 		Secrets:       out,
-		TotalSize:     len(infos),
+		TotalSize:     totalSize(filter, len(all)),
 		NextPageToken: page.NextPageToken,
 	})
 }
 
-func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt route) {
-	if err := h.secrets.DeleteSecret(r.Context(), rt.secret); err != nil {
-		gcprest.WriteCErr(w, err)
+func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt *route) {
+	if h.gcp == nil {
+		writeUnsupported(w)
+		return
+	}
+
+	if err := h.gcp.DeleteSecretWithEtag(r.Context(), rt.secret, r.URL.Query().Get("etag")); err != nil {
+		writeSecretErr(w, err)
 		return
 	}
 
@@ -276,51 +270,48 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt route)
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-func (h *Handler) addVersion(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) addVersion(w http.ResponseWriter, r *http.Request, rt *route) {
+	if h.gcp == nil {
+		writeUnsupported(w)
+		return
+	}
+
 	var req addVersionRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	// GCP rejects an empty payload, and verifies a client-supplied CRC32C
-	// (Castagnoli) checksum against the received data.
-	if len(req.Payload.Data) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "payload data is required")
-		return
-	}
-
-	if req.Payload.DataCrc32c != 0 {
-		if got := int64(crc32c(req.Payload.Data)); got != req.Payload.DataCrc32c {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "payload data corrupted: dataCrc32c mismatch")
-			return
-		}
-	}
-
-	ver, err := h.secrets.PutSecretValue(r.Context(), rt.secret, req.Payload.Data)
+	ver, err := h.gcp.AddSecretVersion(r.Context(), rt.secret, req.Payload.Data, req.Payload.DataCrc32c)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeSecretErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route) {
 	versions, err := h.secrets.ListSecretVersions(r.Context(), rt.secret)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}
 
-	versions = filterVersions(versions, r.URL.Query().Get("filter"))
+	filter := r.URL.Query().Get("filter")
 	rep := h.secretReplication(r, rt.secret)
 
+	versions, err = filterVersions(rt.project, rt.secret, versions, rep, filter)
+	if err != nil {
+		gcprest.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, gcprest.ReasonInvalidArgument, "invalid filter: "+filter))
+		return
+	}
+
 	// Real GCP lists versions newest-first (descending version number).
-	page, err := pagination.PaginateSorted(versions,
-		func(a, b secretsdriver.SecretVersion) bool { return versionLess(b.VersionID, a.VersionID) },
+	page, err := pagination.KeyedPage(versions,
+		func(v secretsdriver.SecretVersion) []string { return []string{v.VersionID} }, newerVersion,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -331,12 +322,12 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt route)
 
 	gcprest.WriteJSON(w, http.StatusOK, listVersionsResponse{
 		Versions:      out,
-		TotalSize:     len(versions),
+		TotalSize:     totalSize(filter, len(versions)),
 		NextPageToken: page.NextPageToken,
 	})
 }
 
-func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -350,46 +341,14 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) 
 	// The update mask names the fields to change. GCP masks name JSON fields in
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
-	patch := secretsdriver.GCPSecretPatch{}
-
-	if maskHas(mask, "labels") {
-		patch.Labels = req.Labels
-		patch.SetLabels = true
+	if err := h.gcp.CheckSecretMask(r.Context(), mask); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	if maskHas(mask, "annotations") {
-		patch.Annotations = req.Annotations
-		patch.SetAnnotations = true
-	}
+	patch := buildPatch(mask, &req)
 
-	if maskHas(mask, "topics") {
-		patch.Topics = topicsFromJSON(req.Topics)
-		patch.SetTopics = true
-	}
-
-	if maskHas(mask, "versionAliases", "version_aliases") {
-		patch.VersionAliases = req.VersionAliases
-		patch.SetVersionAliases = true
-	}
-
-	if maskHas(mask, "rotation") {
-		patch.Rotation = rotationFromJSON(req.Rotation)
-		patch.SetRotation = true
-	}
-
-	if maskHas(mask, "expireTime", "expire_time") {
-		patch.ExpireTime = req.ExpireTime
-		patch.SetExpireTime = true
-	}
-
-	if maskHas(mask, "ttl") {
-		patch.TTL = req.TTL
-		patch.SetExpireTime = true
-	}
-
-	patch.Etag = req.Etag
-
-	info, err := h.gcp.PatchSecret(r.Context(), rt.secret, patch)
+	info, err := h.gcp.PatchSecret(r.Context(), rt.secret, *patch)
 	if err != nil {
 		writeSecretErr(w, err)
 		return
@@ -398,32 +357,13 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// writePreconditionErr writes GCP's 412 conditionNotMet response for a stale
-// etag precondition (matching GCS/Compute Engine's fingerprint convention
-// elsewhere in cloudemu) and reports whether err was one. The caller maps any
-// other error itself.
-func writePreconditionErr(w http.ResponseWriter, err error) bool {
-	var preErr *secretsdriver.GCPSecretPreconditionError
-	if !errors.As(err, &preErr) {
-		return false
-	}
-
-	gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", preErr.Error())
-
-	return true
-}
-
-// writeSecretErr maps a *secretsdriver.GCPSecretPreconditionError to GCP's
-// 412 conditionNotMet response and any other error through the shared
-// gcprest mapping.
+// writeSecretErr maps a canonical error to a GCP error response.
 func writeSecretErr(w http.ResponseWriter, err error) {
-	if !writePreconditionErr(w, err) {
-		gcprest.WriteCErr(w, err)
-	}
+	gcprest.WriteCErr(w, err)
 }
 
 // mutateVersion applies an enable/disable/destroy lifecycle verb to a version.
-func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt route, verb string) {
+func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt *route, verb string) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -436,7 +376,7 @@ func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt route
 	var req lifecycleVerbRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes)).Decode(&req); err != nil &&
 		!errors.Is(err, io.EOF) {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return
 	}
 
@@ -458,49 +398,32 @@ func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	if err != nil {
-		if writePreconditionErr(w, err) {
-			return
-		}
-
-		// An illegal state transition (e.g. destroy/disable/enable on a DESTROYED
-		// version) is FAILED_PRECONDITION, which GCP reports as HTTP 400. The
-		// shared gcprest mapping would turn it into 409, so answer 400 locally
-		// without altering that cross-cutting mapping.
-		if cerrors.IsFailedPrecondition(err) {
-			gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
-			return
-		}
-
-		gcprest.WriteCErr(w, err)
-
+		writeSecretErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) getVersion(w http.ResponseWriter, r *http.Request, rt route) {
-	ver, err := h.secrets.GetSecretValue(r.Context(), rt.secret, driverVersion(rt.version))
+func (h *Handler) getVersion(w http.ResponseWriter, r *http.Request, rt *route) {
+	if h.gcp == nil {
+		writeUnsupported(w)
+		return
+	}
+
+	ver, err := h.gcp.GetSecretVersion(r.Context(), rt.secret, driverVersion(rt.version))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeSecretErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) accessVersion(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) accessVersion(w http.ResponseWriter, r *http.Request, rt *route) {
 	ver, err := h.secrets.GetSecretValue(r.Context(), rt.secret, driverVersion(rt.version))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// A version's payload can only be accessed in the ENABLED state; disabled
-	// and destroyed versions fail with FAILED_PRECONDITION, matching real GCP.
-	if ver.State != "" && ver.State != secretsdriver.VersionEnabled {
-		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition",
-			"cannot access version "+ver.VersionID+" in state "+ver.State)
+		writeSecretErr(w, err)
 		return
 	}
 

@@ -4,10 +4,11 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/driverscan"
 )
 
 // providerNativeInterface marks a Service that has no portable driver interface
@@ -18,7 +19,7 @@ const providerNativeInterface = "provider-native"
 // synthesizeNativeServices augments services with the provider-native wire
 // services each provider's HTTP server registers but that no portable driver
 // interface represents (EKS/AKS/GKE, STS, Redshift, the Azure ARM-infra
-// handlers, GCP LRO/servicenetworking/cloudasset, OCI work requests, …).
+// handlers, GCP LRO, OCI work requests, …).
 //
 // Without this, a service implemented only as a wire handler plus a provider
 // mock, with no services/<name>/driver interface, is invisible in docs/coverage,
@@ -79,16 +80,15 @@ func addNativeService(root, prov, pkg, display string, services map[string]*Serv
 		Operations: []Operation{},
 	}
 
-	mockDir := filepath.Join(root, "providers", prov, pkg)
-	if isDir(mockDir) {
-		svc.Operations = nativeOperations(mockDir, services)
-	}
+	// A handler with no mock directory gets no operations here.
+	svc.Operations = nativeOperations(filepath.Join(root, "providers", prov, pkg), services)
 
-	// A wire-only handler has no provider mock to read a method set from, so it
-	// falls back to its declared wire-served operations. Without this the
-	// service surfaces as "0 operations" (reads as a stub) despite working.
-	if len(svc.Operations) == 0 {
-		svc.Operations = wireServedOperations(prov, pkg)
+	// A declared wire-served list wins: a handler with a state-only store (such
+	// as resourcemanager) has a mock whose methods are not the API. A wire-only
+	// handler with no mock falls back to it too; without this the service
+	// surfaces as "0 operations" (reads as a stub) despite working.
+	if wire := wireServedOperations(prov, pkg); len(wire) > 0 {
+		svc.Operations = wire
 	}
 
 	services[name] = svc
@@ -127,13 +127,13 @@ func providerStructFields(root, prov string) ([]provField, error) {
 		return nil, err
 	}
 
-	aliases := importAliases(file)
+	aliases := driverscan.ImportAliases(file)
 
 	var out []provField
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		ts, ok := n.(*ast.TypeSpec)
-		if !ok || ts.Name.Name != providerStructName {
+		if !ok || ts.Name.Name != driverscan.ProviderStruct {
 			return true
 		}
 
@@ -233,7 +233,7 @@ func registeredHandlerPkgs(root, prov string) (map[string]bool, error) {
 		return nil, err
 	}
 
-	aliases := importAliases(file)
+	aliases := driverscan.ImportAliases(file)
 	out := map[string]bool{}
 
 	marker := "/server/" + prov + "/"
@@ -296,11 +296,11 @@ func handlerCallPkg(n ast.Node, aliases map[string]string, marker string) string
 // methods, minus the persistence and wiring plumbing (Snapshot/Restore and
 // Set* setters).
 func nativeOperations(mockDir string, services map[string]*Service) []Operation {
-	if svc := implementedService(mockDir, services); svc != nil {
-		return svc.Operations
+	if name := driverscan.ImplementedService(mockDir, surfaces(services)); name != "" {
+		return services[name].Operations
 	}
 
-	methods := mockMethods(mockDir)
+	methods := driverscan.MockMethods(mockDir)
 	apiSetters := contextSetters(mockDir)
 
 	ops := make([]Operation, 0, len(methods))
@@ -317,16 +317,17 @@ func nativeOperations(mockDir string, services map[string]*Service) []Operation 
 }
 
 // isNativeOperation reports whether a mock method is an operation. Snapshot,
-// Restore and Tick are persistence and time plumbing. A Set* method is a
-// wiring setter unless it takes a context, as an API call such as
-// SetStackPolicy does.
+// Restore, Generation, ValidateRestored, ReconcileEngines and Tick are
+// persistence and time plumbing, and Clone is the copy a memstore value makes of
+// itself (clone_gen.go). A Set* method is a wiring setter unless it takes a context, as
+// an API call such as SetStackPolicy does.
 func isNativeOperation(name string, takesContext bool) bool {
 	if !ast.IsExported(name) {
 		return false
 	}
 
 	switch name {
-	case "Snapshot", "Restore", "Tick":
+	case "Snapshot", "Restore", "ReconcileEngines", "Tick", "TickPhase", "Clone", "Generation", "ValidateRestored":
 		return false
 	}
 
@@ -336,23 +337,18 @@ func isNativeOperation(name string, takesContext bool) bool {
 // contextSetters returns the Set* methods in mockDir whose first parameter
 // is a context.Context.
 func contextSetters(mockDir string) map[string]bool {
-	fset := token.NewFileSet()
-
-	//nolint:staticcheck // ParseDir is adequate here; build-tag precision is unneeded for docs generation.
-	pkgs, err := parser.ParseDir(fset, mockDir, notTest, 0)
+	files, err := driverscan.ParseDir(token.NewFileSet(), mockDir, 0)
 	if err != nil {
 		return nil
 	}
 
 	out := map[string]bool{}
 
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
-			for _, decl := range file.Decls {
-				if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && strings.HasPrefix(fn.Name.Name, "Set") &&
-					firstParamIsContext(fn) {
-					out[fn.Name.Name] = true
-				}
+	for _, file := range files {
+		for _, decl := range file.Decls {
+			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Recv != nil && strings.HasPrefix(fn.Name.Name, "Set") &&
+				driverscan.FirstParamIsContext(file, fn) {
+				out[fn.Name.Name] = true
 			}
 		}
 	}
@@ -360,38 +356,12 @@ func contextSetters(mockDir string) map[string]bool {
 	return out
 }
 
-func firstParamIsContext(fn *ast.FuncDecl) bool {
-	params := fn.Type.Params.List
-	if len(params) == 0 {
-		return false
-	}
-
-	sel, ok := params[0].Type.(*ast.SelectorExpr)
-
-	return ok && sel.Sel.Name == "Context"
-}
-
 // displayName is the fallback native display for a handler package with no
 // dedicated provider mock field, upper-casing known acronyms and otherwise
 // title-casing the package name.
 func displayName(pkg string) string {
-	switch pkg {
-	case "sts":
-		return "STS"
-	case "lro":
-		return "LRO"
-	case "kms":
-		return "KMS"
-	case "filestore":
-		return "Filestore"
-	case "costexplorer":
-		return "CostExplorer"
-	case "servicequotas":
-		return "ServiceQuotas"
-	case "emr":
-		return "EMR"
-	case "savingsplans":
-		return "SavingsPlans"
+	if d, ok := knownDisplayNames[pkg]; ok {
+		return d
 	}
 
 	if pkg == "" {
@@ -399,6 +369,22 @@ func displayName(pkg string) string {
 	}
 
 	return strings.ToUpper(pkg[:1]) + pkg[1:]
+}
+
+// knownDisplayNames holds the package names that don't title-case cleanly.
+//
+//nolint:gochecknoglobals // static lookup table
+var knownDisplayNames = map[string]string{
+	"sts":           "STS",
+	"lro":           "LRO",
+	"oauth":         "OAuth",
+	"kms":           "KMS",
+	"filestore":     "Filestore",
+	"costexplorer":  "CostExplorer",
+	"servicequotas": "ServiceQuotas",
+	"emr":           "EMR",
+	"savingsplans":  "SavingsPlans",
+	"s3control":     "S3Control",
 }
 
 func lastSegment(path string) string {
@@ -418,9 +404,4 @@ func sortedKeys(m map[string]bool) []string {
 	sort.Strings(out)
 
 	return out
-}
-
-func isDir(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.IsDir()
 }

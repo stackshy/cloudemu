@@ -1,31 +1,21 @@
-// Package kusto serves Azure Data Explorer (Kusto) ARM control-plane requests
-// (Microsoft.Kusto/clusters and their databases).
+// Package kusto serves Azure Data Explorer (Microsoft.Kusto): the ARM control
+// plane of clusters and databases, and the query endpoint clients reach at
+// <cluster>.<region>.kusto.windows.net.
 //
-// Real azure-sdk-for-go armkusto clients drive this surface. Clusters own their
-// databases; deleting a cluster cascades to every database it holds. Clusters
-// are created Running with a synthesized query URI and data-ingestion URI, and
-// Start/Stop flip the cluster state. Databases default to the ReadWrite kind.
-//
-// SCOPE: this Handler is the ARM CONTROL-PLANE only (clusters + databases CRUD,
-// list, start/stop). The Kusto QUERY data plane (the /v1|v2/rest/{mgmt,query}
-// endpoints clients POST to <cluster>.<region>.kusto.windows.net) is served by
-// the separate DataPlaneHandler (dataplane.go) registered alongside it. That
-// handler currently serves the control commands (.create/.show/.drop table)
-// against an in-memory table store; the KQL query evaluator lands in a later
-// increment.
+// The query endpoint runs control commands (/v1/rest/mgmt) and queries that
+// name a table. Any other query answers 501.
 package kusto
 
 import (
-	"context"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
+	"github.com/stackshy/cloudemu/v2/services/kusto/driver"
 )
 
 const (
@@ -49,31 +39,14 @@ const (
 	skipParam = "$skip"
 )
 
-// Handler serves ARM Kusto (Azure Data Explorer) requests.
+// Handler serves the ARM control plane.
 type Handler struct {
-	mu       sync.RWMutex
-	clusters *memstore.Store[*clusterState]
+	kusto driver.Kusto
 }
 
-// New returns a Kusto control-plane handler.
-func New() *Handler {
-	return &Handler{clusters: memstore.New[*clusterState]()}
-}
-
-// PurgeResourceGroup deletes every cluster, with its databases, in
-// subscription/resourceGroup, backing the resource-group cascade delete. The
-// clusters live in this handler and are not persisted.
-func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for k, c := range h.clusters.All() {
-		if (scope.Scope{Subscription: c.Subscription, ResourceGroup: c.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
-			h.clusters.Delete(k)
-		}
-	}
-
-	return nil
+// New returns a control-plane handler over k.
+func New(k driver.Kusto) *Handler {
+	return &Handler{kusto: k}
 }
 
 // kustoPath is a parsed Kusto ARM URL. segs holds the path segments that follow
@@ -83,6 +56,11 @@ type kustoPath struct {
 	rg      string
 	cluster string
 	segs    []string
+}
+
+// ref names the cluster of the path.
+func (kp kustoPath) ref() driver.ClusterRef {
+	return driver.ClusterRef{Subscription: kp.sub, ResourceGroup: kp.rg, Name: kp.cluster}
 }
 
 // parseKustoPath parses a Kusto ARM path. ok is false for non-Kusto paths and
@@ -145,18 +123,23 @@ func parseScope(parts []string, providerIdx int) kustoPath {
 	return kp
 }
 
-// Matches accepts Kusto ARM paths.
-func (*Handler) Matches(r *http.Request) bool {
+// claims accepts Kusto ARM paths.
+func (*Handler) claims(r *http.Request) bool {
 	_, ok := parseKustoPath(r.URL.Path)
 
 	return ok
+}
+
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, segClusters)
 }
 
 // ServeHTTP routes by URL shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	kp, ok := parseKustoPath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -174,52 +157,51 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) serveClusterChild(w http.ResponseWriter, r *http.Request, kp kustoPath) {
 	switch {
 	case eq(kp.segs[0], segStart):
-		h.setClusterState(w, kp, stateRunning)
+		h.setClusterState(w, r, kp, h.kusto.StartCluster)
 	case eq(kp.segs[0], segStop):
-		h.setClusterState(w, kp, stateStopped)
+		h.setClusterState(w, r, kp, h.kusto.StopCluster)
 	case eq(kp.segs[0], segDatabases) && len(kp.segs) == 1:
 		h.listDatabases(w, r, kp)
 	case eq(kp.segs[0], segDatabases) && len(kp.segs) == namePairLen:
 		h.serveDatabase(w, r, kp, kp.segs[1])
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "unsupported path")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "unsupported path"))
 	}
 }
 
 func eq(a, b string) bool { return strings.EqualFold(a, b) }
 
-// clusterKey normalizes a cluster name to its store key; Kusto cluster names map
-// 1:1 to a DNS host, so real Azure treats them case-insensitively.
-func clusterKey(name string) string { return strings.ToLower(name) }
-
-// lookupCluster returns the cluster state if it exists and matches the request
-// scope. Callers hold h.mu.
-func (h *Handler) lookupCluster(kp kustoPath) (*clusterState, bool) {
-	c, ok := h.clusters.Get(clusterKey(kp.cluster))
-	if !ok {
-		return nil, false
+// created is the status of a PUT: 201 for a new resource, 200 for an update.
+func created(isNew bool) int {
+	if isNew {
+		return http.StatusCreated
 	}
 
-	if !strings.EqualFold(c.Subscription, kp.sub) || !strings.EqualFold(c.ResourceGroup, kp.rg) {
-		return nil, false
-	}
-
-	return c, true
+	return http.StatusOK
 }
 
-func writeClusterNotFound(w http.ResponseWriter, name string) {
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "cluster not found: "+name)
+// writeDeleted answers a delete: 200 when the resource existed, 204 when it
+// did not. Without an async header the SDK's poller ends on this response.
+func writeDeleted(w http.ResponseWriter, existed bool, err error) {
+	switch {
+	case err != nil:
+		writeErr(w, err)
+	case existed:
+		w.WriteHeader(http.StatusOK)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
-func sortedKeys[V any](m map[string]V) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
+// writeErr answers a driver error. The only failed precondition is a changed
+// location, which ARM reports with its own code.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		azurearm.WriteCErr(w, wire.WithReason(err, azurearm.ReasonInvalidResourceLocation))
+		return
 	}
 
-	sort.Strings(keys)
-
-	return keys
+	azurearm.WriteCErr(w, err)
 }
 
 // paginate returns the listPageSize-sized window of resources that starts at the

@@ -22,8 +22,9 @@ func TestSDKCloudFunctionsSetGetIamPolicy(t *testing.T) {
 	name := parent + "/functions/hello"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:    name,
-		Runtime: "go121",
+		Name:         name,
+		Runtime:      "go121",
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

@@ -18,6 +18,7 @@ const headerLambdaStub = "X-Cloudemu-Lambda-Stub"
 //nolint:gochecknoglobals // immutable lookup table of error type names
 var gatewayErrorTypes = map[string]string{
 	respMissingToken: "MissingAuthenticationTokenException", respInvalidKey: "ForbiddenException",
+	respExpiredToken: "ExpiredTokenException", respBadSignature: "InvalidSignatureException",
 	respAccessDenied: "AccessDeniedException", respUnauthorized: "UnauthorizedException",
 	respThrottled: "TooManyRequestsException", respQuotaExceeded: "LimitExceededException",
 	respBadBody: "BadRequestException", respBadParameters: "BadRequestException",
@@ -126,41 +127,6 @@ func jsonQuote(s string) string {
 	b, _ := json.Marshal(s)
 
 	return string(b)
-}
-
-// expandStageVariables substitutes ${stageVariables.name} in s. When a variable
-// is not defined it returns that variable's name as missing.
-func expandStageVariables(s string, vars map[string]string) (out, missing string) {
-	const open = "${stageVariables."
-
-	var b strings.Builder
-
-	for {
-		i := strings.Index(s, open)
-		if i < 0 {
-			b.WriteString(s)
-
-			return b.String(), missing
-		}
-
-		end := strings.IndexByte(s[i:], '}')
-		if end < 0 {
-			b.WriteString(s)
-
-			return b.String(), missing
-		}
-
-		b.WriteString(s[:i])
-
-		name := s[i+len(open) : i+end]
-		if v, ok := vars[name]; ok {
-			b.WriteString(v)
-		} else if missing == "" {
-			missing = name
-		}
-
-		s = s[i+end+1:]
-	}
 }
 
 // authorizerContext is requestContext.authorizer: the principal id, the

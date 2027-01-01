@@ -224,7 +224,13 @@ func (h *Handler) deleteFirewallDomainList(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) listFirewallDomainLists(w http.ResponseWriter, r *http.Request) {
-	ds, err := h.r53r.ListFirewallDomainLists(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	ds, next, err := h.r53r.ListFirewallDomainLists(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -236,7 +242,7 @@ func (h *Handler) listFirewallDomainLists(w http.ResponseWriter, r *http.Request
 		out = append(out, fwDomainListToWire(&ds[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallDomainLists": out})
+	writeList(w, "FirewallDomainLists", out, next)
 }
 
 func (h *Handler) updateFirewallDomains(w http.ResponseWriter, r *http.Request) {
@@ -287,6 +293,7 @@ func (h *Handler) importFirewallDomains(w http.ResponseWriter, r *http.Request) 
 
 func (h *Handler) listFirewallDomains(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		listParams
 		FirewallDomainListID string `json:"FirewallDomainListId"`
 	}
 
@@ -294,14 +301,14 @@ func (h *Handler) listFirewallDomains(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	domains, err := h.r53r.ListFirewallDomains(r.Context(), req.FirewallDomainListID)
+	domains, next, err := h.r53r.ListFirewallDomains(r.Context(), req.FirewallDomainListID, req.options())
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"Domains": domains})
+	writeList(w, "Domains", domains, next)
 }
 
 // --- rule handlers ---
@@ -365,6 +372,7 @@ func (h *Handler) deleteFirewallRule(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		listParams
 		FirewallRuleGroupID string `json:"FirewallRuleGroupId"`
 	}
 
@@ -372,7 +380,7 @@ func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rules, err := h.r53r.ListFirewallRules(r.Context(), req.FirewallRuleGroupID)
+	rules, next, err := h.r53r.ListFirewallRules(r.Context(), req.FirewallRuleGroupID, req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -384,7 +392,7 @@ func (h *Handler) listFirewallRules(w http.ResponseWriter, r *http.Request) {
 		out = append(out, fwRuleToWire(&rules[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallRules": out})
+	writeList(w, "FirewallRules", out, next)
 }
 
 func (h *Handler) batchCreateFirewallRule(w http.ResponseWriter, r *http.Request) {
@@ -541,7 +549,13 @@ func (h *Handler) deleteFirewallRuleGroup(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) listFirewallRuleGroups(w http.ResponseWriter, r *http.Request) {
-	gs, err := h.r53r.ListFirewallRuleGroups(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	gs, next, err := h.r53r.ListFirewallRuleGroups(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -553,7 +567,7 @@ func (h *Handler) listFirewallRuleGroups(w http.ResponseWriter, r *http.Request)
 		out = append(out, fwRuleGroupToWire(&gs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallRuleGroups": out})
+	writeList(w, "FirewallRuleGroups", out, next)
 }
 
 func (h *Handler) putFirewallRuleGroupPolicy(w http.ResponseWriter, r *http.Request) {
@@ -664,7 +678,13 @@ func (h *Handler) getFirewallRuleGroupAssociation(w http.ResponseWriter, r *http
 }
 
 func (h *Handler) listFirewallRuleGroupAssociations(w http.ResponseWriter, r *http.Request) {
-	as, err := h.r53r.ListFirewallRuleGroupAssociations(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	as, next, err := h.r53r.ListFirewallRuleGroupAssociations(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -676,7 +696,7 @@ func (h *Handler) listFirewallRuleGroupAssociations(w http.ResponseWriter, r *ht
 		out = append(out, fwAssocToWire(&as[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallRuleGroupAssociations": out})
+	writeList(w, "FirewallRuleGroupAssociations", out, next)
 }
 
 func (h *Handler) updateFirewallRuleGroupAssociation(w http.ResponseWriter, r *http.Request) {
@@ -746,7 +766,13 @@ func (h *Handler) updateFirewallConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listFirewallConfigs(w http.ResponseWriter, r *http.Request) {
-	cs, err := h.r53r.ListFirewallConfigs(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	cs, next, err := h.r53r.ListFirewallConfigs(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -758,21 +784,57 @@ func (h *Handler) listFirewallConfigs(w http.ResponseWriter, r *http.Request) {
 		out = append(out, fwConfigToWire(&cs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallConfigs": out})
+	writeList(w, "FirewallConfigs", out, next)
 }
 
 func (h *Handler) listFirewallRuleTypes(w http.ResponseWriter, r *http.Request) {
-	types, err := h.r53r.ListFirewallRuleTypes(r.Context())
+	var req struct {
+		listParams
+		RuleType string `json:"RuleType"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	opts := req.options()
+	if req.RuleType != "" {
+		opts.Filters = append(opts.Filters, driver.Filter{Name: "RuleType", Values: []string{req.RuleType}})
+	}
+
+	types, next, err := h.r53r.ListFirewallRuleTypes(r.Context(), opts)
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	out := make([]map[string]any, 0, len(types))
+	out := make([]wireFWRuleType, 0, len(types))
 	for i := range types {
-		out = append(out, map[string]any{"Name": types[i].Name})
+		out = append(out, fwRuleTypeToWire(&types[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"FirewallRuleTypes": out})
+	writeList(w, "FirewallRuleTypes", out, next)
+}
+
+type wireSubscriptionInfo struct {
+	ProductID  string `json:"ProductId,omitempty"`
+	VendorName string `json:"VendorName,omitempty"`
+}
+
+type wireFWRuleType struct {
+	Description      string                `json:"Description,omitempty"`
+	DisplayName      string                `json:"DisplayName,omitempty"`
+	RuleType         string                `json:"RuleType,omitempty"`
+	Value            string                `json:"Value,omitempty"`
+	SubscriptionInfo *wireSubscriptionInfo `json:"SubscriptionInfo,omitempty"`
+}
+
+func fwRuleTypeToWire(t *driver.FirewallRuleType) wireFWRuleType {
+	out := wireFWRuleType{Description: t.Description, DisplayName: t.DisplayName, RuleType: t.RuleType, Value: t.Value}
+	if t.Subscription != nil {
+		out.SubscriptionInfo = &wireSubscriptionInfo{ProductID: t.Subscription.ProductID, VendorName: t.Subscription.VendorName}
+	}
+
+	return out
 }

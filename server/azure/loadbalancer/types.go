@@ -27,23 +27,8 @@ const (
 	subResourceInboundNatPools          = "inboundNatPools"
 	subResourceOutboundRules            = "outboundRules"
 
-	defaultLBLocation = "eastus"
-
 	// provisioningStateSucceeded is the terminal state the SDK poller waits for.
 	provisioningStateSucceeded = "Succeeded"
-
-	// SKU defaults Azure applies when a load balancer omits its sku.
-	defaultSKUName = "Standard"
-	defaultSKUTier = "Regional"
-
-	protocolTCP = "Tcp"
-
-	// Defaults Azure synthesizes for rule/probe fields omitted from the request,
-	// echoed back on GET so the emulator matches real-cloud output.
-	defaultIdleTimeoutMin   = 4         // loadBalancingRule / inboundNatRule idleTimeoutInMinutes
-	defaultLoadDistribution = "Default" // loadBalancingRule loadDistribution
-	defaultProbeIntervalSec = 15        // probe intervalInSeconds
-	defaultProbeCount       = 2         // probe numberOfProbes
 )
 
 // subResource is Azure's {"id": "..."} reference shape.
@@ -121,6 +106,7 @@ type probeProps struct {
 	RequestPath       string `json:"requestPath,omitempty"`
 	IntervalInSeconds int32  `json:"intervalInSeconds,omitempty"`
 	NumberOfProbes    int32  `json:"numberOfProbes,omitempty"`
+	ProbeThreshold    int32  `json:"probeThreshold,omitempty"`
 	ProvisioningState string `json:"provisioningState,omitempty"`
 }
 

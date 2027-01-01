@@ -8,7 +8,7 @@ import (
 // invalidRequest builds an InvalidRequestException-tagged error (bad input or a
 // duplicate create; Athena reports both as InvalidRequestException).
 func invalidRequest(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExInvalidRequest, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+	return errors.NewReasonf(errors.InvalidArgument, driver.ExInvalidRequest, format, args...)
 }
 
 // notFoundRequest builds an InvalidRequestException-tagged error for a missing
@@ -16,5 +16,11 @@ func invalidRequest(format string, args ...any) error {
 // InvalidRequestException (not ResourceNotFoundException) while keeping a
 // NotFound canonical code so status mapping stays correct.
 func notFoundRequest(format string, args ...any) error {
-	return &driver.APIError{Exception: driver.ExInvalidRequest, Err: errors.Newf(errors.NotFound, format, args...)}
+	return errors.NewReasonf(errors.NotFound, driver.ExInvalidRequest, format, args...)
+}
+
+// resourceNotFound builds a ResourceNotFoundException-tagged error, which real
+// Athena uses for a missing prepared statement.
+func resourceNotFound(format string, args ...any) error {
+	return errors.NewReasonf(errors.NotFound, driver.ExResourceNotFound, format, args...)
 }

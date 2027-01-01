@@ -8,13 +8,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsmemorydb "github.com/aws/aws-sdk-go-v2/service/memorydb"
 	mdbtypes "github.com/aws/aws-sdk-go-v2/service/memorydb/types"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	mdbprovider "github.com/stackshy/cloudemu/v2/providers/aws/memorydb"
 	mdbserver "github.com/stackshy/cloudemu/v2/server/aws/memorydb"
 )
@@ -26,15 +26,7 @@ func newSDKClient(t *testing.T) *awsmemorydb.Client {
 	srv := httptest.NewServer(mdbserver.New(mdbprovider.New(opts)))
 	t.Cleanup(srv.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(
-			credentials.NewStaticCredentialsProvider("test", "test", ""),
-		),
-	)
-	if err != nil {
-		t.Fatalf("aws config: %v", err)
-	}
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return awsmemorydb.NewFromConfig(cfg, func(o *awsmemorydb.Options) {
 		o.BaseEndpoint = aws.String(srv.URL)
@@ -147,12 +139,18 @@ func TestSDKACLsAndUsers(t *testing.T) {
 		t.Fatalf("expected acl with 1 user, got %+v", got.ACLs)
 	}
 
-	// Deleting a user still attached to an ACL must fail.
-	_, err = client.DeleteUser(ctx, &awsmemorydb.DeleteUserInput{UserName: aws.String("app")})
+	// Deleting a user also removes it from its ACLs.
+	if _, err := client.DeleteUser(ctx, &awsmemorydb.DeleteUserInput{UserName: aws.String("app")}); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValueException" {
-		t.Fatalf("DeleteUser in-use: got %v, want InvalidParameterValueException", err)
+	got, err = client.DescribeACLs(ctx, &awsmemorydb.DescribeACLsInput{ACLName: aws.String("app-acl")})
+	if err != nil {
+		t.Fatalf("DescribeACLs: %v", err)
+	}
+
+	if len(got.ACLs) != 1 || len(got.ACLs[0].UserNames) != 0 {
+		t.Fatalf("expected acl without users, got %+v", got.ACLs)
 	}
 }
 
@@ -579,14 +577,14 @@ func TestHandlerMatches(t *testing.T) {
 	yes := httptest.NewRequest(http.MethodPost, "/", nil)
 	yes.Header.Set("X-Amz-Target", "AmazonMemoryDB.CreateCluster")
 
-	if !h.Matches(yes) {
+	if !servetest.Claims(h, yes) {
 		t.Fatal("expected Matches to claim an AmazonMemoryDB target")
 	}
 
 	no := httptest.NewRequest(http.MethodPost, "/", nil)
 	no.Header.Set("X-Amz-Target", "AmazonElastiCache.CreateCacheCluster")
 
-	if h.Matches(no) {
+	if servetest.Claims(h, no) {
 		t.Fatal("expected Matches to reject a non-MemoryDB target")
 	}
 }

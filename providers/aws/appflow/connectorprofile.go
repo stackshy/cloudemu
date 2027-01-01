@@ -8,7 +8,10 @@ import (
 
 // CreateConnectorProfile provisions a new connector profile with a stable
 // connectorProfileArn, a derived credentialsArn, and create/update timestamps.
-// A profile name already in use yields a ConflictException.
+// A profile name already in use yields a ConflictException. A CustomConnector
+// profile must name a registered connector or one AWS provides under
+// that type: a missing label is a ValidationException, and AWS answers an
+// unknown label with a 404 saying the connector is not registered.
 func (m *Mock) CreateConnectorProfile(_ context.Context,
 	in *driver.CreateConnectorProfileInput) (*driver.ConnectorProfile, error) {
 	if in.ConnectorProfileName == "" {
@@ -19,8 +22,15 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 		return nil, validation("connectorType is required")
 	}
 
-	if m.profiles.Has(in.ConnectorProfileName) {
-		return nil, conflict("connector profile %s already exists", in.ConnectorProfileName)
+	if in.ConnectorType == driver.ConnectorTypeCustom {
+		if in.ConnectorLabel == "" {
+			return nil, validation("connectorLabel is required for connectorType %s", driver.ConnectorTypeCustom)
+		}
+
+		if !isAWSCustomConnector(in.ConnectorLabel) && !m.connectors.Has(in.ConnectorLabel) {
+			return nil, notFound("Connector:%s is not registered. "+
+				"Please register it first before creating ConnectorProfile.", in.ConnectorLabel)
+		}
 	}
 
 	now := m.now()
@@ -37,7 +47,9 @@ func (m *Mock) CreateConnectorProfile(_ context.Context,
 		Extra:                copyExtra(in.Extra),
 	}
 
-	m.profiles.Set(in.ConnectorProfileName, profile)
+	if !m.profiles.SetIfAbsent(in.ConnectorProfileName, profile) {
+		return nil, conflict("connector profile %s already exists", in.ConnectorProfileName)
+	}
 
 	out := copyProfile(&profile)
 
@@ -67,12 +79,25 @@ func (m *Mock) UpdateConnectorProfile(_ context.Context,
 	return &out, nil
 }
 
-// DeleteConnectorProfile removes a connector profile. forceDelete is accepted
-// for wire compatibility; the emulator deletes unconditionally.
-func (m *Mock) DeleteConnectorProfile(_ context.Context, name string, _ bool) error {
-	if !m.profiles.Delete(name) {
+// DeleteConnectorProfile removes a connector profile. A profile referenced by a
+// flow yields a ConflictException unless forceDelete is set.
+func (m *Mock) DeleteConnectorProfile(_ context.Context, name string, forceDelete bool) error {
+	if !m.profiles.Has(name) {
 		return notFound("connector profile %s not found", name)
 	}
+
+	if !forceDelete {
+		flows := m.flows.SortedValues()
+		for i := range flows {
+			for _, ref := range connectorProfileNames(flows[i].Extra) {
+				if ref == name {
+					return conflict("connector profile %s is in use by flow %s", name, flows[i].FlowName)
+				}
+			}
+		}
+	}
+
+	m.profiles.Delete(name)
 
 	return nil
 }

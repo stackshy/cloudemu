@@ -15,14 +15,21 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/notificationhubs/armnotificationhubs"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 func newFactory(t *testing.T) *armnotificationhubs.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{NotificationHubs: cloudP.NotificationHubs})
+	return factoryFor(t, cloudemu.NewAzure().NotificationHubs)
+}
+
+func factoryFor(t *testing.T, backend notifdriver.Notification) *armnotificationhubs.ClientFactory {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{NotificationHubs: backend})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -41,7 +48,7 @@ func newFactory(t *testing.T) *armnotificationhubs.ClientFactory {
 		Cloud: myCloud, Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armnotificationhubs.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armnotificationhubs.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}

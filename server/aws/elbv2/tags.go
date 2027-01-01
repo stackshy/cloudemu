@@ -1,21 +1,14 @@
 package elbv2
 
 import (
-	"context"
 	"encoding/xml"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
-
-// tagMutator is the AWS-specific ELBv2 tag-write surface, asserted against the
-// provider (not part of the portable LoadBalancer driver).
-type tagMutator interface {
-	AddResourceTags(ctx context.Context, arn string, tags map[string]string) error
-	RemoveResourceTags(ctx context.Context, arn string, keys []string) error
-}
 
 // The ELBv2 SDK unmarshaler expects the empty <FooResult/> wrapper element.
 type addTagsResponse struct {
@@ -32,8 +25,8 @@ type removeTagsResponse struct {
 	Metadata responseMetadata `xml:"ResponseMetadata"`
 }
 
-func (h *Handler) tagMutator() (tagMutator, bool) {
-	m, ok := h.lb.(tagMutator)
+func (h *Handler) tagMutator() (lbdriver.ELBTagger, bool) {
+	m, ok := h.lb.(lbdriver.ELBTagger)
 
 	return m, ok
 }
@@ -218,7 +211,23 @@ func (h *Handler) collectListenerAndRuleTags(
 		if hasRules {
 			if rule, err := rg.GetRule(r.Context(), arn); err == nil {
 				out[arn] = rule.Tags
+				continue
 			}
 		}
+
+		h.collectTrustStoreTags(r, arn, out)
+	}
+}
+
+// collectTrustStoreTags resolves a trust store ARN, when the backend has trust
+// stores.
+func (h *Handler) collectTrustStoreTags(r *http.Request, arn string, out map[string]map[string]string) {
+	ts, ok := h.lb.(lbdriver.TrustStoreManager)
+	if !ok || !strings.Contains(arn, ":truststore/") {
+		return
+	}
+
+	if stores, err := ts.DescribeTrustStores(r.Context(), []string{arn}, nil); err == nil && len(stores) == 1 {
+		out[arn] = stores[0].Tags
 	}
 }

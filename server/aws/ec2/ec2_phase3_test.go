@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	awsec2 "github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
@@ -145,13 +147,17 @@ func TestDeleteUnknownKeyPairIsIdempotent(t *testing.T) {
 }
 
 func TestToVolumeXMLStateDefault(t *testing.T) {
-	in := &computedriver.VolumeInfo{ID: "vol-x", Size: 10}
+	// The provider sets the state.
+	created, err := awsec2.New(config.NewOptions()).CreateVolume(t.Context(), computedriver.VolumeConfig{Size: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
 
-	got := toVolumeXML(in)
-	if got.Status != stateAvailable {
+	if got := toVolumeXML(created); got.Status != stateAvailable {
 		t.Errorf("default status = %q, want %q", got.Status, stateAvailable)
 	}
 
+	got := toVolumeXML(&computedriver.VolumeInfo{ID: "vol-x", Size: 10})
 	if got.VolumeType != "" {
 		t.Errorf("VolumeType should be empty when driver omits it, got %q", got.VolumeType)
 	}
@@ -202,7 +208,7 @@ func TestCreateVolumeDefaultsVolumeType(t *testing.T) {
 		t.Fatalf("CreateVolume = %d", cre.Code)
 	}
 
-	if !strings.Contains(cre.Body.String(), "<volumeType>"+defaultVolumeType+"</volumeType>") {
+	if !strings.Contains(cre.Body.String(), "<volumeType>gp3</volumeType>") {
 		t.Errorf("missing default volume type in response: %s", cre.Body.String())
 	}
 }

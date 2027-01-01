@@ -4,15 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
-	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-)
-
-// Compartment work request operation types.
-const (
-	opCreateCompartment = "CREATE_COMPARTMENT"
-	opDeleteCompartment = "DELETE_COMPARTMENT"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // routeCompartment dispatches the /compartments surface.
@@ -40,22 +33,19 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !requireBodyCompartment(w, r, body.CompartmentID) {
-		return
-	}
-
-	info, err := h.compartments.CreateCompartment(r.Context(), identityprovider.CompartmentSpec{
+	info, err := h.compartments.CreateCompartment(r.Context(), iamdriver.OCICompartmentSpec{
 		ParentID:     body.CompartmentID,
 		Name:         body.Name,
 		Description:  body.Description,
 		FreeformTags: body.FreeformTags,
+		DefinedTags:  body.DefinedTags,
 	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	h.recordWork(w, opCreateCompartment, info.ParentID, workrequest.ActionCreated, info.ID)
+	ocirest.AcceptWorkRequest(w, r)
 	ocirest.WriteJSON(w, r, http.StatusOK, toCompartmentResource(info))
 }
 
@@ -68,9 +58,15 @@ func (h *Handler) listCompartments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	inSubtree, _ := strconv.ParseBool(r.URL.Query().Get("compartmentIdInSubtree"))
+	query := r.URL.Query()
+	inSubtree, _ := strconv.ParseBool(query.Get("compartmentIdInSubtree"))
 
-	infos, err := h.compartments.ListCompartments(r.Context(), parentID, inSubtree)
+	infos, err := h.compartments.FindCompartments(r.Context(), iamdriver.OCICompartmentFilter{
+		ParentID:       parentID,
+		InSubtree:      inSubtree,
+		Name:           query.Get("name"),
+		LifecycleState: query.Get("lifecycleState"),
+	})
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
@@ -110,31 +106,11 @@ func (h *Handler) updateCompartment(w http.ResponseWriter, r *http.Request, id s
 }
 
 func (h *Handler) deleteCompartment(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.compartments.GetCompartment(r.Context(), id)
-	if err != nil {
+	if _, err := h.compartments.DeleteCompartment(r.Context(), id); err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	if err := h.compartments.DeleteCompartment(r.Context(), id); err != nil {
-		ocirest.WriteDriverError(w, r, err)
-		return
-	}
-
-	h.recordWork(w, opDeleteCompartment, info.ParentID, workrequest.ActionDeleted, id)
-	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
-}
-
-// recordWork stamps the work request SDK waiters poll after an asynchronous
-// compartment mutation.
-func (h *Handler) recordWork(w http.ResponseWriter, operation, compartmentID, action, id string) {
-	if h.work == nil {
-		return
-	}
-
-	ocirest.SetWorkRequestID(w, h.work.Accept(operation, compartmentID, workrequest.Resource{
-		EntityType: kindCompartment,
-		ActionType: action,
-		Identifier: id,
-	}))
+	ocirest.AcceptWorkRequest(w, r)
+	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }

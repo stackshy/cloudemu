@@ -6,12 +6,17 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/keyspaces"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 	var in keyspaces.TagResourceInput
 	if !wire.DecodeJSON(w, r, &in) {
+		return
+	}
+
+	if rejectTagListTooLong(w, len(in.Tags)) {
 		return
 	}
 
@@ -61,4 +66,23 @@ func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, keyspaces.ListTagsForResourceOutput{Tags: toWireTags(page), NextToken: next})
+}
+
+// maxTagListLen is the documented TagList maximum (Array Members: Maximum
+// number of 60 items) on TagResource, CreateKeyspace, CreateTable and
+// RestoreTable. The provider applies the same bound to the
+// tags it receives; this check runs on the raw wire list, which can repeat a
+// key and so be longer than the map the provider sees.
+const maxTagListLen = 60
+
+// rejectTagListTooLong writes a ValidationException and returns true when a
+// request's tag list exceeds the documented TagList size.
+func rejectTagListTooLong(w http.ResponseWriter, n int) bool {
+	if n <= maxTagListLen {
+		return false
+	}
+
+	writeErr(w, cerrors.Newf(cerrors.InvalidArgument, "tags must contain at most %d items", maxTagListLen))
+
+	return true
 }

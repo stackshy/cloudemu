@@ -9,6 +9,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 )
 
 // TestSDKNetworkGatewaysRoundTrip drives the real armnetwork gateway clients
@@ -27,7 +29,7 @@ func TestSDKNetworkGatewaysRoundTrip(t *testing.T) {
 
 	subnetID := seedGatewayPrerequisites(t, ctx, opts, rg)
 
-	vngClient, err := armnetwork.NewVirtualNetworkGatewaysClient("sub-1", fakeCred{}, opts)
+	vngClient, err := armnetwork.NewVirtualNetworkGatewaysClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +87,7 @@ func TestSDKNetworkGatewaysRoundTrip(t *testing.T) {
 	vngID := *vng.ID
 
 	// Local network gateway (the on-prem side).
-	lngClient, err := armnetwork.NewLocalNetworkGatewaysClient("sub-1", fakeCred{}, opts)
+	lngClient, err := armnetwork.NewLocalNetworkGatewaysClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +118,7 @@ func TestSDKNetworkGatewaysRoundTrip(t *testing.T) {
 	lngID := *lng.ID
 
 	// Connection joining the two gateways.
-	connClient, err := armnetwork.NewVirtualNetworkGatewayConnectionsClient("sub-1", fakeCred{}, opts)
+	connClient, err := armnetwork.NewVirtualNetworkGatewayConnectionsClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +163,7 @@ func TestSDKNetworkGatewaysRoundTrip(t *testing.T) {
 func seedGatewayPrerequisites(t *testing.T, ctx context.Context, opts *arm.ClientOptions, rg string) string {
 	t.Helper()
 
-	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", fakeCred{}, opts)
+	pips, err := armnetwork.NewPublicIPAddressesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +181,7 @@ func seedGatewayPrerequisites(t *testing.T, ctx context.Context, opts *arm.Clien
 
 	pollDone(t, pipCreate)
 
-	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
+	vnets, err := armnetwork.NewVirtualNetworksClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}

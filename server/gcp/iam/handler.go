@@ -22,26 +22,34 @@
 //	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
 //	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
+// iamcredentials.googleapis.com shares the service-account paths
+// (:generateAccessToken, :signBlob, :signJwt). The public keys that verify the
+// signatures are served on the www.googleapis.com paths of publicKeyPrefixes.
+//
 // All state lives in the shared iamdriver.IAM:
 //
-//   - Driver Users back ServiceAccounts (driver User.Name == SA email).
+//   - Driver Users back ServiceAccounts (driver User.Name == SA email, User.ID
+//     == uniqueId).
 //   - Driver Roles back custom Roles (the SA-style Permissions list is
 //     stashed in AssumeRolePolicyDoc as JSON).
 //   - Driver AccessKeys back SA Keys (AccessKey.UserName == SA email,
-//     AccessKeyID == key id).
+//     AccessKeyID == key id, AccessKey secret == the PEM RSA private key).
 //
-// Resource-level IAM policy bindings (getIamPolicy / setIamPolicy on
-// projects, buckets, etc.) are out of scope, those live on individual
-// resources, not on iam.googleapis.com itself.
+// Disable, undelete and in-place update need the optional
+// iamdriver.GCPExtras, which providers/gcp/iam implements. The resource policy of a service account lives
+// in the shared google.iam.v1 policy store (see SetIAMStore).
 package iam
 
 import (
 	"net/http"
 	"strings"
-	"sync"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -55,57 +63,54 @@ const (
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
-//
-// Service-account resource policies, the enabled/disabled bit, per-key
-// disabled bit, policy etag versions and soft-deleted resources have no
-// place in the portable IAM driver, so they're tracked here keyed by SA
-// email / role id / key id. The driver hard-deletes, so undelete is served
-// from these local tombstones.
 type Handler struct {
-	iam iamdriver.IAM
-
-	mu            sync.RWMutex
-	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
-	policyVersion map[string]int          // SA email -> monotonic policy etag version
-	disabled      map[string]bool         // SA email -> disabled
-	keyDisabled   map[string]bool         // key id -> disabled
-	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
-	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
-}
-
-// deletedSA is a tombstone captured at delete time so undelete can restore the
-// account with the same project, metadata and disabled bit.
-type deletedSA struct {
-	project     string
-	displayName string
-	description string
-	disabled    bool
-}
-
-// deletedRole is a tombstone for a soft-deleted custom role.
-type deletedRole struct {
-	project string
-	props   roleProps
+	iam      iamdriver.IAM
+	tokens   iamdriver.AccessTokens
+	policies gcpiam.Store
 }
 
 // New returns an IAM handler backed by drv.
-func New(drv iamdriver.IAM) *Handler {
-	return &Handler{
-		iam:           drv,
-		saPolicy:      make(map[string]*iamPolicy),
-		policyVersion: make(map[string]int),
-		disabled:      make(map[string]bool),
-		keyDisabled:   make(map[string]bool),
-		deletedSA:     make(map[string]*deletedSA),
-		deletedRole:   make(map[string]*deletedRole),
+func New(drv iamdriver.IAM, opts ...Option) *Handler {
+	h := &Handler{iam: drv}
+
+	for _, opt := range opts {
+		opt(h)
 	}
+
+	return h
 }
 
-// Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
-// path. The catch-all match is safe because the GCP server registers more
-// specific handlers (compute, networks, gcs, …) ahead of this one. There's
-// no other IAM handler in the GCP namespace that this would shadow.
-func (*Handler) Matches(r *http.Request) bool {
+// SetIAMStore sets the store that keeps service account resource policies.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.policies = s }
+
+// store returns the GCP part of the backend, writing a 501 when the driver
+// does not provide it.
+func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
+}
+
+// credentialRules returns the rules of GCP on keys and tokens, writing a 501
+// when the driver does not have them.
+func (h *Handler) credentialRules(w http.ResponseWriter) (iamdriver.GCPCredentialRules, bool) {
+	s, ok := h.iam.(iamdriver.GCPCredentialRules)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
+}
+
+// claims recognizes IAM resources and public keys addressed by account email.
+func (*Handler) claims(r *http.Request) bool {
+	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
+		return true
+	}
+
 	if tail, ok := strings.CutPrefix(r.URL.Path, orgPathPrefix); ok {
 		parts := strings.SplitN(tail, "/", 3) //nolint:mnd // {o}/roles[/…]
 		return len(parts) >= 2 && stripVerb(parts[1]) == rolesSeg
@@ -124,6 +129,21 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	return parts[1] == serviceAccountsSeg || parts[1] == rolesSeg
+}
+
+// Routes declares the roles, the service accounts and the public keys of an
+// account.
+func (h *Handler) Routes() []server.Route {
+	return server.WithCodec(gcprest.OnePlatform, sharedpath.Routes("iam", h.claims,
+		globalRolesPath+"/**",
+		queryGrantablePath,
+		queryTestablePath,
+		orgPathPrefix+"{organization}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+rolesSeg+"/**",
+		pathPrefix+"{project}/"+serviceAccountsSeg+"/**",
+		"/service_accounts/v1/**",
+		"/robot/v1/**",
+	))
 }
 
 // route is the parsed shape of an IAM URL after the /v1/projects/{p}/ prefix.
@@ -189,13 +209,23 @@ func parseRoute(urlPath string) (route, bool) {
 
 // ServeHTTP routes by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if IsPublicKeyPath(r.URL.Path) {
+		h.servePublicKeys(w, r)
+		return
+	}
+
+	if isGlobalPath(r.URL.Path) {
+		h.serveGlobal(w, r)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalidArgument", "malformed IAM v1 path")
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(scope.WithProject(r.Context(), rt.project))
 
 	switch rt.kind {
 	case serviceAccountsSeg:
@@ -210,6 +240,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // routeServiceAccounts dispatches the /serviceAccounts/* surface.
 func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, rt *route) {
+	if r = h.resolveAccountRequest(w, r, rt); r == nil {
+		return
+	}
+
 	// One-off ":method" calls (getIamPolicy, signBlob, …) are POSTs on a
 	// specific service account. A verb on a keys sub-resource (…/keys/{id}:disable)
 	// parses into the same rt.verb + rt.name shape but must be routed to the
@@ -377,7 +411,7 @@ func roleScopeOf(roleName string) string {
 		return ""
 	}
 
-	return projectctx.FromPath(roleName)
+	return scope.FromPath(roleName)
 }
 
 // stripVerb drops a trailing ":method" from a path segment.

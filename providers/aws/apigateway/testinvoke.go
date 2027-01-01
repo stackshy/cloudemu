@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/apigwcommon"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
@@ -46,9 +47,6 @@ func (m *Mock) TestInvokeMethod(ctx context.Context, in *driver.TestInvokeMethod
 
 // liveRoute builds a route from the live resource tree for a test invocation.
 func (m *Mock) liveRoute(ad *apiData, in *driver.TestInvokeMethodInput) (*resolvedRoute, error) {
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
-
 	res, ok := ad.resources[in.ResourceID]
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgResourceNotFound)
@@ -138,15 +136,12 @@ func (m *Mock) TestInvokeAuthorizer(
 		return nil, err
 	}
 
-	ad.mu.RLock()
 	az, ok := ad.authorizers[in.AuthorizerID]
 
 	var azCopy driver.Authorizer
 	if ok {
 		azCopy = copyAuthorizer(az)
 	}
-
-	ad.mu.RUnlock()
 
 	if !ok {
 		return nil, cerrors.New(cerrors.NotFound, msgAuthorizerNotFound)
@@ -185,11 +180,11 @@ func (m *Mock) testAuthorizer(
 	}
 
 	if route.authorizer.Type == driver.AuthorizerCognito {
-		claims, ok := jwtClaims(strings.TrimPrefix(idents[0], "Bearer "))
+		claims, ok := apigwcommon.JWTClaims(strings.TrimPrefix(idents[0], "Bearer "))
 		if !ok || !claimsValid(claims, route, m.opts.Clock.Now()) {
 			out.ClientStatus = statusUnauthorized
 		} else {
-			out.Claims = claimStrings(claims)
+			out.Claims = apigwcommon.ClaimStrings(claims)
 		}
 	} else {
 		dec, kind := m.callAuthorizer(ctx, req, route, idents)

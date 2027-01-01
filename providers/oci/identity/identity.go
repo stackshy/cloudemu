@@ -2,15 +2,19 @@
 package identity
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/ocierr"
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -37,43 +41,6 @@ const (
 	kindDynamicGroup = "dynamicgroup"
 	kindCredential   = "credential"
 )
-
-// Update carries the mutable fields of a compartment, user or group. An empty
-// field leaves the stored value alone.
-type Update struct {
-	Name         string
-	Description  string
-	FreeformTags map[string]string
-}
-
-// PrincipalSpec describes a compartment-scoped user or group to create.
-type PrincipalSpec struct {
-	CompartmentID string
-	Name          string
-	Description   string
-	FreeformTags  map[string]string
-}
-
-// PrincipalInfo describes a compartment-scoped user or group.
-type PrincipalInfo struct {
-	ID             string
-	CompartmentID  string
-	Name           string
-	Description    string
-	TimeCreated    string
-	LifecycleState string
-	FreeformTags   map[string]string
-}
-
-// MembershipInfo binds a user to a group as its own addressable resource.
-type MembershipInfo struct {
-	ID             string
-	CompartmentID  string
-	UserID         string
-	GroupID        string
-	TimeCreated    string
-	LifecycleState string
-}
 
 // principal is an OCI user or group; the two carry identical attributes.
 type principal struct {
@@ -116,9 +83,9 @@ type authToken struct {
 
 // Mock is an in-memory mock implementation of the OCI Identity service.
 type Mock struct {
-	// mu guards the fields of stored values. Each store locks its own map, but
-	// update paths mutate the pointers that map hands back, which readers such
-	// as Evaluate walk at the same time.
+	// mu covers operations that span more than one store or a whole one: a
+	// name check and the write after it, a user and its memberships, and
+	// Evaluate, which walks policies and compartments together.
 	mu sync.RWMutex
 
 	users         *memstore.Store[*principal]
@@ -128,28 +95,46 @@ type Mock struct {
 	compartments  *memstore.Store[*compartment]
 	dynamicGroups *memstore.Store[*dynamicGroup]
 	authTokens    *memstore.Store[*authToken]
+	apiKeys       *memstore.Store[*apiKey]
 
 	opts *config.Options
+
+	// holders are the services whose resources keep a compartment.
+	holders *containers.Registry
+
+	writes *memstore.Counter // of the whole state, for Generation
 }
 
 // New creates a new OCI Identity mock with the given configuration options.
 func New(opts *config.Options) *Mock {
-	return &Mock{
-		users:         memstore.New[*principal](),
-		groups:        memstore.New[*principal](),
-		memberships:   memstore.New[*membership](),
-		policies:      memstore.New[*policy](),
-		compartments:  memstore.New[*compartment](),
-		dynamicGroups: memstore.New[*dynamicGroup](),
-		authTokens:    memstore.New[*authToken](),
+	writes := memstore.NewCounter()
+	counted := memstore.WithCounter(writes)
+
+	m := &Mock{
+		writes:        writes,
+		users:         memstore.New[*principal](counted),
+		groups:        memstore.New[*principal](counted),
+		memberships:   memstore.New[*membership](counted),
+		policies:      memstore.New[*policy](counted),
+		compartments:  memstore.New[*compartment](counted),
+		dynamicGroups: memstore.New[*dynamicGroup](counted),
+		authTokens:    memstore.New[*authToken](counted),
+		apiKeys:       memstore.New[*apiKey](counted),
 		opts:          opts,
+		holders:       containers.NewRegistry(containers.BlockIfNonEmpty),
 	}
+	m.holders.Register(m)
+
+	return m
 }
 
 // now returns the current time in the format OCI stamps on identity resources.
 func (m *Mock) now() string {
 	return m.opts.Clock.Now().UTC().Format(timeFormat)
 }
+
+// OwnCompartment is the compartment the provider was built with.
+func (m *Mock) OwnCompartment() string { return m.opts.CompartmentID }
 
 // compartmentOr falls back to the configured default compartment.
 func (m *Mock) compartmentOr(id string) string {
@@ -161,7 +146,9 @@ func (m *Mock) compartmentOr(id string) string {
 }
 
 // validateName enforces OCI's identity naming rule: up to maxNameLength
-// characters of letters, digits, hyphens, underscores and periods.
+// characters. A user name may also contain '+' and '@', so an email address
+// can be a user name; every other kind allows only letters, digits, hyphens,
+// underscores and periods.
 func validateName(kind, name string) error {
 	if name == "" {
 		return cerrors.Newf(cerrors.InvalidArgument, "%s name is required", kind)
@@ -176,20 +163,32 @@ func validateName(kind, name string) error {
 		switch {
 		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
 		case r == '-', r == '_', r == '.':
+		case kind == kindUser && (r == '+' || r == '@'):
 		default:
 			return cerrors.Newf(cerrors.InvalidArgument,
-				"%s name %q may contain only letters, digits, hyphens, underscores and periods", kind, name)
+				"%s name %q may contain only %s", kind, name, allowedNameChars(kind))
 		}
 	}
 
 	return nil
 }
 
-// createPrincipal records a user or group. Names are unique per store, as they
-// are per tenancy in real OCI.
+// allowedNameChars lists the characters OCI permits in a name of the given
+// kind, as named in the InvalidParameter message.
+func allowedNameChars(kind string) string {
+	if kind == kindUser {
+		return "letters, digits, hyphens, underscores, periods, plus signs and at signs"
+	}
+
+	return "letters, digits, hyphens, underscores and periods"
+}
+
+// createPrincipal records a user or group. Names are unique per tenancy, as in
+// real OCI: a user name among users, and a group name among both user groups
+// and dynamic groups.
 func (m *Mock) createPrincipal(
-	store *memstore.Store[*principal], kind string, spec PrincipalSpec,
-) (*PrincipalInfo, error) {
+	store *memstore.Store[*principal], kind string, spec driver.OCIPrincipalSpec,
+) (*driver.OCIPrincipalInfo, error) {
 	if err := validateName(kind, spec.Name); err != nil {
 		return nil, err
 	}
@@ -198,8 +197,20 @@ func (m *Mock) createPrincipal(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", kind, spec.Name)
 	}
 
+	// OCI makes a group name unique across user groups and dynamic groups.
+	if kind == kindGroup {
+		if _, found := m.dynamicGroupNamed(spec.Name); found {
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "a dynamic group named %q already exists", spec.Name)
+		}
+	}
+
+	id := cmp.Or(spec.ID, idgen.GlobalOCID(kind, m.opts.Realm))
+	if store.Has(id) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", kind, id)
+	}
+
 	p := &principal{
-		ID:           idgen.GlobalOCID(kind, m.opts.Realm),
+		ID:           id,
 		Name:         spec.Name,
 		Description:  spec.Description,
 		TimeCreated:  m.now(),
@@ -212,7 +223,7 @@ func (m *Mock) createPrincipal(
 }
 
 // getPrincipal looks a user or group up by OCID.
-func getPrincipal(store *memstore.Store[*principal], kind, id string) (*PrincipalInfo, error) {
+func getPrincipal(store *memstore.Store[*principal], kind, id string) (*driver.OCIPrincipalInfo, error) {
 	p, ok := store.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, id)
@@ -222,10 +233,10 @@ func getPrincipal(store *memstore.Store[*principal], kind, id string) (*Principa
 }
 
 // listPrincipals returns the users or groups in one compartment.
-func listPrincipals(store *memstore.Store[*principal], compartmentID string) []PrincipalInfo {
+func listPrincipals(store *memstore.Store[*principal], compartmentID string) []driver.OCIPrincipalInfo {
 	filter := scope.Scope{Compartment: compartmentID}
 	all := store.SortedValues()
-	out := make([]PrincipalInfo, 0, len(all))
+	out := make([]driver.OCIPrincipalInfo, 0, len(all))
 
 	for _, p := range all {
 		if p.Scope.Matches(filter) {
@@ -238,24 +249,27 @@ func listPrincipals(store *memstore.Store[*principal], compartmentID string) []P
 
 // updatePrincipal applies the mutable fields of a user or group.
 func updatePrincipal(
-	store *memstore.Store[*principal], kind, id string, upd Update,
-) (*PrincipalInfo, error) {
-	p, ok := store.Get(id)
-	if !ok {
+	store *memstore.Store[*principal], kind, id string, upd driver.OCIUpdate,
+) (*driver.OCIPrincipalInfo, error) {
+	var out *driver.OCIPrincipalInfo
+
+	if !store.Update(id, func(p *principal) *principal {
+		if upd.Description != "" {
+			p.Description = upd.Description
+		}
+
+		if upd.FreeformTags != nil {
+			p.FreeformTags = copyTags(upd.FreeformTags)
+		}
+
+		out = toPrincipalInfo(p)
+
+		return p
+	}) {
 		return nil, cerrors.Newf(cerrors.NotFound, "%s %q not found", kind, id)
 	}
 
-	if upd.Description != "" {
-		p.Description = upd.Description
-	}
-
-	if upd.FreeformTags != nil {
-		p.FreeformTags = copyTags(upd.FreeformTags)
-	}
-
-	store.Set(id, p)
-
-	return toPrincipalInfo(p), nil
+	return out, nil
 }
 
 // findByName returns the first principal with the given name. OCI user and
@@ -271,8 +285,8 @@ func findByName(store *memstore.Store[*principal], name string) (*principal, boo
 	return nil, false
 }
 
-func toPrincipalInfo(p *principal) *PrincipalInfo {
-	return &PrincipalInfo{
+func toPrincipalInfo(p *principal) *driver.OCIPrincipalInfo {
+	return &driver.OCIPrincipalInfo{
 		ID:             p.ID,
 		CompartmentID:  p.Scope.Compartment,
 		Name:           p.Name,
@@ -283,8 +297,8 @@ func toPrincipalInfo(p *principal) *PrincipalInfo {
 	}
 }
 
-func toMembershipInfo(mem *membership) *MembershipInfo {
-	return &MembershipInfo{
+func toMembershipInfo(mem *membership) *driver.OCIMembershipInfo {
+	return &driver.OCIMembershipInfo{
 		ID:             mem.ID,
 		CompartmentID:  mem.Scope.Compartment,
 		UserID:         mem.UserID,
@@ -305,7 +319,11 @@ func copyTags(tags map[string]string) map[string]string {
 }
 
 // CreateOCIUser creates a compartment-scoped user.
-func (m *Mock) CreateOCIUser(_ context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+func (m *Mock) CreateOCIUser(_ context.Context, spec driver.OCIPrincipalSpec) (*driver.OCIPrincipalInfo, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -313,7 +331,7 @@ func (m *Mock) CreateOCIUser(_ context.Context, spec PrincipalSpec) (*PrincipalI
 }
 
 // GetOCIUser returns the user with the given OCID.
-func (m *Mock) GetOCIUser(_ context.Context, id string) (*PrincipalInfo, error) {
+func (m *Mock) GetOCIUser(_ context.Context, id string) (*driver.OCIPrincipalInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -321,7 +339,7 @@ func (m *Mock) GetOCIUser(_ context.Context, id string) (*PrincipalInfo, error) 
 }
 
 // ListOCIUsers returns the users in one compartment.
-func (m *Mock) ListOCIUsers(_ context.Context, compartmentID string) ([]PrincipalInfo, error) {
+func (m *Mock) ListOCIUsers(_ context.Context, compartmentID string) ([]driver.OCIPrincipalInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -330,8 +348,8 @@ func (m *Mock) ListOCIUsers(_ context.Context, compartmentID string) ([]Principa
 
 // UpdateOCIUser applies the mutable fields of a user.
 func (m *Mock) UpdateOCIUser(
-	_ context.Context, id string, upd Update,
-) (*PrincipalInfo, error) {
+	_ context.Context, id string, upd driver.OCIUpdate,
+) (*driver.OCIPrincipalInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -346,19 +364,25 @@ func (m *Mock) DeleteOCIUser(_ context.Context, id string) error {
 	return m.deleteUser(id)
 }
 
-// deleteUser deletes a user and its group memberships. Callers hold m.mu.
+// deleteUser deletes a user, its group memberships and its API keys. Callers
+// hold m.mu.
 func (m *Mock) deleteUser(id string) error {
 	if !m.users.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "user %q not found", id)
 	}
 
 	m.dropMemberships(func(mem *membership) bool { return mem.UserID == id })
+	m.dropAPIKeys(id)
 
 	return nil
 }
 
 // CreateOCIGroup creates a compartment-scoped group.
-func (m *Mock) CreateOCIGroup(_ context.Context, spec PrincipalSpec) (*PrincipalInfo, error) {
+func (m *Mock) CreateOCIGroup(_ context.Context, spec driver.OCIPrincipalSpec) (*driver.OCIPrincipalInfo, error) {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -366,7 +390,7 @@ func (m *Mock) CreateOCIGroup(_ context.Context, spec PrincipalSpec) (*Principal
 }
 
 // GetOCIGroup returns the group with the given OCID.
-func (m *Mock) GetOCIGroup(_ context.Context, id string) (*PrincipalInfo, error) {
+func (m *Mock) GetOCIGroup(_ context.Context, id string) (*driver.OCIPrincipalInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -374,7 +398,7 @@ func (m *Mock) GetOCIGroup(_ context.Context, id string) (*PrincipalInfo, error)
 }
 
 // ListOCIGroups returns the groups in one compartment.
-func (m *Mock) ListOCIGroups(_ context.Context, compartmentID string) ([]PrincipalInfo, error) {
+func (m *Mock) ListOCIGroups(_ context.Context, compartmentID string) ([]driver.OCIPrincipalInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -383,8 +407,8 @@ func (m *Mock) ListOCIGroups(_ context.Context, compartmentID string) ([]Princip
 
 // UpdateOCIGroup applies the mutable fields of a group.
 func (m *Mock) UpdateOCIGroup(
-	_ context.Context, id string, upd Update,
-) (*PrincipalInfo, error) {
+	_ context.Context, id string, upd driver.OCIUpdate,
+) (*driver.OCIPrincipalInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -411,7 +435,11 @@ func (m *Mock) deleteGroup(id string) error {
 }
 
 // CreateOCIGroupMembership adds a user to a group.
-func (m *Mock) CreateOCIGroupMembership(_ context.Context, userID, groupID string) (*MembershipInfo, error) {
+func (m *Mock) CreateOCIGroupMembership(_ context.Context, userID, groupID string) (*driver.OCIMembershipInfo, error) {
+	if userID == "" || groupID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "userId and groupId are required")
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -419,7 +447,7 @@ func (m *Mock) CreateOCIGroupMembership(_ context.Context, userID, groupID strin
 }
 
 // createMembership binds a user to a group. Callers hold m.mu.
-func (m *Mock) createMembership(userID, groupID string) (*MembershipInfo, error) {
+func (m *Mock) createMembership(userID, groupID string) (*driver.OCIMembershipInfo, error) {
 	if !m.users.Has(userID) {
 		return nil, cerrors.Newf(cerrors.NotFound, "user %q not found", userID)
 	}
@@ -447,7 +475,7 @@ func (m *Mock) createMembership(userID, groupID string) (*MembershipInfo, error)
 }
 
 // GetOCIGroupMembership returns the membership with the given OCID.
-func (m *Mock) GetOCIGroupMembership(_ context.Context, id string) (*MembershipInfo, error) {
+func (m *Mock) GetOCIGroupMembership(_ context.Context, id string) (*driver.OCIMembershipInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -463,13 +491,13 @@ func (m *Mock) GetOCIGroupMembership(_ context.Context, id string) (*MembershipI
 // by user or group when either is given.
 func (m *Mock) ListOCIGroupMemberships(
 	_ context.Context, compartmentID, userID, groupID string,
-) ([]MembershipInfo, error) {
+) ([]driver.OCIMembershipInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	filter := scope.Scope{Compartment: compartmentID}
 	all := m.memberships.SortedValues()
-	out := make([]MembershipInfo, 0, len(all))
+	out := make([]driver.OCIMembershipInfo, 0, len(all))
 
 	for _, mem := range all {
 		switch {
@@ -536,4 +564,35 @@ func (m *Mock) groupNamesFor(userID string) []string {
 	}
 
 	return names
+}
+
+// checkCompartmentSpec refuses a compartment without a parent or description.
+func checkCompartmentSpec(spec *driver.OCICompartmentSpec) error {
+	if err := ocierr.RequireCompartment(spec.ParentID); err != nil {
+		return err
+	}
+
+	return ocierr.Required("description", strings.TrimSpace(spec.Description))
+}
+
+// checkDynamicGroupSpec refuses a dynamic group without a compartment or a
+// matching rule.
+func checkDynamicGroupSpec(spec *driver.OCIDynamicGroupSpec) error {
+	if err := ocierr.RequireCompartment(spec.CompartmentID); err != nil {
+		return err
+	}
+
+	return ocierr.Required("matchingRule", strings.TrimSpace(spec.MatchingRule))
+}
+
+// checkCompartmentState refuses a lifecycle state OCI does not have. Case does
+// not matter, and empty selects every state.
+func checkCompartmentState(state string) error {
+	states := []string{"CREATING", "ACTIVE", "INACTIVE", "DELETING", "DELETED"}
+
+	if state == "" || slices.Contains(states, strings.ToUpper(state)) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "lifecycleState %s is not one of %s", state, strings.Join(states, ", "))
 }

@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/scheduler"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"
 )
@@ -27,7 +29,11 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("CreateJob: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, false)
+	if _, err := src.RunJob(ctx, cfg.Name); err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -52,5 +58,9 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if got.State != driver.StateEnabled {
 		t.Fatalf("state = %q, want ENABLED after restore", got.State)
+	}
+
+	if got.Status == nil || got.LastAttemptTime.IsZero() {
+		t.Fatalf("last attempt lost across snapshot: status=%+v lastAttemptTime=%v", got.Status, got.LastAttemptTime)
 	}
 }

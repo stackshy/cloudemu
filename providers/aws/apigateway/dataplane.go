@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/apigwcommon"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
@@ -82,7 +82,7 @@ func (m *Mock) serveResolved(
 	ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, ok bool, reqID string,
 ) (*driver.ProxyResponse, time.Duration) {
 	if !ok {
-		return m.gatewayResponse(route, req, reqID, respMissingToken, "Missing Authentication Token"), noIntegration
+		return m.gatewayResponse(route, req, reqID, respMissingToken, msgMissingToken), noIntegration
 	}
 
 	lg := m.newExecLog(route, req, reqID)
@@ -125,7 +125,7 @@ func (m *Mock) serveLambda(
 		return internalServerError(), noIntegration
 	}
 
-	uri, missing := expandStageVariables(route.integration.URI, route.stageVariables)
+	uri, missing := apigwcommon.ExpandStageVariables(route.integration.URI, route.stageVariables)
 	if missing != "" {
 		lg.errorf("Execution failed: stage variable %q is not defined", missing)
 
@@ -137,7 +137,7 @@ func (m *Mock) serveLambda(
 		return internalServerError(), noIntegration
 	}
 
-	target := extractLambdaTarget(uri)
+	target := apigwcommon.ExtractLambdaTarget(uri)
 	lg.infof("Endpoint request URI: %s", uri)
 
 	invokeStart := m.opts.Clock.Now()
@@ -163,9 +163,6 @@ func (m *Mock) resolve(req *driver.ProxyRequest) (resolvedRoute, bool) {
 	if err != nil {
 		return resolvedRoute{}, false
 	}
-
-	ad.mu.RLock()
-	defer ad.mu.RUnlock()
 
 	st, ok := ad.stages[req.StageName]
 	if !ok {
@@ -239,30 +236,6 @@ func copyGatewayOverrides(in map[string]*driver.GatewayResponse) map[string]driv
 	}
 
 	return out
-}
-
-// extractLambdaTarget pulls the Lambda function ARN (or name) out of an
-// integration URI of the form
-// arn:aws:apigateway:<region>:lambda:path/2015-03-31/functions/<function-arn>/invocations.
-// A URI without those markers is returned unchanged (InvokeSync accepts a bare
-// name or ARN).
-func extractLambdaTarget(uri string) string {
-	const (
-		marker = "/functions/"
-		suffix = "/invocations"
-	)
-
-	i := strings.Index(uri, marker)
-	if i < 0 {
-		return uri
-	}
-
-	rest := uri[i+len(marker):]
-	if j := strings.Index(rest, suffix); j >= 0 {
-		return rest[:j]
-	}
-
-	return rest
 }
 
 // internalServerError is the 502 API Gateway returns when a Lambda backend is

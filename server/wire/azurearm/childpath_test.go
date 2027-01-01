@@ -30,7 +30,7 @@ func TestParsePathDepthRestNestedType(t *testing.T) {
 			"servers/databases/backupShortTermRetentionPolicies", false},
 		{"depth six", cpBase + "/s1/databases/d1/zz/x/y", 6, "x/y", "servers/databases/zz/y", false},
 		{"depth seven", cpBase + "/s1/a/b/c/d/e/f", 7, "d/e/f", "servers/a/c/e", false},
-		{"empty inner segment", cpBase + "/s1//x", 3, "", "servers/", false},
+		{"empty inner segment", cpBase + "/s1//x", 2, "", "servers/x", false},
 		{"extension at sub-resource", cpBase + "/s1/providers/Microsoft.Authorization/locks/l1", 5, "l1",
 			"servers/providers/locks", true},
 		{"extension below a child", cpBase + "/s1/databases/d1/providers/Microsoft.Security/zz", 6,
@@ -193,7 +193,7 @@ func TestServeDeferredReadRule(t *testing.T) {
 	}
 }
 
-func TestGuardLeaf(t *testing.T) {
+func TestLeafRouteGuard(t *testing.T) {
 	cases := []struct {
 		path   string
 		method string

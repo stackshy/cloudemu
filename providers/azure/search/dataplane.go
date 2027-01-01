@@ -25,7 +25,7 @@ func cloneIndex(i *driver.Index) *driver.Index {
 	return &out
 }
 
-func (m *Mock) CreateOrUpdateIndex(_ context.Context, service string, idx driver.Index) (*driver.Index, error) {
+func (m *Mock) CreateOrUpdateIndex(ctx context.Context, service string, idx driver.Index) (*driver.Index, error) {
 	if idx.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "index name is required")
 	}
@@ -33,7 +33,7 @@ func (m *Mock) CreateOrUpdateIndex(_ context.Context, service string, idx driver
 	stored := cloneIndex(&idx)
 	stored.ETag = m.etag()
 	m.indexes.Set(key(service, idx.Name), stored)
-	m.emitMetric("index/count", 1, map[string]string{"service": service})
+	m.emitMetric(ctx, "index/count", 1, map[string]string{dimService: service})
 
 	return cloneIndex(stored), nil
 }
@@ -91,7 +91,7 @@ func (m *Mock) keyField(service, index string) string {
 
 // --- Documents ---
 
-func (m *Mock) IndexDocuments(_ context.Context, service, index string, actions []driver.IndexAction) ([]driver.IndexResult, error) {
+func (m *Mock) IndexDocuments(ctx context.Context, service, index string, actions []driver.IndexAction) ([]driver.IndexResult, error) {
 	if !m.indexes.Has(key(service, index)) {
 		return nil, errors.Newf(errors.NotFound, "index %q not found", index)
 	}
@@ -137,7 +137,7 @@ func (m *Mock) IndexDocuments(_ context.Context, service, index string, actions 
 		results = append(results, driver.IndexResult{Key: docKey, Status: true, StatusCode: 200})
 	}
 
-	m.emitMetric("document/indexed", float64(len(actions)), map[string]string{"index": index})
+	m.emitMetric(ctx, "document/indexed", float64(len(actions)), map[string]string{dimIndex: index})
 
 	return results, nil
 }
@@ -170,7 +170,7 @@ func copyDoc(in map[string]any) map[string]any {
 }
 
 //nolint:gocritic // req matches the driver signature; copied on entry.
-func (m *Mock) SearchDocuments(_ context.Context, service, index string, req driver.SearchRequest) (*driver.SearchResponse, error) {
+func (m *Mock) SearchDocuments(ctx context.Context, service, index string, req driver.SearchRequest) (*driver.SearchResponse, error) {
 	if !m.indexes.Has(key(service, index)) {
 		return nil, errors.Newf(errors.NotFound, "index %q not found", index)
 	}
@@ -215,7 +215,7 @@ func (m *Mock) SearchDocuments(_ context.Context, service, index string, req dri
 
 	resp.Results = page
 
-	m.emitMetric("query/count", 1, map[string]string{"index": index})
+	m.emitMetric(ctx, "query/count", 1, map[string]string{dimIndex: index})
 
 	return resp, nil
 }
@@ -261,7 +261,8 @@ func applySelect(d map[string]any, sel []string) map[string]any {
 
 // orderResults sorts rs by the $orderby clause ("field [asc|desc]"), falling
 // back to the index key field (ascending) when no clause is given. Only the
-// first clause is honored.
+// first clause is honored. As in Azure, a missing or null value sorts first in
+// ascending order and last in descending order.
 func orderResults(rs []driver.SearchResult, orderBy, keyField string) {
 	field, desc := keyField, false
 
@@ -279,7 +280,16 @@ func orderResults(rs []driver.SearchResult, orderBy, keyField string) {
 	}
 
 	sort.SliceStable(rs, func(i, j int) bool {
-		c := compareAny(rs[i].Document[field], rs[j].Document[field])
+		a, b := rs[i].Document[field], rs[j].Document[field]
+		if a == nil || b == nil {
+			if desc {
+				return a != nil && b == nil
+			}
+
+			return a == nil && b != nil
+		}
+
+		c := compareAny(a, b)
 		if desc {
 			return c > 0
 		}

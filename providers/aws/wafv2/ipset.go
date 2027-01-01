@@ -2,6 +2,7 @@ package wafv2
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -15,11 +16,44 @@ func copyIPSet(s *driver.IPSet) driver.IPSet {
 	return out
 }
 
+const (
+	maxIPSetAddresses = 10000
+	ipv4Version       = "IPV4"
+	ipv6Version       = "IPV6"
+)
+
+// validateAddresses checks every entry is a CIDR of the IP set's address
+// version (IPV4 entries must be IPv4, IPV6 entries IPv6), like real WAFv2.
+func validateAddresses(version string, addrs []string) error {
+	if version != ipv4Version && version != ipv6Version {
+		return invalidParameter("IPAddressVersion must be IPV4 or IPV6, got %q", version)
+	}
+
+	if len(addrs) > maxIPSetAddresses {
+		return limitsExceeded("an IP set can hold at most %d addresses", maxIPSetAddresses)
+	}
+
+	for _, a := range addrs {
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil {
+			return invalidParameter("%q is not a valid CIDR", a)
+		}
+
+		if (version == ipv4Version) != pfx.Addr().Is4() {
+			return invalidParameter("%q is not an %s address", a, version)
+		}
+
+		if pfx.Bits() == 0 {
+			return invalidParameter("%q: AWS WAF does not support /0 CIDR ranges", a)
+		}
+	}
+
+	return nil
+}
+
 func (m *Mock) ipSetByName(scope, name string) bool {
 	for _, sd := range m.ipSets.All() {
-		sd.mu.RLock()
 		match := sd.set.Scope == scope && sd.set.Name == name
-		sd.mu.RUnlock()
 
 		if match {
 			return true
@@ -42,6 +76,14 @@ func (m *Mock) CreateIPSet(_ context.Context, in driver.CreateIPSetInput) (*driv
 	}
 
 	if err := validateScope(in.Scope); err != nil {
+		return nil, err
+	}
+
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
+	if err := validateAddresses(in.IPAddressVersion, in.Addresses); err != nil {
 		return nil, err
 	}
 
@@ -88,9 +130,6 @@ func (m *Mock) GetIPSet(_ context.Context, ref driver.Ref) (*driver.IPSet, error
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := copyIPSet(&sd.set)
 
 	return &out, nil
@@ -105,30 +144,37 @@ func (m *Mock) UpdateIPSet(_ context.Context, in driver.UpdateIPSetInput) (strin
 		return "", err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var out string
 
-	if sd.set.LockToken != in.LockToken {
-		return "", staleLock("stale lock token for IP set %q", in.ID)
-	}
+	err = m.editIPSet(sd, func(sd *ipSetData) error {
+		if sd.set.LockToken != in.LockToken {
+			return staleLock("stale lock token for IP set %q", in.ID)
+		}
 
-	sd.set.Description = in.Description
-	sd.set.Addresses = copyStrings(in.Addresses)
-	sd.set.LockToken = newLockToken()
+		if err = validateAddresses(sd.set.IPAddressVersion, in.Addresses); err != nil {
+			return err
+		}
 
-	return sd.set.LockToken, nil
+		sd.set.Description = in.Description
+		sd.set.Addresses = copyStrings(in.Addresses)
+		sd.set.LockToken = newLockToken()
+
+		out = sd.set.LockToken
+
+		return nil
+	})
+
+	return out, err
 }
 
 // DeleteIPSet removes an IP set, enforcing the lock token.
 func (m *Mock) DeleteIPSet(_ context.Context, ref driver.Ref, lockToken string) error {
-	sd, err := m.getIPSetData(ref)
-	if err != nil {
+	if _, err := m.getIPSetData(ref); err != nil {
 		return err
 	}
 
-	return deleteGuarded(&sd.mu, ref.ID, "IP set", lockToken,
-		&sd.set.LockToken, sd.set.ARN, m.itemReferencedByWebACL,
-		func() { m.ipSets.Delete(key(ref.Scope, ref.ID)) })
+	return deleteGuarded(m.ipSets, key(ref.Scope, ref.ID), ref.ID, "IP set", lockToken,
+		func(cur *ipSetData) (token, arn string) { return cur.set.LockToken, cur.set.ARN }, m.itemReferencedByWebACL)
 }
 
 // ListIPSets returns all IP sets in a scope.
@@ -137,11 +183,9 @@ func (m *Mock) ListIPSets(_ context.Context, scope string) ([]driver.IPSet, erro
 	out := make([]driver.IPSet, 0, len(all))
 
 	for _, sd := range all {
-		sd.mu.RLock()
 		if sd.set.Scope == scope {
 			out = append(out, copyIPSet(&sd.set))
 		}
-		sd.mu.RUnlock()
 	}
 
 	return out, nil

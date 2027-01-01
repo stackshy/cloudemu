@@ -4,16 +4,13 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/scope"
-	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 const (
 	subAccessPolicies   = "accessPolicies"
 	accessPolicyType    = vaultProviderName + "/vaults/accessPolicies"
-	typeDeletedVaults   = "deletedVaults"
-	resourceLocations   = "locations"
 	accessPolicyMaxPath = 3 // vaults/{v}/accessPolicies/{kind}
 )
 
@@ -38,16 +35,7 @@ func isAccessPolicyPath(rp *azurearm.ResourcePath) bool {
 // (Vaults.UpdateAccessPolicy). Only the vault's access-policy list changes.
 func (h *VaultARMHandler) serveAccessPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodPut {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
-		return
-	}
-
-	kind := secretsdriver.KVAccessPolicyUpdateKind(strings.ToLower(rp.SubResourceName))
-	switch kind {
-	case secretsdriver.KVAccessPolicyAdd, secretsdriver.KVAccessPolicyReplace, secretsdriver.KVAccessPolicyRemove:
-	default:
-		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
-			"The access policy update kind '"+rp.SubResourceName+"' is invalid. Valid values are add, replace and remove.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -56,48 +44,27 @@ func (h *VaultARMHandler) serveAccessPolicy(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	vault, err := h.vaults.GetVault(r.Context(), rp.ResourceName)
-	if err != nil || !vault.Scope.Matches(scope.Scope{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}) {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-			"vault "+rp.ResourceName+" not found in resource group "+rp.ResourceGroup)
-		return
-	}
-
-	list, err := h.vaults.UpdateVaultAccessPolicies(r.Context(), rp.ResourceName, kind,
-		accessPoliciesFromJSON(body.Properties.AccessPolicies))
+	vault, update, err := h.vaults.AccessPolicyVault(r.Context(), rp.ResourceName, requestScope(rp), rp.SubResourceName)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	out := accessPolicyJSON{
-		ID:       toVaultJSON(rp, vault).ID + "/accessPolicies/" + string(kind),
-		Name:     string(kind),
-		Type:     accessPolicyType,
-		Location: vault.Location,
-	}
-	out.Properties.AccessPolicies = accessPoliciesToJSON(list)
-
-	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-// isDeletedVaultsPath reports whether rp is the deleted-vault surface:
-// locations/{l}/deletedVaults[/{n}[/purge]] or the subscription deletedVaults list.
-func isDeletedVaultsPath(rp *azurearm.ResourcePath) bool {
-	return rp.ResourceType == typeDeletedVaults ||
-		(rp.ResourceType == resourceLocations && rp.SubResource == typeDeletedVaults)
-}
-
-// serveDeletedVaults answers the deleted-vault surface. cloudemu does not
-// soft-delete vaults, so there is never a deleted vault: lists are empty and
-// a get or purge of one is 404. azurerm_key_vault create checks this first.
-func serveDeletedVaults(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	isList := rp.ResourceType == typeDeletedVaults || rp.SubResourceName == ""
-	if isList && r.Method == http.MethodGet {
-		azurearm.WriteJSON(w, http.StatusOK, vaultListResult{Value: []vaultJSON{}})
+	vault.Properties.AccessPolicies, err = h.vaults.UpdateVaultAccessPolicies(
+		r.Context(), rp.ResourceName, update, accessPoliciesFromJSON(body.Properties.AccessPolicies))
+	if err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The deleted vault '"+rp.SubResourceName+"' was not found.")
+	kind := strings.ToLower(rp.SubResourceName)
+	out := accessPolicyJSON{
+		ID:       toVaultJSON(rp, vault).ID + "/accessPolicies/" + kind,
+		Name:     kind,
+		Type:     accessPolicyType,
+		Location: vault.Location,
+	}
+	out.Properties.AccessPolicies = accessPoliciesToJSON(vault.Properties.AccessPolicies)
+
+	azurearm.WriteJSON(w, http.StatusOK, out)
 }

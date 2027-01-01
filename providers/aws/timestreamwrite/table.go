@@ -138,11 +138,16 @@ func (m *Mock) UpdateTable(_ context.Context, in *driver.UpdateTableInput) (*dri
 // DeleteTable removes a table, or a ResourceNotFoundException if it is missing.
 func (m *Mock) DeleteTable(_ context.Context, databaseName, tableName string) error {
 	key := tableKey(databaseName, tableName)
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if _, ok := m.tables.Get(key); !ok {
 		return notFound("table %q does not exist in database %q", tableName, databaseName)
 	}
 
 	m.tables.Delete(key)
+	delete(m.records, key)
 
 	return nil
 }
@@ -169,7 +174,10 @@ func (m *Mock) ListTables(
 		}
 	}
 
-	start, end, next := paginate(len(filtered), page)
+	start, end, next, perr := paginate(len(filtered), page)
+	if perr != nil {
+		return nil, "", perr
+	}
 
 	out := make([]driver.Table, 0, end-start)
 	for i := start; i < end; i++ {

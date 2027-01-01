@@ -1,5 +1,5 @@
 // Command cloudemu runs the in-memory cloud emulator as a long-lived,
-// out-of-process HTTP server. Point real AWS, Azure, GCP and OCI SDK clients at
+// out-of-process HTTP server. Point real AWS, Azure, and GCP SDK clients at
 // the printed endpoints and they talk to cloudemu over the network exactly as
 // they would to the real cloud: no code changes, no accounts, no Docker.
 //
@@ -8,11 +8,13 @@
 package main
 
 import (
+	"errors"
+	"flag"
 	"fmt"
 	"os"
 )
 
-const usage = `cloudemu: in-memory AWS/Azure/GCP/OCI emulator
+const usage = `cloudemu: in-memory AWS/Azure/GCP emulator
 
 Usage:
   cloudemu start [flags]     Start the emulator in the background (accepts serve flags)
@@ -22,6 +24,8 @@ Usage:
   cloudemu delete            Stop the emulator and remove its run directory
   cloudemu snapshot ...      Save/load/list/delete named state snapshots
   cloudemu net ...           Check network reachability (can-connect, trace)
+  cloudemu inject ...        Make chosen API calls fail with an error (set, list, clear)
+  cloudemu chaos ...         Slow down or break services for a while (apply, list, stop)
   cloudemu cost              Estimate the monthly cost of the current resources
   cloudemu env               Print shell exports to point SDKs/CLIs at a running server
   cloudemu doctor            Preflight check: version, default ports free, docker
@@ -43,6 +47,8 @@ const (
 	cmdDelete   = "delete"
 	cmdSnapshot = "snapshot"
 	cmdNet      = "net"
+	cmdInject   = "inject"
+	cmdChaos    = "chaos"
 	cmdCost     = "cost"
 	cmdEnv      = "env"
 	cmdDoctor   = "doctor"
@@ -56,6 +62,16 @@ var (
 	date    = "unknown"
 	builtBy = "unknown"
 )
+
+// ignoreHelp drops the error of -h: the flag set has printed its usage, which is
+// what the user asked for.
+func ignoreHelp(err error) error {
+	if errors.Is(err, flag.ErrHelp) {
+		return nil
+	}
+
+	return err
+}
 
 func main() {
 	if len(os.Args) < 2 {
@@ -81,6 +97,16 @@ func main() {
 		}
 	case cmdNet:
 		if err := runNet(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cloudemu:", err)
+			os.Exit(1)
+		}
+	case cmdInject:
+		if err := runInject(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cloudemu:", err)
+			os.Exit(1)
+		}
+	case cmdChaos:
+		if err := runChaos(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, "cloudemu:", err)
 			os.Exit(1)
 		}

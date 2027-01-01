@@ -1,40 +1,34 @@
 package iam
 
 import (
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver/gcproles"
+	resourceiamdriver "github.com/stackshy/cloudemu/v2/services/resourceiam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
+	jsonKeyID   = "keyId"
 	disableVerb = "disable"
 	enableVerb  = "enable"
+
+	generateTokenVerb = "generateAccessToken"
+
+	stageDisabled = "DISABLED"
 
 	// keyDisableReasonUserInitiated mirrors the real GCP enum value stamped on
 	// a key disabled via the disable() method (as opposed to automatic
 	// rotation-driven disablement, which cloudemu does not model).
 	keyDisableReasonUserInitiated = "SERVICE_ACCOUNT_KEY_DISABLE_REASON_USER_INITIATED"
 )
-
-// iamPolicy is the GCP IAM Policy resource returned by getIamPolicy /
-// setIamPolicy. Bindings are stored verbatim so a set/get round-trips.
-type iamPolicy struct {
-	Version  int             `json:"version,omitempty"`
-	Bindings []policyBinding `json:"bindings,omitempty"`
-	Etag     string          `json:"etag,omitempty"`
-}
-
-type policyBinding struct {
-	Role    string   `json:"role"`
-	Members []string `json:"members,omitempty"`
-}
 
 // routeSAVerb dispatches the one-off ":method" service-account calls. All are
 // POSTs on a specific SA.
@@ -54,47 +48,55 @@ func (h *Handler) routeSAVerb(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
+	// generateAccessToken answers a missing account with 403, not 404.
+	if rt.verb == generateTokenVerb {
+		h.generateAccessToken(w, r, rt.name)
+
+		return
+	}
+
 	// Confirm the SA exists (all remaining verbs act on an existing account).
-	if _, err := h.iam.GetUser(r.Context(), rt.name); err != nil {
+	user, err := h.iam.GetUser(r.Context(), rt.name)
+	if err != nil {
 		writeCErr(w, err)
 
 		return
 	}
 
-	h.dispatchSAVerb(w, r, rt)
+	h.dispatchSAVerb(w, r, rt, policyName(user))
 }
 
 // dispatchSAVerb routes the ":method" calls that act on an existing SA.
-func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *route) {
+func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *route, resource string) {
 	switch rt.verb {
-	case "getIamPolicy":
-		h.getSAIamPolicy(w, rt.name)
-	case "setIamPolicy":
-		h.setSAIamPolicy(w, r, rt.name)
-	case "testIamPermissions":
-		h.testSAIamPermissions(w, r, rt.name)
+	case gcpiam.VerbGet, gcpiam.VerbSet:
+		gcpiam.Serve(w, r, rt.verb, resource, h.policies)
+	case gcpiam.VerbTest:
+		h.testSAIamPermissions(w, r, resource)
 	case "signBlob":
 		h.signBlob(w, r, rt.name)
 	case "signJwt":
 		h.signJwt(w, r, rt.name)
-	case "generateAccessToken":
-		h.generateAccessToken(w, r)
 	case enableVerb:
-		h.setDisabled(w, rt.name, false)
+		h.setDisabled(w, r, rt.name, false)
 	case disableVerb:
-		h.setDisabled(w, rt.name, true)
+		h.setDisabled(w, r, rt.name, true)
 	default:
 		writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
 	}
 }
 
+// policyName keys the resource policy of a service account by its uniqueId, so
+// an undeleted account gets its policy back and a recreated one starts empty.
+func policyName(user *iamdriver.UserInfo) string {
+	return "projects/" + user.Path + "/serviceAccounts/" + user.ID
+}
+
 // testSAIamPermissions returns the subset of the requested permissions the
 // caller holds. The emulator has no request-principal identity, so it grants
-// exactly the permissions named in the SA's bound roles' includedPermissions
-// (custom roles) plus any granted directly in the SA resource policy bindings.
-// With no matching policy every requested permission is held. Real GCP grants
-// what the caller actually has; here the "caller" is the resource owner.
-func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, email string) {
+// exactly the permissions of the roles bound in the SA resource policy. With no
+// matching policy every requested permission is held.
+func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, resource string) {
 	var body struct {
 		Permissions []string `json:"permissions"`
 	}
@@ -103,7 +105,12 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, e
 		return
 	}
 
-	held := h.heldPermissions(r, email)
+	held, err := h.heldPermissions(r, resource)
+	if err != nil {
+		writeCErr(w, err)
+
+		return
+	}
 
 	out := struct {
 		Permissions []string `json:"permissions,omitempty"`
@@ -122,238 +129,161 @@ func (h *Handler) testSAIamPermissions(w http.ResponseWriter, r *http.Request, e
 	writeJSON(w, &out)
 }
 
-// heldPermissions returns the set of permissions granted on the SA. A nil map
-// means "grant everything requested" (no policy has been set, so the resource
-// owner implicitly holds all permissions). A non-nil map is the explicit
-// allow-set drawn from the SA's policy bindings' custom-role permissions.
-func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool {
-	h.mu.RLock()
-	pol := h.saPolicy[email]
-	h.mu.RUnlock()
+// heldPermissions returns the set of permissions granted on the resource. A nil
+// map means "grant everything requested" (no binding has been set, so the
+// resource owner implicitly holds all permissions).
+func (h *Handler) heldPermissions(r *http.Request, resource string) (map[string]bool, error) {
+	var (
+		pol resourceiamdriver.Policy
+		err error
+	)
 
-	if pol == nil || len(pol.Bindings) == 0 {
-		return nil
+	if h.policies != nil {
+		pol, err = h.policies.GetIamPolicy(r.Context(), resource)
+	}
+
+	if err != nil || len(pol.Bindings) == 0 {
+		return nil, err
 	}
 
 	held := make(map[string]bool)
 
 	for i := range pol.Bindings {
-		roleName := pol.Bindings[i].Role
-		// Custom roles are "projects/{p}/roles/{id}". Resolve their perms.
-		id := roleName[strings.LastIndex(roleName, "/")+1:]
-
-		// A custom role resolves in the project or organization its name carries.
-		ctx := r.Context()
-		if scope := roleScopeOf(roleName); scope != "" {
-			ctx = projectctx.WithProject(ctx, scope)
-		}
-
-		dr, err := h.iam.GetRole(ctx, id)
-		if err != nil {
-			continue
-		}
-
-		props, perr := decodeRoleProps(dr.AssumeRolePolicyDoc)
-		if perr != nil {
-			continue
-		}
-
-		for _, p := range props.IncludedPermissions {
+		for _, p := range h.rolePermissions(r, pol.Bindings[i].Role) {
 			held[p] = true
 		}
 	}
 
-	return held
+	return held, nil
 }
 
-// undeleteServiceAccount restores a recently-deleted SA from its tombstone.
-// The name segment may be the SA email or its 21-digit uniqueId, matching the
-// two resource-name forms real GCP accepts.
+// rolePermissions returns what a bound role grants. A deleted or DISABLED
+// custom role grants nothing.
+func (h *Handler) rolePermissions(r *http.Request, roleName string) []string {
+	// Predefined roles are "roles/{id}" and resolve through the catalog.
+	if strings.HasPrefix(roleName, gcproles.Prefix) {
+		return gcproles.Held(roleName)
+	}
+
+	// A custom role resolves in the project or organization its name carries.
+	ctx := r.Context()
+	if parent := roleScopeOf(roleName); parent != "" {
+		ctx = scope.WithProject(ctx, parent)
+	}
+
+	dr, err := h.iam.GetRole(ctx, roleName[strings.LastIndex(roleName, "/")+1:])
+	if err != nil {
+		return nil
+	}
+
+	props, perr := decodeRoleProps(dr.AssumeRolePolicyDoc)
+	if perr != nil || props.Stage == stageDisabled {
+		return nil
+	}
+
+	return props.IncludedPermissions
+}
+
+// undeleteServiceAccount restores a recently deleted SA. The name segment may
+// be its uniqueId or its email.
 func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request, project, name string) {
-	h.mu.Lock()
-
-	email, tomb := h.takeTombstone(name)
-	if tomb == nil {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, "NOT_FOUND",
-			"service account "+name+" was not found or is not recoverable")
-
+	s, ok := h.store(w)
+	if !ok {
 		return
 	}
 
-	if tomb.disabled {
-		h.disabled[email] = true
-	}
-
-	h.mu.Unlock()
-
-	restoreProject := project
-	if restoreProject == "-" {
-		restoreProject = tomb.project
-	}
-
-	if _, err := h.iam.CreateUser(r.Context(), iamdriver.UserConfig{
-		Name: email,
-		Path: tomb.project,
-		Tags: map[string]string{
-			"displayName": tomb.displayName,
-			"description": tomb.description,
-		},
-	}); err != nil {
+	user, err := s.UndeleteUser(r.Context(), name)
+	if err != nil {
 		writeCErr(w, err)
-
 		return
 	}
 
-	sa := serviceAccount{DisplayName: tomb.displayName, Description: tomb.description, Disabled: tomb.disabled}
-	restored := toServiceAccountJSON(restoreProject, email, &sa)
+	if project == wildcardProject {
+		project = user.Path
+	}
 
-	writeJSON(w, map[string]any{"restoredAccount": &restored})
+	sa := saFromUser(user)
+	sa.Disabled = s.UserDisabled(user.Name)
+
+	writeJSON(w, map[string]any{"restoredAccount": toServiceAccountJSON(project, user.Name, &sa)})
 }
 
-// takeTombstone finds and removes the tombstone for name, which may be the SA
-// email or its 21-digit uniqueId (the two resource-name forms real GCP accepts).
-// The caller must hold h.mu.
-func (h *Handler) takeTombstone(name string) (string, *deletedSA) {
-	if tomb := h.deletedSA[name]; tomb != nil {
-		delete(h.deletedSA, name)
-
-		return name, tomb
-	}
-
-	for email, tomb := range h.deletedSA {
-		if saUniqueID(email) == name {
-			delete(h.deletedSA, email)
-
-			return email, tomb
-		}
-	}
-
-	return "", nil
-}
-
-func (h *Handler) getSAIamPolicy(w http.ResponseWriter, email string) {
-	h.mu.RLock()
-	pol := h.saPolicy[email]
-	h.mu.RUnlock()
-
-	if pol == nil {
-		// An SA with no policy yet returns an empty, versioned policy (matching
-		// real GCP, which never 404s getIamPolicy on an existing resource).
-		pol = &iamPolicy{Version: 1, Etag: etagFor(email, 0)}
-	}
-
-	writeJSON(w, pol)
-}
-
-// setSAIamPolicy enforces optimistic concurrency. A request that carries an
-// etag must match the current one (the unset-policy etag when nothing is
-// stored) or the write is rejected with 409 ABORTED, mirroring real GCP's
-// read-modify-write contract. A request with no etag overwrites blindly, as
-// real IAM does.
-// Each accepted write bumps a per-SA version so successive states get distinct
-// etags (the old base64(email+bindingCount) scheme collided across states).
-func (h *Handler) setSAIamPolicy(w http.ResponseWriter, r *http.Request, email string) {
-	var body struct {
-		Policy iamPolicy `json:"policy"`
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	h.mu.Lock()
-
-	cur := etagFor(email, 0)
-	if p := h.saPolicy[email]; p != nil {
-		cur = p.Etag
-	}
-
-	if body.Policy.Etag != "" && body.Policy.Etag != cur {
-		h.mu.Unlock()
-		writeError(w, http.StatusConflict, "ABORTED",
-			"there were concurrent policy changes; please retry the whole "+
-				"read-modify-write with the new etag")
-
-		return
-	}
-
-	pol := body.Policy
-	if pol.Version == 0 {
-		pol.Version = 1
-	}
-
-	h.policyVersion[email]++
-	pol.Etag = etagFor(email, h.policyVersion[email])
-	h.saPolicy[email] = &pol
-
-	h.mu.Unlock()
-
-	writeJSON(w, &pol)
-}
-
-func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
-	// The iam.googleapis.com signBlob uses bytesToSign/signature (base64).
-	var body struct {
-		BytesToSign string `json:"bytesToSign"`
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// Deterministic non-cryptographic "signature": a hash of the SA + payload.
-	// Real clients only need a stable, base64 blob back.
-	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
-
-	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
-		"signature": base64.StdEncoding.EncodeToString(sig[:]),
-	})
-}
-
-func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
-	var body struct {
-		Payload string `json:"payload"` // JSON claims string
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// A JWT-shaped (header.payload.signature) string; not cryptographically
-	// valid, but structurally what clients expect to parse.
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims := base64.RawURLEncoding.EncodeToString([]byte(body.Payload))
-	sig := sha256.Sum256([]byte(email + body.Payload))
-	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
-
-	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
-		"signedJwt": header + "." + claims + "." + sigStr,
-	})
-}
-
-func (*Handler) generateAccessToken(w http.ResponseWriter, r *http.Request) {
+// generateAccessToken mints a real emulator access token for the service
+// account, like iamcredentials.googleapis.com: scope is required, lifetime
+// defaults to and may not exceed 3600s, a missing account is a 403 and a
+// disabled one a 400.
+func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, email string) {
 	var body struct {
 		Scope    []string `json:"scope"`
 		Lifetime string   `json:"lifetime"`
 	}
 
-	_ = decodeJSON(w, r, &body) // request fields are optional for the stub
+	if !decodeJSON(w, r, &body) {
+		return
+	}
 
-	expire := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	lifetime, err := rules.TokenLifetimeGCP(r.Context(), email, body.Lifetime, body.Scope)
+	if err != nil {
+		writeTokenErr(w, err)
+		return
+	}
+
+	before, err := h.iam.GetUser(r.Context(), email)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	if h.tokens == nil {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "access token issuing is not configured")
+		return
+	}
+
+	token, err := h.tokens.IssueAccessToken(r.Context(), email, lifetime)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	// If the account was deleted, or deleted and created again, while the token
+	// was issued, the token belongs to the old account: revoke it, as the
+	// replacing create would have.
+	if after, lookupErr := h.iam.GetUser(r.Context(), email); lookupErr != nil || after.ID != before.ID {
+		h.tokens.RevokeAccountTokens(r.Context(), email)
+	}
 
 	writeJSON(w, map[string]string{
-		"accessToken": "ya29.emulated-" + strconv.FormatInt(int64(len(body.Scope)), 10),
-		"expireTime":  expire,
+		"accessToken": token.Token,
+		"expireTime":  token.Expires.Format(time.RFC3339),
 	})
 }
 
-func (h *Handler) setDisabled(w http.ResponseWriter, email string, disabled bool) {
-	h.mu.Lock()
-	h.disabled[email] = disabled
-	h.mu.Unlock()
+// writeTokenErr writes an error of generateAccessToken. A denied permission has
+// the error list of the newer APIs.
+func writeTokenErr(w http.ResponseWriter, err error) {
+	if cerrors.IsPermissionDenied(err) {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	writeCErr(w, err)
+}
+
+func (h *Handler) setDisabled(w http.ResponseWriter, r *http.Request, email string, disabled bool) {
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	if err := s.SetUserDisabled(r.Context(), email, disabled); err != nil {
+		writeCErr(w, err)
+		return
+	}
 
 	writeJSON(w, map[string]any{})
 }
@@ -379,44 +309,30 @@ func (h *Handler) routeKeyVerb(w http.ResponseWriter, r *http.Request, rt *route
 	}
 }
 
-// setKeyDisabled toggles the disabled bit on an existing SA key, matching
-// real GCP's projects.serviceAccounts.keys.disable/enable, which return an
-// empty body on success. The driver has no update path for access keys, so
-// the bit is tracked here (like the SA-level disabled bit) rather than
-// mutated in the driver store.
+// setKeyDisabled toggles the disabled bit of a SA key, matching
+// projects.serviceAccounts.keys.disable/enable, which return an empty body.
 func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, keyID string, disabled bool) {
-	keys, err := h.iam.ListAccessKeys(r.Context(), email)
-	if err != nil {
+	s, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	rules, ok := h.credentialRules(w)
+	if !ok {
+		return
+	}
+
+	if err := rules.CheckKeyChangeGCP(r.Context(), email, keyID); err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	found := false
-
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		writeError(w, http.StatusNotFound, "NOT_FOUND",
-			"service account key "+keyID+" not found")
-
+	if err := s.SetAccessKeyDisabled(r.Context(), email, keyID, disabled); err != nil {
+		writeCErr(w, err)
 		return
 	}
 
-	h.mu.Lock()
-	h.keyDisabled[keyID] = disabled
-	h.mu.Unlock()
-
 	writeJSON(w, map[string]any{})
-}
-
-// etagFor returns a stable etag for a policy state.
-func etagFor(email string, n int) string {
-	return base64.StdEncoding.EncodeToString([]byte(email + ":" + strconv.Itoa(n)))
 }
 
 // decodeJSON decodes a JSON request body, writing a 400 on failure.

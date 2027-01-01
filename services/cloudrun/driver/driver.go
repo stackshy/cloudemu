@@ -16,7 +16,15 @@ import (
 	"time"
 )
 
+// DeleteOptions carries the delete request's concurrency and dry-run controls.
+type DeleteOptions struct {
+	Etag         string // when set it must match the stored etag, else the error is cerrors.Aborted
+	ValidateOnly bool
+}
+
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
+//
+//cloudemu:primary
 type CloudRun interface {
 	// CreateJob stores a job spec. It does not run anything; RunJob does.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)
@@ -36,9 +44,38 @@ type CloudRun interface {
 	// started on a configured ContainerEngine.
 	DeleteJob(ctx context.Context, name string) error
 
+	// DeleteJobWithOptions is DeleteJob with an etag precondition and
+	// validateOnly, returning the job as it was.
+	DeleteJobWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Job, error)
+
 	// RunJob creates and runs one Execution of the named job, blocking until
 	// its tasks complete, and returns the finished Execution.
 	RunJob(ctx context.Context, name string) (*Execution, error)
+
+	// RunJobWithOptions is RunJob with the per-run overrides (task count,
+	// timeout, container args/env) and validateOnly that jobs:run accepts.
+	// With ValidateOnly it returns the execution that would be created and
+	// stores nothing.
+	RunJobWithOptions(ctx context.Context, name string, opts RunOptions) (*Execution, error)
+
+	// CancelExecution cancels the tasks of the named execution that have not
+	// finished and returns the execution.
+	CancelExecution(ctx context.Context, name string) (*Execution, error)
+
+	// DeleteExecution removes an execution and returns the removed value.
+	DeleteExecution(ctx context.Context, name string) (*Execution, error)
+
+	// ListTasks returns the tasks of the named execution.
+	ListTasks(ctx context.Context, executionName string) ([]Task, error)
+
+	// GetExecutionTask returns a task of the execution.
+	GetExecutionTask(ctx context.Context, execution, name string) (*Task, error)
+	// FindServiceByHost returns the service whose URL has that host.
+	FindServiceByHost(ctx context.Context, host string) (*Service, error)
+
+	// GetTask returns a task by name (bare task id {execution}-{index} or a
+	// fully qualified …/tasks/{id} resource name).
+	GetTask(ctx context.Context, name string) (*Task, error)
 
 	// GetExecution returns an execution by name (bare execution id or a fully
 	// qualified …/executions/{id} resource name).
@@ -65,6 +102,10 @@ type CloudRun interface {
 	// DeleteService removes a service and its revisions.
 	DeleteService(ctx context.Context, name string) error
 
+	// DeleteServiceWithOptions is DeleteService with an etag precondition and
+	// validateOnly, returning the service as it was.
+	DeleteServiceWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Service, error)
+
 	// ListRevisions returns every stored revision of the named service.
 	ListRevisions(ctx context.Context, serviceName string) ([]Revision, error)
 
@@ -74,6 +115,10 @@ type CloudRun interface {
 
 	// DeleteRevision removes a single revision of a service.
 	DeleteRevision(ctx context.Context, name string) error
+
+	// DeleteRevisionWithOptions is DeleteRevision with an etag precondition and
+	// validateOnly. It returns the revision it deleted.
+	DeleteRevisionWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Revision, error)
 
 	// Invoke executes the named service (bare id or fully qualified name)
 	// against req and returns its HTTP response. Cloud Run services run
@@ -89,7 +134,20 @@ type CloudRun interface {
 	// of returning the echo stub. Registering nil clears a previously
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
+
+	// OwnsJob and OwnsService report whether the project and location hold the
+	// named job or service. The server routes the v1 jobs and services paths,
+	// shared with Cloud Scheduler and Dataproc Metastore, by them.
+	OwnsJob(project, location, id string) bool
+	OwnsService(project, location, id string) bool
 }
+
+// OperationService is the Service of a Cloud Run operation record.
+const OperationService = "run"
+
+// AnnotationFunctionID marks a service that backs a 2nd gen Cloud Function and
+// names that function. An invoke of such a service runs the function.
+const AnnotationFunctionID = "cloudfunctions.googleapis.com/function-id"
 
 // HandlerFunc is a Go handler standing in for a Cloud Run service's container
 // image. Cloud Run is HTTP request/response, not an event/payload contract
@@ -124,13 +182,39 @@ type JobConfig struct {
 	Containers           []Container
 	TaskCount            int // tasks per execution; defaults to 1 when non-positive
 	Parallelism          int
-	MaxRetries           int
+	MaxRetries           int    // 0 with MaxRetriesSet=false means the default of 3
+	MaxRetriesSet        bool   // the caller sent maxRetries explicitly
+	Location             string // region from the request path
+	Project              string // project from the request path
+	Etag                 string // update precondition; "" skips the check
 	Timeout              string // task timeout as a duration string, e.g. "600s"
 	ServiceAccount       string
 	ExecutionEnvironment string // EXECUTION_ENVIRONMENT_GEN1 / _GEN2
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string
+	// ValidateOnly validates the request and returns the defaulted job
+	// without persisting anything.
+	ValidateOnly bool
+}
+
+// RunOptions carries the jobs:run request body: overrides for this execution
+// only, plus validateOnly.
+type RunOptions struct {
+	TaskCount          int    // 0 keeps the job's task count
+	Timeout            string // "" keeps the job's task timeout
+	ContainerOverrides []ContainerOverride
+	ValidateOnly       bool
+	Etag               string // job etag precondition
+}
+
+// ContainerOverride overrides one container of the job for a single run. Args
+// replace the existing args (ClearArgs empties them); Env is merged by name.
+type ContainerOverride struct {
+	Name      string
+	Args      []string
+	ClearArgs bool
+	Env       []EnvVar
 }
 
 // Container is one container in a job or service task template.
@@ -149,6 +233,10 @@ type Container struct {
 type EnvVar struct {
 	Name  string
 	Value string
+	// Secret and SecretVersion are set for a variable sourced from Secret
+	// Manager (valueSource.secretKeyRef) instead of a literal Value.
+	Secret        string
+	SecretVersion string
 }
 
 // ContainerPort is one exposed container port. Name is optional and selects the
@@ -185,7 +273,11 @@ type VpcNetworkInterface struct {
 // Job is a stored Cloud Run job. Name is the bare job id; the wire handler
 // composes the fully qualified resource name from the request path.
 type Job struct {
-	Name                   string
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted      bool
+	Project                string
 	UID                    string
 	Generation             int64
 	ObservedGeneration     int64
@@ -229,6 +321,7 @@ type Execution struct {
 	StartTime      time.Time
 	CompletionTime time.Time
 	TaskCount      int
+	Timeout        string // task timeout in effect for this run ("" = the job's)
 	SucceededCount int
 	FailedCount    int
 	RunningCount   int
@@ -242,8 +335,12 @@ type Execution struct {
 // Task is a single task instance within an execution. Cloud Run runs TaskCount
 // tasks; each runs the execution's containers to completion.
 type Task struct {
+	Name       string // {execution}-{index}
+	Execution  string // parent execution id
+	Job        string // parent job id
 	Index      int
-	State      string // "Succeeded" or "Failed"
+	Retried    int
+	State      string // "Succeeded", "Failed" or "Canceled"
 	ExitCode   int    // the highest container exit code observed for the task
 	Containers []ContainerStatus
 }
@@ -268,6 +365,7 @@ type Condition struct {
 type ServiceConfig struct {
 	Name                 string
 	Location             string // GCP region from the request path, used for the *.run.app URL
+	Project              string // project from the request path
 	Description          string
 	Ingress              string // INGRESS_TRAFFIC_ALL / _INTERNAL_ONLY / _INTERNAL_LOAD_BALANCER
 	LaunchStage          string
@@ -275,17 +373,39 @@ type ServiceConfig struct {
 	ServiceAccount       string
 	Timeout              string
 	ExecutionEnvironment string
-	VPCAccess            *VpcAccess
-	Scaling              *ServiceScaling
-	Traffic              []TrafficTarget
-	Labels               map[string]string
-	Annotations          map[string]string
-	TemplateLabels       map[string]string // revisionTemplate.labels
-	TemplateAnnotations  map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
+	// MaxInstanceRequestConcurrency is template.maxInstanceRequestConcurrency;
+	// 0 means unset (the mock then fills in GCP's default).
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Traffic                       []TrafficTarget
+	Labels                        map[string]string
+	Annotations                   map[string]string
+	TemplateLabels                map[string]string // revisionTemplate.labels
+	TemplateAnnotations           map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
 	// UpdateMask names the top-level (or dotted template.*) field paths a PATCH
 	// touches. Empty means full replace (a maskless PUT, as Terraform sends);
 	// non-empty means merge only the named paths onto the existing service.
 	UpdateMask []string
+	// Revision is template.revision: an explicit name for the next revision.
+	Revision string
+	// Etag is the update precondition; "" skips the check.
+	Etag string
+	// AllowMissing turns an update of a missing service into a create.
+	AllowMissing       bool
+	InvokerIAMDisabled bool
+	CustomAudiences    []string
+	Client             string
+	ClientVersion      string
+	// MinInstances is the service-level scaling.minInstanceCount.
+	MinInstances int
+	// ValidateOnly validates the request and returns the defaulted service
+	// without persisting anything (create/patch validateOnly=true).
+	ValidateOnly bool
+	// FunctionDeploy marks a deploy by Cloud Functions, whose own operation
+	// covers it: the call leaves no Cloud Run operation.
+	FunctionDeploy bool
 }
 
 // ServiceScaling is a service's revision-template scaling bounds.
@@ -307,51 +427,67 @@ type TrafficTarget struct {
 // Service is a stored Cloud Run service serving HTTP ingress. Name is the bare
 // service id; the wire handler composes the fully qualified resource name.
 type Service struct {
-	Name                  string
-	UID                   string
-	Generation            int64
-	ObservedGeneration    int64
-	CreateTime            time.Time
-	UpdateTime            time.Time
-	LaunchStage           string
-	Description           string
-	Ingress               string
-	Containers            []Container
-	ServiceAccount        string
-	Timeout               string
-	ExecutionEnvironment  string
-	VPCAccess             *VpcAccess
-	Scaling               *ServiceScaling
-	Traffic               []TrafficTarget
-	TrafficStatuses       []TrafficTarget
-	URI                   string
-	LatestReadyRevision   string
-	LatestCreatedRevision string
-	Labels                map[string]string
-	Annotations           map[string]string
-	TemplateLabels        map[string]string // revisionTemplate.labels
-	TemplateAnnotations   map[string]string // revisionTemplate.annotations
-	Conditions            []Condition
-	TerminalCondition     *Condition
-	Etag                  string
-	Reconciling           bool
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted             bool
+	Project                       string
+	Revision                      string // template.revision, when the caller named it
+	InvokerIAMDisabled            bool
+	CustomAudiences               []string
+	Client                        string
+	ClientVersion                 string
+	MinInstances                  int
+	UID                           string
+	Generation                    int64
+	ObservedGeneration            int64
+	CreateTime                    time.Time
+	UpdateTime                    time.Time
+	LaunchStage                   string
+	Description                   string
+	Ingress                       string
+	Containers                    []Container
+	ServiceAccount                string
+	Timeout                       string
+	ExecutionEnvironment          string
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Traffic                       []TrafficTarget
+	TrafficStatuses               []TrafficTarget
+	URI                           string
+	LatestReadyRevision           string
+	LatestCreatedRevision         string
+	Labels                        map[string]string
+	Annotations                   map[string]string
+	TemplateLabels                map[string]string // revisionTemplate.labels
+	TemplateAnnotations           map[string]string // revisionTemplate.annotations
+	Conditions                    []Condition
+	TerminalCondition             *Condition
+	Etag                          string
+	Reconciling                   bool
 }
 
 // Revision is one immutable revision materialized from a service's template.
 type Revision struct {
-	Name                 string
-	UID                  string
-	Generation           int64
-	Service              string
-	CreateTime           time.Time
-	UpdateTime           time.Time
-	LaunchStage          string
-	Containers           []Container
-	ServiceAccount       string
-	Timeout              string
-	ExecutionEnvironment string
-	VPCAccess            *VpcAccess
-	Scaling              *ServiceScaling
-	Conditions           []Condition
-	Etag                 string
+	Name                          string
+	Labels                        map[string]string
+	Annotations                   map[string]string
+	UID                           string
+	Generation                    int64
+	Service                       string
+	CreateTime                    time.Time
+	UpdateTime                    time.Time
+	LaunchStage                   string
+	Containers                    []Container
+	ServiceAccount                string
+	Timeout                       string
+	ExecutionEnvironment          string
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Conditions                    []Condition
+	Etag                          string
 }

@@ -55,6 +55,8 @@ const (
 	opAddLayerVersionPermission    opID = "AddLayerVersionPermission"
 	opGetLayerVersionPolicy        opID = "GetLayerVersionPolicy"
 	opRemoveLayerVersionPermission opID = "RemoveLayerVersionPermission"
+	// opDownloadLayerVersion is a GET of Content.Location: S3's GetObject on AWS.
+	opDownloadLayerVersion opID = "DownloadLayerVersion"
 
 	opCreateFunctionURLConfig opID = "CreateFunctionUrlConfig"
 	opGetFunctionURLConfig    opID = "GetFunctionUrlConfig"
@@ -74,7 +76,17 @@ const (
 	opListProvisionedConcurrency   opID = "ListProvisionedConcurrencyConfigs"
 
 	opGetFunctionCodeSigningConfig    opID = "GetFunctionCodeSigningConfig"
+	opPutFunctionCodeSigningConfig    opID = "PutFunctionCodeSigningConfig"
 	opDeleteFunctionCodeSigningConfig opID = "DeleteFunctionCodeSigningConfig"
+
+	opCreateCodeSigningConfig          opID = "CreateCodeSigningConfig"
+	opListCodeSigningConfigs           opID = "ListCodeSigningConfigs"
+	opGetCodeSigningConfig             opID = "GetCodeSigningConfig"
+	opUpdateCodeSigningConfig          opID = "UpdateCodeSigningConfig"
+	opDeleteCodeSigningConfig          opID = "DeleteCodeSigningConfig"
+	opListFunctionsByCodeSigningConfig opID = "ListFunctionsByCodeSigningConfig"
+
+	opGetAccountSettings opID = "GetAccountSettings"
 
 	opPutFunctionConcurrency    opID = "PutFunctionConcurrency"
 	opGetFunctionConcurrency    opID = "GetFunctionConcurrency"
@@ -91,11 +103,14 @@ const (
 	routeTags
 	routeEventSourceMappings
 	routeLayers
+	routeLayerLocation
 	routeFunctionURL
 	routeEventInvokeConfig
 	routeProvisionedConcurrency
 	routeCodeSigning
 	routeConcurrency
+	routeCodeSigningConfigs
+	routeAccountSettings
 )
 
 // opArgs is what classify extracts from the request.
@@ -164,11 +179,18 @@ const (
 
 // classify returns the operation r runs and its arguments. It reads only the
 // Host, the URL path and query, and the method, and follows the dispatch
-// order: a Function URL host first, then each version-prefixed sub-API, then
-// the /2015-03-31/functions tree. It does not modify r.
+// order: a Function URL host first, then a layer link, then each
+// version-prefixed sub-API, then the /2015-03-31/functions tree. It does not
+// modify r.
 func classify(r *http.Request) (opID, opArgs) {
 	if isFunctionURLHost(r.Host) {
 		return opInvokeFunctionURL, opArgs{route: routeFunctionURLInvoke}
+	}
+
+	if parts, ok := layerLocationPath(r); ok {
+		return methodOp(r.Method, map[string]opID{
+			http.MethodGet: opDownloadLayerVersion, http.MethodHead: opDownloadLayerVersion,
+		}), opArgs{route: routeLayerLocation, parts: parts}
 	}
 
 	path := r.URL.Path
@@ -186,8 +208,10 @@ func classify(r *http.Request) (opID, opArgs) {
 		return classifyEventInvokeConfig(r, trimRoute(path, eventInvokeConfigPrefix))
 	case isProvisionedConcurrencyPath(path):
 		return classifyProvisionedConcurrency(r)
-	case isCodeSigningPath(path):
-		return classifyCodeSigning(r)
+	}
+
+	if op, a, ok := classifyCodeSigningOrAccount(r, path); ok {
+		return op, a
 	}
 
 	if name, ok := concurrencyFunctionName(path); ok {
@@ -198,6 +222,25 @@ func classify(r *http.Request) (opID, opArgs) {
 	}
 
 	return classifyFunctions(r)
+}
+
+// classifyCodeSigningOrAccount classifies the code signing config API, a
+// function's code-signing-config sub-resource and the account settings API.
+// ok is false for any other path.
+func classifyCodeSigningOrAccount(r *http.Request, path string) (op opID, a opArgs, ok bool) {
+	switch {
+	case isCodeSigningPath(path):
+		op, a = classifyCodeSigning(r)
+	case strings.HasPrefix(path, codeSigningConfigsPrefix):
+		op, a = classifyCodeSigningConfigs(r, trimRoute(path, codeSigningConfigsPrefix))
+	case path == accountSettingsPath:
+		op = methodOp(r.Method, map[string]opID{http.MethodGet: opGetAccountSettings})
+		a = opArgs{route: routeAccountSettings}
+	default:
+		return opUnknown, opArgs{}, false
+	}
+
+	return op, a, true
 }
 
 // trimRoute strips a route prefix and the slash after it.
@@ -389,7 +432,36 @@ func classifyCodeSigning(r *http.Request) (opID, opArgs) {
 	a := opArgs{route: routeCodeSigning, name: name}
 
 	return methodOp(r.Method, map[string]opID{
-		http.MethodGet: opGetFunctionCodeSigningConfig, http.MethodDelete: opDeleteFunctionCodeSigningConfig,
+		http.MethodGet: opGetFunctionCodeSigningConfig, http.MethodPut: opPutFunctionCodeSigningConfig,
+		http.MethodDelete: opDeleteFunctionCodeSigningConfig,
+	}), a
+}
+
+// classifyCodeSigningConfigs handles /2020-04-22/code-signing-configs[/{arn}[/functions]].
+// item is the (path-unescaped) code signing config ARN.
+func classifyCodeSigningConfigs(r *http.Request, rest string) (opID, opArgs) {
+	a := opArgs{route: routeCodeSigningConfigs}
+
+	if rest == "" {
+		return methodOp(r.Method, map[string]opID{
+			http.MethodPost: opCreateCodeSigningConfig, http.MethodGet: opListCodeSigningConfigs,
+		}), a
+	}
+
+	if arn, ok := strings.CutSuffix(rest, codeSigningFunctionsSuffix); ok && arn != "" {
+		a.item = arn
+		if r.Method == http.MethodGet {
+			return opListFunctionsByCodeSigningConfig, a
+		}
+
+		return opUnknown, a
+	}
+
+	a.item = rest
+
+	return methodOp(r.Method, map[string]opID{
+		http.MethodGet: opGetCodeSigningConfig, http.MethodPut: opUpdateCodeSigningConfig,
+		http.MethodDelete: opDeleteCodeSigningConfig,
 	}), a
 }
 

@@ -10,6 +10,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurestorage"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -56,6 +57,7 @@ type armContainerProperties struct {
 	LastModifiedTime       string `json:"lastModifiedTime,omitempty"`
 	LeaseState             string `json:"leaseState,omitempty"`
 	LeaseStatus            string `json:"leaseStatus,omitempty"`
+	LeaseDuration          string `json:"leaseDuration,omitempty"`
 	HasImmutabilityPolicy  *bool  `json:"hasImmutabilityPolicy,omitempty"`
 	HasLegalHold           *bool  `json:"hasLegalHold,omitempty"`
 	Deleted                *bool  `json:"deleted,omitempty"`
@@ -76,7 +78,7 @@ type armContainerList struct {
 // (BlobContainersClient.NewListPager).
 func (h *Handler) serveContainerCollection(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 		return
 	}
 
@@ -136,7 +138,7 @@ func (h *Handler) serveContainer(w http.ResponseWriter, r *http.Request, rp *azu
 
 		w.WriteHeader(http.StatusOK)
 	default:
-		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.Unimplemented, azurearm.ReasonMethodNotAllowed, "method not allowed"))
 	}
 }
 
@@ -151,7 +153,7 @@ func (h *Handler) lookupForContainers(
 	}
 
 	if h.containers == nil {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "blob containers not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "blob containers not supported"))
 		return acct, false
 	}
 
@@ -162,9 +164,8 @@ func (h *Handler) lookupForContainers(
 // container, 200 when it already exists. The body's properties replace the
 // container's public access and metadata.
 func (h *Handler) putContainer(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, account, name string) {
-	if !storagedriver.ValidAzureContainerName(name) {
-		azurearm.WriteError(w, http.StatusBadRequest, "ContainerOperationFailure", containerNameError(name))
-
+	if err := h.accounts.CheckContainerResource(name); err != nil {
+		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -181,6 +182,11 @@ func (h *Handler) putContainer(w http.ResponseWriter, r *http.Request, rp *azure
 	ctx := r.Context()
 	key := storagedriver.AzureContainerKey(account, name)
 	status := http.StatusCreated
+
+	if err := azurestorage.CheckPublicAccess(ctx, h.attrs, account, toDataPlaneAccess(props.PublicAccess)); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
 
 	if err := h.bucket.CreateBucket(ctx, key); err != nil {
 		if !cerrors.IsAlreadyExists(err) {
@@ -233,6 +239,12 @@ func (h *Handler) patchContainer(w http.ResponseWriter, r *http.Request, rp *azu
 	}
 
 	if body.Properties != nil {
+		level := toDataPlaneAccess(body.Properties.PublicAccess)
+		if err := azurestorage.CheckPublicAccess(r.Context(), h.attrs, account, level); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
 		if err := h.applyContainerProps(r.Context(), key, body.Properties, false); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
@@ -328,6 +340,8 @@ func (h *Handler) renderContainer(
 		RemainingRetentionDays:      &zero,
 	}
 
+	h.applyContainerLease(ctx, key, props)
+
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceType, account) +
 		"/blobServices/default/containers/" + name
 
@@ -361,27 +375,40 @@ func containerEtag(name, createdAt string, props *armContainerProperties) string
 	return fmt.Sprintf("\"0x8D%X\"", sum[:6])
 }
 
-// writeContainerErr maps a missing container to the real 404 ContainerNotFound.
-// containerNameError returns the real storage RP message for an invalid
-// container name: a name of the wrong length is reported apart from one with
-// characters outside the container name alphabet.
-func containerNameError(name string) string {
-	const minLen, maxLen = 3, 63
-
-	if len(name) < minLen || len(name) > maxLen {
-		return "The specified resource name length is not within the permissible limits."
-	}
-
-	return "The specified resource name contains invalid characters."
-}
-
 func writeContainerErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
-		azurearm.WriteError(w, http.StatusNotFound, "ContainerNotFound", "The specified container does not exist.")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonContainerNotFound, "The specified container does not exist."))
 		return
 	}
 
 	azurearm.WriteCErr(w, err)
+}
+
+// applyContainerLease reports the container's Lease Container state in the
+// ARM shape (Leased/Locked/Infinite, title case).
+func (h *Handler) applyContainerLease(ctx context.Context, key string, props *armContainerProperties) {
+	ls, ok := h.containers.(storagedriver.AzureLeases)
+	if !ok {
+		return
+	}
+
+	lease, err := ls.ContainerLease(ctx, key)
+	if err != nil {
+		return
+	}
+
+	props.LeaseState = titleCase(lease.State)
+	props.LeaseStatus = titleCase(lease.Status)
+	props.LeaseDuration = titleCase(lease.Duration)
+}
+
+// titleCase upper-cases the first letter of an ASCII enum value.
+func titleCase(v string) string {
+	if v == "" {
+		return ""
+	}
+
+	return strings.ToUpper(v[:1]) + v[1:]
 }
 
 // toDataPlaneAccess maps the ARM publicAccess enum (None/Blob/Container) to the

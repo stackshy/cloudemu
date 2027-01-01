@@ -15,6 +15,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/eventgrid/armeventgrid/v2"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -41,7 +42,7 @@ func TestDataPlanePublish(t *testing.T) {
 		Cloud: myCloud, Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1},
 	}}
 
-	cf, err := armeventgrid.NewClientFactory(testSub, fakeCred{}, opts)
+	cf, err := armeventgrid.NewClientFactory(testSub, sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatalf("NewClientFactory: %v", err)
 	}
@@ -66,7 +67,7 @@ func TestDataPlanePublish(t *testing.T) {
 
 	req.Host = "orders.eastus-1.eventgrid.azure.net"
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("aeg-sas-key", "ignored")
+	setTopicKey(t, ts, req, "orders")
 
 	resp, err := ts.Client().Do(req)
 	if err != nil {

@@ -12,34 +12,12 @@
 package artifactregistry
 
 import (
-	"context"
 	"net/http"
-	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
-
-// tagCreator is the optional GCP-only driver extension for atomically
-// creating a new tag (packages.tags.create). Only the GCP Artifact Registry
-// mock implements it.
-type tagCreator interface {
-	CreateTag(ctx context.Context, repository, digest, tag string) error
-}
-
-// tagPatcher is the optional GCP-only driver extension for atomically
-// validating a tag patch (packages.tags.patch), including the immutableTags
-// gate. Only the GCP Artifact Registry mock implements it.
-type tagPatcher interface {
-	PatchTag(ctx context.Context, repository, digest, tag string) error
-}
-
-// tagUnsetter is the optional GCP-only driver extension for atomically
-// removing a single tag without deleting the underlying package/version
-// (packages.tags.delete), including the immutableTags gate. Only the GCP
-// Artifact Registry mock implements it.
-type tagUnsetter interface {
-	UntagImage(ctx context.Context, repository, digest, tag string) error
-}
 
 // serveTags dispatches the tags sub-collection: GET lists or gets a tag, POST
 // creates one (tags.create), PATCH re-points an existing one (tags.patch),
@@ -58,7 +36,7 @@ func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, rt *route) {
 	case http.MethodDelete:
 		h.deleteTag(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported tag operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported tag operation"))
 	}
 }
 
@@ -72,7 +50,7 @@ func (h *Handler) serveTagsCollection(w http.ResponseWriter, r *http.Request, rt
 	case http.MethodPost:
 		h.createTag(w, r, rt)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported tags operation")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "unsupported tags operation"))
 	}
 }
 
@@ -88,7 +66,7 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 
 	tagID := r.URL.Query().Get("tagId")
 	if tagID == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "tagId is required")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "tagId is required"))
 		return
 	}
 
@@ -97,13 +75,13 @@ func (h *Handler) createTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	if !checkTagVersion(w, rt, body.Version, img.Digest) {
+	if !h.checkTagVersion(w, r, rt, body.Version) {
 		return
 	}
 
-	creator, ok := h.registry.(tagCreator)
+	creator, ok := h.registry.(crdriver.GCPTagCreator)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.create unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.create unsupported"))
 		return
 	}
 
@@ -132,13 +110,13 @@ func (h *Handler) patchTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	if body.Version != "" && !checkTagVersion(w, rt, body.Version, img.Digest) {
+	if body.Version != "" && !h.checkTagVersion(w, r, rt, body.Version) {
 		return
 	}
 
-	patcher, ok := h.registry.(tagPatcher)
+	patcher, ok := h.registry.(crdriver.GCPTagPatcher)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.patch unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.patch unsupported"))
 		return
 	}
 
@@ -159,9 +137,9 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	unsetter, ok := h.registry.(tagUnsetter)
+	unsetter, ok := h.registry.(crdriver.GCPTagRemover)
 	if !ok {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "tags.delete unsupported")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.NotFound, "tags.delete unsupported"))
 		return
 	}
 
@@ -173,45 +151,18 @@ func (h *Handler) deleteTag(w http.ResponseWriter, r *http.Request, rt *route) {
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{})
 }
 
-// checkTagVersion validates that versionRef names an existing version under
-// the same package (rt.pkg), i.e. the digest the package's single image
-// carries. Writes a 404 and returns false otherwise.
-func checkTagVersion(w http.ResponseWriter, rt *route, versionRef, wantDigest string) bool {
-	if versionRef == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "version is required")
+// checkTagVersion writes the error of a tag request whose version is not the one
+// of the package.
+func (h *Handler) checkTagVersion(w http.ResponseWriter, r *http.Request, rt *route, ref string) bool {
+	x, ok := h.packages(w)
+	if !ok {
 		return false
 	}
 
-	pkg, version, ok := parseVersionRef(versionRef)
-	if !ok || pkg != rt.pkg || version != wantDigest {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "version "+versionRef+" not found")
+	if err := x.CheckTagVersionGCP(r.Context(), rt.repository, rt.pkg, ref); err != nil {
+		gcprest.WriteCErr(w, err)
 		return false
 	}
 
 	return true
-}
-
-const (
-	tagPackagesMarker = "/packages/"
-	tagVersionsMarker = "/versions/"
-)
-
-// parseVersionRef extracts the package and version ids from a Tag.version
-// resource name (".../packages/{pkg}/versions/{version}").
-func parseVersionRef(ref string) (pkg, version string, ok bool) {
-	pi := strings.Index(ref, tagPackagesMarker)
-	vi := strings.Index(ref, tagVersionsMarker)
-
-	if pi < 0 || vi < 0 || vi < pi {
-		return "", "", false
-	}
-
-	pkg = ref[pi+len(tagPackagesMarker) : vi]
-	version = ref[vi+len(tagVersionsMarker):]
-
-	if pkg == "" || version == "" {
-		return "", "", false
-	}
-
-	return pkg, version, true
 }

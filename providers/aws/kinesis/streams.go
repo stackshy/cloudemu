@@ -7,6 +7,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
@@ -41,9 +42,117 @@ func (*Mock) buildShards(count int32, startIndex int, startSeq string, createdAt
 	return shards
 }
 
+// Stream lifecycle settle windows. Real Kinesis CreateStream returns while the
+// stream is CREATING and DeleteStream leaves it DELETING until removal. With
+// config.AsyncSettle off (the default) SettleDuration returns 0, so streams are
+// ACTIVE immediately and deleted immediately, the historical behavior.
+const (
+	settleStreamCreate = 2 * time.Second // CREATING -> ACTIVE
+	settleStreamDelete = 2 * time.Second // DELETING -> gone
+	settleStreamUpdate = 2 * time.Second // UPDATING -> ACTIVE
+)
+
+// lookup returns the named stream, first purging it if its DELETING window has
+// elapsed so a finished deletion reads as ResourceNotFoundException.
+func (m *Mock) lookup(name string) (*streamData, bool) {
+	sd, ok := m.streams.Get(name)
+	if !ok {
+		return nil, false
+	}
+
+	if m.reapIfDeleted(name, sd) {
+		return nil, false
+	}
+
+	return sd, true
+}
+
+// liveStreams returns every stream that still exists, purging those whose
+// DELETING window has elapsed.
+func (m *Mock) liveStreams() map[string]*streamData {
+	all := m.streams.All()
+
+	for name, sd := range all {
+		if m.reapIfDeleted(name, sd) {
+			delete(all, name)
+		}
+	}
+
+	return all
+}
+
+// reapIfDeleted removes sd when its asynchronous deletion has completed and
+// reports whether it did.
+func (m *Mock) reapIfDeleted(name string, sd *streamData) bool {
+	if !m.deleteSettled(sd) {
+		return false
+	}
+
+	m.removeStream(name, sd.desc.StreamARN, m.deleteSettled)
+
+	return true
+}
+
+// deleteSettled reports whether sd's asynchronous deletion has completed.
+func (m *Mock) deleteSettled(sd *streamData) bool {
+	return sd.deleting && sd.deleteWin.Settled(m.now())
+}
+
+// removeStream drops the stream and its ARN index entry when gone holds for
+// the stream stored under name. Each removal is a compare-and-delete under
+// the store's lock, so a concurrent CreateStream that reaps the same entry and
+// installs a new stream under the name can never have that new stream (or its
+// ARN entry) removed by this purge.
+func (m *Mock) removeStream(name, arn string, gone func(*streamData) bool) {
+	m.streams.UpdateOrDelete(name, func(cur *streamData) (*streamData, bool) {
+		return cur, !gone(cur)
+	})
+
+	// Checking the stream store while holding the ARN index lock closes the gap
+	// with CreateStream, which installs the stream before (re)writing the ARN
+	// entry: either the new stream is already visible here and the entry is
+	// kept, or CreateStream's Set lands after this delete and restores it.
+	m.arnToName.UpdateOrDelete(arn, func(cur string) (string, bool) {
+		return cur, cur != name || m.streams.Has(name)
+	})
+}
+
+// statusOf is the stream's observed status: DELETING while a deletion is
+// settling, CREATING inside the post-create window, else the stored status.
+func (m *Mock) statusOf(sd *streamData) string {
+	if sd.deleting {
+		return driver.StatusDeleting
+	}
+
+	now := m.now()
+
+	return sd.createWin.Observe(now, sd.updateWin.Observe(now, sd.desc.StreamStatus))
+}
+
+// beginUpdate moves the stream to UPDATING for the settle window, as real
+// Kinesis does after a reshard, encryption change or warm-throughput change.
+// A no-op without AsyncSettle.
+func (m *Mock) beginUpdate(sd *streamData) {
+	sd.updateWin = settle.Pending(driver.StatusUpdating, m.now(), m.opts.SettleDuration(settleStreamUpdate))
+}
+
+// requireActive returns the ResourceInUseException real Kinesis raises when a
+// stream-level control-plane operation targets a stream that is not ACTIVE
+// (CREATING or DELETING under AsyncSettle). Without AsyncSettle every stream is
+// ACTIVE, so this never fires.
+func (m *Mock) requireActive(sd *streamData) error {
+	if status := m.statusOf(sd); status != driver.StatusActive {
+		return errInUse("Stream %s under account %s is not in ACTIVE state (current state: %s)",
+			sd.desc.StreamName, m.opts.AccountID, status)
+	}
+
+	return nil
+}
+
 // CreateStream creates a new stream with the requested shard count (or on-demand
-// default) and moves it straight to ACTIVE.
-func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) error {
+// default). It reports CREATING for a short window when AsyncSettle is on and
+// ACTIVE immediately otherwise.
+func (m *Mock) CreateStream(_ context.Context, in driver.CreateStreamInput) error {
 	if in.StreamName == "" {
 		return invalidArg("StreamName is required")
 	}
@@ -69,7 +178,7 @@ func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) er
 		return invalidArg("ShardCount must be at least 1 for provisioned streams")
 	}
 
-	arn := m.streamARN(ctx, in.StreamName)
+	arn := m.streamARN(in.StreamName)
 	now := m.now()
 
 	sd := &streamData{
@@ -84,8 +193,14 @@ func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) er
 		},
 		consumers: map[string]*driver.Consumer{},
 		tags:      copyTags(in.Tags),
+		createWin: settle.Pending(driver.StatusCreating, now, m.opts.SettleDuration(settleStreamCreate)),
 	}
 	sd.shards = m.buildShards(shardCount, 0, formatSeq(0), now)
+
+	// A stream whose deletion already completed must not block re-creation.
+	if old, ok := m.streams.Get(in.StreamName); ok {
+		m.reapIfDeleted(in.StreamName, old)
+	}
 
 	if !m.streams.SetIfAbsent(in.StreamName, sd) {
 		return errInUse("stream %q already exists", in.StreamName)
@@ -96,25 +211,42 @@ func (m *Mock) CreateStream(ctx context.Context, in driver.CreateStreamInput) er
 	return nil
 }
 
-// DeleteStream removes a stream (and its consumers when enforced).
+// DeleteStream removes a stream (and its consumers when enforced). Only an
+// ACTIVE stream can be deleted; with AsyncSettle on the stream then reports
+// DELETING (still serving reads and writes, as real Kinesis may) until the
+// settle window elapses, after which it is gone.
 func (m *Mock) DeleteStream(_ context.Context, name, arn string, enforceConsumerDeletion bool) error {
 	sd, err := m.resolve(name, arn)
 	if err != nil {
 		return err
 	}
 
-	sd.mu.RLock()
-	hasConsumers := len(sd.consumers) > 0
 	streamName := sd.desc.StreamName
 	streamARN := sd.desc.StreamARN
-	sd.mu.RUnlock()
 
-	if hasConsumers && !enforceConsumerDeletion {
+	if err := m.requireActive(sd); err != nil {
+		return err
+	}
+
+	if len(sd.consumers) > 0 && !enforceConsumerDeletion {
 		return errInUse("stream %q has registered consumers; set EnforceConsumerDeletion", streamName)
 	}
 
-	m.streams.Delete(streamName)
-	m.arnToName.Delete(streamARN)
+	if d := m.opts.SettleDuration(settleStreamDelete); d > 0 {
+		return m.edit(sd, func(cur *streamData) error {
+			cur.deleting = true
+			cur.deleteWin = settle.Pending(driver.StatusDeleting, m.now(), d)
+
+			return nil
+		})
+	}
+
+	// Remove the stream only while it is still the one checked above.
+	created := sd.desc.StreamCreationTimestamp
+
+	m.removeStream(streamName, streamARN, func(cur *streamData) bool {
+		return cur.desc.StreamCreationTimestamp.Equal(created) && !cur.deleting
+	})
 
 	return nil
 }
@@ -128,10 +260,8 @@ func (m *Mock) DescribeStream(
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	out := sd.desc
+	out.StreamStatus = m.statusOf(sd)
 	shards, more := pageShards(sd.shards, limit, exclusiveStartShardID)
 	out.Shards = shards
 	out.HasMoreShards = more
@@ -176,13 +306,10 @@ func (m *Mock) DescribeStreamSummary(_ context.Context, name, arn string) (*driv
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
-
 	return &driver.StreamSummary{
 		StreamName:              sd.desc.StreamName,
 		StreamARN:               sd.desc.StreamARN,
-		StreamStatus:            sd.desc.StreamStatus,
+		StreamStatus:            m.statusOf(sd),
 		StreamModeDetails:       sd.desc.StreamModeDetails,
 		RetentionPeriodHours:    sd.desc.RetentionPeriodHours,
 		StreamCreationTimestamp: sd.desc.StreamCreationTimestamp,
@@ -212,7 +339,7 @@ func openShardCount(shards []*shardState) int32 {
 func (m *Mock) ListStreams(
 	_ context.Context, nextToken, exclusiveStartStreamName string, limit int32,
 ) (*driver.ListStreamsOutput, error) {
-	all := m.streams.All()
+	all := m.liveStreams()
 
 	names := make([]string, 0, len(all))
 	for name := range all {
@@ -252,12 +379,11 @@ func (m *Mock) ListStreams(
 		}
 
 		sd := all[name]
-		sd.mu.RLock()
 		out.StreamNames = append(out.StreamNames, sd.desc.StreamName)
 		out.StreamSummaries = append(out.StreamSummaries, driver.StreamSummary{
 			StreamName:              sd.desc.StreamName,
 			StreamARN:               sd.desc.StreamARN,
-			StreamStatus:            sd.desc.StreamStatus,
+			StreamStatus:            m.statusOf(sd),
 			StreamModeDetails:       sd.desc.StreamModeDetails,
 			RetentionPeriodHours:    sd.desc.RetentionPeriodHours,
 			StreamCreationTimestamp: sd.desc.StreamCreationTimestamp,
@@ -265,7 +391,6 @@ func (m *Mock) ListStreams(
 			OpenShardCount:          openShardCount(sd.shards),
 			ConsumerCount:           int32(len(sd.consumers)), //nolint:gosec // consumer count is tiny
 		})
-		sd.mu.RUnlock()
 	}
 
 	return out, nil
@@ -291,20 +416,23 @@ func (m *Mock) setRetention(name, arn string, hours int32, increase bool) error 
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	if increase && hours < sd.desc.RetentionPeriodHours {
-		return invalidArg("new retention %d is below current %d", hours, sd.desc.RetentionPeriodHours)
-	}
+		if increase && hours < cur.desc.RetentionPeriodHours {
+			return invalidArg("new retention %d is below current %d", hours, cur.desc.RetentionPeriodHours)
+		}
 
-	if !increase && hours > sd.desc.RetentionPeriodHours {
-		return invalidArg("new retention %d is above current %d", hours, sd.desc.RetentionPeriodHours)
-	}
+		if !increase && hours > cur.desc.RetentionPeriodHours {
+			return invalidArg("new retention %d is above current %d", hours, cur.desc.RetentionPeriodHours)
+		}
 
-	sd.desc.RetentionPeriodHours = hours
+		cur.desc.RetentionPeriodHours = hours
 
-	return nil
+		return nil
+	})
 }
 
 // UpdateShardCount reshards to the target count by closing all open shards and
@@ -322,28 +450,39 @@ func (m *Mock) UpdateShardCount(
 		return 0, 0, err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var before int32
 
-	before := openShardCount(sd.shards)
+	err = m.edit(sd, func(cur *streamData) error {
+		if aerr := m.requireActive(cur); aerr != nil {
+			return aerr
+		}
 
-	// AWS allows scaling by at most a factor of 2 (up or down) in a single call.
-	if targetCount > before*shardScaleFactor || targetCount*shardScaleFactor < before {
-		return 0, 0, invalidArg(
-			"TargetShardCount %d must be within half to double the current shard count %d", targetCount, before)
+		before = openShardCount(cur.shards)
+
+		// AWS allows scaling by at most a factor of 2 (up or down) in a single call.
+		if targetCount > before*shardScaleFactor || targetCount*shardScaleFactor < before {
+			return invalidArg(
+				"TargetShardCount %d must be within half to double the current shard count %d", targetCount, before)
+		}
+
+		now := m.now()
+		nextIdx := len(cur.shards)
+
+		// Close the open shards (snapshotting their ranges), build the new open shards,
+		// then link each child to the parent(s) it overlaps so draining a closed shard
+		// reports its children; otherwise a following consumer dead-ends.
+		parents := closeOpenShards(cur.shards, now, cur.nextSeq())
+		children := m.buildShards(targetCount, nextIdx, cur.nextSeq(), now)
+		linkChildren(children, parents)
+
+		cur.shards = append(cur.shards, children...)
+		m.beginUpdate(cur)
+
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
 	}
-
-	now := m.now()
-	nextIdx := len(sd.shards)
-
-	// Close the open shards (snapshotting their ranges), build the new open shards,
-	// then link each child to the parent(s) it overlaps so draining a closed shard
-	// reports its children; otherwise a following consumer dead-ends.
-	parents := closeOpenShards(sd.shards, now, sd.nextSeq())
-	children := m.buildShards(targetCount, nextIdx, sd.nextSeq(), now)
-	linkChildren(children, parents)
-
-	sd.shards = append(sd.shards, children...)
 
 	return before, targetCount, nil
 }
@@ -412,12 +551,15 @@ func (m *Mock) UpdateStreamMode(_ context.Context, arn, mode string) error {
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	sd.desc.StreamModeDetails = mode
+		cur.desc.StreamModeDetails = mode
 
-	return nil
+		return nil
+	})
 }
 
 // StartStreamEncryption enables server-side encryption.
@@ -444,18 +586,23 @@ func (m *Mock) setEncryption(name, arn, encryptionType, keyID string, on bool) e
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	if on {
-		sd.desc.EncryptionType = driver.EncryptionKMS
-		sd.desc.KeyID = keyID
-	} else {
-		sd.desc.EncryptionType = driver.EncryptionNone
-		sd.desc.KeyID = ""
-	}
+		if on {
+			cur.desc.EncryptionType = driver.EncryptionKMS
+			cur.desc.KeyID = keyID
+		} else {
+			cur.desc.EncryptionType = driver.EncryptionNone
+			cur.desc.KeyID = ""
+		}
 
-	return nil
+		m.beginUpdate(cur)
+
+		return nil
+	})
 }
 
 // UpdateMaxRecordSize sets the stream's max record size (KiB).
@@ -465,12 +612,15 @@ func (m *Mock) UpdateMaxRecordSize(_ context.Context, name, arn string, maxRecor
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	sd.maxRecKiB = maxRecordSizeInKiB
+		cur.maxRecKiB = maxRecordSizeInKiB
 
-	return nil
+		return nil
+	})
 }
 
 // UpdateStreamWarmThroughput sets the stream's warm throughput (MiB/s).
@@ -480,10 +630,14 @@ func (m *Mock) UpdateStreamWarmThroughput(_ context.Context, name, arn string, w
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	return m.edit(sd, func(cur *streamData) error {
+		if err := m.requireActive(cur); err != nil {
+			return err
+		}
 
-	sd.warmMiBps = warmThroughputMiBps
+		cur.warmMiBps = warmThroughputMiBps
+		m.beginUpdate(cur)
 
-	return nil
+		return nil
+	})
 }

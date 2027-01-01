@@ -54,7 +54,7 @@ func newUploadServer(t *testing.T) (*httptest.Server, *recordingEngine) {
 	t.Helper()
 
 	eng := newRecordingEngine()
-	cloud := cloudemu.NewGCP(config.WithFunctionEngine(eng))
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("p1"), config.WithFunctionEngine(eng))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudFunctions: cloud.CloudFunctions}))
 	t.Cleanup(ts.Close)
 
@@ -106,9 +106,10 @@ func put(t *testing.T, url string, body []byte) int {
 func createFn(t *testing.T, ts *httptest.Server, name, entryPoint, uploadURL string) int {
 	t.Helper()
 
-	body, _ := json.Marshal(map[string]string{
+	body, _ := json.Marshal(map[string]any{
 		"entryPoint":      entryPoint,
 		"runtime":         "python312",
+		"httpsTrigger":    map[string]any{},
 		"sourceUploadUrl": uploadURL,
 	})
 

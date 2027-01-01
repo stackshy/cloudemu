@@ -6,7 +6,7 @@
 # etc.). Reset state between tests with:  curl -X POST http://localhost:4566/_cloudemu/reset
 services:
   cloudemu:
-    image: ghcr.io/stackshy/cloudemu:latest
+    image: cloudemu/cloudemu:latest
     # Or build locally instead of pulling:
     # build: .
     ports:
@@ -14,5 +14,10 @@ services:
       - "4568:4568" # Azure (HTTPS, self-signed)
       - "4569:4569" # GCP
       - "4570:4570" # Kubernetes data-plane
-      - "4571:4571" # OCI
+      # - "4571:4571" # OCI — only served with: command: ["serve","--host","0.0.0.0","--providers","aws,azure,gcp,oci"]
     # command: ["serve", "--host", "0.0.0.0", "--admin=false"]  # disable the control plane
+    # Docker-backed engines (the :engines image with --db=mysql|both,
+    # --compute=docker or --containers=docker) need the host Docker socket;
+    # without it they fall back to in-memory:
+    # volumes:
+    #   - /var/run/docker.sock:/var/run/docker.sock

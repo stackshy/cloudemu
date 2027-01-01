@@ -41,6 +41,44 @@ func doCW(t *testing.T, req *http.Request) (int, http.Header, []byte) {
 	return resp.StatusCode, resp.Header, raw
 }
 
+// cborShapes is the CloudWatch model error shape for each query code that
+// has one. Over rpc-v2-cbor the SDK picks its typed error from the shape in
+// __type and takes ErrorCode() from X-Amzn-Query-Error.
+//
+//nolint:gochecknoglobals // read-only test table
+var cborShapes = map[string]string{
+	"InvalidParameterValue":       "InvalidParameterValueException",
+	"InvalidParameterCombination": "InvalidParameterCombinationException",
+	"MissingParameter":            "MissingRequiredParameterException",
+	"ValidationError":             "ValidationException",
+	"InvalidParameterInput":       "DashboardInvalidInputError",
+	"InternalServiceError":        "InternalServiceFault",
+}
+
+// cborErrorCode returns the query code of an rpc-v2-cbor error response and
+// checks that __type carries the matching model shape.
+func cborErrorCode(t *testing.T, hdr http.Header, out map[string]any) string {
+	t.Helper()
+
+	q := hdr.Get("X-Amzn-Query-Error")
+
+	code, fault, ok := strings.Cut(q, ";")
+	if !ok || strings.Contains(fault, ";") || (fault != "Sender" && fault != "Receiver") {
+		t.Fatalf("X-Amzn-Query-Error = %q, want Code;Sender or Code;Receiver", q)
+	}
+
+	want := code
+	if s, ok := cborShapes[code]; ok {
+		want = s
+	}
+
+	if typ, _ := out["__type"].(string); typ != want {
+		t.Fatalf("__type = %q, want shape %q for code %q", typ, want, code)
+	}
+
+	return code
+}
+
 // wireProtocols covers query (the AWS CLI v2), rpc-v2-cbor (the Go SDK) and
 // awsJson1_0 (botocore 1.43+).
 func wireProtocols() []wireProtocol {
@@ -77,17 +115,16 @@ func wireProtocols() []wireProtocol {
 			req.Header.Set("Smithy-Protocol", "rpc-v2-cbor")
 			req.Header.Set("Content-Type", "application/cbor")
 
-			status, _, raw := doCW(t, req)
+			status, hdr, raw := doCW(t, req)
 
 			var out map[string]any
 			_ = cbor.Unmarshal(raw, &out)
 
-			code, _ := out["__type"].(string)
 			if status == http.StatusOK {
-				code = ""
+				return status, "", fmt.Sprint(out)
 			}
 
-			return status, code, fmt.Sprint(out)
+			return status, cborErrorCode(t, hdr, out), fmt.Sprint(out)
 		}},
 		{name: "json", call: func(t *testing.T, ts *httptest.Server, op string, in map[string]any) (int, string, string) {
 			t.Helper()

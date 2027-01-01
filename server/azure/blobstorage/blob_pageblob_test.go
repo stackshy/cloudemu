@@ -42,7 +42,7 @@ func TestSDKPageBlobGetPageRanges(t *testing.T) {
 		t.Fatalf("NewClientWithNoCredential: %v", err)
 	}
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
@@ -53,7 +53,7 @@ func TestSDKPageBlobGetPageRanges(t *testing.T) {
 		},
 	}
 
-	pbClient, err := pageblob.NewClientWithNoCredential(ts.URL+"/c1/pb1", pbOpts)
+	pbClient, err := pageblob.NewClientWithNoCredential(ts.URL+"/ctr1/pb1", pbOpts)
 	if err != nil {
 		t.Fatalf("pageblob NewClientWithNoCredential: %v", err)
 	}
@@ -119,11 +119,11 @@ func TestSDKPageBlobAdjacentPagesCoalesce(t *testing.T) {
 		t.Fatalf("NewClientWithNoCredential: %v", err)
 	}
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	pbClient, err := pageblob.NewClientWithNoCredential(ts.URL+"/c1/pb1", pbOpts)
+	pbClient, err := pageblob.NewClientWithNoCredential(ts.URL+"/ctr1/pb1", pbOpts)
 	if err != nil {
 		t.Fatalf("pageblob NewClientWithNoCredential: %v", err)
 	}
@@ -203,7 +203,7 @@ func dumpRanges(rs []*pageblob.PageRange) string {
 func assertPageBlobBody(t *testing.T, ctx context.Context, c *azblob.Client, page0, page2 []byte) {
 	t.Helper()
 
-	dl, err := c.DownloadStream(ctx, "c1", "pb1", nil)
+	dl, err := c.DownloadStream(ctx, "ctr1", "pb1", nil)
 	if err != nil {
 		t.Fatalf("download page blob: %v", err)
 	}

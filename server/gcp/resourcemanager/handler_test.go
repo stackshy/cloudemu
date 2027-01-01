@@ -5,14 +5,23 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	rmprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 )
+
+func newHandler() *Handler {
+	return New(rmprov.New(config.NewOptions(config.WithProjectID("demo")), nil), resourceiam.New())
+}
 
 // TestGetProject: projects.get reports the project ACTIVE with a number, which
 // Terraform's google_service_networking_connection resolves before it builds
 // the network name.
 func TestGetProject(t *testing.T) {
 	rec := httptest.NewRecorder()
-	New().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
+	newHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/v1/projects/demo", nil))
 
 	body := rec.Body.String()
 	for _, want := range []string{`"projectId":"demo"`, `"projectNumber":"123456789012"`, `"lifecycleState":"ACTIVE"`} {
@@ -23,7 +32,7 @@ func TestGetProject(t *testing.T) {
 }
 
 func TestMatches(t *testing.T) {
-	h := New()
+	h := newHandler()
 
 	cases := []struct {
 		name   string
@@ -44,7 +53,7 @@ func TestMatches(t *testing.T) {
 		{"get on project", http.MethodGet, "/v1/projects/demo", true},
 		{"get with verb", http.MethodGet, "/v1/projects/demo:getIamPolicy", false},
 		// Wrong method / no verb.
-		{"delete on project", http.MethodDelete, "/v1/projects/demo", false},
+		{"delete on project", http.MethodDelete, "/v1/projects/demo", true},
 		{"unknown verb", http.MethodPost, "/v1/projects/demo:frobnicate", false},
 		{"wrong prefix", http.MethodPost, "/v2/projects/demo:getIamPolicy", false},
 		{"org getIamPolicy", http.MethodPost, "/v1/organizations/123:getIamPolicy", true},
@@ -56,8 +65,8 @@ func TestMatches(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			r := httptest.NewRequest(tc.method, tc.path, nil)
-			if got := h.Matches(r); got != tc.want {
-				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+			if got := servetest.Claims(h, r); got != tc.want {
+				t.Fatalf("claims(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
 	}

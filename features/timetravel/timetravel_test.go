@@ -1,8 +1,9 @@
 package timetravel_test
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -11,12 +12,14 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/timetravel"
 	"github.com/stackshy/cloudemu/v2/persist"
+	"github.com/stackshy/cloudemu/v2/persist/persisttest"
 	"github.com/stackshy/cloudemu/v2/providers/aws"
+	"github.com/stackshy/cloudemu/v2/providers/azure"
 )
 
 // awsWorld is a minimal live-state harness: it captures the current provider's
-// whole-emulator state via persist.ExportAll and restores it into a FRESH,
-// empty provider via persist.RestoreAll, exactly the reset-then-restore the
+// whole-emulator state as a persist.Capture and restores it into a FRESH,
+// empty provider via persist.Apply, exactly the reset-then-restore the
 // standalone server does on a rewind. Reassigning p on restore means later
 // captures observe the restored state.
 type awsWorld struct {
@@ -24,28 +27,33 @@ type awsWorld struct {
 	p   *aws.Provider
 }
 
-func (w *awsWorld) services() map[string]persist.Services {
-	return map[string]persist.Services{"aws": w.p.SnapshotServices()}
-}
-
-func (w *awsWorld) capture() ([]byte, error) {
-	snap, err := persist.ExportAll(w.ctx, w.services(), persist.Options{IncludeAssets: true})
+func (w *awsWorld) services() (map[string]persist.Services, error) {
+	services, err := w.p.SnapshotServices()
 	if err != nil {
 		return nil, err
 	}
 
-	return json.Marshal(snap)
+	return map[string]persist.Services{"aws": services}, nil
 }
 
-func (w *awsWorld) restore(state []byte) error {
-	var snap persist.Snapshot
-	if err := json.Unmarshal(state, &snap); err != nil {
-		return err
+func (w *awsWorld) capture() (*persist.Capture, error) {
+	targets, err := w.services()
+	if err != nil {
+		return nil, err
 	}
 
+	return persisttest.Capture(w.ctx, targets, persist.Options{IncludeBodies: true})
+}
+
+func (w *awsWorld) restore(state *persist.Capture) ([]string, error) {
 	w.p = cloudemu.NewAWS() // wipe to empty before loading, like the server
 
-	return persist.RestoreAll(w.ctx, &snap, w.services())
+	targets, err := w.services()
+	if err != nil {
+		return nil, err
+	}
+
+	return nil, persist.Apply(w.ctx, state, targets, nil)
 }
 
 func (w *awsWorld) createBucket(t *testing.T, name string) {
@@ -88,7 +96,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 
 	// Mutate past v1, then rewind: the later bucket must be gone, v1 present.
 	w.createBucket(t, "b-later")
-	if err := reg.Rewind("v1"); err != nil {
+	if _, err := reg.Rewind("v1"); err != nil {
 		t.Fatalf("rewind v1: %v", err)
 	}
 
@@ -102,7 +110,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 		t.Fatalf("fork v1->branch: %v", err)
 	}
 
-	if err := reg.Rewind("branch"); err != nil {
+	if _, err := reg.Rewind("branch"); err != nil {
 		t.Fatalf("rewind branch: %v", err)
 	}
 
@@ -112,7 +120,7 @@ func TestRewindAndForkIsolation(t *testing.T) {
 	}
 
 	// Rewinding to v1 must NOT see the branch's mutation: fork isolation.
-	if err := reg.Rewind("v1"); err != nil {
+	if _, err := reg.Rewind("v1"); err != nil {
 		t.Fatalf("rewind v1 after branch mutation: %v", err)
 	}
 
@@ -164,9 +172,9 @@ func TestListReportsMetadata(t *testing.T) {
 // delete paths carry the right canonical error codes.
 func TestErrorsAndDelete(t *testing.T) {
 	w := &awsWorld{ctx: context.Background(), p: cloudemu.NewAWS()}
-	reg := timetravel.New(nil, w.capture, w.restore) // nil clock -> real clock default
+	reg := timetravel.New(config.RealClock{}, w.capture, w.restore)
 
-	if err := reg.Rewind("missing"); !cerrors.IsNotFound(err) {
+	if _, err := reg.Rewind("missing"); !cerrors.IsNotFound(err) {
 		t.Fatalf("rewind missing: got %v, want NotFound", err)
 	}
 
@@ -200,5 +208,132 @@ func TestErrorsAndDelete(t *testing.T) {
 
 	if len(reg.List()) != 0 {
 		t.Fatalf("list after delete = %v, want empty", reg.List())
+	}
+}
+
+// azureWorld is awsWorld for Azure: page and append blobs change their body in
+// place, so a checkpoint must hold its own copy of every body.
+type azureWorld struct {
+	ctx context.Context
+	p   *azure.Provider
+}
+
+func (w *azureWorld) capture() (*persist.Capture, error) {
+	services, err := w.p.SnapshotServices()
+	if err != nil {
+		return nil, err
+	}
+
+	return persisttest.Capture(w.ctx, map[string]persist.Services{"azure": services}, persist.Options{IncludeBodies: true})
+}
+
+func (w *azureWorld) restore(state *persist.Capture) ([]string, error) {
+	w.p = cloudemu.NewAzure()
+
+	services, err := w.p.SnapshotServices()
+	if err != nil {
+		return nil, err
+	}
+
+	return nil, persist.Apply(w.ctx, state, map[string]persist.Services{"azure": services}, nil)
+}
+
+func (w *azureWorld) body(t *testing.T, container, blob string) []byte {
+	t.Helper()
+
+	obj, err := w.p.BlobStorage.GetObject(w.ctx, container, blob)
+	if err != nil {
+		t.Fatalf("get %s/%s: %v", container, blob, err)
+	}
+
+	return obj.Data
+}
+
+const (
+	ttContainer = "tt"
+	ttPageBlob  = "disk.vhd"
+	ttAppend    = "log.txt"
+	ttPageSize  = 512
+)
+
+func newAzureWorld(t *testing.T) (*azureWorld, *timetravel.Registry) {
+	t.Helper()
+
+	w := &azureWorld{ctx: context.Background(), p: cloudemu.NewAzure()}
+	if err := w.p.BlobStorage.CreateBucket(w.ctx, ttContainer); err != nil {
+		t.Fatalf("create container: %v", err)
+	}
+
+	return w, timetravel.New(config.RealClock{}, w.capture, w.restore)
+}
+
+// TestRewindAfterPutPageRestoresCheckpointBody: Put Page writes into the page
+// blob's body in place. A rewind after it brings back the body as it was at
+// the checkpoint.
+func TestRewindAfterPutPageRestoresCheckpointBody(t *testing.T) {
+	w, reg := newAzureWorld(t)
+	saved := bytes.Repeat([]byte("a"), ttPageSize)
+
+	if _, err := w.p.BlobStorage.CreatePageBlob(w.ctx, ttContainer, ttPageBlob, 2*ttPageSize, nil, nil); err != nil {
+		t.Fatalf("create page blob: %v", err)
+	}
+
+	if _, err := w.p.BlobStorage.PutPage(w.ctx, ttContainer, ttPageBlob, 0, ttPageSize-1, saved); err != nil {
+		t.Fatalf("put page: %v", err)
+	}
+
+	if err := reg.Save("cp"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	if _, err := w.p.BlobStorage.PutPage(w.ctx, ttContainer, ttPageBlob, 0, ttPageSize-1, bytes.Repeat([]byte("b"), ttPageSize)); err != nil {
+		t.Fatalf("put page after save: %v", err)
+	}
+
+	if _, err := reg.Rewind("cp"); err != nil {
+		t.Fatalf("rewind: %v", err)
+	}
+
+	want := append(slices.Clone(saved), make([]byte, ttPageSize)...)
+	if got := w.body(t, ttContainer, ttPageBlob); !bytes.Equal(got, want) {
+		t.Fatalf("page blob after rewind starts %q, want the checkpoint body", got[:8])
+	}
+}
+
+// TestAppendBlobCheckpointUnaffected: blocks appended after a checkpoint are
+// gone after a rewind, and the blob takes appends again.
+func TestAppendBlobCheckpointUnaffected(t *testing.T) {
+	w, reg := newAzureWorld(t)
+
+	if _, err := w.p.BlobStorage.CreateAppendBlob(w.ctx, ttContainer, ttAppend, "text/plain", nil); err != nil {
+		t.Fatalf("create append blob: %v", err)
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("one,")); err != nil {
+		t.Fatalf("append: %v", err)
+	}
+
+	if err := reg.Save("cp"); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("two,")); err != nil {
+		t.Fatalf("append after save: %v", err)
+	}
+
+	if _, err := reg.Rewind("cp"); err != nil {
+		t.Fatalf("rewind: %v", err)
+	}
+
+	if got := string(w.body(t, ttContainer, ttAppend)); got != "one," {
+		t.Fatalf("append blob after rewind = %q, want %q", got, "one,")
+	}
+
+	if _, _, _, err := w.p.BlobStorage.AppendBlock(w.ctx, ttContainer, ttAppend, []byte("three,")); err != nil {
+		t.Fatalf("append after rewind: %v", err)
+	}
+
+	if got := string(w.body(t, ttContainer, ttAppend)); got != "one,three," {
+		t.Fatalf("append blob after rewind and append = %q, want %q", got, "one,three,")
 	}
 }

@@ -2,6 +2,7 @@ package sns
 
 import (
 	"context"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awspolicy"
@@ -50,22 +51,27 @@ func (m *Mock) SetSubscriptionAttribute(_ context.Context, subscriptionARN, name
 		return errors.Newf(errors.InvalidArgument, "AttributeName %q is not a valid subscription attribute", name)
 	}
 
-	td, sub, ok := m.findSubscription(subscriptionARN)
+	td, _, ok := m.findSubscription(subscriptionARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "subscription %q not found", subscriptionARN)
 	}
 
-	if sub.Attributes == nil {
-		sub.Attributes = make(map[string]string, 1)
-	}
+	td.subscriptions.Update(subscriptionARN, func(sub driver.SubscriptionInfo) driver.SubscriptionInfo {
+		attrs := maps.Clone(sub.Attributes)
+		if attrs == nil {
+			attrs = make(map[string]string, 1)
+		}
 
-	if value == "" {
-		delete(sub.Attributes, name)
-	} else {
-		sub.Attributes[name] = value
-	}
+		if value == "" {
+			delete(attrs, name)
+		} else {
+			attrs[name] = value
+		}
 
-	td.subscriptions.Set(subscriptionARN, sub)
+		sub.Attributes = attrs
+
+		return sub
+	})
 
 	return nil
 }
@@ -103,63 +109,65 @@ func (m *Mock) ConfirmSubscription(_ context.Context, topicID, token string) (*d
 // AddTopicPermission adds an Allow statement (Sid=label) granting the given
 // accounts the given SNS actions on the topic, mutating the stored policy.
 func (m *Mock) AddTopicPermission(_ context.Context, topicID, label string, accountIDs, actions []string) error {
-	td, ok := m.topics.Get(topicID)
-	if !ok {
-		return errors.Newf(errors.NotFound, "topic %q not found", topicID)
-	}
+	return m.editTopicPolicy(topicID, func(td *topicData) (*awspolicy.Document, error) {
+		doc, err := topicPolicyDoc(td)
+		if err != nil {
+			return nil, errors.Newf(errors.InvalidArgument, "topic policy is not valid JSON: %v", err)
+		}
 
-	doc, err := topicPolicyDoc(td)
-	if err != nil {
-		return errors.Newf(errors.InvalidArgument, "topic policy is not valid JSON: %v", err)
-	}
+		doc.Statement = append(doc.Statement, awspolicy.Statement{
+			Sid:       label,
+			Effect:    "Allow",
+			Principal: awspolicy.AccountRootPrincipals(accountIDs),
+			Action:    awspolicy.QualifyActions("SNS:", actions),
+			Resource:  td.info.ResourceID,
+		})
 
-	doc.Statement = append(doc.Statement, awspolicy.Statement{
-		Sid:       label,
-		Effect:    "Allow",
-		Principal: awspolicy.AccountRootPrincipals(accountIDs),
-		Action:    awspolicy.QualifyActions("SNS:", actions),
-		Resource:  td.info.ResourceID,
+		return doc, nil
 	})
-
-	encoded, err := doc.Encode()
-	if err != nil {
-		return errors.Newf(errors.Internal, "encode policy: %v", err)
-	}
-
-	td.info.Policy = encoded
-	m.topics.Set(topicID, td)
-
-	return nil
 }
 
 // RemoveTopicPermission removes the statement whose Sid equals label.
 func (m *Mock) RemoveTopicPermission(_ context.Context, topicID, label string) error {
-	td, ok := m.topics.Get(topicID)
-	if !ok {
+	return m.editTopicPolicy(topicID, func(td *topicData) (*awspolicy.Document, error) {
+		if td.info.Policy == "" {
+			return nil, nil
+		}
+
+		doc, err := awspolicy.Decode(td.info.Policy)
+		if err != nil {
+			return nil, errors.Newf(errors.InvalidArgument, "topic policy is not valid JSON: %v", err)
+		}
+
+		doc.Remove(label)
+
+		return doc, nil
+	})
+}
+
+// editTopicPolicy stores the policy document edit returns for the topic; a
+// nil document leaves the policy as it is.
+func (m *Mock) editTopicPolicy(topicID string, edit func(*topicData) (*awspolicy.Document, error)) error {
+	found, err := m.topics.Mutate(topicID, func(p **topicData) error {
+		doc, err := edit(*p)
+		if err != nil || doc == nil {
+			return err
+		}
+
+		encoded, err := doc.Encode()
+		if err != nil {
+			return errors.Newf(errors.Internal, "encode policy: %v", err)
+		}
+
+		(*p).info.Policy = encoded
+
+		return nil
+	})
+	if !found {
 		return errors.Newf(errors.NotFound, "topic %q not found", topicID)
 	}
 
-	policy := td.info.Policy
-	if policy == "" {
-		return nil
-	}
-
-	doc, err := awspolicy.Decode(policy)
-	if err != nil {
-		return errors.Newf(errors.InvalidArgument, "topic policy is not valid JSON: %v", err)
-	}
-
-	doc.Remove(label)
-
-	encoded, err := doc.Encode()
-	if err != nil {
-		return errors.Newf(errors.Internal, "encode policy: %v", err)
-	}
-
-	td.info.Policy = encoded
-	m.topics.Set(topicID, td)
-
-	return nil
+	return err
 }
 
 // topicPolicyDoc returns the topic's stored policy as a decoded document, or a

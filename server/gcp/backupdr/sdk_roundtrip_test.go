@@ -16,6 +16,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
 	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	bdrdriver "github.com/stackshy/cloudemu/v2/services/backupdr/driver"
@@ -359,13 +361,13 @@ func (e *sdkEnv) seedUsage(t *testing.T, id string, backupCount, totalStoredByte
 
 	ctx := context.Background()
 
-	raw, err := e.cloud.BackupDR.Snapshot(ctx, false)
+	raw, err := snapshottest.Take(ctx, e.cloud.BackupDR, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
 
 	var snap map[string]json.RawMessage
-	if err := json.Unmarshal(raw, &snap); err != nil {
+	if err := json.Unmarshal(raw.State, &snap); err != nil {
 		t.Fatalf("decode snapshot: %v", err)
 	}
 
@@ -388,11 +390,40 @@ func (e *sdkEnv) seedUsage(t *testing.T, id string, backupCount, totalStoredByte
 		t.Fatalf("encode vaults: %v", err)
 	}
 
-	if raw, err = json.Marshal(snap); err != nil {
+	if raw.State, err = json.Marshal(snap); err != nil {
 		t.Fatalf("encode snapshot: %v", err)
 	}
 
 	if err := e.cloud.BackupDR.Restore(ctx, raw); err != nil {
 		t.Fatalf("Restore: %v", err)
+	}
+}
+
+// TestUnknownOperationIs404: the shared registry answers the poll of the
+// operation a create returned, and a name no call was given is 404 NOT_FOUND.
+func TestUnknownOperationIs404(t *testing.T) {
+	e := newSDKEnv(t)
+
+	op, err := e.svc.Projects.Locations.BackupVaults.Create(e.parent, &backupdr.BackupVault{
+		BackupMinimumEnforcedRetentionDuration: retention,
+	}).BackupVaultId("polled").Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	polled, err := e.svc.Projects.Locations.Operations.Get(op.Name).Context(t.Context()).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !polled.Done || polled.Name != op.Name || len(polled.Response) == 0 {
+		t.Errorf("poll = %+v, want %s done with its response", polled, op.Name)
+	}
+
+	_, err = e.svc.Projects.Locations.Operations.Get(e.parent + "/operations/never-created").Context(t.Context()).Do()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != http.StatusNotFound || !strings.Contains(apiErr.Body, `"status":"NOT_FOUND"`) {
+		t.Errorf("poll of an unknown operation = %v, want 404 NOT_FOUND", err)
 	}
 }

@@ -2,13 +2,13 @@ package apigateway
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/apigwcommon"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
@@ -37,12 +37,18 @@ const (
 	msgForbiddenImplicit = "User is not authorized to access this resource"
 	msgInternal          = "Internal server error"
 	msgUnauthorized      = "Unauthorized"
+	msgMissingToken      = "Missing Authentication Token"
 	statusUnauthorized   = 401
 )
 
 // authorize runs the method's authorizer: a Lambda authorizer for CUSTOM, a
-// Cognito token check for COGNITO_USER_POOLS. AWS_IAM and NONE pass.
+// Cognito token check for COGNITO_USER_POOLS. NONE passes, and so does AWS_IAM
+// unless the server refused the caller (AuthFailure).
 func (m *Mock) authorize(ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, reqID string) *driver.ProxyResponse {
+	if req.AuthFailure != nil {
+		return m.authFailureResponse(req, route, reqID)
+	}
+
 	switch route.method.AuthorizationType {
 	case authTypeCustom:
 		if route.authorizer == nil || route.authorizer.Type == driver.AuthorizerCognito {
@@ -176,12 +182,10 @@ func (m *Mock) cachedOrRunAuthorizer(
 	ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, idents []string,
 ) (authDecision, authKind) {
 	az := route.authorizer
-	key := az.ID + "|" + strings.Join(idents, "|")
+	key := route.ad.api.ID + "|" + az.ID + "|" + strings.Join(idents, "|")
 	now := m.opts.Clock.Now()
 
-	route.ad.mu.Lock()
-	cached, hit := route.ad.authCache[key]
-	route.ad.mu.Unlock()
+	cached, hit := m.authCache.Get(key)
 
 	if hit && now.Before(cached.expires) {
 		return cached, authOK
@@ -195,9 +199,7 @@ func (m *Mock) cachedOrRunAuthorizer(
 	if ttl := authorizerTTL(az); ttl > 0 {
 		dec.expires = now.Add(time.Duration(ttl) * time.Second)
 
-		route.ad.mu.Lock()
-		route.ad.authCache[key] = dec
-		route.ad.mu.Unlock()
+		m.authCache.Set(key, dec)
 	}
 
 	return dec, authOK
@@ -226,7 +228,7 @@ func (m *Mock) callAuthorizer(
 		return authDecision{}, authConfig
 	}
 
-	uri, missing := expandStageVariables(route.authorizer.AuthorizerURI, route.stageVariables)
+	uri, missing := apigwcommon.ExpandStageVariables(route.authorizer.AuthorizerURI, route.stageVariables)
 	if missing != "" {
 		return authDecision{}, authConfig
 	}
@@ -236,7 +238,7 @@ func (m *Mock) callAuthorizer(
 		return authDecision{}, authConfig
 	}
 
-	out, fnErr, invErr := m.lambda.InvokeSync(ctx, extractLambdaTarget(uri), payload)
+	out, fnErr, invErr := m.lambda.InvokeSync(ctx, apigwcommon.ExtractLambdaTarget(uri), payload)
 	if invErr != nil {
 		return authDecision{}, authFailure
 	}
@@ -399,7 +401,7 @@ func statementMatches(st *policyStatement, arn string) bool {
 	actionOK := false
 
 	for _, a := range st.Action {
-		if globMatch(a, "execute-api:Invoke") {
+		if apigwcommon.Glob(a, "execute-api:Invoke") {
 			actionOK = true
 		}
 	}
@@ -409,22 +411,12 @@ func statementMatches(st *policyStatement, arn string) bool {
 	}
 
 	for _, r := range st.Resource {
-		if globMatch(r, arn) {
+		if apigwcommon.Glob(r, arn) {
 			return true
 		}
 	}
 
 	return false
-}
-
-// globMatch matches s against a pattern where "*" is any run and "?" any one
-// character.
-func globMatch(pattern, s string) bool {
-	re := "^" + strings.NewReplacer(`\*`, ".*", `\?`, ".").Replace(regexp.QuoteMeta(pattern)) + "$"
-
-	ok, err := regexp.MatchString(re, s)
-
-	return err == nil && ok
 }
 
 // runCognitoAuthorizer checks a Cognito user pool token: it must be a JWT that
@@ -441,39 +433,18 @@ func (m *Mock) runCognitoAuthorizer(req *driver.ProxyRequest, route *resolvedRou
 		return deny()
 	}
 
-	claims, ok := jwtClaims(strings.TrimPrefix(idents[0], "Bearer "))
+	claims, ok := apigwcommon.JWTClaims(strings.TrimPrefix(idents[0], "Bearer "))
 	if !ok || !claimsValid(claims, route, m.opts.Clock.Now()) {
 		return deny()
 	}
 
-	if scopes := route.method.AuthorizationScopes; len(scopes) > 0 && !hasScope(claims, scopes) {
+	if scopes := route.method.AuthorizationScopes; len(scopes) > 0 && !apigwcommon.HasScope(claims, scopes) {
 		return deny()
 	}
 
-	route.authContext = map[string]any{"claims": claimStrings(claims)}
+	route.authContext = map[string]any{"claims": apigwcommon.ClaimStrings(claims)}
 
 	return nil
-}
-
-func jwtClaims(token string) (map[string]any, bool) {
-	const parts = 3
-
-	segs := strings.Split(token, ".")
-	if len(segs) != parts {
-		return nil, false
-	}
-
-	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(segs[1], "="))
-	if err != nil {
-		return nil, false
-	}
-
-	var claims map[string]any
-	if err := json.Unmarshal(raw, &claims); err != nil {
-		return nil, false
-	}
-
-	return claims, true
 }
 
 // claimsValid checks expiry and that the issuer is one of the authorizer's pools.
@@ -494,33 +465,11 @@ func claimsValid(claims map[string]any, route *resolvedRoute, now time.Time) boo
 	return false
 }
 
-func hasScope(claims map[string]any, want []string) bool {
-	have, _ := claims["scope"].(string)
-	set := strings.Fields(have)
-
-	for _, w := range want {
-		for _, h := range set {
-			if h == w {
-				return true
-			}
+// dropAuthCache forgets every cached authorizer decision of an API.
+func (m *Mock) dropAuthCache(apiID string) {
+	for _, key := range m.authCache.Keys() {
+		if strings.HasPrefix(key, apiID+"|") {
+			m.authCache.Delete(key)
 		}
 	}
-
-	return false
-}
-
-func claimStrings(claims map[string]any) map[string]string {
-	out := make(map[string]string, len(claims))
-
-	for k, v := range claims {
-		switch t := v.(type) {
-		case string:
-			out[k] = t
-		default:
-			b, _ := json.Marshal(t)
-			out[k] = string(b)
-		}
-	}
-
-	return out
 }

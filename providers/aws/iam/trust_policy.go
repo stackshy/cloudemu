@@ -371,13 +371,23 @@ func evaluateTrustPolicy(doc, callerPrincipal string) (allow, deny bool) {
 // derived in the STS handler; an entry matches when it is "*", the account root
 // ARN, or a wildcard match of the caller.
 func trustPrincipalMatches(principal any, caller string) bool {
+	return principalMatches(principal, func(_, entry string) bool {
+		return principalEntryMatches(entry, caller)
+	})
+}
+
+// principalMatches walks a policy Principal (the string "*" or an object keyed
+// by principal type whose values are a string or a list) and reports whether
+// match accepts any (type, entry) pair. A bare string has the empty type. Trust
+// evaluation ignores the type; resource-policy evaluation honors it.
+func principalMatches(principal any, match func(typ, entry string) bool) bool {
 	switch p := principal.(type) {
 	case string:
-		return principalEntryMatches(p, caller)
+		return match("", p)
 	case map[string]any:
-		for _, v := range p {
+		for typ, v := range p {
 			for _, entry := range toStringSlice(v) {
-				if principalEntryMatches(entry, caller) {
+				if match(typ, entry) {
 					return true
 				}
 			}

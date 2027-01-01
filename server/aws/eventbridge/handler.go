@@ -6,7 +6,7 @@
 // EventBridge uses the AWS JSON 1.1 wire shape (POST + JSON body, dispatched on
 // the X-Amz-Target header), the same family as DynamoDB, SQS, and Secrets
 // Manager. Its target prefix ("AWSEvents.") is disjoint from every other JSON
-// handler, so registration order among them is unconstrained.
+// handler.
 package eventbridge
 
 import (
@@ -14,7 +14,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 )
 
@@ -33,10 +34,12 @@ func New(b ebdriver.EventBus, accountID, region string) *Handler {
 	return &Handler{bus: b, accountID: accountID, region: region}
 }
 
-// Matches returns true for EventBridge-shaped requests, identified by an
-// X-Amz-Target header of "AWSEvents.<Operation>".
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "events"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches EventBridge operations based on X-Amz-Target.
@@ -87,36 +90,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListTagsForResource":
 		h.listTagsForResource(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown EventBridge operation: "+op)
+		h.serveExtendedOp(w, r, op)
 	}
 }
 
-// writeErr maps canonical cloudemu errors to EventBridge JSON error responses.
-// EventBridge returns errors as HTTP 400 with a "__type" body the SDK maps to a
-// typed exception.
-func writeErr(w http.ResponseWriter, err error) {
-	// Message strips the internal "<Code>: " prefix Error() prepends, so the wire
-	// message carries only the human text. Real AWS never leaks a taxonomy name,
-	// and the deliberately-verbatim DeleteRule wording must arrive intact.
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
-	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidStateException", msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalException", msg)
+// serveExtendedOp serves the operations outside the main switch (archives,
+// replays, connections, API destinations, global endpoints and partner event
+// sources) and answers
+// UnknownOperationException for anything else.
+func (h *Handler) serveExtendedOp(w http.ResponseWriter, r *http.Request, op string) {
+	if h.serveArchiveOp(w, r, op) || h.serveConnectionOp(w, r, op) || h.serveEndpointOp(w, r, op) ||
+		h.servePartnerSourceOp(w, r, op) {
+		return
 	}
+
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unknown EventBridge operation: "+op))
 }
 
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "events" }
+func (*Handler) IAMService() string { return signingName }

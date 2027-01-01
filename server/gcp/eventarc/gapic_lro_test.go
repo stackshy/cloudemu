@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -20,7 +21,7 @@ import (
 // never exercised. CreateTrigger(...).Wait() must resolve (not 404, not a
 // missing-@type decode error) and return the created trigger.
 func TestGAPICCreateTriggerWait(t *testing.T) {
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithGCPProjects("demo"))
 	srv := gcpserver.New(gcpserver.DriversFrom(cloud))
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -30,7 +31,10 @@ func TestGAPICCreateTriggerWait(t *testing.T) {
 	// The trigger below routes to Cloud Run service "svc": DriversFrom wires
 	// the CloudRun driver, so create the service the destination validation
 	// resolves against.
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "svc", Location: "us-central1"}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "svc", Location: "us-central1",
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 

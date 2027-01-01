@@ -1,50 +1,29 @@
 package apimanagement
 
 import (
-	"context"
-	"encoding/json"
 	"net/http"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/apimanagement/driver"
 )
 
 // Child collection path segments under .../service/{name}/.
 const (
-	segAPIs        = "apis"
-	segProducts    = "products"
-	segPolicies    = "policies"
-	segPortal      = "portalsettings"
-	segTenant      = "tenant"
-	policyName     = "policy"
-	actListSecrets = "listsecrets"
+	segAPIs          = "apis"
+	segProducts      = "products"
+	segNamedValues   = "namedvalues"
+	segBackends      = "backends"
+	segLoggers       = "loggers"
+	segSubscriptions = "subscriptions"
+	segPolicies      = "policies"
+	segPortal        = "portalsettings"
+	segTenant        = "tenant"
+	policyName       = "policy"
+	actListSecrets   = "listsecrets"
+	actListValue     = "listvalue"
 )
-
-// childStore is the child-resource half of Store.
-type childStore interface {
-	ListAPIs(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	GetAPI(ctx context.Context, sub, rg, svc, apiID string) (apimanagement.ChildResource, error)
-	DeleteAPI(ctx context.Context, sub, rg, svc, apiID, ifMatch string) (bool, error)
-	ListProducts(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	GetProduct(ctx context.Context, sub, rg, svc, productID string) (apimanagement.ChildResource, error)
-	DeleteProduct(ctx context.Context, sub, rg, svc, productID, ifMatch string) (bool, error)
-
-	GetPolicy(ctx context.Context, sub, rg, svc string) (apimanagement.ChildResource, error)
-	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (apimanagement.ChildResource, bool, error)
-	DeletePolicy(ctx context.Context, sub, rg, svc, ifMatch string) (bool, error)
-
-	GetPortalSetting(ctx context.Context, sub, rg, svc, name string) (apimanagement.ChildResource, error)
-	PutPortalSetting(
-		ctx context.Context, sub, rg, svc, name string, props json.RawMessage, ifMatch string,
-	) (apimanagement.ChildResource, error)
-	DelegationValidationKey(ctx context.Context, sub, rg, svc string) (string, error)
-
-	GetTenantAccess(ctx context.Context, sub, rg, svc, name string) (apimanagement.TenantAccess, error)
-	UpdateTenantAccess(
-		ctx context.Context, sub, rg, svc, name string, enabled *bool, ifMatch string,
-	) (apimanagement.TenantAccess, error)
-}
 
 // childSegments returns the path segments after .../service/{name}/. ParsePath
 // keeps only the first few trailing segments, so the child router reads the
@@ -83,8 +62,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	}
 
 	switch strings.ToLower(segs[0]) {
-	case segAPIs, segProducts:
-		h.serveCollection(w, r, &c)
+	case segAPIs, segProducts, segNamedValues, segBackends, segLoggers, segSubscriptions:
+		h.serveResource(w, r, &c)
 	case segPolicies:
 		h.servePolicy(w, r, &c)
 	case segPortal:
@@ -98,8 +77,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 
 // unsupportedChild answers a child path the emulator does not model.
 func unsupportedChild(w http.ResponseWriter, what string) {
-	azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType",
-		"unsupported API Management sub-resource "+what)
+	azurearm.WriteCErr(w, cerrors.NewReason(cerrors.NotFound, azurearm.ReasonInvalidResourceType,
+		"unsupported API Management sub-resource "+what))
 }
 
 // writeChild writes a child resource with its ETag header.
@@ -125,83 +104,6 @@ const (
 // isRead reports a GET or HEAD.
 func isRead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
-}
-
-// collectionOps are the list/get/delete operations of one child collection.
-type collectionOps struct {
-	list func(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	get  func(ctx context.Context, sub, rg, svc, id string) (apimanagement.ChildResource, error)
-	del  func(ctx context.Context, sub, rg, svc, id, ifMatch string) (bool, error)
-}
-
-// serveCollection serves the apis and products collections: list, get and
-// delete. Creating an API or a product is out of scope.
-func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, c *childScope) {
-	seg := strings.ToLower(c.segs[0])
-
-	ops := collectionOps{list: h.store.ListProducts, get: h.store.GetProduct, del: h.store.DeleteProduct}
-	if seg == segAPIs {
-		ops = collectionOps{list: h.store.ListAPIs, get: h.store.GetAPI, del: h.store.DeleteAPI}
-	}
-
-	switch len(c.segs) {
-	case collectionSegs:
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w)
-			return
-		}
-
-		h.listCollection(w, r, c, seg, &ops)
-	case itemSegs:
-		h.serveCollectionItem(w, r, c, seg, &ops)
-	default:
-		unsupportedChild(w, strings.Join(c.segs, "/"))
-	}
-}
-
-func (*Handler) listCollection(w http.ResponseWriter, r *http.Request, c *childScope, seg string, ops *collectionOps) {
-	items, err := ops.list(r.Context(), c.sub, c.rg, c.svc)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := make([]childResponse, 0, len(items))
-	for i := range items {
-		out = append(out, toChildResponse(c.serviceID, seg, &items[i]))
-	}
-
-	writeList(w, r, out, true)
-}
-
-func (*Handler) serveCollectionItem(w http.ResponseWriter, r *http.Request, c *childScope, seg string, ops *collectionOps) {
-	switch {
-	case isRead(r):
-		item, err := ops.get(r.Context(), c.sub, c.rg, c.svc, c.segs[1])
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		writeChild(w, r, http.StatusOK, item.Etag, toChildResponse(c.serviceID, seg, &item))
-	case r.Method == http.MethodDelete:
-		existed, err := ops.del(r.Context(), c.sub, c.rg, c.svc, c.segs[1], r.Header.Get("If-Match"))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		// An API delete answers 204 either way: the 2022-08-01 armapimanagement
-		// client accepts only 202/204 and go-azure-sdk (azurerm) only 200/204.
-		if seg == segAPIs {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-
-		writeDeleted(w, existed)
-	default:
-		methodNotAllowed(w)
-	}
 }
 
 // servePolicy serves the service-level policy (policies/policy) and the
@@ -276,7 +178,7 @@ func (h *Handler) putPolicy(w http.ResponseWriter, r *http.Request, c *childScop
 // portalsettings/delegation/listSecrets.
 func (h *Handler) servePortal(w http.ResponseWriter, r *http.Request, c *childScope) {
 	switch {
-	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], apimanagement.PortalDelegation) &&
+	case len(c.segs) == actionSegs && strings.EqualFold(c.segs[1], driver.PortalDelegation) &&
 		strings.EqualFold(c.segs[2], actListSecrets) && r.Method == http.MethodPost:
 		h.delegationSecrets(w, r, c)
 	case len(c.segs) != itemSegs:

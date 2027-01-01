@@ -11,6 +11,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -32,7 +33,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 
 	opts := clientOpts(ts)
 
-	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
+	vmClient, err := armcompute.NewVirtualMachinesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +41,9 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 	vmPoller, err := vmClient.BeginCreateOrUpdate(ctx, "rg-1", "tag-src-vm",
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
@@ -55,7 +58,7 @@ func newImagesClient(t *testing.T, ctx context.Context) *armcompute.ImagesClient
 		t.Fatalf("vm poll: %v", err)
 	}
 
-	imgClient, err := armcompute.NewImagesClient("sub-1", fakeCred{}, opts)
+	imgClient, err := armcompute.NewImagesClient("sub-1", sdkconfig.AzureCredential(), opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,6 +186,65 @@ func TestSDKImageUpdateTagsIgnoresReserved(t *testing.T) {
 	if _, err := imgClient.Get(ctx, "rg-1", "renamed", nil); err == nil {
 		t.Error("image was renamed by a reserved-tag PATCH")
 	}
+}
+
+// TestSDKImageUpdateTagsOmittedPreserves verifies a PATCH without a tags field
+// leaves existing user tags intact on both the PATCH response and subsequent GET.
+func TestSDKImageUpdateTagsOmittedPreserves(t *testing.T) {
+	ctx := context.Background()
+	imgClient := newImagesClient(t, ctx)
+
+	poller, err := imgClient.BeginUpdate(ctx, "rg-1", "img-tags",
+		armcompute.ImageUpdate{
+			Properties: &armcompute.ImageProperties{
+				HyperVGeneration: to.Ptr(armcompute.HyperVGenerationTypesV1),
+			},
+		}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate: %v", err)
+	}
+
+	updated, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+	if err != nil {
+		t.Fatalf("update poll: %v", err)
+	}
+
+	wantTags := map[string]string{"env": "dev", "owner": "alice"}
+	assertTags(t, updated.Tags, wantTags)
+
+	got, err := imgClient.Get(ctx, "rg-1", "img-tags", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	assertTags(t, got.Tags, wantTags)
+}
+
+// TestSDKImageUpdateTagsEmptyClears verifies a PATCH with an explicit empty tags
+// map ({}) clears all user tags while keeping the image addressable.
+func TestSDKImageUpdateTagsEmptyClears(t *testing.T) {
+	ctx := context.Background()
+	imgClient := newImagesClient(t, ctx)
+
+	poller, err := imgClient.BeginUpdate(ctx, "rg-1", "img-tags",
+		armcompute.ImageUpdate{Tags: map[string]*string{}}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate: %v", err)
+	}
+
+	updated, err := poller.PollUntilDone(ctx, &runtime.PollUntilDoneOptions{Frequency: time.Millisecond})
+	if err != nil {
+		t.Fatalf("update poll: %v", err)
+	}
+
+	assertTags(t, updated.Tags, map[string]string{})
+
+	got, err := imgClient.Get(ctx, "rg-1", "img-tags", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	assertTags(t, got.Tags, map[string]string{})
 }
 
 // TestSDKImageUpdateTagsMissing verifies a PATCH on a missing image is a 404.

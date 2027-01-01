@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eventbridgescheduler"
 	"github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 )
@@ -194,13 +195,13 @@ func TestListSchedulesFilters(t *testing.T) {
 func assertException(t *testing.T, err error, want string) {
 	t.Helper()
 
-	var apiErr *driver.APIError
+	var apiErr *cerrors.Error
 	if err == nil || !errors.As(err, &apiErr) {
-		t.Fatalf("error = %v, want APIError %s", err, want)
+		t.Fatalf("error = %v, want exception %s", err, want)
 	}
 
-	if apiErr.Exception != want {
-		t.Fatalf("exception = %q, want %q", apiErr.Exception, want)
+	if apiErr.Reason != want {
+		t.Fatalf("exception = %q, want %q", apiErr.Reason, want)
 	}
 }
 

@@ -5,6 +5,8 @@ import (
 	"crypto/rand"
 	"fmt"
 	"hash/fnv"
+	"strconv"
+	"strings"
 	"sync/atomic"
 )
 
@@ -110,9 +112,9 @@ func Counter() uint64 {
 }
 
 // AdvanceTo moves the shared id counter up to n when it is lower, so the next
-// GenerateID or OCID is above n. It never moves the counter back: loading an
-// older snapshot into a process that has already minted more ids keeps the
-// higher value. Safe for concurrent use with GenerateID.
+// GenerateID or OCID is above n. It never moves the counter back: restoring a
+// snapshot taken earlier into a process that has already minted more ids keeps
+// the higher value. Safe for concurrent use with GenerateID.
 func AdvanceTo(n uint64) {
 	for {
 		cur := atomic.LoadUint64(&counter)
@@ -125,6 +127,13 @@ func AdvanceTo(n uint64) {
 // GenerateID generates an ID with the given prefix (e.g., "i-", "vpc-", "sg-").
 func GenerateID(prefix string) string {
 	return fmt.Sprintf("%s%08x", prefix, next())
+}
+
+// NumericID returns the next value of the shared id counter as a decimal
+// string, for APIs whose ids are numbers. Restore moves the counter past every
+// id it brings back, so an id is never handed out twice.
+func NumericID() string {
+	return strconv.FormatUint(next(), 10)
 }
 
 // Character sets for AWS-shaped random identifiers.
@@ -164,6 +173,21 @@ func prefixed(prefix string, n int, alphabet string) (string, error) {
 // accessKeyRandLen is the number of characters after the AKIA/ASIA prefix in an
 // AWS access key id (prefix + 16 = 20 chars total).
 const accessKeyRandLen = 16
+
+// route53ChangeIDLen is the number of characters after the "C" of a Route 53
+// change id.
+const route53ChangeIDLen = 14
+
+// Route53ChangeID returns a Route 53 change id: "C" plus 14 random uppercase
+// alphanumerics. crypto/rand.Text never fails.
+func Route53ChangeID() string { return "C" + rand.Text()[:route53ChangeIDLen] }
+
+// functionExecutionIDLen is the length of a Cloud Functions execution id.
+const functionExecutionIDLen = 12
+
+// FunctionExecutionID returns a Cloud Functions execution id: 12 random
+// lowercase base32 characters. crypto/rand.Text never fails.
+func FunctionExecutionID() string { return strings.ToLower(rand.Text()[:functionExecutionIDLen]) }
 
 // AccessKeyID returns an AWS-shaped IAM access key id: the "AKIA" prefix plus 16
 // uppercase base32 characters (20 chars total). The AWS SDKs and CLI validate the
@@ -241,6 +265,14 @@ func SecretAccessKey() (string, error) { return secureString(secretAccessKeyLen,
 // in for the opaque session token STS issues with temporary credentials.
 func SessionToken() (string, error) { return secureString(sessionTokenLen, base64Alphabet) }
 
+// deletedCompartmentSuffixLen is the length of the suffix in
+// https://docs.oracle.com/iaas/Content/Identity/compartments/To_delete_a_compartment.htm
+const deletedCompartmentSuffixLen = 8
+
+// DeletedCompartmentSuffix is what OCI appends to the name of a deleted
+// compartment, after a period.
+func DeletedCompartmentSuffix() string { return rand.Text()[:deletedCompartmentSuffixLen] }
+
 // OCIAuthToken returns a 20-character OCI auth token, which mixes letters,
 // digits and punctuation.
 func OCIAuthToken() (string, error) { return secureString(ociAuthTokenLen, ociTokenSymbols) }
@@ -261,6 +293,22 @@ const appSyncAPIIDLen = 26
 // AppSync mints for a GraphQL API. The SDKs embed it in ARNs the CLI validates, so
 // the legacy 8-char id breaks TagResource/ListTagsForResource client-side.
 func AppSyncAPIID() (string, error) { return randString(appSyncAPIIDLen, lowerAlphaNum) }
+
+// dkimTokenLen is the length of an SES Easy DKIM selector token.
+const dkimTokenLen = 32
+
+// DKIMToken returns a 32-character lowercase-alphanumeric SES Easy DKIM token,
+// the shape real SES uses for the CNAME records of a domain identity.
+func DKIMToken() (string, error) { return randString(dkimTokenLen, lowerAlphaNum) }
+
+// appSyncDomainLabelLen is the hex length of an AppSync custom-domain CloudFront label.
+const appSyncDomainLabelLen = 13
+
+// AppSyncDomainLabel returns the hex body of an AppSync custom-domain
+// CloudFront name (d<label>.cloudfront.net).
+func AppSyncDomainLabel() (string, error) {
+	return randString(appSyncDomainLabelLen, "0123456789abcdef")
+}
 
 // bedrockProfileIDLen is the length of a Bedrock application inference profile id.
 const bedrockProfileIDLen = 12
@@ -305,3 +353,29 @@ func GCPID(project, resourceType, name string) string {
 func Reset() {
 	atomic.StoreUint64(&counter, 0)
 }
+
+// Opaque bearer tokens. A confirmation token or grant token authorizes a later
+// call, so these are drawn from crypto/rand and never from the id counter.
+const (
+	base64URLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+	// snsConfirmationTokenLen follows the 256-character hex tokens seen in real
+	// SubscriptionConfirmation messages. AWS does not document a length, so this
+	// is sample-based.
+	snsConfirmationTokenLen = 256
+	kmsGrantIDLen           = 64
+	kmsGrantTokenLen        = 64
+)
+
+// SNSConfirmationToken returns the token a pending SNS subscription is
+// confirmed with: 256 lowercase hex characters (sample-based shape).
+func SNSConfirmationToken() (string, error) {
+	return secureString(snsConfirmationTokenLen, hexLower)
+}
+
+// KMSGrantID returns a KMS grant id: 64 lowercase hex characters, as real KMS issues.
+func KMSGrantID() (string, error) { return secureString(kmsGrantIDLen, hexLower) }
+
+// KMSGrantToken returns an opaque KMS grant token: 64 base64url characters
+// without padding, inside the API's [a-zA-Z0-9:/_=+.-] token pattern.
+func KMSGrantToken() (string, error) { return secureString(kmsGrantTokenLen, base64URLAlphabet) }

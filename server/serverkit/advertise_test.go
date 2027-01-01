@@ -32,6 +32,19 @@ func TestAdvertiseHostFor(t *testing.T) {
 	}
 }
 
+// A listener bound to all interfaces is dialed on loopback; any other host
+// is dialed as it is.
+func TestDialHost(t *testing.T) {
+	for host, want := range map[string]string{
+		"0.0.0.0": "127.0.0.1", "": "127.0.0.1", "::": "127.0.0.1", "[::]": "127.0.0.1", "0:0:0:0:0:0:0:0": "127.0.0.1",
+		"127.0.0.1": "127.0.0.1", "::1": "::1", "localhost": "localhost", "192.168.1.5": "192.168.1.5",
+	} {
+		if got := DialHost(host); got != want {
+			t.Errorf("DialHost(%q) = %q, want %q", host, got, want)
+		}
+	}
+}
+
 // k8sCertHosts must certify the advertised host + loopback names + extra
 // --tls-host SANs, with no duplicates (so TLS verifies against whatever the
 // endpoint advertises).

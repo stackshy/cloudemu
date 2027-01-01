@@ -1,12 +1,17 @@
+//go:build unix
+
 package main
 
 import (
 	"errors"
 	"flag"
+	"fmt"
+	"maps"
 	"net"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2/internal/servetest"
 	"github.com/stackshy/cloudemu/v2/server/serveflags"
 )
 
@@ -57,14 +62,14 @@ func TestDockerLine(t *testing.T) {
 }
 
 // TestWriteDoctorReportBlockingPort verifies a required port in use is a blocker
-// (fail marker, non-zero return) while a port not started by default is only a warn.
+// (fail marker, non-zero return) while an opt-in OCI port in use is only a warn.
 func TestWriteDoctorReportBlockingPort(t *testing.T) {
 	ports := []portCheck{
 		{"AWS", "4566", true},
-		{"OCI", "4571", false},
+		{"OCI (opt-in)", "4571", false},
 	}
 
-	// AWS busy (required → blocker), OCI busy (not required here → warn only).
+	// AWS busy (required → blocker), OCI busy (opt-in → warn only).
 	portFree := func(hostPort string) bool { return false }
 	found := func(string) (string, error) { return "/usr/bin/docker", nil }
 
@@ -82,7 +87,7 @@ func TestWriteDoctorReportBlockingPort(t *testing.T) {
 	}
 
 	if !strings.Contains(out, markWarn) {
-		t.Fatalf("report missing warn marker for the in-use optional port:\n%s", out)
+		t.Fatalf("report missing warn marker for the in-use opt-in OCI port:\n%s", out)
 	}
 
 	if !strings.Contains(out, "required port(s) in use") {
@@ -127,6 +132,50 @@ func TestWriteDoctorReportAllClear(t *testing.T) {
 	}
 }
 
+// portChecksFor returns the checks of `cloudemu doctor` with args.
+func portChecksFor(t *testing.T, args ...string) []portCheck {
+	t.Helper()
+
+	var c serveflags.CommonConfig
+
+	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
+	serveflags.RegisterCommon(fs, &c, func(string) string { return "" })
+
+	if err := fs.Parse(args); err != nil {
+		t.Fatalf("parse %q: %v", args, err)
+	}
+
+	got, err := portChecks(&c)
+	if err != nil {
+		t.Fatalf("portChecks %q: %v", args, err)
+	}
+
+	return got
+}
+
+// TestPortChecksFollowServeFlags: required follows the providers that serve
+// would start, spelled as serve accepts them.
+func TestPortChecksFollowServeFlags(t *testing.T) {
+	got := map[string]portCheck{}
+	for _, p := range portChecksFor(t, "--providers", "AWS, oci", "--k8s-port", "", "--oci-port", "5571") {
+		got[p.label] = p
+	}
+
+	want := map[string]portCheck{
+		"AWS":   {"AWS", "4566", true},
+		"Azure": {"Azure", "4568", false},
+		"GCP":   {"GCP", "4569", false},
+		"OCI":   {"OCI", "5571", true},
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("checks = %+v, want %+v", got, want)
+	}
+
+	if err := runDoctor([]string{"--providers", "awss"}); !errors.Is(err, serveflags.ErrUnknownProvider) {
+		t.Fatalf("unknown provider: %v, want ErrUnknownProvider", err)
+	}
+}
+
 // TestDefaultPortChecks confirms the doctor reads the real serve defaults, so it
 // can never drift from what `cloudemu serve` binds.
 func TestDefaultPortChecks(t *testing.T) {
@@ -138,12 +187,12 @@ func TestDefaultPortChecks(t *testing.T) {
 		"Azure":      {"4568", true},
 		"GCP":        {"4569", true},
 		"Kubernetes": {"4570", true},
-		"OCI":        {"4571", true},
+		"OCI":        {"4571", false},
 	}
 
-	got := defaultPortChecks()
+	got := portChecksFor(t)
 	if len(got) != len(want) {
-		t.Fatalf("defaultPortChecks() returned %d entries, want %d", len(got), len(want))
+		t.Fatalf("portChecks returned %d entries, want %d", len(got), len(want))
 	}
 
 	for _, p := range got {
@@ -159,34 +208,53 @@ func TestDefaultPortChecks(t *testing.T) {
 	}
 }
 
-// TestPortChecksFollowServeFlags makes "required" follow the providers the user
-// actually starts: OCI left out of --providers is only a warning, and an empty
-// --k8s-port drops the Kubernetes check.
-func TestPortChecksFollowServeFlags(t *testing.T) {
-	var c serveflags.CommonConfig
+// TestCLIDoctor holds the `cloudemu doctor` rows, run as a user runs them
+// with a serve instance up.
+func TestCLIDoctor(t *testing.T) {
+	runServeRows(t, []serveRow{
+		{Name: "CL9", Leg: servetest.LegAWS, Run: cliDoctor},
+	})
+}
 
-	fs := flag.NewFlagSet("doctor-test", flag.ContinueOnError)
-	serveflags.RegisterCommon(fs, &c, func(string) string { return "" })
+// cliDoctor is CL9: with an instance running, doctor's verdict matches
+// whether the default ports are free; with the default AWS port held, doctor
+// reports it in use and exits non-zero.
+func cliDoctor(t *testing.T, inst *servetest.Instance) error {
+	ctx := t.Context()
 
-	if err := fs.Parse([]string{"--providers", "aws,azure,gcp", "--k8s-port", "", "--oci-port", "5571"}); err != nil {
-		t.Fatalf("parse: %v", err)
+	free := true
+
+	for _, p := range portChecksFor(t) {
+		if p.required && !checkPortFree(net.JoinHostPort("127.0.0.1", p.port)) {
+			free = false
+		}
 	}
 
-	got := map[string]portCheck{}
-	for _, p := range portChecks(&c) {
-		got[p.label] = p
+	exit, err := inst.CLI(ctx, "doctor")
+	if err != nil {
+		return err
 	}
 
-	if _, ok := got["Kubernetes"]; ok {
-		t.Fatal("an empty --k8s-port should drop the Kubernetes check")
+	if free != (exit.Code == 0) || !strings.Contains(exit.Output, "version") {
+		return fmt.Errorf("%w: doctor exited %d with default ports free=%v:\n%s", errUnexpected, exit.Code, free, exit.Output)
 	}
 
-	oci, ok := got["OCI"]
-	if !ok || oci.required || oci.port != "5571" {
-		t.Fatalf("OCI check = %+v (present %v), want port 5571, not required", oci, ok)
+	// The default AWS port, held for the second run. If something already
+	// holds it, it is blocked all the same.
+	aws := portChecksFor(t)[0]
+
+	if ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", aws.port)); err == nil {
+		defer ln.Close()
 	}
 
-	if !got["AWS"].required {
-		t.Fatal("AWS is in --providers, so its port should be required")
+	exit, err = inst.CLI(ctx, "doctor")
+	if err != nil {
+		return err
 	}
+
+	if exit.Code == 0 || !strings.Contains(exit.Output, markFail+" AWS") {
+		return fmt.Errorf("%w: doctor with port %s held exited %d:\n%s", errUnexpected, aws.port, exit.Code, exit.Output)
+	}
+
+	return nil
 }

@@ -2,9 +2,11 @@ package gcs
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // ublaLockDays is how far ahead GCS stamps a bucket's uniform bucket-level
@@ -26,46 +28,105 @@ var _ interface {
 // that field. Both are left unchanged when their argument is nil/empty, matching
 // the JSON merge-patch the Buckets.patch endpoint applies.
 func (m *Mock) SetBucketIAMConfigGCS(_ context.Context, bucket string, ublaEnabled *bool, publicAccessPrevention string) error {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	switch publicAccessPrevention {
+	case "", papEnforced, "inherited", "unspecified":
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for publicAccessPrevention: %s", publicAccessPrevention)
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
-
-	if ublaEnabled != nil {
-		if *ublaEnabled {
-			bkt.ublaEnabled = true
-			// Preserve an existing lock window across a redundant enable; stamp a
-			// fresh one only on the enable transition.
-			if bkt.ublaLockedTime == "" {
-				lock := m.opts.Clock.Now().UTC().Add(ublaLockDays * gcsHoursPerDay * time.Hour)
-				bkt.ublaLockedTime = lock.Format(gcsTimeFormat)
-			}
-		} else {
-			bkt.ublaEnabled = false
-			bkt.ublaLockedTime = ""
+	return m.editSettings(bucket, func(s *bucketSettings) error {
+		if ublaEnabled != nil {
+			m.setUBLA(s, *ublaEnabled)
 		}
+
+		if publicAccessPrevention != "" {
+			s.publicAccessPrevention = publicAccessPrevention
+		}
+
+		return nil
+	})
+}
+
+// setUBLA toggles uniform bucket-level access. A redundant enable keeps the
+// lock window it has; only the enable transition stamps a fresh one.
+func (m *Mock) setUBLA(s *bucketSettings, on bool) {
+	s.ublaEnabled = on
+
+	if !on {
+		s.ublaLockedTime = ""
+		return
 	}
 
-	if publicAccessPrevention != "" {
-		bkt.publicAccessPrevention = publicAccessPrevention
+	if s.ublaLockedTime == "" {
+		lock := m.opts.Clock.Now().UTC().Add(ublaLockDays * gcsHoursPerDay * time.Hour)
+		s.ublaLockedTime = lock.Format(gcsTimeFormat)
 	}
-
-	return nil
 }
 
 // BucketIAMConfigGCS returns the bucket's UBLA enablement, its lockedTime (empty
 // when UBLA is off), and its public-access-prevention setting.
 func (m *Mock) BucketIAMConfigGCS(_ context.Context, bucket string) (enabled bool, lockedTime, publicAccessPrevention string, err error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return false, "", "", cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	s, err := m.settingsOf(bucket)
+	if err != nil {
+		return false, "", "", err
 	}
 
-	bkt.mu.Lock()
-	defer bkt.mu.Unlock()
+	return s.ublaEnabled, s.ublaLockedTime, s.publicAccessPrevention, nil
+}
 
-	return bkt.ublaEnabled, bkt.ublaLockedTime, bkt.publicAccessPrevention, nil
+const papEnforced = "enforced"
+
+// papError is the 412 real GCS returns for a public grant on a bucket with
+// public access prevention enforced.
+func papError() error {
+	const message = "Public access prevention is enforced on this bucket."
+
+	return cerrors.NewReason(cerrors.FailedPrecondition, driver.GCSReasonConditionNotMet, message)
+}
+
+func publicEntity(entity string) bool {
+	return entity == entityAllUsers || entity == entityAllAuthenticated
+}
+
+// publicACLBlocked rejects public ACL entries under public access prevention.
+func publicACLBlocked(s *bucketSettings, entries []aclEntry) error {
+	if s.publicAccessPrevention != papEnforced {
+		return nil
+	}
+
+	for _, e := range entries {
+		if publicEntity(e.Entity) {
+			return papError()
+		}
+	}
+
+	return nil
+}
+
+// publicPolicyBlocked rejects an IAM policy granting a public principal under
+// public access prevention.
+func publicPolicyBlocked(s *bucketSettings, policyJSON []byte) error {
+	if s.publicAccessPrevention != papEnforced {
+		return nil
+	}
+
+	var policy struct {
+		Bindings []struct {
+			Members []string `json:"members"`
+		} `json:"bindings"`
+	}
+
+	if err := json.Unmarshal(policyJSON, &policy); err != nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid IAM policy document: %v", err)
+	}
+
+	for _, b := range policy.Bindings {
+		for _, member := range b.Members {
+			if publicEntity(member) {
+				return papError()
+			}
+		}
+	}
+
+	return nil
 }

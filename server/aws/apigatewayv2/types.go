@@ -121,6 +121,11 @@ type routeRequest struct {
 	AuthorizerID        string   `json:"authorizerId"`
 	AuthorizationScopes []string `json:"authorizationScopes"`
 	OperationName       string   `json:"operationName"`
+
+	RouteResponseSelectionExpression string               `json:"routeResponseSelectionExpression"`
+	ModelSelectionExpression         string               `json:"modelSelectionExpression"`
+	RequestModels                    map[string]string    `json:"requestModels"`
+	RequestParameters                map[string]paramWire `json:"requestParameters"`
 }
 
 // updateRouteRequest is the UpdateRoute (PATCH) request body.
@@ -132,6 +137,11 @@ type updateRouteRequest struct {
 	AuthorizerID        *string  `json:"authorizerId"`
 	OperationName       *string  `json:"operationName"`
 	AuthorizationScopes []string `json:"authorizationScopes"`
+
+	RouteResponseSelectionExpression *string              `json:"routeResponseSelectionExpression"`
+	ModelSelectionExpression         *string              `json:"modelSelectionExpression"`
+	RequestModels                    map[string]string    `json:"requestModels"`
+	RequestParameters                map[string]paramWire `json:"requestParameters"`
 }
 
 // routeResponse is the Route wire object.
@@ -145,6 +155,11 @@ type routeResponse struct {
 	AuthorizationScopes []string `json:"authorizationScopes,omitempty"`
 	OperationName       string   `json:"operationName,omitempty"`
 	APIGatewayManaged   bool     `json:"apiGatewayManaged,omitempty"`
+
+	RouteResponseSelectionExpression string               `json:"routeResponseSelectionExpression,omitempty"`
+	ModelSelectionExpression         string               `json:"modelSelectionExpression,omitempty"`
+	RequestModels                    map[string]string    `json:"requestModels,omitempty"`
+	RequestParameters                map[string]paramWire `json:"requestParameters,omitempty"`
 }
 
 func toRouteResponse(r *driver.Route) routeResponse {
@@ -153,6 +168,10 @@ func toRouteResponse(r *driver.Route) routeResponse {
 		AuthorizationType: r.AuthorizationType, APIKeyRequired: r.APIKeyRequired,
 		AuthorizerID: r.AuthorizerID, AuthorizationScopes: r.AuthorizationScopes,
 		OperationName: r.OperationName, APIGatewayManaged: r.APIGatewayManaged,
+
+		RouteResponseSelectionExpression: r.RouteResponseSelectionExpression,
+		ModelSelectionExpression:         r.ModelSelectionExpression,
+		RequestModels:                    r.RequestModels, RequestParameters: paramsFromDriver(r.RequestParameters),
 	}
 }
 
@@ -171,6 +190,32 @@ type integrationRequest struct {
 	RequestTemplates            map[string]string `json:"requestTemplates"`
 	TemplateSelectionExpression string            `json:"templateSelectionExpression"`
 	PassthroughBehavior         string            `json:"passthroughBehavior"`
+
+	ConnectionID            string   `json:"connectionId"`
+	ContentHandlingStrategy string   `json:"contentHandlingStrategy"`
+	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      string   `json:"integrationSubtype"`
+}
+
+// tlsWire is the integration TLS configuration wire object.
+type tlsWire struct {
+	ServerNameToVerify string `json:"serverNameToVerify,omitempty"`
+}
+
+func tlsToDriver(t *tlsWire) *driver.TLSConfig {
+	if t == nil {
+		return nil
+	}
+
+	return &driver.TLSConfig{ServerNameToVerify: t.ServerNameToVerify}
+}
+
+func tlsFromDriver(t *driver.TLSConfig) *tlsWire {
+	if t == nil {
+		return nil
+	}
+
+	return &tlsWire{ServerNameToVerify: t.ServerNameToVerify}
 }
 
 // updateIntegrationRequest is the UpdateIntegration (PATCH) request body.
@@ -188,6 +233,11 @@ type updateIntegrationRequest struct {
 	RequestTemplates            map[string]string `json:"requestTemplates"`
 	TemplateSelectionExpression *string           `json:"templateSelectionExpression"`
 	PassthroughBehavior         *string           `json:"passthroughBehavior"`
+
+	ConnectionID            *string  `json:"connectionId"`
+	ContentHandlingStrategy *string  `json:"contentHandlingStrategy"`
+	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      *string  `json:"integrationSubtype"`
 }
 
 // integrationResponse is the Integration wire object.
@@ -207,6 +257,11 @@ type integrationResponse struct {
 	RequestTemplates            map[string]string `json:"requestTemplates,omitempty"`
 	TemplateSelectionExpression string            `json:"templateSelectionExpression,omitempty"`
 	PassthroughBehavior         string            `json:"passthroughBehavior,omitempty"`
+
+	ConnectionID            string   `json:"connectionId,omitempty"`
+	ContentHandlingStrategy string   `json:"contentHandlingStrategy,omitempty"`
+	TLSConfig               *tlsWire `json:"tlsConfig,omitempty"`
+	IntegrationSubtype      string   `json:"integrationSubtype,omitempty"`
 }
 
 func toIntegrationResponse(i *driver.Integration) integrationResponse {
@@ -221,6 +276,9 @@ func toIntegrationResponse(i *driver.Integration) integrationResponse {
 		RequestTemplates:            i.RequestTemplates,
 		TemplateSelectionExpression: i.TemplateSelectionExpression,
 		PassthroughBehavior:         i.PassthroughBehavior,
+
+		ConnectionID: i.ConnectionID, ContentHandlingStrategy: i.ContentHandlingStrategy,
+		TLSConfig: tlsFromDriver(i.TLSConfig), IntegrationSubtype: i.IntegrationSubtype,
 	}
 }
 
@@ -266,6 +324,29 @@ type stageRequest struct {
 	StageVariables       map[string]string  `json:"stageVariables"`
 	DefaultRouteSettings *routeSettingsWire `json:"defaultRouteSettings"`
 	Tags                 map[string]string  `json:"tags"`
+	AccessLogSettings    *accessLogWire     `json:"accessLogSettings"`
+}
+
+// accessLogWire is the stage access log settings wire object.
+type accessLogWire struct {
+	DestinationARN string `json:"destinationArn,omitempty"`
+	Format         string `json:"format,omitempty"`
+}
+
+func accessLogToDriver(a *accessLogWire) *driver.AccessLogSettings {
+	if a == nil {
+		return nil
+	}
+
+	return &driver.AccessLogSettings{DestinationARN: a.DestinationARN, Format: a.Format}
+}
+
+func accessLogFromDriver(a *driver.AccessLogSettings) *accessLogWire {
+	if a == nil {
+		return nil
+	}
+
+	return &accessLogWire{DestinationARN: a.DestinationARN, Format: a.Format}
 }
 
 // updateStageRequest is the UpdateStage (PATCH) request body.
@@ -275,6 +356,7 @@ type updateStageRequest struct {
 	DeploymentID         *string            `json:"deploymentId"`
 	StageVariables       map[string]string  `json:"stageVariables"`
 	DefaultRouteSettings *routeSettingsWire `json:"defaultRouteSettings"`
+	AccessLogSettings    *accessLogWire     `json:"accessLogSettings"`
 }
 
 // stageResponse is the Stage wire object.
@@ -290,7 +372,8 @@ type stageResponse struct {
 	Tags                 map[string]string  `json:"tags"`
 	APIGatewayManaged    bool               `json:"apiGatewayManaged,omitempty"`
 
-	LastDeploymentStatusMessage string `json:"lastDeploymentStatusMessage,omitempty"`
+	LastDeploymentStatusMessage string         `json:"lastDeploymentStatusMessage,omitempty"`
+	AccessLogSettings           *accessLogWire `json:"accessLogSettings,omitempty"`
 }
 
 func toStageResponse(s *driver.Stage) stageResponse {
@@ -302,6 +385,7 @@ func toStageResponse(s *driver.Stage) stageResponse {
 		Tags: tagsOrEmpty(s.Tags), APIGatewayManaged: s.APIGatewayManaged,
 
 		LastDeploymentStatusMessage: s.LastDeploymentStatusMessage,
+		AccessLogSettings:           accessLogFromDriver(s.AccessLogSettings),
 	}
 }
 
@@ -344,4 +428,78 @@ type tagsBody struct {
 // lastUpdatedDate).
 func isoTime(sec int64) string {
 	return time.Unix(sec, 0).UTC().Format(time.RFC3339)
+}
+
+// jwtWire is the JWT authorizer configuration wire object.
+type jwtWire struct {
+	Audience []string `json:"audience,omitempty"`
+	Issuer   string   `json:"issuer,omitempty"`
+}
+
+func jwtToDriver(c *jwtWire) *driver.JWTConfiguration {
+	if c == nil {
+		return nil
+	}
+
+	return &driver.JWTConfiguration{Audience: c.Audience, Issuer: c.Issuer}
+}
+
+// authorizerRequest is the CreateAuthorizer request body.
+type authorizerRequest struct {
+	Name                           string   `json:"name"`
+	AuthorizerType                 string   `json:"authorizerType"`
+	AuthorizerURI                  string   `json:"authorizerUri"`
+	AuthorizerCredentialsArn       string   `json:"authorizerCredentialsArn"`
+	IdentitySource                 []string `json:"identitySource"`
+	IdentityValidationExpression   string   `json:"identityValidationExpression"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration"`
+	AuthorizerPayloadFormatVersion string   `json:"authorizerPayloadFormatVersion"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses"`
+}
+
+// updateAuthorizerRequest is the UpdateAuthorizer (PATCH) request body.
+type updateAuthorizerRequest struct {
+	Name                           *string  `json:"name"`
+	AuthorizerType                 *string  `json:"authorizerType"`
+	AuthorizerURI                  *string  `json:"authorizerUri"`
+	AuthorizerCredentialsArn       *string  `json:"authorizerCredentialsArn"`
+	IdentitySource                 []string `json:"identitySource"`
+	IdentityValidationExpression   *string  `json:"identityValidationExpression"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration"`
+	AuthorizerPayloadFormatVersion *string  `json:"authorizerPayloadFormatVersion"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses"`
+}
+
+// authorizerResponse is the Authorizer wire object.
+type authorizerResponse struct {
+	AuthorizerID                   string   `json:"authorizerId"`
+	Name                           string   `json:"name"`
+	AuthorizerType                 string   `json:"authorizerType"`
+	AuthorizerURI                  string   `json:"authorizerUri,omitempty"`
+	AuthorizerCredentialsArn       string   `json:"authorizerCredentialsArn,omitempty"`
+	IdentitySource                 []string `json:"identitySource,omitempty"`
+	IdentityValidationExpression   string   `json:"identityValidationExpression,omitempty"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds,omitempty"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration,omitempty"`
+	AuthorizerPayloadFormatVersion string   `json:"authorizerPayloadFormatVersion,omitempty"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses,omitempty"`
+}
+
+func toAuthorizerResponse(a *driver.Authorizer) authorizerResponse {
+	var jwt *jwtWire
+	if a.JWTConfiguration != nil {
+		jwt = &jwtWire{Audience: a.JWTConfiguration.Audience, Issuer: a.JWTConfiguration.Issuer}
+	}
+
+	return authorizerResponse{
+		AuthorizerID: a.AuthorizerID, Name: a.Name, AuthorizerType: a.AuthorizerType,
+		AuthorizerURI: a.AuthorizerURI, AuthorizerCredentialsArn: a.AuthorizerCredentialsArn,
+		IdentitySource:               a.IdentitySource,
+		IdentityValidationExpression: a.IdentityValidationExpression,
+		AuthorizerResultTTLInSeconds: a.AuthorizerResultTTLInSeconds,
+		JWTConfiguration:             jwt, AuthorizerPayloadFormatVersion: a.AuthorizerPayloadFormatVersion,
+		EnableSimpleResponses: a.EnableSimpleResponses,
+	}
 }

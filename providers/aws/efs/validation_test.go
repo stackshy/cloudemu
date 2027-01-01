@@ -2,7 +2,6 @@ package efs_test
 
 import (
 	"context"
-	stderrors "errors"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -123,8 +122,8 @@ func TestOneZoneMountTargetZone(t *testing.T) {
 
 	_, err = m.CreateMountTarget(ctx, driver.CreateMountTargetInput{FileSystemID: fs.FileSystemID, SubnetID: "subnet-a"})
 
-	var re *driver.ResourceError
-	if !errors.IsInvalidArgument(err) || !stderrors.As(err, &re) || re.Kind != driver.KindAvailabilityZone {
+	d, _ := errors.DetailOf[driver.ErrorDetails](err)
+	if !errors.IsInvalidArgument(err) || d.Kind != driver.KindAvailabilityZone {
 		t.Fatalf("wrong zone err = %v, want AvailabilityZone InvalidArgument", err)
 	}
 

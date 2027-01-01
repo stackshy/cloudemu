@@ -481,7 +481,7 @@ func cborWindowWire(t *testing.T) windowWire {
 	ts := httptest.NewServer(cwserver.New(cwprovider.New(config.NewOptions())))
 	t.Cleanup(ts.Close)
 
-	call := func(op string, in map[string]any) (int, map[string]any) {
+	call := func(op string, in map[string]any) (int, http.Header, map[string]any) {
 		body, err := cbor.Marshal(in)
 		if err != nil {
 			t.Fatal(err)
@@ -505,7 +505,7 @@ func cborWindowWire(t *testing.T) windowWire {
 			t.Fatalf("decode %s: %v", op, err)
 		}
 
-		return resp.StatusCode, out
+		return resp.StatusCode, resp.Header, out
 	}
 
 	return windowWire{
@@ -518,17 +518,15 @@ func cborWindowWire(t *testing.T) windowWire {
 				in["EvaluationWindow"] = window
 			}
 
-			code, out := call("PutMetricAlarm", in)
-			if code == http.StatusOK {
+			status, hdr, out := call("PutMetricAlarm", in)
+			if status == http.StatusOK {
 				return ""
 			}
 
-			typ, _ := out["__type"].(string)
-
-			return typ[strings.LastIndex(typ, "#")+1:]
+			return cborErrorCode(t, hdr, out)
 		},
 		describe: func(name string) map[string]any {
-			_, out := call("DescribeAlarms", map[string]any{"AlarmNames": []string{name}})
+			_, _, out := call("DescribeAlarms", map[string]any{"AlarmNames": []string{name}})
 
 			alarms, _ := out["MetricAlarms"].([]any)
 			if len(alarms) != 1 {

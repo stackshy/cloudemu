@@ -6,6 +6,8 @@ import (
 	"io"
 	"net"
 	"os"
+
+	"github.com/stackshy/cloudemu/v2/server/serverkit"
 )
 
 // runEnv prints shell `export` lines that point real SDKs/CLIs at a running
@@ -34,13 +36,15 @@ func writeEnv(w io.Writer, args []string) error {
 	}
 
 	if err := fs.Parse(args); err != nil {
-		return err
+		return ignoreHelp(err)
 	}
 
-	aws := "http://" + net.JoinHostPort(*host, *awsPort)
-	gcp := "http://" + net.JoinHostPort(*host, *gcpPort)
-	azure := "https://" + net.JoinHostPort(*host, *azrPort)
-	oci := "http://" + net.JoinHostPort(*host, *ociPort)
+	// The same --host as serve's works: a bind-all host is dialed on loopback.
+	dial := serverkit.DialHost(*host)
+	aws := "http://" + net.JoinHostPort(dial, *awsPort)
+	gcp := "http://" + net.JoinHostPort(dial, *gcpPort)
+	azure := "https://" + net.JoinHostPort(dial, *azrPort)
+	oci := "http://" + net.JoinHostPort(dial, *ociPort)
 
 	fmt.Fprintf(w, "export AWS_ENDPOINT_URL=%s\n", aws)
 	fmt.Fprintf(w, "export AWS_ACCESS_KEY_ID=test\n")
@@ -49,7 +53,7 @@ func writeEnv(w io.Writer, args []string) error {
 	fmt.Fprintf(w, "export AWS_REGION=%s\n", *region)
 	fmt.Fprintf(w, "# GCP:   option.WithEndpoint(%q) + option.WithoutAuthentication()\n", gcp)
 	fmt.Fprintf(w, "# Azure: ResourceManager endpoint = %q (self-signed TLS: trust the cert or skip verify)\n", azure)
-	fmt.Fprintf(w, "# OCI:   client.Host = %q (any key; signatures aren't verified)\n", oci)
+	fmt.Fprintf(w, "# OCI:   client.Host = %q (off by default: start it with --providers aws,azure,gcp,oci)\n", oci)
 
 	return nil
 }

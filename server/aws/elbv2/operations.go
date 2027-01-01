@@ -19,8 +19,8 @@ func (h *Handler) createLoadBalancer(w http.ResponseWriter, r *http.Request) {
 
 	cfg := lbdriver.LBConfig{
 		Name:           form.Get("Name"),
-		Type:           typeOrDefault(form.Get("Type")),
-		Scheme:         schemeOrDefault(form.Get("Scheme")),
+		Type:           form.Get("Type"),
+		Scheme:         form.Get("Scheme"),
 		Subnets:        awsquery.ListStrings(form, "Subnets.member"),
 		SecurityGroups: awsquery.ListStrings(form, "SecurityGroups.member"),
 		IPAddressType:  form.Get("IpAddressType"),
@@ -41,13 +41,7 @@ func (h *Handler) createLoadBalancer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeLoadBalancers(w http.ResponseWriter, r *http.Request) {
-	arns, err := h.resolveLBArns(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	lbs, err := h.lb.DescribeLoadBalancers(r.Context(), arns)
+	lbs, err := h.findLoadBalancers(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -76,37 +70,17 @@ func (h *Handler) describeLoadBalancers(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-// resolveLBArns turns the DescribeLoadBalancers filter parameters (arns and/or
-// names) into a list of driver ARNs. An empty result means "all".
-func (h *Handler) resolveLBArns(r *http.Request) ([]string, error) {
+// findLoadBalancers reads what the ARN and name filters of a request select. No filter
+// selects all.
+func (h *Handler) findLoadBalancers(r *http.Request) ([]lbdriver.LBInfo, error) {
 	arns := awsquery.ListStrings(r.Form, "LoadBalancerArns.member")
-
 	names := awsquery.ListStrings(r.Form, "Names.member")
-	if len(names) == 0 {
-		return arns, nil
+
+	if f, ok := h.lb.(lbdriver.NameFilter); ok && len(names) > 0 {
+		return f.DescribeLoadBalancersByName(r.Context(), arns, names)
 	}
 
-	all, err := h.lb.DescribeLoadBalancers(r.Context(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, name := range names {
-		for i := range all {
-			if all[i].Name == name {
-				arns = append(arns, all[i].ARN)
-			}
-		}
-	}
-
-	// A Names filter that resolves to nothing must not fall through to the
-	// driver's "empty means all" behavior. Real ELBv2 returns
-	// LoadBalancerNotFound for a name that doesn't exist.
-	if len(arns) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "load balancer %q not found", names[0])
-	}
-
-	return arns, nil
+	return h.lb.DescribeLoadBalancers(r.Context(), arns)
 }
 
 func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request) {
@@ -153,13 +127,7 @@ func (h *Handler) createTargetGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeTargetGroups(w http.ResponseWriter, r *http.Request) {
-	arns, err := h.resolveTGArns(r)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	tgs, err := h.lb.DescribeTargetGroups(r.Context(), arns)
+	tgs, err := h.findTargetGroups(r)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -187,36 +155,17 @@ func (h *Handler) describeTargetGroups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// resolveTGArns turns the DescribeTargetGroups filter parameters (arns and/or
-// names) into a list of driver ARNs. An empty result means "all".
-func (h *Handler) resolveTGArns(r *http.Request) ([]string, error) {
+// findTargetGroups reads what the ARN and name filters of a request select. No filter
+// selects all.
+func (h *Handler) findTargetGroups(r *http.Request) ([]lbdriver.TargetGroupInfo, error) {
 	arns := awsquery.ListStrings(r.Form, "TargetGroupArns.member")
-
 	names := awsquery.ListStrings(r.Form, "Names.member")
-	if len(names) == 0 {
-		return arns, nil
+
+	if f, ok := h.lb.(lbdriver.NameFilter); ok && len(names) > 0 {
+		return f.DescribeTargetGroupsByName(r.Context(), arns, names)
 	}
 
-	all, err := h.lb.DescribeTargetGroups(r.Context(), nil)
-	if err != nil {
-		return nil, err
-	}
-
-	for _, name := range names {
-		for i := range all {
-			if all[i].Name == name {
-				arns = append(arns, all[i].ARN)
-			}
-		}
-	}
-
-	// As in resolveLBArns: a Names filter matching nothing is TargetGroupNotFound,
-	// not "return all".
-	if len(arns) == 0 {
-		return nil, cerrors.Newf(cerrors.NotFound, "target group %q not found", names[0])
-	}
-
-	return arns, nil
+	return h.lb.DescribeTargetGroups(r.Context(), arns)
 }
 
 func (h *Handler) deleteTargetGroup(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +195,7 @@ func (h *Handler) createListener(w http.ResponseWriter, r *http.Request) {
 		SslPolicy:      form.Get("SslPolicy"),
 		Certificates:   parseCertificates(form, "Certificates.member"),
 		Tags:           awsquery.FlatTags(form, "Tags.member"),
+		MutualAuth:     parseMutualAuth(form),
 	}
 
 	li, err := h.lb.CreateListener(r.Context(), cfg)
@@ -756,7 +706,9 @@ func parseTargets(form url.Values, prefix string) []lbdriver.Target {
 			continue
 		}
 
-		out = append(out, lbdriver.Target{ID: id, Port: formInt(form.Get(base + ".Port"))})
+		out = append(out, lbdriver.Target{
+			ID: id, Port: formInt(form.Get(base + ".Port")), AvailabilityZone: form.Get(base + ".AvailabilityZone"),
+		})
 	}
 
 	return out
@@ -970,25 +922,6 @@ func priorityString(priority int, isDefault bool) string {
 	}
 
 	return strconv.Itoa(priority)
-}
-
-// typeOrDefault maps an empty load-balancer type to ELBv2's default
-// ("application").
-func typeOrDefault(t string) string {
-	if t == "" {
-		return "application"
-	}
-
-	return t
-}
-
-// schemeOrDefault maps an empty scheme to ELBv2's default ("internet-facing").
-func schemeOrDefault(s string) string {
-	if s == "" {
-		return "internet-facing"
-	}
-
-	return s
 }
 
 func typeOr(v, fallback string) string {

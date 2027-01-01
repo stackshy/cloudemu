@@ -9,52 +9,6 @@ import (
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
-// The registry-scoped surfaces below are AWS-specific (Azure ACR and GCP
-// Artifact Registry have no registry-level replication / pull-through cache /
-// registry policy / registry scanning APIs), so they are asserted against the
-// provider rather than widening the shared ContainerRegistry driver.
-type (
-	registryPolicyManager interface {
-		PutRegistryPolicy(ctx context.Context, policyText string) (registryID, policy string, err error)
-		GetRegistryPolicy(ctx context.Context) (registryID, policy string, err error)
-		DeleteRegistryPolicy(ctx context.Context) (registryID, policy string, err error)
-	}
-
-	replicationManager interface {
-		PutReplicationConfiguration(
-			ctx context.Context, cfg crdriver.ReplicationConfiguration,
-		) (crdriver.ReplicationConfiguration, error)
-		DescribeRegistry(ctx context.Context) (registryID string, cfg crdriver.ReplicationConfiguration, err error)
-	}
-
-	pullThroughManager interface {
-		CreatePullThroughCacheRule(
-			ctx context.Context, rule *crdriver.PullThroughCacheRule,
-		) (crdriver.PullThroughCacheRule, error)
-		UpdatePullThroughCacheRule(
-			ctx context.Context, prefix, credentialARN string,
-		) (crdriver.PullThroughCacheRule, error)
-		DescribePullThroughCacheRules(
-			ctx context.Context, prefixes []string,
-		) (rules []crdriver.PullThroughCacheRule, registryID string, err error)
-		DeletePullThroughCacheRule(ctx context.Context, prefix string) (crdriver.PullThroughCacheRule, error)
-	}
-
-	registryScanManager interface {
-		PutRegistryScanningConfiguration(
-			ctx context.Context, cfg crdriver.RegistryScanningConfiguration,
-		) (stored crdriver.RegistryScanningConfiguration, registryID string, err error)
-		GetRegistryScanningConfiguration(
-			ctx context.Context,
-		) (registryID string, cfg crdriver.RegistryScanningConfiguration, err error)
-	}
-
-	accountSettingManager interface {
-		PutAccountSetting(ctx context.Context, name, value string) (settingName, settingValue string, err error)
-		GetAccountSetting(ctx context.Context, name string) (settingName, settingValue string, err error)
-	}
-)
-
 // assertMgr resolves the provider to the AWS-specific manager interface T,
 // writing an Unimplemented error and returning ok=false when the backing
 // provider does not implement it. It centralizes the type-assertion guard the
@@ -74,9 +28,9 @@ func (h *Handler) routeRegistryPolicy(w http.ResponseWriter, r *http.Request, op
 	case "PutRegistryPolicy":
 		h.putRegistryPolicy(w, r)
 	case "GetRegistryPolicy":
-		h.runRegistryPolicyOp(w, r, registryPolicyManager.GetRegistryPolicy)
+		h.runRegistryPolicyOp(w, r, crdriver.RegistryPolicies.GetRegistryPolicy)
 	case "DeleteRegistryPolicy":
-		h.runRegistryPolicyOp(w, r, registryPolicyManager.DeleteRegistryPolicy)
+		h.runRegistryPolicyOp(w, r, crdriver.RegistryPolicies.DeleteRegistryPolicy)
 	default:
 		return false
 	}
@@ -145,7 +99,7 @@ func (h *Handler) routeAccountSetting(w http.ResponseWriter, r *http.Request, op
 }
 
 func (h *Handler) putRegistryPolicy(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryPolicyManager](h, w, "registry policy not supported")
+	mgr, ok := assertMgr[crdriver.RegistryPolicies](h, w, "registry policy not supported")
 	if !ok {
 		return
 	}
@@ -172,9 +126,9 @@ func (h *Handler) putRegistryPolicy(w http.ResponseWriter, r *http.Request) {
 // provider tags a missing policy with RegistryPolicyNotFoundException.
 func (h *Handler) runRegistryPolicyOp(
 	w http.ResponseWriter, r *http.Request,
-	op func(registryPolicyManager, context.Context) (registryID, policy string, err error),
+	op func(crdriver.RegistryPolicies, context.Context) (registryID, policy string, err error),
 ) {
-	mgr, ok := assertMgr[registryPolicyManager](h, w, "registry policy not supported")
+	mgr, ok := assertMgr[crdriver.RegistryPolicies](h, w, "registry policy not supported")
 	if !ok {
 		return
 	}
@@ -189,7 +143,7 @@ func (h *Handler) runRegistryPolicyOp(
 }
 
 func (h *Handler) putReplicationConfiguration(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[replicationManager](h, w, "replication configuration not supported")
+	mgr, ok := assertMgr[crdriver.RegistryReplication](h, w, "replication configuration not supported")
 	if !ok {
 		return
 	}
@@ -212,7 +166,7 @@ func (h *Handler) putReplicationConfiguration(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) describeRegistry(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[replicationManager](h, w, "replication configuration not supported")
+	mgr, ok := assertMgr[crdriver.RegistryReplication](h, w, "replication configuration not supported")
 	if !ok {
 		return
 	}
@@ -230,7 +184,7 @@ func (h *Handler) describeRegistry(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) putRegistryScanningConfiguration(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryScanManager](h, w, "registry scanning configuration not supported")
+	mgr, ok := assertMgr[crdriver.RegistryScanning](h, w, "registry scanning configuration not supported")
 	if !ok {
 		return
 	}
@@ -250,7 +204,7 @@ func (h *Handler) putRegistryScanningConfiguration(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) getRegistryScanningConfiguration(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[registryScanManager](h, w, "registry scanning configuration not supported")
+	mgr, ok := assertMgr[crdriver.RegistryScanning](h, w, "registry scanning configuration not supported")
 	if !ok {
 		return
 	}
@@ -268,7 +222,7 @@ func (h *Handler) getRegistryScanningConfiguration(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) putAccountSetting(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[accountSettingManager](h, w, "account settings not supported")
+	mgr, ok := assertMgr[crdriver.RegistryAccountSettings](h, w, "account settings not supported")
 	if !ok {
 		return
 	}
@@ -292,7 +246,7 @@ func (h *Handler) putAccountSetting(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) getAccountSetting(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := assertMgr[accountSettingManager](h, w, "account settings not supported")
+	mgr, ok := assertMgr[crdriver.RegistryAccountSettings](h, w, "account settings not supported")
 	if !ok {
 		return
 	}

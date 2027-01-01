@@ -4,10 +4,14 @@ package sshpublickeys
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -32,7 +36,7 @@ func New(c computedriver.Compute) *Handler {
 	return &Handler{compute: c}
 }
 
-func (*Handler) Matches(r *http.Request) bool {
+func (*Handler) claims(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -41,10 +45,15 @@ func (*Handler) Matches(r *http.Request) bool {
 	return rp.Provider == providerName && rp.ResourceType == resourceType
 }
 
+// Routes declares the ARM resource types the handler serves.
+func (h *Handler) Routes() []server.Route {
+	return server.ARMRoutes(providerName, h.claims, resourceType)
+}
+
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "malformed ARM path"))
 		return
 	}
 
@@ -73,16 +82,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.delete(w, r, rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 	}
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodGet {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method+" "+r.URL.Path)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method+" "+r.URL.Path))
 
 		return
 	}
@@ -119,7 +126,7 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if rp.ResourceGroup == "" {
-		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidPath, "missing resourceGroups segment"))
 		return
 	}
 
@@ -129,20 +136,27 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	cfg := computedriver.KeyPairConfig{
-		Name:    rp.ResourceName,
-		KeyType: "rsa",
-		Tags:    mergeTags(req.Tags, rp.ResourceName, req.Properties.PublicKey, rp.ResourceGroup, rp.Subscription),
-	}
-
 	// ARM CreateOrUpdate is idempotent: a repeated PUT replaces the resource
-	// in place rather than failing with AlreadyExists. Names are unique per
-	// resource group, so only this group's key is replaced.
-	if _, err := h.find(r.Context(), rp); err == nil {
-		_ = h.deleteKey(r.Context(), rp)
+	// rather than failing with AlreadyExists. Names are unique per resource
+	// group, so only this group's key is replaced. The whole decision —
+	// create or replace, and validating any carried publicKey before
+	// mutating — is one provider operation; the handler only translates.
+	scoped, scopedErr := h.keys()
+	if scopedErr != nil {
+		azurearm.WriteCErr(w, scopedErr)
+		return
 	}
 
-	key, err := h.compute.CreateKeyPair(r.Context(), cfg)
+	var publicKey *string
+
+	if req.Properties.PublicKey != "" {
+		publicKey = &req.Properties.PublicKey
+	}
+
+	key, err := scoped.CreateOrUpdateKeyPairScoped(
+		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, publicKey,
+		mergeTags(req.Tags, rp.ResourceName, req.Properties.PublicKey, rp.ResourceGroup, rp.Subscription),
+	)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -171,7 +185,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	updater, ok := h.compute.(computedriver.AzureSSHKeyUpdater)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented", "sshPublicKeys update not supported")
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "sshPublicKeys update not supported"))
 		return
 	}
 
@@ -188,10 +202,17 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	}
 
 	// PATCH semantics: an omitted publicKey keeps the current key material; an
-	// omitted tags object keeps the current tags.
+	// omitted tags object keeps the current tags. The resolved key still goes
+	// into the merged tags, but only a key the request carries is passed for
+	// update: a nil update leaves the stored material alone (and is not
+	// re-validated against a provider-minted placeholder key).
 	publicKey := tagOr(existing.Tags, publicKeyTag, existing.PublicKey)
+
+	var keyUpdate *string
+
 	if req.Properties.PublicKey != "" {
 		publicKey = req.Properties.PublicKey
+		keyUpdate = &publicKey
 	}
 
 	userTags := stripInternalTags(existing.Tags)
@@ -202,10 +223,10 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 	merged := mergeTags(userTags, rp.ResourceName, publicKey, rp.ResourceGroup, rp.Subscription)
 
 	var updated *computedriver.KeyPairInfo
-	if s, ok := h.compute.(scopedSSHKeys); ok {
-		updated, err = s.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, &publicKey, merged)
+	if s, ok := h.compute.(computedriver.AzureScopedSSHKeys); ok {
+		updated, err = s.UpdateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, keyUpdate, merged)
 	} else {
-		updated, err = updater.UpdateKeyPair(r.Context(), rp.ResourceName, &publicKey, merged)
+		updated, err = updater.UpdateKeyPair(r.Context(), rp.ResourceName, keyUpdate, merged)
 	}
 
 	if err != nil {
@@ -250,31 +271,20 @@ func (h *Handler) delete(w http.ResponseWriter, r *http.Request, rp azurearm.Res
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) generateKeyPair(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	if r.Method != http.MethodPost {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"not implemented: "+r.Method)
+		azurearm.WriteCErr(w, cerrors.New(cerrors.Unimplemented, "not implemented: "+r.Method))
 
 		return
 	}
 
-	gen, ok := h.compute.(computedriver.KeyPairGenerator)
-	if !ok {
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"generateKeyPair not supported")
+	// The body is optional, and so is the type in it.
+	var req generateKeyPairRequest
 
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		azurearm.WriteCErr(w, cerrors.NewReason(cerrors.InvalidArgument, azurearm.ReasonInvalidRequestContent, err.Error()))
 		return
 	}
 
-	var (
-		key *computedriver.KeyPairInfo
-		err error
-	)
-
-	if s, ok := h.compute.(scopedSSHKeys); ok {
-		key, err = s.GenerateKeyPairScoped(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	} else {
-		key, err = gen.GenerateKeyPair(r.Context(), rp.ResourceName)
-	}
-
+	key, err := h.newKeyPair(r.Context(), rp, req.EncryptionType)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
@@ -287,55 +297,55 @@ func (h *Handler) generateKeyPair(w http.ResponseWriter, r *http.Request, rp azu
 	})
 }
 
-// scopedSSHKeys is the per-resource-group key surface of the Azure compute
-// provider. SSH public key names are unique per resource group, so the wire
-// resolves through it when the backend supports it.
-type scopedSSHKeys interface {
-	GetKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (*computedriver.KeyPairInfo, error)
-	UpdateKeyPairScoped(
-		ctx context.Context, subscription, resourceGroup, name string, publicKey *string, tags map[string]string,
-	) (*computedriver.KeyPairInfo, error)
-	GenerateKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) (*computedriver.KeyPairInfo, error)
-	DeleteKeyPairScoped(ctx context.Context, subscription, resourceGroup, name string) error
+// newKeyPair generates a key pair of the given type, or of the default type if
+// there is none.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) newKeyPair(ctx context.Context, rp azurearm.ResourcePath, encryptionType string) (*computedriver.KeyPairInfo, error) {
+	if s, ok := h.compute.(computedriver.AzureScopedSSHKeys); ok {
+		if encryptionType == "" {
+			return s.GenerateKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+		}
+
+		return s.GenerateKeyPairOfType(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName, encryptionType)
+	}
+
+	gen, ok := h.compute.(computedriver.KeyPairGenerator)
+	if !ok || encryptionType != "" {
+		return nil, cerrors.New(cerrors.Unimplemented, "generateKeyPair not supported")
+	}
+
+	return gen.GenerateKeyPair(ctx, rp.ResourceName)
+}
+
+// keys returns the calls that name a key within its resource group.
+func (h *Handler) keys() (computedriver.AzureScopedSSHKeys, error) {
+	s, ok := h.compute.(computedriver.AzureScopedSSHKeys)
+	if !ok {
+		return nil, cerrors.New(cerrors.Unimplemented, "sshPublicKeys are not supported")
+	}
+
+	return s, nil
 }
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) find(ctx context.Context, rp azurearm.ResourcePath) (*computedriver.KeyPairInfo, error) {
-	if s, ok := h.compute.(scopedSSHKeys); ok {
-		return s.GetKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	}
-
-	return findKeyByName(ctx, h.compute, rp.ResourceGroup, rp.ResourceName)
-}
-
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) deleteKey(ctx context.Context, rp azurearm.ResourcePath) error {
-	if s, ok := h.compute.(scopedSSHKeys); ok {
-		return s.DeleteKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	}
-
-	return h.compute.DeleteKeyPair(ctx, rp.ResourceName)
-}
-
-func findKeyByName(ctx context.Context, c computedriver.Compute, resourceGroup, name string) (*computedriver.KeyPairInfo, error) {
-	keys, err := c.DescribeKeyPairs(ctx, nil)
+	s, err := h.keys()
 	if err != nil {
 		return nil, err
 	}
 
-	for i := range keys {
-		if tagOr(keys[i].Tags, armNameTag, keys[i].Name) != name {
-			continue
-		}
+	return s.GetKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+}
 
-		if resourceGroup != "" && tagOr(keys[i].Tags, rgTag, "") != resourceGroup {
-			continue
-		}
-
-		return &keys[i], nil
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) deleteKey(ctx context.Context, rp azurearm.ResourcePath) error {
+	s, err := h.keys()
+	if err != nil {
+		return err
 	}
 
-	return nil, cerrors.Newf(cerrors.NotFound, "sshPublicKey %s not found", name)
+	return s.DeleteKeyPairScoped(ctx, rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -364,10 +374,19 @@ func toSSHKeyResponse(key *computedriver.KeyPairInfo, rp azurearm.ResourcePath, 
 // the cloudemu-internal name, resource-group, and public-key tags.
 const extraSlots = 3
 
+// mergeTags copies the caller-visible tags in and then sets the internal
+// cloudemu: tags from the request itself. Internal tags present in the
+// caller input are ignored: they are set only here, from the explicit
+// arguments, so a user-supplied cloudemu:publicKey (or name/resource-group/
+// subscription tag) can never become stored state.
 func mergeTags(in map[string]string, name, publicKey, resourceGroup, subscription string) map[string]string {
 	out := make(map[string]string, len(in)+extraSlots)
 
 	for k, v := range in {
+		if isInternalTag(k) {
+			continue
+		}
+
 		out[k] = v
 	}
 
@@ -396,6 +415,13 @@ func tagOr(m map[string]string, key, fallback string) string {
 	return fallback
 }
 
+// isInternalTag reports whether key is one of the cloudemu: tags that record
+// request-derived state on a key pair. Callers never set them directly:
+// mergeTags sets them from the request, stripInternalTags hides them.
+func isInternalTag(key string) bool {
+	return key == armNameTag || key == publicKeyTag || key == rgTag || key == subTag
+}
+
 func stripInternalTags(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
@@ -404,7 +430,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag || k == publicKeyTag || k == rgTag || k == subTag {
+		if isInternalTag(k) {
 			continue
 		}
 

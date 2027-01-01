@@ -4,6 +4,10 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+	"strconv"
+	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -27,6 +31,7 @@ type eventSubscriptionXML struct {
 type eventXML struct {
 	SourceIdentifier string   `xml:"SourceIdentifier,omitempty"`
 	SourceType       string   `xml:"SourceType,omitempty"`
+	SourceArn        string   `xml:"SourceArn,omitempty"`
 	Message          string   `xml:"Message,omitempty"`
 	EventCategories  []string `xml:"EventCategories>EventCategory,omitempty"`
 	Date             string   `xml:"Date,omitempty"`
@@ -81,6 +86,7 @@ type describeEventsResponse struct {
 }
 
 type eventsList struct {
+	Marker string     `xml:"Marker,omitempty"`
 	Events []eventXML `xml:"Events>Event"`
 }
 
@@ -231,9 +237,13 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	events, err := store.DescribeEvents(r.Context(),
-		r.Form.Get("SourceType"), r.Form.Get("SourceIdentifier"),
-		awsquery.ListStrings(r.Form, "EventCategories.EventCategory"))
+	in, err := parseDescribeEventsInput(r.Form)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	events, marker, err := store.DescribeEvents(r.Context(), in)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -244,6 +254,7 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 		out = append(out, eventXML{
 			SourceIdentifier: e.SourceIdentifier,
 			SourceType:       e.SourceType,
+			SourceArn:        e.SourceARN,
 			Message:          e.Message,
 			EventCategories:  e.EventCategories,
 			Date:             e.Date.UTC().Format("2006-01-02T15:04:05.000Z"),
@@ -252,7 +263,7 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 
 	awsquery.WriteXMLResponse(w, describeEventsResponse{
 		Xmlns:    Namespace,
-		Result:   eventsList{Events: out},
+		Result:   eventsList{Marker: marker, Events: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -290,4 +301,67 @@ func enabledDefaultTrue(form url.Values) bool {
 	}
 
 	return formBool(form.Get("Enabled"))
+}
+
+// parseDescribeEventsInput reads the DescribeEvents filters. A malformed
+// number or timestamp is an InvalidParameterValue.
+func parseDescribeEventsInput(form url.Values) (rdsdriver.DescribeEventsInput, error) {
+	in := rdsdriver.DescribeEventsInput{
+		SourceType:       form.Get("SourceType"),
+		SourceIdentifier: form.Get("SourceIdentifier"),
+		EventCategories:  awsquery.ListStrings(form, "EventCategories.EventCategory"),
+		Marker:           form.Get("Marker"),
+	}
+
+	var err error
+
+	if in.StartTime, err = parseEventTime(form, "StartTime"); err != nil {
+		return in, err
+	}
+
+	if in.EndTime, err = parseEventTime(form, "EndTime"); err != nil {
+		return in, err
+	}
+
+	if in.Duration, err = parseEventInt(form, "Duration"); err != nil {
+		return in, err
+	}
+
+	in.MaxRecords, err = parseEventInt(form, "MaxRecords")
+
+	return in, err
+}
+
+func parseEventInt(form url.Values, key string) (int, error) {
+	v := form.Get(key)
+	if v == "" {
+		return 0, nil
+	}
+
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for %s: %s", key, v)
+	}
+
+	return n, nil
+}
+
+// eventTimeLayouts are the ISO 8601 forms accepted for StartTime/EndTime.
+//
+//nolint:gochecknoglobals // static lookup table
+var eventTimeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04Z", "2006-01-02T15:04:05Z", time.DateOnly}
+
+func parseEventTime(form url.Values, key string) (time.Time, error) {
+	v := form.Get(key)
+	if v == "" {
+		return time.Time{}, nil
+	}
+
+	for _, layout := range eventTimeLayouts {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t.UTC(), nil
+		}
+	}
+
+	return time.Time{}, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for %s: %s", key, v)
 }

@@ -22,7 +22,7 @@ func TestSDKGetDeleteMarkerVersion(t *testing.T) {
 	mustCreateBucket(t, client, "dmb")
 
 	if _, err := client.PutBucketVersioning(ctx, &awss3.PutBucketVersioningInput{
-		Bucket: aws.String("dmb"),
+		Bucket:                  aws.String("dmb"),
 		VersioningConfiguration: &types.VersioningConfiguration{Status: types.BucketVersioningStatusEnabled},
 	}); err != nil {
 		t.Fatalf("PutBucketVersioning: %v", err)

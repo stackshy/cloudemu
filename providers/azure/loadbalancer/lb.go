@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/containers"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -21,6 +22,8 @@ const defaultIdleTimeoutSec = 60
 
 // Mock is an in-memory mock implementation of the Azure Load Balancer service.
 type Mock struct {
+	containers.Reporter
+
 	lbs       *memstore.Store[driver.LBInfo]
 	tgs       *memstore.Store[driver.TargetGroupInfo]
 	listeners *memstore.Store[driver.ListenerInfo]
@@ -30,6 +33,8 @@ type Mock struct {
 	// (resourceGroup, name).
 	azureLBs *memstore.Store[driver.AzureLoadBalancer]
 	opts     *config.Options
+	// nics is where pool members come from; nil until the factory wires it.
+	nics NetworkInterfaces
 
 	healthMu sync.RWMutex
 	health   map[string]map[string]*driver.TargetHealth // tgARN -> targetID -> health
@@ -61,7 +66,13 @@ func (m *Mock) CreateLoadBalancer(_ context.Context, cfg driver.LBConfig) (*driv
 	}
 
 	id := idgen.GenerateID("azlb-")
-	arn := idgen.AzureID(m.opts.AccountID, "cloud-mock", "Microsoft.Network", "loadBalancers", cfg.Name)
+
+	rg := cfg.ResourceGroup
+	if rg == "" {
+		rg = "cloud-mock"
+	}
+
+	arn := idgen.AzureID(m.opts.AccountID, rg, "Microsoft.Network", "loadBalancers", cfg.Name)
 	dnsName := fmt.Sprintf("%s.%s.cloudapp.azure.com", cfg.Name, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))

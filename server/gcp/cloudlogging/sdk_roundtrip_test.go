@@ -11,6 +11,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
@@ -19,10 +20,15 @@ const testProject = "demo"
 func newLoggingService(t *testing.T) *logging.Service {
 	t.Helper()
 
-	cloud := cloudemu.NewGCP()
-	srv := gcpserver.New(gcpserver.Drivers{CloudLogging: cloud.CloudLogging})
+	cloud := cloudemu.NewGCP(config.WithGCPProjects(testProject))
 
-	ts := httptest.NewServer(srv)
+	return newLoggingServiceFor(t, gcpserver.Drivers{CloudLogging: cloud.CloudLogging, Operations: cloud.Operations})
+}
+
+func newLoggingServiceFor(t *testing.T, drivers gcpserver.Drivers) *logging.Service {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.New(drivers))
 	t.Cleanup(ts.Close)
 
 	svc, err := logging.NewService(context.Background(),
@@ -182,12 +188,21 @@ func TestSDKCloudLoggingErrors(t *testing.T) {
 	svc := newLoggingService(t)
 	ctx := context.Background()
 
-	// Listing entries for a log that was never written is a not-found.
-	_, err := svc.Entries.List(&logging.ListLogEntriesRequest{
+	// A filter on a log that was never written matches nothing.
+	resp, err := svc.Entries.List(&logging.ListLogEntriesRequest{
 		ResourceNames: []string{"projects/" + testProject},
 		Filter:        `logName="projects/` + testProject + `/logs/missing"`,
 	}).Context(ctx).Do()
-	if err == nil {
-		t.Fatal("Entries.List(missing log): want error, got nil")
+	if err != nil {
+		t.Fatalf("Entries.List(missing log): %v", err)
+	}
+
+	if len(resp.Entries) != 0 {
+		t.Fatalf("Entries.List(missing log) = %d entries, want 0", len(resp.Entries))
+	}
+
+	// resourceNames is required.
+	if _, err := svc.Entries.List(&logging.ListLogEntriesRequest{}).Context(ctx).Do(); err == nil {
+		t.Fatal("Entries.List without resourceNames: want error, got nil")
 	}
 }

@@ -3,6 +3,7 @@ package vertexai
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
@@ -20,7 +21,7 @@ func featurestoreJSON(f *driver.Featurestore) map[string]any {
 }
 
 func (h *Handler) serveFeaturestores(w http.ResponseWriter, r *http.Request, p *vPath) {
-	if p.subRes == "entityTypes" {
+	if p.subRes == entityTypesColl {
 		h.serveEntityTypes(w, r, p)
 
 		return
@@ -192,7 +193,7 @@ func (h *Handler) entityTypeAction(w http.ResponseWriter, r *http.Request, name,
 	case "writeFeatureValues":
 		h.writeFeatureValues(w, r, name)
 	default:
-		writeError(w, http.StatusNotFound, "notFound", "unknown entityType action: "+action)
+		writeCErr(w, cerrors.New(cerrors.NotFound, "unknown entityType action: "+action))
 	}
 }
 

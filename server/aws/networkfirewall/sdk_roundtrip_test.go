@@ -6,14 +6,13 @@ import (
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	awsconfig "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/networkfirewall"
 	nftypes "github.com/aws/aws-sdk-go-v2/service/networkfirewall/types"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/internal/sdkconfig"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -25,15 +24,31 @@ func newClient(t *testing.T) *networkfirewall.Client {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
-		awsconfig.WithRegion("us-east-1"),
-		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-	)
-	require.NoError(t, err)
+	cfg := sdkconfig.AWS("", "us-east-1", "test", "test", "")
 
 	return networkfirewall.NewFromConfig(cfg, func(o *networkfirewall.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
 	})
+}
+
+// policyToken reads the current update token of a firewall policy.
+func policyToken(t *testing.T, c *networkfirewall.Client, name string) *string {
+	t.Helper()
+
+	d, err := c.DescribeFirewallPolicy(context.Background(), &networkfirewall.DescribeFirewallPolicyInput{FirewallPolicyName: aws.String(name)})
+	require.NoError(t, err)
+
+	return d.UpdateToken
+}
+
+// ruleGroupToken reads the current update token of a rule group.
+func ruleGroupToken(t *testing.T, c *networkfirewall.Client, name string, typ nftypes.RuleGroupType) *string {
+	t.Helper()
+
+	d, err := c.DescribeRuleGroup(context.Background(), &networkfirewall.DescribeRuleGroupInput{RuleGroupName: aws.String(name), Type: typ})
+	require.NoError(t, err)
+
+	return d.UpdateToken
 }
 
 func TestSDKNetworkFirewall(t *testing.T) {
@@ -222,7 +237,7 @@ func TestSDKUpdateFirewallPolicy(t *testing.T) {
 
 	_, err = client.UpdateFirewallPolicy(ctx, &networkfirewall.UpdateFirewallPolicyInput{
 		FirewallPolicyName: aws.String("pol-upd"),
-		UpdateToken:        aws.String("00000000-0000-0000-0000-000000000000"),
+		UpdateToken:        policyToken(t, client, "pol-upd"),
 		Description:        aws.String("updated"),
 		FirewallPolicy: &nftypes.FirewallPolicy{
 			StatelessDefaultActions:         []string{"aws:drop"},
@@ -256,7 +271,7 @@ func TestSDKUpdateRuleGroup(t *testing.T) {
 	_, err = client.UpdateRuleGroup(ctx, &networkfirewall.UpdateRuleGroupInput{
 		RuleGroupName: aws.String("rg-upd"),
 		Type:          nftypes.RuleGroupTypeStateful,
-		UpdateToken:   aws.String("00000000-0000-0000-0000-000000000000"),
+		UpdateToken:   ruleGroupToken(t, client, "rg-upd", nftypes.RuleGroupTypeStateful),
 		Description:   aws.String("after"),
 	})
 	require.NoError(t, err)
@@ -338,7 +353,7 @@ func TestSDKCreateRuleGroupWithRules(t *testing.T) {
 	_, err = client.UpdateRuleGroup(ctx, &networkfirewall.UpdateRuleGroupInput{
 		RuleGroupName: aws.String("rg-stateful"),
 		Type:          nftypes.RuleGroupTypeStateful,
-		UpdateToken:   aws.String("00000000-0000-0000-0000-000000000000"),
+		UpdateToken:   ruleGroupToken(t, client, "rg-stateful", nftypes.RuleGroupTypeStateful),
 		RuleGroup: &nftypes.RuleGroup{
 			RulesSource: &nftypes.RulesSource{
 				RulesString: aws.String(`drop tcp any any -> any any (msg:"blocked"; sid:2;)`),
@@ -407,7 +422,7 @@ func TestSDKFirewallPolicyRuleGroupReferences(t *testing.T) {
 	// UpdateFirewallPolicy with a different reference set round-trips too.
 	_, err = client.UpdateFirewallPolicy(ctx, &networkfirewall.UpdateFirewallPolicyInput{
 		FirewallPolicyName: aws.String("pol-refs"),
-		UpdateToken:        aws.String("00000000-0000-0000-0000-000000000000"),
+		UpdateToken:        policyToken(t, client, "pol-refs"),
 		FirewallPolicy: &nftypes.FirewallPolicy{
 			StatelessDefaultActions:         []string{"aws:forward_to_sfe"},
 			StatelessFragmentDefaultActions: []string{"aws:forward_to_sfe"},

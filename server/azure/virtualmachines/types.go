@@ -1,5 +1,10 @@
 package virtualmachines
 
+import (
+	"encoding/json"
+	"strings"
+)
+
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
 //
 // We model the minimum surface needed for SDK clients to decode responses
@@ -75,6 +80,11 @@ type vmRequestProps struct {
 	// AvailabilitySet must name an existing availability set; the reference
 	// itself is echoed back by the property overlay.
 	AvailabilitySet *subResource `json:"availabilitySet,omitempty"`
+	// ProximityPlacementGroup must name an existing proximity placement group
+	// in the VM's location.
+	ProximityPlacementGroup *subResource `json:"proximityPlacementGroup,omitempty"`
+	// VirtualMachineScaleSet makes the VM a Flex scale-set member.
+	VirtualMachineScaleSet *subResource `json:"virtualMachineScaleSet,omitempty"`
 }
 
 // subResource is an ARM {"id": ...} reference.
@@ -142,14 +152,6 @@ type imageReference struct {
 	Version   string `json:"version,omitempty"`
 }
 
-type networkProfile struct {
-	NetworkInterfaces []networkInterfaceRef `json:"networkInterfaces,omitempty"`
-}
-
-type networkInterfaceRef struct {
-	ID string `json:"id,omitempty"`
-}
-
 type osProfile struct {
 	ComputerName  string `json:"computerName,omitempty"`
 	AdminUsername string `json:"adminUsername,omitempty"`
@@ -158,6 +160,42 @@ type osProfile struct {
 	// driver's InstanceConfig.UserData (base64-decoded) so a real compute engine
 	// runs it as the boot script.
 	CustomData string `json:"customData,omitempty"`
+	// computerNameSet and adminUsernameSet record that the JSON body named the
+	// field. An omitted field and an explicit empty string both decode as "".
+	computerNameSet  bool
+	adminUsernameSet bool
+}
+
+// UnmarshalJSON keeps an omitted osProfile name distinct from an explicit
+// empty string, so PATCH can refuse the empty string and leave an omitted
+// field unchanged.
+func (o *osProfile) UnmarshalJSON(data []byte) error {
+	type plain osProfile
+
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+
+	*o = osProfile(decoded)
+	// encoding/json matches these keys without regard to case, so presence
+	// has to accept the same spellings the decoder accepts.
+	for key := range fields {
+		if strings.EqualFold(key, "computerName") {
+			o.computerNameSet = true
+		}
+
+		if strings.EqualFold(key, "adminUsername") {
+			o.adminUsernameSet = true
+		}
+	}
+
+	return nil
 }
 
 // bootDiagnosticsDataResult is the ARM response for
@@ -209,6 +247,7 @@ type instanceViewStatus struct {
 	Code          string `json:"code"`
 	Level         string `json:"level"`
 	DisplayStatus string `json:"displayStatus"`
+	Message       string `json:"message,omitempty"`
 }
 
 // instanceViewResponse is the ARM VirtualMachineInstanceView returned by

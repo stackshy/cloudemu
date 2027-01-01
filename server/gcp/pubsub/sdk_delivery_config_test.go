@@ -15,11 +15,11 @@ func TestSDKPubSubBigQuerySubscriptionRoundTrip(t *testing.T) {
 	svc := newSDKService(t)
 	ctx := context.Background()
 
-	mustTopic(t, svc, "projects/demo/topics/bq")
+	mustTopic(t, svc, "projects/demo/topics/bq-id")
 
 	_, err := svc.Projects.Subscriptions.Create("projects/demo/subscriptions/bq-sub",
 		&pubsubv1.Subscription{
-			Topic: "projects/demo/topics/bq",
+			Topic: "projects/demo/topics/bq-id",
 			BigqueryConfig: &pubsubv1.BigQueryConfig{
 				Table:          "my-project.my_dataset.my_table",
 				UseTopicSchema: true,

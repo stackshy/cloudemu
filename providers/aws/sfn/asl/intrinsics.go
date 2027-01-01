@@ -3,13 +3,14 @@ package asl
 import (
 	"crypto/rand"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"strings"
 )
 
-// evalIntrinsic evaluates a first-wave intrinsic invocation such as
-// States.Format('{}', $.x). Supported: Format, Array, ArrayGetItem, StringToJson,
-// JsonToString, UUID. Unsupported intrinsics fail loudly.
+// evalIntrinsic evaluates an intrinsic invocation such as States.Format('{}', $.x).
+// Every documented intrinsic is supported; a failure inside one (bad argument
+// count or type, out-of-range index, invalid JSON) is States.IntrinsicFailure.
 func (it *interp) evalIntrinsic(expr string, input any) (any, error) {
 	name, argsStr, err := splitIntrinsic(expr)
 	if err != nil {
@@ -21,22 +22,22 @@ func (it *interp) evalIntrinsic(expr string, input any) (any, error) {
 		return nil, err
 	}
 
-	switch name {
-	case "States.Format":
-		return intrinsicFormat(args)
-	case "States.Array":
-		return args, nil
-	case "States.ArrayGetItem":
-		return intrinsicArrayGetItem(args)
-	case "States.StringToJson":
-		return intrinsicStringToJSON(args)
-	case "States.JsonToString":
-		return intrinsicJSONToString(args)
-	case "States.UUID":
-		return newUUID(), nil
-	default:
-		return nil, aslErrf("unsupported intrinsic function %q", name)
+	fn := intrinsicTable()[name]
+	if fn == nil {
+		return nil, &stateError{Code: errIntrinsic, Cause: fmt.Sprintf("unsupported intrinsic function %q", name)}
 	}
+
+	out, err := fn(args)
+	if err != nil {
+		var se *stateError
+		if stderrors.As(err, &se) {
+			return nil, err
+		}
+
+		return nil, &stateError{Code: errIntrinsic, Cause: err.Error()}
+	}
+
+	return out, nil
 }
 
 // splitIntrinsic separates "States.Func(args...)" into its name and argument

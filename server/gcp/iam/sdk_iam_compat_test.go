@@ -483,13 +483,13 @@ func TestSDKGCPIAMListPagination(t *testing.T) {
 
 	// Roles carry a populated etag.
 	if _, err := svc.Projects.Roles.Create("projects/"+testProject, &iamv1.CreateRoleRequest{
-		RoleId: "etag-role",
+		RoleId: "etag_role",
 		Role:   &iamv1.Role{Title: "Etag Role", Stage: "GA"},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create role: %v", err)
 	}
 
-	got, err := svc.Projects.Roles.Get("projects/" + testProject + "/roles/etag-role").Context(ctx).Do()
+	got, err := svc.Projects.Roles.Get("projects/" + testProject + "/roles/etag_role").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get role: %v", err)
 	}

@@ -6,11 +6,17 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/aws/cloudwatch"
 	"github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+)
+
+const (
+	testPattern   = `{"source":["my.app"]}`
+	testTargetARN = "arn:aws:sqs:us-east-1:123:my-queue"
 )
 
 func newTestMock() (*Mock, *config.FakeClock) {
@@ -32,7 +38,7 @@ func createTestRule(t *testing.T, m *Mock, busName, ruleName string) {
 
 	_, err := m.PutRule(context.Background(), &driver.RuleConfig{
 		Name:     ruleName,
-		EventBus: busName,
+		EventBus: busName, EventPattern: testPattern,
 	})
 	require.NoError(t, err)
 }
@@ -205,7 +211,7 @@ func TestPutRule(t *testing.T) {
 	}{
 		{
 			name: "success on default bus",
-			cfg:  driver.RuleConfig{Name: "my-rule"},
+			cfg:  driver.RuleConfig{Name: "my-rule", EventPattern: testPattern},
 		},
 		{
 			name: "success with description and pattern",
@@ -217,16 +223,16 @@ func TestPutRule(t *testing.T) {
 		},
 		{
 			name:      "empty name",
-			cfg:       driver.RuleConfig{},
+			cfg:       driver.RuleConfig{EventPattern: testPattern},
 			expectErr: true,
 		},
 		{
 			name: "disabled rule",
-			cfg:  driver.RuleConfig{Name: "disabled-rule", State: "DISABLED"},
+			cfg:  driver.RuleConfig{Name: "disabled-rule", State: "DISABLED", EventPattern: testPattern},
 		},
 		{
 			name:      "bus not found",
-			cfg:       driver.RuleConfig{Name: "orphan-rule", EventBus: "nonexistent"},
+			cfg:       driver.RuleConfig{Name: "orphan-rule", EventBus: "nonexistent", EventPattern: testPattern},
 			expectErr: true,
 		},
 	}
@@ -384,7 +390,7 @@ func TestEnableDisableRule(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "toggle-rule"})
+	_, err := m.PutRule(ctx, &driver.RuleConfig{Name: "toggle-rule", EventPattern: testPattern})
 	require.NoError(t, err)
 
 	t.Run("disable rule", func(t *testing.T) {
@@ -463,17 +469,124 @@ func TestPutTargets(t *testing.T) {
 
 	t.Run("rule not found", func(t *testing.T) {
 		err := m.PutTargets(ctx, "", "nonexistent", []driver.Target{
-			{ID: "t1", ARN: "arn"},
+			{ID: "t1", ARN: testTargetARN},
 		})
-		require.Error(t, err)
+		require.True(t, cerrors.IsNotFound(err), "got %v", err)
+		assert.Contains(t, err.Error(), `rule "nonexistent" not found`)
 	})
 
 	t.Run("bus not found", func(t *testing.T) {
 		err := m.PutTargets(ctx, "nonexistent", "my-rule", []driver.Target{
-			{ID: "t1", ARN: "arn"},
+			{ID: "t1", ARN: testTargetARN},
 		})
-		require.Error(t, err)
+		require.True(t, cerrors.IsNotFound(err), "got %v", err)
+		assert.Contains(t, err.Error(), `event bus "nonexistent" not found`)
 	})
+}
+
+func TestPutTargetsRejectsInvalidARN(t *testing.T) {
+	for _, arn := range []string{
+		"not-an-arn", "arn", "", "arn:aws:sqs:us-east-1:123", "arn:aws:sqs:us-east-1:123:",
+		"arn::sqs:us-east-1:123:q", "arn:aws::us-east-1:123:q", "urn:aws:sqs:us-east-1:123:q",
+	} {
+		t.Run(arn, func(t *testing.T) {
+			m, _ := newTestMock()
+			createTestRule(t, m, "", "my-rule")
+
+			err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "bad", ARN: arn}})
+			require.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+			assert.Empty(t, targetARNs(t, m, "my-rule"))
+		})
+	}
+
+	t.Run("valid target in the same request is not stored", func(t *testing.T) {
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "good", ARN: testTargetARN},
+			{ID: "bad", ARN: "not-an-arn"},
+		})
+		require.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+		assert.Empty(t, targetARNs(t, m, "my-rule"))
+	})
+}
+
+func TestPutTargetsLimit(t *testing.T) {
+	const updatedARN = "arn:aws:lambda:us-east-1:123:function:updated"
+
+	full := map[string]string{
+		"t1": testTargetARN, "t2": testTargetARN, "t3": testTargetARN, "t4": testTargetARN, "t5": testTargetARN,
+	}
+
+	setup := func(t *testing.T) *Mock {
+		t.Helper()
+
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		for id, arn := range full {
+			require.NoError(t, m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: id, ARN: arn}}))
+		}
+
+		return m
+	}
+
+	t.Run("sixth target is refused", func(t *testing.T) {
+		m := setup(t)
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "t6", ARN: testTargetARN}})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Equal(t, full, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("update in a refused request is not stored", func(t *testing.T) {
+		m := setup(t)
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "t1", ARN: updatedARN},
+			{ID: "t6", ARN: testTargetARN},
+		})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Equal(t, full, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("six targets in one request are refused", func(t *testing.T) {
+		m, _ := newTestMock()
+		createTestRule(t, m, "", "my-rule")
+
+		err := m.PutTargets(context.Background(), "", "my-rule", []driver.Target{
+			{ID: "t1", ARN: testTargetARN}, {ID: "t2", ARN: testTargetARN}, {ID: "t3", ARN: testTargetARN},
+			{ID: "t4", ARN: testTargetARN}, {ID: "t5", ARN: testTargetARN}, {ID: "t6", ARN: testTargetARN},
+		})
+		require.Equal(t, cerrors.ResourceExhausted, cerrors.GetCode(err), "got %v", err)
+		assert.Empty(t, targetARNs(t, m, "my-rule"))
+	})
+
+	t.Run("existing target can be updated", func(t *testing.T) {
+		m := setup(t)
+
+		require.NoError(t, m.PutTargets(context.Background(), "", "my-rule", []driver.Target{{ID: "t1", ARN: updatedARN}}))
+
+		got := targetARNs(t, m, "my-rule")
+		assert.Len(t, got, 5)
+		assert.Equal(t, updatedARN, got["t1"])
+	})
+}
+
+// targetARNs returns the ARN of each target of a rule on the default bus, by ID.
+func targetARNs(t *testing.T, m *Mock, rule string) map[string]string {
+	t.Helper()
+
+	targets, err := m.ListTargets(context.Background(), "", rule)
+	require.NoError(t, err)
+
+	arns := make(map[string]string, len(targets))
+	for i := range targets {
+		arns[targets[i].ID] = targets[i].ARN
+	}
+
+	return arns
 }
 
 func TestRemoveTargets(t *testing.T) {
@@ -533,13 +646,16 @@ func TestPutEvents(t *testing.T) {
 		assert.Equal(t, 2, len(result.EventIDs))
 	})
 
-	t.Run("events to nonexistent bus counted as failures", func(t *testing.T) {
+	t.Run("events to nonexistent bus succeed and are dropped", func(t *testing.T) {
+		// Real EventBridge answers an entry for a missing bus with an EventId
+		// and no error, and drops the event.
 		result, err := m.PutEvents(ctx, []driver.Event{
 			{Source: "my.app", DetailType: "Test", Detail: "{}", EventBus: "nonexistent"},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, 0, result.SuccessCount)
-		assert.Equal(t, 1, result.FailCount)
+		assert.Equal(t, 1, result.SuccessCount)
+		assert.Equal(t, 0, result.FailCount)
+		assert.Len(t, result.EventIDs, 1)
 	})
 
 	t.Run("history stores events", func(t *testing.T) {
@@ -548,16 +664,20 @@ func TestPutEvents(t *testing.T) {
 		assert.Equal(t, 2, len(history))
 	})
 
-	t.Run("mixed success and failure", func(t *testing.T) {
+	t.Run("existing and missing bus in one batch both succeed", func(t *testing.T) {
 		createTestBus(t, m, "custom-bus")
 
 		result, err := m.PutEvents(ctx, []driver.Event{
 			{Source: "my.app", DetailType: "OK", Detail: "{}", EventBus: "custom-bus"},
-			{Source: "my.app", DetailType: "Fail", Detail: "{}", EventBus: "ghost-bus"},
+			{Source: "my.app", DetailType: "Dropped", Detail: "{}", EventBus: "ghost-bus"},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, 1, result.SuccessCount)
-		assert.Equal(t, 1, result.FailCount)
+		assert.Equal(t, 2, result.SuccessCount)
+		assert.Equal(t, 0, result.FailCount)
+
+		history, err := m.GetEventHistory(ctx, "custom-bus", 0)
+		require.NoError(t, err)
+		assert.Len(t, history, 1)
 	})
 
 	t.Run("byte-identical events in one call get unique ids", func(t *testing.T) {
@@ -706,7 +826,7 @@ func TestMatchedRules(t *testing.T) {
 
 	_, err = m.PutRule(ctx, &driver.RuleConfig{
 		Name:         "catch-all-rule",
-		EventPattern: "",
+		EventPattern: `{"source":[{"exists":true}]}`,
 	})
 	require.NoError(t, err)
 

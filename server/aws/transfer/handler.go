@@ -11,12 +11,13 @@ package transfer
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsjson"
 	transferdriver "github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
 
@@ -44,6 +45,15 @@ func New(d transferdriver.Transfer) *Handler {
 		"UpdateUser":          h.updateUser,
 		"DeleteUser":          h.deleteUser,
 		"ListUsers":           h.listUsers,
+		"CreateAccess":        h.createAccess,
+		"DescribeAccess":      h.describeAccess,
+		"UpdateAccess":        h.updateAccess,
+		"DeleteAccess":        h.deleteAccess,
+		"ListAccesses":        h.listAccesses,
+		"CreateWorkflow":      h.createWorkflow,
+		"DescribeWorkflow":    h.describeWorkflow,
+		"DeleteWorkflow":      h.deleteWorkflow,
+		"ListWorkflows":       h.listWorkflows,
 		"ImportSshPublicKey":  h.importSSHPublicKey,
 		"DeleteSshPublicKey":  h.deleteSSHPublicKey,
 		"TagResource":         h.tagResource,
@@ -54,10 +64,12 @@ func New(d transferdriver.Transfer) *Handler {
 	return h
 }
 
-// Matches returns true for Transfer-shaped requests (X-Amz-Target of
-// "TransferService.<Operation>").
-func (*Handler) Matches(r *http.Request) bool {
-	return strings.HasPrefix(r.Header.Get("X-Amz-Target"), targetPrefix)
+// signingName is the SigV4 signing name of the service.
+const signingName = "transfer"
+
+// Routes declares the X-Amz-Target prefix of the service's JSON protocol.
+func (*Handler) Routes() []server.Route {
+	return server.WithCodec(awsjson.RPC(errorTable()), []server.Route{{Service: signingName, Match: server.Match{TargetPrefix: targetPrefix}}})
 }
 
 // ServeHTTP dispatches Transfer operations based on X-Amz-Target.
@@ -70,8 +82,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSONError(w, http.StatusBadRequest, "UnknownOperationException",
-		"unsupported Transfer operation: "+r.Header.Get("X-Amz-Target"))
+	writeErr(w, cerrors.New(cerrors.Unimplemented, "unsupported Transfer operation: "+r.Header.Get("X-Amz-Target")))
 }
 
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
@@ -95,34 +106,6 @@ func dispatch[Req any](
 	wire.WriteJSON(w, out)
 }
 
-// writeErr maps a driver error to the closest Transfer JSON error type. Errors
-// tagged with a specific exception (via driver.APIError) take precedence so a
-// NotFound surfaces as ResourceNotFoundException and never leaks a cerrors code
-// prefix.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	var apiErr *transferdriver.APIError
-	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
-
-		return
-	}
-
-	switch {
-	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExResourceNotFound, msg)
-	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExResourceExists, msg)
-	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExInvalidRequest, msg)
-	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, transferdriver.ExThrottling, msg)
-	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, transferdriver.ExInternalService, msg)
-	}
-}
-
 // IAMService returns the IAM service prefix of the operations this handler
 // serves.
-func (*Handler) IAMService() string { return "transfer" }
+func (*Handler) IAMService() string { return signingName }

@@ -1,0 +1,342 @@
+[codes]
+## writeCErr NotFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## writeCErr AlreadyExists
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "alreadyExists"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "ALREADY_EXISTS"
+  }
+}
+
+## writeCErr InvalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## writeCErr FailedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## writeCErr PermissionDenied
+status: 403
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 403,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "forbidden"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "PERMISSION_DENIED"
+  }
+}
+
+## writeCErr Throttled
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}
+
+## writeCErr Internal
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeCErr Unimplemented
+status: 501
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 501,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notImplemented"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNIMPLEMENTED"
+  }
+}
+
+## writeCErr ResourceExhausted
+status: 429
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 429,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "rateLimitExceeded"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "RESOURCE_EXHAUSTED"
+  }
+}
+
+## writeCErr Unavailable
+status: 503
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 503,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "backendError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAVAILABLE"
+  }
+}
+
+## writeCErr Unauthenticated
+status: 401
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 401,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "authError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "UNAUTHENTICATED"
+  }
+}
+
+## writeCErr Aborted
+status: 409
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 409,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "aborted"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "ABORTED"
+  }
+}
+
+[pairs]
+## gcprest.WriteError 400 failedPrecondition
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "failedPrecondition"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "FAILED_PRECONDITION"
+  }
+}
+
+## gcprest.WriteError 400 invalid
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalid"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 400 invalidArgument
+status: 400
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 400,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "invalidArgument"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INVALID_ARGUMENT"
+  }
+}
+
+## gcprest.WriteError 404 notFound
+status: 404
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 404,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "notFound"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "NOT_FOUND"
+  }
+}
+
+## gcprest.WriteError 405 methodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>"
+  }
+}
+
+## gcprest.WriteError 500 internalError
+status: 500
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 500,
+    "errors": [
+      {
+        "message": "golden \"msg\" & <tag>",
+        "reason": "internalError"
+      }
+    ],
+    "message": "golden \"msg\" & <tag>",
+    "status": "INTERNAL"
+  }
+}
+
+## writeMethodNotAllowed
+status: 405
+Content-Type: application/json
+
+{
+  "error": {
+    "code": 405,
+    "errors": [
+      {
+        "message": "method not allowed",
+        "reason": "methodNotAllowed"
+      }
+    ],
+    "message": "method not allowed"
+  }
+}
+

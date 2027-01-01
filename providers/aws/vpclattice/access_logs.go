@@ -12,8 +12,6 @@ func accessLogSubNotFound(id string) error {
 	return errors.Newf(errors.NotFound, "access log subscription %q not found", id)
 }
 
-func cloneAccessLogSub(a *driver.AccessLogSubscription) driver.AccessLogSubscription { return *a }
-
 func (m *Mock) CreateAccessLogSubscription(
 	_ context.Context, resourceIdentifier, destinationARN, logType string, tags map[string]string,
 ) (*driver.AccessLogSubscription, error) {
@@ -42,7 +40,7 @@ func (m *Mock) CreateAccessLogSubscription(
 	m.accessLogSubs.Set(id, a)
 	m.writeTags(a.ARN, tags)
 
-	out := cloneAccessLogSub(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -58,7 +56,7 @@ func (m *Mock) GetAccessLogSubscription(_ context.Context, identifier string) (*
 		return nil, accessLogSubNotFound(id)
 	}
 
-	out := cloneAccessLogSub(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -71,18 +69,22 @@ func (m *Mock) UpdateAccessLogSubscription(
 
 	id := idFromIdentifier(identifier)
 
-	a, ok := m.accessLogSubs.Get(id)
-	if !ok {
+	var a *driver.AccessLogSubscription
+
+	if found, _ := m.accessLogSubs.Mutate(id, func(p **driver.AccessLogSubscription) error {
+		a = *p
+		if destinationARN != "" {
+			a.DestinationARN = destinationARN
+		}
+
+		a.LastUpdatedAt = m.now()
+
+		return nil
+	}); !found {
 		return nil, accessLogSubNotFound(id)
 	}
 
-	if destinationARN != "" {
-		a.DestinationARN = destinationARN
-	}
-
-	a.LastUpdatedAt = m.now()
-
-	out := cloneAccessLogSub(a)
+	out := *a.Clone()
 
 	return &out, nil
 }
@@ -107,4 +109,8 @@ func (m *Mock) ListAccessLogSubscriptions(_ context.Context) ([]driver.AccessLog
 	defer m.mu.Unlock()
 
 	return sortedValues(m.accessLogSubs.All(), cloneAccessLogSub), nil
+}
+
+func cloneAccessLogSub(x *driver.AccessLogSubscription) driver.AccessLogSubscription {
+	return *x.Clone()
 }

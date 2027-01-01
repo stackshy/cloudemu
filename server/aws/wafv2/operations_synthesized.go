@@ -4,14 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	wafdriver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
 // This file implements WAFv2's read-only catalog and analytics operations. They
 // depend on AWS-managed vendor catalogs (managed rule groups/products, mobile
-// SDK releases, managed rule sets) or on live request traffic and monetization
+// SDK releases) or on live request traffic and monetization
 // data (sampled requests, top-path/revenue statistics, settlement records) that
 // the emulator does not model. Each returns a plausible empty (or, where the SDK
 // requires a value, synthesized) result so SDK/CLI calls succeed and round-trip.
@@ -20,16 +20,6 @@ import (
 const mobileSdkReleaseURLTemplate = "https://waf-mobile-sdk.s3.amazonaws.com/emulated/"
 
 func emptyRaw() []json.RawMessage { return []json.RawMessage{} }
-
-// nonexistentManagedRuleSet reports that a customer-managed rule set is absent.
-// The emulator does not host managed rule sets (those belong to AWS-managed and
-// Marketplace vendors), so Get/Put/Update against them return WAFNonexistent.
-func nonexistentManagedRuleSet(name string) error {
-	return &wafdriver.APIError{
-		Exception: wafdriver.ExNonexistentItem,
-		Err:       cerrors.Newf(cerrors.NotFound, "managed rule set %q not found", name),
-	}
-}
 
 func (h *Handler) describeAllManagedProducts(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *scopeRequest) (any, error) {
@@ -84,30 +74,6 @@ func (h *Handler) listAvailableManagedRuleGroupVersions(w http.ResponseWriter, r
 	})
 }
 
-func (h *Handler) listManagedRuleSets(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *scopeRequest) (any, error) {
-		return listManagedRuleSetsResponse{ManagedRuleSets: emptyRaw()}, nil
-	})
-}
-
-func (h *Handler) getManagedRuleSet(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *getManagedRuleSetRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
-	})
-}
-
-func (h *Handler) putManagedRuleSetVersions(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *putManagedRuleSetVersionsRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
-	})
-}
-
-func (h *Handler) updateManagedRuleSetVersionExpiryDate(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *updateManagedRuleSetVersionExpiryDateRequest) (any, error) {
-		return nil, nonexistentManagedRuleSet(req.Name)
-	})
-}
-
 func (h *Handler) getRateBasedStatementManagedKeys(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(_ *Handler, _ context.Context, _ *refRequest) (any, error) {
 		empty := rateBasedManagedKeysJSON{Addresses: []string{}}
@@ -117,8 +83,28 @@ func (h *Handler) getRateBasedStatementManagedKeys(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) getSampledRequests(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *getSampledRequestsRequest) (any, error) {
-		return getSampledRequestsResponse{SampledRequests: emptyRaw(), TimeWindow: req.TimeWindow}, nil
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getSampledRequestsRequest) (any, error) {
+		in := wafdriver.GetSampledRequestsInput{
+			WebACLARN: req.WebACLArn, RuleMetricName: req.RuleMetricName, Scope: req.Scope, MaxItems: req.MaxItems,
+		}
+
+		if req.TimeWindow != nil {
+			in.StartTime = epochToTime(req.TimeWindow.StartTime)
+			in.EndTime = epochToTime(req.TimeWindow.EndTime)
+		}
+
+		out, err := h.waf.GetSampledRequests(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+
+		return getSampledRequestsResponse{
+			PopulationSize:  out.PopulationSize,
+			SampledRequests: emptyRaw(),
+			TimeWindow: sampledTimeWindow{
+				StartTime: timeToEpoch(out.StartTime), EndTime: timeToEpoch(out.EndTime),
+			},
+		}, nil
 	})
 }
 
@@ -158,4 +144,16 @@ func (h *Handler) deleteFirewallManagerRuleGroups(w http.ResponseWriter, r *http
 		// remove, so echo back the presented lock token as the next token.
 		return deleteFirewallManagerRuleGroupsResponse{NextWebACLLockToken: req.WebACLLockToken}, nil
 	})
+}
+
+func epochToTime(sec float64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+
+	return time.Unix(0, int64(sec*float64(time.Second))).UTC()
+}
+
+func timeToEpoch(t time.Time) float64 {
+	return float64(t.UnixNano()) / float64(time.Second)
 }

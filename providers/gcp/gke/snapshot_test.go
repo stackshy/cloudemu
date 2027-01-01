@@ -3,6 +3,10 @@ package gke
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot/snapshottest"
+	gkedriver "github.com/stackshy/cloudemu/v2/services/gke/driver"
 )
 
 // TestSnapshotRoundTripGKE proves the mock serializes its clusters, node pools,
@@ -13,19 +17,19 @@ func TestSnapshotRoundTripGKE(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	if _, _, err := src.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := src.CreateCluster(ctx, &gkedriver.CreateClusterInput{
 		Name: "c1", Location: "us-central1", InitialNodeCount: int64Ptr(1),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	if _, _, err := src.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{
+	if _, _, err := src.CreateNodePool(ctx, "us-central1", "c1", &gkedriver.NodePoolSpec{
 		Name: "pool-1", InitialNodeCount: int64Ptr(2), MachineType: "e2-standard-4",
 	}); err != nil {
 		t.Fatalf("CreateNodePool: %v", err)
 	}
 
-	data, err := src.Snapshot(ctx, true)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -35,13 +39,13 @@ func TestSnapshotRoundTripGKE(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	data2, err := dst.Snapshot(ctx, true)
+	data2, err := snapshottest.Take(ctx, dst, snapshot.Options{IncludeBodies: true})
 	if err != nil {
 		t.Fatalf("re-Snapshot: %v", err)
 	}
 
-	if string(data) != string(data2) {
-		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data, data2)
+	if string(data.State) != string(data2.State) {
+		t.Fatalf("snapshot not stable across restore:\n%s\nvs\n%s", data.State, data2.State)
 	}
 
 	c, err := dst.GetCluster(ctx, "us-central1", "c1")
@@ -68,7 +72,7 @@ func TestSnapshotEmptyGKE(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	data, err := src.Snapshot(ctx, false)
+	data, err := snapshottest.Take(ctx, src, snapshot.Options{})
 	if err != nil {
 		t.Fatalf("Snapshot: %v", err)
 	}
@@ -77,4 +81,23 @@ func TestSnapshotEmptyGKE(t *testing.T) {
 	if err := dst.Restore(ctx, data); err != nil {
 		t.Fatalf("Restore: %v", err)
 	}
+}
+
+// A cluster of an old snapshot has no versions and reads with the default ones.
+func TestRestoreFillsVersions(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	old := `{"clusters":{"us-central1/c1":{"Name":"c1","Location":"us-central1"}}}`
+	if err := m.Restore(ctx, snapshot.Segment{State: []byte(old)}); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	list, err := m.ListClusters(ctx, "-")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("ListClusters = %d, %v, want 1", len(list), err)
+	}
+
+	assertEqual(t, gkedriver.StubMasterVer, list[0].MasterVersion)
+	assertEqual(t, gkedriver.StubMasterVer, list[0].NodeVersion)
 }

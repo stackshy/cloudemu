@@ -46,6 +46,7 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request) {
 
 func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		listParams
 		ResourceArn string `json:"ResourceArn"`
 	}
 
@@ -53,12 +54,12 @@ func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	tags, err := h.r53r.ListTagsForResource(r.Context(), req.ResourceArn)
+	tags, next, err := h.r53r.ListTagsForResource(r.Context(), req.ResourceArn, req.options())
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"Tags": tagsToWire(tags)})
+	writeList(w, "Tags", tagsToWire(tags), next)
 }

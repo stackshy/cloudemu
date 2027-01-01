@@ -46,6 +46,7 @@ func TestSDKResourceExplorer2_RDSIndexing(t *testing.T) {
 	srv := awsserver.New(awsserver.Drivers{
 		S3:                cloud.S3,
 		ResourceDiscovery: cloud.ResourceDiscovery,
+		ResourceExplorer:  cloud.ResourceExplorer,
 		AccountID:         "123456789012",
 		Region:            "us-east-1",
 	})
@@ -60,7 +61,7 @@ func TestSDKResourceExplorer2_RDSIndexing(t *testing.T) {
 			t.Fatalf("Search: %v", err)
 		}
 
-		for _, want := range []string{"rds:dbinstance", "rds:dbcluster", "rds:dbsnapshot"} {
+		for _, want := range []string{"rds:db", "rds:cluster", "rds:snapshot"} {
 			if !rexHasResourceType(out.Resources, want) {
 				t.Errorf("resource type %q not surfaced", want)
 			}
@@ -92,7 +93,7 @@ func TestSDKResourceExplorer2_RDSIndexing(t *testing.T) {
 
 		var instanceARN string
 		for _, r := range out.Resources {
-			if aws.ToString(r.ResourceType) == "rds:dbinstance" {
+			if aws.ToString(r.ResourceType) == "rds:db" {
 				instanceARN = aws.ToString(r.Arn)
 			}
 		}

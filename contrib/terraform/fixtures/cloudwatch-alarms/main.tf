@@ -11,6 +11,10 @@ resource "aws_cloudwatch_metric_alarm" "cpu_percent" {
   evaluation_periods  = 1
   threshold           = 80
   comparison_operator = "GreaterThanThreshold"
+
+  tags = {
+    env = var.tag_value
+  }
 }
 
 # A metric-math alarm on an error rate. The Metrics list must round-trip

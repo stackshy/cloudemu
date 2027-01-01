@@ -29,6 +29,9 @@ type elbSnapshot struct {
 	Attrs        map[string]driver.LBAttributes    `json:"attrs,omitempty"`
 	TGAttrs      map[string]map[string]string      `json:"tgAttrs,omitempty"`
 	ListenerAttr map[string]map[string]string      `json:"listenerAttrs,omitempty"`
+	ListenerCert map[string][]string               `json:"listenerCerts,omitempty"`
+	TrustStores  map[string]*trustStoreRec         `json:"trustStores,omitempty"`
+	Capacity     map[string]*capacityRec           `json:"capacity,omitempty"`
 }
 
 // targetHealthSnapshot promotes one (targetKey -> *TargetHealth) entry to an
@@ -39,9 +42,9 @@ type targetHealthSnapshot struct {
 	Health *driver.TargetHealth `json:"health,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. ELBv2 holds no bulk
+// Snapshot captures the mock's entire state as JSON. IncludeBodies is unused. ELBv2 holds no bulk
 // object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+func (m *Mock) Snapshot(_ context.Context, _ snapshot.Options) (snapshot.Frozen, error) {
 	var snap elbSnapshot
 
 	if err := m.snapshotStores(&snap); err != nil {
@@ -51,7 +54,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Health = m.snapshotHealth()
 	m.snapshotAttrs(&snap)
 
-	return json.Marshal(snap)
+	return snapshot.Encoded(snap)
 }
 
 func (m *Mock) snapshotStores(snap *elbSnapshot) error {
@@ -137,14 +140,42 @@ func (m *Mock) snapshotAttrs(snap *elbSnapshot) {
 		}
 	}
 	m.listenerAttrsMu.RUnlock()
+
+	m.listenerCertsMu.RLock()
+	if len(m.listenerCerts) > 0 {
+		snap.ListenerCert = make(map[string][]string, len(m.listenerCerts))
+		for k, v := range m.listenerCerts {
+			snap.ListenerCert[k] = append([]string(nil), v...)
+		}
+	}
+	m.listenerCertsMu.RUnlock()
+
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	if len(m.trustStores) > 0 {
+		snap.TrustStores = make(map[string]*trustStoreRec, len(m.trustStores))
+		for k, v := range m.trustStores {
+			snap.TrustStores[k] = cloneTrustStoreRec(v)
+		}
+	}
+
+	if len(m.capacity) > 0 {
+		snap.Capacity = make(map[string]*capacityRec, len(m.capacity))
+
+		for k, v := range m.capacity {
+			c := *v
+			snap.Capacity[k] = &c
+		}
+	}
 }
 
 // Restore rebuilds the mock's state under the original identities: every ARN and
 // target id round-trips unchanged, so listeners/rules and registered-target
 // health still resolve against their load balancers and target groups.
-func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
+func (m *Mock) Restore(_ context.Context, seg snapshot.Segment) error {
 	var snap elbSnapshot
-	if err := json.Unmarshal(data, &snap); err != nil {
+	if err := json.Unmarshal(seg.State, &snap); err != nil {
 		return fmt.Errorf("elbv2: parse snapshot: %w", err)
 	}
 
@@ -224,4 +255,47 @@ func (m *Mock) restoreAttrs(snap *elbSnapshot) {
 		}
 		m.listenerAttrsMu.Unlock()
 	}
+
+	m.restoreTrustStores(snap)
+
+	if len(snap.ListenerCert) > 0 {
+		m.listenerCertsMu.Lock()
+		for k, v := range snap.ListenerCert {
+			m.listenerCerts[k] = append([]string(nil), v...)
+		}
+		m.listenerCertsMu.Unlock()
+	}
+}
+
+// restoreTrustStores reinstates trust stores and capacity reservations. A
+// restored trust store reports ACTIVE immediately.
+func (m *Mock) restoreTrustStores(snap *elbSnapshot) {
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	for k, v := range snap.TrustStores {
+		if v.Revocations == nil {
+			v.Revocations = map[int64]*revocationRec{}
+		}
+
+		m.trustStores[k] = v
+	}
+
+	for k, v := range snap.Capacity {
+		m.capacity[k] = v
+	}
+}
+
+// cloneTrustStoreRec deep-copies a record so a snapshot never aliases live state.
+func cloneTrustStoreRec(r *trustStoreRec) *trustStoreRec {
+	c := *r
+	c.Info.Tags = copyStringMap(r.Info.Tags)
+	c.Revocations = make(map[int64]*revocationRec, len(r.Revocations))
+
+	for id, rev := range r.Revocations {
+		rc := *rev
+		c.Revocations[id] = &rc
+	}
+
+	return &c
 }

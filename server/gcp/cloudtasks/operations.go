@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -22,7 +23,7 @@ const (
 func decodeQueue(w http.ResponseWriter, r *http.Request, q *queueJSON) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gcprest.MaxBodyBytes))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "read body: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "read body: "+err.Error()))
 		return false
 	}
 
@@ -31,7 +32,7 @@ func decodeQueue(w http.ResponseWriter, r *http.Request, q *queueJSON) bool {
 	}
 
 	if err := json.Unmarshal(normalizeEnumNumbers(body), q); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid JSON: "+err.Error())
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid JSON: "+err.Error()))
 		return false
 	}
 
@@ -44,20 +45,12 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
-	// The queue id is the trailing segment of the name supplied in the body
-	// (Cloud Tasks create takes the full resource name in the body; there is no
-	// queueId query param).
-	id := lastSegment(body.Name)
-	if id == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "queue name is required")
-		return
-	}
+	cfg := body.toDriverConfig(body.Name)
+	cfg.Parent = rt.parent()
 
-	rt.queue = id
-
-	q, err := h.queues.CreateQueue(r.Context(), body.toDriverConfig(rt.fullName()))
+	q, err := h.queues.CreateQueue(r.Context(), cfg)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -67,7 +60,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 func (h *Handler) getQueue(w http.ResponseWriter, r *http.Request, rt route) {
 	q, err := h.queues.GetQueue(r.Context(), rt.fullName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -77,15 +70,15 @@ func (h *Handler) getQueue(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, rt route) {
 	queues, err := h.queues.ListQueues(r.Context(), rt.parent())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
-	page, err := pagination.PaginateSorted(queues,
-		func(a, b ctdriver.Queue) bool { return a.Name < b.Name },
+	page, err := pagination.KeyedPage(queues,
+		func(v ctdriver.Queue) []string { return []string{v.Name} }, pagination.Ascending,
 		pageToken(r), pageSize(r))
 	if err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "invalid pageToken")
+		gcprest.WriteCErr(w, cerrors.New(cerrors.InvalidArgument, "invalid pageToken"))
 		return
 	}
 
@@ -107,7 +100,7 @@ func (h *Handler) patchQueue(w http.ResponseWriter, r *http.Request, rt route) {
 
 	q, err := h.queues.PatchQueue(r.Context(), body.toDriverConfig(rt.fullName()), mask)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -116,7 +109,7 @@ func (h *Handler) patchQueue(w http.ResponseWriter, r *http.Request, rt route) {
 
 func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, rt route) {
 	if err := h.queues.DeleteQueue(r.Context(), rt.fullName()); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -142,7 +135,7 @@ func (h *Handler) purgeQueue(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
 	pol, err := h.queues.GetIamPolicy(r.Context(), rt.fullName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -157,7 +150,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 
 	pol, err := h.queues.SetIamPolicy(r.Context(), rt.fullName(), fromPolicyJSON(req.Policy))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -172,7 +165,7 @@ func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt 
 
 	granted, err := h.queues.TestIamPermissions(r.Context(), rt.fullName(), req.Permissions)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -183,7 +176,7 @@ func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt 
 // pause/resume/purge verbs.
 func writeQueueOrErr(w http.ResponseWriter, q *ctdriver.Queue, err error) {
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -209,15 +202,6 @@ func parseMask(raw string) []string {
 	return out
 }
 
-// lastSegment returns the trailing path segment of a resource name.
-func lastSegment(name string) string {
-	if i := strings.LastIndex(name, "/"); i >= 0 {
-		return name[i+1:]
-	}
-
-	return name
-}
-
 // pageSize reads ?pageSize, clamping to a sane default and ceiling.
 func pageSize(r *http.Request) int {
 	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
@@ -235,4 +219,9 @@ func pageSize(r *http.Request) int {
 // pageToken reads the opaque ?pageToken continuation cursor.
 func pageToken(r *http.Request) string {
 	return r.URL.Query().Get("pageToken")
+}
+
+// writeCErr maps a canonical error to a GCP error response.
+func writeCErr(w http.ResponseWriter, err error) {
+	gcprest.WriteCErr(w, err)
 }

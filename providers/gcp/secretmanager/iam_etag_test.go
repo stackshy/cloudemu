@@ -2,15 +2,14 @@ package secretmanager
 
 import (
 	"context"
-	"errors"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // TestSecretIAMPolicyEtag: an unset policy reads with a stable etag, every set
-// mints a new one, a stale etag is ErrAborted and an empty etag is a blind
+// mints a new one, a stale etag is Aborted and an empty etag is a blind
 // overwrite (T4-13).
 func TestSecretIAMPolicyEtag(t *testing.T) {
 	m := newTestMock()
@@ -36,8 +35,8 @@ func TestSecretIAMPolicyEtag(t *testing.T) {
 	}
 
 	_, err = m.SetSecretIAMPolicy(ctx, info.Name, driver.GCPIAMPolicy{Etag: first.Etag})
-	if !errors.Is(err, resourceiam.ErrAborted) {
-		t.Fatalf("stale etag = %v, want ErrAborted", err)
+	if cerrors.GetCode(err) != cerrors.Aborted {
+		t.Fatalf("stale etag = %v, want Aborted", err)
 	}
 
 	blind, err := m.SetSecretIAMPolicy(ctx, info.Name, driver.GCPIAMPolicy{})
