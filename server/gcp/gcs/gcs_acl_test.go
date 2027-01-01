@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -437,6 +438,47 @@ func TestGCSListProjectionFullReturnsACL(t *testing.T) {
 	for _, it := range list("projection=full") {
 		if it.ACL != nil {
 			t.Errorf("uniform access: %s still has an acl", it.Name)
+		}
+	}
+}
+
+func TestGCSObjectACLGeneration(t *testing.T) {
+	g := newRawGCS(t)
+	if status, _, body := g.do(http.MethodPost, "/storage/v1/b?project=p", `{"name":"acl-gen","versioning":{"enabled":true}}`); status != http.StatusOK {
+		t.Fatalf("create bucket: %d %s", status, body)
+	}
+	g.upload("acl-gen", "g.txt", "first")
+	first, _ := g.send(http.MethodHead, "/acl-gen/g.txt", nil)
+	gen := first.Header.Get("X-Goog-Generation")
+	if gen == "" {
+		t.Fatal("missing generation")
+	}
+	g.upload("acl-gen", "g.txt", "second")
+	const path = "/storage/v1/b/acl-gen/o/g.txt/acl"
+	const entry = path + "/allUsers"
+	const reader = `{"entity":"allUsers","role":"READER"}`
+	for _, req := range []struct{ method, path string }{
+		{http.MethodPost, path}, {http.MethodPut, entry}, {http.MethodPatch, entry}, {http.MethodDelete, entry},
+	} {
+		status, _, body := g.do(req.method, req.path+"?generation=abc", reader)
+		if status != http.StatusBadRequest || !strings.Contains(body, `"reason":"invalidParameter"`) {
+			t.Errorf("%s bad generation: %d %s", req.method, status, body)
+		}
+	}
+	for _, req := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPut, entry + "?generation=999999", http.StatusNotFound},
+		{http.MethodPut, entry + "?generation=" + gen, http.StatusOK},
+		{http.MethodGet, entry + "?generation=" + gen, http.StatusOK},
+		{http.MethodGet, entry, http.StatusNotFound},
+		{http.MethodDelete, entry + "?generation=" + gen, http.StatusNoContent},
+		{http.MethodGet, entry + "?generation=" + gen, http.StatusNotFound},
+	} {
+		status, _, body := g.do(req.method, req.path, reader)
+		if status != req.want {
+			t.Errorf("%s %s = %d %s, want %d", req.method, req.path, status, body, req.want)
 		}
 	}
 }
