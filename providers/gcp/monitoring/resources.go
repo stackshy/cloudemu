@@ -89,6 +89,12 @@ func (m *Mock) createResourceLocked(kind, parent, id string, doc map[string]any)
 		return nil, nil, err
 	}
 
+	if kind == driver.GCPSnoozes {
+		if err := m.checkSnoozeStart(doc); err != nil {
+			return nil, nil, err
+		}
+	}
+
 	newID, seq := nextID()
 	if id == "" {
 		id = assignedID(kind, newID, doc)
@@ -147,7 +153,7 @@ func (m *Mock) GCPGet(_ context.Context, kind, name string) (map[string]any, err
 
 // GCPList returns the resources of kind under parent in creation order.
 func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[string]any, error) {
-	clauses, err := parseFilter(filter)
+	expr, err := parseFilter(filter)
 	if err != nil {
 		return nil, err
 	}
@@ -163,9 +169,9 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	case driver.GCPNotificationChannels:
 		docs = m.listChannelsLocked(parent)
 	case driver.GCPMetricDescriptors:
-		return m.listDescriptorsLocked(parent, clauses)
+		return m.listDescriptorsLocked(parent, expr)
 	case driver.GCPGroups:
-		if docs, clauses, err = m.listGroupsLocked(parent, clauses); err != nil {
+		if docs, expr, err = m.listGroupsLocked(parent, expr); err != nil {
 			return nil, err
 		}
 	default:
@@ -175,7 +181,7 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 	out := make([]map[string]any, 0, len(docs))
 
 	for _, d := range docs {
-		ok, err := matchDoc(d, clauses)
+		ok, err := matchDoc(d, expr)
 		if err != nil {
 			return nil, err
 		}
@@ -237,7 +243,7 @@ func (m *Mock) GCPUpdate(
 		}
 	}
 
-	if err := m.prepareLocked(kind, r.Parent, next); err != nil {
+	if err := m.prepareUpdateLocked(r, name, next, mask); err != nil {
 		return nil, err
 	}
 
@@ -255,6 +261,17 @@ func (m *Mock) GCPUpdate(
 	}
 
 	return cloneDoc(next), nil
+}
+
+// prepareUpdateLocked validates next as the replacement of r under mask.
+func (m *Mock) prepareUpdateLocked(r *resource, name string, next map[string]any, mask []string) error {
+	if r.Kind == driver.GCPSnoozes {
+		if err := m.checkSnoozeUpdate(name, r.Doc, next, mask); err != nil {
+			return err
+		}
+	}
+
+	return m.prepareLocked(r.Kind, r.Parent, next)
 }
 
 // GCPDelete removes the named resource.

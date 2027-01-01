@@ -381,10 +381,17 @@ func typedNumber(v float64, valueType string) driver.GCPValue {
 	}
 }
 
-// reduceSeries combines aligned series that share the group-by values.
+// window is the interval of an aligned point. Its start and end are equal unless
+// the series is DELTA.
+type window struct {
+	start, end time.Time
+}
+
+// reduceSeries combines aligned series that share the group-by values. The
+// reduced points keep the alignment windows.
 func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) ([]driver.GCPTimeSeries, error) {
 	groups := map[string]*driver.GCPTimeSeries{}
-	values := map[string]map[time.Time][]driver.GCPValue{}
+	values := map[string]map[window][]driver.GCPValue{}
 
 	for i := range series {
 		g := groupOf(&series[i], fn, groupBy)
@@ -394,11 +401,12 @@ func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) ([
 		}).key()
 
 		if groups[id] == nil {
-			groups[id], values[id] = g, map[time.Time][]driver.GCPValue{}
+			groups[id], values[id] = g, map[window][]driver.GCPValue{}
 		}
 
 		for _, p := range series[i].Points {
-			values[id][p.EndTime] = append(values[id][p.EndTime], p.Value)
+			w := window{start: p.StartTime, end: p.EndTime}
+			values[id][w] = append(values[id][w], p.Value)
 		}
 	}
 
@@ -406,15 +414,15 @@ func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) ([
 
 	for _, id := range slices.Sorted(maps.Keys(groups)) {
 		g := groups[id]
-		times := slices.SortedFunc(maps.Keys(values[id]), func(a, b time.Time) int { return b.Compare(a) })
+		windows := slices.SortedFunc(maps.Keys(values[id]), func(a, b window) int { return b.end.Compare(a.end) })
 
-		for _, t := range times {
-			v, err := combineValues(fn, values[id][t], g.ValueType)
+		for _, w := range windows {
+			v, err := combineValues(fn, values[id][w], g.ValueType)
 			if err != nil {
 				return nil, err
 			}
 
-			g.Points = append(g.Points, driver.GCPPoint{StartTime: t, EndTime: t, Value: v})
+			g.Points = append(g.Points, driver.GCPPoint{StartTime: w.start, EndTime: w.end, Value: v})
 		}
 
 		out = append(out, *g)

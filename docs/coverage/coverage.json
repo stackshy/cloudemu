@@ -24263,6 +24263,10 @@
         "doc": "CreatePrivateZoneIfAbsent creates a zone, or refuses with Aborted when it exists."
       },
       {
+        "name": "CreateRecordSetIfAbsent",
+        "doc": "CreateRecordSetIfAbsent creates a record set, or refuses with Aborted when it exists."
+      },
+      {
         "name": "DeletePrivateZone",
         "doc": "DeletePrivateZone removes the zone and cascades to its records, or"
       },
@@ -28104,7 +28108,11 @@
           },
           {
             "name": "GetSecretIAMPolicy",
-            "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+            "doc": "GetSecretIAMPolicy returns the default version 1 view of the policy."
+          },
+          {
+            "name": "GetSecretIAMPolicyVersion",
+            "doc": "GetSecretIAMPolicyVersion returns the policy with up to the requested"
           },
           {
             "name": "GetSecretLocation"
@@ -28116,6 +28124,10 @@
           {
             "name": "ListSecretLocations",
             "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
+            "name": "ListSecretLocationsFiltered",
+            "doc": "ListSecretLocationsFiltered applies a Secret Manager list filter before pagination."
           },
           {
             "name": "PatchSecret",

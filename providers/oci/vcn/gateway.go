@@ -85,6 +85,9 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Looked up before mutate, which holds the lock of the store.
+	occupied := m.vcnHasInternetGateway(vpcID)
+
 	return mutate(m.igws, igwID, igwNotFound(igwID), func(igw *igwData) error {
 		if igw.State == StateAttached {
 			return cerrors.Newf(cerrors.FailedPrecondition, "internet gateway %q is already attached", igwID)
@@ -92,6 +95,10 @@ func (m *Mock) AttachInternetGateway(_ context.Context, igwID, vpcID string) err
 
 		if !m.vcns.Has(vpcID) {
 			return cerrors.Newf(cerrors.NotFound, "VCN %q not found", vpcID)
+		}
+
+		if occupied {
+			return cerrors.Newf(cerrors.FailedPrecondition, "VCN %q already has an internet gateway", vpcID)
 		}
 
 		igw.VCNID = vpcID
@@ -116,6 +123,12 @@ func (m *Mock) DetachInternetGateway(_ context.Context, igwID, vpcID string) err
 		igw.State = StateDetached
 
 		return nil
+	})
+}
+
+func (m *Mock) vcnHasInternetGateway(vcnID string) bool {
+	return m.igws.Any(func(_ string, igw *igwData) bool {
+		return igw.VCNID == vcnID && igw.State == StateAttached
 	})
 }
 

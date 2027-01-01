@@ -363,7 +363,7 @@ type knownSeries struct {
 func (m *Mock) conditionSeries(project string, c *alertCondition) map[string]knownSeries {
 	out := map[string]knownSeries{}
 
-	series := m.matchStored(project, c.clauses)
+	series := m.matchStored(project, c.filter)
 
 	for i := range series {
 		of := &series[i].id
@@ -431,7 +431,7 @@ func (m *Mock) conditionPoints(project string, c *alertCondition, now time.Time)
 // aligner that does not fit the metric yields no data.
 func (m *Mock) querySeries(project string, c *alertCondition, start, end time.Time) []driver.GCPTimeSeries {
 	q := &driver.GCPTimeSeriesQuery{Project: project, StartTime: start, EndTime: end, Aggregation: c.primary, Secondary: c.secondary}
-	groups, _ := m.collectSeries(q, c.clauses, start)
+	groups, _ := m.collectSeries(q, c.filter, start)
 
 	out, err := aggregate(sortedSeries(groups), q, start)
 	if err != nil {

@@ -3,6 +3,7 @@ package glue_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http/httptest"
 	"testing"
 
@@ -241,6 +242,55 @@ func TestSDKGetJobHonoursExplicitValues(t *testing.T) {
 	if aws.ToString(got.Job.GlueVersion) != "4.0" || aws.ToInt32(got.Job.Timeout) != 60 {
 		t.Fatalf("GlueVersion=%q Timeout=%d, want 4.0/60",
 			aws.ToString(got.Job.GlueVersion), aws.ToInt32(got.Job.Timeout))
+	}
+}
+
+// TestSDKConnectionHidePassword verifies HidePassword leaves only the password
+// out of the answer, and that the stored connection keeps it.
+func TestSDKConnectionHidePassword(t *testing.T) {
+	ctx := context.Background()
+	c := newGlueClient(t)
+
+	if _, err := c.CreateConnection(ctx, &awsglue.CreateConnectionInput{
+		ConnectionInput: &gluetypes.ConnectionInput{
+			Name: aws.String("c1"), ConnectionType: gluetypes.ConnectionTypeJdbc,
+			ConnectionProperties: map[string]string{
+				"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u", "PASSWORD": "example",
+			},
+		},
+	}); err != nil {
+		t.Fatalf("CreateConnection: %v", err)
+	}
+
+	hidden := map[string]string{"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u"}
+	full := map[string]string{"JDBC_CONNECTION_URL": "jdbc:x", "USERNAME": "u", "PASSWORD": "example"}
+
+	// The flag comes first: the later request without it must still return the password.
+	for _, tc := range []struct {
+		hide bool
+		want map[string]string
+	}{{hide: true, want: hidden}, {hide: false, want: full}} {
+		one, err := c.GetConnection(ctx, &awsglue.GetConnectionInput{Name: aws.String("c1"), HidePassword: tc.hide})
+		if err != nil {
+			t.Fatalf("GetConnection(HidePassword=%t): %v", tc.hide, err)
+		}
+
+		if got := one.Connection.ConnectionProperties; !maps.Equal(got, tc.want) {
+			t.Errorf("GetConnection(HidePassword=%t) properties = %v, want %v", tc.hide, got, tc.want)
+		}
+
+		list, err := c.GetConnections(ctx, &awsglue.GetConnectionsInput{HidePassword: tc.hide})
+		if err != nil {
+			t.Fatalf("GetConnections(HidePassword=%t): %v", tc.hide, err)
+		}
+
+		if len(list.ConnectionList) != 1 {
+			t.Fatalf("GetConnections(HidePassword=%t) = %d connections, want 1", tc.hide, len(list.ConnectionList))
+		}
+
+		if got := list.ConnectionList[0].ConnectionProperties; !maps.Equal(got, tc.want) {
+			t.Errorf("GetConnections(HidePassword=%t) properties = %v, want %v", tc.hide, got, tc.want)
+		}
 	}
 }
 

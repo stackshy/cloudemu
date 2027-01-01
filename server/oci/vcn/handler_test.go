@@ -649,6 +649,33 @@ func TestGatewayOperations(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, deleted.Code)
 	})
 
+	t.Run("a VCN takes only one internet gateway", func(t *testing.T) {
+		create := func(vcnID string) *httptest.ResponseRecorder {
+			return f.do(http.MethodPost, "/20160918/internetGateways", map[string]any{
+				"compartmentId": compartment,
+				"vcnId":         vcnID,
+			})
+		}
+
+		single, other := f.newVCN(), f.newVCN()
+		require.Equal(t, http.StatusOK, create(single).Code)
+
+		refused := create(single)
+		require.Equal(t, http.StatusConflict, refused.Code)
+		assert.Equal(t, "IncorrectState", decode(t, refused)["code"])
+
+		require.Equal(t, http.StatusOK, create(other).Code)
+
+		listed := f.do(http.MethodGet, "/20160918/internetGateways?compartmentId="+compartment, nil)
+		require.Equal(t, http.StatusOK, listed.Code)
+		assert.Len(t, decodeList(t, listed), 2, "a refused create leaves no gateway")
+
+		for _, gw := range decodeList(t, listed) {
+			id, _ := gw["id"].(string)
+			require.Equal(t, http.StatusNoContent, f.do(http.MethodDelete, "/20160918/internetGateways/"+id, nil).Code)
+		}
+	})
+
 	t.Run("internet gateway against an unknown VCN", func(t *testing.T) {
 		w := f.do(http.MethodPost, "/20160918/internetGateways", map[string]any{
 			"compartmentId": compartment,
