@@ -3,6 +3,8 @@ package vnet
 import (
 	"context"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -252,6 +254,40 @@ func TestCheckAzureVNetPut(t *testing.T) {
 
 	err = m.CheckAzureVNetPut(ctx, &driver.AzureVNetPut{ResourceGroup: "rg", Name: "other", AddressPrefixes: both, Subnets: []driver.AzureVNetPutSubnet{kept}})
 	require.True(t, cerrors.IsInvalidArgument(err), "a new subnet needs a prefix: %v", err)
+}
+
+// Updates without an address space that run beside one with a new space never
+// bring the old space back.
+func TestPutAzureVNetMetadataConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	both := []string{"10.5.0.0/16", "10.6.0.0/16"}
+
+	require.NoError(t, m.PutAzureVNetMetadata(ctx, "v", driver.AzureVNetMetadata{AddressPrefixes: both}))
+
+	var (
+		wg   sync.WaitGroup
+		done atomic.Bool
+	)
+
+	for range 4 {
+		wg.Go(func() {
+			for !done.Load() {
+				_ = m.PutAzureVNetMetadata(ctx, "v", driver.AzureVNetMetadata{})
+			}
+		})
+	}
+
+	defer wg.Wait()
+	defer done.Store(true)
+
+	for i := range 5000 {
+		want := both[:1+i%2]
+		require.NoError(t, m.PutAzureVNetMetadata(ctx, "v", driver.AzureVNetMetadata{AddressPrefixes: want}))
+
+		meta, _ := m.GetAzureVNetMetadata(ctx, "v")
+		require.Equal(t, want, meta.AddressPrefixes)
+	}
 }
 
 func TestSubnetRangesIPv6(t *testing.T) {

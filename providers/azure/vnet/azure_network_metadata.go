@@ -17,22 +17,29 @@ var _ driver.AzureNetworkMetadata = (*Mock)(nil)
 // full address-prefix list) for the VPC with the given driver id. ResourceGUID
 // is assigned on first write and preserved across every later PUT (a repeat
 // ARM CreateOrUpdate is a full replace of the other fields, but the identity
-// GUID must survive), matching how network interfaces preserve theirs.
+// GUID must survive), matching how network interfaces preserve theirs. An
+// address-prefix list left out is kept too.
 //
 //cloudemu:operation arm
 func (m *Mock) PutAzureVNetMetadata(_ context.Context, id string, meta driver.AzureVNetMetadata) error {
-	existing, ok := m.azureVNetMeta.Get(id)
-	if ok && existing.ResourceGUID != "" {
-		meta.ResourceGUID = existing.ResourceGUID
-	} else {
-		meta.ResourceGUID = generateGUID()
+	meta = cloneVNetMeta(meta)
+	meta.ResourceGUID = generateGUID()
+
+	if m.azureVNetMeta.SetIfAbsent(id, meta) {
+		return nil
 	}
 
-	if ok && len(meta.AddressPrefixes) == 0 {
-		meta.AddressPrefixes = existing.AddressPrefixes
-	}
+	m.azureVNetMeta.Update(id, func(existing driver.AzureVNetMetadata) driver.AzureVNetMetadata {
+		if existing.ResourceGUID != "" {
+			meta.ResourceGUID = existing.ResourceGUID
+		}
 
-	m.azureVNetMeta.Set(id, cloneVNetMeta(meta))
+		if len(meta.AddressPrefixes) == 0 {
+			meta.AddressPrefixes = existing.AddressPrefixes
+		}
+
+		return meta
+	})
 
 	return nil
 }
