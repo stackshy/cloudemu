@@ -25,6 +25,8 @@ type resourceDef struct {
 	namespaced bool
 	hasStatus  bool // serves the /status subresource
 	hasScale   bool // serves the /scale subresource (spec.replicas)
+	// categories are what `kubectl get <category>` finds the kind by.
+	categories []string
 	// reconcile runs (under s.mu) after a successful create/update/patch to
 	// materialize children and refresh status. nil = plain CRUD store.
 	reconcile func(s *ClusterState, obj *unstructured.Unstructured)
