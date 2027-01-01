@@ -54,6 +54,7 @@ GCPFunctions is an optional capability only GCP Cloud Functions has: the
 - `GenerateGen2UploadURL`: GenerateGen2UploadURL mints an upload token for a v2 deploy and returns
 - `GetDefaultServiceAccount`: GetDefaultServiceAccount returns the resource name of the service account
 - `GetGen2Function`
+- `HoldGen1Function`: HoldGen1Function holds the function for one patch until release is called,
 - `ListGen1Metadata`: ListGen1Metadata returns the stored metadata, ordered by name.
 - `ListGen2Functions`: ListGen2Functions returns every 2nd gen function, ordered by name.
 - `ListRuntimes`: ListRuntimes lists the language runtimes of both generations.

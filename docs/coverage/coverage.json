@@ -29390,6 +29390,10 @@
             "name": "GetGen2Function"
           },
           {
+            "name": "HoldGen1Function",
+            "doc": "HoldGen1Function holds the function for one patch until release is called,"
+          },
+          {
             "name": "ListGen1Metadata",
             "doc": "ListGen1Metadata returns the stored metadata, ordered by name."
           },
