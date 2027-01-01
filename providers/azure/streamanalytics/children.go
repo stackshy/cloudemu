@@ -68,6 +68,38 @@ func (m *Mock) CreateOrUpdateChild(
 	return cloneChild(&c), created, nil
 }
 
+// UpdateChild lays properties over the ones the child has, so a field the
+// caller leaves out keeps its value. The etag stays. A missing child is a
+// NotFound error.
+func (m *Mock) UpdateChild(
+	_ context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
+) (driver.Child, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	k := childKey(sub, rg, job, kind, name)
+
+	stored, ok := m.children.Get(k)
+	if !ok {
+		return driver.Child{}, cerrors.Newf(cerrors.NotFound, "%s %q not found", childNoun(kind), name)
+	}
+
+	updated := *stored
+
+	if len(properties) > 0 && !isNull(properties) {
+		merged, err := mergeProperties(stored.Properties, properties)
+		if err != nil {
+			return driver.Child{}, err
+		}
+
+		updated.Properties = merged
+	}
+
+	m.children.Set(k, &updated)
+
+	return cloneChild(&updated), nil
+}
+
 // GetChild returns the named child, or a NotFound error.
 func (m *Mock) GetChild(_ context.Context, sub, rg, job, kind, name string) (driver.Child, error) {
 	m.mu.RLock()

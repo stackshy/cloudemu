@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for StreamAnalytics on Azure. In Go, it is the interface `driver.StreamAnalytics` of the `streamanalytics` service. See also [all Azure services](./README.md).
 
-## Operations (14)
+## Operations (15)
 
 - `CreateOrUpdateChild`: CreateOrUpdateChild creates or updates a transformation/input/output/function under its parent job.
 - `CreateOrUpdateJob`: CreateOrUpdateJob creates a new streaming job or updates an existing one.
@@ -19,6 +19,7 @@ This page lists what CloudEmu can do for StreamAnalytics on Azure. In Go, it is 
 - `StartJob`: StartJob transitions a job into the Running state.
 - `StopJob`: StopJob transitions a running job into the Stopped state.
 - `TestChild`: TestChild reports the datasource test status for a child.
+- `UpdateChild`: UpdateChild changes the properties the caller names and keeps the others, at every depth.
 
 ## Not in scope
 

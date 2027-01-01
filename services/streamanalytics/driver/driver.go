@@ -73,6 +73,13 @@ type StreamAnalytics interface {
 	CreateOrUpdateChild(
 		ctx context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
 	) (Child, bool, error)
+	// UpdateChild changes the properties the caller names and keeps the others, at every depth.
+	// A nested object merges, null removes a field and a list is replaced as a
+	// whole. An object that changes its type loses the properties of the old
+	// type. The etag stays. A missing child is a NotFound error.
+	UpdateChild(
+		ctx context.Context, sub, rg, job, kind, name string, properties json.RawMessage,
+	) (Child, error)
 	// GetChild returns the named child, or a NotFound error.
 	GetChild(ctx context.Context, sub, rg, job, kind, name string) (Child, error)
 	// DeleteChild removes the named child, reporting whether it existed.

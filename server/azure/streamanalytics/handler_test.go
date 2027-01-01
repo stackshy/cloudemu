@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -220,6 +221,73 @@ func TestChildLifecycleAndEmbedding(t *testing.T) {
 	outputs, _ := p["outputs"].([]any)
 	if len(inputs) != 1 || len(outputs) != 1 {
 		t.Errorf("embedded inputs/outputs wrong: %d/%d", len(inputs), len(outputs))
+	}
+}
+
+func TestPatchChildKeepsTheRest(t *testing.T) {
+	srv := newServer(t)
+	createJob(t, srv)
+
+	path := jobBase + "job1/outputs/o1" + apiVer
+	sql := `{"properties":{"datasource":{"type":"Microsoft.Sql/Server/Database","properties":` +
+		`{"server":"s","database":"d","table":"t"}},"serialization":{"type":"Json","properties":{"encoding":"UTF8"}}}}`
+
+	code, raw := do(t, srv, http.MethodPut, path, sql)
+	if code != http.StatusCreated {
+		t.Fatalf("create output = %d, %s", code, raw)
+	}
+
+	etag := props(decode(t, raw))["etag"]
+
+	code, patched := do(t, srv, http.MethodPatch, path,
+		`{"properties":{"datasource":{"type":"Microsoft.Sql/Server/Database","properties":{"table":"t2"}}}}`)
+	if code != http.StatusOK {
+		t.Fatalf("patch output = %d, %s", code, patched)
+	}
+
+	_, raw = do(t, srv, http.MethodGet, path, "")
+	if !bytes.Equal(patched, raw) {
+		t.Errorf("PATCH answered %s, GET %s", patched, raw)
+	}
+
+	want := map[string]any{
+		"etag": etag,
+		"datasource": map[string]any{
+			"type":       "Microsoft.Sql/Server/Database",
+			"properties": map[string]any{"server": "s", "database": "d", "table": "t2"},
+		},
+		"serialization": map[string]any{"type": "Json", "properties": map[string]any{"encoding": "UTF8"}},
+	}
+	if got := props(decode(t, raw)); !reflect.DeepEqual(got, want) {
+		t.Errorf("properties after PATCH = %v, want %v", got, want)
+	}
+
+	// A PUT still replaces everything.
+	if code, raw = do(t, srv, http.MethodPut, path, `{"properties":{"datasource":{"type":"PowerBI"}}}`); code != http.StatusOK {
+		t.Fatalf("replace output = %d, %s", code, raw)
+	}
+
+	want = map[string]any{"etag": etag, "datasource": map[string]any{"type": "PowerBI"}}
+	if got := props(decode(t, raw)); !reflect.DeepEqual(got, want) {
+		t.Errorf("properties after PUT = %v, want %v", got, want)
+	}
+}
+
+func TestPatchChildErrors(t *testing.T) {
+	srv := newServer(t)
+	createJob(t, srv)
+
+	path := jobBase + "job1/inputs/i1" + apiVer
+	if code, raw := do(t, srv, http.MethodPatch, path, `{"properties":{}}`); code != http.StatusNotFound {
+		t.Errorf("patch of a missing input = %d, %s, want 404", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodPut, path, `{"properties":{"type":"Stream"}}`); code != http.StatusCreated {
+		t.Fatalf("create input = %d, %s", code, raw)
+	}
+
+	if code, raw := do(t, srv, http.MethodPatch, path, `{"properties":"x"}`); code != http.StatusBadRequest {
+		t.Errorf("patch with a string for properties = %d, %s, want 400", code, raw)
 	}
 }
 

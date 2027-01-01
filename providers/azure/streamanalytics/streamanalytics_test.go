@@ -1,6 +1,7 @@
 package streamanalytics_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"testing"
@@ -240,6 +241,146 @@ func TestChildDatasourceRoundTripsVerbatim(t *testing.T) {
 	if ds["type"] != "Microsoft.ServiceBus/EventHub" {
 		t.Errorf("datasource type discriminator not preserved: %v", got["datasource"])
 	}
+}
+
+func TestUpdateChildMergesProperties(t *testing.T) {
+	const (
+		input = `{"type":"Stream","datasource":{"type":"Microsoft.ServiceBus/EventHub","properties":` +
+			`{"eventHubName":"hub","serviceBusNamespace":"ns","sharedAccessPolicyKey":"SECRET"}},` +
+			`"serialization":{"type":"Json","properties":{"encoding":"UTF8","format":"Array"}}}`
+		output = `{"datasource":{"type":"Microsoft.Sql/Server/Database","properties":` +
+			`{"server":"s","table":"t","maxBatchCount":12345678901234567890}}}`
+		function = `{"type":"Scalar","properties":{"inputs":[{"dataType":"any"},{"dataType":"any"}],` +
+			`"output":{"dataType":"any"},"binding":{"type":"Microsoft.StreamAnalytics/JavascriptUdf",` +
+			`"properties":{"script":"s"}}}}`
+	)
+
+	tests := []struct {
+		name, kind, stored, patch, want string
+	}{
+		{
+			name: "nested field", kind: driver.KindOutputs, stored: output,
+			patch: `{"datasource":{"type":"microsoft.sql/server/database","properties":{"table":"t2"}}}`,
+			want: `{"datasource":{"type":"microsoft.sql/server/database","properties":` +
+				`{"server":"s","table":"t2","maxBatchCount":12345678901234567890}}}`,
+		},
+		{
+			name: "no type named", kind: driver.KindFunctions, stored: function,
+			patch: `{"properties":{"output":{"dataType":"bigint"}}}`,
+			want: `{"type":"Scalar","properties":{"inputs":[{"dataType":"any"},{"dataType":"any"}],` +
+				`"output":{"dataType":"bigint"},"binding":{"type":"Microsoft.StreamAnalytics/JavascriptUdf",` +
+				`"properties":{"script":"s"}}}}`,
+		},
+		{
+			name: "list is replaced", kind: driver.KindFunctions, stored: function,
+			patch: `{"properties":{"inputs":[{"dataType":"bigint"}]}}`,
+			want: `{"type":"Scalar","properties":{"inputs":[{"dataType":"bigint"}],` +
+				`"output":{"dataType":"any"},"binding":{"type":"Microsoft.StreamAnalytics/JavascriptUdf",` +
+				`"properties":{"script":"s"}}}}`,
+		},
+		{
+			name: "new type drops the settings of the old one", kind: driver.KindInputs, stored: input,
+			patch: `{"serialization":{"type":"Avro"}}`,
+			want: `{"type":"Stream","datasource":{"type":"Microsoft.ServiceBus/EventHub","properties":` +
+				`{"eventHubName":"hub","serviceBusNamespace":"ns","sharedAccessPolicyKey":"SECRET"}},` +
+				`"serialization":{"type":"Avro"}}`,
+		},
+		{
+			name: "null removes a field", kind: driver.KindInputs, stored: input,
+			patch: `{"datasource":{"properties":{"sharedAccessPolicyKey":null}},"compression":{"type":"GZip","level":null}}`,
+			want: `{"type":"Stream","datasource":{"type":"Microsoft.ServiceBus/EventHub","properties":` +
+				`{"eventHubName":"hub","serviceBusNamespace":"ns"}},` +
+				`"serialization":{"type":"Json","properties":{"encoding":"UTF8","format":"Array"}},` +
+				`"compression":{"type":"GZip"}}`,
+		},
+		{
+			name: "transformation", kind: driver.KindTransformations, stored: `{"streamingUnits":1,"query":"q"}`,
+			patch: `{"streamingUnits":3}`, want: `{"streamingUnits":3,"query":"q"}`,
+		},
+		{name: "empty object", kind: driver.KindOutputs, stored: output, patch: `{}`, want: output},
+		{name: "null", kind: driver.KindOutputs, stored: output, patch: `null`, want: output},
+		{name: "nothing sent", kind: driver.KindOutputs, stored: output, want: output},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newMock()
+			createJob(t, m)
+			ctx := context.Background()
+
+			created, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", tt.kind, "c1", json.RawMessage(tt.stored))
+			requireNoErr(t, err)
+
+			var patch json.RawMessage
+			if tt.patch != "" {
+				patch = json.RawMessage(tt.patch)
+			}
+
+			updated, err := m.UpdateChild(ctx, "sub", "rg", "job1", tt.kind, "C1", patch)
+			requireNoErr(t, err)
+
+			got, err := m.GetChild(ctx, "sub", "rg", "job1", tt.kind, "c1")
+			requireNoErr(t, err)
+
+			if canonical(t, updated.Properties) != canonical(t, got.Properties) {
+				t.Errorf("update returned %s, get returned %s", updated.Properties, got.Properties)
+			}
+
+			if canonical(t, got.Properties) != canonical(t, json.RawMessage(tt.want)) {
+				t.Errorf("properties = %s\nwant %s", got.Properties, tt.want)
+			}
+
+			if got.Name != "c1" || got.Etag != created.Etag {
+				t.Errorf("name, etag = %q, %q, want c1, %q", got.Name, got.Etag, created.Etag)
+			}
+		})
+	}
+}
+
+func TestUpdateChildRefusals(t *testing.T) {
+	m := newMock()
+	createJob(t, m)
+	ctx := context.Background()
+
+	const stored = `{"streamingUnits":1,"query":"q"}`
+
+	_, _, err := m.CreateOrUpdateChild(ctx, "sub", "rg", "job1", driver.KindTransformations, "t1", json.RawMessage(stored))
+	requireNoErr(t, err)
+
+	for _, patch := range []string{`"x"`, `[1]`, `3`} {
+		if _, err = m.UpdateChild(
+			ctx, "sub", "rg", "job1", driver.KindTransformations, "t1", json.RawMessage(patch)); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("properties %s: err = %v, want InvalidArgument", patch, err)
+		}
+	}
+
+	got, err := m.GetChild(ctx, "sub", "rg", "job1", driver.KindTransformations, "t1")
+	requireNoErr(t, err)
+
+	if canonical(t, got.Properties) != canonical(t, json.RawMessage(stored)) {
+		t.Errorf("a refused update changed the properties to %s", got.Properties)
+	}
+
+	if _, err = m.UpdateChild(
+		ctx, "sub", "rg", "job1", driver.KindInputs, "t1", json.RawMessage(`{}`)); !cerrors.IsNotFound(err) {
+		t.Errorf("update of a missing child: err = %v, want NotFound", err)
+	}
+}
+
+// canonical renders raw with sorted keys and every digit of its numbers.
+func canonical(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
+	var v any
+	requireNoErr(t, dec.Decode(&v))
+
+	out, err := json.Marshal(v)
+	requireNoErr(t, err)
+
+	return string(out)
 }
 
 func TestTestChildStatus(t *testing.T) {
