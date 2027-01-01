@@ -697,11 +697,10 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 
 	// An omitted expirationMs keeps the existing one on PATCH.
 	patched, err = m.PatchTable(ctx, testProject, "ds1", "p1", &driver.TablePatch{
-		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR"},
 	})
 	requireNoError(t, err)
 
-	want = driver.TimePartitioning{Type: "DAY", Field: "ts", ExpirationMs: 432000000}
 	if patched.TimePartitioning == nil || *patched.TimePartitioning != want {
 		t.Fatalf("timePartitioning = %+v, want %+v", patched.TimePartitioning, want)
 	}
@@ -738,6 +737,59 @@ func TestPatchTimePartitioningMerge(t *testing.T) {
 		TimePartitioning: &driver.TimePartitioning{ExpirationMs: 432000000},
 	}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("PUT without type = %v, want InvalidArgument", err)
+	}
+}
+
+func TestTablePartitioningSchemeImmutable(t *testing.T) {
+	m, ctx := newMock(t), t.Context()
+	_, err := m.InsertDataset(ctx, testProject, &driver.Dataset{DatasetID: "ds"})
+	requireNoError(t, err)
+
+	before, err := m.InsertTable(ctx, testProject, "ds", &driver.Table{
+		TableID:          "events",
+		TimePartitioning: &driver.TimePartitioning{Type: "HOUR", Field: "ts", ExpirationMs: 86400000},
+	})
+	requireNoError(t, err)
+
+	for _, tc := range []struct {
+		name    string
+		replace bool
+		spec    *driver.TimePartitioning
+	}{
+		{"patch type", false, &driver.TimePartitioning{Type: "DAY"}},
+		{"patch field", false, &driver.TimePartitioning{Field: "other"}},
+		{"put type", true, &driver.TimePartitioning{Type: "DAY", Field: "ts"}},
+		{"put field", true, &driver.TimePartitioning{Type: "HOUR", Field: "other"}},
+		{"put without partitioning", true, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			write := m.PatchTable
+			if tc.replace {
+				write = m.UpdateTable
+			}
+
+			_, err := write(ctx, testProject, "ds", "events", &driver.TablePatch{TimePartitioning: tc.spec})
+			if !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("change scheme = %v, want InvalidArgument", err)
+			}
+
+			after, err := m.GetTable(ctx, testProject, "ds", "events")
+			requireNoError(t, err)
+
+			if !reflect.DeepEqual(after, before) {
+				t.Fatalf("table changed after rejection: %+v, want %+v", after, before)
+			}
+		})
+	}
+
+	_, err = m.InsertTable(ctx, testProject, "ds", &driver.Table{TableID: "plain"})
+	requireNoError(t, err)
+
+	_, err = m.PatchTable(ctx, testProject, "ds", "plain", &driver.TablePatch{
+		TimePartitioning: &driver.TimePartitioning{Type: "DAY"},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("add partitioning = %v, want InvalidArgument", err)
 	}
 }
 

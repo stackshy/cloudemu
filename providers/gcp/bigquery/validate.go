@@ -167,7 +167,25 @@ func checkTablePatch(tbl *driver.Table, patch *driver.TablePatch, replace bool) 
 
 	tp := mergeTimePartitioning(tbl.TimePartitioning, patch, replace)
 
-	return checkTableFields(patch.Schema, tp, patch.Clustering)
+	if err := checkTableFields(patch.Schema, tp, patch.Clustering); err != nil {
+		return err
+	}
+
+	// A new partitioning scheme requires a copy of the table. Only the
+	// expiration can change in place.
+	if !samePartitioningScheme(tbl.TimePartitioning, tp) {
+		return invalidf("Cannot change the timePartitioning type or field of an existing table")
+	}
+
+	return nil
+}
+
+func samePartitioningScheme(old, next *driver.TimePartitioning) bool {
+	if old == nil || next == nil {
+		return old == next
+	}
+
+	return old.Type == next.Type && old.Field == next.Field
 }
 
 func checkTableFields(schema []driver.Field, tp *driver.TimePartitioning, clustering []string) error {
