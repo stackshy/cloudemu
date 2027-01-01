@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/intercept"
 	"github.com/stackshy/cloudemu/v2/internal/lifecycle"
 	"github.com/stackshy/cloudemu/v2/services/loadtesting/driver"
+	opdriver "github.com/stackshy/cloudemu/v2/services/operations/driver"
 )
 
 // API is Mock with every exported ctx-first method sent through the
@@ -49,9 +50,12 @@ func (a *API) Delete(ctx context.Context, sub string, rg string, name string) (b
 		return a.Mock.Delete(ctx, sub, rg, name)
 	}
 
-	return intercept.Call1(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "Delete", CanFail: true},
+	return intercept.Call1Op(ctx, a.chain, config.Op{Service: "loadtesting", Native: a.native, Operation: "Delete", CanFail: true, OpKind: "arm"},
 		func() map[string]any { return map[string]any{"sub": sub, "rg": rg, "name": name} },
-		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) })
+		func(ctx context.Context) (bool, error) { return a.Mock.Delete(ctx, sub, rg, name) },
+		func(ctx context.Context, out bool) (opdriver.Start, bool) {
+			return a.Mock.deleteOperation(ctx, sub, rg, name, out)
+		})
 }
 
 func (a *API) DiscoverLoadTests(ctx context.Context) ([]driver.LoadTest, error) {

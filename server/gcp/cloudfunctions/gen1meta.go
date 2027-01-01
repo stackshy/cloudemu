@@ -66,7 +66,7 @@ func paginate(total int, q url.Values) (page pageRange, nextToken string) {
 	size := parsePageSize(q.Get("pageSize"))
 
 	end := total
-	if size > 0 && start+size < total {
+	if size > 0 && size < total-start {
 		end = start + size
 	}
 

@@ -3,7 +3,7 @@
 
 This page lists what CloudEmu can do for VertexAI on GCP. In Go, it is the interface `driver.VertexAI` of the `vertexai` service. See also [all GCP services](./README.md).
 
-## Operations (127)
+## Operations (131)
 
 - `AssignNotebookRuntime`
 - `CancelBatchPredictionJob`
@@ -63,6 +63,7 @@ This page lists what CloudEmu can do for VertexAI on GCP. In Go, it is the inter
 - `FindNeighbors`
 - `GenerateContent`
 - `GetBatchPredictionJob`
+- `GetCacheConfig`
 - `GetCachedContent`
 - `GetCustomJob`
 - `GetDataset`
@@ -83,6 +84,7 @@ This page lists what CloudEmu can do for VertexAI on GCP. In Go, it is the inter
 - `GetNotebookRuntimeTemplate`
 - `GetOperation`
 - `GetPipelineJob`
+- `GetRAGEngineConfig`
 - `GetSchedule`
 - `GetTensorboard`
 - `GetTrainingPipeline`
@@ -129,6 +131,8 @@ This page lists what CloudEmu can do for VertexAI on GCP. In Go, it is the inter
 - `StopNotebookRuntime`
 - `UndeployIndex`
 - `UndeployModel`
+- `UpdateCacheConfig`
+- `UpdateRAGEngineConfig`
 - `UploadModel`
 - `UpsertDatapoints`
 - `WriteFeatureValues`: Classic online serving, keyed by entityType + entity id.

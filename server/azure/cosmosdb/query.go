@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
@@ -455,7 +456,7 @@ func pageDocs(docs []any, start, pageSize int) (page []any, next int) {
 		return nil, 0
 	}
 
-	end := start + pageSize
+	end := pagination.End(start, pageSize, len(docs))
 	if end >= len(docs) {
 		return docs[start:], 0
 	}

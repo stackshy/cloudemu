@@ -23,6 +23,8 @@ const (
 //
 //cloudemu:primary
 type AKS interface {
+	// ListKubernetesVersions returns the versions a cluster can run in a location.
+	ListKubernetesVersions(ctx context.Context, location string) ([]KubernetesVersion, error)
 	// CreateOrUpdateCluster creates a new managed cluster or updates an existing
 	// one. The semantics mirror Azure ARM PUT: full replace, idempotent on no-op.
 	CreateOrUpdateCluster(ctx context.Context, input ClusterInput) (*ManagedCluster, error)
@@ -364,4 +366,17 @@ type AgentPoolInput struct {
 	KubeletDiskType        string
 	KubeletConfig          map[string]any
 	LinuxOSConfig          map[string]any
+}
+
+// KubernetesVersion is one minor release of Kubernetes with its patch versions.
+type KubernetesVersion struct {
+	Version   string
+	IsDefault bool
+	Patches   []KubernetesPatchVersion
+}
+
+// KubernetesPatchVersion is a patch release and the versions it upgrades to.
+type KubernetesPatchVersion struct {
+	Version  string
+	Upgrades []string
 }

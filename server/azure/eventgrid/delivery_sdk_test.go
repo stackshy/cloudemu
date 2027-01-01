@@ -31,6 +31,10 @@ func newLiveWebhookReceiver(t *testing.T) *liveWebhookReceiver {
 
 	wh := &liveWebhookReceiver{}
 	wh.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isValidation(r) {
+			return
+		}
+
 		var events []map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&events); err != nil {
 			w.WriteHeader(http.StatusBadRequest)

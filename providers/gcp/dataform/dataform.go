@@ -47,6 +47,7 @@ type Mock struct {
 	mu sync.RWMutex
 
 	repositories *memstore.Store[dfdriver.Repository]
+	configs      *memstore.Store[dfdriver.Config] // set ones, by config name
 
 	opts *config.Options
 
@@ -61,6 +62,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		writes:       writes,
 		repositories: memstore.New[dfdriver.Repository](counted),
+		configs:      memstore.New[dfdriver.Config](counted),
 		opts:         opts,
 	}
 }
@@ -92,6 +94,12 @@ func (m *Mock) CreateRepository(_ context.Context, cfg *dfdriver.RepositoryConfi
 	}
 
 	repo := repositoryFromConfig(cfg)
+	if repo.KmsKeyName == "" {
+		if defaults, ok := m.configs.Get(configName(cfg.Project, cfg.Location)); ok {
+			repo.KmsKeyName = defaults.DefaultKMSKeyName
+		}
+	}
+
 	repo.CreateTime = m.opts.Clock.Now().UTC().Format(createTimeFormat)
 	m.repositories.Set(key, repo)
 

@@ -95,6 +95,9 @@ type Mock struct {
 	jobSeq  atomic.Int64
 	runSeq  atomic.Int64
 	scimSeq atomic.Int64
+
+	// warehouseNameMu keeps a warehouse name check and its write together.
+	warehouseNameMu sync.Mutex
 }
 
 // New creates a new Databricks mock with the given configuration options.
