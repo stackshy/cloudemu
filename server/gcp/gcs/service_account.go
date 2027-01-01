@@ -34,5 +34,5 @@ func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, proj
 		return
 	}
 
-	writeJSON(w, http.StatusOK, serviceAccountResource{Kind: "storage#serviceAccount", EmailAddress: email})
+	writeResource(w, r, serviceAccountResource{Kind: "storage#serviceAccount", EmailAddress: email})
 }
