@@ -13,6 +13,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"maps"
 	"slices"
 	"strings"
@@ -1221,7 +1222,7 @@ func (m *Mock) Reapply(_ context.Context, instanceID string) error {
 
 // DescribeInstances returns instances matching the given IDs and filters.
 func (m *Mock) DescribeInstances(
-	_ context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,
+	ctx context.Context, instanceIDs []string, filters []driver.DescribeFilter, _ ...driver.DescribeInstancesOptions,
 ) ([]driver.Instance, error) {
 	var candidates []*instanceData
 
@@ -1233,7 +1234,11 @@ func (m *Mock) DescribeInstances(
 		}
 	} else {
 		for _, inst := range m.instances.All() {
-			candidates = append(candidates, inst)
+			// A call about one subscription lists the machines of that one. A
+			// machine with no recorded subscription is listed in every one.
+			if sub := inst.Tags[subTag]; sub == "" || scope.Lists(ctx, sub) {
+				candidates = append(candidates, inst)
+			}
 		}
 	}
 
