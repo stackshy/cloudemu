@@ -37,6 +37,9 @@ type resourceDef struct {
 	prepareUpdate func(cur, next *unstructured.Unstructured)
 	// validateCreate checks a new object after admission, as webhooks changed it.
 	validateCreate func(obj *unstructured.Unstructured) error
+	// validateUpdate checks a replacement or patched object after admission, as
+	// the apiserver validates an update like a create.
+	validateUpdate func(obj *unstructured.Unstructured) error
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
@@ -454,6 +457,10 @@ func (s *ClusterState) registryUpdate(st *registryStore, req *Request) (*Result,
 		return nil, err
 	}
 
+	if err := st.validateUpdated(in); err != nil {
+		return nil, err
+	}
+
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
 	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateManager(&req.Options), st.def.apiVersion(), ownedLeaves(in.Object))
@@ -548,6 +555,10 @@ func (s *ClusterState) registryPatch(st *registryStore, req *Request) (*Result, 
 	}
 
 	if err := s.admission(req, opUpdate, st.def.gvr(), patched); err != nil {
+		return nil, err
+	}
+
+	if err := st.validateUpdated(patched); err != nil {
 		return nil, err
 	}
 
@@ -728,6 +739,14 @@ func (st *registryStore) prepareNew(obj *unstructured.Unstructured) error {
 	}
 
 	return st.def.prepareCreate(obj)
+}
+
+func (st *registryStore) validateUpdated(obj *unstructured.Unstructured) error {
+	if st.def.validateUpdate == nil {
+		return nil
+	}
+
+	return st.def.validateUpdate(obj)
 }
 
 func (st *registryStore) carryOver(cur, next *unstructured.Unstructured) {
