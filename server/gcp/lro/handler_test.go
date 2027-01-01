@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/servetest"
@@ -154,6 +155,29 @@ func TestCancelFinishedOperationKeepsResult(t *testing.T) {
 	code, body := get(t, h, opPath)
 	if code != http.StatusOK || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"response":{"ok":true}`) || strings.Contains(body, `"error"`) {
 		t.Fatalf("get = %d %s, want done with its response and no error", code, body)
+	}
+}
+
+// TestCancelRegisteredOperationMarksCanceled: Cancel on a pending operation
+// succeeds and a later Get reports the error and no response.
+func TestCancelRegisteredOperationMarksCanceled(t *testing.T) {
+	now := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	ops := operations.New(config.NewFakeClock(now), operations.Limits{})
+	recordOp(t, ops, opdriver.Start{
+		Service:      "widgets",
+		Result:       json.RawMessage(`{"ok":true}`),
+		PendingUntil: now.Add(time.Minute),
+	})
+
+	h := lro.New(ops, map[string]gcprest.ResultRenderer{"widgets": widgetRenderer{}})
+
+	if code, body := do(t, h, http.MethodPost, cancelPath); code != http.StatusOK || strings.TrimSpace(body) != "{}" {
+		t.Fatalf("cancel = %d %s, want 200 and no fields", code, body)
+	}
+
+	code, body := get(t, h, opPath)
+	if code != http.StatusOK || !strings.Contains(body, `"done":true`) || !strings.Contains(body, `"error"`) || strings.Contains(body, `"response"`) {
+		t.Fatalf("get = %d %s, want done with an error and no response", code, body)
 	}
 }
 
